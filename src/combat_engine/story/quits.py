@@ -9,7 +9,8 @@ takes the swings that running past people invites, and one that is held fast
 fights on.
 
 **One that gives up stays on the board**, and hitting it brings it back in for
-good, the same as one a hero talks down (`Cast.surrender`).
+good, the same as one a hero talks down (`Cast.surrender`). A page may say an
+attack on one wakes them all.
 """
 
 from __future__ import annotations
@@ -22,13 +23,13 @@ from combat_engine.engine.cast import Cast
 from combat_engine.engine.components import Health, Position
 from combat_engine.engine.durations import When
 from combat_engine.engine.ecs import World
-from combat_engine.engine.events import DamageApplied, TurnEnd
+from combat_engine.engine.events import AttackRolled, DamageApplied, TurnEnd
 from combat_engine.engine.grid import distance
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import alive, bloodied, can_act, combatants, is_
 from combat_engine.engine.types import Condition
 
-from .module import Quits
+from .module import Quits, Until
 
 REF = "story:quits"
 
@@ -39,6 +40,15 @@ class Part:
 
     name: str = ""
     quits: Quits | None = None
+
+
+@dataclass(frozen=True)
+class Guest:
+    """One who ran from another fight: which, its name there, and how hurt."""
+
+    one: str
+    name: str
+    hp: int
 
 
 @dataclass
@@ -53,6 +63,11 @@ class Quitting:
     running: set[int] = field(default_factory=set)
     #: Refs that left, and refs that gave up and were not hit again.
     ran: list[str] = field(default_factory=list)
+    #: The same, by who it was on this board.
+    left: dict[int, str] = field(default_factory=dict)
+    #: Of those, the ones that got away: the page's name, and the hit
+    #: points each had. #2098, #2100.
+    fled: dict[str, list[int]] = field(default_factory=dict)
     #: Had their one chance to give up.
     asked: set[int] = field(default_factory=set)
 
@@ -72,7 +87,8 @@ class Quitting:
         return [e for e in self._foes()
                 if not is_(self.world, e, Condition.SURRENDERED)]
 
-    def _holds(self, eid: int, part: Part) -> bool:
+    def _reason(self, eid: int, part: Part) -> Until | None:
+        """The first of the page's reasons that is so now."""
         assert part.quits is not None
         health = self.world.get(eid, Health)
         for want in part.quits.when:
@@ -85,8 +101,8 @@ class Quitting:
                 continue
             if any(self._down(name) < most for name, most in want.fallen):
                 continue
-            return True
-        return False
+            return want
+        return None
 
     def up(self, name: str) -> int:
         """How many of these are here and still in the fight."""
@@ -103,20 +119,26 @@ class Quitting:
     def _turned(self, _ev: TurnEnd) -> None:
         for eid in self._fighting():
             part = self.world.get(eid, Part)
-            if (part is None or part.quits is None or eid in self.asked
-                    or not self._holds(eid, part)):
+            if part is None or part.quits is None or (
+                    eid in self.asked and eid not in self.running):
+                continue
+            why = self._reason(eid, part)
+            # One about to run can still give up instead.
+            if why is None or (eid in self.running and why.how == "runs"):
                 continue
             self.asked.add(eid)
-            if part.quits.how == "runs":
+            if why.how == "runs":
                 self.running.add(eid)
                 self.say(f"{self._who(eid)} means to run.",
                          f"{part.name or 'One of them'} looks ready to run.")
             else:
+                self.running.discard(eid)
                 self._yield(eid, part)
         foes = self._foes()
         if foes and not self._fighting():
             for eid in foes:
-                self.ran.append(self.world.need(eid, Ident).ref)
+                self.ran.append(self._who(eid))
+                self.left[eid] = self._who(eid)
                 self.world.add(eid, Side(Team.NEUTRAL))
             self.say(f"Only {len(foes)} left, and they have given up.",
                      "Nobody is left who wants to fight.")
@@ -131,14 +153,32 @@ class Quitting:
         if given is None:
             return
 
-        def hurt(ev: DamageApplied) -> None:
-            if ev.target != eid or ev.amount <= 0 or given.ended:
+        def wake() -> None:
+            if given.ended:
                 return
-            self.world.effects.end(given, "hit after giving up")
+            self.world.effects.end(given, "attacked after giving up")
             cast.bonus("no_surrender", 1, on=eid, until=When.ENCOUNTER,
                        kind=REF)
 
+        together = part.quits is not None and part.quits.together
+
+        def meant(target: int) -> bool:
+            at = self.world.get(target, Part)
+            return target == eid or (
+                together and at is not None and at.name == part.name)
+
+        def hurt(ev: DamageApplied) -> None:
+            if meant(ev.target) and ev.amount > 0:
+                wake()
+
+        def swung(ev: AttackRolled) -> None:
+            by = self.world.get(ev.attacker, Side)
+            if (together and meant(ev.target) and by is not None
+                    and by.team is Team.PC):
+                wake()
+
         self.world.bus.on(DamageApplied, hurt, late=True)
+        self.world.bus.on(AttackRolled, swung, late=True)
         self.say(f"{self._who(eid)} gives up.",
                  (part.quits.says if part.quits else "")
                  or f"{part.name or 'One of them'} gives up.")
@@ -173,6 +213,9 @@ class Quitting:
         ref = self._who(eid)
         self.running.discard(eid)
         self.ran.append(ref)
+        self.left[eid] = ref
+        self.fled.setdefault(part.name, []).append(
+            self.world.need(eid, Health).hp)
         self.say(f"{ref} runs, and is gone.",
                  part.quits.says
                  or f"{part.name or 'One of them'} turns and runs.")

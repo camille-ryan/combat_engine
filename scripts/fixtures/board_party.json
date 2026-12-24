@@ -145,7 +145,7 @@
     "background": "x6_194",
     "cls": "cleric",
     "feats": [
-     "f3516"
+     "f3517"
     ],
     "gear": [],
     "leg": "",
@@ -215,7 +215,7 @@
     "cls": "cleric",
     "feats": [
      "f1393",
-     "f3177"
+     "f3178"
     ],
     "gear": [],
     "leg": "",
@@ -286,7 +286,7 @@
     "background": "x6_493",
     "cls": "cleric",
     "feats": [
-     "f519"
+     "f521"
     ],
     "gear": [],
     "leg": "",
@@ -355,8 +355,8 @@
     "background": "x6_143",
     "cls": "cleric",
     "feats": [
-     "f3107",
-     "f943"
+     "f3108",
+     "f951"
     ],
     "gear": [],
     "leg": "",
@@ -426,7 +426,7 @@
     "background": "x6_91",
     "cls": "cleric",
     "feats": [
-     "f3629"
+     "f3645"
     ],
     "gear": [],
     "leg": "",
@@ -451,6 +451,7 @@
      "diplomacy",
      "heal",
      "insight",
+     "nature",
      "religion"
     ],
     "worships": "x1_56"
@@ -496,7 +497,7 @@
     "background": "x6_420",
     "cls": "cleric",
     "feats": [
-     "f2629"
+     "f2630"
     ],
     "gear": [],
     "leg": "",

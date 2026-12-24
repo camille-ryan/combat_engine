@@ -8,6 +8,11 @@ Elemental Chaos p38, Heroes of the Feywild p104).
 from __future__ import annotations
 
 from functools import cache
+from random import Random
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from . import Build
 
 
 @cache
@@ -22,9 +27,16 @@ def _themes() -> dict[str, tuple[str, ...]]:
             for theme, refs in found.items()}
 
 
+def _plays(ref: str) -> bool:
+    """Is this row one a hero can use: finished, and not declined."""
+    from combat_engine.engine.dsl import REGISTRY
+
+    return not REGISTRY[ref].unfinished and not REGISTRY[ref].declined
+
+
 def themes() -> list[str]:
-    """Every theme with a written row."""
-    return sorted(_themes())
+    """Every theme with a row that plays, now or later."""
+    return sorted(t for t, refs in _themes().items() if any(map(_plays, refs)))
 
 
 def starts_with(theme: str) -> list[str]:
@@ -33,8 +45,7 @@ def starts_with(theme: str) -> list[str]:
 
     if not theme:  # and do not read the rows before they are all in
         return []
-    return [r for r in _themes().get(theme, ())
-            if not REGISTRY[r].level and not REGISTRY[r].unfinished]
+    return [r for r in _themes().get(theme, ()) if not REGISTRY[r].level and _plays(r)]
 
 
 def later(theme: str) -> list[str]:
@@ -43,8 +54,7 @@ def later(theme: str) -> list[str]:
 
     if not theme:  # and do not read the rows before they are all in
         return []
-    return [r for r in _themes().get(theme, ())
-            if REGISTRY[r].level and not REGISTRY[r].unfinished]
+    return [r for r in _themes().get(theme, ()) if REGISTRY[r].level and _plays(r)]
 
 
 _R3_LINE = ("r3", "r56", "r57")
@@ -64,7 +74,6 @@ NEEDS: dict[str, dict[str, tuple[str, ...]]] = {
     "x7_872": {"race": ("r2", "r54", "r55")},
     "x7_874": {"race": ("r7", "r26", "r52")},
     "x7_877": {"race": ("r16",)},
-    "x7_897": {"skill": ("insight",)},
     "x7_898": {"race": (*_R3_LINE, *_R4_LINE, "r6")},
     "x7_916": {"race": ("r6", "r16", *_FEY)},
     "x7_917": {"race": ("r7", "r6")},
@@ -90,3 +99,44 @@ def lacks(theme: str, race: str, cls: str, skills: list[str]) -> dict[str, tuple
     has = {"race": {race}, "class": {cls}, "skill": {s.lower() for s in skills}}
     return {what: want for what, want in NEEDS.get(theme, {}).items()
             if not has[what] & set(want)}
+
+
+#: Themes whose first power works off an ability it names, any one of them. The
+#: rest say *highest* or *primary*, or need none. Read off each card by hand.
+LEANS: dict[str, tuple[str, ...]] = {
+    "x7_859": ("wis", "cha"),
+    "x7_868": ("str", "dex"),
+    "x7_927": ("int", "wis", "cha"),
+    "x7_990": ("cha",),
+}
+
+#: Themes whose first power does nothing for a dealt hero here, and why. A
+#: player may still pick one.
+IDLE: dict[str, str] = {
+    "x7_850": "needs an animal minion, which the theme does not hand over here",
+    "x7_854": "waits on a monster knowledge check, which a story never asks for",
+    "x7_920": "helps while riding, and with a weapon the hero is not dealt",
+    "x7_940": "helps while riding, and with a weapon the hero is not dealt",
+    "x7_986": "rolls a skill check again outside a fight",
+    "x7_988": "needs an item nobody is dealt",
+    "x7_989": "helps to look for something outside a fight",
+}
+
+
+#: Themes whose first power starts to pay above level 1: half of 1 is nothing.
+FROM: dict[str, int] = {"x7_1008": 2}
+
+
+def deal_theme(rng: Random, race: str, cls: str, build: Build,
+               skills: list[str], level: int = 1) -> str:
+    """A theme for a hero nobody chose one for, or `""`. #1740.
+
+    Any this hero may take, that gives something at once, and whose first
+    power does not lean on an ability the hero is weak in. #1700.
+    """
+    strong = {build.primary.value, build.secondary.value}
+    fits = [t for t in themes()
+            if starts_with(t) and t not in IDLE and level >= FROM.get(t, 1)
+            and not lacks(t, race, cls, skills)
+            and (t not in LEANS or strong & set(LEANS[t]))]
+    return rng.choice(fits) if fits else ""

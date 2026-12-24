@@ -384,6 +384,11 @@ class Campaign:
     #: rebuilt every time a scene is entered, so anything tracked there is
     #: re-decided by walking back into the room. #970.
     cleared: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: Who ran from which fight, by scene id: the page's name, and the hit
+    #: points of each who has not been met again, 0 for one that has had a
+    #: night to heal. **A name stays listed with
+    #: none left**: somebody still got away. #2098, #2100.
+    fled: dict[str, dict[str, list[int]]] = field(default_factory=dict)
     #: Fights won, by scene id. What makes a place safe to sleep in. #2030.
     won: list[str] = field(default_factory=list)
     #: The party's standing marching order: a band per slot, and how far
@@ -583,6 +588,8 @@ def to_dict(campaign: Campaign) -> dict:
         "without": dict(campaign.without),
         "fired": list(campaign.fired),
         "cleared": {k: dict(v) for k, v in campaign.cleared.items()},
+        "fled": {k: {n: list(hp) for n, hp in v.items()}
+                 for k, v in campaign.fled.items()},
         "denied": campaign.denied,
         "behind": campaign.behind,
         "harder": campaign.harder,
@@ -672,6 +679,10 @@ def from_dict(raw: dict) -> Campaign:
         cleared={
             str(k): {str(r): int(n) for r, n in (v or {}).items()}
             for k, v in (raw.get("cleared") or {}).items()
+        },
+        fled={
+            str(k): {str(n): [int(x) for x in hp] for n, hp in (v or {}).items()}
+            for k, v in (raw.get("fled") or {}).items()
         },
         denied=bool(raw.get("denied", False)),
         camps=[[int(n) for n in c] for c in raw.get("camps") or []],

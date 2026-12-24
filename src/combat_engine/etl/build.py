@@ -1543,6 +1543,11 @@ class Report:
     backgrounds: int = 0
     #: Theme pages whose text reached the localisation. #2010.
     theme_pages: int = 0
+    #: How many of them say who may take the theme.
+    theme_needs: int = 0
+    #: First-level features printed as prose, and the cards that go with them.
+    theme_starts: int = 0
+    theme_cards: int = 0
     background_skills: int = 0
     skill_uses: int = 0
     skill_tasks: int = 0
@@ -1653,7 +1658,10 @@ class Report:
             f"deities       {self.deities:6d}  "
             f"({self.deity_domains} print a domain line; the rest print "
             f"none, which is the page and not a parse failure)",
-            f"theme pages   {self.theme_pages:6d}  (their text, for the hero page)",
+            f"theme pages   {self.theme_pages:6d}  (their text, for the hero page;"
+            f" {self.theme_needs} say who may take it)",
+            f"theme starts  {self.theme_starts:6d}  (a first feature printed as prose,"
+            f" and {self.theme_cards} cards beside one)",
             f"backgrounds   {self.backgrounds:6d}  "
             f"({self.background_skills} name at least one of the "
             f"engine's seventeen skills)",
@@ -1858,7 +1866,7 @@ def build() -> Report:
     report.rituals, report.ritual_choices = _rituals(source, out, names)
     report.deities, report.deity_domains = _deities(source, out, names)
     report.backgrounds = _backgrounds(source, out, names)
-    report.theme_pages = _theme_pages(source, names)
+    report.theme_pages, report.theme_needs = _theme_pages(source, names)
     # The cross-check beside the count, the same shape `trap_hp` uses:
     # a shrinking total could be the corpus or the skill filter, and
     # two numbers say which.
@@ -1954,6 +1962,8 @@ def build() -> Report:
     report.immune_refs = _immune_names(out, names)
     # After every pass that swaps a name for a ref: these hold none.
     report.book_creatures = _book_creatures(out, names)
+    # After every pass that looks for names in a text: these are made, not printed.
+    report.theme_starts, report.theme_cards = _theme_starts(source, out, names)
 
     out.execute(
         "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -5119,26 +5129,104 @@ def _backgrounds(source: sqlite3.Connection, out: sqlite3.Connection,
     return written
 
 
-def _theme_pages(source: sqlite3.Connection, names: dict[str, dict[str, str]]) -> int:
+def _page_lines(name: str | None, plain: str | None) -> str:
+    """A page's text with its lines kept, less its title and its publication line."""
+    lines = [" ".join(line.split()) for line in (plain or "").splitlines()]
+    lines = [line for line in lines if line]
+    while lines and lines[0] == " ".join((name or "").split()):
+        lines.pop(0)
+    return re.split(r"\n?Published in\b", "\n".join(lines))[0].strip()
+
+
+#: Who may take the theme. Looked for above the first feature or card only, since a
+#: card can print a prerequisite of its own.
+_THEME_NEEDS = re.compile(r"(?m)^Prerequisite ?: ?(.+)$")
+_THEME_OPENS = re.compile(r"(?m)^(?:.*\(1st level\) ?:|(?:At-Will|Encounter|Daily)\b)")
+
+
+def _theme_needs(text: str) -> str:
+    found = _THEME_NEEDS.search(_THEME_OPENS.split(text, maxsplit=1)[0])
+    return found[1].strip() if found else ""
+
+
+def _theme_start(name: str, text: str) -> str:
+    """The first-level feature off a theme's page, or `""`. It may run over lines."""
+    found = re.search(
+        r"(?ms)^[^\n]*Starting Feature \([^)\n]*\) ?: ?(.+?)"
+        rf"(?=^{re.escape(name)} (?:Level|Utility|Attack|Feature)\b|\Z)", text)
+    return found[1].strip() if found else ""
+
+
+#: Cards that `content/` made out of a feature's prose: the row, what follows the
+#: theme's name in its name, and the pages its text is cut from.
+_THEME_CARDS: tuple[tuple[str, str, str, tuple[int, ...], str], ...] = (
+    ("x7_915f0a", "companion attack", "Associate", (53, 54, 55, 56),
+     r"(?m)^Attack ?:.*\nHit ?:.*$"),
+    ("x7_915f0b", "companion recall", "Theme", (915,), r"(?m)^Minor Action: ?(?P<text>.+)$"),
+    ("x7_915f0c", "companion aura", "Associate", (53,), r"(?m)(?<=Aura 1\n).+$"),
+    ("x7_999f0b", "familiar action", "Companion", (113,),
+     r"Minor Action \(At-Will\): ?(?P<text>.+)"),
+)
+
+
+def _theme_starts(source: sqlite3.Connection, out: sqlite3.Connection,
+                  names: dict[str, dict[str, str]]) -> tuple[int, int]:
+    """A name and a text for a first feature that is prose and not a power. #2010.
+
+    The page gives such a feature no id and no name, so `content/` calls its row
+    `x7_<id>f0` and the name is made here from the theme's. A theme whose first
+    feature is a power has a level 0 card already and gets nothing.
+    """
+    n = _ALIAS_TABLES.index("Theme")
+    has_a_card = {ref for (ref,) in out.execute(
+        "SELECT DISTINCT class FROM power WHERE level = 0")}
+    written = cards = 0
+    themes: dict[str, str] = {}
+    for tid, name, plain in source.execute("SELECT ID, Name, PlainTxt FROM Theme ORDER BY ID"):
+        ref, title = f"x{n}_{tid}", " ".join((name or "").split())
+        themes[ref] = title
+        text = _theme_start(title, _page_lines(name, plain))
+        if text and ref not in has_a_card:
+            names[f"{ref}f0"] = {"name": f"{title} starting feature", "rules_text": text}
+            written += 1
+    for ref, what, table, pages, pattern in _THEME_CARDS:
+        parts = []
+        for page in pages:
+            row = source.execute(
+                f"SELECT Name, PlainTxt FROM {table} WHERE ID = ?", (page,)).fetchone()
+            found = re.search(pattern, _page_lines(*row)) if row else None
+            if found:
+                text = (found.groupdict().get("text") or found[0]).strip()
+                title = " ".join(row[0].split())
+                parts.append(f"{title}\n{text}" if len(pages) > 1 else text)
+        theme = themes.get(ref.split("f0")[0])
+        if theme and len(parts) == len(pages):
+            names[ref] = {"name": f"{theme} {what}", "rules_text": "\n".join(parts)}
+            cards += 1
+    return written, cards
+
+
+def _theme_pages(source: sqlite3.Connection,
+                 names: dict[str, dict[str, str]]) -> tuple[int, int]:
     """What each theme's page says, for the page that makes a hero. #2010.
 
     It goes to `localization/` and nowhere else, like a background's: it is
     flavour, and its powers are rows of their own already. Lines are kept,
-    since the page is long and has headings.
+    since the page is long and has headings. Who may take it goes beside it, as
+    `prerequisite`: the line names races, so it can be in no column.
     """
-    written = 0
+    written = needs = 0
     for tid, name, plain in source.execute("SELECT ID, Name, PlainTxt FROM Theme ORDER BY ID"):
-        lines = [" ".join(line.split()) for line in (plain or "").splitlines()]
-        lines = [line for line in lines if line]
-        while lines and lines[0] == " ".join((name or "").split()):
-            lines.pop(0)
-        text = re.split(r"\n?Published in\b", "\n".join(lines))[0].strip()
+        text = _page_lines(name, plain)
         if text:
             entry = names.setdefault(f"x{_ALIAS_TABLES.index('Theme')}_{tid}", {})
             entry["rules_text"] = text
             entry.setdefault("name", name)
             written += 1
-    return written
+            if who := _theme_needs(text):
+                entry["prerequisite"] = who
+                needs += 1
+    return written, needs
 
 
 #: The rank words the `Type` column glues onto a kind, lowercased. Closed

@@ -61,7 +61,7 @@ from combat_engine.engine.movement import place
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
-from .themes import later, starts_with
+from .themes import deal_theme, later, starts_with
 
 #: The printed armour table lives **below** chargen now, in
 #: `combat_engine/armour.py`. Five other readers wanted it and one was the
@@ -4625,6 +4625,7 @@ def loadout(
             offers += sorted(p.ref for p in printed if p.ref not in offers
                              and p.ref not in out and not p.unfinished)
             offers += [r for r in later(theme) if REGISTRY[r].level <= at and r not in out
+                       and r not in refused
                        and (REGISTRY[r].level in UTILITY_GAINS) == (usage is None)
                        and usage in (None, REGISTRY[r].usage)]
             slots = min(count, len(offers))
@@ -7739,6 +7740,18 @@ BUILD_OPTIONS: dict[
     # here and eleven there. #642.
     "cf:cleric-warpriest-f1": tuple(
         f"cf:cleric-warpriest-f1s{i}" for i in range(9)),
+    # **Four themes whose first feature is a choice.** #2011.
+    # The first-level alchemical item whose formula the hero knows.
+    "x7_849f0": ("i1564", "i3309", "i3314", "i3323", "i3482", "i470", "i471",
+                 "i472", "i521", "i898", "i899"),
+    # Which of the four printed beasts.
+    "x7_915f0": ("x10_53", "x10_54", "x10_55", "x10_56"),
+    # Which skill is rolled twice.
+    "x7_917f0": ("endurance", "athletics"),
+    # *"One military melee weapon of your choice."*
+    "x7_940f0": lambda: tuple(sorted(
+        ref for ref, arm in PRINTED.items()
+        if arm.category == "military" and arm.ranged is None)),
 }
 
 

@@ -47,18 +47,26 @@ def levels(book: module.Module) -> dict[str, int]:
     return out
 
 
-def play(path: Path, scene: str, level: int, seed: int) -> dict:
+def play(path: Path, scene: str, level: int, seed: int,
+         themed: bool = True) -> dict:
     book = module.load(path)
     campaign = run.begin(book, seed=seed)
     campaign.party = Party.of(
-        run.party_for(book.party_size), level=level, seed=seed)
+        run.party_for(book.party_size), level=level, seed=seed,
+        themed=themed)
     campaign.scene = scene
     made = run.step(campaign, book, record=False)
+    heroes = campaign.party.sheets
     return {
         "scene": scene, "level": level, "seed": seed, "outcome": made.outcome,
         "rounds": made.rounds, "start": len(made.enemies),
         "later": len(made.arrived), "traps": made.traps,
-        "standing": sum(not s.down for s in campaign.party.sheets)}
+        "standing": sum(not s.down for s in heroes),
+        # The dead have none left, or losing a hero would look thrifty.
+        "surges": sum(s.surges if s.surges is not None else s.max_surges
+                      for s in heroes if not s.down),
+        "hurt": sum(s.max_hp - max(0, s.hp) for s in heroes
+                    if s.hp is not None)}
 
 
 def stood_in(scene: module.Scene) -> list[str]:
@@ -82,6 +90,8 @@ def main() -> int:
     ap.add_argument("--level", type=int, default=0)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--no-themes", action="store_true",
+                    help="deal the heroes no theme")
     args = ap.parse_args()
     if bool(args.scene) == args.all:
         ap.error("name one scene, or say --all")
@@ -108,7 +118,8 @@ def main() -> int:
     want = [(copy, scene, args.level or due[scene], seed) for scene in fights
             for copy in paths for seed in range(1, args.seeds + 1)]
     with ProcessPoolExecutor(max(1, args.jobs)) as pool:
-        going = {pool.submit(play, paths[key[0]], *key[1:]): key
+        going = {pool.submit(play, paths[key[0]], *key[1:],
+                             themed=not args.no_themes): key
                  for key in want if key not in kept}
         for done in as_completed(going):
             key = going[done]
@@ -125,7 +136,11 @@ def main() -> int:
             print(f"{scene}  level {level}  {copy:8}"
                   f"won {sum(r['outcome'] == 'won' for r in rows)} of {n}"
                   f"  standing {sum(r['standing'] for r in rows) / n:.1f}"
-                  f"  rounds {sum(r['rounds'] for r in rows) / n:.1f}", flush=True)
+                  f"  rounds {sum(r['rounds'] for r in rows) / n:.1f}"
+                  # A play saved before these were kept has neither.
+                  + "".join(f"  {k} {sum(r[k] for r in rows) / n:.1f}"
+                            for k in ("surges", "hurt")
+                            if all(k in r for r in rows)), flush=True)
     return 0
 
 

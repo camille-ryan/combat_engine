@@ -2982,7 +2982,42 @@ class Power:
         return f"{self.ref} ({self.usage.value}, {self.action.value}, {self.reach})"
 
 
-REGISTRY: dict[str, Power] = {}
+class _Rows(dict[str, Power]):
+    """The declared rows, and how often that has changed.
+
+    `changed` is what to keep a remembered answer about them under. The number of
+    rows is not enough: one taken out and another put in leaves it the same.
+    """
+
+    changed = 0
+
+    def __setitem__(self, ref: str, row: Power) -> None:
+        self.changed += 1
+        super().__setitem__(ref, row)
+
+    def __delitem__(self, ref: str) -> None:
+        self.changed += 1
+        super().__delitem__(ref)
+
+    def pop(self, *a: Any) -> Any:
+        self.changed += 1
+        return super().pop(*a)
+
+    def update(self, *a: Any, **k: Any) -> None:
+        self.changed += 1
+        super().update(*a, **k)
+
+    def clear(self) -> None:
+        self.changed += 1
+        super().clear()
+
+    def _uncounted(self, *_: Any) -> Any:
+        raise TypeError("set, pop or update a row instead: this would not be counted")
+
+    setdefault = popitem = __ior__ = _uncounted
+
+
+REGISTRY: _Rows = _Rows()
 
 #: What a `todo=` element may look like. Either a dotted name --
 #: `Keyword.RAGE`, `AttackResult.parity`, `c.deals` -- or any name with an
