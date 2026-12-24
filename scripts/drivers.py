@@ -169359,6 +169359,13 @@ def a_superior_implement_is_transcribed_and_armed(out: Result) -> None:
              f" only-in-table {sorted(set(table) - dbrefs)},"
              f" only-in-db {sorted(dbrefs - set(table))}")
 
+    # Without its word the page says "and an", and `_fits_base` finds no item for it.
+    wordless = [r for r, arm in chargen.SUPERIOR.items() if not arm.slug
+                or arm.slug != chargen.IMPLEMENTS[base[r]].slug]
+    out.that(len(chargen.SUPERIOR) == 35 and not wordless,
+             "each of the 35 is called what its plain kind is called (#2121)",
+             f"{wordless}")
+
     unconfirmed = []
     for ref, props in sorted(table.items()):
         spec = (db.game().execute(

@@ -542,7 +542,9 @@ def _superior_implements() -> dict[str, Weapon]:
         if base is None:
             continue
         out[ref] = replace(
-            base, ref=ref, properties=frozenset(base.properties) | set(props)
+            base, ref=ref, properties=frozenset(base.properties) | set(props),
+            # `_from_the_table` runs later, so the base has no word to copy yet.
+            slug=base_ref.removeprefix("w:"),
         )
     return out
 
