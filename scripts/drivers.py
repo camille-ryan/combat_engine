@@ -179547,6 +179547,83 @@ def an_imported_book_lets_the_party_rest_and_skips_its_summaries(
              "and it loads, with every rest on the road", f"{seen}")
 
 
+def a_plot_outline_sets_nobody_off(out: Result) -> None:
+    """What sets somebody off is not read out of a chapter's plot outline. #1870.
+
+    The reader is real and the model is not: it copies the sentence it is
+    told to, and only where that sentence stands on the page differs.
+    """
+    from combat_engine.story import gist, llm
+
+    LINE = "If the heroes ring the bell, the keeper comes for them."
+    STEPS = ["The heroes hear of a tower by the sea.",
+             "They find the PCs' old guide waiting at the door.",
+             LINE, "The party climbs down and goes home."]
+    ROOMS = ["Gate. It is shut.", "Yard. Weeds grow here.",
+             f"Tower. {LINE}", "Well. It is dry."]
+
+    def numbered(lines: list[str]) -> str:
+        return "\n\n".join(f"{n}. {x}" for n, x in enumerate(lines, 1))
+
+    def reads(page: str, starts: str = "if",
+              does: str = "ring the bell") -> gist.Gist | None:
+        def answer(_role: object, _messages: object, schema: dict,
+                   *, tag: str = "") -> dict:
+            have = schema["properties"]
+            inner = have.get("beings", {}).get("items", {}).get(
+                "properties", {})
+            if "starts" in inner:
+                return {"beings": [{"name": "The keeper", "does": "",
+                                    "starts": starts}]}
+            if inner:
+                return {"beings": [
+                    {"name": "The keeper", "count": 1, "side": "foe",
+                     "role": "soldier", "rank": "standard", "nature": "",
+                     "theme": ""}], "danger": "easy", "arrives_later": "",
+                        "goal": "", "special": ""}
+            if "trigger" in have:
+                return {"quote": LINE, "trigger": does}
+            if "wants" in have:
+                return {"wants": "quiet", "doing": "", "hides": ""}
+            return {"stance": "fight", "quote": "", "answer": "starts",
+                    "cause": "", "page": "now", "clue": "", "night": "no",
+                    "hard": "normal"}
+
+        real = llm.structured
+        llm.structured = answer  # ty: ignore[invalid-assignment]
+        try:
+            return gist.reader(llm.Role(), 4)("The Tower", page)
+        finally:
+            llm.structured = real
+
+    def sets_off(page: str) -> str:
+        got = reads(page)
+        return next((p["trigger"] for p in got.people), "nobody") if got else "none"
+
+    plot = numbered(STEPS)
+    out.that(sets_off(f"# The Tower\n\n{plot}\n\nThe keeper sleeps.") == "",
+             "a sentence in the numbered plot of a chapter does not set "
+             "anybody off")
+    kept = {
+        "said in the text below the plot":
+            numbered([*STEPS[:2], STEPS[3], "The PCs rest."]) + f"\n\n{LINE}",
+        "said in a numbered map key": numbered(ROOMS),
+        "said in a list too short to be a plot": numbered(STEPS[1:]),
+        "said where numbers do not run on": plot.replace("2. ", "7. "),
+        "said with no list at all": LINE,
+    }
+    got = {why: sets_off(f"# The Tower\n\n{page}") for why, page in kept.items()}
+    out.that(all(v == "ring the bell" for v in got.values()),
+             "and the same sentence anywhere else still does",
+             f"{ {k: v for k, v in got.items() if v != 'ring the bell'} }")
+    calm = reads(f"# The Tower\n\n{plot}", starts="attacks", does="attack him")
+    wild = reads(f"# The Tower\n\n{plot}", starts="attacks")
+    out.that(calm is not None and not calm.foes and len(calm.wary) == 1
+             and wild is not None and len(wild.foes) == 1,
+             "somebody the plot says is attacked by the heroes still does not "
+             "start the fight")
+
+
 def an_imported_scene_never_shows_the_players_the_notes(
     out: Result,
 ) -> None:
@@ -183345,6 +183422,10 @@ DRIVERS = {
     "scene_allies": (
         a_scene_can_field_allies_on_the_party_side,
         "a scene can field allies on the party's side (#961)",
+    ),
+    "plot_outline": (
+        a_plot_outline_sets_nobody_off,
+        "a chapter's plot outline sets nobody off (#1870)",
     ),
     "encounter_gist": (
         an_encounters_gist_becomes_a_scene_the_builder_can_field,
