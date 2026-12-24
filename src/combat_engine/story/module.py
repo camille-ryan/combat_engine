@@ -1301,6 +1301,15 @@ class Affordance:
     #: A flag that goes up when this comes off, for a later scene to ask
     #: about. Declared in the module's `flags`. #1947.
     flag: str = ""
+    #: On offer only if this quest is done, or only if it is not. #2069.
+    if_done: str = ""
+    unless_done: str = ""
+
+    def offered(self, quests: dict[str, str]) -> bool:
+        """Whether the quests, as they went, leave this open to try."""
+        return ((not self.if_done or quests.get(self.if_done) == "done")
+                and (not self.unless_done
+                     or quests.get(self.unless_done) != "done"))
 
     @property
     def rolls(self) -> bool:
@@ -2927,6 +2936,8 @@ def _as_affordance(raw: Any, where: str, problems: list[str]) -> Affordance | No
         once=bool(raw.get("once", True)),
         leads_to=str(raw.get("leads_to", "")).strip(),
         flag=str(raw.get("flag", "")).strip(),
+        if_done=str(raw.get("if_done", "")).strip(),
+        unless_done=str(raw.get("unless_done", "")).strip(),
     )
 
 
@@ -4151,6 +4162,10 @@ def parse(raw: dict, path: Path) -> Module:
                           for q in (*r.done, *r.undone, *r.among)} - set(by_id)):
             problems.append(f"scene {scene.id!r}: read_if names {bad}, not a "
                             "quest in this module")
+        if bad := sorted({q for a in scene.affordances
+                          for q in (a.if_done, a.unless_done) if q} - set(by_id)):
+            problems.append(f"scene {scene.id!r}: an affordance waits on {bad}, "
+                            "not a quest in this module")
         if scene.night_after and not scene.no_night:
             problems.append(
                 f"scene {scene.id!r}: night_after says when a night is safe "

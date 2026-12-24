@@ -43902,6 +43902,25 @@ def a_book_ends_by_how_its_quests_went(out: Result) -> None:
     out.that(told({}, end={"read_if": []})[0] == ["It is over."],
              "a scene that says nothing about quests reads as it always did")
 
+    # -- what can be tried -------------------------------------------------
+    CURE = [{"id": "gift", "what": "give the cure", "if_done": "keep"},
+            {"id": "tend", "what": "tend them", "unless_done": "keep"},
+            {"id": "talk", "what": "talk"}]
+
+    def offers(state: str) -> list[str]:
+        made_book = book(end={"affordances": CURE})
+        camp = run_mod.begin(made_book, seed=3)
+        camp.scene, camp.quests = "end", {"keep": state} if state else {}
+        step = run_mod.step(camp, made_book, record=False)
+        return [a.id for a in step.played.scene.affordances]
+
+    out.that(
+        offers("done") == ["gift", "talk"]
+        and offers("failed") == offers("") == ["tend", "talk"],
+        "something to try can wait on a quest too, done or not done, and "
+        "one that waits on none is always there",
+        f"{offers('done')} {offers('failed')} {offers('')}")
+
     # -- what is refused ---------------------------------------------------
     def refused(**kw: object) -> str:
         try:
@@ -43925,6 +43944,8 @@ def a_book_ends_by_how_its_quests_went(out: Result) -> None:
         "quests to count and no count": reads(among=["a", "b"]),
         "a count past the end": reads(among=["a"], least=2),
         "a word it does not know": reads(done=["a"], when="now"),
+        "a try that waits on no such quest": refused(end={"affordances": [
+            {"id": "x", "what": "x", "if_done": "zzz"}]}),
     }
     out.that(all(bad.values()), "and a module that asks for the impossible is "
              "refused", f"let through: {[k for k, v in bad.items() if not v]}")

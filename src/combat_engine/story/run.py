@@ -4864,6 +4864,9 @@ def step(
     # In `sets`, so the DM is told the same ending the players are. #2069.
     if more := [r.says for r in scene.read_if if r.holds(campaign.quests)]:
         scene = replace(scene, sets="\n\n".join(filter(None, [scene.sets, *more])))
+    if any(a.if_done or a.unless_done for a in scene.affordances):
+        scene = replace(scene, affordances=tuple(
+            a for a in scene.affordances if a.offered(campaign.quests)))
     made = Step(scene=scene, echo=narrate)
 
     # **The frontier gate, asked before anything is played and before any
