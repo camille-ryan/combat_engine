@@ -102181,8 +102181,9 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
     # The cards that print something else.
     def carded(row: str, held: list, belt: list) -> tuple:
         b = posed(held, belt, row=row)
-        if not (b[3].swaps_minor or b[3].draw_cost):
-            get(row).body(Cast(world=b[0], me=b[2], ref=row))
+        p = get(row)
+        if p is not None and p.body and not (b[3].swaps_minor or b[3].draw_cost):
+            p.body(Cast(world=b[0], me=b[2], ref=row))
         return b
 
     b = carded("f3145", [GREATAXE], [LONGBOW])
@@ -142241,7 +142242,7 @@ def a_card_cannot_order_terrain_to_attack(out: Result) -> None:
     from combat_engine.content import loader, terrain
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.components import Stats
-    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.events import AttackRolled, PowerUsed, TurnStart
     from combat_engine.engine.types import Team
 
     def swings(trap: bool) -> tuple[bool, int, bool]:
@@ -142256,10 +142257,8 @@ def a_card_cannot_order_terrain_to_attack(out: Result) -> None:
         mark = len(w.bus.log)
         w.bus.emit(TurnStart(actor=who, round=1))
         now = w.bus.log[mark:]
-        fired = any(type(e).__name__ == "PowerUsed" and e.power == "m4008a4"
-                    for e in now)
-        made = sum(type(e).__name__ == "AttackRolled" and e.attacker == who
-                   for e in now)
+        fired = any(isinstance(e, PowerUsed) and e.power == "m4008a4" for e in now)
+        made = sum(isinstance(e, AttackRolled) and e.attacker == who for e in now)
         return fired, made, w.get(who, Stats) is not None
 
     fired, made, able = swings(trap=False)
