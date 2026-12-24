@@ -172424,11 +172424,16 @@ def a_dealt_hero_can_make_its_powers(out: Result) -> None:
         out.that([w.ref for w in arms] == [held], why,
                  f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
 
-    arms = [replace(P["w3678"]), replace(chargen.KI_FOCUS)]
-    belt = chargen.outfit(arms, [replace(P["w3661"])], [], spent={"w3661"})
-    out.that([w.ref for w in belt] == ["w3661"],
-             "nor may it fill the hand a hero makes its basic attack with",
-             f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
+    # An orb takes a hand, and a ki focus is worn and does not. #1966.
+    for focus, put, why in (
+            (chargen.ORB, ["w3661"],
+             "nor may it fill the hand a hero makes its basic attack with"),
+            (chargen.KI_FOCUS, [],
+             "but beside a focus that is worn there is a hand for it")):
+        arms = [replace(P["w3678"]), replace(focus)]
+        belt = chargen.outfit(arms, [replace(P["w3661"])], [], spent={"w3661"})
+        out.that([w.ref for w in belt] == put, why,
+                 f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
 
     # -- *"You can use those weapons with any power that normally requires a
     # light blade"*, `cf:rogue-scoundrel-f1s3` ----------------------------
