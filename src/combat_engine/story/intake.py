@@ -609,6 +609,8 @@ LISTED = re.compile(
 #: A thing on the list that is a trap, by what kind of thing it is.
 _A_TRAP = re.compile(r"\b(?:traps?|hazards?|sets of|statues?|"
                      r"turrets?|vortex|pillars?|sheets|mushrooms?)\b", re.I)
+#: A line that ends by saying so is on the list with no count and no letter.
+_SAYS_TRAP = re.compile(r"\b(?:traps?|hazards?)$", re.I)
 #: On the list and neither.
 _NOT_A_FOE = re.compile(r"\b(?:prisoners?|captives?)\b", re.I)
 
@@ -632,7 +634,8 @@ def _listed(text: str, *, traps: bool = False) -> list[dict]:
             if not row.strip():
                 continue
             hit = LISTED.match(row)
-            if hit is None or not (hit[1] or hit[3] or not rows):
+            if hit is None or not (hit[1] or hit[3] or not rows
+                                   or _SAYS_TRAP.search(hit[2])):
                 break
             rows.append((hit[1] or "", " ".join(hit[2].split()), bool(hit[3])))
         # **A line with no count and no letter is only believed as the first

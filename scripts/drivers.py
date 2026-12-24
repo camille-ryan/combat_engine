@@ -141745,10 +141745,12 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
              "a scene with no board refuses a trap", said or "it loaded")
 
     page = ("The Mill\nSetup\n3 mill hands  (H)\n2 sets of swinging pillars (P)\n"
-            "Falling sack trap (T)\n1 captive (C)\nThe hands sleep until\nnoon.\n")
+            "Falling sack trap (T)\n1 captive (C)\nWet floor hazard\n"
+            "The hands sleep until\nnoon.\n")
     out.that(
         [(t["count"], t["name"]) for t in intake.traps_in(page)]
-        == [(2, "swinging pillars"), (1, "Falling sack trap")]
+        == [(2, "swinging pillars"), (1, "Falling sack trap"),
+            (1, "Wet floor hazard")]
         and [f["name"] for f in intake.roster_in(page)] == ["mill hands"],
         "the importer sorts a page's list into creatures and traps, and a "
         "captive is neither",
@@ -141756,6 +141758,13 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
     )
     out.that(cast_list.find_trap("t:99999999") == "",
              "a ref that is no trap finds nothing")
+    table = cast_list._traps_by_name()
+    word = next(w for w, ref in table.items() if ref == good)
+    out.that(
+        {cast_list.find_trap(w) for w in (word, f"{word} trap", f"The {word}s")}
+        == {good},
+        "a page's word for a trap is found with a plural or with \"trap\" after it",
+    )
 
 
 def a_page_s_list_of_foes_is_read_whole(out: Result) -> None:

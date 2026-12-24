@@ -51,6 +51,7 @@ worth and the clamp should not fire at all.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from functools import lru_cache
 from random import Random
@@ -138,8 +139,10 @@ def find_trap(name: str) -> str:
         known = game().execute("SELECT 1 FROM trap WHERE ref = ?", (raw,))
         return raw if known.fetchone() else ""
     table = _traps_by_name()
-    for word in (raw, raw.removeprefix("the "), raw.removeprefix("a ")):
-        for candidate in _singulars(word):
+    # A page's list says "falling sack trap" where the row says "Falling Sacks".
+    bare = re.sub(r"\s+(?:traps?|hazards?)$", "", raw)
+    for word in (raw, raw.removeprefix("the "), raw.removeprefix("a "), bare):
+        for candidate in (*_singulars(word), word + "s"):
             if candidate in table:
                 return table[candidate]
     return ""
