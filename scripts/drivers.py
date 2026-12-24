@@ -147503,7 +147503,8 @@ def _measured(monster: str) -> tuple[Any, int]:
 def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> None:
     """Set against really using each power on the same board. One swings twice
     where it stands, one swings, moves and swings again, two move and then swing.
-    Two leave ongoing damage by the power they swing with, one by its own body.
+    Two leave ongoing damage by the power they swing with, one by its own body. Two
+    may roll one missed attack again each fight. #2129.
     """
     from combat_engine.engine import Rng
     from combat_engine.engine.cast import Cast
@@ -147513,7 +147514,7 @@ def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> No
 
     for monster, ref in (("m3472", "m3472a2"), ("m1173", "m1173a1"), ("m396", "m396a6"),
                          ("m4305", "m4305a2"), ("m2097", "m2097a2"),
-                         ("m2093", "m2093a1"), ("m6655", "m6655a6")):
+                         ("m2093", "m2093a1"), ("m6655", "m6655a6"), ("m189", "m189a4")):
         w, eid = _measured(monster)
         row = get(ref)
         if row is None or row.body is None:
