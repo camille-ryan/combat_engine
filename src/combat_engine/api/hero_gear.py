@@ -124,7 +124,7 @@ class Fixer:
         self._gear: dict[str, Gear] = {}
         # The build before any hand was kept free, or no fix could bring a shield.
         who = sheet.character
-        self.line, self.build = who.line, chargen.build_of(sheet.cls, sheet.build)
+        self.line, self.build = who.line, chargen.build_of(sheet.cls, sheet.build, sheet.chassis)
         self.options = {k: [o.ref for o in slots[f"arms:{k}:0"].options]
                         for k in ("main", "off", "far") if f"arms:{k}:0" in slots}
         if "main" in self.options:

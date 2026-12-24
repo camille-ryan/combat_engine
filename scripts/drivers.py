@@ -100505,6 +100505,161 @@ def a_feat_that_trades_takes_something(out: Result) -> None:
                  f"and {ref} takes and gives nothing where there is one class")
 
 
+def a_hero_starts_with_the_weapons_their_powers_need(out: Result) -> None:
+    """What a card asks for by name -- *"must be wielding a bow or a crossbow"*, *"with a
+    garrote"*, *"Ranged weapon"* -- a dealt hero who knows it owns, and an archer has the
+    bow in hand when the fight starts. #2091, #2093, #2094."""
+    import json
+
+    from combat_engine import chargen
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.dsl import REGISTRY, unmet_requirement
+    from combat_engine.engine.types import Keyword
+    from combat_engine.story import Party, maker
+
+    groups = {row["ref"]: set(json.loads(row["wields"])["gate_groups"]) for row in game().execute(
+        "SELECT ref, wields FROM power WHERE wields IS NOT NULL")}
+
+    def begun(cls: str, level: int, seed: int) -> tuple[Any, Any, int, Gear, set[str]]:
+        sheet = Party.of([cls], level=level, seed=seed).sheets[0]
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (5, 5))
+        Encounter(world).start()
+        return sheet, world, eid, world.need(eid, Gear), set(world.need(eid, Powers).all)
+
+    bare, asked, shots = [], 0, 0
+    for cls in chargen.CLASSES:
+        for seed in range(16):
+            sheet, _world, _eid, gear, known = begun(cls, 5, seed)
+            for ref in known:
+                row = REGISTRY.get(ref)
+                if row is None or row.cls != cls or not ref.startswith("p"):
+                    continue
+                named = set(groups.get(ref) or ())
+                shot = (row.reach.kind == "ranged" and row.reach.alt is None
+                        and Keyword.WEAPON in row.keywords)
+                asked += bool(named or shot)
+                shots += shot
+                # A mace is a light blade to a rogue whose feature says so.
+                named |= {word for word, as_ in gear.counts_as if as_ in named}
+                if named and not any(w.of_group(g) for w in gear.weapons for g in named):
+                    bare.append((cls, sheet.chassis, sheet.build, seed, ref, sorted(named)))
+                if shot and not any(w.ranged for w in gear.weapons):
+                    bare.append((cls, sheet.chassis, sheet.build, seed, ref, "a shot"))
+    out.that(asked > 200 and shots > 50 and not bare,
+             "nobody is dealt a power for a weapon they do not own",
+             f"{asked} asked, {shots} of them shots, without {len(bare)}: {bare[:3]}")
+
+    # In hand, with no draw, when the fight starts.
+    ready = {"archer": 0, "hunter": 0, "scout": 0, "bladesinger": 0}
+    slow = []
+    for cls in ("ranger", "wizard"):
+        for seed in range(40):
+            sheet, world, eid, gear, known = begun(cls, 9, seed)
+            kind = sheet.chassis if sheet.chassis in ready else (
+                "archer" if cls == "ranger" and sheet.build in ("archer", "hunter") else "")
+            if not kind:
+                continue
+            ready[kind] += 1
+            if kind in ("archer", "hunter") and gear.ranged is None:
+                slow.append((kind, seed, [w.ref for w in gear.held]))
+            for ref in {"hunter": ["p13588"], "scout": ["p13619"],
+                        "bladesinger": ["p14285"]}.get(kind, []):
+                if ref not in known or unmet_requirement(world, eid, REGISTRY[ref]):
+                    slow.append((kind, seed, ref, [w.ref for w in gear.held]))
+            if kind == "bladesinger":
+                # `cf:wizard-bladesinger-f0`: "you can use your implement powers through it."
+                # A `b` card follows another power, and waits for it.
+                cast = [r for r in known if (p := REGISTRY.get(r)) is not None
+                        and p.cls == "wizard" and not r.endswith("b")
+                        and Keyword.IMPLEMENT in p.keywords]
+                shut = [r for r in cast if unmet_requirement(world, eid, REGISTRY[r])]
+                if not cast or shut or not any(w.as_implement for w in gear.in_hand):
+                    slow.append((kind, seed, "cannot cast", shut[:3]))
+    # A feat that teaches a staff does not fill the hand a bladesinger keeps empty.
+    staff = next(r for r, p in sorted(REGISTRY.items())
+                 if "w:staff" in (p.proficiency or ()) and r.startswith("f"))
+    world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+    eid = chargen.spawn(world, chargen.Character(
+        "wizard", 9, chassis="bladesinger", race="r1", feats=[staff]), (5, 5))
+    Encounter(world).start()
+    gear = world.need(eid, Gear)
+    if ("w:staff" not in {w.ref for w in gear.weapons}
+            or unmet_requirement(world, eid, REGISTRY["p14285"])):
+        slow.append(("bladesinger", staff, [w.ref for w in gear.held]))
+    out.that(min(ready.values()) >= 3 and not slow,
+             "an archer starts with the bow in hand, a scout with two blades, and a"
+             " bladesinger with one blade, casting through it", f"{ready}, not {slow[:3]}")
+
+    # The guild's weapons, by name: a dagger is not a garrote.
+    guild = {"p13793": "w3663", "p13794": "w3594", "p13796": "w3661", "p13797": "w3662",
+             "p13798": "w3627", "p15911": "w3611", "p15912": "w3632", "p15913": "w3750"}
+    met, lacks = set(), []
+    for seed in range(60):
+        sheet, _world, _eid, gear, known = begun("assassin", 1, seed)
+        if sheet.race and chargen.RACES[sheet.race].size.value == "small":
+            continue    # A garrote takes two hands, and theirs are too small for it.
+        for ref in guild.keys() & known:
+            met.add(ref)
+            if guild[ref] not in {w.ref for w in gear.weapons}:
+                lacks.append((seed, ref, guild[ref]))
+    out.that(met == set(guild) and not lacks,
+             "an executioner owns the weapons their guild fights with",
+             f"{len(met)} of {len(guild)} powers seen, without {lacks[:3]}")
+
+    # "You lose proficiency with ... light shields. You gain proficiency with military
+    # ranged weapons." So one has a bow, and none has a power that wants the shield.
+    fork, bows, off = "option:cf:warlord-marshal-f0:archer", 0, []
+    for seed in range(60):
+        sheet, _world, _eid, gear, known = begun("warlord", 5, seed)
+        if fork not in sheet.choices:
+            continue
+        bows += 1
+        if not any(w.of_group("bow") for w in gear.weapons):
+            off.append((seed, "no bow"))
+        off += [(seed, r) for r in ("p10900",) if r in known]
+    shut = chargen.options_for("cf:warlord-marshal-f0", ["p10900"])
+    out.that(bows > 10 and not off and shut == ("plain",)
+             and chargen.options_for("cf:warlord-marshal-f0") == ("plain", "archer"),
+             "a warlord who took the bow option owns a bow, and has no power that needs a shield",
+             f"{bows} archers, not {off[:3]}, beside a shield power {shut}")
+
+    # A hero saved by an older version comes back with the powers it had. An archer who
+    # is a scout kept its shots and lost its bow, and one shot tied with a mace's swing.
+    for cls, build, kind, shots_known in (
+            ("ranger", "archer", "scout", ["p919", "p10612", "p2207"]),
+            ("seeker", "second-dex", "original", ["p12787"])):
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        old = chargen.Character(cls, 4, build=build, chassis=kind, race="r27",
+                                powers=shots_known)
+        eid = chargen.spawn(world, old, (5, 5))
+        Encounter(world).start()
+        out.that(world.need(eid, Gear).ranged is not None,
+                 f"a saved {cls} who knows shots starts with the bow in hand",
+                 f"{[w.ref for w in world.need(eid, Gear).held]}")
+
+    # Treasure goes by the same weapons, dealt or made by hand.
+    apart = [(cls, seed) for cls in ("wizard", "ranger", "assassin") for seed in range(15)
+             if maker.dealt(cls, level=6, seed=seed)
+             != Party.of([cls], level=6, seed=seed).sheets[0]]
+    out.that(not apart, "and the two ways of making one agree on it", f"{apart[:4]}")
+
+    # A build is picked for a power by its own weapons, not by one feat's luck.
+    was, wrong = chargen.SCORED_CHOICES, []
+    try:
+        for chargen.SCORED_CHOICES in (True, False):
+            for ref in ("p160", "p459", "p4394", "p10699", "p10704"):
+                leg = chargen.build_of("ranger", chargen.build_for("ranger", ref))
+                if not any(w.ranged for w in leg.weapons):
+                    wrong.append((chargen.SCORED_CHOICES, ref, leg.name))
+    finally:
+        chargen.SCORED_CHOICES = was
+    out.that(not wrong, "a power that needs a bow is given to a build that starts with one",
+             f"{wrong}")
+
+
 def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
     """PHB p.28: the scores go up before the feat is picked, and the race's +2 is in
     them. So a prerequisite asks for the number on the board. #1989."""
@@ -171572,7 +171727,7 @@ def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
     out.that(held("w3611", "w3623", []) == ["w3623"], "a better one is held")
     out.that(held("w3610", "w3623", []) == ["w3610"],
              "but `w3610` in both hands is as good")
-    out.that(held("w3610", "w3623", [], other=chargen.ROD) == ["w:rod", "w3623"],
+    out.that(held("w3610", "w3623", [], other=chargen.ROD) == ["w3623", "w:rod"],
              "unless an implement has the other hand",
              f"{held('w3610', 'w3623', [], other=chargen.ROD)}")
     def alone(*own: str) -> bool:
@@ -182896,6 +183051,11 @@ DRIVERS = {
     "question_words": (
         a_question_reads_in_words,
         "numbers read as numbers and a no says no, in every question on the page",
+    ),
+    "own_gear": (
+        a_hero_starts_with_the_weapons_their_powers_need,
+        "a dealt hero owns the weapons its powers name, and starts with the right one"
+        " (#2091)",
     ),
     "same_hero": (
         a_hero_is_the_same_in_every_fight,

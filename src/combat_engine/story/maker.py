@@ -363,7 +363,7 @@ def interview(
             # `build_of(cls, "")` is what every dealt character takes.
             default=_index_of(options, build.name),
         )
-        build = chargen.build_of(cls, options[answer(question)].ref)
+        build = chargen.build_of(cls, options[answer(question)].ref, chassis)
         if question.meant:
             default_build = ""
 
@@ -566,6 +566,7 @@ def interview(
         asdict(magic)
         for magic in chargen.treasure(
             chargen.Character(cls, level, build=build.name, race=race,
+                              chassis=chassis,
                               powers=list(kept), feats=list(taken),
                               arms=tuple(arms)),
             Random(f"{seed}:{cls}:gear"),
