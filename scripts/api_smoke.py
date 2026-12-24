@@ -1356,6 +1356,16 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
             odd.append((seed, word, guess["hero"]["holds"]))
     check.that(not odd, "a guessed fighter holds the weapon the page suggests", str(odd[:3]))
 
+    # What a theme's page asks for, as printed, and the part no sheet can answer.
+    asked = [o for o in options("theme") if o["wants"]]
+    check.that(len(asked) == (23 if names else 0),
+               "a theme that prints what it asks for says so, and only with names on",
+               f"{len(asked)} {[o['ref'] for o in asked][:3]}")
+    blind = {o["ref"]: o["unchecked"] for o in options("theme") if o["unchecked"]}
+    check.that(len(blind) == 5 and "alignment" in blind.get("x7_973", "")
+               and "gender" in blind.get("x7_998", "") and "x7_1017" not in blind,
+               "and what the game keeps on no hero is said to be unchecked", str(sorted(blind)))
+
     # A theme's later powers are on the Powers step, in a slot of their own kind.
     grown = server.post("/api/hero/draft", {"level": 3, "seed": 3, "answers": {
         "class:0": "fighter", "chassis:0": "weaponmaster", "theme:0": "x7_918"}})

@@ -23567,6 +23567,7 @@ def a_heros_past_is_the_players_to_choose(out: Result) -> None:
 
     from combat_engine import chargen
     from combat_engine.chargen import themes
+    from combat_engine.db import localisation
     from combat_engine.engine import World
     from combat_engine.engine.components import Mods, Powers
     from combat_engine.engine.events import Bus
@@ -23614,6 +23615,19 @@ def a_heros_past_is_the_players_to_choose(out: Result) -> None:
              and not themes.lacks("x7_1017", "r7", "bard", ["Diplomacy"])
              and "skill" in themes.lacks("x7_1017", "r7", "bard", []),
              "a theme for some people, classes or skills says which is missing")
+    printed = {r: str((localisation().get(r) or {}).get("prerequisite") or "").lower()
+               for r in themes.themes()}
+    kept_nowhere = {r: "alignment" if "alignment" in s or "unaligned" in s else "gender"
+                    for r, s in printed.items()
+                    if any(w in s.replace(",", " ").split()
+                           for w in ("alignment", "unaligned", "male", "female"))}
+    out.that(kept_nowhere == themes.UNSEEN,
+             "and the ones that ask for what no sheet holds are the ones their pages say",
+             f"{kept_nowhere} {themes.UNSEEN}")
+    listed = {r for r, s in printed.items() if s}
+    out.that(listed == {*themes.NEEDS, *themes.UNSEEN},
+             "and a theme is checked, or said to be unchecked, just when its page asks",
+             str(sorted(listed ^ {*themes.NEEDS, *themes.UNSEEN})))
 
 
 def forgoing_a_pact_boon_ends_its_payout(out: Result) -> None:

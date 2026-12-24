@@ -653,8 +653,18 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
         facts = ("What it gives at level 1 is not in the game yet. "
                  "Its later powers can take the place of a class power.")
         brief = "Nothing at level 1 yet."
-    return dto.HeroOptionDTO(ref=ref, label=wire.power(ref), facts=facts, brief=brief,
-                             powers=powers, why=" ".join(why))
+    unseen = themes.UNSEEN.get(ref)
+    return dto.HeroOptionDTO(
+        ref=ref, label=wire.power(ref), facts=facts, brief=brief,
+        powers=powers, why=" ".join(why), wants=_wants(ref),
+        unchecked=f"It asks for a certain {unseen}. The game does not keep that, "
+                  "so it is up to you." if unseen else "")
+
+
+def _wants(ref: str) -> str:
+    """What the page itself asks for, or `""` with names off or none on this machine."""
+    row = localisation().get(ref) if names_enabled() else None
+    return str((row or {}).get("prerequisite") or "").strip()
 
 
 def _either(words: list[str]) -> str:

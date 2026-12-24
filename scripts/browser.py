@@ -1322,7 +1322,16 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that(len(told) == 1 and "Only for" in told[0]
                and page.locator(".pick.grey[data-ref=x7_877]").count() == 1,
                "a theme for other people is grey, and picking it warns", str(told))
+    pick("x7_998")
+    asks = page.locator("#detail .pick-wants").all_inner_texts()
+    free = page.locator("#detail .pick-unchecked").all_inner_texts()
+    check.that([a.startswith("Asks for: ") for a in asks] == [True]
+               and len(free) == 1 and "gender" in free[0],
+               "a theme's card has what it asks for, and which part nobody checks",
+               f"{len(asks)} {free}")
     pick("x7_918")
+    check.that(page.locator("#detail .pick-wants, #detail .pick-unchecked").count() == 0,
+               "and one that asks for nothing has neither line")
 
     # Several picks from one list: counted, never swapped behind the player's back.
     step("Skills")

@@ -587,6 +587,10 @@ class HeroOptionDTO(BaseModel):
     suits: bool = True
     #: Why this hero could not use it as things stand. It may still be picked.
     why: str = ""
+    #: What its page asks for, as printed. Empty with names off.
+    wants: str = ""
+    #: The part of that which no sheet holds, in our own words.
+    unchecked: str = ""
     fixes: list[HeroFixDTO] = Field(default_factory=list)
     #: It cannot be picked at all; `why` says why not.
     closed: bool = False

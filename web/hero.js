@@ -225,6 +225,8 @@ function whole(b, group, option) {
   if (option.both) tags.append(div("pick-tag both-tag", "Raises both"));
   if (option.follows) tags.append(div("pick-tag", `Builds on ${option.follows}`));
   if (option.facts) b.append(div("pick-facts", option.facts));
+  if (option.wants) b.append(div("pick-wants", `Asks for: ${option.wants}`));
+  if (option.unchecked) b.append(div("pick-unchecked", option.unchecked));
   if (option.why) b.append(div("pick-why", option.why));
   for (const line of option.leads) b.append(div("pick-leads", line));
   if (option.text) b.append(div("pick-text", option.text));
@@ -401,7 +403,7 @@ function choices(group) {
     const found = all.filter(
       (o) =>
         (!shelf || o.shelf === shelf || o.shelves.includes(shelf)) &&
-        (!word || `${o.label} ${o.facts} ${o.why} ${o.leads.join(" ")} ${o.text} ${o.powers.map((p) => `${p.name} ${p.text}`).join(" ")}`.toLowerCase().includes(word)),
+        (!word || `${o.label} ${o.facts} ${o.why} ${o.wants} ${o.leads.join(" ")} ${o.text} ${o.powers.map((p) => `${p.name} ${p.text}`).join(" ")}`.toLowerCase().includes(word)),
     );
     const shown = whole || state.open.has(id) ? found
       : found.filter((o, i) => i < FIRST || group.slots.some((s) => s.picked === o.ref));
