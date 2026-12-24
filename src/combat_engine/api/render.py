@@ -1135,6 +1135,20 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     )
 
 
+def _answer(session: Session, option: object) -> str:
+    """An answer in words. A blank one is how the engine writes no to a reaction."""
+    if option == "":
+        return "No"
+    if isinstance(option, bool):
+        return "Yes" if option else "No"
+    said = str(option)
+    # `p1#2` is `p1` as a feat of the hero's has changed it.
+    ref, _, changed = said.partition("#")
+    if get(ref) is not None:
+        return session.wire.power(ref) + (f", changed ({changed})" if changed else "")
+    return session.wire.in_text(said)
+
+
 def pending(session: Session) -> dto.PendingDTO | None:
     q = session.gate.question
     if q is None:
@@ -1142,7 +1156,7 @@ def pending(session: Session) -> dto.PendingDTO | None:
     wire = session.wire
     answers = []
     for i, option in enumerate(q.options):
-        if isinstance(option, int):
+        if isinstance(option, int) and not isinstance(option, bool) and q.kind != "amount":
             answers.append(
                 dto.PendingAnswerDTO(index=i, label=_name(session, option), actor=wire.id(option))
             )
@@ -1151,11 +1165,11 @@ def pending(session: Session) -> dto.PendingDTO | None:
                 dto.PendingAnswerDTO(index=i, label=f"{option}", squares=[option])
             )
         else:
-            answers.append(dto.PendingAnswerDTO(index=i, label=str(option)))
+            answers.append(dto.PendingAnswerDTO(index=i, label=_answer(session, option)))
     return dto.PendingDTO(
         kind=q.kind,
         chooser=wire.id(q.chooser) or str(q.chooser),
-        prompt=q.prompt,
+        prompt=wire.in_text(q.prompt),
         answers=answers,
         default=0,
     )

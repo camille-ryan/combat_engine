@@ -229,7 +229,8 @@ def augment(c: Cast, *offers: int) -> int:
     lent = _lenders(c)
     costs = set(offers or (2, 1)) | {cost for cost, _ in lent}
     afford = sorted((n for n in costs if n <= c.points()), reverse=True)
-    picked = c.choose([*afford, 0], "power points to augment")
+    # Asked as an amount, or the page reads each number as a creature's id. #2062.
+    picked = c.world.decide(c.me, "amount", [*afford, 0], "power points to augment")
     spent = c.spend_points(picked) if picked else 0
     c.augment_spend = spent
     _LAST[(c.me, c.ref)] = spent
