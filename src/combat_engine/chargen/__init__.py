@@ -11882,8 +11882,10 @@ def lead_with(carried: list[Weapon], belt: Sequence[Weapon],
     # #2093.
     basic = "rba" if arms and arms[0].ranged else BASIC
     rows = [get(basic), *(
+        # A power the class page itself hands over is level 0, and counts where it
+        # says what to hold: a scout's needs two blades. The basic attacks do not.
         p for ref in known if (p := get(ref)) is not None
-        and p.level > 0 and (p.attack is not None or p.requires is not None))]
+        and ((p.level > 0 and p.attack is not None) or p.requires is not None))]
     waived = tuple(counts_as)
 
     def dead(first: Weapon) -> tuple[int, bool]:
