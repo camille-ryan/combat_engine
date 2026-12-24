@@ -31,7 +31,7 @@ from functools import lru_cache
 from html import unescape
 from pathlib import Path
 
-from combat_engine.db import GAME, NAMES, SOURCE, localisation
+from combat_engine.db import FROM_A_BOOK, GAME, NAMES, SOURCE, localisation
 
 from . import feat, item, sanitise, wields
 from . import monster as monster_parser
@@ -1455,6 +1455,8 @@ class Report:
     #: capitalisation-shaped matcher over a column the importer has
     #: already lower-cased. #1736.
     immune_refs: int = 0
+    #: Creatures only an adventure prints. #2001.
+    book_creatures: int = 0
     #: How many trap blocks print an initiative **modifier**. Reported
     #: separately from `traps` because the gap between them is the number
     #: that matters: a NULL in that column covers both "names no
@@ -1924,6 +1926,8 @@ def build() -> Report:
     # the text is a column `_monster` wrote long before either existed.
     # `#1736`.
     report.immune_refs = _immune_names(out, names)
+    # After every pass that swaps a name for a ref: these hold none.
+    report.book_creatures = _book_creatures(out, names)
 
     out.execute(
         "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -1937,6 +1941,54 @@ def build() -> Report:
     localisation.cache_clear()
     report.names = len(names)
     return report
+
+
+def _book_creatures(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]],
+) -> int:
+    """Creatures an adventure prints and the compendium lacks. #2001.
+
+    Written by hand in `book_creatures.json`: numbers, and our own words for
+    what each power does. A race is written as its ref, since its name may
+    not be in the file. Any clash of numbers stops the build.
+    """
+    top = out.execute("SELECT max(id) FROM monster").fetchone()[0] or 0
+    if top >= FROM_A_BOOK:
+        raise SystemExit(f"the compendium now numbers a creature {top}, and "
+                         f"{FROM_A_BOOK} up is for creatures out of a book")
+    held = json.loads(
+        (Path(__file__).parent / "book_creatures.json").read_text())
+    for ref, entry in held.items():
+        number = int(ref.removeprefix("m"))
+        if number < FROM_A_BOOK:
+            raise SystemExit(f"{ref} is a compendium number")
+        rank = entry["row"]["rank"]
+        row = {
+            "minion": int(rank == "minion"), "elite": int(rank == "elite"),
+            "solo": int(rank == "solo"), "leader": 0, "regeneration": 0,
+            "modes": {}, "resist": {}, "vulnerable": {}, "immune": [],
+            "book": "", "dialect": "earlier", "score": 1.0, "conjuration": 0,
+            "regen_unless_damaged_by": [], "regen_unless_struck_by": "",
+        } | entry["row"] | {"ref": ref, "id": number}
+        row["kind"] = _race_word(row["kind"], names)
+        row["keywords"] = [_race_word(w, names) for w in row["keywords"]]
+        _insert(out, "monster", row)
+        for idx, power in enumerate(entry["powers"]):
+            _insert(out, "monster_power", {
+                "recharge": 0, **power, "ref": f"{ref}a{idx}",
+                "monster_ref": ref, "idx": idx})
+    return len(held)
+
+
+def _race_word(word: str, names: dict[str, dict[str, str]]) -> str:
+    return names[word]["name"].lower() if re.fullmatch(r"r\d+", word) else word
+
+
+def _insert(out: sqlite3.Connection, table: str, row: dict) -> None:
+    said = [json.dumps(v) if isinstance(v, (dict, list)) else v
+            for v in row.values()]
+    out.execute(f"INSERT INTO {table} ({', '.join(row)}) "
+                f"VALUES ({', '.join('?' * len(row))})", said)
 
 
 #: Stat lines the local compendium has wrong, and what the published block
@@ -7397,7 +7449,7 @@ def _granted_by(out: sqlite3.Connection) -> int:
     # grant lost for a word order.
     grant = _re.compile(
         r"(?:gains? the|you gain|summon (?:a|the))\s+(?:the\s+)?"
-        r"(?:power\s+)?(p\d+)\b", _re.I)
+        r"(?:power\s+)?(p\d+\b(?:(?:,\s*|\s+)(?:and\s+)?p\d+\b)*)", _re.I)
     narrowed: dict[str, set[str]] = {}
     wide: set[str] = set()
     rows = out.execute(
@@ -7405,7 +7457,9 @@ def _granted_by(out: sqlite3.Connection) -> int:
     ).fetchall()
     for cls, build, spec in rows:
         where = (build or "").strip()
-        for ref in {m.group(1) for m in grant.finditer(spec or "")}:
+        # "the X, Y, and Z powers" hands over all three. #1937.
+        for ref in {r.lower() for m in grant.finditer(spec or "")
+                    for r in _re.findall(r"p\d+", m.group(1), _re.I)}:
             if not where:
                 wide.add(ref)
                 continue

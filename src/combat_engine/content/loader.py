@@ -13,7 +13,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from combat_engine.db import game
+from combat_engine.db import FROM_A_BOOK, game
 from combat_engine.engine import (
     AC,
     FORT,
@@ -1100,7 +1100,7 @@ def pick(
     lo, hi = max(lo, floor_), min(hi, floor_ + 9)    # ...10, 20, 30
     sql = ("SELECT ref FROM monster "
            f"WHERE level BETWEEN ? AND ? AND minion = {1 if minion else 0} "
-           "AND conjuration = 0")
+           f"AND conjuration = 0 AND id < {FROM_A_BOOK}")
     params: list = [lo, hi]
     if role:
         sql += " AND role = ?"
