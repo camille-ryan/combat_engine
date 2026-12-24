@@ -146163,6 +146163,87 @@ def one_refs_effect_is_not_anothers(out: Result) -> None:
     out.that(not D.running(w, eid, "m1091a1"), "and not as another power's", f"{laid}")
 
 
+def a_square_is_paid_for_only_while_the_attack_is_to_come(out: Result) -> None:
+    """`reach_gained` pays a creature for ending where it can attack better.
+
+    That holds while it still has its attack. A charge is the attack, and a second
+    move costs it, so neither may be paid. #2084: a wizard at full health charged
+    with an orb in hand, for the spells it could cast from there next turn.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Team, Usage
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    def board(turn: str, gap: int, moved: bool) -> Any:
+        """A wizard and `m100`, a brute, `gap` squares apart."""
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        hero = chargen.spawn(world, chargen.Character("wizard", 5, []), (3, 6))
+        brute = loader.spawn(world, "m100", (3 + gap, 6), team=Team.ENEMY)
+        threat.clear()
+        D.forget()
+        enc = Encounter(world)
+        enc.start()
+        who = hero if turn == "wizard" else brute
+        for _ in range(3):
+            if world.turn == who:
+                break
+            enc.advance()
+        # At-will spells only, so nothing big hides what the square is paid.
+        known = must(world.get(hero, Powers), "the wizard's powers")
+        for ref in known.known:
+            row = get(ref)
+            if row is not None and row.usage in (Usage.ENCOUNTER, Usage.DAILY):
+                known.used[ref] = 99
+        if moved:
+            must(world.get(who, Budget), "a budget").move = 0
+        return world, enc, who, legal(world, enc, who)
+
+    pol = D.DoctrinePolicy()
+
+    def paid(at: Any, one: Any) -> float:
+        return pol.weighed(at[0], at[1], at[2], one).get("reach_gained", 0.0)
+
+    fresh, spent = board("wizard", 6, False), board("wizard", 6, True)
+    first = [a for a in fresh[3] if a.kind == "move"]
+    second = [a for a in spent[3] if a.kind == "move"]
+    charges = [a for a in fresh[3] if a.kind == "charge"]
+    ends = {a.dest for a in charges}
+    out.that(bool(ends) and any(paid(fresh, a) > 5 for a in first if a.dest in ends),
+             "a first move to a square the wizard can cast better from is paid for it,"
+             " and a charge ends in the same square",
+             f"{[(a.dest, round(paid(fresh, a), 1)) for a in first if a.dest in ends]}")
+    out.that(bool(charges) and not any(paid(fresh, a) for a in charges),
+             "**a charge is not**: it is the attack (#2084)",
+             f"{[(a.dest, round(paid(fresh, a), 1)) for a in charges]}")
+    out.that({a.dest for a in second} == {a.dest for a in first}
+             and not any(paid(spent, a) for a in second),
+             "**nor is a second move**, which costs the attack",
+             f"{sorted({round(paid(spent, a), 1) for a in second})}")
+
+    def best(at: Any, *kinds: str) -> float:
+        return max(pol.score(at[0], at[1], at[2], a) for a in at[3] if a.kind in kinds)
+
+    out.that(best(spent, "power") > best(spent, "charge") + 5,
+             "so a wizard with only its at-will spells left still casts one before"
+             " it charges",
+             f"spell {best(spent, 'power'):.1f}, charge {best(spent, 'charge'):.1f}")
+
+    near, far = board("brute", 5, False), board("brute", 9, True)
+    chose = pol.act(near[0], near[1], near[2], near[3])
+    out.that(chose.kind == "charge",
+             "a brute five squares off still charges", f"{chose}")
+    chose = pol.act(far[0], far[1], far[2], far[3])
+    out.that(chose.kind in ("move", "run"),
+             "and one too far to reach anybody still spends its attack on a second"
+             " move", f"{chose}")
+
+
 def a_power_that_charges_is_worth_what_its_charge_does(out: Result) -> None:
     """Nobody charges the enemy beside them, and the measuring board starts there.
     A power that swings where it stands must not be given the room.
@@ -185278,6 +185359,10 @@ DRIVERS = {
     "an_attack_through_another_is_averaged": (
         an_attack_made_through_another_power_is_worth_its_average,
         "a power that attacks through another is worth what it does on average (#2004)",
+    ),
+    "a_square_is_paid_once": (
+        a_square_is_paid_for_only_while_the_attack_is_to_come,
+        "a charge or a second move is not paid for attacks from where it ends (#2084)",
     ),
     "a_charge_needs_room": (
         a_power_that_charges_is_worth_what_its_charge_does,
