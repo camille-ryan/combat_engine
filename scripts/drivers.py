@@ -180805,8 +180805,8 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
     def numbered(lines: list[str]) -> str:
         return "\n\n".join(f"{n}. {x}" for n, x in enumerate(lines, 1))
 
-    def reads(page: str, starts: str = "if",
-              does: str = "ring the bell") -> gist.Gist | None:
+    def reads(page: str, starts: str = "if", does: str = "ring the bell",
+              copied: str = LINE) -> gist.Gist | None:
         def answer(_role: object, _messages: object, schema: dict,
                    *, tag: str = "") -> dict:
             have = schema["properties"]
@@ -180822,7 +180822,7 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
                      "theme": ""}], "danger": "easy", "arrives_later": "",
                         "goal": "", "special": ""}
             if "trigger" in have:
-                return {"quote": LINE, "trigger": does}
+                return {"quote": copied, "trigger": does}
             if "wants" in have:
                 return {"wants": "quiet", "doing": "", "hides": ""}
             return {"stance": "fight", "quote": "", "answer": "starts",
@@ -180836,8 +180836,8 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
         finally:
             llm.structured = real
 
-    def sets_off(page: str) -> str:
-        got = reads(page)
+    def sets_off(page: str, copied: str = LINE) -> str:
+        got = reads(page, copied=copied)
         return next((p["trigger"] for p in got.people), "nobody") if got else "none"
 
     plot = numbered(STEPS)
@@ -180867,6 +180867,37 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
              and wild is not None and len(wild.foes) == 1,
              "somebody the plot says is attacked by the heroes still does not "
              "start the fight")
+
+    # A page of a book with monsters' numbers on it. The line is the same; what
+    # the rest of its sentence says is not.
+    CUT = LINE[:-1]
+    rules = {
+        "damage": f"The keeper sleeps. {CUT}, dealing 1d6 extra damage.",
+        "a bare die": f"The keeper sleeps. {CUT} and stay for d4 rounds.",
+        "a bonus": f"The keeper sleeps. {CUT} with a +2 power bonus.",
+        "a penalty": f"The keeper sleeps. {CUT}, who take a \u22122 penalty.",
+        "dice first": "The keeper sleeps. After 1d4 rounds, if the heroes "
+                      "ring the bell, he comes.",
+        "a heading first": f"Bell: {CUT}\nand deals 2d8 damage.",
+    }
+    first = LINE.split(",")[0]
+    got = {why: sets_off(f"# The Tower\n\n{page}", first)
+           for why, page in rules.items()}
+    out.that(not any(got.values()),
+             "a sentence that rolls dice or gives a bonus says what a power "
+             "does, and sets nobody off", f"{ {k: v for k, v in got.items() if v} }")
+    beside = {
+        "the sentence before": f"It deals 1d6 damage. {LINE}",
+        "the sentence after": f"{LINE} It deals 1d6 damage.",
+        "the paragraph before": f"Attack +7, 2d6 + 4 damage\n\n{LINE}",
+        "the paragraph after": f"{CUT}\n\nMace 1d8 damage",
+        "a plain number": f"{CUT}, with 12 men and 3 dogs.",
+    }
+    got = {why: sets_off(f"# The Tower\n\n{page}", first)
+           for why, page in beside.items()}
+    out.that(all(v == "ring the bell" for v in got.values()),
+             "and dice in the sentence or paragraph beside it do not count",
+             f"{ {k: v for k, v in got.items() if v != 'ring the bell'} }")
 
 
 def an_imported_scene_never_shows_the_players_the_notes(

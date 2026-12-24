@@ -328,6 +328,8 @@ def reader(role: llm.Role,
         hit = ground(told.get("quote", ""), body)
         if not hit or (not plot and _in_outline(body.find(hit[0]), body)):
             return ""
+        if _is_rules(body.find(hit[0]), body):
+            return ""
         return " ".join(told["trigger"].split()).rstrip(".")
 
     def person(name: str, body: str) -> dict[str, str]:
@@ -434,6 +436,23 @@ def _in_outline(at: int, page: str) -> bool:
                 and sum(bool(_HEROES.search(s)) for s in steps) * 2 > len(run)):
             return True
     return False
+
+
+_DICE = re.compile(r"\b\d*d\d+\b"
+                   r"|[+\u2212-]\d+ (?:[\w-]+ ){0,2}(?:bonus|penalty)\b", re.I)
+
+
+def _is_rules(at: int, page: str) -> bool:
+    """Does the sentence at this spot roll dice or give a bonus?
+
+    A page with a monster's numbers on it has an `if` in every power: *ends
+    its move four squares away, deals 1d6 extra*. That is what the power
+    does, not what makes anybody attack. #1870.
+    """
+    ends = [m.end() for m in re.finditer(r"[.!?:]\s+(?=[A-Z\"\u201c])|\n\s*\n", page)]
+    start = max((e for e in ends if e <= at), default=0)
+    stop = min((e for e in ends if e > at), default=len(page))
+    return bool(_DICE.search(page[start:stop]))
 
 
 def _just_attacked(trigger: str) -> bool:
