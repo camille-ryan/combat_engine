@@ -41,8 +41,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import lru_cache
 from itertools import pairwise, product
+from typing import TYPE_CHECKING
 
 from .types import Cover, Size
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 Square = tuple[int, int]
 Point = tuple[float, float]
@@ -95,6 +99,7 @@ def neighbours(sq: Square) -> tuple[Square, ...]:
     return tuple((x + dx, y + dy) for dx, dy in STEPS)
 
 
+@lru_cache(maxsize=1 << 14)
 def footprint(origin: Square, size: Size) -> frozenset[Square]:
     """The squares a creature of `size` standing at `origin` occupies.
 
@@ -112,6 +117,20 @@ def spread(squares: frozenset[Square] | set[Square], radius: int) -> frozenset[S
     This is how reach works for a creature bigger than one square, and how a
     close burst measures from a body rather than from a point.
     """
+    # Remembered for one square only. Two equal sets can list their squares in
+    # different orders, so an answer kept for a set would depend on who asked first.
+    if len(squares) == 1:
+        (only,) = squares
+        return _spread_one(only, radius)
+    return _spread(squares, radius)
+
+
+@lru_cache(maxsize=1 << 14)
+def _spread_one(square: Square, radius: int) -> frozenset[Square]:
+    return _spread((square,), radius)
+
+
+def _spread(squares: Iterable[Square], radius: int) -> frozenset[Square]:
     out: set[Square] = set()
     for sx, sy in squares:
         for dx in range(-radius, radius + 1):

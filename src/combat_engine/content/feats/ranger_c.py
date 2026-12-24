@@ -571,7 +571,7 @@ def f2417(c: Cast) -> None:
     watcher's *reach*, never when it merely leaves a threatened square:
     `left` is computed against the destination, so a step from one
     square adjacent to an enemy to another provokes nothing from that
-    enemy for anybody. `risk_along` and `_provokes_step` make the same
+    enemy for anybody. `risk_along` and `reachable` make the same
     test, so the interface and the pathfinder agree with it.
 
     **Unmarked, and that is the fix rather than a concession.** It was
