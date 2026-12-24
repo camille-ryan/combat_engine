@@ -528,6 +528,14 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         else:
             facts, text = _power(ref)
             more["usage"] = _usage(ref)
+    elif q.key == "opens" and ref in chargen.SUPERIOR:
+        label, facts = wire.item(ref), hero_gear.implement_facts(ref)
+        more["shelf"] = _title(chargen.SUPERIOR[ref].slug)
+    elif q.key == "opens" and get(ref) is not None:
+        label, (facts, text) = wire.power(ref), _power(ref)
+        more["usage"] = _usage(ref)
+    elif q.key == "opens" and ref not in chargen.PRINTED:
+        label = _title(ref)
     elif q.key in ("arms", "opens"):
         arm = chargen.PRINTED[ref]
         label, facts, more["shelf"] = (
@@ -1009,7 +1017,7 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
                 group.suggested = []
     gains = [dto.GainDTO(
         what={"rise": "Goes up by 1", "power": "You learn", "feat": "Your new feat",
-              "opens": "You learn to use", "fork": "Your class gives you",
+              "opens": "Your feat gives you", "fork": "Your class gives you",
               "known": "You learn", "ready": "Ready for a fight"}[q.key],
         name=_said(slot, picked[slot], wire), guess=slot not in standing)
         for slot, q, _, _ in asked.slots if q.key not in ("out", "in")]
@@ -1041,9 +1049,9 @@ def _said(slot: str, ref: str, wire: Wire) -> str:
     if key == "fork":
         return _fork(ref, wire)[0]
     if key in ("power", "known", "ready", "feat", "race", "trait", "borrow", "background",
-               "theme") or (key in ("out", "in") and get(ref) is not None):
+               "theme") or (key in ("out", "in", "opens") and get(ref) is not None):
         return _trait_name(ref) or wire.power(ref)
-    if key == "item":
+    if key == "item" or ref in chargen.SUPERIOR:
         return wire.item(ref)
     if ref in chargen.PRINTED:
         return _title(chargen.PRINTED[ref].slug)

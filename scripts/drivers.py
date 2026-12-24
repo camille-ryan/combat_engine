@@ -101399,6 +101399,78 @@ def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
              "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
 
 
+def a_choice_printed_on_a_feat_is_the_players(out: Result) -> None:
+    """`f2624`: *"The implement must be of a type you are already able to use."* The
+    dealer draws one in the hero's own kind, and a player is asked, as with every
+    feat that says *"of your choice"*. #2122."""
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.api import hero_gear
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.story import maker
+
+    printed = {r["name"].lower(): (r["implements"] or "").lower() for r in game().execute(
+        "SELECT name, implements FROM class")}
+
+    def allowed(cls: str, ref: str) -> bool:
+        kind = chargen.SUPERIOR_BASE[ref].removeprefix("w:").replace("-", " ")
+        return kind in printed.get(cls, "")
+
+    # -- the dealer: a hero with the feat, on the board ------------------------
+    wrong, none, cast = [], [], 0
+    for cls, line in chargen.CLASSES.items():
+        for build in chargen.BUILDS[cls]:
+            own = {w.ref for w in chargen.starting_arms(line, build, "r1")
+                   if w.ref in chargen.IMPLEMENTS}
+            for seed in (1, 2):
+                world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+                eid = chargen.spawn(world, chargen.Character(
+                    cls, 1, build=build.name, race="r1", feats=["f2624"]), (3, 3))
+                got = [w.ref for w in world.need(eid, Gear).weapons
+                       if w.ref in chargen.SUPERIOR]
+                if not own and not chargen.implements_of(cls):
+                    none += got
+                elif own:
+                    cast += 1
+                    if len(got) != 1 or not allowed(cls, got[0]) \
+                            or chargen.SUPERIOR_BASE[got[0]] not in own:
+                        wrong.append((cls, build.name, got))
+    out.that(cast > 60 and not wrong, "it is of the kind the hero already carries",
+             f"{cast} heroes, wrong {wrong[:4]}")
+    out.that(not none, "a class that uses no implement is taught none", f"{none[:4]}")
+
+    # -- the player ---------------------------------------------------------------
+    def asked(cls: str, feat: str, **more: str) -> tuple[list[str], Any]:
+        said = {"class:0": cls, "race:0": "r1", "feat:0": feat,
+                **{f"opens:{feat}:0": v for v in more.values()}}
+        slots = [s for step in page.draft(1, 3, "none", said).steps
+                 for g in step.groups for s in g.slots if s.id == f"opens:{feat}:0"]
+        return ([o.ref for o in slots[0].options] if slots else [],
+                page._run(1, 3, page._group("none")[0], said)[0])
+
+    offers, _ = asked("wizard", "f2624")
+    kinds = list(dict.fromkeys(chargen.SUPERIOR_BASE[r] for r in offers))
+    out.that(len(kinds) == 4 and all(allowed("wizard", r) for r in offers),
+             "a wizard is asked, of the four kinds a wizard may use", f"{kinds}")
+    _, sheet = asked("wizard", "f2624", pick=offers[-1])
+    world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(9))
+    gear = world.need(chargen.spawn(world, sheet.character, (3, 3)), Gear)
+    out.that([w.ref for w in gear.weapons if w.ref in chargen.SUPERIOR] == [offers[-1]],
+             "and has the one they picked", f"{offers[-1]} {[w.ref for w in gear.weapons]}")
+    for cls, feat in (("rogue", "f2694"), ("cleric", "f1960"), ("fighter", "f178")):
+        offers, _ = asked(cls, feat)
+        _, sheet = asked(cls, feat, pick=offers[2])
+        out.that(f"option:{feat}:{offers[2]}" in sheet.choices,
+                 f"{feat} asks too, and the answer is kept", f"{sheet.choices}")
+    out.that({k for k in chargen.BUILD_OPTIONS if re.fullmatch(r"f\d+", k)}
+             == set(maker.FEAT_ASKS), "no feat with a choice is left out")
+    said = [hero_gear.implement_facts(r) for r in chargen.SUPERIOR]
+    out.that(all(said) and len(set(said)) > 20, "each implement's card says what it does",
+             f"{said[:3]}")
+
+
 def a_dealt_power_uses_what_the_build_is_good_at(out: Result) -> None:
     """`p7398` attacks with Strength and adds the *Charisma* modifier to a heal. A
     warlord of Strength and Intelligence is offered it, and is not dealt it while
@@ -185441,6 +185513,10 @@ DRIVERS = {
     "inside_choices": (
         a_class_asks_for_the_choices_inside_it,
         "a choice printed inside a class is asked for and kept (#2008)",
+    ),
+    "feat_choice": (
+        a_choice_printed_on_a_feat_is_the_players,
+        "a choice printed on a feat is asked, and drawn from what the hero can use (#2122)",
     ),
     "power_fit": (
         a_dealt_power_uses_what_the_build_is_good_at,

@@ -8256,9 +8256,38 @@ WAIVED_FEATS: frozenset[str] = frozenset({
     "cf:assassin-executioner-f5",
 })
 
+@cache
+def implements_of(cls: str) -> tuple[str, ...]:
+    """The kinds of implement a class may use, off its own printed line."""
+    from combat_engine.db import game
+
+    row = game().execute(
+        "SELECT implements FROM class WHERE lower(name) = ?", (cls,)).fetchone()
+    printed = (row["implements"] or "").lower() if row is not None else ""
+    return tuple(ref for ref in IMPLEMENTS
+                 if ref.removeprefix("w:").replace("-", " ") in printed)
+
+
+def superiors_for(cls: str, build: Build, race: str = "", arms: Iterable[str] = (),
+                  feats: Iterable[str] = (), *, every: bool = False) -> tuple[str, ...]:
+    """What `f2624` may teach: *"The implement must be of a type you are already
+    able to use."* The kind in hand if there is one, else any the class or a feat
+    allows. `every` is all of them, the kind in hand first: a player's list. #2122.
+    """
+    line = CLASSES.get(cls)
+    held = [w.ref for w in starting_arms(line, build, race, tuple(arms))
+            if w.ref in IMPLEMENTS] if line is not None else []
+    opened = [w.ref for w in proficiency(feats) if w.ref in IMPLEMENTS]
+    kinds = list(dict.fromkeys([*held, *implements_of(cls), *opened]))
+    if held and not every:
+        kinds = held
+    return tuple(ref for kind in kinds for ref in SUPERIOR if SUPERIOR_BASE[ref] == kind)
+
+
 def _build_options(taken: list[str], rng: Random | None = None,
                    leg: str = "", *, key: str = "",
-                   pinned: tuple[str, ...] = ()) -> set[str]:
+                   pinned: tuple[str, ...] = (),
+                   usable: tuple[str, ...] | None = None) -> set[str]:
     """`option:<ref>:<value>` for every row the build took that asks one.
 
     **`leg` is passed through for the pact-keyed forks**, which is the one
@@ -8318,6 +8347,9 @@ def _build_options(taken: list[str], rng: Random | None = None,
     skipping a draw for one fork cannot move another's. That is what
     makes this safe to apply inside the comprehension rather than around
     it.
+
+    `usable` is `superiors_for`: what `f2624` may teach this hero. `None` is a
+    caller who does not know, and gets the whole table.
 
     Empty means nothing is pinned, which is every caller that has no
     sheet: the advisor, a hand-built character, and `spawn` before
@@ -8396,6 +8428,7 @@ def _build_options(taken: list[str], rng: Random | None = None,
             # The hand, for a pool that is a filter over it rather than a
             # fixed list -- see `options_for`'s `held`.
             held=held,
+            only=usable if ref == "f2624" else None,
             # Every *held* row that grants one more pick of this fork.
             # Counted from the hand rather than from the level, because
             # a row the character does not have grants nothing -- and a
@@ -8544,7 +8577,8 @@ def option_value(key: str) -> str:
 
 def deal_build_options(rng: Random | None, ref: str, leg: str = "", *,
                        extra: int = 0,
-                       held: Iterable[str] = ()) -> tuple[str, ...]:
+                       held: Iterable[str] = (),
+                       only: tuple[str, ...] | None = None) -> tuple[str, ...]:
     """Every option this character took for `ref`, which is usually one.
 
     `OPTION_PICKS` says how many the card deals; absent means one, so the
@@ -8591,7 +8625,7 @@ def deal_build_options(rng: Random | None, ref: str, leg: str = "", *,
     # name a set no literal can hold -- *"this tome contains two wizard
     # daily cold powers ... of a level equal to or lower than that of
     # the tome"*. Every existing entry is a tuple and is untouched.
-    options = _open_to(ref, leg, held)
+    options = [o for o in _open_to(ref, leg, held) if only is None or o in only]
     # **Capped at the list**, which is not a formality: a ranger holding
     # both knack rows picks four of five, and one more rung would ask for
     # six of five and raise inside `rng.sample`.
@@ -12755,6 +12789,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # choice"* -- pinning only one of them would reintroduce exactly
         # the split that comment prevents.
         pinned=who.choices_pinned,
+        usable=superiors_for(who.cls, build, who.race, who.arms, feats),
     )
     # **Which beast category the draw settled on.** `#1541`, and it is
     # read off `took_options` rather than drawn again: the two

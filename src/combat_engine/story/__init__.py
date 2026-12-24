@@ -725,6 +725,7 @@ class Party:
             feats_for,
             power_swap,
             scores_for,
+            superiors_for,
             treasure,
         )
 
@@ -893,7 +894,8 @@ class Party:
             # Its own stream, keyed the way the other four are. #1727.
             picked = sorted(traded | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
-                key=f"{seed}:{key}:build-option"))
+                key=f"{seed}:{key}:build-option",
+                usable=superiors_for(key, build, race, feats=taken)))
             # **And the ability array, which is the SEVENTH thing this
             # dealer and `maker.interview` have had to be taught in step
             # with each other.** `drivers.chargen_defaults` asserts the two
