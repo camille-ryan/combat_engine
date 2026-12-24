@@ -31,7 +31,14 @@ from functools import lru_cache
 from html import unescape
 from pathlib import Path
 
-from combat_engine.db import FROM_A_BOOK, GAME, NAMES, SOURCE, localisation
+from combat_engine.db import (
+    FROM_A_BOOK,
+    GAME,
+    NAMES,
+    SOURCE,
+    book_names,
+    localisation,
+)
 
 from . import feat, item, sanitise, wields
 from . import monster as monster_parser
@@ -1977,6 +1984,24 @@ def _book_creatures(
             _insert(out, "monster_power", {
                 "recharge": 0, **power, "ref": f"{ref}a{idx}",
                 "monster_ref": ref, "idx": idx})
+    # The compendium prints one of these names too, on that book's own trap.
+    # Read from the adventure, so a build without it changes nothing here.
+    said = book_names()
+    for ref in held:
+        name = (said.get(ref) or {}).get("name")
+        if not name:
+            continue
+        word = re.compile(rf"\b{re.escape(name)}\b", re.I)
+        for (table,) in out.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+            has = {c[1] for c in out.execute(f"PRAGMA table_info({table})")}
+            if not {"ref", "spec"} <= has:
+                continue
+            for at, spec in out.execute(
+                    f"SELECT ref, spec FROM {table} WHERE spec LIKE ?",
+                    (f"%{name}%",)).fetchall():
+                out.execute(f"UPDATE {table} SET spec = ? WHERE ref = ?",
+                            (word.sub(ref, spec), at))
     return len(held)
 
 
