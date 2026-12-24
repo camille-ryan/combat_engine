@@ -58,12 +58,8 @@ and both cards say so. `_release_earlier` ends this row's own earlier hold
 rather than refusing the new use, because the printed sentence is about which
 creature is held.
 
-**Two briefs arrived malformed and are reported rather than guessed.**
-m1162a1 and m2096a1 each print an attack line with no defence at all
-("+14 vs ; 4d8+5 damage.") in front of an Effect line that names the attacks
-it really makes; the Effect line is what is written and the orphan line is
-dropped as extraction noise. m6656a2 prints "+16 vs. Reflex and AC", which
-`Attack` cannot say; the first defence is taken.
+**One brief arrived malformed.** m6656a2 prints "+16 vs. Reflex and AC",
+which `Attack` cannot say; the first defence is taken.
 
 Each stat block in ref order.
 """
@@ -72,6 +68,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.level_02.skirmishers_sa import _can_charge_somebody, _chargeable
 from combat_engine.content.monsters.level_05.skirmishers import _trample_to
 from combat_engine.content.monsters.level_05.skirmishers_sa import _edge_on_target
 from combat_engine.content.monsters.level_06.controllers import _all_defences
@@ -624,16 +621,9 @@ def m1162a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m1162a1(c: Cast) -> None:
-    """Both swings, each picking its own target.
-
-    The brief prints an orphan attack line with no defence in front of the
-    Effect line; the Effect line is what the row does and the orphan is
-    extraction noise -- see the report. The printed row is used rather than
-    copied, so its numbers stay in one place.
-    """
+    """Both swings, each picking its own target."""
     for _ in range(2):
         use(c.world, c.me, "m1162a0", spend=False)
 
@@ -1043,29 +1033,38 @@ def m2096a0(c: Cast) -> None:
     level=11,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     keywords=[Keyword.POISON, Keyword.WEAPON],
-    requires_text="the m2096 must be wielding a longsword",
-    defect="the printed attack line names no defence",
+    charges=True,
+    requires=_can_charge_somebody,
+    requires_text="the m2096 must be wielding a longsword, with somebody to charge",
 )
 def m2096a1(c: Cast) -> None:
-    """The brief prints an orphan attack line with no defence in front of the
-    Effect line -- see the report. What the row does is the Effect: a charge,
-    whose blow is this creature's own basic attack and not a line of this
-    row's, so there is no attack or damage in the header and `c.charge_at`
-    is what rolls it.
+    """A charge, whose blow is the creature's own basic attack. The poison and
+    the shift are paid only on a hit, which `c.charge_at` does not report, so
+    the hit is read off the bus.
 
-    The Requirement is text only. It is a fact about what is in the
-    creature's hands, which the engine models for characters and not for a
-    stat block, and `Power.requires` asked of a monster would refuse the row
-    for ever.
+    The longsword is not asked for. It is the only weapon on the card, but
+    `loader._in_hand` leaves this creature's hands empty, because its attacks
+    come in more than one shape, so `armed_with` would refuse the row for ever.
     """
-    victim = c.target
+    victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
     if victim is None:
         return
-    if c.charge_at(victim):
-        c.damage("2d8", 0, dtype=DamageType.POISON, on=victim)
+    landed: list[int] = []
+
+    def struck(ev: Hit) -> None:
+        if ev.attacker == c.me and ev.granted_via == c.ref:
+            landed.append(ev.target)
+
+    tally = c.watch(Hit, struck, until=When.EOT, on=c.me, label=f"{c.ref} tally")
+    try:
+        c.charge_at(victim)
+    finally:
+        c.world.effects.end(tally, "the charge is over")
+    if landed:
+        c.damage("2d8", dtype=DamageType.POISON, on=landed[0])
         c.shift(3)
 
 

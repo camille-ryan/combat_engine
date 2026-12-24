@@ -1243,22 +1243,20 @@ def m1487a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(3),
     target=ONE_CREATURE,
-    defect="the printed attack line names no defence",
 )
 def m1487a1(c: Cast) -> None:
-    """Three swings of the reach line, so the numbers live there and this row
-    declares none of its own -- the spec's own attack line for this row has
-    no defence in it and is not a line that can be written down.
+    """Three swings of `m1487a0`. The rest go on to somebody else in reach
+    when the first target goes down.
 
     m1487a6 is the other half: each daze or stun traded away costs one of
     the three, and the holds it leaves are what that costs.
     """
     victim = c.target
-    if victim is None:
-        return
     lost = sum(1 for eff in c.world.effects.of(c.me) if eff.label == "m1487a6 lost")
     for _ in range(max(0, 3 - lost)):
-        if not alive(c.world, victim):
+        if victim is None or not alive(c.world, victim) or c.distance(victim) > 3:
+            victim = _foe_within(c, 3)
+        if victim is None:
             return
         use(c.world, c.me, "m1487a0", targets=[victim], spend=False)
 
@@ -2725,30 +2723,23 @@ def m4600a1(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m4600a2(c: Cast) -> None:
-    """Two swings of the reach line, so its numbers stay there -- this row's
-    own printed attack line names no defence and no dice and is not a line
-    that can be written down.
+    """Two of `m4600a0`, at one creature or at two.
 
     "Slides one target it hits" is one slide however many land, which is why
     the hits are collected rather than slid as they happen.
     """
     landed: list[int] = []
-    struck: list[int] = []
     for _ in range(2):
-        victim = _foe_within(c, 2, exclude=struck)
+        victim = _foe_within(c, 2)
         if victim is None:
             break
-        struck.append(victim)
-        c.use_power("m4600a0", on=victim, spend=False)
-        if c.landed:
+        if c.use_power("m4600a0", on=victim) and c.landed and victim not in landed:
             landed.append(victim)
-    if landed:
-        pick = c.choose(landed, f"{c.ref}: slide which")
-        if pick is not None:
-            c.slide(1, on=pick)
+    pick = c.choose([f for f in landed if alive(c.world, f)], f"{c.ref}: slide which")
+    if pick is not None:
+        c.slide(1, on=pick)
     c.shift(3)
 
 

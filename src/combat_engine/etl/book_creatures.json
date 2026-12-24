@@ -1,0 +1,48 @@
+{
+ "m9000001": {
+  "from": "pyramid, page 96",
+  "row": {"level": 15, "role": "artillery", "rank": "elite", "xp": 2400, "size": "medium",
+          "origin": "natural", "kind": "r8", "keywords": ["medium", "natural", "humanoid", "r8"],
+          "hp": 226, "ac": 29, "fort": 29, "ref_def": 32, "will": 29, "initiative": 8, "speed": 6,
+          "scores": {"str": 11, "con": 17, "dex": 13, "int": 22, "wis": 12, "cha": 17},
+          "resist": {"fire": 12}, "senses": "Perception +8; low-light vision", "alignment": "evil",
+          "equipment": [{"kind": "weapon", "slug": "dagger"}, {"kind": "implement", "slug": "staff"}]},
+  "powers": [
+   {"section": "standard", "usage": "at-will", "action": "standard", "keywords": ["weapon"],
+    "spec": "(standard, at-will) Weapon\nMelee 1; +18 vs AC; 1d4 damage."},
+   {"section": "standard", "usage": "at-will", "action": "standard", "keywords": ["fire", "implement"],
+    "spec": "(standard, at-will) Fire, Implement\nArea burst 1 within 10; +18 vs Reflex; 1d6+11 fire damage."},
+   {"section": "standard", "usage": "encounter", "action": "standard", "keywords": ["implement", "thunder"],
+    "spec": "(standard, encounter) Implement, Thunder\nClose blast 5; +18 vs Fortitude; 4d6+11 thunder damage, push 4."},
+   {"section": "standard", "usage": "daily", "action": "standard", "keywords": ["arcane", "cold", "implement"],
+    "spec": "(standard, daily) Arcane, Cold, Implement\nClose blast 5; +20 vs Reflex; 6d6+11 cold damage and immobilized (save ends). Miss: half damage and slowed (save ends)."},
+   {"section": "standard", "usage": "encounter", "action": "standard", "keywords": ["arcane"],
+    "spec": "(standard, encounter) Arcane\nRanged 10; one zone or conjuration; +18 vs its maker's Will; Hit: it ends."},
+   {"section": "minor", "usage": "at-will", "action": "minor", "keywords": [],
+    "spec": "(minor, at-will)\nRanged 10; m9000001 trades places with one m9000002."},
+   {"section": "trait", "usage": "none", "action": "none", "keywords": [],
+    "spec": "While any m9000002 in the fight lives, damage leaves m9000001 with at least 1 hit point."},
+   {"section": "minor", "usage": "encounter", "action": "minor", "keywords": [],
+    "spec": "(minor, encounter)\nThe next attack against an enemy that has hit m9000001 since its last turn gets +1 to hit and +3 damage."},
+   {"section": "trait", "usage": "none", "action": "none", "keywords": [],
+    "spec": "+1 to hit a bloodied enemy."},
+   {"section": "trait", "usage": "none", "action": "none", "keywords": [],
+    "spec": "Once every m9000002 is dead and m9000001 has under 40 hit points, it heads for the raised middle of the room. There, as a minor action: +5 to all attacks, every power is ready again, regeneration 20. From then on it makes a saving throw as each of its turns ends. A failed one kills it: close burst 10, every enemy takes 5d6 radiant damage and is blinded (save ends)."}
+  ]
+ },
+ "m9000002": {
+  "from": "pyramid, page 96",
+  "row": {"level": 10, "role": "minion", "rank": "minion", "xp": 125, "size": "medium",
+          "origin": "shadow", "kind": "humanoid", "keywords": ["medium", "shadow", "humanoid"],
+          "hp": 1, "ac": 23, "fort": 22, "ref_def": 23, "will": 22, "initiative": 8, "speed": 6,
+          "scores": {"str": 12, "con": 15, "dex": 16, "int": 13, "wis": 12, "cha": 15},
+          "senses": "Perception +6", "alignment": "evil",
+          "equipment": [{"kind": "weapon", "slug": "dagger"}, {"kind": "implement", "slug": "staff"}]},
+  "powers": [
+   {"section": "standard", "usage": "at-will", "action": "standard", "keywords": ["weapon"],
+    "spec": "(standard, at-will) Weapon\nMelee 1; +15 vs AC; 3 damage."},
+   {"section": "standard", "usage": "at-will", "action": "standard", "keywords": ["force"],
+    "spec": "(standard, at-will) Force\nRanged 10; +15 vs Reflex; 6 force damage."}
+  ]
+ }
+}

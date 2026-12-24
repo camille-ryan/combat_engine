@@ -2054,6 +2054,13 @@ KNOWN_SILENT = {
                "`drivers.regeneration_resumed`, with both controls",
     # The remaining four, each its own shape.
     "m3288a6": "rerolls an attack roll; fired alone there is none behind it",
+    # Three on creatures #612 brought back. Each was fired on a board that has
+    # what it asks for, and did what its card says.
+    "m1091a4": "only takes a humanoid that m1091a0 has already afflicted",
+    "m1091a5": "rerolls a roll made by a creature that m1091a0 has afflicted; "
+               "nothing here is",
+    "m2043a4": "heals itself and helps allies next to it; it is unhurt here "
+               "and stands alone",
     # **Round 12's fifty-five, over 1,127 rows.** Nineteen are the grab family,
     # which has led every round since `m467a2` and is now unambiguously the
     # board's biggest structural limit -- a row wanting a creature its own sibling
@@ -2061,7 +2068,6 @@ KNOWN_SILENT = {
     "m4014a1": "attacks or acts on a creature it has grabbed; nothing here is grabbed",
     # A target state `_provoke` does not produce. It makes an attack; it does not
     # daze, slow, immobilise, stun, knock prone or mark.
-    "m2092a2": "its target must carry a condition the board never applies",
     "m6365a1": "its target must carry a condition the board never applies",
     "m1172a4": "its target must carry a condition the board never applies",
     "m1173a3": "its target must carry a condition the board never applies",
@@ -16839,9 +16845,9 @@ def main() -> int:
     # the entry describes a row nobody audits, and deleting it would lose
     # the record the moment the defect is repaired.
     #
-    # `m1091a4` is the case. Its sibling `m1091a1` prints an attack line
-    # with no defence, that defects the `m1091` block, and the sweep of
-    # 2026-10-16 reported the row as doing something now.
+    # `m1091a4` was the case. Its sibling `m1091a1` was marked defective, that
+    # took the whole `m1091` block out, and the sweep of 2026-10-16 reported
+    # the row as doing something now. The block is back since #612.
     healed = sorted((base & looked) - quiet_now) if graded else []
 
     # **The same per-ref question, asked of `never_refs`, which had no
@@ -17267,9 +17273,9 @@ def main() -> int:
                 #
                 # `nightly.sh` diffs the two lists and called that "DO
                 # SOMETHING now". On 2026-10-16 it said exactly that about
-                # `m1091a4`, which does nothing of the kind: its sibling
-                # `m1091a1` prints an attack line with no defence, that
-                # defects the whole `m1091` block, and the row stopped being
+                # `m1091a4`, which did nothing of the kind: its sibling
+                # `m1091a1` was marked defective, that took the whole
+                # `m1091` block out, and the row stopped being
                 # offered. An improvement and a withdrawal read identically
                 # and only one of them is news.
                 "refused_refs": sorted(

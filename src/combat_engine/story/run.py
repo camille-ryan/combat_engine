@@ -43,9 +43,11 @@ from random import Random
 from typing import Any, Protocol
 
 from combat_engine import chargen
+from combat_engine.content.terrain import lay_named
 from combat_engine.engine import Ident, Side, Team
 from combat_engine.engine.components import Condition, Conditions, Position, Trap
 from combat_engine.engine.ecs import World
+from combat_engine.engine.events import TurnEnd
 from combat_engine.engine.query import alive
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
@@ -64,10 +66,12 @@ from . import (
     bands_of,
     field_encounter,
     harvest,
+    hearsay,
     journey,
     line_up,
     loot,
     plain,
+    reached,
     tension,
     treasure,
 )
@@ -76,6 +80,7 @@ from . import challenge as challenge_mod
 from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
+from .beat import asks_to_rest
 from .cast_list import resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
 from .challenge import attempt as challenge_attempt
@@ -106,7 +111,7 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .reflavour import Dressed
+from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .save import Campaign, Finished, Persona
 
@@ -232,6 +237,8 @@ class Step:
     #: `_fight` pass no allowance at all stayed green against a driver
     #: that could only see the outcome. #958.
     traps: int = 0
+    #: The traps the page named that were really on the board, by ref. #2002.
+    armed: list[str] = field(default_factory=list)
     #: Creatures fielded **on the party's side**, by ref. Not in
     #: `enemies`, and not characters -- they carry no sheet and take no
     #: wear out of the fight. #961.
@@ -603,9 +610,18 @@ def _fight(
     if standing:
         keep_refs, keep_flavours, gone = survivors(
             dressed.refs, dressed.flavours, standing)
+        dressed.waves, late = still_to_come(dressed.waves, standing, gone)
+        gone += late
+        # Whoever joined late and lived is who is standing here now.
+        lived = [w for w in dressed.waves if w.worth]
+        if not keep_refs and lived:
+            first = min(lived, key=lambda w: w.at)
+            keep_refs = list(first.refs)
+            keep_flavours = [first.flavour] * len(first.refs)
+            dressed.waves = [w for w in dressed.waves if w is not first]
+        dressed.refs = keep_refs
+        dressed.flavours = keep_flavours
         if gone:
-            dressed.refs = keep_refs
-            dressed.flavours = keep_flavours
             step.say(
                 f"Already cleared: {len(gone)} creature(s) killed here "
                 "before and not fielded again.",
@@ -787,6 +803,9 @@ def _fight(
         written.attach(world)
         step.transcript = str(written.path)
 
+    if dressed.armed:
+        lay_named(world, dressed.armed, board_seed)
+
     encounter = Encounter(world)
     policy = DoctrinePolicy()
     install(world, encounter, {}, default=policy)
@@ -908,8 +927,47 @@ def _fight(
     # Driven off `world.round` changing rather than a `RoundEnd`
     # subscription, because round 1's arrivals have to be on the board
     # *before* the first turn and there is no round boundary before it.
-    walked_on = 0
     arrived_in: int | None = None
+    #: The `(wave, round)` arrivals already made ahead of their round.
+    early: set[tuple[int, int]] = set()
+
+    def walk_on(waves: list[Wave], round_now: int) -> None:
+        owed = sum(len(wave.refs) for wave in waves if wave.due(round_now))
+        came = reinforce(world, encounter, waves, round_now)
+        if len(came) < owed:
+            step.say(f"Only {len(came)} of {owed} reinforcements found room"
+                     " to walk on.", "note")
+        for ref, worth in came:
+            step.arrived.append(ref)
+            if worth:
+                step.arrived_worth.append(ref)
+
+    def no_pause(_ev: TurnEnd) -> None:
+        """The board is clear and more are coming, so they come now. #1994.
+
+        The fight used to end here, and the leader a page sends in third was
+        never met. Asked as a turn ends because `Encounter.advance` closes a
+        fight for good straight after. A wave that earns nothing does not
+        hold a fight open.
+        """
+        if encounter.winner is not Team.PC:
+            return
+        left = [(r, i) for i, wave in enumerate(dressed.waves) if wave.worth
+                for r in range(world.round + 1,
+                               max(wave.at, wave.until) + 1)
+                if wave.due(r) and (i, r) not in early]
+        if not left:
+            return
+        soonest = min(left)[0]
+        now = [i for r, i in left if r == soonest]
+        early.update((i, soonest) for i in now)
+        step.say(f"The board is clear, so the wave due in round {soonest} "
+                 "arrives now.", "note",
+                 "There is no time to catch a breath. More of them are here.")
+        walk_on([dressed.waves[i] for i in now], soonest)
+
+    if dressed.waves:
+        world.bus.on(TurnEnd, no_pause, late=True)
     # **The in-combat challenge, on the fight's own board.** DMG2:
     # *"When a skill challenge occurs in a combat setting, it effectively
     # replaces one or more monsters in the encounter."* -- so it is not a
@@ -964,17 +1022,8 @@ def _fight(
     while not encounter.finished and world.round <= MAX_ROUNDS:
         if dressed.waves and arrived_in != world.round:
             arrived_in = world.round
-            owed = sum(len(wave.refs) for wave in dressed.waves
-                       if wave.due(world.round))
-            came = reinforce(world, encounter, dressed.waves, world.round)
-            if len(came) < owed:
-                step.say(f"Only {len(came)} of {owed} reinforcements found room"
-                         " to walk on.", "note")
-            for ref, worth in came:
-                step.arrived.append(ref)
-                if worth:
-                    step.arrived_worth.append(ref)
-                walked_on += 1
+            walk_on([wave for i, wave in enumerate(dressed.waves)
+                     if (i, world.round) not in early], world.round)
         if watch is not None and watch.resolved:
             # **The third exit from the loop.** A fight has always ended when
             # a side was wiped or the round cap ran out; an objective with a
@@ -1073,6 +1122,9 @@ def _fight(
         else world.round
     step.enemies = list(dressed.refs)
     step.traps = len(list(world.each(Trap)))
+    # Off the board: one that found no free square is not there to be paid for.
+    if dressed.armed:
+        step.armed = [world.need(e, Ident).ref for e, _ in world.each(Trap)]
     step.room = (world.grid.width, world.grid.height)
     objective_line = ""
     if watch is None:
@@ -1416,6 +1468,28 @@ def _books(campaign: Campaign) -> tuple[str, ...]:
     return tuple(p.module for p in campaign.past)
 
 
+def _may_say(campaign: Campaign, module: Module) -> Callable[[Any], bool] | None:
+    """Which printed facts people may tell this party yet. #1915.
+
+    `None` holds nothing back, which is right only for a graph nobody has
+    sorted: with no fact marked as common knowledge, two thirds of the book
+    would be out of reach for good. `hearsay.warn` says so at load.
+    **A book the party has finished is open**, and its pages are marked with
+    its own name, so they are never mistaken for this one's.
+    """
+    canon = _canon(module, _books(campaign))
+    if canon is None or not hearsay.is_sorted(canon):
+        return None
+    been = reached.so_far(campaign, module)
+    return lambda fact: ":" in fact.where or reached.is_open(fact, been)
+
+
+def unsorted(module: Module) -> str:
+    """What to say at load when this book can hold nothing back. #1915."""
+    canon = _canon(module)
+    return hearsay.warn(canon) if canon is not None else ""
+
+
 def forget_canon(module_id: str = "") -> None:
     """Drop the cached graph for one module, or for all of them.
 
@@ -1590,6 +1664,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         speaks,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, asked=set(campaign.recalled),
+        may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)), told=campaign.told,
         carried=carried,
         may_end=may_end,
@@ -2120,6 +2195,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
         asked=set(campaign.recalled),
+        may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)),
         told=campaign.told, carried=carried,
         rests=_hears_rest(campaign, module, scene, step),
@@ -2845,6 +2921,35 @@ def survivors(
     return keep_refs, keep_flavours, gone
 
 
+def still_to_come(
+    waves: list[Wave], cleared: dict[str, int], gone: list[str],
+) -> tuple[list[Wave], list[str]]:
+    """Take the already-dead off the late arrivals. Returns `(waves, gone)`.
+
+    `gone` in is who `survivors` took off the opening board, so a death is
+    spent once. A repeating wave is opened out into one wave per round first:
+    its dead came from some of its rounds and not from all of them.
+    """
+    budget = dict(cleared)
+    for ref in gone:
+        budget[ref] = budget.get(ref, 0) - 1
+    left: list[Wave] = []
+    late: list[str] = []
+    for wave in waves:
+        for due in range(wave.at, max(wave.at, wave.until) + 1):
+            if not wave.due(due):
+                continue
+            refs, _, dead = survivors(
+                list(wave.refs), [None] * len(wave.refs), budget)
+            for ref in dead:
+                budget[ref] -= 1
+            late += dead
+            if refs:
+                left.append(replace(
+                    wave, at=due, every=0, until=0, refs=tuple(refs)))
+    return left, late
+
+
 def record_fallen(
     cleared: dict[str, dict[str, int]], scene_id: str, fallen: dict[str, int],
 ) -> None:
@@ -3001,12 +3106,13 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
         # its earliest waves toward the reward, and that is what keeps a
         # ten-round wave fight from being worth an arbitrary amount. #962.
         fought = made.enemies + made.arrived_worth
-        total = xp_mod.for_creatures(fought)
+        total = xp_mod.for_creatures(fought) + xp_mod.for_traps(made.armed)
         earned.append(xp_mod.Award(
             "encounter", each=0, total=total,
             why=f"{len(fought)} creatures overcome"
                 + (f", {len(made.arrived_worth)} of them reinforcements"
-                   if made.arrived_worth else ""),
+                   if made.arrived_worth else "")
+                + (f", and {len(made.armed)} trap(s)" if made.armed else ""),
         ))
     elif scene.kind == "puzzle" and made.outcome == "solved":
         # **Priced as a SOLO monster, which is printed.** DMG chapter 7:
@@ -4214,31 +4320,19 @@ def _back(campaign: Campaign, module: Module) -> Iterator[tuple[str, bool]]:
             yield scene.kind, scene.kind == "rest" and scene.extended
 
 
-#: Fights since the last night before the party may sleep again by asking. The
-#: page says twelve hours and nothing here counts hours, so this is ours. A
-#: scene the book wrote as a night's rest is not held to it. #1981.
-NIGHT_AFTER = 2
-
-#: A player's own line asking to stop. Read by rule, so it works with no model.
-_ASKS_NIGHT = re.compile(
-    r"\b(?:make|set up|pitch|strike up) camp\b|\b(?:long|extended) rest\b"
-    r"|\b(?:rest|sleep|camp|bed down|stop)\b[^.?!]{0,20}\b(?:for the night(?! \w)|"
-    r"until (?:morning|dawn|tomorrow))\b|\bspend the night\b"
-    r"|\b(?:we|let's|let us)(?: \w+){0,3} sleep\b", re.I)
-_ASKS_REST = re.compile(
-    r"\bshort rest\b|\b(?:we|let's|let us|party|I|I'd)(?: \w+){0,4}(?<! the) (?:rest|take "
-    r"(?:a|five|ten) (?:breather|minutes)|catch (?:our|my) breath)\b"
-    r"|\btake (?:a|some) rest\b", re.I)
-_NOT_ASKED = re.compile(
-    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you)\b", re.I)
+#: At this many healing surges or fewer a hero needs a night. #2028.
+WORN_AT = 2
 
 
-def asks_to_rest(line: str) -> str:
-    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop."""
-    if _NOT_ASKED.search(line):
-        return ""
-    return ("night" if _ASKS_NIGHT.search(line)
-            else "short" if _ASKS_REST.search(line) else "")
+def worn_out(campaign: Campaign) -> int:
+    """How many heroes only a night's sleep will put right.
+
+    Hit points are not counted: a hero with surges heals in five minutes, and
+    one with none is counted here already.
+    """
+    return sum(s.surges is not None and s.surges <= WORN_AT
+               and s.surges < s.max_surges and not s.down
+               for s in campaign.party.sheets)
 
 
 #: What the DM is told when a player asks to stop. **Settled before it writes**,
@@ -4252,15 +4346,44 @@ REST_YES = {
              " once this talk is over. Have somebody agree to it in a few"
              " words. Do not write the rest itself.",
 }
+#: Asked whether they could, which is not saying that they will.
+REST_MAY = {
+    "night": "THE PARTY ASKED WHETHER THEY COULD SLEEP HERE. They can. Have"
+             " somebody say so in a few words and ask if they want to. Nobody"
+             " sleeps or makes camp in what you write.",
+    "short": "THE PARTY ASKED WHETHER THEY COULD REST HERE. They can, for five"
+             " minutes. Have somebody say so in a few words and ask if they"
+             " want to. Nobody rests in what you write.",
+}
+#: **And the players are told by the game**, as they are when it is refused. Left
+#: to a 7B, half of those who asked were never answered. #2028.
+REST_SAYS = {
+    ("may", "night"): "You could sleep here, if you want to.",
+    ("may", "short"): "You could stop here for five minutes, if you want to.",
+    ("yes", "night"): "You will sleep here once this talk is over.",
+    ("yes", "short"): "You will take a short rest once this talk is over.",
+}
+_TAKES_IT = re.compile(
+    r"\W*(?:yes|yeah|aye|sure|okay|ok|please|let['\u2019]s do (?:it|that))\b", re.I)
 REST_NO = ("THE PARTY ASKED TO REST, and it cannot. Nobody rests, sleeps or"
            " makes camp in what you write. Have somebody tell them why:\n  ")
 
 
 def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
                 step: Step) -> Callable[[str], str]:
-    """Answers a player's line that asks to rest, for the DM to put in words."""
+    """Answers a player's line that asks to rest, for the DM to put in words.
+
+    **"Can we rest here?" is told whether they may, and nobody lies down.** The
+    next line can take it up with a yes.
+    """
+    offered = ""
+
     def heard(line: str) -> str:
+        nonlocal offered
+        was, offered = offered, ""
         asked = asks_to_rest(line)
+        took = not asked and was and _TAKES_IT.match(line)
+        asked = asked or (was if took else "")
         # A scene that is a rest already is one: they are at camp.
         if not asked or scene.kind == "rest":
             return ""
@@ -4268,7 +4391,17 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
         if why:
             step.say(f"No {asked} rest: {why}", "note", why)
             return REST_NO + why
+        if not took and all(
+                part.rstrip(" \"'\u201d\u2019").endswith("?")
+                for part in re.findall(r"[^.?!]+[.?!]*[\"'\u201d\u2019]*", line)
+                if asks_to_rest(part)):
+            offered = asked
+            step.say(f"Asked about a {asked} rest: allowed.", "note",
+                     REST_SAYS["may", asked])
+            return REST_MAY[asked]
         campaign.wants_rest = asked
+        step.say(f"A {asked} rest once this scene is over.", "note",
+                 REST_SAYS["yes", asked])
         return REST_YES[asked]
     return heard
 
@@ -4290,14 +4423,10 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
         return ""
     if here is not None and here.no_night:
         return here.no_night
-    fights = 0
-    for kind, slept in _back(campaign, module):
-        if kind == "rest" and slept:
-            break
-        fights += kind == "combat"
-    if fights < NIGHT_AFTER:
-        # Said by an innkeeper as often as not, so no rule is quoted in it.
-        return "It is too early to sleep. Nobody is tired enough yet."
+    # **A night is once a day, as printed, and otherwise only the page refuses
+    # one.** Nothing done since the last means it is still that day. #2028.
+    if next(_back(campaign, module), ("", False)) == ("rest", True):
+        return "You have already slept today."
     return ""
 
 
@@ -4336,10 +4465,13 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
     if night:
         campaign.encounters = 0
         campaign.rests += 1
+        campaign.told_worn = False
         for line in affliction.tick(
                 campaign.party, seed_for(campaign, here, "disease")):
             made.say(line, "note")
-        made.say("Extended rest: everything back.", "note",
+        # One an adventure is what to expect, and nothing holds them to it.
+        made.say("Extended rest: everything back. Night "
+                 f"{campaign.rests} of this adventure.", "note",
                  "The party takes a long rest, and gets everything back.")
     else:
         made.say("Short rest: encounter powers back, surges spent to heal.",
@@ -4370,6 +4502,17 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     if owed and not slept and not (stopped and (before or wants == "night")):
         rest(campaign, module, made=made)
     made.outcome = outcome
+    # **Said once a day, after a fight**, or nobody thinks to ask. Not where
+    # the page would refuse it. #2028.
+    worn = worn_out(campaign)
+    if worn and not before and made.scene.kind == "combat" \
+            and not campaign.told_worn \
+            and not why_not_rest(campaign, module, night=True):
+        campaign.told_worn = True
+        made.say(f"{worn} at {WORN_AT} surges or fewer.", "note",
+                 ("One of you is" if worn == 1 else "Some of you are")
+                 + " worn out, and a short rest will not put that right. You"
+                 " could stop for the night.")
 
 
 def _due(campaign: Campaign, module: Module, made: Step) -> str:
@@ -4660,12 +4803,14 @@ def step(
             #: rather than derived from `visited`, because deriving it would
             #: need the module to ask which of those scenes were extended.
             campaign.rests += 1
+            campaign.told_worn = False
         if not refused and not denied:
             # The refusal note above already says what the party got, so
             # this would otherwise print "Extended rest: everything back"
             # directly underneath a line saying they did not get one.
             made.say(
-                "Extended rest: everything back."
+                f"Extended rest: everything back. Night {campaign.rests} of "
+                "this adventure."
                 if scene.extended
                 else "Short rest: encounter powers back, surges spent to heal.",
                 "note",

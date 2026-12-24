@@ -36,7 +36,8 @@ silently:
   leak does not repeat itself; see the report.
 * `m959a1`'s attack line reads "+12 vs ; 2d6+5 damage.. The m959 makes two
   slam attacks" -- read as two uses of `m959a0`, the way `_twice` already
-  reads that shape elsewhere.
+  reads that shape elsewhere. The roll in front is the import's: the
+  adventure's page prints only the sentence. #1999.
 * `m959a4`'s burst prints "Burst within 10 squares" with no size; read as
   `AreaBurst(2, 10)`, matching the explicit size on `m959a5`'s identical
   phrasing for the same creature.
@@ -64,6 +65,7 @@ from combat_engine.content.monsters.level_07.controllers_sa import (
 )
 from combat_engine.content.monsters.level_07.minions_sa import _has_bell
 from combat_engine.content.monsters.level_07.skirmishers_sa import _grabbed_tries_to_escape
+from combat_engine.content.monsters.level_07.soldiers import _aura, _tolls
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -2981,6 +2983,32 @@ def m952a3(c: Cast) -> None:
         c.dazed(until=When.SAVE_ENDS)
 
 
+@power(
+    "m952a4",
+    level=8,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.PSYCHIC],
+)
+def m952a4(c: Cast) -> None:
+    """The penalty prints no end, so it lasts as long as the creature is in
+    the aura, which is how a bare "in the aura takes a -2 penalty" reads."""
+    ring = _aura(
+        c,
+        3,
+        lambda who: who in c.enemies(),
+        lambda who: c.penalty(WILL, 2, on=who, until=When.ENCOUNTER),
+    )
+    _tolls(
+        c,
+        ring,
+        lambda who: who in c.enemies(),
+        lambda who: c.flat(5, dtype=DamageType.PSYCHIC, on=who),
+    )
+
+
 # ==========================================================================
 # m959
 # ==========================================================================
@@ -3006,11 +3034,11 @@ def m959a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=PERSONAL,
-    target=NO_TARGET,
-    defect="the printed attack line names no defence",
+    reach=Melee(1),
+    target=UpTo(2),
 )
 def m959a1(c: Cast) -> None:
+    """Two uses of `m959a0`, on one creature or two."""
     _twice(c, "m959a0")
 
 

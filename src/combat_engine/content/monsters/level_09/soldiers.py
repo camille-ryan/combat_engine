@@ -61,6 +61,7 @@ from combat_engine.content.monsters.level_07.soldiers import (
     _has_hold,
     _holding,
     _living,
+    _tolls,
 )
 from combat_engine.engine import (
     AC,
@@ -1214,6 +1215,26 @@ def m731a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.blinded(until=When.SAVE_ENDS)
+
+
+@power(
+    "m731a2",
+    level=9,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.FIRE],
+)
+def m731a2(c: Cast) -> None:
+    """Deafness is asked as each turn opens, because it comes and goes."""
+    _tolls(
+        c,
+        c.aura(20, until=When.ENCOUNTER),
+        lambda who: who in c.enemies() and not c.is_(Condition.DEAFENED, on=who),
+        lambda who: c.flat(5, dtype=DamageType.FIRE, on=who),
+        on_entry=False,
+    )
 
 
 # ==========================================================================

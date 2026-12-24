@@ -69,6 +69,23 @@ def unsorted(graph: Graph) -> int:
     return sum(f.common is None for f in _printed(graph))
 
 
+def is_sorted(graph: Graph) -> bool:
+    """Whether every printed fact of the adventure in play has been sorted.
+
+    A finished book's pages carry its name and are open whatever their mark.
+    """
+    return not any(f.common is None for f in _printed(graph)
+                   if ":" not in f.where)
+
+
+def warn(graph: Graph) -> str:
+    """What to say at load when nothing can be held back. Empty when it can."""
+    left = unsorted(graph)
+    return (f"{left} fact(s) are not sorted, so people may tell the party "
+            "things from later pages. Sort them with ingest.py --common"
+            ) if left else ""
+
+
 def _mark(graph: Graph, marks: dict[str, bool]) -> None:
     for entity in graph.entities.values():
         entity.facts = [

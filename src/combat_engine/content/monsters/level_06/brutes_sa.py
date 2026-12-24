@@ -68,6 +68,7 @@ from combat_engine.content.monsters.level_06.brutes import (
     _recharge_on,
     _same_row,
 )
+from combat_engine.content.monsters.level_09.brutes import _volley
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -103,6 +104,7 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     Target,
+    UpTo,
     Usage,
     When,
     World,
@@ -724,21 +726,11 @@ def m1503a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
-    defect="the printed attack line names no defence",
+    target=UpTo(2),
 )
 def m1503a1(c: Cast) -> None:
-    """m1503a0 through the row that prints it, twice, so its damage line
-    stays in one place."""
     victim = c.target
-    if victim is None:
-        return
-    landed = 0
-    for _ in range(2):
-        c.use_power("m1503a0", on=victim)
-        if c.landed:
-            landed += 1
-    if landed == 2:
+    if victim is not None and _volley(c, "m1503a0", victim):
         c.prone(on=victim)
 
 
@@ -811,17 +803,16 @@ def m1929a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=PERSONAL,
-    target=NO_TARGET,
+    reach=Melee(2),
+    target=Target(
+        "enemy", 1, label="a creature it has grabbed", relation=Relation.GRABBED_BY,
+    ),
     keywords=[Keyword.NECROTIC],
-    defect="the printed attack line names no defence",
+    damage=Damage("1d10", 7, dtype=DamageType.NECROTIC),
 )
 def m1929a1(c: Cast) -> None:
-    """No attack roll at all -- the whole of the printed line is automatic
-    damage to whichever one creature it has grabbed."""
-    victim = next(iter(c.grabbing()), None)
-    if victim is not None:
-        c.damage("1d10", 7, dtype=DamageType.NECROTIC, on=victim)
+    """No attack roll: the card says none is required."""
+    c.hit()
 
 
 @power(
@@ -876,7 +867,6 @@ _M1958_STOOD = "an adjacent enemy stands up"
     keywords=[Keyword.NECROTIC],
     trigger=_M1958_STOOD,
     on=Trigger(ConditionEnded, _stood_up_adjacent, _M1958_STOOD),
-    defect="the printed attack line names no defence",
 )
 def m1958a1(c: Cast) -> None:
     who = getattr(c.trigger, "target", None)

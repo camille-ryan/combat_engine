@@ -305,15 +305,9 @@ _M105_BLED = "the m105 is first bloodied"
     damage=Damage("2d8", dtype=DamageType.ACID, kind=LIMITED),
     trigger=_M105_BLED,
     on=Trigger(Bloodied, when=about_me, text=_M105_BLED),
-    defect="the printed attack line names no defence",
 )
 def m105a2(c: Cast) -> None:
     """A splash that hits automatically, so no attack is declared.
-
-    The filed line carries two readings on top of each other -- an attack
-    against a defence the row does not name, and "automatic hit" -- and only
-    the second is a whole sentence. The automatic one is taken, which is also
-    the only one that can be written: a roll needs a defence to be against.
 
     "First bloodied" needs no guard: `Bloodied` is emitted on the crossing
     and nowhere else. The card prints a burst and no target line, so the

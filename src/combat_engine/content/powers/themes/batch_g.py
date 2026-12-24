@@ -847,13 +847,13 @@ def _tiny_natural_beasts() -> dict[str, tuple[dict[str, int], str]]:
     """Every Tiny natural beast, with what wearing its shape is worth."""
     import json
 
-    from combat_engine.db import game
+    from combat_engine.db import FROM_A_BOOK, game
 
     out: dict[str, tuple[dict[str, int], str]] = {}
     for row in game().execute(
         "SELECT ref, modes, senses FROM monster "
         "WHERE lower(size)='tiny' AND lower(origin)='natural' "
-        "AND lower(kind) LIKE '%beast%'"
+        f"AND lower(kind) LIKE '%beast%' AND id < {FROM_A_BOOK}"
     ):
         try:
             modes = json.loads(row["modes"] or "{}")

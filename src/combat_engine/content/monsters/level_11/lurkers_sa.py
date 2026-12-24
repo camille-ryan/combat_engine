@@ -34,12 +34,9 @@ to immobilize them; the difference left over is that it walks where the card
 shifts, so it provokes. That is the marked clause.
 
 **m2346a1's card prints no defence at all** -- "+14 vs ;" is the whole of the
-attack line in the compendium -- and the row is nothing but that attack, so
-there is no half to play. `compendium.attack_defence` is the symbol the other
-rows carry for the same loss, and m1135a1 settled that a lost defence is named
-and not guessed. **It used to read `etl.monster.attack_defence()`**, which told
-a reader to go and write a parser: the blanks are in `Monster.Txt` as shipped
-and no parser change can recover them (#360).
+attack line in the compendium, and it blinds everybody near it without
+pointing to another power. It may have had a roll of its own, so the row keeps
+its `defect=` until a printed page settles it. #612.
 
 **A statue and a thicket are the same shape as m290a7**, which `lurkers.py`
 settled: `Condition.STUNNED` would make the printed way *out* of the form

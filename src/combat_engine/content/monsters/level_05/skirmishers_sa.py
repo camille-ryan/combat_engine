@@ -33,10 +33,7 @@ level's `artillery_sa.py`, `brutes_sa.py`, `minions_sa.py` and `misc_sa.py`:
 
 Three shapechangers (`m5597`, `m5599`, `m6121`) reuse the lycanthrope
 machinery from `level_04/brutes.py` -- `_in_shape`, `_in_shapes` and
-`_change_shape` -- rather than growing a fourth copy of it. Two cards
-(`m3532a1`, `m3544a2`) lost their attack line to extraction entirely; both
-roll through the block's own named basic attack instead, which is what the
-printed total actually was, so nothing is lost and no marker is needed.
+`_change_shape` -- rather than growing a fourth copy of it.
 """
 
 from __future__ import annotations
@@ -50,9 +47,16 @@ from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_01.skirmishers_sa import _moved_far
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.lurkers_sa import (
+    _another_to_come,
     _has_an_opening,
+    _still_swinging,
     _triggering_enemy,
     _twice,
+)
+from combat_engine.content.monsters.level_02.skirmishers_sa import (
+    _can_charge_somebody,
+    _charge_out_of,
+    _chargeable,
 )
 from combat_engine.content.monsters.level_02.soldiers_sa import (
     _missed_me_in_melee,
@@ -103,6 +107,7 @@ from combat_engine.engine import (
     When,
     World,
     power,
+    use,
 )
 from combat_engine.engine.events import (
     AttackRolled,
@@ -130,7 +135,6 @@ from combat_engine.engine.triggers import (
     by_charge,
     by_me,
     by_melee,
-    hit_with,
     would_hit_me,
 )
 
@@ -945,9 +949,15 @@ def m3529a1(c: Cast) -> None:
     damage=Damage("2d4", 5),
 )
 def m3532a0(c: Cast) -> None:
+    """With `m3532a1`'s second swing still to come, the shift goes to the
+    nearest other enemy, because that swing is at a different one."""
     if c.strike():
         c.hit()
-        c.shift(2)
+        others = [f for f in c.enemies() if f != c.target]
+        if _still_swinging(c) and others:
+            c.shift(2, toward=min(others, key=lambda f: (c.distance(f), f)))
+        else:
+            c.shift(2)
 
 
 @power(
@@ -958,25 +968,21 @@ def m3532a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m3532a1(c: Cast) -> None:
-    """"Two different targets" is what `UpTo(2)` already enforces. The
-    printed attack line did not survive extraction, so each swing rolls
-    through the named basic attack instead of a number invented here.
+    """"Two different targets" is what `UpTo(2)` already enforces.
 
     m3532a0's own rider steps it 2 squares, and that step lands *between* the
-    two swings -- so the second target was being hit from out of reach. The
-    fix is here and not in m3532a0: one `toward=` cannot serve two different
-    creatures, and the row that moves cannot know who is still owed a swing.
-    So each swing is aimed when it is made, at someone in reach who has not
-    been swung at yet, and the whole use runs on `c.first`.
+    two swings. So m3532a0 is told that another is to come and steps to
+    somebody else, each swing is aimed when it is made, at someone in reach who
+    has not been swung at yet, and the whole use runs on `c.first`.
     """
     if not c.first:
         return
     swung: list[int] = []
-    for chosen in c.targets[:2]:
-        victim = chosen if c.adjacent(chosen) else None
+    planned = [c.targets[0], c.targets[1] if len(c.targets) > 1 else None]
+    for chosen in planned:
+        victim = chosen if chosen is not None and c.adjacent(chosen) else None
         if victim is None:
             victim = next(
                 (f for f in c.enemies() if f not in swung and c.adjacent(f)), None
@@ -984,7 +990,11 @@ def m3532a1(c: Cast) -> None:
         if victim is None:
             continue
         swung.append(victim)
-        c.use_power("m3532a0", on=victim)
+        if len(swung) == 1:
+            with _another_to_come(c):
+                c.use_power("m3532a0", on=victim)
+        else:
+            c.use_power("m3532a0", on=victim)
 
 
 @power(
@@ -1042,6 +1052,18 @@ def m3544a0(c: Cast) -> None:
         _crit_line(c, "1d8", 14)
 
 
+def _hit_with_m3544a2(world: World, me: int, ev: Hit) -> bool:
+    """Its two swings are `m3544a0`'s, so the row they came through is asked."""
+    return ev.attacker == me and ev.granted_via == "m3544a2"
+
+
+_holds_its_scimitar = armed_with("w3609")
+
+
+def _m3544_may_charge(world: World, eid: int) -> bool:
+    return _holds_its_scimitar(world, eid) and _can_charge_somebody(world, eid)
+
+
 @power(
     "m3544a1",
     level=5,
@@ -1050,26 +1072,18 @@ def m3544a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
+    keywords=[Keyword.WEAPON],
     charges=True,
-    recharge_when=Trigger(Hit, hit_with("m3544a2"),
+    recharge_when=Trigger(Hit, _hit_with_m3544a2,
                           "when it hits with m3544a2"),
-    defect="the printed attack line names no defence",
-
-    requires=armed_with("w3609"),
-    requires_text="needs the weapon its stat block carries",
+    requires=_m3544_may_charge,
+    requires_text="needs the weapon its stat block carries, and somebody to charge",
 )
 def m3544a1(c: Cast) -> None:
-    """The attack line lost both its defence and its damage in extraction --
-    "+8 vs " with nothing after. What survived is the charge itself, the
-    exemption for leaving the square, and the shift after -- so the swing
-    rolls through the block's own basic attack rather than a number
-    invented here."""
-    foe = next(iter(c.enemies()), None)
-    if foe is None:
-        return
-    c.no_provoke(on=c.me, until=When.EOT)
-    c.charge_at(foe)
-    c.shift(1)
+    victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
+    if victim is not None:
+        _charge_out_of(c, victim)
+        c.shift(1)
 
 
 @power(
@@ -1080,32 +1094,32 @@ def m3544a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
+    keywords=[Keyword.WEAPON],
+    requires=armed_with("w3609"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3544a2(c: Cast) -> None:
-    """One swing of the printed basic attack per target.
+    """Two swings, one with each blade, at one creature or at two.
 
-    What broke the second swing is not in this row at all: m3544a4 is a free
-    action on any melee hit of its own and it steps 1 square, so it fires
-    between the two swings here. The fix is in this row rather than in
-    m3544a4 -- that row is a card in its own right, it cannot know a swing is
-    pending, and one `toward=` cannot serve two different creatures. So each
-    swing is aimed when it is made, at someone in reach who has not been
-    swung at yet, and the whole use runs on `c.first`.
+    m3544a4 is a free action on any melee hit of its own and it steps 1
+    square, so it fires between the two swings here. It is told that a swing
+    is to come and stays close, and each swing is aimed when it is made: at
+    the creature chosen for it, or at anyone still in reach.
     """
     if not c.first:
         return
-    swung: list[int] = []
-    for chosen in c.targets[:2]:
-        victim = chosen if c.adjacent(chosen) else None
-        if victim is None:
-            victim = next(
-                (f for f in c.enemies() if f not in swung and c.adjacent(f)), None
-            )
-        if victim is None:
-            continue
-        swung.append(victim)
-        c.use_power("m3544a0", on=victim)
+
+    def swing(chosen: int) -> None:
+        beside = [f for f in c.enemies() if c.adjacent(f)]
+        victim = chosen if chosen in beside else c.choose(beside, "which enemy to attack")
+        if victim is not None:
+            # `granted_via` is what `m3544a1` recharges on.
+            use(c.world, c.me, "m3544a0", targets=[victim], spend=False,
+                granted_by=c.me, granted_via=c.ref)
+
+    with _another_to_come(c):
+        swing(c.targets[0])
+    swing(c.targets[-1])
 
 
 @power(
@@ -1131,7 +1145,12 @@ def m3544a3(c: Cast) -> None:
     on=Trigger(Hit, by_me, "it hits with a melee attack"),
 )
 def m3544a4(c: Cast) -> None:
-    c.shift(1)
+    """With the second swing of `m3544a2` still to come, the step is aimed at
+    the creature it hit, or that swing has nobody."""
+    if _still_swinging(c):
+        c.shift(1, toward=c.trigger.target)
+    else:
+        c.shift(1)
 
 
 @power(

@@ -36,7 +36,7 @@ from combat_engine.content.monsters.level_01.brutes_sa import _felled_by_a_crit
 from combat_engine.content.monsters.level_01.skirmishers_sa import (
     _moved_no_more_than,
 )
-from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
+from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy, _twice
 from combat_engine.content.monsters.level_02.misc_sa import (
     _shrug_off_prone,
     _square_of,
@@ -96,6 +96,7 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     Target,
+    UpTo,
     Usage,
     When,
     Window,
@@ -754,20 +755,17 @@ def m1510a0(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it is first bloodied",
-    defect="the printed attack line names no defence",
+    on=Trigger(Bloodied, about_me, "it is first bloodied"),
 )
 def m1510a1(c: Cast) -> None:
-    """The swing is the whole of what the card does; the attack line above it
-    extracted as a bonus against no defence at all, which is a compendium
-    defect and not a defence to invent. Both modifiers belong to the handed-over
-    blow and are taken back when it is over."""
-    near = _press(c)
-    if not near:
+    """Both modifiers belong to this one swing and are taken back after it."""
+    victim = c.choose(_press(c), "which enemy to attack")
+    if victim is None:
         return
     boost = c.bonus("attack", 4, on=c.me, until=When.EOT)
     extra = c.bonus("damage", 0, dice="1d6", on=c.me, until=When.EOT)
     try:
-        c.basic(on=near[0])
+        c.basic(on=victim)
     finally:
         c.end_effect(boost, why="the swing is over")
         c.end_effect(extra, why="the swing is over")
@@ -815,14 +813,10 @@ def m1527a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
-    defect="the printed attack line names no defence",
+    target=UpTo(2),
 )
 def m1527a1(c: Cast) -> None:
-    """Two swings, which plays. The attack line printed above them came out of
-    the compendium with a bonus and no defence, so it cannot be declared and
-    the row leans on what the creature is already armed with."""
-    _two_basics(c, separate=False)
+    _twice(c, "m1527a0")
 
 
 @power(
