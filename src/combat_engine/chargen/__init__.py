@@ -3214,7 +3214,8 @@ def deal_race(rng: Random, cls: str = "", build: Build | None = None,
     the reason to keep some of that: a player picks for flavour at least as
     often as for the numbers, and a draw that always took the best pair would
     make every fighter the same two races. So the score ranks and `sample`
-    draws -- a Strength race is likelier for a fighter and never certain.
+    draws. **Only among those that raise the build's main ability**: a third
+    of all heroes had one that did not. #2024.
 
     `cls` is optional so the old one-argument call still answers; without it
     there is no build to score against and the draw stays uniform.
@@ -3253,6 +3254,10 @@ def deal_race(rng: Random, cls: str = "", build: Build | None = None,
     # set and throwing the answer away.
     offered = [o for o in race_options(cls, build=build)
                if getattr(o, "ref", "") != other_than]
+    if not other_than:
+        # A second race gives traits and no scores, so it is not asked this.
+        leg = build or build_of(cls)
+        offered = [o for o in offered if leg.primary in RACES[o.ref].taken(leg)]
     drawn = sample(offered, rng)
     return drawn.ref if drawn is not None else rng.choice(pool)
 
@@ -8978,6 +8983,7 @@ def outfit(
     shield: Callable[[list[Weapon]], int] = lambda _arms: 0,
     counts_as: Iterable[tuple[str, str]] = (),
     settled: bool = False,
+    wanted: Iterable[str] = (),
 ) -> list[Weapon]:
     """What the character ends up holding, and what goes on its belt.
 
@@ -9012,6 +9018,9 @@ def outfit(
     power in `known`, nor the basic swing, gets harder to make for it; otherwise it goes on the
     belt. `shield` says what shield a set of arms leaves room for. #1943.
 
+    `wanted` is what a player took a feat to hold. It goes in the hand, better
+    or not, and the page says which powers that costs. #2022.
+
     `settled` is a player who chose what to hold: a feat's weapon then goes on
     the belt unless there is nothing for its job. #1950.
 
@@ -9030,7 +9039,8 @@ def outfit(
 
     from .choices import beats, wield_options
 
-    bought = {w.ref for w in granted} if spent is None else set(spent)
+    wanted = set(wanted)
+    bought = ({w.ref for w in granted} if spent is None else set(spent)) | wanted
     # Every arm the character may use, by the job it does. Duplicates inside
     # `carried` are kept -- see the docstring; a granted one that duplicates
     # something already owned is not a second option.
@@ -9058,7 +9068,7 @@ def outfit(
         # the hero's own cannot be made without it. A net took the hand from a
         # longsword for having cost a feat. #2022.
         own_arms = [w for w in carried if _role(w) == job]
-        if (job != "implement" and own_arms
+        if (job != "implement" and own_arms and arm.ref not in wanted
                 and not beats(arm, own_arms, shield)
                 and not any(gear_cost(ref, own_arms, (), 0, counts_as) >= NEVER
                             > gear_cost(ref, [arm], (), 0, counts_as)
@@ -9131,7 +9141,7 @@ def outfit(
                                  order.get(w.ref, len(order)), w.ref))
         keep = hands[role]
         trial = {**filled, role: arms[:keep]}
-        if any(
+        if not any(w.ref in wanted for w in arms[:keep]) and any(
                 new > old for new, old in
                 zip(costs(trial), costs(filled), strict=True)):
             mine = {id(w) for w in own[role]}
@@ -12520,6 +12530,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         shield=lambda arms: _shield_for(line, arms, build.free_hand),
         counts_as=build.counts_as,
         settled=bool(who.arms),
+        wanted={c.removeprefix("hold:") for c in who.choices_pinned
+                if c.startswith("hold:")},
     )
     # **A Small character cannot use a two-handed weapon.** `#1246`.
     # PHB Deluxe p.220, the *Weapons and Size* glossary entry, read out of

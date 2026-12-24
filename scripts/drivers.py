@@ -57523,7 +57523,7 @@ def a_rest_time_retrain_survives_a_save(out: Result) -> None:
              f" issue: it read back `True` before, so the choice was UNDONE"
              f" rather than merely unsaved",
              f"{[(s.feat, s.holding_drawn) for s in after_trip]}")
-    out.that(next(s for s in after_trip if s.feat == "f2445").holding_drawn,
+    out.that(next(s for s in after_trip if s.feat == first[1].feat).holding_drawn,
              "and the swap that was NOT re-tuned is untouched -- the pin is"
              " keyed per feat, so pinning one does not freeze the other",
              f"{[(s.feat, s.holding_drawn) for s in after_trip]}")
@@ -89583,6 +89583,10 @@ def a_hero_holds_only_the_powers_of_the_choice_it_made(out: Result) -> None:
                     # A feat may hand over one of these by its own card.
                     bought = {c.rsplit(":", 1)[-1] for c in chose
                               if c.startswith(("option:f", "swapped:f"))}
+                    if "race:r20" in chose and not any(
+                            c.endswith(":p1217") for c in chose):
+                        # That race's own trait hands over `p1217`.
+                        bought.add("p1217")
                     if held & others - bought:
                         wrong.append(f"seed {seed}: {sorted(held & others)}")
                     for fork, (stem, rungs) in later.items():
@@ -99564,8 +99568,8 @@ def a_hero_is_the_same_in_every_fight(out: Result) -> None:
              f"{forked} with a race's choice; apart {apart[:1]}")
 
     short, traded = [], 0
-    for cls, seed in (("artificer", 3), ("druid", 3), ("invoker", 2),
-                      ("psion", 2), ("warlord", 2)):
+    for cls, seed in (("ardent", 0), ("avenger", 0), ("druid", 7),
+                      ("invoker", 2), ("monk", 1)):
         sheet = maker.dealt(cls, level=10, seed=seed)
         traded += sum(c.startswith("traded:") for c in sheet.choices)
         party = Party.of([cls], level=10, seed=seed).sheets[0]
@@ -103620,8 +103624,8 @@ def a_player_is_offered_every_power_and_chooses_the_weapon(out: Result) -> None:
         [w.ref for w in held.held] == [two_hands] and not held.shield,
         "a fighter who picks a two-handed weapon holds it, with no shield",
         f"{[w.slug for w in held.held]}, shield {held.shield}")
-    usual = mk.interview(saying(chassis="weaponmaster", arms_main=sword),
-                         level=1, seed=3, cls="fighter")
+    usual = mk.interview(saying(chassis="weaponmaster", arms_main=sword, feat="f963"),
+                         level=1, seed=3, cls="fighter", show=None)
     feat_arms = {w for f in usual.feats if f in REGISTRY for w in REGISTRY[f].proficiency}
     out.that(
         bool(feat_arms) and [w.ref for w in gear_of(usual).held] == [sword],
@@ -141281,7 +141285,8 @@ def the_party_travels_as_far_as_its_slowest_member(out: Result) -> None:
     # pace from `Sheet.race` drops a point in the generous direction. On
     # the real dealt party the two answers genuinely differ, so this is a
     # measurement rather than a restatement.
-    party = Party.of(["fighter", "cleric", "rogue", "wizard"], 2)
+    # Nobody slower than 6, or the armour has nobody to slow. Seed 0 deals a 5.
+    party = Party.of(["fighter", "cleric", "rogue", "wizard"], 2, seed=1)
     races = chargen._races_from_the_book()
     by_race = [races[s.race].speed for s in party.sheets if s.race in races]
     board = table_mod.lay(party, seed=3)
@@ -167837,6 +167842,117 @@ def a_refusal_is_announced(out: Result) -> None:
                  f"fired {ran.fired}, silent {ran.silent}")
 
 
+def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
+    """A dealt hero holds a feat's weapon that beats its own, and a player any. #2022.
+
+    `w3610` is 1d8 and +3 to hit, `w3660` 1d6 and +2, `w3623` 2d4 and +3 in two
+    hands. So the second never beats the first, and the third does unless it
+    costs a shield. With a bonus for having spent the feat, 177 of 312 heroes
+    at level 10 held one of six such weapons.
+    """
+    from dataclasses import replace
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Keyword
+    from combat_engine.story import maker
+
+    P = chargen.PRINTED
+
+    def held(own: str, extra: str, known: list[str], shield: int = 0,
+             wanted: tuple[str, ...] = ()) -> list[str]:
+        arms = [replace(P[own])]
+        chargen.outfit(
+            arms, [replace(P[extra])], known, spent={extra}, wanted=wanted,
+            shield=lambda those: 0 if any(w.two_handed for w in those) else shield)
+        return [w.ref for w in arms]
+
+    out.that(held("w3610", "w3660", []) == ["w3610"], "a worse weapon stays on the belt",
+             f"{held('w3610', 'w3660', [])}")
+    out.that(held("w3610", "w3623", []) == ["w3623"], "a better one is held")
+    out.that(held("w3610", "w3623", [], shield=2) == ["w3610"],
+             "but not when it costs more shield than it adds")
+    out.that(held("w3610", "w3660", ["f964b"]) == ["w3660"],
+             "a worse one is held by a hero whose own power needs it")
+    out.that(held("w3610", "w3660", [], wanted=("w3660",)) == ["w3660"],
+             "and by a player who took the feat to hold it")
+
+    # -- what the dealer pays for such a feat -----------------------------
+    def price(feat: str, known: list[str]) -> dict[str, float]:
+        found = choices.feat_options([feat], "ardent", chargen.build_of("ardent"), known)
+        return dict(found[0].terms)
+
+    swung = [r.ref for r in REGISTRY.values()
+             if r.cls == "ardent" and Keyword.WEAPON in r.keywords][:4]
+    cast = [r.ref for r in REGISTRY.values()
+            if r.cls == "wizard" and Keyword.IMPLEMENT in r.keywords][:4]
+    good, bad = price("f1252", swung), price("f963", swung)
+    out.that(good.get("better_weapon", 0) > 0 and not bad.get("better_weapon")
+             and bad.get("weapon_no_better", 0) < 0,
+             "a feat for a better weapon scores, and one for a worse weapon costs",
+             f"{good} {bad}")
+    out.that(not price("f1252", cast).get("better_weapon"),
+             "and neither scores for a hero who casts", f"{price('f1252', cast)}")
+
+    # -- real heroes, through the dealer ----------------------------------
+    wrong, seen, good_race = [], 0, []
+    for cls in chargen.CLASSES:
+        for seed in range(4):
+            sheet = maker.dealt(cls, level=10, seed=seed)
+            world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+            eid = chargen.spawn(world, sheet.character, (3, 3))
+            gear = world.need(eid, Gear)
+            build = chargen.build_of(cls, sheet.build)
+            own = [w for w in chargen.starting_arms(chargen.CLASSES[cls], build, sheet.race)
+                   if w.group != "implement" and not w.ranged]
+            taught = {w.ref for w in chargen.proficiency(list(sheet.feats))}
+            for arm in gear.held:
+                if arm.ref not in taught or arm.ranged or not own or (
+                        arm.group == "implement") or arm.ref in {
+                        w.ref for w in own}:
+                    continue
+                seen += 1
+                needs = any(chargen.gear_cost(p, own) >= chargen.NEVER
+                            > chargen.gear_cost(p, [arm])
+                            for p in (*sheet.powers, *(f"{f}b" for f in sheet.feats)))
+                if not needs and not choices.beats(arm, own, lambda _: 0):
+                    wrong.append((cls, seed, arm.ref, [w.ref for w in own]))
+            race = chargen.RACES[chargen.deal_race(Random(f"{seed}:{cls}:r"), cls, build)]
+            if build.primary not in race.taken(build):
+                good_race.append((cls, seed))
+    out.that(seen > 3 and not wrong,
+             "no dealt hero holds a feat's weapon that is worse than its own",
+             f"{seen} hold one, wrong {wrong[:4]}")
+    out.that(not good_race, "and each is drawn a race that raises its build's main ability",
+             f"{good_race[:4]}")
+
+    # -- a player, through the interview ----------------------------------
+    def make(**said: str) -> list[str]:
+        def answer(q: maker.Question) -> int:
+            refs = [o.ref for o in q.options]
+            want = said.get(q.key if not q.kind else f"{q.key}_{q.kind}")
+            q.meant = want in refs
+            return refs.index(want) if want in refs else q.default
+
+        sheet = maker.interview(answer, level=1, seed=3, cls="fighter", show=None)
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        return [w.ref for w in world.need(eid, Gear).held]
+
+    kind = {"chassis": "weaponmaster", "build": "guardian"}
+    out.that("w3660" in make(**kind, feat="f963"),
+             "a player who takes the feat holds its weapon, worse or not",
+             f"{make(**kind, feat='f963')}")
+    out.that("w3660" in make(**kind, feat="f178", opens_f178="w3660"),
+             "and so does one who learns it by the feat for any weapon")
+    out.that("w3610" in make(**kind, feat="f963", arms_main="w3610"),
+             "unless they said to hold another")
+
+
 def a_dealt_hero_can_make_its_powers(out: Result) -> None:
     """*"Requirement: You must be wielding"* -- and a dealt hero can. #1943.
 
@@ -167977,11 +168093,10 @@ def a_dealt_hero_can_make_its_powers(out: Result) -> None:
                  f"a feat's weapon goes on the belt when it would cost a power"
                  f" -- {why}",
                  f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
-    arms = [replace(P["w3612"])]
+    arms = [replace(P["w3610"])]
     belt = chargen.outfit(arms, [replace(P["w3623"])], [], spent={"w3623"})
     out.that([w.ref for w in arms] == ["w3623"],
-             "and in the hand when it costs none, which is what the feat"
-             " was spent for",
+             "and in the hand when it costs none and is the better weapon",
              f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
 
     arms = [replace(P["w3678"]), replace(chargen.KI_FOCUS)]
@@ -168107,7 +168222,7 @@ def a_small_character_gets_no_two_handed_weapon(out: Result) -> None:
     # everybody.
     cls = classes_with_two_handed[0]
     world = World(bus=Bus(), grid=Grid(20, 16), rng=Rng(1))
-    eid = chargen.spawn(world, chargen.Character(cls, 1, []), (2, 2))
+    eid = chargen.spawn(world, chargen.Character(cls, 1, [], race="r7"), (2, 2))
     gear = world.get(eid, Gear)
     kept = sorted({w.ref for w in (gear.weapons if gear else ())
                    if w.hands == "two-handed"})
@@ -179009,6 +179124,11 @@ DRIVERS = {
         a_feats_armour_proficiency_reaches_the_board,
         "a feat's printed armour or shield proficiency reaches `Gear`, and"
         " cannot arm a pair of hands that are full (#568)",
+    ),
+    "feat_weapon": (
+        a_feats_weapon_is_held_only_when_it_is_better,
+        "a feat's weapon is held when it is better, or when a player says so"
+        " (#2022, #2024)",
     ),
     "hero_past": (
         a_heros_past_is_the_players_to_choose,

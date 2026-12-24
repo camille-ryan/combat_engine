@@ -849,8 +849,8 @@ def feat_options(
 
     leg = build or build_of(cls)
     armed = swings_a_weapon(cls, leg)
-    line = CLASSES[cls]
-    arms = starting_arms(line, leg)
+    line = CLASSES.get(cls) or CLASSES["fighter"]
+    arms = starting_arms(line, leg) if cls in CLASSES else []
     own = [w for w in arms if w.group != "implement"]
     asking = [ref for ref in known if ref in _asks_for_gear()]
     fights = armed and not _casts(known)

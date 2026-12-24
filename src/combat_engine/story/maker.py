@@ -480,6 +480,7 @@ def interview(
         Random(f"{seed}:{cls}:{build.name}:feats"), list(hand), race,
     )
     taken: list[str] = []
+    meant_feats: list[str] = []
     for slot in range(chargen.feat_slots(level, race)):
         legal = ranking.legal_feats(cls, level, build, race, taken, like=like)
         found = ranking.feat_options(legal, cls, build, list(hand))
@@ -504,6 +505,8 @@ def interview(
             suits=fitting,
         )
         taken.append(ranked[answer(question)].ref)
+        if question.meant:
+            meant_feats.append(taken[-1])
 
     # **The same swap `spawn` and `Party.of` both make.** A feat that hands
     # over a card takes one back, so a hand pinned before the swap is a hand
@@ -663,6 +666,8 @@ def interview(
             [*taken, *kept], None, build.name,
             key=f"{seed}:{cls}:build-option", pinned=pinned)
 
+    # A weapon a player took a feat for is held, unless they said to hold another. #2022.
+    records.update(f"hold:{arm.ref}" for arm in chargen.proficiency(meant_feats))
     dealt_forks = forks()
     # A feat that opens any one weapon: which? #1950.
     for ref in (f for f in taken if f in ANY_WEAPON):
@@ -675,6 +680,7 @@ def interview(
         took = offer[answer(question)].ref
         if question.meant:
             records.add(f"option:{ref}:{took}")
+            records.add(f"hold:{took}")
     picked = sorted(forks(tuple(records)) | records
                     | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg))
     return Sheet(
