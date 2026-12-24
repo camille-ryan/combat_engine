@@ -355,6 +355,28 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     story.gate.run(body)
 
 
+def rests(story: Story) -> list[dict[str, Any]] | None:
+    """A short rest and a night's, and what stops each. None but between two scenes,
+    which is also how the page knows that nothing is being worked out. #1983."""
+    if story.gate.busy or story.over or story.gathering or not story.campaign.visited:
+        return None
+    return [{"night": night, "why": run_mod.why_not_rest(
+        story.campaign, story.module, night=night)} for night in (False, True)]
+
+
+def rest(story: Story, *, night: bool) -> None:
+    """The party stops between two scenes. Refused, a line says why."""
+    if rests(story) is None:
+        raise ValueError("a rest is for between two scenes")
+
+    def body() -> None:
+        for line in run_mod.rest(story.campaign, story.module, night=night).lines:
+            story.seen(line, story.campaign.scene or "")
+        keep(story)
+
+    story.gate.run(body)
+
+
 def _level(story: Story) -> int:
     return max((s.level for s in story.campaign.party.sheets), default=0)
 
@@ -448,6 +470,7 @@ def state(story: Story) -> dict[str, Any]:
         # asked, and never `thinking` for a model with no reasoning phase.
         "phase": story.phase,
         "heroes": _heroes(story.campaign),
+        "rests": rests(story),
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
             {"slot": question.chooser, "prompt": question.prompt,

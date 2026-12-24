@@ -4315,6 +4315,7 @@ def i1167x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(STR, vs=AC),
+    thrown_by_hand=True,
 )
 def i1266p1(c: Cast) -> None:
     """Declared as a ranged row with the melee weapon's own dice rather

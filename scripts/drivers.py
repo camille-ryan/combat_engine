@@ -32151,21 +32151,9 @@ def paragon_gains_and_swaps(out: Result) -> None:
              f"recorded {came2}, level"
              f" {REGISTRY[got2].level if REGISTRY.get(got2) else '?'}")
 
-    # **A level-0 trade still works, which the level-0 floor broke.**
-    # The floor belongs to the ceiling branch and the first version put
-    # it on both: `f2443` and `f2445` print *"of the same level"* and
-    # carry `Swap(level=0)` because their cards state no floor, so
-    # `row.level == want` with `want == 0` is a legitimate trade. With
-    # the floor on both branches the offer came back empty, the outgoing
-    # card was correctly put back, nothing was recorded, and each body
-    # found no option to grant -- both rows went **SILENT** having fired
-    # at the previous wide sweep.
-    #
-    # Nothing in this rule saw it. `audited.json`'s per-ref list did,
-    # which is the thing a count against zero cannot do: two rows
-    # breaking while five healed reads as an improvement on the
-    # headline. Asserted here so the next edit to that filter reds in
-    # seconds rather than in a 25-minute sweep.
+    # **A card that states no floor still means a power with a level.** "Of
+    # your level or lower" is about a printed level, and what a class gives
+    # everybody has none. This asked the reverse, on two level-0 powers. #2058.
     for ref in ("f2443", "f2445"):
         if ref not in REGISTRY or REGISTRY[ref].swap is None:
             out.skip(f"{ref} declares no `swap=`")
@@ -32175,20 +32163,27 @@ def paragon_gains_and_swaps(out: Result) -> None:
                  f"{ref} trades at a level-0 FLOOR -- its card states"
                  " none, so 0 is that rather than a guess",
                  f"level={trade.level}")
-    rec3: set[str] = set()
-    zero = [r for r, row in REGISTRY.items()
-            if row.cls == "wizard" and row.level == 0
-            and row.attack is None and not row.unfinished][:2]
-    if len(zero) < 2:
-        out.skip("no pair of level-0 wizard utilities to trade")
-    else:
-        chargen.power_swap([zero[0], "f2443"], ["f2443"], cls="wizard",
-                           level=1, record=rec3)
-        out.that(any(r.startswith("option:f2443:") for r in rec3),
-                 "and a level-0 utility really is traded for another --"
-                 " the same-level branch must NOT carry the ceiling"
-                 " branch's level-0 floor",
-                 f"recorded {sorted(rec3)}")
+
+        def fits(level: int, trade: Any = trade) -> str:
+            """A fighter's own power of this sort, at this level."""
+            return next(r for r, row in REGISTRY.items()
+                        if row.cls == "fighter" and row.level == level
+                        and (row.attack is None) is trade.utility
+                        and trade.usage in (None, row.usage) and not row.unfinished)
+
+        first = 2 if trade.utility else 1
+        has, lacks = [fits(0), fits(first)], [fits(0)]
+        rec3: set[str] = set()
+        left = chargen.power_swap(has, [ref], cls="fighter", level=2, record=rec3)
+        came3 = [r.rsplit(":", 1)[-1] for r in rec3 if r.startswith(f"option:{ref}:")]
+        out.that(left == lacks and len(came3) == 1
+                 and REGISTRY[came3[0]].level == first,
+                 f"and {ref} trades the one with a level for another of the same,"
+                 " and leaves the one without", f"{has} -> {left}, recorded {sorted(rec3)}")
+        rec3.clear()
+        left = chargen.power_swap(lacks, [ref], cls="fighter", level=2, record=rec3)
+        out.that(left == lacks and not rec3,
+                 "with only that one in hand, nothing is traded", f"{left}, {sorted(rec3)}")
 
 
 def scope_boundary(out: Result) -> None:
@@ -75355,10 +75350,10 @@ def a_character_may_advance_a_level(out: Result) -> None:
     from combat_engine.story import maker
 
     def picks(who: chargen.Character) -> int:
-        """Powers held, less what a feat would trade away and any second card."""
-        kept = chargen.power_swap(list(who.powers), list(who.feats))
-        return sum(1 for r in kept if r in REGISTRY and REGISTRY[r].level
-                   and not r.startswith("cf:") and r[-1].isdigit())
+        """Powers held, less any second card, and those already given for a feat."""
+        return sum(c.startswith("traded:") for c in who.choices_pinned) + sum(
+            1 for r in who.powers if r in REGISTRY and REGISTRY[r].level
+            and not r.startswith("cf:") and r[-1].isdigit())
 
     over, asked, stray = [], [], []
     for kind in sorted(chargen.CLASSES):
@@ -100503,6 +100498,471 @@ def a_feat_that_trades_takes_something(out: Result) -> None:
         (plain, _), (alone, told) = stood("f173"), stood("f173", ref)
         out.that(alone - {ref} == plain and not told,
                  f"and {ref} takes and gives nothing where there is one class")
+
+
+def a_trade_takes_a_power_with_a_level(out: Result) -> None:
+    """*"Choose one martial utility power of your level or lower from your class"*, and
+    swap it for another. What a class gives everybody has no level, and is not it. #2058.
+
+    And a feat whose own card is swapped for gives nothing to a hero with nothing to
+    swap: they cannot take it. #2023.
+    """
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Usage
+    from combat_engine.story import Party, maker
+
+    gone, asked = [], 0
+    for cls in ("rogue", "fighter", "warlord", "ranger"):
+        for seed in range(4):
+            hand = maker.dealt(cls, level=10, seed=seed).powers
+            for ref in ("f2441", "f2443", "f2445", "f2446"):
+                record: set[str] = set()
+                chargen.power_swap(list(hand), [ref], cls=cls, level=10, record=record)
+                for said in (r for r in record if r.startswith("swapped:")):
+                    asked += 1
+                    gave = said.split(":", 2)[2].split("+")[0]
+                    if REGISTRY[gave].level < 1 or REGISTRY[gave].cls != cls:
+                        gone.append((cls, ref, gave))
+    out.that(asked > 20 and not gone, "a trade takes a power of the hero's class that"
+             " has a level, and never what the class gives everybody",
+             f"{asked} trades, wrong {gone[:4]}")
+
+    free, trading = [], 0
+    for cls in chargen.CLASSES:
+        for seed in range(4):
+            sheet = Party.of([cls], level=10, seed=seed).sheets[0]
+            for feat in filter(chargen.hands_over, sheet.feats):
+                trading += 1
+                if not any(c.startswith(f"traded:{feat}:") for c in sheet.choices):
+                    free.append((cls, seed, feat))
+    out.that(trading > 3 and not free, "nobody dealt has a trading feat for free",
+             f"{trading} such feats, free {free[:4]}")
+
+    # A thief picks no encounter or daily attack powers, so has none to trade.
+    def feats(kind: str, **more: str) -> tuple[dict, set[str]]:
+        got = page.draft(10, 3, "none", {
+            "class:0": "rogue", "chassis:0": kind, "race:0": "r7",
+            **{k.replace("__", ":"): v for k, v in more.items()}})
+        [step] = [s for s in got.steps if s.key == "feat"]
+        slots = [s for g in step.groups for s in g.slots]
+        return {o.ref: o for s in slots for o in s.options}, {s.picked for s in slots}
+
+    (thief, _), (other, _) = feats("thief"), feats("scoundrel")
+    shut = {r for r, o in thief.items() if o.closed}
+
+    def costs_a_daily(ref: str) -> bool:
+        return must(REGISTRY[ref].swap, f"{ref}'s `swap=`").usage is Usage.DAILY
+
+    daily = {r for r in shut if costs_a_daily(r)}
+    out.that(bool(daily) and all("no power to trade" in thief[r].why for r in shut),
+             "the page shows a thief the feats they cannot pay for, and says why",
+             f"{len(shut)} shut, {len(daily)} of them for a daily power")
+    both = sorted(r for r in daily if r in other and not other[r].closed)
+    out.that(bool(both), "THE CONTROL, a scoundrel with one to trade may take such a feat",
+             f"{both[:4]}")
+    if both:
+        out.that(both[0] not in feats("thief", feat__0=both[0])[1]
+                 and both[0] in feats("scoundrel", feat__0=both[0])[1],
+                 "and picking it all the same gives it to the second and not the thief",
+                 both[0])
+    # Going up a level asks the same.
+    who = next(s.character for seed in range(60)
+               for s in [maker.dealt("rogue", level=9, seed=seed)]
+               if s.chassis == "thief")
+    offered: list[str] = []
+    chargen.advance(who, seed=1, feat=lambda legal, usual: offered.extend(legal) or usual)
+    wrong = [f for f in offered if chargen.hands_over(f) and costs_a_daily(f)]
+    out.that(bool(offered) and not wrong, "nor is a thief offered one on going up a level",
+             f"{len(offered)} offered, wrong {wrong}")
+
+
+def a_swordmage_casts_through_the_blade(out: Result) -> None:
+    """The class page: *"Implements: Any light blade or heavy blade"*. And its ward is
+    +3 with one blade and nothing else in hand, +1 otherwise. #2045."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content.features.defenders_sa import warding
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party
+
+    def stood(who: chargen.Character) -> tuple[World, int, Gear]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        eid = chargen.spawn(world, who, (3, 3))
+        return world, eid, world.need(eid, Gear)
+
+    seen, wards, wrong, plain = 0, [], [], []
+    for level in (1, 5, 10):
+        for seed in range(12):
+            who = Party.of(["swordmage"], level=level, seed=seed).sheets[0].character
+            world, eid, gear = stood(who)
+            seen += 1
+            wards.append(warding(world, eid))
+            through = gear.implement
+            if through is None or through is not gear.main or "blade" not in through.group:
+                wrong.append((level, seed, [w.ref for w in gear.held]))
+            elif level > 1 and not through.enhancement:
+                plain.append((level, seed, through.ref))
+    out.that(seen == 36 and not wrong,
+             "every swordmage dealt casts through the blade they swing", f"{wrong[:3]}")
+    out.that(set(wards) == {3}, "with the other hand free, for the whole ward",
+             f"{sorted(wards)}")
+    out.that(not plain, "and above first level the blade is magic for both", f"{plain[:3]}")
+
+    # A feat that teaches a staff or a symbol, and one that teaches a flail.
+    base = Party.of(["swordmage"], level=5, seed=0).sheets[0].character
+    for feat in ("f3675", "f1628", "f3780"):
+        for arms in ([], ["w3611"]):
+            who = replace(base, feats=[feat], arms=arms)
+            world, eid, gear = stood(who)
+            out.that(gear.implement is gear.main and warding(world, eid) == 3
+                     and len(gear.weapons) > len(gear.held),
+                     f"{feat} does not take the blade's place"
+                     + (" for a player who chose it" if arms else ""),
+                     f"held {[w.ref for w in gear.held]}")
+    for leg in chargen.BUILDS["swordmage"]:
+        world, eid, gear = stood(replace(base, feats=["f162"], arms=[], build=leg.name))
+        out.that(gear.shield == 0 and warding(world, eid) == 3,
+                 f"nor does a light shield take the free hand of the {leg.name} one",
+                 f"shield {gear.shield}")
+    # What the player picks counts, if it is a blade.
+    for ref, good in (("w3610", True), ("w3605", False)):
+        _, _, gear = stood(replace(base, feats=[], arms=[ref]))
+        out.that(gear.main is not None and gear.main.ref == ref
+                 and (gear.implement is gear.main) is good,
+                 f"a swordmage who picks {ref} {'casts' if good else 'cannot cast'}"
+                 " through it")
+    _, _, gear = stood(Party.of(["fighter"], level=1, seed=0).sheets[0].character)
+    out.that(all(not w.as_implement for w in gear.weapons),
+             "THE CONTROL, a fighter's blade is only a blade")
+
+
+def a_hero_is_trained_from_their_own_kinds_list(out: Result) -> None:
+    """A kind of a class may print its own *"Class Skills"* line, and that is the list
+    its heroes pick from, dealt or made by hand. #2086."""
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.db import game
+    from combat_engine.story import Party, maker
+
+    lists: dict[tuple[str, str], dict[str, bool]] = {}
+    for row in game().execute("SELECT lower(class) AS c, build, skill, granted FROM class_skill"):
+        lists.setdefault((row["c"], row["build"]), {})[row["skill"]] = bool(row["granted"])
+    # What a class's own page lists, by the ref `class` holds.
+    plain = {row["c"]: set() for row in game().execute("SELECT lower(name) AS c FROM class")}
+    for row in game().execute("SELECT lower(c.name) AS c, s.skill FROM class_skill s"
+                              " JOIN class c ON c.ref = s.ref"):
+        plain[row["c"]].add(row["skill"])
+    own = sorted(k for k, page_says in lists.items()
+                 if k[1] and set(page_says) != plain.get(k[0], set())
+                 and k[1] in chargen.declared_chassis(k[0]))
+    out.that(len(own) >= 7, "seven kinds and more print a list that is not the class's",
+             f"{own}")
+
+    teach = {row["ref"] for row in game().execute(
+        "SELECT ref FROM feat WHERE trains <> '' OR trains_choice <> '' OR trains_from <> ''")}
+    seen, wrong, apart = {k: 0 for k in own}, [], []
+    for cls in sorted({c for c, _ in own}):
+        for seed in range(40):
+            sheet = Party.of([cls], level=1, seed=seed).sheets[0]
+            kind = (cls, sheet.chassis)
+            # An ancestry or a feat may teach any skill.
+            if kind not in seen or sheet.race in ("r3", "r7", "r52") or teach & set(sheet.feats):
+                continue
+            seen[kind] += 1
+            made = maker.dealt(cls, level=1, seed=seed)
+            if made != sheet:
+                apart.append((kind, seed))
+            for who in (sheet, made):
+                given = {s for s, sure in lists[kind].items() if sure}
+                if not given <= set(who.skills) <= set(lists[kind]):
+                    wrong.append((kind, seed, who.skills))
+    out.that(min(seen.values()) >= 3 and not wrong,
+             "a hero of each is trained from their own list, dealt or made by hand",
+             f"{seen}, wrong {wrong[:2]}")
+    out.that(not apart, "and the two ways of making one agree", f"{apart[:3]}")
+
+    short = []
+    for cls, kind in own:
+        got = page.draft(1, 3, "none", {"class:0": cls, "chassis:0": kind, "race:0": "r1"})
+        [step] = [s for s in got.steps if s.key == "skill"]
+        offered = {o.ref for g in step.groups for s in g.slots for o in s.options}
+        if offered != {s for s, sure in lists[cls, kind].items() if not sure}:
+            short.append((cls, kind, sorted(offered)))
+        # A human picks one more from the same list.
+        got = page.draft(1, 3, "none", {"class:0": cls, "chassis:0": kind, "race:0": "r7"})
+        [step] = [s for s in got.steps if s.key == "skill"]
+        more = {o.ref for g in step.groups for s in g.slots for o in s.options}
+        if not more <= set(lists[cls, kind]):
+            short.append((cls, kind, "human", sorted(more)))
+    out.that(not short, "the hero page offers each its own list", f"{short[:2]}")
+
+
+def the_powers_offered_follow_the_skills_picked(out: Result) -> None:
+    """PHB3 p.164: a skill power is for somebody trained in the skill. And skills are
+    picked before powers, so the hero page goes by the player's. #2026."""
+    import json
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.db import game
+    from combat_engine.engine.dsl import REGISTRY
+
+    def shown(seed: int, *skills: str, cls: str = "rogue") -> tuple[set[str], set[str]]:
+        """The skills on the sheet, and every power the Powers step offers."""
+        got = page.draft(6, seed, "none", {
+            "class:0": cls, "race:0": "r1",
+            **{f"skill:{i}": s for i, s in enumerate(skills)}})
+        powers = {o.ref for s in got.steps if s.key == "power"
+                  for g in s.groups for slot in g.slots for o in slot.options}
+        return {s.lower() for s in got.hero.skills}, powers
+
+    pool, picks = chargen.skill_pool("rogue", page.ordinary_kind("rogue"))
+    # Every skill that opens a power this low, and those powers.
+    opens = {s: {r for r, row in REGISTRY.items() if row.cls == s and 0 < row.level <= 6
+                 and r not in chargen.NEVER_DRAWN and not row.unfinished} for s in pool}
+    given = chargen.given_skills("rogue", "r1", page.ordinary_kind("rogue"))
+    wrong, asked = [], 0
+    for first in range(len(pool)):
+        mine = [pool[(first + i) % len(pool)] for i in range(picks)]
+        for seed in (3, 4):
+            trained, powers = shown(seed, *mine)
+            if trained != set(mine) | given:
+                wrong.append((mine, sorted(trained)))
+            for skill in pool:
+                asked += bool(opens[skill])
+                if opens[skill] and bool(opens[skill] & powers) is not (skill in mine):
+                    wrong.append((seed, skill, "picked" if skill in mine else "not picked"))
+    out.that(asked > 40 and not wrong,
+             "a skill's powers are offered to a hero whose player picked it, and to no"
+             " other", f"{asked} asked, wrong {wrong[:4]}")
+
+    # A power of the class's own may ask for a skill as well.
+    asks = {row["ref"]: json.loads(row["prereq"])["all"][0]["skill"] for row in game().execute(
+        "SELECT ref, prereq FROM power WHERE lower(class) = 'rogue' AND level BETWEEN 1 AND 6"
+        " AND prereq LIKE '{\"all\": [{\"skill\": \"%\"}]}'")}
+    asks = {r: s for r, s in asks.items() if s in pool and r in REGISTRY}
+    odd = []
+    for ref, skill in asks.items():
+        rest = [s for s in pool if s != skill]
+        if (ref in shown(3, skill, *rest[:picks - 1])[1],
+                ref in shown(4, *rest[:picks])[1]) != (True, False):
+            odd.append((ref, skill))
+    out.that(bool(asks) and not odd,
+             "and so is a power of their own class that asks for a skill",
+             f"{asks}, wrong {odd}")
+    differ = [cls for cls in ("rogue", "ranger", "wizard", "fighter")
+              if shown(3, cls=cls)[1] != shown(4, cls=cls)[1]]
+    out.that(not differ,
+             "with none picked, two seeds offer the same powers: those of the skills"
+             " the page suggests", f"differ for {differ}")
+
+
+def a_feat_that_asks_for_a_skill_goes_to_somebody_with_it(out: Result) -> None:
+    """*"Prerequisite: trained in ..."*, asked of the skills the hero has: the ones they
+    picked, and not the ones their class usually has. #2087."""
+    import json
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.db import game
+    from combat_engine.story import Party, maker
+
+    wants: dict[str, set[str]] = {}
+    for row in game().execute("SELECT ref, prereq FROM feat WHERE prereq LIKE '%\"skill\"%'"):
+        node = json.loads(row["prereq"])
+        # Only a card that needs the skill outright.
+        skills = {n["skill"] for n in node.get("all", [node]) if set(n) == {"skill"}}
+        if skills:
+            wants[row["ref"]] = skills
+    held, bare, chosen, apart = 0, [], set(), []
+    for cls in chargen.CLASSES:
+        for seed in range(12):
+            sheet = Party.of([cls], level=10, seed=seed).sheets[0]
+            # What the page puts first for a player is what they would be dealt.
+            if seed < 4 and maker.dealt(cls, level=10, seed=seed).feats != sheet.feats:
+                apart.append((cls, seed))
+            given = chargen.given_skills(cls, sheet.race, sheet.chassis)
+            for feat in wants.keys() & set(sheet.feats):
+                held += 1
+                if not wants[feat] <= set(sheet.skills):
+                    bare.append((cls, sheet.chassis, seed, feat))
+                elif not wants[feat] <= given:
+                    chosen.add(feat)
+    out.that(held > 20 and not bare, "nobody dealt has such a feat without the skill",
+             f"{held} held, without {bare[:3]}")
+    out.that(len(chosen) >= 5, "and a skill the hero picked will do", f"{sorted(chosen)}")
+    out.that(not apart, "and a player who changes nothing gets those same feats",
+             f"{apart[:4]}")
+
+    # The hero page, for a paladin of each kind: only the first is given `religion`.
+    def feats(cls: str, kind: str, *skills: str) -> set[str]:
+        got = page.draft(4, 3, "none", {
+            "class:0": cls, "chassis:0": kind, "race:0": "r1",
+            **{f"skill:{i}": s for i, s in enumerate(skills)}})
+        return {o.ref for s in got.steps if s.key == "feat" for g in s.groups
+                for slot in g.slots for o in slot.options if not o.closed}
+
+    wrong, asked = [], 0
+    for cls, kind in (("paladin", "original"), ("paladin", "blackguard"),
+                      ("rogue", "scoundrel"), ("fighter", "weaponmaster")):
+        pool, picks = chargen.skill_pool(cls, kind)
+        given = chargen.given_skills(cls, "r1", kind)
+        for mine in (pool[:picks], pool[-picks:]):
+            offered = feats(cls, kind, *mine)
+            for feat in wants.keys() & offered:
+                asked += 1
+                if not wants[feat] <= given | set(mine):
+                    wrong.append((cls, kind, mine, feat))
+        # What the first picks open and the last do not.
+        lost = {f for f in wants if wants[f] <= given | set(pool[:picks])
+                and not wants[f] <= given | set(pool[-picks:])}
+        if cls == "rogue" and not lost & feats(cls, kind, *pool[:picks]):
+            wrong.append((cls, kind, "none of the feats its picks open", sorted(lost)))
+    out.that(asked > 20 and not wrong, "the hero page goes by the skills picked",
+             f"{asked} offered, wrong {wrong[:3]}")
+
+    # Going up a level, and changing one feat for another.
+    who = maker.dealt("rogue", level=3, seed=1).character
+    pool, _ = chargen.skill_pool("rogue", who.chassis)
+    for skills in ((), tuple(pool)):
+        able = replace(who, skills=(*chargen.given_skills("rogue", "", who.chassis), *skills))
+        seen: set[str] = set()
+        chargen.advance(able, seed=1, feat=lambda legal, usual, s=seen: s.update(legal) or usual)
+        theirs = {f for f in wants.keys() & seen if wants[f] & set(pool)}
+        out.that(bool(theirs) is bool(skills),
+                 "going up a level asks it too, of a rogue with "
+                 + ("every skill of the class" if skills else "only the skills it is given"),
+                 f"{len(theirs)} feats that need a picked skill")
+        if theirs:
+            new = min(theirs - set(who.feats))
+            for sure in (True, False):
+                them = able if sure else replace(able, skills=("stealth",))
+                try:
+                    chargen.retrain(them, drop=who.feats[0], take=new)
+                    took = True
+                except ValueError:
+                    took = False
+                out.that(took is sure, f"retraining into {new} "
+                         + ("works with the skill" if sure else "is refused without it"))
+
+
+def a_ki_focus_is_worn(out: Result) -> None:
+    """*"Either wear it or hold it."* So it takes no hand, like a holy symbol. And a
+    hero who learns to punch does not put a greatsword away for it. #1966."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.story import Party
+
+    def hands(*arms: Any) -> Gear:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        gear = world.need(chargen.spawn(
+            world, chargen.Character("fighter", 1, race="r7"), (3, 3)), Gear)
+        gear.weapons, gear.stowed, gear.shield = [replace(a) for a in arms], set(), 0
+        return gear
+
+    sword, staff = chargen.LONGSWORD, chargen.STAFF
+    full, free = hands(sword, staff), hands(sword, chargen.KI_FOCUS)
+    out.that(free.hands_free and not full.hands_free, "a sword and a ki focus leave a hand free",
+             "a sword and a staff do not (the control)")
+    out.that(free.implement is not None and free.implement.ref == "w:ki-focus",
+             "and it is still cast through")
+    for build, own in (("great-weapon", "w3612"), ("tempest", "")):
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        gear = world.need(chargen.spawn(world, chargen.Character(
+            "fighter", 1, build=build, race="r7", feats=["f3699"]), (3, 3)), Gear)
+        out.that(gear.main is not None and not gear.main.natural
+                 and (not own or gear.main.ref == own),
+                 f"a {build} fighter who learns to punch still holds a weapon",
+                 f"{[w.ref for w in gear.held]}")
+    put = [(cls, s) for cls in chargen.CLASSES if cls != "monk" for s in range(6)
+           for who in [Party.of([cls], level=5, seed=s).sheets[0].character]
+           for world in [World(bus=Bus(), grid=Grid(12, 12), rng=Rng(s))]
+           for gear in [world.need(chargen.spawn(world, who, (3, 3)), Gear)]
+           if gear.stowed & {"w:ki-focus"}]
+    out.that(not put, "nobody dealt has one put away on the belt", f"{put[:4]}")
+
+
+def a_grey_power_says_what_it_needs(out: Result) -> None:
+    """The bar shows why a power cannot be used, and "requirement not met" does not say.
+    A feature is never on the bar, and a monster has no bar. #1938."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers, Team
+    from combat_engine.engine.dsl import REGISTRY, usable
+
+    # Two forms, and one of them is always open.
+    never_shut = {"p3404", "p16497", "p16566"}
+    asks = {r for r, p in REGISTRY.items() if (p.requires or p.requires_alt)
+            and not r.startswith(("cf:", "m"))}
+    dumb = {r for r in asks if not REGISTRY[r].requires_text}
+    out.that(len(asks) > 400 and dumb == never_shut, "every power a hero can be short"
+             " of something for has words for it",
+             f"{len(asks)} ask, without words {sorted(dumb ^ never_shut)[:6]}")
+    world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+    eid = chargen.spawn(world, chargen.Character("fighter", 5, race="r7", arms=("w3610",)),
+                        (3, 3))
+    dummy.spawn(world, 5, (7, 3), team=Team.ENEMY)
+    Encounter(world).start()
+    for ref in ("p10612", "p10699", "p7251", "p4400"):
+        world.need(eid, Powers).known.append(ref)
+        ok, why = usable(world, eid, REGISTRY[ref])
+        out.that(not ok and why == REGISTRY[ref].requires_text,
+                 f"a swordsman is told why {ref} is grey", why)
+
+
+def a_weapon_items_power_works_with_any_weapon_it_can_be(out: Result) -> None:
+    """*"Even if it doesn't have the light thrown or the heavy thrown property"*, and
+    *"You make a melee basic attack as a ranged 20 attack with this weapon"*. So what is
+    in hand needs no throw of its own. #1980."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Health, Powers, Team
+    from combat_engine.engine.dsl import REGISTRY, usable, use
+
+    def held(ref: str, arm: str) -> tuple[World, int, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        eid = chargen.spawn(world, chargen.Character(
+            "fighter", 5, race="r7", arms=(arm,)), (3, 3))
+        world.need(eid, Powers).known.append(ref)
+        foe = dummy.spawn(world, 5, (7, 3), team=Team.ENEMY)
+        Encounter(world).start()
+        return world, eid, foe
+
+    P = chargen.PRINTED
+    for ref, arms in (("i1139p1", ("w3594", "w3611")), ("i1582p1", ("w3595", "w3598")),
+                      ("i2108p1", ("w3594", "w3610")), ("i1266p1", ("w3594", "w3610"))):
+        for arm in arms:
+            world, eid, _ = held(ref, arm)
+            has = world.need(eid, Gear).main
+            out.that(has is not None and has.ref == arm and ref in world.need(eid, Powers).all
+                     and usable(world, eid, REGISTRY[ref])[0],
+                     f"{ref} can be used with {arm} ({P[arm].group}) in hand")
+    # And a bow is still what a shot needs.
+    world, eid, _ = held("p919", "w3610")
+    out.that(not usable(world, eid, REGISTRY["p919"])[0],
+             "THE CONTROL, a printed shot is still refused to a sword")
+    # It is the sword's own blow, four squares off.
+    hurt = 0
+    for seed in range(20):
+        world, eid, foe = held("i1266p1", "w3610")
+        world.rng = Rng(seed)
+        before = world.need(foe, Health).hp
+        use(world, eid, "i1266p1", targets=[foe])
+        hurt = max(hurt, before - world.need(foe, Health).hp)
+    out.that(hurt > 0, "and it hurts somebody out of reach", f"{hurt}")
 
 
 def a_hero_starts_with_the_weapons_their_powers_need(out: Result) -> None:
@@ -141129,10 +141589,8 @@ def a_feat_draws_its_swap_from_the_class_list(out: Result) -> None:
     # utilities and no daily or encounter attack. A row whose whole effect
     # is trading one away then has nothing to trade.
     #
-    # That is why two of four needed a pose and two did not: `f2443`
-    # (utility) and `f2445` (at-will) found their trade in a class feature
-    # and left `refused_refs` outright; `f2441` (daily) and `f2446`
-    # (encounter) went to `silent_refs`. Identical rows, different board.
+    # `f2443` (utility) and `f2445` (at-will) hid it for a while by trading
+    # a class feature away, which no card allows. #2058.
     #
     # `audit._pooled_trade_for` is the pose. Asserted here rather than by
     # running `audit.audit`, which would warm the module mid-suite -- the
@@ -141149,14 +141607,14 @@ def a_feat_draws_its_swap_from_the_class_list(out: Result) -> None:
              " trade -- a fighter daily attack for `f2441`, matched on the"
              " row's own `Swap` rather than on a list of refs",
              f"{bait}")
-    out.that(_bait("f2443", "fighter", 10)
-             and _bait("f2445", "fighter", 10)
-             and _bait("f2446", "fighter", 10),
+    out.that(all(lent in _REG and _REG[lent].level > 0 for lent in (
+                 _bait(r, "fighter", at) for at in (1, 10)
+                 for r in ("f2443", "f2445", "f2446"))),
              "and one for each of the four, so the two that happened to"
              " work on a composed hand are posed deliberately rather than"
              " by luck -- which is what stops this going red again the"
              " next time the class features change",
-             "all four posed")
+             "all four posed, each with a power that has a level")
     out.that(not _bait("f2103", "fighter", 10),
              "**and a `Swap` row with no pool gets nothing** -- `f2103`"
              " trades for a card the feat hands over itself, so adding a"
@@ -172678,11 +173136,16 @@ def a_dealt_hero_can_make_its_powers(out: Result) -> None:
         out.that([w.ref for w in arms] == [held], why,
                  f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
 
-    arms = [replace(P["w3678"]), replace(chargen.KI_FOCUS)]
-    belt = chargen.outfit(arms, [replace(P["w3661"])], [], spent={"w3661"})
-    out.that([w.ref for w in belt] == ["w3661"],
-             "nor may it fill the hand a hero makes its basic attack with",
-             f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
+    # An orb takes a hand, and a ki focus is worn and does not. #1966.
+    for focus, put, why in (
+            (chargen.ORB, ["w3661"],
+             "nor may it fill the hand a hero makes its basic attack with"),
+            (chargen.KI_FOCUS, [],
+             "but beside a focus that is worn there is a hand for it")):
+        arms = [replace(P["w3678"]), replace(focus)]
+        belt = chargen.outfit(arms, [replace(P["w3661"])], [], spent={"w3661"})
+        out.that([w.ref for w in belt] == put, why,
+                 f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
 
     # -- *"You can use those weapons with any power that normally requires a
     # light blade"*, `cf:rogue-scoundrel-f1s3` ----------------------------
@@ -183847,6 +184310,38 @@ DRIVERS = {
     "question_words": (
         a_question_reads_in_words,
         "numbers read as numbers and a no says no, in every question on the page",
+    ),
+    "fair_trades": (
+        a_trade_takes_a_power_with_a_level,
+        "a trade takes a power with a level, and no trade means no feat (#2058, #2023)",
+    ),
+    "blade_implement": (
+        a_swordmage_casts_through_the_blade,
+        "a swordmage casts through the blade in hand, with the other hand free (#2045)",
+    ),
+    "own_skills": (
+        a_hero_is_trained_from_their_own_kinds_list,
+        "a kind of a class with its own skill list is trained from it (#2086)",
+    ),
+    "skills_first": (
+        the_powers_offered_follow_the_skills_picked,
+        "the powers a player is offered follow the skills they picked (#2026)",
+    ),
+    "feat_skills": (
+        a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
+        "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
+    ),
+    "worn_focus": (
+        a_ki_focus_is_worn,
+        "a ki focus is worn, and fists put no weapon away (#1966)",
+    ),
+    "grey_reasons": (
+        a_grey_power_says_what_it_needs,
+        "a power that cannot be used says what it needs (#1938)",
+    ),
+    "item_weapons": (
+        a_weapon_items_power_works_with_any_weapon_it_can_be,
+        "a weapon item's own power works with every weapon the item can be (#1980)",
     ),
     "own_gear": (
         a_hero_starts_with_the_weapons_their_powers_need,

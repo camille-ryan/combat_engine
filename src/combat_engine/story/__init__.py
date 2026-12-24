@@ -696,6 +696,7 @@ class Party:
             _trained_skills,
             build_of,
             chassis_of,
+            class_training,
             deal_background,
             deal_build,
             deal_chassis,
@@ -791,6 +792,8 @@ class Party:
             taken = list((feats or {}).get(key, [])) or feats_for(
                 key, level, build,
                 Random(f"{seed}:{key}:{build.name}:feats"), list(hand), race,
+                skills=sorted(class_training(
+                    key, race, Random(f"{seed}:{key}:skills"), chassis=chassis)),
             )
             # The same swap `spawn` makes, and it has to happen here too: a feat
             # that hands over a card takes one back, so a hand pinned before the
@@ -823,7 +826,8 @@ class Party:
             # 4 of 4 pinned characters differed across four fight seeds.
             # Its own stream, keyed the way the others are.
             trained = sorted(_trained_skills(
-                key, list(taken), Random(f"{seed}:{key}:skills"), race))
+                key, list(taken), Random(f"{seed}:{key}:skills"), race,
+                chassis=chassis))
             # **And the background, for the reason directly above.** `spawn`
             # deals one off the *fight's* seed, so the same cleric came out
             # of three fights with three histories and three different

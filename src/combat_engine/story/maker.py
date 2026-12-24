@@ -52,7 +52,7 @@ player cares most about.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from random import Random
 
@@ -97,6 +97,8 @@ class Question:
     level: int = 0
     #: Which of the powers offered suit the build. The rest are allowed.
     suits: frozenset[str] = frozenset()
+    #: What cannot be picked, though a reader may want to know it is there.
+    refused: tuple[str, ...] = ()
     #: Set by an answerer that means its answer, even where it is the default. A
     #: later draw may move a default and never one of these.
     meant: bool = False
@@ -247,13 +249,13 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
 
 
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
-                   show: int | None) -> str:
+                   show: int | None, chassis: str = "") -> str:
     """Where a hero comes from, and which of its skills gets the +2. #1762."""
     pool = dict(chargen._background_pool())
     if not pool:
         return dealt
     # First those with a skill the class trains in: the +2 adds to the training.
-    mine = {s.lower() for s in chargen.skill_pool(cls)[0]}
+    mine = {s.lower() for s in chargen.skill_pool(cls, chassis)[0]}
     refs = sorted(pool, key=lambda r: (not mine & set(pool[r]), r))[:show]
     options = [Option(ref=r) for r in ([] if dealt in refs else [dealt]) + refs]
     ref = options[answer(Question(
@@ -287,6 +289,45 @@ def untrained(line: chargen.ClassLine, build: chargen.Build, race: str) -> list[
     return [w.ref for w in sorted(chargen.PRINTED.values(), key=_best_weapon)
             if w.ref in chargen._bought_weapons() and w.ref not in known
             and not w.natural]
+
+
+def ask_skills(answer: Answerer, cls: str, race: str, chassis: str,
+               dealt: Iterable[str]) -> frozenset[str]:
+    """The skills a hero is trained in before any feat: given, and picked."""
+    pool, picks = chargen.skill_pool(cls, chassis)
+    granted = set(chargen.given_skills(cls, race, chassis))
+    want = [s for s in sorted(dealt) if s in pool and s not in granted][:picks]
+    # An ancestry that picks one more may pick from this same list, so what is over
+    # is that pick.
+    extra = set(dealt) - granted - set(want)
+    picked: list[str] = []
+    more = chargen.race_skill_pool(cls, race, chassis)
+    owed = next((s for s in sorted(extra) if s in more), "")
+    extra.discard(owed)
+    if owed and more == pool:
+        # One more from the same list, so it is one question with the rest.
+        want, picks = [*want, owed], picks + 1
+    for slot in range(min(picks, len(pool))):
+        offer = [Option(ref=s) for s in pool if s not in picked]
+        if not offer:
+            break
+        usual = next((s for s in want if s not in picked), "")
+        question = Question(
+            key="skill",
+            prompt=f"Skill {slot + 1} of {min(picks, len(pool))}?",
+            options=offer,
+            default=_index_of(offer, usual),
+            many=True,
+            usual=tuple(want),
+        )
+        picked.append(offer[answer(question)].ref)
+    if owed and more != pool:
+        offer = [Option(ref=s) for s in more if s not in {*picked, *granted, *extra}]
+        question = Question(
+            key="skill", kind="people", prompt="One more skill, from your ancestry",
+            options=offer, default=_index_of(offer, owed))
+        picked.append(offer[answer(question)].ref)
+    return frozenset(granted | set(picked) | extra)
 
 
 def interview(
@@ -398,12 +439,20 @@ def interview(
     # Dealt on its own key, so asking moves no other draw. #1156, #1762.
     history = ask_background(
         answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background")),
-        records, show)
+        records, show, chassis)
     theme = ask_theme(answer, show)
     god = (chargen.deal_deity(Random(f"{seed}:{cls}:deity"), cls)
            if chargen.DEAL_DEITY else "")
     race2, race2_power = chargen.deal_second_race(
         Random(f"{seed}:{cls}:second-race"), race, cls, build)
+
+    # -- skills ------------------------------------------------------------
+    # Before the powers, as on the page: some powers and feats ask for one. #2026.
+    # The default is the dealer's own pick, slot by slot.
+    stream = Random(f"{seed}:{cls}:skills")
+    before = ask_skills(
+        answer, cls, race, chassis,
+        chargen.class_training(cls, race, stream, chassis=chassis))
 
     # -- the hand ----------------------------------------------------------
     # `race=` for the reason `Party.of` passes it: the hand now depends on
@@ -435,7 +484,7 @@ def interview(
 
     hand = chargen.dealt_hand(seed, cls, level, build, who_chassis=chassis,
                               race=race, choose=_pick_the_power, arms=arms,
-                              theme=theme)
+                              theme=theme, trained=before)
 
     # **And the ability array, which is `#793`'s item (3) and the SEVENTH
     # thing this function has had to be taught rather than inherit.**
@@ -479,7 +528,10 @@ def interview(
 
     def pick_the_feat(slot: int, want: str, held: list[str]) -> str:
         """A player may take any feat the hero can have by now, dealt or not."""
-        legal = ranking.legal_feats(cls, level, build, race, held, like=like)
+        legal = ranking.legal_feats(cls, level, build, race, held,
+                                    skills=sorted(before), like=like)
+        broke = chargen.cannot_pay(legal, hand, held[len(hand):], cls)
+        legal = [f for f in legal if f not in broke]
         found = ranking.feat_options(legal, cls, build, list(hand))
         ranked = _ranked(found, limit=show)
         fitting = frozenset(o.ref for o in ranked)
@@ -498,6 +550,7 @@ def interview(
             default=_index_of(ranked, want) if want else 0,
             many=True,
             suits=fitting,
+            refused=tuple(sorted(broke)),
         )
         took = ranked[answer(question)].ref
         if question.meant:
@@ -506,7 +559,7 @@ def interview(
 
     taken = chargen.feats_for(
         cls, level, build, Random(f"{seed}:{cls}:{build.name}:feats"), list(hand),
-        race, like=like, choose=pick_the_feat,
+        race, skills=sorted(before), like=like, choose=pick_the_feat,
     )
 
     # **The same swap `spawn` and `Party.of` both make.** A feat that hands
@@ -573,75 +626,7 @@ def interview(
             choose=_pick_the_item,
         )
     ]
-    # **The skills too, and this is the third thing this function has had
-    # to be taught rather than inherit.** `drivers.chargen_defaults`
-    # asserts that `dealt()` and `Party.of` produce the identical `Sheet`,
-    # and the kit comment above records it catching exactly this shape when
-    # `#1101` pinned one dealer and not the other. Same key, same stream.
-    dealt_skills = sorted(chargen._trained_skills(
-        cls, list(taken), Random(f"{seed}:{cls}:skills"), race))
-    # **And now it is ASKED, which is `#793`'s skills item.** The field,
-    # the dealer's `wanted=` parameter and `meets`' skill branch all
-    # already existed -- what did not was a question, so a person walked
-    # class, build, race, powers and feats and was handed a training set.
-    #
-    # The composition is the one `Character.skills`' own docstring
-    # prescribes: *"ask for `skill_choices` picks, add what the class and
-    # race grant, pin the union"*, which is also the step-4 order the
-    # book prints.
-    #
-    # **The default is the dealer's own pick, slot by slot**, so taking
-    # every default reproduces `Party.of` field for field -- the property
-    # this whole function is built around and the one
-    # `drivers.chargen_defaults` asserts.
-    pool, picks = chargen.skill_pool(cls)
-    granted = set(chargen.given_skills(cls, race))
-    # The dealer's pool picks, in its order. Anything else the dealt set
-    # holds is a feat's or a feature's training -- `FEATURE_TRAINS` and
-    # the racial traits -- and is carried through untouched rather than
-    # offered, because nobody chose it.
-    want = [s for s in dealt_skills if s in pool and s not in granted][:picks]
-    # **Everything the dealt set holds beyond the picks actually offered
-    # is carried, and the swordmage is why.** Its race chooses a skill
-    # from the seventeen -- `_race_skills`' own note says `r3` and `r7`
-    # are picks rather than grants -- and that pick can land **inside the
-    # class pool**, so a level-5 swordmage is trained in five skills where
-    # `skill_choices` is three. Taking the surplus as a pool pick dropped
-    # one and `drivers.chargen_defaults` named the field.
-    #
-    # It cannot be told apart from a class pick by looking at the set, and
-    # re-dealing without the race would walk a different stream, so the
-    # honest split is "the ones this loop offers" against "everything
-    # else", which is what `extra` is.
-    extra = set(dealt_skills) - granted - set(want)
-    picked: list[str] = []
-    more = chargen.race_skill_pool(cls, race)
-    owed = next((s for s in sorted(extra) if s in more), "")
-    extra.discard(owed)
-    if owed and more == pool:
-        # One more from the same list, so it is one question with the rest.
-        want, picks = [*want, owed], picks + 1
-    for slot in range(min(picks, len(pool))):
-        offer = [Option(ref=s) for s in pool if s not in picked]
-        if not offer:
-            break
-        usual = next((s for s in want if s not in picked), "")
-        question = Question(
-            key="skill",
-            prompt=f"Skill {slot + 1} of {min(picks, len(pool))}?",
-            options=offer,
-            default=_index_of(offer, usual),
-            many=True,
-            usual=tuple(want),
-        )
-        picked.append(offer[answer(question)].ref)
-    if owed and more != pool:
-        offer = [Option(ref=s) for s in more if s not in {*picked, *granted, *extra}]
-        question = Question(
-            key="skill", kind="people", prompt="One more skill, from your ancestry",
-            options=offer, default=_index_of(offer, owed))
-        picked.append(offer[answer(question)].ref)
-    trained = sorted(granted | set(picked) | extra)
+    trained = sorted(before | chargen.skills_taught(taken, stream))
     # **And the consumables, which is the fifth thing in this list and the
     # fifth time the rule above has caught the same shape.** `#1233` pinned
     # them in `Party.of` and left this dealer dealing none, so all four

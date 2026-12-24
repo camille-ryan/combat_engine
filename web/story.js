@@ -1,12 +1,13 @@
 // The story page. Vanilla ES module, no build step, like the rest of web/.
 //
 // The server holds the campaign and plays one scene at a time on a worker
-// thread; this polls it. Seven endpoints, all hardcoded here the way
+// thread; this polls it. Eight endpoints, all hardcoded here the way
 // `app.js` hardcodes its nine:
 //
 //   POST /api/story                start a campaign
 //   GET  /api/story/{id}           where it is, and every line so far
 //   POST /api/story/{id}/advance   play the next scene
+//   POST /api/story/{id}/rest      stop between two scenes, for a while or a night
 //   POST /api/story/{id}/say       the line the person typed
 //   POST /api/story/{id}/hero      a hero the inn waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
@@ -27,6 +28,7 @@ const state = {
   shown: 0,      // how many lines are already on the page
   timer: null,
   choices: "",    // the question whose buttons are on the page
+  rests: "",      // the rests whose buttons are on the page
   offered: false, // whether this ending's next adventures are already listed
 };
 
@@ -136,6 +138,29 @@ function drawChoices(asked) {
     })));
 }
 
+/** The two rests, between scenes. What stops one is written beside it. */
+function drawRests(rests) {
+  $("rests").hidden = !rests;
+  const now = JSON.stringify(rests);
+  if (now === state.rests) return;
+  state.rests = now;
+  $("rests").replaceChildren(...(rests || []).flatMap(({ night, why }) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = night ? "Sleep for the night" : "Rest";
+    b.disabled = Boolean(why);
+    b.addEventListener("click", () => {
+      for (const each of $("rests").querySelectorAll("button")) each.disabled = true;
+      rest(night);
+    });
+    if (!why) return [b];
+    const says = document.createElement("span");
+    says.className = "rest-why";
+    says.textContent = why;
+    return [b, says];
+  }));
+}
+
 function draw(st) {
   $("module-name").textContent = st.module || "Story";
   $("scene-line").textContent = st.scene_name
@@ -145,6 +170,7 @@ function draw(st) {
 
   state.playing = !st.gathering && !st.over && $("advance").hidden;
   drawChoices(st.asking);
+  drawRests(st.rests);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell"].includes(st.asking.kind);
   $("asking").hidden = !typing;
@@ -171,7 +197,7 @@ function draw(st) {
   // for it the honest indicator is still "the worker is busy" -- which
   // is every default role, since the local 7B has no such phase.
   const thinking = st.phase === "thinking";
-  const busy = !asking && !st.over;
+  const busy = !asking && !st.over && !st.rests;
   $("waiting").hidden = !(st.phase ? thinking : busy);
   $("waiting").textContent = thinking ? "thinking\u2026" : "working\u2026";
   if (typing) $("speech").focus();
@@ -231,7 +257,7 @@ function open(st) {
   state.id = st.id;
   state.shown = 0;
   state.offered = false;
-  state.choices = "";
+  state.choices = state.rests = "";
   history.replaceState(null, "", `?story=${st.id}`);
   $("transcript").textContent = "";
   $("settings").hidden = true;
@@ -272,6 +298,10 @@ async function playOn() {
   } finally {
     $("play-on").disabled = false;
   }
+}
+
+async function rest(night) {
+  draw(await call(`/api/story/${state.id}/rest`, { night }));
 }
 
 async function send() {

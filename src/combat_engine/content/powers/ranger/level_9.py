@@ -115,6 +115,7 @@ def _wielding_a_thrown_weapon(world, eid: int) -> bool:  # noqa: ANN001
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p160(c: Cast) -> None:
     if c.target is None or c.me in hidden_from(c.world, c.target):
@@ -335,6 +336,7 @@ def p10635(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a bow or a crossbow",
 )
 def p10704(c: Cast) -> None:
     """The standing area is a zone, laid once for the whole burst rather than

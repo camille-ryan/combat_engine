@@ -923,6 +923,7 @@ def i1582x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(STR, vs=AC),
+    thrown_by_hand=True,
 )
 def i1582p1(c: Cast) -> None:
     """Declared as a ranged attack with the weapon's own dice rather than
@@ -1380,6 +1381,7 @@ def i2100x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.AUGMENTABLE],
     attack=Attack(STR, vs=AC),
+    thrown_by_hand=True,
 )
 def i2108p1(c: Cast) -> None:
     """Declared as a ranged attack rather than routed through
@@ -2063,7 +2065,6 @@ def i1120x1(c: Cast) -> None:
     action=MINOR,
     reach=Ranged(10),
     target=ONE_CREATURE,
-    keywords=[Keyword.WEAPON],
 )
 def i1139p1(c: Cast) -> None:
     """The card names no target -- "the next creature you attack" -- and

@@ -155,6 +155,7 @@ def p4393(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.MARTIAL, Keyword.WEAPON, Keyword.STANCE],
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p4394(c: Cast) -> None:
     """An immediate reaction is once a round, and nothing outside the

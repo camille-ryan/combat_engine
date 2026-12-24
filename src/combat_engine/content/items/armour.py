@@ -899,7 +899,8 @@ def i1586x1(c: Cast) -> None:
 
 
 @power("i1586p1", keywords=[Keyword.BEAST_FORM], level=2, cls=ITEM, usage=ENCOUNTER, action=MOVE,
-       reach=PERSONAL, target=SELF, requires=in_beast_form)
+       reach=PERSONAL, target=SELF, requires=in_beast_form,
+       requires_text="you must be in beast form")
 def i1586p1(c: Cast) -> None:
     """The printed Beast Form keyword is a Requirement -- that is what the
     keyword means -- so the interface refuses the row out of shape rather
@@ -1534,7 +1535,8 @@ def i2094x1(c: Cast) -> None:
        trigger="an enemy adjacent to you shifts",
        on=Trigger(MoveStart, _adjacent_enemy_moves("shift"),
                   "an adjacent enemy shifts"),
-       requires=in_beast_form)
+       requires=in_beast_form,
+       requires_text="you must be in beast form")
 def i2094p1(c: Cast) -> None:
     """`MoveStart`, because by the end of a shift the enemy is no longer
     adjacent and the trigger would be false exactly when it matters."""
@@ -2469,7 +2471,8 @@ def i2089x1(c: Cast) -> None:
 
 
 @power("i2089p1", keywords=[Keyword.BEAST_FORM], level=4, cls=ITEM, usage=DAILY, action=MOVE,
-       reach=PERSONAL, target=SELF, requires=in_beast_form)
+       reach=PERSONAL, target=SELF, requires=in_beast_form,
+       requires_text="you must be in beast form")
 def i2089p1(c: Cast) -> None:
     """"Must end adjacent to an enemy" is the destination, not advice, so
     the square is chosen here rather than left to the decider. With no

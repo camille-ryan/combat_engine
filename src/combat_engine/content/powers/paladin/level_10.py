@@ -107,6 +107,7 @@ def _each_round(c: Cast, fn) -> None:  # noqa: ANN001
     target=SELF,
     keywords=[*DIVINE, Keyword.TELEPORTATION],
     requires=_holds_a_mark,
+    requires_text="no enemy is marked by you",
 )
 def p10253(c: Cast) -> None:
     """The rough ground is laid where the paladin lands, which is why the

@@ -314,6 +314,7 @@ def p7250(c: Cast) -> None:
     keywords=DIVINE_IMPLEMENT,
     attack=Attack(CHA, vs=WILL),
     requires=_holds_a_mark,
+    requires_text="no enemy is marked by you",
 )
 def p7251(c: Cast) -> None:
     """The secondary swings a weapon while the row is declared an implement

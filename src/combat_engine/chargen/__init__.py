@@ -121,6 +121,8 @@ class ClassLine:
     #: soldier and the rest), and the pair is what lets either side ask "which
     #: of them is dangerous" instead of only "which of them is hurt".
     role: str = ""
+    #: The weapon groups it casts through, for a class whose implement is a blade.
+    casts_through: frozenset[str] = frozenset()
 
     @property
     def armour_bonus(self) -> int:
@@ -357,7 +359,7 @@ WAND = Weapon(ref="w:wand", damage="1d4", proficiency=0, group="implement")
 #: -- `Cast._enhancement_of` reads the flag, since `engine` must neither
 #: name an item nor import `chargen`. `#1276`.
 KI_FOCUS = Weapon(ref="w:ki-focus", damage="1d4", proficiency=0,
-                  group="implement", lends_natural=True)
+                  group="implement", lends_natural=True, worn=True)
 #: The eighth, and the only one a feat asked for before anything carried
 #: it: `f3736` narrows its accuracy to a tome and there was no tome to
 #: narrow to. #517.
@@ -769,6 +771,7 @@ def _from_the_book() -> dict[str, ClassLine]:
             bands=_bands(row["weapons"] or ""),
             ref=row["ref"] or "",
             role=(row["role"] or "").lower(),
+            casts_through=_blades_cast(row["implements"] or ""),
         )
     return out
 
@@ -873,6 +876,11 @@ def _heaviest(printed: str) -> str:
     return "cloth"
 
 
+def _blades_cast(implements: str) -> frozenset[str]:
+    """The kinds of blade a class casts through: *"Any light blade or heavy blade"*."""
+    return frozenset(g for g in ("light blade", "heavy blade") if g in implements.lower())
+
+
 def _arms(weapons: str, implements: str) -> tuple[Weapon, ...]:
     """Something to fight with, and something to cast through.
 
@@ -943,10 +951,8 @@ def _arms(weapons: str, implements: str) -> tuple[Weapon, ...]:
     # **Two of `#1723`'s own eight are NOT among them**, and its table was
     # wrong about both. The warlock prints *"Rods, wands"* -- rod first --
     # so its rod is already right. The swordmage prints *"Any light blade
-    # or heavy blade"*, not nothing: no implement word at all, so the
-    # fallback is the honest answer and its real gap is that it ought to
-    # cast through the blade it already holds, which is a different
-    # question.
+    # or heavy blade"* and gets nothing here: `ClassLine.casts_through` is
+    # how it casts through the blade it holds. #2045.
     #
     # Longest-first among the multi-word names, so `holy symbol` is not
     # missed by a search for a shorter word sitting inside it, and
@@ -957,7 +963,7 @@ def _arms(weapons: str, implements: str) -> tuple[Weapon, ...]:
         held.append(STAFF)
     elif "totem" in low:
         held.append(TOTEM)
-    elif implements.strip():
+    elif implements.strip() and not _blades_cast(implements):
         rest = (("ki focus", KI_FOCUS), ("holy symbol", HOLY_SYMBOL),
                 ("tome", TOME), ("wand", WAND), ("orb", ORB), ("rod", ROD))
         found = [(low.index(word), arm) for word, arm in rest if word in low]
@@ -1201,9 +1207,10 @@ BUILDS: dict[str, tuple[Build, ...]] = {
     # you. The scores are the derived pair, because the page prints build
     # names without ability lines.
     "swordmage": (
-        Build("assault", INT, STR),
-        Build("shielding", INT, CON),
-        Build("ensnarement", INT, CON),
+        # The free hand is `cf:swordmage-f2`'s, worth 2 more AC. #2045.
+        Build("assault", INT, STR, free_hand=True),
+        Build("shielding", INT, CON, free_hand=True),
+        Build("ensnarement", INT, CON, free_hand=True),
     ),
     # Six classes whose rows were written against legs nobody added, so
     # every `c.build(...)` in them answered False in every fight: 82
@@ -6388,7 +6395,7 @@ def power_source(cls: str) -> str:
 
 
 @cache
-def given_skills(cls: str, race: str = "") -> frozenset[str]:
+def given_skills(cls: str, race: str = "", chassis: str = "") -> frozenset[str]:
     """The skills this class and race are **given**, never the pool picks.
 
     The derivable half of `_trained_skills`, split out because `meets`
@@ -6406,7 +6413,9 @@ def given_skills(cls: str, race: str = "") -> frozenset[str]:
 
     want = (cls or "").strip().lower()
     out: set[str] = set()
-    if want:
+    if chassis:
+        out |= {r["skill"].lower() for r in _skill_rows(cls, chassis) if r["granted"]}
+    elif want:
         for row in game().execute(
                 "SELECT class, skill FROM class_skill WHERE granted = 1"):
             if (row["class"] or "").strip().lower() == want:
@@ -6415,7 +6424,7 @@ def given_skills(cls: str, race: str = "") -> frozenset[str]:
     return frozenset(out)
 
 
-def skill_pool(cls: str) -> tuple[tuple[str, ...], int]:
+def skill_pool(cls: str, chassis: str = "") -> tuple[tuple[str, ...], int]:
     """The skills this class may **choose** between, and how many it takes.
 
     The other half of `given_skills`, and it exists for the same reason:
@@ -6427,12 +6436,8 @@ def skill_pool(cls: str) -> tuple[tuple[str, ...], int]:
     `skill_choices` picks, add what the class and race grant, pin the
     union"*, and `story/maker.py` could not do the first half.
 
-    **The same join `_trained_skills` uses, chassis-less.** Five classes --
-    cleric, fighter, rogue, warlord, wizard -- are printed only as builds
-    and have no `build = ''` row, which is `#1423`: a lookup expecting one
-    returns nothing and the class trains in nothing at all. Joining
-    `class.ref` reproduces the earliest printing, which is what a caller
-    naming no chassis means.
+    Off the same rows `class_training` reads, so a kind with a list of its
+    own offers that one. #2086.
 
     Returns the pool **sorted and with the granted skills removed**, which
     is the set `rng.sample` is taken from, so a caller offering it offers
@@ -6442,12 +6447,7 @@ def skill_pool(cls: str) -> tuple[tuple[str, ...], int]:
 
     db = game()
     want = (cls or "").strip().lower()
-    rows = db.execute(
-        "SELECT s.skill, s.granted FROM class_skill s"
-        " JOIN class c ON c.ref = s.ref"
-        " WHERE lower(c.name) = ? ORDER BY s.skill",
-        (want,),
-    ).fetchall()
+    rows = _skill_rows(want, chassis)
     if not rows:
         return (), 0
     row = db.execute(
@@ -8797,6 +8797,10 @@ def feats_for(
         legal = legal_feats(cls, at, build, race_ref, taken=held + taken,
                             skills=skills, worships=worships,
                             options=options, like=like)
+        # A caller with no hand is asking about the rules, not about a hero.
+        if held:
+            broke = cannot_pay(legal, held, taken, cls)
+            legal = [f for f in legal if f not in broke]
         dealt = _one_feat(legal, cls, build, pick, held) if legal else ""
         took = choose(len(taken), dealt, held + taken) if choose else dealt
         if not took:
@@ -9100,6 +9104,7 @@ def outfit(
         pool.setdefault(_role(arm), []).append(arm)
     jobs = list(pool)
     owned = {w.ref for w in carried}
+    casts = any(w.as_implement for w in carried)
     for arm in granted:
         if arm.ref in owned:
             continue
@@ -9116,10 +9121,19 @@ def outfit(
         if job in pool and arm.ref not in bought:
             belt.append(arm)
             continue
+        # A blade that is cast through wants no staff beside it, and is not put
+        # away for a weapon that cannot do both. #2045.
+        if casts and not arm.as_implement and not arm.ranged and arm.ref not in wanted:
+            belt.append(arm)
+            continue
         # **Nor does a feat's, unless it is the better weapon** or a power of
         # the hero's own cannot be made without it. A net took the hand from a
         # longsword for having cost a feat. #2022.
         own_arms = [w for w in carried if _role(w) == job]
+        # Fists need no hand, so they put no weapon away. #1966.
+        if own_arms and arm.natural and arm.ref not in wanted:
+            belt.append(arm)
+            continue
         if (job != "implement" and own_arms and arm.ref not in wanted
                 and not beats(arm, own_arms, shield, hand_to_spare(carried, free_hand))
                 and not any(gear_cost(ref, own_arms, (), 0, counts_as) >= NEVER
@@ -9653,6 +9667,47 @@ def hands_over(feat: str) -> bool:
     return trade is not None and not trade.pool
 
 
+def tradable(trade: Any, powers: Iterable[str], cls: str = "",
+             keep: frozenset[str] = frozenset()) -> list[str]:
+    """The powers of a hand that this trade may take."""
+    from combat_engine.engine.dsl import REGISTRY, augmentable
+
+    return [
+        p
+        for p in powers
+        # **`keep` is off the table before anything else is asked.**
+        # A caller that has pinned a card is not offering it, so it
+        # cannot be the one traded away -- see `power_swap`'s note.
+        if p not in keep
+        and (row := REGISTRY.get(p)) is not None
+        # A power with no level is a class feature or comes with one, and no
+        # card trades those. #2058.
+        and row.level >= max(1, trade.level)
+        and (trade.pool != "class" or not cls or row.cls == cls)
+        and (trade.usage is None or row.usage is trade.usage)
+        # A utility is a row with nothing to attack with, which is how
+        # `spellbook` tells the two apart as well.
+        and (row.attack is None) is trade.utility
+        # **The card names the outgoing half too.** "Swap one of your
+        # augmentable at-will attack powers for an augmentable
+        # at-will attack power" -- both, so the filter is on both.
+        # `dsl.augmentable` is the reader; 56 of the 78 say it in the
+        # body, where no header filter could see it.
+        and (not trade.augmentable or augmentable(p))
+    ]
+
+
+def cannot_pay(feats: Iterable[str], powers: Iterable[str], taken: Iterable[str],
+               cls: str) -> set[str]:
+    """Of these feats, those whose own card has to be traded for by a hero with
+    nothing to trade. `powers` have not yet paid for `taken`. #2023."""
+    from combat_engine.engine.dsl import REGISTRY
+
+    left = power_swap(list(powers), list(taken), cls=cls)
+    return {f for f in feats if hands_over(f)
+            and not tradable(REGISTRY[f].swap, left, cls)}
+
+
 def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "") -> set[str]:
     """Which of a race's "choose one" rows a character has, as `manifest:` records.
 
@@ -9809,26 +9864,7 @@ def power_swap(powers: list[str], feats: list[str], *,
             if record is not None:
                 record.add(paid)
             continue
-        pool = [
-            p
-            for p in out
-            # **`keep` is off the table before anything else is asked.**
-            # A caller that has pinned a card is not offering it, so it
-            # cannot be the one traded away -- see the parameter's note.
-            if p not in keep
-            and (row := REGISTRY.get(p)) is not None
-            and row.level >= trade.level
-            and (trade.usage is None or row.usage is trade.usage)
-            # A utility is a row with nothing to attack with, which is how
-            # `spellbook` tells the two apart as well.
-            and (row.attack is None) is trade.utility
-            # **The card names the outgoing half too.** "Swap one of your
-            # augmentable at-will attack powers for an augmentable
-            # at-will attack power" -- both, so the filter is on both.
-            # `dsl.augmentable` is the reader; 56 of the 78 say it in the
-            # body, where no header filter could see it.
-            and (not trade.augmentable or augmentable(p))
-        ]
+        pool = tradable(trade, out, cls, keep)
         if not pool:
             continue
         gone = min(pool, key=lambda p: (REGISTRY[p].level, p))
@@ -9889,21 +9925,8 @@ def power_swap(powers: list[str], feats: list[str], *,
             and makes(p)
             and getattr(row, "cls", "") == from_list
             and (not trade.incoming_augmentable or augmentable(p))
-            # **The level-0 floor belongs to the CEILING branch only, and
-            # applying it to both silently broke two working feats.**
-            # `f2443` and `f2445` print *"of the same level"* and trade at
-            # level 0 -- `Swap(level=0)`, because those cards state no
-            # floor -- so `row.level == want` with `want == 0` is a
-            # legitimate same-level trade. With the floor on both branches
-            # the offer came back empty, `power_swap` correctly put the
-            # outgoing card back, nothing was recorded, and each row's
-            # body found no option to grant: **SILENT**, where both had
-            # fired at the previous wide sweep.
-            #
-            # Caught by `audited.json`'s per-ref list, which is exactly
-            # what a count against zero cannot do -- two rows breaking
-            # while five others healed reads as an improvement on the
-            # headline. `#1276`.
+            # A floor on the ceiling branch: what comes in has a level, as what
+            # goes out does. On the other, `want` is that level. #1276, #2058.
             # `0 < row.level <= top`, not `row.level <= top > 0`: the
             # first draft of the fix chained the wrong operand and gated
             # on the CEILING being positive, which lets a level-0 row
@@ -10153,14 +10176,18 @@ def advance(who: Character, *, seed: int | str = 0,
     # The feats a dealt character has at a level hold every lower level's, so
     # the difference is the dealer's pick for the new slots.
     had = feats_for(who.cls, who.level, build, Random(key),
-                    list(who.powers), who.race)
+                    list(who.powers), who.race, skills=who.skills)
     now = feats_for(who.cls, at, build, Random(key),
-                    list(who.powers), who.race)
+                    list(who.powers), who.race, skills=who.skills)
     dealt = [f for f in now if f not in set(had) and f not in who.feats]
     feats = list(who.feats)
     for _ in range(feat_slots(at, who.race) - feat_slots(who.level, who.race)):
         legal = legal_feats(who.cls, at, build, who.race,
-                            taken=[*who.powers, *feats], like=who)
+                            taken=[*who.powers, *feats], skills=who.skills, like=who)
+        if who.powers:
+            broke = cannot_pay(legal, who.powers,
+                               [f for f in feats if f not in who.feats], who.cls)
+            legal = [f for f in legal if f not in broke]
         usual = dealt.pop(0) if dealt else next(iter(legal), "")
         said = feat(legal, usual) if feat is not None else usual
         took = said if said in legal else usual
@@ -10505,7 +10532,7 @@ def retrain(who: Character, drop: str, take: str) -> Character:
         kept = [f for f in who.feats if f != drop]
         if take not in legal_feats(
                 who.cls, who.level, build_of(who.cls, who.build),
-                who.race, taken=[*who.powers, *kept], like=who):
+                who.race, taken=[*who.powers, *kept], skills=who.skills, like=who):
             raise ValueError(
                 f"{take} is not a feat this character may take")
         return replace(who, feats=[*kept, take])
@@ -11440,6 +11467,12 @@ def _too_big(arm: Weapon) -> bool:
     return arm.hands == "two-handed" and "small" not in arm.properties
 
 
+def cast_through(line: ClassLine, arms: Iterable[Weapon]) -> list[Weapon]:
+    """These weapons, each marked if this class casts through its kind. #2045."""
+    return [replace(w, as_implement=w.as_implement or w.group in line.casts_through)
+            for w in arms]
+
+
 def starting_arms(line: ClassLine, build: Build | None,
                   race: str = "", chosen: Iterable[str] = ()) -> list[Weapon]:
     """What this leg carries before any feat, sized for who carries it.
@@ -11453,10 +11486,10 @@ def starting_arms(line: ClassLine, build: Build | None,
         arms = [*picked, *(w for w in arms if w.group == "implement")]
     size = RACES.get(race)
     if size is None or str(size.size.value).strip().lower() != "small":
-        return [replace(w) for w in arms]
+        return cast_through(line, arms)
     fitted = [PRINTED.get(SMALL_FOR.get(w.ref, ""), w) if _too_big(w) else w
               for w in arms]
-    return [replace(w) for w in fitted if not _too_big(w)]
+    return cast_through(line, (w for w in fitted if not _too_big(w)))
 
 
 #: Among `Character.arms`: the other hand holds nothing, not even a shield.
@@ -11883,9 +11916,6 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
                 granted_by_feature |= set(grant)
         return frozenset(set(wanted) | granted_by_feature)
 
-    from combat_engine.db import game
-
-    db = game()
     # **The class and the race are settled first, which is the printed step
     # order and is what `#1135` moved.** Skills are step 4 of building a
     # character and feats are step 5, in that order precisely so that a
@@ -11893,7 +11923,25 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
     # Drawn through the same helper `spawn` calls before it picks the
     # feats, so the two cannot disagree about what the pool handed out:
     # same key, same stream, same prefix of draws.
-    before = class_training(cls, race, rng, db=db, chassis=chassis)
+    before = class_training(cls, race, rng, chassis=chassis)
+    # A feat training a skill the class also offers is one training, not
+    # two -- the set does that for free -- and it does **not** buy a free
+    # pick in exchange, which is the printed rule and is why the union
+    # happens here rather than the pool being sampled from
+    # `pool - from_feats`.
+    return before | skills_taught(feats, rng, features)
+
+
+def skills_taught(feats: Iterable[str], rng: Random,
+                  features: Iterable[str] = ()) -> frozenset[str]:
+    """What these feats and class features train.
+
+    `rng` is the stream `class_training` drew from, carried on: a card may offer a
+    choice.
+    """
+    from combat_engine.db import game
+
+    db = game()
     # **And the feats apply even to a class with no entry.** A multiclass
     # feat's "you gain training in Nature" is training the character has
     # however it was built, so this is not inside any class guard.
@@ -11935,55 +11983,14 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
             from_feats.add(rng.choice(sorted(grant)))
         else:
             from_feats |= set(grant)
-    # A feat training a skill the class also offers is one training, not
-    # two -- the set does that for free -- and it does **not** buy a free
-    # pick in exchange, which is the printed rule and is why the union
-    # happens here rather than the pool being sampled from
-    # `pool - from_feats`.
-    return frozenset(before | from_feats)
+    return frozenset(from_feats)
 
 
-def class_training(cls: str, race: str, rng: Random,
-                   db: sqlite3.Connection | None = None,
-                   chassis: str = "") -> frozenset[str]:
-    """The skills a character has **before it picks a feat**. #1135.
+def _skill_rows(cls: str, chassis: str = "") -> list[sqlite3.Row]:
+    """`skill, granted` off this kind's page, or off the class's own."""
+    from combat_engine.db import game
 
-    Steps 2 and 4 of building a character: what the race trains it in, what
-    the class grants outright, and what it chooses from the class's own
-    list. Feats are step 5 and are added by `_trained_skills`.
-
-    **Split out so one draw can serve two readers.** `spawn` needs this set
-    *before* `feats_for`, because 67 of the 87 feats that say *"you must be
-    trained in X"* name a skill a character **chooses** rather than one it
-    is given -- so with the feats drawn first the question was unanswerable
-    and those rows could never be dealt. Camille's call on `#1135`:
-
-    > *"At first level, skills should be chosen before feats."*
-
-    It is the same function and the same stream key both times, so the
-    pre-feat answer and the final one cannot disagree about the pool: this
-    is the identical prefix of draws off `"{seed}:{ref}:{level}:skills"`,
-    and `_trained_skills` simply carries on from where this stopped.
-
-    **What moved, and it is the cost Camille accepted when she called it.**
-    The feat branch used to draw first, so putting the class sample ahead of
-    it changes what the stream hands out and **every dealt character's
-    skills change** -- not only the gated ones. A campaign party is
-    unaffected: `Party.of` pins its training and the pinned path returns
-    whole without touching the stream (`#1113`).
-
-    **And `_plus_race` can no longer see the feats**, which is correct
-    rather than a loss. Its *"one additional skill"* reading picks from what
-    is left, and at step 2 a character has no feats to collide with -- so a
-    feat that trains the same skill now wastes the feat's training rather
-    than the race's. That is the direction the two cards already disagree
-    in: the feat branch's own rule is that overlap buys no free pick, and
-    the race's is that it does.
-    """
-    if db is None:
-        from combat_engine.db import game
-
-        db = game()
+    db = game()
     # **The build's own printed list where there is one, the class's
     # otherwise.** The compendium files a build as its own `Class` entry and
     # prints a `Class Skills` line on all 25 of them; for 18 that list is
@@ -12028,6 +12035,51 @@ def class_training(cls: str, race: str, rng: Random,
             " WHERE lower(c.name) = ? ORDER BY s.skill",
             (cls.lower(),),
         ).fetchall()
+    return rows
+
+
+def class_training(cls: str, race: str, rng: Random,
+                   db: sqlite3.Connection | None = None,
+                   chassis: str = "") -> frozenset[str]:
+    """The skills a character has **before it picks a feat**. #1135.
+
+    Steps 2 and 4 of building a character: what the race trains it in, what
+    the class grants outright, and what it chooses from the class's own
+    list. Feats are step 5 and are added by `_trained_skills`.
+
+    **Split out so one draw can serve two readers.** `spawn` needs this set
+    *before* `feats_for`, because 67 of the 87 feats that say *"you must be
+    trained in X"* name a skill a character **chooses** rather than one it
+    is given -- so with the feats drawn first the question was unanswerable
+    and those rows could never be dealt. Camille's call on `#1135`:
+
+    > *"At first level, skills should be chosen before feats."*
+
+    It is the same function and the same stream key both times, so the
+    pre-feat answer and the final one cannot disagree about the pool: this
+    is the identical prefix of draws off `"{seed}:{ref}:{level}:skills"`,
+    and `_trained_skills` simply carries on from where this stopped.
+
+    **What moved, and it is the cost Camille accepted when she called it.**
+    The feat branch used to draw first, so putting the class sample ahead of
+    it changes what the stream hands out and **every dealt character's
+    skills change** -- not only the gated ones. A campaign party is
+    unaffected: `Party.of` pins its training and the pinned path returns
+    whole without touching the stream (`#1113`).
+
+    **And `_plus_race` can no longer see the feats**, which is correct
+    rather than a loss. Its *"one additional skill"* reading picks from what
+    is left, and at step 2 a character has no feats to collide with -- so a
+    feat that trains the same skill now wastes the feat's training rather
+    than the race's. That is the direction the two cards already disagree
+    in: the feat branch's own rule is that overlap buys no free pick, and
+    the race's is that it does.
+    """
+    if db is None:
+        from combat_engine.db import game
+
+        db = game()
+    rows = _skill_rows(cls, chassis)
     if not rows:
         # An unknown class trains in nothing and takes no race pick either
         # -- which is what this did before the split, and is not a
@@ -12045,7 +12097,7 @@ def class_training(cls: str, race: str, rng: Random,
     # **The race last within this half**, which is `_plus_race`'s own first
     # reason and still holds: a draw taken before `rng.sample` would shift
     # the class picks.
-    return frozenset(_plus_race(db, cls, race, given | chosen, rng))
+    return frozenset(_plus_race(db, cls, race, given | chosen, rng, chassis))
 
 
 @cache
@@ -12079,7 +12131,7 @@ def _race_skills(race: str) -> frozenset[str]:
 
 
 def _plus_race(db: sqlite3.Connection, cls: str, race: str,
-               already: set[str], rng: Random) -> set[str]:
+               already: set[str], rng: Random, chassis: str = "") -> set[str]:
     """Add the race's printed training to a set already holding the rest.
 
     The same three branches `_trained_skills` reads a feat with, because
@@ -12130,13 +12182,15 @@ def _plus_race(db: sqlite3.Connection, cls: str, race: str,
         # because the character supplies it. See `race.trains_from`.
         printed = cls if got["trains_from"] == "class" else got["trains_from"]
         offered = sorted(_class_skill_pool(db, printed))
+        if got["trains_from"] == "class" and chassis:
+            offered = sorted({r["skill"] for r in _skill_rows(cls, chassis)})
     left = sorted(set(offered) - out)
     if left:
         out.add(rng.choice(left))
     return out
 
 
-def race_skill_pool(cls: str, race: str) -> tuple[str, ...]:
+def race_skill_pool(cls: str, race: str, chassis: str = "") -> tuple[str, ...]:
     """The skills a race lets a player pick one more from, or `()`."""
     from combat_engine.db import game
 
@@ -12145,7 +12199,7 @@ def race_skill_pool(cls: str, race: str) -> tuple[str, ...]:
     if got is None:
         return ()
     if got["trains_from"]:
-        return skill_pool(cls)[0]
+        return skill_pool(cls, chassis)[0]
     return tuple(sorted(s for s in (got["trains_choice"] or "").split(",") if s))
 
 
@@ -12608,8 +12662,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     if _is_small(who):
         from_choice = [replace(PRINTED.get(SMALL_FOR.get(w.ref, ""), w))
                        if _too_big(w) else w for w in from_choice]
-    fits = [w for w in (*from_feats, *from_race, *from_choice)
-            if not (_is_small(who) and _too_big(w))]
+    fits = cast_through(line, (w for w in (*from_feats, *from_race, *from_choice)
+                               if not (_is_small(who) and _too_big(w))))
     belt = outfit(
         carried,
         fits,
@@ -12890,8 +12944,9 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # lines up, so a `None` here is a broken build and the `+=` below
         # would raise on it anyway.
         gear = world.need(eid, Gear)
-        gear.weapons += [replace(w) for w in belt]
-        gear.stowed |= {w.ref for w in belt if not w.worn}
+        # Kept in a pocket: worn, it would be cast through ahead of the blade. #2045.
+        gear.weapons += [replace(w, worn=w.worn and not line.casts_through) for w in belt]
+        gear.stowed |= {w.ref for w in belt if not w.worn or line.casts_through}
     # **Ordinary ammunition for whatever launcher it owns.** Camille's
     # ruling on #520, 2026-10-28 -- 50 pieces, a supplied number because the
     # page prints none for a character. `ammunition.MUNDANE` carries the

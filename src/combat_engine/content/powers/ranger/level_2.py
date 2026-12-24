@@ -307,6 +307,7 @@ def p10607(c: Cast) -> None:
     target=SELF,
     keywords=MARTIAL_WEAPON,
     requires=_has_ranged,
+    requires_text="needs a bow or a crossbow",
 )
 def p10699(c: Cast) -> None:
     """Five squares of wall become easier to climb, by twice Dexterity.

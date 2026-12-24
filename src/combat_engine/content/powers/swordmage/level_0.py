@@ -112,6 +112,7 @@ def _f1156(c: Cast, me: int, victim: int) -> None:
     reach=CloseBurst(2),
     target=ONE_CREATURE,
     requires=on_leg("assault"),
+    requires_text="another of these marks is the one you chose",
     keywords=ARCANE_TELEPORT,
 )
 def p3322(c: Cast) -> None:
@@ -146,6 +147,7 @@ def p3322(c: Cast) -> None:
     reach=CloseBurst(2),
     target=ONE_CREATURE,
     requires=on_leg("shielding"),
+    requires_text="another of these marks is the one you chose",
     keywords=ARCANE,
 )
 def p3323(c: Cast) -> None:
@@ -215,6 +217,7 @@ def p3323(c: Cast) -> None:
     reach=CloseBurst(2),
     target=ONE_CREATURE,
     requires=on_leg("ensnarement"),
+    requires_text="another of these marks is the one you chose",
     keywords=ARCANE_TELEPORT,
 )
 def p5736(c: Cast) -> None:

@@ -4469,6 +4469,7 @@ def _board(ref: str, seed: int, pose: bool = False,
         # one away then has nothing to do and reports silent. See
         # `_pooled_trade_for`; a row that does not ask this gets `""`.
         trade_bait = _pooled_trade_for(ref, cls, at_level)
+        at_level = max(at_level, getattr(REGISTRY.get(trade_bait), "level", 1))
         # Siblings first, so a second card's parent is armed before it.
         #
         # **Deduplicated, and `#1263` found the one case.** `features` is
@@ -13822,19 +13823,15 @@ def _pooled_trade_for(ref: str, cls: str, level: int) -> str:
     the class features -- so it holds at-wills and utilities and no daily
     or encounter attack.
 
-    **Measured, and it is why two of the four needed this and two did
-    not.** Un-marking all four moved `f2443` (utility) and `f2445`
-    (at-will) out of `refused_refs` entirely, because a class feature
-    supplied their trade; `f2441` (daily) and `f2446` (encounter) went to
-    `silent_refs`, because nothing in a composed hand matches. The rows
-    are identical in structure and only the board differed -- so the
-    honest fix is to pose the question the row asks, not to excuse two of
-    them.
+    **All four need it.** `f2443` (utility) and `f2445` (at-will) used to
+    do without, by trading away a class feature, and a class feature has no
+    level for "of your level or lower" to be about. #2058.
 
     Takes `cls` because a feat carries `cls=""`: the class is the one the
     board chose for it, so the pool is read against that rather than
     against the row. Lowest qualifying level at or under the character's,
-    which is the card a player would actually have.
+    which is the card a player would actually have -- or 2, where a class's
+    first utility is.
 
     Returns one ref to add to the hand, or `""` for a row that does not
     ask this -- the same shape as `_asks_for_a_corpse` and
@@ -13851,7 +13848,7 @@ def _pooled_trade_for(ref: str, cls: str, level: int) -> str:
         p
         for p, other in REGISTRY.items()
         if getattr(other, "cls", "") == cls
-        and other.level <= max(1, level)
+        and 1 <= other.level <= max(2 if trade.utility else 1, level)
         and (trade.usage is None or other.usage is trade.usage)
         and (other.attack is None) is trade.utility
     ]

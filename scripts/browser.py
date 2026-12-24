@@ -467,6 +467,51 @@ def _open_story(page, base: str) -> None:  # noqa: ANN001
     page.wait_for_selector(".line", timeout=30000)
 
 
+def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
+    """Between two scenes the party may rest, or sleep once a day. #1983."""
+    button = lambda says: page.locator("#rests button", has_text=says)  # noqa: E731
+    while_asked = []
+    for _ in range(120):
+        if page.locator("#rests").is_visible():
+            break
+        if page.locator("#asking").is_visible():
+            while_asked.append(page.locator("#rests").is_visible())
+            page.fill("#speech", "I look around.")
+            page.click("#send")
+        page.wait_for_timeout(250)
+    check.that(bool(while_asked) and not any(while_asked)
+               and button("Rest").count() == 1 and button("Sleep for the night").count() == 1,
+               "a rest and a night's sleep are offered after a scene and not during it",
+               f"asked {len(while_asked)} times")
+    check.that(page.locator("#waiting").is_hidden(),
+               "and nothing says it is working while it waits for the player")
+    said = page.locator(".line").count()
+    story, foot = (page.locator(f).bounding_box() for f in ("#transcript", "#rests"))
+    check.that(story["x"] >= 0 and foot["y"] >= story["y"] + story["height"],
+               "the buttons are under the story, and the story is on the page",
+               f"{story} {foot}")
+    may = button("Sleep for the night").is_enabled()
+    check.that(may, "a night can be slept")
+    if not may:
+        return
+    button("Sleep for the night").click()
+    why = page.locator("#rests .rest-why")
+    check.that(_became(page, lambda: why.count() == 1 and "already slept" in why.inner_text())
+               and page.locator(".line").count() > said
+               and button("Sleep for the night").is_disabled()
+               and button("Rest").is_enabled(),
+               "the story says they slept; a second night is grey and says why, a rest is not",
+               str(why.all_inner_texts()))
+    said = page.locator(".line").count()
+    page.reload()
+    check.that(_became(page, lambda: page.locator(".line").count() == said
+                       and why.count() == 1),
+               "after a reload it is still the same day")
+    button("Rest").click()
+    check.that(_became(page, lambda: page.locator(".line").count() > said),
+               "and a short rest says what it did")
+
+
 def _check_line_names(page, check: Checks) -> None:  # noqa: ANN001
     """A line says a thing's printed name where there is one to say. #1945.
 
@@ -628,6 +673,9 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
 
     _check_line_names(page, check)
     _check_play_on(page, check)
+    # A story of its own: the names are read by playing one twice the same way.
+    _open_story(page, page.url.split("/story.html")[0])
+    _check_rests(page, check)
 
     if len(problems) == before:
         print("  story page ok")
@@ -1261,6 +1309,31 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and page.locator("#next").is_disabled(),
                "and with one it is, once", str([s.cls for s in who]))
     save.party_path(group).unlink(missing_ok=True)
+
+    # A feat paid for with a power, for a thief who picks none of that kind. #2023.
+    page.goto(f"{base}/hero.html?seed=3&level=4")
+    page.wait_for_selector(".pick", timeout=30000)
+    ready()
+    pick("rogue")
+    step("Build")
+    pick("thief")
+    step("Feats")
+    feats = page.locator(".hero-group").first
+    feats.locator("input[type=search]").fill("no power to trade")
+    shut = feats.locator(".pick")
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url))
+    there = shut.count()
+    if there:
+        shut.first.click(force=True)  # a mouse does not ask
+        page.wait_for_timeout(300)
+    check.that(there == 1 and "grey" in (shut.first.get_attribute("class") or "")
+               and shut.first.get_attribute("aria-disabled") == "true"
+               and shut.first.get_attribute("aria-pressed") == "false"
+               and page.locator("#detail-pick").is_disabled()
+               and not [u for u in asked if "/api/" in u],
+               "a feat this hero cannot pay for is grey, says why, and cannot be picked",
+               f"{there} {asked[:2]}")
     check.that(not wrong, "the hero page raised no error", str(wrong[:2]))
     page.close()
 

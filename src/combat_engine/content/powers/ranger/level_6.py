@@ -316,6 +316,7 @@ def p4397(c: Cast) -> None:
     target=SELF,
     keywords=MARTIAL,
     requires=_two_enemies_close,
+    requires_text="must be within 2 squares of at least two enemies",
 )
 def p4400(c: Cast) -> None:
     """"Adjacent to at any time during this shift" is counted at the two ends

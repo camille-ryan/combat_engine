@@ -176,7 +176,8 @@ class _Asked:
         raised = line.taken(leg) if line is not None else []
         return (chargen.scores_for(chargen.CLASSES[self.of], leg)[ability]
                 + 2 * (ability in raised)
-                + 10 * (skill in {s.lower() for s in chargen.skill_pool(self.of)[0]}))
+                + 10 * (skill in {
+                    s.lower() for s in chargen.skill_pool(self.of, self.chassis)[0]}))
 
     def _best(self, q: maker.Question, kind: str, slot: str) -> int:
         """Which option to suggest: the best for this hero.
@@ -783,7 +784,11 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             id=slot, prompt=q.prompt, picked=q.options[took].ref,
             suggested=q.options[first].ref,
             options=[_option(q, o, sheet.cls, wire, trained, sheet, fixer, locked)
-                     for o in q.options],
+                     for o in q.options] + [
+                _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet,
+                        fixer, locked).model_copy(update={
+                            "closed": True, "why": "You have no power to trade for this."})
+                for ref in q.refused],
         ))
     steps = []
     for key, title, keys in STEPS:
