@@ -415,6 +415,9 @@ class FoeSpec:
     #: What brings them, for a line no round brings: a word of `WHENS` and its
     #: value. In place of `at`. #2015.
     when: tuple[str, str | int] | None = None
+    #: Who has to be up to bring this line in: the page's name, and how many.
+    #: With fewer of them it never comes. #2018.
+    needs: tuple[tuple[str, int], ...] = ()
     #: The page's own words as they arrive, to the players.
     says: str = ""
     #: When it runs or gives up. None fights to the death. #1873.
@@ -2192,6 +2195,22 @@ def _as_when(
     return word, value
 
 
+def _as_needs(
+    raw: Any, where: str, problems: list[str],
+) -> tuple[tuple[str, int], ...]:
+    """Who has to be up for this line to come, or nobody. #2018."""
+    if raw is None:
+        return ()
+    if (not isinstance(raw, dict) or not raw
+            or not all(isinstance(n, int) and not isinstance(n, bool) and n > 0
+                       for n in raw.values())):
+        problems.append(
+            f"{where}: needs is a name and how many of them, like "
+            f"{{'Jailer': 1}}, got {raw!r}")
+        return ()
+    return tuple((str(k).strip(), n) for k, n in raw.items())
+
+
 def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
     """When this foe stops, or None for one that never does. #1873."""
     if raw is None:
@@ -2329,6 +2348,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         per_hero=bool(raw.get("per_hero", False)),
         powers=powers,
         when=_as_when(raw, where, problems),
+        needs=_as_needs(raw.get("needs"), where, problems),
         quits=_as_quits(raw.get("quits"), where, problems),
         stands=_as_stands(raw.get("stands"), where, problems),
         says=str(raw.get("says", "")).strip(),
@@ -3268,6 +3288,16 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 problems.append(
                     f"{where}: quits waits on {', '.join(missing)} falling, "
                     "and no foe here has that name")
+        if f.needs and not f.arrives:
+            problems.append(
+                f"{where}: {f.name or 'a foe'} is here from the start, so "
+                "needs has nothing to stop")
+        for name, most in f.needs:
+            if sum(g.count for g in foes
+                   if g.name == name and not g.arrives) < most:
+                problems.append(
+                    f"{where}: needs {most} {name!r}, and fewer than that "
+                    "are here from the start")
         if f.stands and f.arrives:
             problems.append(
                 f"{where}: {f.name or 'a foe'} arrives later, so stands does "
@@ -3282,6 +3312,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                     "another foe here from the start, with a place of its own")
     if any(a.stands for a in allies):
         problems.append(f"{where}: stands is for a foe; an ally's is not built")
+    if any(a.needs for a in allies):
+        problems.append(f"{where}: needs is for a foe that comes later")
     if any(a.quits for a in allies):
         problems.append(f"{where}: quits is for a foe; an ally's is not built")
     # **An ally is there from the start.** A round was accepted here and

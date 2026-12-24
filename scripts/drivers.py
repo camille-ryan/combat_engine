@@ -141466,6 +141466,181 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         "not when the one who has it walks on later")
 
 
+def a_late_foe_needs_somebody_to_bring_it(out: Result) -> None:
+    """Some foes only come if others live long enough to bring them. #2018.
+
+    The claim, from a printed page: two of them go to a cage and need two
+    rounds to open it; if the party stops them, what is in it is never let
+    out. So with enough of them up it comes in its round, and otherwise never,
+    not even once the board is clear. The party is paid for it either way.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine import Ident
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import DamageApplied, TurnStart
+    from combat_engine.engine.query import alive
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.quits import Part
+
+    def foe(name: str, count: int = 1, **more: object) -> dict:
+        return {"name": name, "count": count, "role": "brute",
+                "rank": "standard", **more}
+
+    def parsed(foes: list[dict], **more: object) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 5,
+             "start": "room", "scenes": [{
+                 "id": "room", "kind": "combat", "name": "R", "exits": [],
+                 "difficulty": "standard", "foes": foes, **more}]},
+            Path("<driver>"))
+
+    def refused(foes: list[dict], **more: object) -> str:
+        try:
+            parsed(foes, **more)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    held = foe("zz held", at=3, needs={"zz keeper": 1})
+    keepers = foe("zz keeper", 2)
+    for bad, why in (
+        ([keepers, {**held, "needs": {}}], "needs is a name and how many"),
+        ([keepers, {**held, "needs": {"zz keeper": 0}}],
+         "needs is a name and how many"),
+        ([keepers, {**held, "needs": {"zz nobody": 1}}], "fewer than that"),
+        ([keepers, {**held, "needs": {"zz keeper": 3}}], "fewer than that"),
+        ([keepers, foe("zz other"), foe("zz late", at=2),
+          {**held, "needs": {"zz late": 1}}], "fewer than that"),
+        ([keepers, foe("zz other", needs={"zz keeper": 1})],
+         "needs has nothing to stop"),
+    ):
+        said = refused(bad)
+        out.that(why in said, f"needs {bad[-1]['needs']} is refused: {why}",
+                 said[-160:] or "accepted")
+    out.that("needs is for a foe" in refused(
+        [keepers], allies=[foe("zz friend", needs={"zz keeper": 1})]),
+        "an ally cannot need somebody", "")
+
+    installed = run_mod.install
+
+    def play(foes: list[dict], kill: int = 0, *, by: int = 1,
+             spare: bool = False) -> run_mod.Step:
+        """One fight. `kill` keepers die in round `by`; the rest cannot.
+
+        `spare`: no blow lands on one, or it would be back in the fight.
+        """
+        module = parsed(foes)
+
+        def rigged(world, *args, **more):  # noqa: ANN001, ANN002, ANN003, ANN202
+            done: list[int] = []
+
+            def strike(_ev: TurnStart) -> None:
+                if done or world.round < by:
+                    return
+                done.append(1)
+                named = sorted(e for e, p in world.each(Part)
+                               if p.name == "zz keeper")
+                party = next(e for e, who in world.each(Ident)
+                             if who.ref.startswith("c:"))
+                for i, eid in enumerate(named):
+                    if i < kill:
+                        world.need(eid, Health).hp = 1
+                        Cast(world, party, "drivers:needs").damage(99, on=eid)
+                        assert not alive(world, eid)
+                    else:
+                        world.need(eid, Health).hp = 900
+                for eid, part in list(world.each(Part)):
+                    if part.name == "zz wall":
+                        world.need(eid, Health).hp = 900
+
+            def soften(ev: DamageApplied) -> None:
+                part = world.get(ev.target, Part)
+                if spare and part is not None and part.name == "zz keeper":
+                    ev.amount = 0
+
+            world.bus.on(TurnStart, strike)
+            world.bus.on(DamageApplied, soften)
+            return installed(world, *args, **more)
+
+        run_mod.install = rigged  # ty: ignore[invalid-assignment]
+        cap = run_mod.MAX_ROUNDS
+        run_mod.MAX_ROUNDS = 8  # ty: ignore[invalid-assignment]
+        try:
+            return run_mod.step(run_mod.begin(module, seed=5), module,
+                                record=False)
+        finally:
+            run_mod.install = installed
+            run_mod.MAX_ROUNDS = cap  # ty: ignore[invalid-assignment]
+
+    def came(made: run_mod.Step) -> tuple[int, int, int]:
+        return (len(made.arrived), len(made.arrived_worth),
+                len(made.prevented))
+
+    made = play([keepers, held])
+    out.that(came(made) == (1, 1, 0),
+             "with both up it comes, and is paid for as an arrival",
+             f"{came(made)}")
+    made = play([keepers, held], kill=1)
+    out.that(came(made) == (1, 1, 0), "one of the two is enough for one",
+             f"{came(made)}")
+    made = play([keepers, {**held, "needs": {"zz keeper": 2}}], kill=1)
+    out.that(came(made) == (0, 0, 1), "and not enough for two",
+             f"{came(made)}")
+
+    made = play([keepers, held], kill=2)
+    plain = play([keepers, {k: v for k, v in held.items() if k != "needs"}],
+                 kill=2)
+    out.that(
+        came(plain) == (1, 1, 0) and plain.outcome == "won",
+        "the control: with nobody needed it comes though the board is clear",
+        f"{came(plain)}, {plain.outcome}")
+    out.that(
+        came(made) == (0, 0, 1) and made.outcome == "won"
+        and made.rounds < plain.rounds + 1,
+        "with both dead it never comes, and a clear board is a win",
+        f"{came(made)}, {made.outcome} in {made.rounds}")
+    out.that(
+        sum("will not come" in line for line in made.lines) == 1,
+        "the record says so, once",
+        f"{[line for line in made.lines if 'come' in line]}")
+
+    def pay(step: run_mod.Step) -> list[str]:
+        return [m.group(1) for line in step.lines
+                if (m := re.search(r"(\d+) XP.*creatures overcome", line))]
+    out.that(len(pay(made)) == 1 and pay(made) == pay(plain),
+             "stopping it pays what beating it does",
+             f"{pay(made)} against {pay(plain)}")
+
+    # One who outlasts the fight, so the board is never clear.
+    wall = foe("zz wall")
+    guard = foe("zz guard", 1)
+    made = play([keepers, wall, {**held, "every": 1, "until": 6}], kill=2)
+    out.that(came(made) == (0, 0, 0) and made.rounds > 5,
+             "a line that keeps coming is stopped too, and pays nothing",
+             f"{came(made)}, {made.rounds} rounds")
+    out.that(sum("will not come" in line for line in made.lines) == 1,
+             "and that is said once, not every round", "")
+    made = play([keepers, wall, {
+        **{k: v for k, v in held.items() if k != "at"},
+        "when": {"roll": 1}}], kill=2)
+    out.that(came(made) == (0, 0, 1),
+             "and so is one the dice would have brought", f"{came(made)}")
+    made = play([{**keepers, "quits": {"when": [{"hp": 999}],
+                                       "how": "yields"}}, wall, held],
+                spare=True)
+    out.that(came(made) == (0, 0, 1),
+             "keepers who gave up do not bring it", f"{came(made)}")
+
+    runner = {**guard, "quits": {"when": [{"left": 1}], "how": "runs"}}
+    made = play([keepers, runner, {**held, "at": 8}], kill=2)
+    out.that(len(made.quit) == 1,
+             "the last one runs, since nobody more is coming",
+             f"{made.quit}, {made.outcome}")
+
+
 def a_revisited_scene_does_not_raise_the_creatures_it_lost(
     out: Result,
 ) -> None:
@@ -181714,6 +181889,10 @@ DRIVERS = {
     "budget_ceiling": (
         the_budget_clamps_to_what_the_database_can_field_and_says_so,
         "the budget clamps to what the database can field and says so (#963)",
+    ),
+    "needs_a_bringer": (
+        a_late_foe_needs_somebody_to_bring_it,
+        "a late foe needs somebody to bring it (#2018)",
     ),
     "waits_for": (
         a_foe_waits_for_what_the_page_says_brings_it,

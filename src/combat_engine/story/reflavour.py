@@ -440,6 +440,8 @@ class Wave:
     name: str = ""
     #: What brings it in when no round does. `module.WHENS`. #2015.
     when: tuple[str, str | int] | None = None
+    #: Who has to be up for it to come. `module.FoeSpec.needs`. #2018.
+    needs: tuple[tuple[str, int], ...] = ()
     says: str = ""
 
     def due(self, round_now: int) -> bool:

@@ -88,6 +88,12 @@ class Quitting:
             return True
         return False
 
+    def up(self, name: str) -> int:
+        """How many of these are here and still in the fight."""
+        return sum(1 for eid in self._fighting()
+                   if (part := self.world.get(eid, Part)) is not None
+                   and part.name == name)
+
     def _down(self, name: str) -> int:
         return sum(1 for eid, part in self.world.each(Part)
                    if part.name == name and not alive(self.world, eid))

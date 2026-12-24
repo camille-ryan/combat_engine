@@ -371,9 +371,9 @@ design.
 * **Reinforcements must state `until`** — with no last round they are an
   unbounded fight and reward. `worth=False` earns nothing, and **an unpriced
   wave is said out loud**. **`when` is for an event only** (`WHENS`); a walk is
-  a round, `at`. Waves are **not** in `refs`. An arrival needs all of
-  `loader.spawn`, `Encounter.join`, `join(beside=)` and `apply_flavour` — or
-  it is scenery.
+  a round, `at`. **`needs` names who brings it**; kill them and it is paid for
+  and never comes. Waves are **not** in `refs`. An arrival needs all of
+  `loader.spawn`, `Encounter.join`, `join(beside=)` and `apply_flavour`.
 * **An ally is a `FoeSpec`**, deliberately the same type, so it is drawn by
   the same tiers. **It is there from the start**: a later one is refused. Drawn
   **before** a penny is spent and their worth is added to what the

@@ -896,7 +896,8 @@ def resolve(
             out.waves.append(Wave(
                 at=spec.at, every=spec.every, until=spec.until,
                 refs=picked, flavour=flavour, worth=spec.worth,
-                name=spec.name, when=spec.when, says=spec.says))
+                name=spec.name, when=spec.when, needs=spec.needs,
+                says=spec.says))
             unpaid = sum(float(_facts(r)[0]) for r in picked)
             if spec.worth:
                 # A wave that earns XP is paid for out of the budget, the
