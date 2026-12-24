@@ -2366,7 +2366,8 @@ AIMLESS_SEED = 7
 TRAP_SEED = 22
 
 #: A fight that opens with a wall hiding somebody and with somebody under a condition.
-HIDDEN_SEED = 41
+#: Another wall has somebody just out of its cover, and must stay solid.
+HIDDEN_SEED = 55
 
 #: A fight with an aura that reaches past the edge of the board.
 AURA_SEED = 9
@@ -2715,9 +2716,14 @@ def _check_glass(page, check: Checks, state: dict) -> None:  # noqa: ANN001
         return {(int(x), int(y)) for x, y in pairs}
 
     def behind(wall: tuple[int, int], way: int) -> bool:
-        """Is anybody straight past this wall, close enough for it to cover them?"""
+        """Is anybody in the next square past this wall?
+
+        A wall is under one square tall and the camera looks steeply down. Measured in
+        pixels over 60 fights: a mini in the next square is a quarter to a half
+        covered, and one any further off 5% at most.
+        """
         gaps = [((wall[0] + 0.5 - x) * way, (wall[1] + 0.5 - y) * way) for x, y in where]
-        return any(0.5 < dx + dy < 4 and abs(dx - dy) <= 2 for dx, dy in gaps)
+        return any(0 < dx + dy <= 2 and abs(dx - dy) <= 1 for dx, dy in gaps)
 
     near = {w for w in walls if behind(w, 1)}
     far = {w for w in walls if behind(w, -1)}

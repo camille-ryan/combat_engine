@@ -52,6 +52,7 @@ from combat_engine.engine.query import (
 )
 from combat_engine.engine.types import ActionType, Condition, Defense, Usage
 from combat_engine.engine.zones import Zone
+from combat_engine.etl.sanitise import possessive
 
 from . import dto
 from .mini import mini
@@ -343,7 +344,7 @@ def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
     for _eid, mod in effect.mods:
         bits.append(f"{mod.value:+d} {mod.what}")
     for kind, source, _target in effect.relations:
-        bits.append(f"{kind.value.replace('_', ' ')} {wire.label(source)}")
+        bits.append(f"{kind.value.replace('_', ' ')} {_name(session, source)}")
     if effect.sustain_cost is not None:
         # Said plainly, because the rule here is not the printed one: this
         # keeps itself going unless the action it names goes elsewhere.
@@ -372,7 +373,7 @@ def _duration_text(session: Session, effect) -> str:  # noqa: ANN001
     # **The possessive comes from the localisation, not from `+ "'s"`.** A name
     # ending in s or z takes a bare apostrophe and 8% of them do, so building it
     # here was wrong once in twelve on the line a player reads most often. #350.
-    who = session.wire.possessive(effect.clock)
+    who = _whose(session, effect.clock)
     return {
         When.EOT: f"end of {who} turn",
         When.EONT: f"end of {who} next turn",
@@ -653,7 +654,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
     wire = session.wire
     if action.kind == "power":
         name = wire.power(action.ref)
-        who = ", ".join(wire.label(t) for t in action.targets)
+        who = ", ".join(_name(session, t) for t in action.targets)
         if action.origin is not None:
             spot = f"at {tuple(action.origin)}"
             return f"{name} {spot} -> {who}" if who else f"{name} {spot}"
@@ -668,7 +669,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
     if action.kind == "instinctive" and action.subject is not None:
         return f"{wire.label(action.subject)} acts on instinct"
     if action.kind == "command" and action.subject is not None:
-        who = ", ".join(wire.label(t) for t in action.targets)
+        who = ", ".join(_name(session, t) for t in action.targets)
         mine = wire.label(action.subject)
         return f"command {mine} to attack {who}" if who else f"command {mine}"
     if action.kind == "run":
@@ -1143,7 +1144,7 @@ def pending(session: Session) -> dto.PendingDTO | None:
     for i, option in enumerate(q.options):
         if isinstance(option, int):
             answers.append(
-                dto.PendingAnswerDTO(index=i, label=wire.label(option), actor=wire.id(option))
+                dto.PendingAnswerDTO(index=i, label=_name(session, option), actor=wire.id(option))
             )
         elif isinstance(option, tuple) and len(option) == 2:
             answers.append(
@@ -1287,6 +1288,8 @@ _MOVE_VERB = {
     "slide": "is slid to",
     "fly": "flies to",
 }
+#: What was done to somebody who did not move themselves.
+_FORCED = {"push": "pushed", "pull": "pulled", "slide": "slid"}
 
 
 def _moved(d: dict) -> str:
@@ -1347,6 +1350,14 @@ def _name(session: Session, eid: int | None) -> str:
     return (prop.kind or "object") if prop is not None else wire.label(eid)
 
 
+def _whose(session: Session, eid: int | None) -> str:
+    """`_name`, in the possessive."""
+    wire = session.wire
+    if eid is None or wire.id(eid):
+        return wire.possessive(eid)
+    return possessive(_name(session, eid))
+
+
 def narrate_span(session: Session, events: list[Event]) -> str:
     """One sentence for one thing that happened.
 
@@ -1372,7 +1383,7 @@ def narrate_span(session: Session, events: list[Event]) -> str:
             lines.append(f"{_name(session, d['trap'])} goes off")
         elif kind == "AttackRolled":
             lines.append(
-                f"{wire.label(d['target'])}: {d['natural']}{d['bonus']:+d} "
+                f"{_name(session, d['target'])}: {d['natural']}{d['bonus']:+d} "
                 f"vs {d['vs'].upper()} {d['defence']}"
                 + (" with combat advantage" if d.get("advantage") else "")
             )
@@ -1385,41 +1396,41 @@ def narrate_span(session: Session, events: list[Event]) -> str:
         elif kind in ("Healed", "TempHP") and d["amount"]:
             verb = "heals" if kind == "Healed" else "gains"
             what = "" if kind == "Healed" else " temporary hit points"
-            lines.append(f"{wire.label(d['target'])} {verb} {d['amount']}{what}")
+            lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
         elif kind == "ConditionApplied":
-            lines.append(f"{wire.label(d['target'])} is {d['condition']}")
+            lines.append(f"{_name(session, d['target'])} is {d['condition']}")
         elif kind == "ForcedMove":
-            lines.append(f"{wire.label(d['target'])} is {d['how']}ed {d['squares']}")
+            lines.append(f"{_name(session, d['target'])} is {_FORCED[d['how']]} {d['squares']}")
         elif kind == "Bloodied":
-            lines.append(f"{wire.label(d['actor'])} is bloodied")
+            lines.append(f"{_name(session, d['actor'])} is bloodied")
         elif kind == "Dropped":
-            lines.append(f"{wire.label(d['actor'])} goes down")
+            lines.append(f"{_name(session, d['actor'])} goes down")
         elif kind == "Died":
-            lines.append(f"{wire.label(d['actor'])} dies")
+            lines.append(f"{_name(session, d['actor'])} dies")
         elif kind == "SavingThrow":
             lines.append(
-                f"{wire.label(d['actor'])} "
+                f"{_name(session, d['actor'])} "
                 + ("saves" if d["saved"] else f"fails a save ({d['natural']})")
             )
         elif kind == "ZoneCreated":
             lines.append(f"{wire.power(d['label'])} covers {len(d['squares'])} squares")
         elif kind == "MoveEnd":
-            lines.append(f"{wire.label(d['actor'])} {_moved(d)} {tuple(d['at'])}")
+            lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
-            lines.append(f"{wire.possessive(d['actor'])} turn")
+            lines.append(f"{_whose(session, d['actor'])} turn")
         elif kind == "OpportunityWindow":
             lines.append(
-                f"{wire.label(d['actor'])} gets an opportunity attack on "
-                f"{wire.label(d['provoker'])}"
+                f"{_name(session, d['actor'])} gets an opportunity attack on "
+                f"{_name(session, d['provoker'])}"
             )
         elif kind == "EffectExpired" and d["why"] != "died":
             # One hold can be several effects, all ending at once under one name.
-            line = f"{wire.label(d['actor'])}: {_effect_name(wire, d['what'])} ends"
+            line = f"{_name(session, d['actor'])}: {_effect_name(wire, d['what'])} ends"
             if line not in lines:
                 lines.append(line)
 
     for who, amount in damage.items():
-        lines.append(f"{wire.label(who)} takes {amount}")
+        lines.append(f"{_name(session, who)} takes {amount}")
     return ", ".join(lines)
 
 
@@ -1436,7 +1447,7 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "RoundStart":
         return f"Round {d['round']}"
     if kind == "TurnStart":
-        return f"{wire.possessive(d['actor'])} turn" + (
+        return f"{_whose(session, d['actor'])} turn" + (
             " (dead)" if d.get("ghost") else "")
     if kind == "TurnEnd":
         return ""
