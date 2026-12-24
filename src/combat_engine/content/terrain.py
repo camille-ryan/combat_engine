@@ -102,7 +102,13 @@ def printed_trap(level: int, pick: Random | None = None) -> dict | None:
             "AND damage IS NOT NULL AND level <= ? ORDER BY level DESC, ref",
             (max(1, level),),
         ))
-    except Exception:            # no database, or a build without the table
+    except Exception as why:     # no database, or a build without the table
+        # A missing column is an old database under new code. Said out loud,
+        # because the fallback is made-up numbers on every board. #2005.
+        if "no such column" in str(why):
+            raise RuntimeError(
+                f"data/game.db is older than this code ({why}): rebuild it"
+            ) from why
         return None
     if not rows:
         return None
