@@ -1,0 +1,174 @@
+"""A foe that stops before it is dead: it runs, or it gives up. #1873, #2016.
+
+The page says which foe and when. Overcoming is not killing, so the party is
+paid for it either way.
+
+**Running is a turn's work, not a vanishing.** It is decided as somebody's turn
+ends, and the foe goes on its own next turn: so the party has until then, it
+takes the swings that running past people invites, and one that is held fast
+fights on.
+
+**One that gives up stays on the board**, and hitting it brings it back in for
+good, the same as one a hero talks down (`Cast.surrender`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from combat_engine.engine import Ident, Side, Team
+from combat_engine.engine.cast import Cast
+from combat_engine.engine.components import Health, Position
+from combat_engine.engine.durations import When
+from combat_engine.engine.ecs import World
+from combat_engine.engine.events import DamageApplied, TurnEnd
+from combat_engine.engine.grid import distance
+from combat_engine.engine.movement import walk
+from combat_engine.engine.query import alive, bloodied, can_act, combatants, is_
+from combat_engine.engine.types import Condition
+
+from .module import Quits
+
+REF = "story:quits"
+
+
+@dataclass(frozen=True)
+class Part:
+    """Who a creature is on the page, and what makes it stop."""
+
+    name: str = ""
+    quits: Quits | None = None
+
+
+@dataclass
+class Quitting:
+    """Watches one fight. `say` is handed the record's line and the players'."""
+
+    world: World
+    say: Callable[[str, str], None]
+    #: Are more of them still to come, whatever happens?
+    coming: Callable[[], bool] = lambda: False
+    #: Those whose nerve has gone, and who go on their next turn.
+    running: set[int] = field(default_factory=set)
+    #: Refs that left, and refs that gave up and were not hit again.
+    ran: list[str] = field(default_factory=list)
+    #: Had their one chance to give up.
+    asked: set[int] = field(default_factory=set)
+
+    def attach(self) -> None:
+        # Before the reinforcements' own, so a board with only prisoners left
+        # reads as clear to them.
+        self.world.bus.on(TurnEnd, self._turned, late=True)
+
+    # -- who is still in it ---------------------------------------------------
+
+    def _foes(self) -> list[int]:
+        return [e for e in combatants(self.world)
+                if alive(self.world, e)
+                and self.world.need(e, Side).team is Team.ENEMY]
+
+    def _fighting(self) -> list[int]:
+        return [e for e in self._foes()
+                if not is_(self.world, e, Condition.SURRENDERED)]
+
+    def _holds(self, eid: int, part: Part) -> bool:
+        assert part.quits is not None
+        health = self.world.get(eid, Health)
+        for want in part.quits.when:
+            if want.bloodied and not bloodied(self.world, eid):
+                continue
+            if want.hp and (health is None or health.hp > want.hp):
+                continue
+            if want.left and (self.coming()
+                              or len(self._fighting()) > want.left):
+                continue
+            if any(self._down(name) < most for name, most in want.fallen):
+                continue
+            return True
+        return False
+
+    def _down(self, name: str) -> int:
+        return sum(1 for eid, part in self.world.each(Part)
+                   if part.name == name and not alive(self.world, eid))
+
+    # -- as each turn ends ----------------------------------------------------
+
+    def _turned(self, _ev: TurnEnd) -> None:
+        for eid in self._fighting():
+            part = self.world.get(eid, Part)
+            if (part is None or part.quits is None or eid in self.asked
+                    or not self._holds(eid, part)):
+                continue
+            self.asked.add(eid)
+            if part.quits.how == "runs":
+                self.running.add(eid)
+                self.say(f"{self._who(eid)} means to run.",
+                         f"{part.name or 'One of them'} looks ready to run.")
+            else:
+                self._yield(eid, part)
+        foes = self._foes()
+        if foes and not self._fighting():
+            for eid in foes:
+                self.ran.append(self.world.need(eid, Ident).ref)
+                self.world.add(eid, Side(Team.NEUTRAL))
+            self.say(f"Only {len(foes)} left, and they have given up.",
+                     "Nobody is left who wants to fight.")
+
+    def _who(self, eid: int) -> str:
+        return self.world.need(eid, Ident).ref
+
+    def _yield(self, eid: int, part: Part) -> None:
+        cast = Cast(self.world, eid, REF)
+        given = cast.condition(
+            Condition.SURRENDERED, on=eid, until=When.ENCOUNTER)
+        if given is None:
+            return
+
+        def hurt(ev: DamageApplied) -> None:
+            if ev.target != eid or ev.amount <= 0 or given.ended:
+                return
+            self.world.effects.end(given, "hit after giving up")
+            cast.bonus("no_surrender", 1, on=eid, until=When.ENCOUNTER,
+                       kind=REF)
+
+        self.world.bus.on(DamageApplied, hurt, late=True)
+        self.say(f"{self._who(eid)} gives up.",
+                 (part.quits.says if part.quits else "")
+                 or f"{part.name or 'One of them'} gives up.")
+
+    # -- its own turn ---------------------------------------------------------
+
+    def go(self, eid: int) -> bool:
+        """Run, if it means to and can. True if that was its whole turn."""
+        if eid not in self.running or not can_act(self.world, eid):
+            return False
+        part = self.world.need(eid, Part)
+        assert part.quits is not None
+        cast = Cast(self.world, eid, REF)
+        moved = 0
+        # Two moves: its move action, and its standard spent on another.
+        for _ in range(2):
+            paths = self.world.reachable_paths(eid, cast.speed_of(eid))
+            near = [self.world.need(e, Position).square
+                    for e in combatants(self.world)
+                    if alive(self.world, e)
+                    and self.world.need(e, Side).team is Team.PC
+                    and self.world.get(e, Position) is not None]
+            if not paths or not near:
+                break
+            away = max(sorted(paths), key=lambda sq: min(
+                distance(sq, n) for n in near))
+            moved += walk(self.world, eid, paths[away])
+            if not alive(self.world, eid):
+                return True
+        if not moved:
+            return False
+        ref = self._who(eid)
+        self.running.discard(eid)
+        self.ran.append(ref)
+        self.say(f"{ref} runs, and is gone.",
+                 part.quits.says
+                 or f"{part.name or 'One of them'} turns and runs.")
+        self.world.despawn(eid)
+        return True

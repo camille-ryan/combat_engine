@@ -111,6 +111,7 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
+from .quits import Quitting
 from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .save import Campaign, Finished, Persona
@@ -250,6 +251,8 @@ class Step:
     arrived: list[str] = field(default_factory=list)
     #: The subset of `arrived` that earns XP, by the module's own rule.
     arrived_worth: list[str] = field(default_factory=list)
+    #: Foes that ran or gave up, by ref. #1873.
+    quit: list[str] = field(default_factory=list)
     #: **The in-combat challenge that ran during this fight**, if any, as
     #: `(successes, failures, won)` -- or `None` for every fight that is
     #: not one, which is every fight in every converted module. #922.
@@ -1035,6 +1038,13 @@ def _fight(
                  "There is no time to catch a breath.")
         walk_on([dressed.waves[i] for i in now], soonest)
 
+    # Before the arrivals' own watchers, which ask whether the board is clear.
+    quitting = Quitting(
+        world, lambda line, shown: step.say(line, "note", shown),
+        coming=lambda: any(
+            w.worth and w.when is None and max(w.at, w.until) > world.round
+            for w in dressed.waves))
+    quitting.attach()
     if dressed.waves:
         # `turned` first: the last of them falling may be what brings more.
         world.bus.on(TurnEnd, turned, late=True)
@@ -1128,7 +1138,8 @@ def _fight(
             # shared standard-action bound should go to it first.
             _obstacle_try(encounter, scene, floor, actor, step,
                           standards, obstacle_run, obstacle_open)
-        take_turn(world, encounter, actor, policy)
+        if not quitting.go(actor):
+            take_turn(world, encounter, actor, policy)
         encounter.advance()
 
     if written is not None:
@@ -1193,6 +1204,10 @@ def _fight(
         who = world.get(eid, Ident)
         if who is not None and not alive(world, eid):
             fallen[who.ref] = fallen.get(who.ref, 0) + 1
+    # Gone is gone: one that ran or gave up is not here on a second visit.
+    step.quit = list(quitting.ran)
+    for ref in step.quit:
+        fallen[ref] = fallen.get(ref, 0) + 1
     record_fallen(campaign.cleared, scene.where, fallen)
     # **The round the fight stopped in, and for an objective that is not the
     # same number.** `world.round` has already rolled over by the time the

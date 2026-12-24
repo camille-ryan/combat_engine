@@ -663,6 +663,8 @@ def _draw_for(
     # tier from words, and a card is not a word. #985.
     if spec.powers:
         flavour = replace(flavour, powers=spec.powers)
+    if spec.quits:
+        flavour = replace(flavour, quits=spec.quits)
     return pool, flavour
 
 

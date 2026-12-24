@@ -103548,6 +103548,172 @@ def a_campaign_replays_in_a_fresh_process(out: Result) -> None:
     )
 
 
+def a_foe_stops_when_the_page_says_it_does(out: Result) -> None:
+    """It runs, or gives up, and the party is paid all the same. #1873, #2016.
+
+    Every fight used to go to the last body. Each board here is a real fight
+    through `run.step`, or the watcher itself where a moment has to be posed.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnEnd
+    from combat_engine.engine.query import alive, enemies, is_
+    from combat_engine.engine.types import Condition
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.quits import Part, Quitting
+
+    def book(foes: list[dict]) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 5, "start": "a",
+             "scenes": [{"id": "a", "kind": "combat", "name": "A",
+                         "foes": foes, "exits": ["b"]},
+                        {"id": "b", "kind": "roleplay", "name": "B",
+                         "sets": "On.", "exits": []}]}, Path("<driver>"))
+
+    def fight(foes: list[dict], seed: int = 5) -> tuple:
+        module = book(foes)
+        campaign = run_mod.begin(module, seed=seed)
+        made = run_mod.step(campaign, module, record=False)
+        return made, campaign, [line.shown for line in made.lines]
+
+    def foe(name: str, count: int = 1, **more: object) -> dict:
+        return {"count": count, "name": name, "role": "brute", **more}
+
+    # -- a whole fight -------------------------------------------------------
+    run = {"when": [{"bloodied": True}], "how": "runs", "says": "Off it goes."}
+    ends = [fight([foe("zz one", 4, quits=run)], seed) for seed in range(1, 6)]
+    won = [e for e in ends if e[0].outcome == "won" and e[0].quit]
+    out.that(len(won) >= 3, "a foe that runs when bloodied runs, and the "
+             "fight is won without killing it",
+             f"{[(e[0].outcome, e[0].quit) for e in ends]}")
+    out.that(all("Off it goes." in e[2] for e in won),
+             "the page's own words are read as it goes", "")
+    pairs = [(e, fight([foe("zz one", 4)], seed))
+             for seed, e in enumerate(ends, 1) if e in won]
+    xps = [(a[1].party.sheets[0].xp, b[1].party.sheets[0].xp)
+           for a, b in pairs if b[0].outcome == "won"
+           and len(a[1].party.sheets) == len(b[1].party.sheets)]
+    start = run_mod.begin(book([foe("zz one", 4)]), seed=1).party.sheets[0].xp
+    out.that(bool(xps) and all(a == b > start for a, b in xps),
+             "one that ran pays the same as one that died", f"{start} {xps}")
+    paid = pairs[0][1] if pairs else ends[0]
+    out.that(all(sum(e[1].cleared.get("a", {}).values()) == 4 for e in won),
+             "and it is not standing there on a second visit",
+             f"{[e[1].cleared for e in won]}")
+    out.that(not paid[0].quit, "a foe the page says nothing of fights on", "")
+
+    # -- the moment itself ----------------------------------------------------
+    def posed(quits: dict, *, coming: bool = False, names: str = "aab") -> tuple:
+        world, me, _ = _board("f2459", 1)
+        module = book([foe("a", 2, quits=quits), foe("b")])
+        said = module.scene("a").foes[0].quits
+        every = sorted(enemies(world, me))
+        them = every[:len(names)]
+        for eid in every[len(names):]:
+            world.despawn(eid)
+        for eid, name in zip(them, names, strict=True):
+            world.add(eid, Part(name, said if name == "a" else None))
+        told: list[str] = []
+        watch = Quitting(world, lambda line, _s: told.append(line),
+                         coming=lambda: coming)
+        watch.attach()
+        return world, me, them, watch, told
+
+    def tick(world: World, me: int) -> None:
+        world.bus.emit(TurnEnd(actor=me, round=1))
+
+    def hurt(world: World, eid: int, to: int) -> None:
+        world.need(eid, Health).hp = to
+
+    world, me, them, watch, _ = posed(
+        {"when": [{"bloodied": True, "fallen": {"b": 1}}]})
+    hurt(world, them[0], 1)
+    tick(world, me)
+    first = set(watch.running)
+    hurt(world, them[2], -99)
+    tick(world, me)
+    out.that(not first and watch.running == {them[0]},
+             "'bloodied and its leader down' waits for both",
+             f"{first} {watch.running} {them}")
+
+    world, me, them, watch, _ = posed({"when": [{"left": 2}, {"hp": 3}]})
+    tick(world, me)
+    none = set(watch.running)
+    hurt(world, them[1], 3)
+    tick(world, me)
+    one = set(watch.running)
+    hurt(world, them[2], -99)
+    tick(world, me)
+    out.that(not none and one == {them[1]} and watch.running == set(them[:2]),
+             "either of two reasons will do: few hit points, or few left",
+             f"{none} {one} {watch.running}")
+    world, me, them, watch, _ = posed({"when": [{"left": 3}]}, coming=True)
+    tick(world, me)
+    out.that(not watch.running,
+             "'only so many left' is not so while more are on the way", "")
+
+    # -- running --------------------------------------------------------------
+    world, me, them, watch, _ = posed({"when": [{"bloodied": True}]})
+    hurt(world, them[0], 5)
+    tick(world, me)
+    Cast(world, me, "drivers:quits").condition(
+        Condition.RESTRAINED, on=them[0], until=When.ENCOUNTER)
+    out.that(not watch.go(them[0]) and world.get(them[0], Health) is not None,
+             "one held fast cannot run, and takes its turn", "")
+    out.that(not watch.go(them[1]), "nor does one that never meant to", "")
+    world, me, them, watch, told = posed({"when": [{"bloodied": True}]})
+    hurt(world, them[0], 5)
+    tick(world, me)
+    here = world.get(them[0], Health) is not None
+    gone = watch.go(them[0]) and world.get(them[0], Health) is None
+    out.that(here and gone, "one that is free waits for its own turn, and is "
+             "off the board after it", f"{here} {gone} {told}")
+
+    # -- giving up ------------------------------------------------------------
+    world, me, them, watch, _ = posed(
+        {"when": [{"bloodied": True}], "how": "yields"})
+    for eid in them[:2]:
+        hurt(world, eid, 5)
+    tick(world, me)
+    up = [is_(world, e, Condition.SURRENDERED) for e in them]
+    sides = [world.need(e, Side).team for e in them]
+    out.that(up == [True, True, False] and set(sides) == {Team.ENEMY},
+             "one that gives up stays put while the rest fight on",
+             f"{up} {sides}")
+    Cast(world, me, "drivers:quits").damage(1, on=them[0])
+    tick(world, me)
+    out.that(alive(world, them[0])
+             and not is_(world, them[0], Condition.SURRENDERED),
+             "hit it and it is back in the fight for good", "")
+    hurt(world, them[0], -99)
+    hurt(world, them[2], -99)
+    tick(world, me)
+    out.that(world.need(them[1], Side).team is Team.NEUTRAL
+             and len(watch.ran) == 1,
+             "with only prisoners left, nobody is left to fight",
+             f"{watch.ran}")
+
+    # -- what a page cannot say ------------------------------------------------
+    bad = [{"when": []}, {"when": [{}]}, {"when": [{"left": 0}]},
+           {"when": [{"bloodied": 1}]}, {"when": [{"scared": True}]},
+           {"when": [{"bloodied": True}], "how": "sulks"},
+           {"when": [{"fallen": {"nobody": 1}}]}]
+    passed = []
+    for quits in bad:
+        try:
+            book([foe("a", quits=quits)])
+            passed.append(quits)
+        except mod.ModuleError as exc:
+            if "quits" not in str(exc):
+                passed.append(quits)
+    out.that(not passed, "a reason that is no reason is refused", f"{passed}")
+
+
 def a_stand_in_is_the_level_the_page_prints(out: Result) -> None:
     """The page's creature is missing, but its level is printed. #1997.
 
@@ -180616,6 +180782,10 @@ DRIVERS = {
     "trap_condition": (
         a_trap_lays_the_condition_its_card_prints,
         "a trap lays the condition its card prints (#1367)",
+    ),
+    "foe_quits": (
+        a_foe_stops_when_the_page_says_it_does,
+        "a foe runs or gives up when the page says so, and it pays (#1873)",
     ),
     "page_level": (
         a_stand_in_is_the_level_the_page_prints,
