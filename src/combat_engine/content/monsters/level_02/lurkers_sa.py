@@ -22,6 +22,8 @@ their keep repeatedly here:
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from combat_engine.content.monsters.level_01 import settle
@@ -150,6 +152,37 @@ def _twice(c: Cast, ref: str) -> None:
     c.use_power(ref, on=c.target)
     if c.last and len(c.targets) < 2:
         c.use_power(ref, on=c.target)
+
+
+@contextmanager
+def _another_to_come(c: Cast) -> Iterator[None]:
+    """Hold the flag that says one more swing follows this one."""
+    held = c.effect(_SWINGING, until=When.EOT, on=c.me)
+    try:
+        yield
+    finally:
+        if held is not None:
+            c.world.effects.end(held, "the first swing is over")
+
+
+def _twice_holding(c: Cast, ref: str, who: int) -> bool:
+    """`ref` twice at one creature that `ref` shoves away. True if both hit.
+
+    A push after the first swing puts the creature out of reach of the second,
+    so the first keeps it where it is: whoever pushes may push fewer squares.
+    The named row reads `_still_swinging` before it shoves.
+    """
+    with _another_to_come(c):
+        first = c.use_power(ref, on=who) and c.landed
+    return bool(c.use_power(ref, on=who) and c.landed and first)
+
+
+#: The label `_another_to_come` leaves on the attacker.
+_SWINGING = "a second swing to come"
+
+
+def _still_swinging(c: Cast) -> bool:
+    return any(e.label == _SWINGING for e in c.world.effects.of(c.me))
 
 
 def _edge_damage(c: Cast) -> None:

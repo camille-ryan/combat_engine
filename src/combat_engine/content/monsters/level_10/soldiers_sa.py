@@ -56,6 +56,7 @@ event fires, so nothing can refuse it the way a `ForcedMove` can).
 from __future__ import annotations
 
 from combat_engine.content.monsters.gear import armed_with
+from combat_engine.content.monsters.level_02.lurkers_sa import _twice
 from combat_engine.content.monsters.level_02.soldiers_sa import (
     _HELPLESS,
     _armed,
@@ -675,22 +676,25 @@ def m1092a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m1092a1(c: Cast) -> None:
-    """Up to four claws, no target more than twice. `Target` only ever
+    """Up to four of `m1092a0`, no target more than twice. `Target` only ever
     offers distinct creatures, so the four swings are picked by hand."""
+    swung: dict[int, int] = {}
     hits: dict[int, int] = {}
     for _ in range(4):
-        candidates = [f for f in c.enemies() if hits.get(f, 0) < 2]
-        if not candidates:
-            break
-        victim = c.choose(sorted(candidates, key=c.distance), f"{c.ref}: which target")
+        victim = c.choose(
+            sorted(
+                (f for f in c.enemies() if c.distance(f) <= 2 and swung.get(f, 0) < 2),
+                key=lambda f: (c.distance(f), f),
+            ),
+            f"{c.ref}: which target",
+        )
         if victim is None:
             break
-        if _secondary(c, 17, AC, victim):
-            c.damage("2d8", 6, on=victim)
-        hits[victim] = hits.get(victim, 0) + 1
+        swung[victim] = swung.get(victim, 0) + 1
+        if c.use_power("m1092a0", on=victim) and c.landed:
+            hits[victim] = hits.get(victim, 0) + 1
     for victim, count in hits.items():
         if count >= 2:
             c.prone(on=victim)
@@ -1187,18 +1191,15 @@ def _looked_away_in_reach(radius: int):  # noqa: ANN202
     reach=Melee(2),
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=15),
-    damage=Damage("2d6", 5),
     trigger="an enemy within reach makes an attack that doesn't include it",
     on=Trigger(
         PowerUsed, when=_looked_away_in_reach(2), text="an enemy within reach attacks without it"
     ),
-    defect="the printed attack line names no defence",
 )
 def m2052a1(c: Cast) -> None:
     foe = getattr(c.trigger, "actor", None)
-    if foe is not None and c.strike(on=foe):
-        c.hit(on=foe)
+    if foe is not None:
+        c.use_power("m2052a0", on=foe)
 
 
 @power(
@@ -1532,15 +1533,20 @@ def m2087a0(c: Cast) -> None:
     reach=Melee(1),
     target=UpTo(2),
     keywords=[Keyword.WEAPON],
-    defect="the printed attack line names no defence",
 )
 def m2087a1(c: Cast) -> None:
+    """Two of `m2087a0`, each with a slide 2 on a hit. With one target the
+    first slide keeps it close, so the second swing has somebody to hit."""
     if not c.first:
         return
-    for victim in c.targets[:2]:
-        if _secondary(c, 15, AC, victim):
-            c.damage("2d6", 5, on=victim)
-            c.slide(2, on=victim)
+    first, second = c.targets[0], c.targets[-1]
+    if c.use_power("m2087a0", on=first) and c.landed:
+        if first == second:
+            c.slide(2, on=first, toward=c.me)
+        else:
+            c.slide(2, on=first)
+    if c.use_power("m2087a0", on=second) and c.landed:
+        c.slide(2, on=second)
 
 
 @power(
@@ -1665,15 +1671,11 @@ def m2092a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(3),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m2092a1(c: Cast) -> None:
-    if not c.first:
-        return
-    for victim in c.targets[:2]:
-        if _secondary(c, 15, AC, victim):
-            c.damage("2d6", 5, on=victim)
-            c.grab(on=victim)
+    """`m2092a0` grabs on a hit, and nothing makes the first grab end when the
+    second lands, so it can hold two."""
+    _twice(c, "m2092a0")
 
 
 @power(

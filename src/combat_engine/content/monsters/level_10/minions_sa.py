@@ -326,17 +326,13 @@ _M2230_DOWN = "the m2230 drops to 0 hit points"
     action=FREE,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=13),
-    damage=Damage("4d8", 5),
     trigger=_M2230_DOWN,
     on=Trigger(Dropped, about_me, _M2230_DOWN),
-    defect="the printed attack line names no defence",
 )
 def m2230a1(c: Cast) -> None:
-    """The extraction lost the defence word on this one -- "+13 vs ;" --
-    read as AC, the defence every other attack on this block names."""
-    if c.strike():
-        c.hit()
+    """`c.use_power` hands the trigger on, which is what lets a creature that
+    has just gone down swing at all."""
+    c.use_power("m2230a0", on=c.target)
 
 
 # ==========================================================================

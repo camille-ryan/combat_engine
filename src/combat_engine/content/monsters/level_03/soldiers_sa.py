@@ -1994,13 +1994,16 @@ _M3525_FELLED = "it drops to 0 hit points"
     target=NO_TARGET,
     trigger=_M3525_FELLED,
     on=Trigger(Dropped, about_me, _M3525_FELLED),
-    defect="the printed attack line names no defence",
+    dropped=("c.grab(after_death=)",),
 )
 def m3525a2(c: Cast) -> None:
-    """The bite on the way down is the whole of what plays. Its attack line
-    extracted as a bonus against no defence at all -- "+8 vs or (whichever is
-    lower)" -- which is a compendium defect and not a defence to invent, so
-    the swing is the creature's own basic attack instead. #360."""
+    """The bite on the way down, which is the creature's own basic attack.
+
+    **The grab does not outlast it.** The card lets the dead creature hold on,
+    and use `m3525a1`, until the end of its next turn or until it takes 10
+    more damage. `resolve._die` ends every hold a creature has the moment it
+    dies, and a corpse takes no turn and no damage.
+    """
     _death_throe(c)
 
 
@@ -3954,14 +3957,8 @@ def m857a0(c: Cast) -> None:
     action=MINOR,
     reach=CloseBurst(5),
     target=Target(side="ally", everyone=True),
-    defect="the printed attack line names no defence",
 )
 def m857a1(c: Cast) -> None:
-    """The rally plays and the attack half does not. Its line extracted as
-    "+8 vs ;" -- a bonus against no defence at all, which is a compendium
-    defect and not a defence to invent, and the 2d10+3 has nothing to be
-    rolled against. #360. What is left is the printed Effect, and it is the
-    reason this is filed as a minor action."""
     mate = c.target
     if mate is not None:
         c.shift(3, who=mate)

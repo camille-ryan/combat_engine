@@ -946,13 +946,8 @@ def m3543a1(c: Cast) -> None:
     action=MINOR,
     reach=CloseBurst(5),
     target=ONE_ALLY,
-    defect="the printed attack line names no defence",
 )
 def m3543a2(c: Cast) -> None:
-    """The compendium prints this row's attack line with no defence at all --
-    "+9 vs or (whichever is lower)" -- which is the 98-row extraction defect in
-    #360. One is not invented here; the temporary hit points are the half that
-    can be said."""
     c.temp_hp(10)
 
 
