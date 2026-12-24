@@ -182670,6 +182670,21 @@ def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
                                      for i in (0, 2)),
              "a theme that rolls a skill twice does so in the story's checks",
              f"average d20 without and with: {[round(t, 1) for t in twice]}")
+    # x7_986's own reroll, which nobody is dealt but a player may pick. #2116.
+    # The same seed without it says how the first roll came out.
+    again: dict[bool, set[bool]] = {True: set(), False: set()}
+    without = Party.of(["fighter"], seed=3).sheets[0]
+    holds = replace(without, powers=[*without.powers, "p16433"])
+    for seed in range(40):
+        first = table.lay(Party(sheets=[without]), seed=seed).check(
+            0, "dungeoneering", 12).success
+        laid = table.lay(Party(sheets=[holds]), seed=seed)
+        laid.check(0, "dungeoneering", 12)
+        again[first].add("p16433" in laid.world.need(laid.who(0), Powers).used)
+    out.that(again == {True: {False}, False: {True}},
+             "a skill reroll is spent on a check that failed, and never on "
+             "one that succeeded", f"used after a success: {again[True]}, "
+             f"after a failure: {again[False]}")
 
     plain = Party.of(seed=7, level=2)
     asked = mk.interview(mk.take_default, level=2, seed=7, cls="fighter")
