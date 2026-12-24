@@ -2409,7 +2409,9 @@ def m5843a4(c: Cast) -> None:
 )
 def m5843a5(c: Cast) -> None:
     victim = c.target
-    if c.basic(on=victim):
+    if not c.basic(on=victim):
+        return
+    if c.landed:
         c.flat(c.roll("2d6"), on=victim)
     else:
         c.flat(c.roll("1d6"), on=c.me)

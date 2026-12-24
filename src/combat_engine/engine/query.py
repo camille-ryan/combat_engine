@@ -2839,6 +2839,24 @@ def acting_independently(world: World, eid: int) -> bool:
     return mine is not None and mine.commanded != world.round
 
 
+def surface(world: World, eid: int, *words: str) -> bool:
+    """Is it standing on that sort of ground? `Cast.surface` says more.
+
+    Any of its squares, not all of them: a Large creature half on stone is
+    standing on stone. False where the board never said what its ground is.
+    """
+    from .grid import SURFACE_WORDS
+
+    bad = sorted(set(words) - SURFACE_WORDS)
+    if bad or not words:
+        raise ValueError(
+            f"surface({bad or 'no word'}) -- not in the surface vocabulary;"
+            f" it holds {sorted(SURFACE_WORDS)}")
+    grid = world.grid
+    return any((grid.material.get(sq) or grid.ground) in words
+               for sq in grid.squares_of(eid))
+
+
 def on_the_ground(world: World, eid: int) -> bool:
     """Is this creature in contact with the floor?
 

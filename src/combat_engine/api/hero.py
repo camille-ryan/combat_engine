@@ -161,7 +161,7 @@ class _Asked:
         self.race = ""
 
     def _leg(self) -> chargen.Build:
-        return chargen.build_of(self.of, self.build)
+        return chargen.build_of(self.of, self.build, self.chassis)
 
     def _holding(self) -> list[chargen.Weapon]:
         arms = chargen.starting_arms(chargen.CLASSES[self.of], self._leg(), self.race)
@@ -464,7 +464,8 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     if ref == maker.NONE:
         label = "Nothing"
         known = max(sheet.character.line.shield, chargen.armour_opened(sheet.feats)[1])
-        if q.kind == "off" and known and not chargen.build_of(cls, sheet.build).free_hand:
+        leg = chargen.build_of(cls, sheet.build, sheet.chassis)
+        if q.kind == "off" and known and not leg.free_hand:
             label = "Heavy shield" if known > 1 else "Light shield"
             facts = f"+{known} to Armor and Reflex."
     elif ref == chargen.LIGHT_SHIELD:
@@ -486,7 +487,7 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         more["brief"] = _ups(line, short=True)
         more["powers"] = _powers(line.powers, wire)
         more["shelves"] = [ABILITIES[a.value] for a in (*line.fixed, *line.raises)]
-        leg = chargen.build_of(cls, sheet.build)
+        leg = chargen.build_of(cls, sheet.build, sheet.chassis)
         more["heading"], more["both"] = _raised(line, leg), raises(line, leg) == 0
         # The class's own gear, on somebody of this ancestry.
         face = _class_mini(cls).model_copy(update={"head": HEAD_OF.get(ref, "human")})
@@ -665,7 +666,8 @@ def _untrained(fixer: hero_gear.Fixer, sheet: Sheet, wire: Wire,
     if not fixer.feat_slot:
         return []
     who = sheet.character
-    refs = maker.untrained(who.line, chargen.build_of(sheet.cls, sheet.build), sheet.race)
+    leg = chargen.build_of(sheet.cls, sheet.build, sheet.chassis)
+    refs = maker.untrained(who.line, leg, sheet.race)
     learnt = {picked[s] for s in picked if s.startswith("opens:")}
     for feat in sheet.feats:
         row = get(feat)

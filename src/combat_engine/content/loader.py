@@ -174,6 +174,7 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
 
     known = stock.declared
     printed = world.scaling.printed_monster(row["level"])
+    points = _action_points(ref, row)
     eid = world.spawn(
         Ident(ref=ref, book=row["book"] or "",
               role=(row["role"] or "").strip().lower()),
@@ -203,16 +204,9 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
             dies_at_zero=True,
         ),
         Movement(speed=row["speed"], modes=modes),
-        # **Action points, by rank.** An elite has one a fight and a solo
-        # two; an ordinary monster has none at all, which is why this is
-        # only added for the two that do. A solo may still spend only one
-        # in a round, which `_action_points` enforces off `spent_round`.
-        *(
-            [ActionPoints(points=2 if row["solo"] else 1,
-                          limit=2 if row["solo"] else 1)]
-            if (row["elite"] or row["solo"])
-            else []
-        ),
+        # A creature with two may still spend only one in a round, which
+        # `_action_points` enforces off `spent_round`.
+        *([ActionPoints(points=points, limit=points)] if points else []),
         Defences(resist=resist, vulnerable=vulnerable, immune=immune,
                  immune_keywords=immune_keywords,
                  immune_conditions=immune_conditions),
@@ -542,6 +536,23 @@ def _saves_against(word: str, ctx: dict) -> bool:
         return Keyword(word) in ctx.get("keywords", ()) or (
             word == "poison" and DamageType.POISON in ctx.get("dtypes", ()))
     return Condition(word) in ctx.get("conditions", ())
+
+
+def _action_points(ref: str, row) -> int:  # noqa: ANN001
+    """The card's own number, and by rank where it prints none. #2054.
+
+    16 elites and one solo of level 13 or under have no such line. 15 of the 17
+    have no saving throw line either, and the other 676 elites and solos all
+    print a number. So a missing line reads as a page left short and not as
+    "none", but nothing here can prove it.
+    """
+    if "action_points" not in row:
+        raise RuntimeError(
+            "data/game.db is older than this code (no monster.action_points):"
+            " rebuild it")
+    if row["action_points"] is not None:
+        return row["action_points"]
+    return 2 if row["solo"] else 1 if row["elite"] else 0
 
 
 def _lay_saves(world: World, eid: int, ref: str, row) -> None:  # noqa: ANN001

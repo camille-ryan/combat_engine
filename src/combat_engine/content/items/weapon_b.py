@@ -841,8 +841,8 @@ def i1397p1(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    landed = c.basic(on=foe)
-    if landed and c.points_spent(c.ref) >= 2:
+    made = c.basic(on=foe)
+    if made and c.landed and c.points_spent(c.ref) >= 2:
         c.damage(c.w(), on=foe)
     c.shift(c.enhancement)
 
@@ -3003,7 +3003,7 @@ def i2185p1(c: Cast) -> None:
     if foe is None:
         return
     c.no_provoke(on=c.me, until=When.EOT)
-    if c.basic(on=foe, ranged=True):
+    if c.basic(on=foe, ranged=True) and c.landed:
         c.push(2, on=foe)
 
 

@@ -135,6 +135,7 @@ from combat_engine.engine.movement import walk
 from combat_engine.engine.query import (
     alive,
     can_charge,
+    charging,
     distance_between,
     enemies,
     flanked_by,
@@ -399,6 +400,45 @@ def _chargeable(world: World, eid: int) -> list[int]:
 
 def _can_charge_somebody(world: World, eid: int) -> bool:
     return bool(_chargeable(world, eid))
+
+
+def _may_charge(world: World, eid: int) -> bool:
+    """For a row also filed as a charge's swing: by then the run is over."""
+    return charging(world, eid) or _can_charge_somebody(world, eid)
+
+
+def _run_down(c: Cast) -> int | None:
+    """Pick somebody to charge and run there. None when it never got there.
+
+    When the engine's own charge brought it here, the run is done and the
+    victim is the one it was sent at. Either way the swing after it is a
+    charge's, with the +1 and whatever else asks.
+    """
+    if c.charge:
+        return c.target
+    victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
+    if victim is None or not c.run_at(victim, kind="charge"):
+        return None
+    c.charge = True
+    return victim
+
+
+def _swing_at(c: Cast, victim: int, printed: int, vs: Any) -> bool:
+    """The printed attack line of a row that picks its own victim.
+
+    Not in the header: the AI takes a row that declares an attack and no
+    target for one that does nothing.
+    """
+    return bool(c.attack(c.world.scaling.trim(printed, c.level), vs, on=victim))
+
+
+def _in_a_leap(world: World, eid: int) -> list[int]:
+    """Enemies it can reach by jumping its speed, nearest first."""
+    far = speed(world, eid) + 1
+    return sorted(
+        (f for f in enemies(world, eid) if distance_between(world, eid, f) <= far),
+        key=lambda f: (distance_between(world, eid, f), f),
+    )
 
 
 def _charge_out_of(c: Cast, victim: int) -> bool:
@@ -2191,26 +2231,29 @@ def m4683a1(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=0,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=7),
     damage=Damage("2d12", 2, kind=LIMITED),
-    charges=True,
+    requires=lambda world, eid: bool(_in_a_leap(world, eid)),
+    requires_text="it needs somebody within a jump",
 )
 def m4683a2(c: Cast) -> None:
-    """A leap into reach, declared as a charge so the engine measures the way
-    a charge needs: without `charges=True` the row is refused whenever the
-    victim is further off than a sword, which is every situation it is for.
+    """The victim is picked here: a melee header offers only who is in reach
+    before the jump.
 
     "Recharge when first bloodied" on top of the die the block records, so the
     use comes back the moment the dwarf is hurt as well as on a 6.
     """
     me = c.me
     c.no_provoke(on=me, until=When.EOT)
-    c.jump(c.speed_of(me), on=me)
-    if c.strike():
-        c.hit()
+    victim = c.choose(_in_a_leap(c.world, me), "which enemy to jump at")
+    if victim is None:
+        return
+    if not c.adjacent(victim):
+        c.jump(c.speed_of(me), on=me, toward=victim)
+    if c.adjacent(victim) and _swing_at(c, victim, 7, AC):
+        c.hit(on=victim)
     if not _armed(c, f"{c.ref} wind"):
 
         def hurt(ev: Bloodied) -> None:

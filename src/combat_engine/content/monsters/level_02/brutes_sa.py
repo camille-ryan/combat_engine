@@ -35,6 +35,11 @@ from combat_engine.content.monsters.level_02.artillery_sa import (
     _trap_shield,
 )
 from combat_engine.content.monsters.level_02.brutes import _crowd, _same_row
+from combat_engine.content.monsters.level_02.skirmishers_sa import (
+    _may_charge,
+    _run_down,
+    _swing_at,
+)
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -622,26 +627,25 @@ def m4719a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     charges=True,
-    attack=Attack(vs=AC, printed=6),
+    requires=_may_charge,
+    requires_text="it needs somebody to charge",
     damage=Damage("", 6, kind=MINION),
 )
 def m4719a1(c: Cast) -> None:
-    """It goes off whether the swing lands or not, which is why the last line
-    is outside the hit branch. One point is the whole of a minion's hit points,
-    so that is what "drops to 0" costs here -- and `c.flat` is the right verb
-    because it is damage the creature does to itself, not a condition.
-    """
-    victim = c.target
+    """The swing is made here: `c.charge_at` with this row's own ref asks a
+    row that is already running, and is refused. It goes off whether the swing
+    lands or not, so the last line is outside the hit branch."""
+    victim = _run_down(c)
     if victim is None:
         return
-    c.charge_at(victim, c.ref)
-    if c.landed:
+    if _swing_at(c, victim, 6, AC):
+        c.hit(on=victim)
         c.immobilized(until=When.EOTNT, on=victim)
         c.grants_advantage(to="team", until=When.EOTNT, on=victim)
-    c.flat(1, on=c.me)
+    c.kill(on=c.me)
 
 
 # --------------------------------------------------------------------------

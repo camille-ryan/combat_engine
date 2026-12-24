@@ -21,11 +21,13 @@ import re
 from collections.abc import (
     Callable,
     Collection,
+    Generator,
     Iterable,
     Iterator,
     Mapping,
     Sequence,
 )
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -496,6 +498,10 @@ class Cast:
     origin: Square | None = None
     #: The most recent attack this cast rolled. `c.landed` reads off it.
     result: AttackResult | None = None
+    #: The last swing handed to `basic`, `charge_at` or `grant_attack`, when
+    #: that came after this row's own. Only `c.landed` reads it: in `result`
+    #: it would make the row's later damage count as that attack's.
+    _lent: AttackResult | None = None
     #: **A result to use instead of rolling**, consumed by the one funnel in
     #: `Cast.attack`. `resolve.replay` sets it so a body re-run for one
     #: target applies the outcome of a roll that has **already** been made
@@ -6037,6 +6043,7 @@ class Cast:
         from .components import Powers
         from .dsl import get, use
 
+        self._lent = AttackResult()
         target = self._who(on)
         if target is None or not alive(self.world, who):
             return False
@@ -6133,12 +6140,13 @@ class Cast:
             # the ally makes a basic attack" hands the swing to a creature
             # that is no longer alive, and `usable`'s act gate refuses it
             # without the event that explains why it should not.
-            return use(
-                self.world, who, chosen, targets=[target], spend=False,
-                trigger=trigger if trigger is not None else self.trigger,
-                granted_by=self.me, granted_via=self.ref,
-                reentrant=reentrant, ignoring=ignoring,
-            )
+            with self._noting(who, chosen, target):
+                return use(
+                    self.world, who, chosen, targets=[target], spend=False,
+                    trigger=trigger if trigger is not None else self.trigger,
+                    granted_by=self.me, granted_via=self.ref,
+                    reentrant=reentrant, ignoring=ignoring,
+                )
         finally:
             if lent and known is not None and chosen in known.known:
                 known.known.remove(chosen)
@@ -6540,6 +6548,22 @@ class Cast:
         step(self.world, other, here, kind=kind, mode="walk")
         return True
 
+    @contextmanager
+    def _noting(self, swinger: int, ref: str, target: int) -> Generator[None]:
+        """Keep the roll of a swing made by another row, for `c.landed`."""
+        from .events import PowerResolved
+
+        def note(ev: PowerResolved) -> None:
+            if ev.actor == swinger and ev.power == ref and ev.rolls:
+                at = [r for r in ev.rolls if r.target == target]
+                self._lent = (at or ev.rolls)[-1]
+
+        sub = self.world.bus.on(PowerResolved, note)
+        try:
+            yield
+        finally:
+            self.world.bus.off(sub)
+
     def basic(
         self,
         *,
@@ -6606,6 +6630,7 @@ class Cast:
         from .components import Powers
         from .dsl import basic_options, use
 
+        self._lent = AttackResult()
         attacker = self.me if who is None else who
         target = self._who(on)
         if target is None:
@@ -6700,17 +6725,18 @@ class Cast:
         if arming is not None:
             arming.swinging = with_
         try:
-            if origin is not None:
+            with self._noting(attacker, ref, target):
+                if origin is not None:
+                    return use(
+                        self.world, attacker, ref, origin=origin, spend=False,
+                        trigger=self.trigger,
+                        granted_by=self.me, granted_via=self.ref,
+                    )
                 return use(
-                    self.world, attacker, ref, origin=origin, spend=False,
+                    self.world, attacker, ref, targets=[target], spend=False,
                     trigger=self.trigger,
                     granted_by=self.me, granted_via=self.ref,
                 )
-            return use(
-                self.world, attacker, ref, targets=[target], spend=False,
-                trigger=self.trigger,
-                granted_by=self.me, granted_via=self.ref,
-            )
         finally:
             if arming is not None:
                 arming.swinging = was
@@ -6797,6 +6823,7 @@ class Cast:
         # Consumed rather than read, so a body with two roll sites stages
         # only its first: the second rolls normally, which is what a power
         # whose second swing is a fresh attack means. `#1314`.
+        self._lent = None
         if self.staged is not None:
             self.result = self.staged
             self.staged = None
@@ -6889,10 +6916,15 @@ class Cast:
     def landed(self) -> bool:
         """Did the last attack hit? `c.hit()` is the damage; this is the question.
 
+        After `basic`, `charge_at` or `grant_attack` it answers for that
+        swing, and one that was never made did not hit. Those three return
+        whether the swing was **made**.
+
         Rarely needed -- `if c.strike():` already answers it -- but a body
         that rolls once and then branches twice wants to ask again.
         """
-        return self.result is not None and self.result.hit
+        last = self._lent if self._lent is not None else self.result
+        return last is not None and last.hit
 
     @property
     def crit(self) -> bool:
@@ -9066,6 +9098,7 @@ class Cast:
         def _keep(ev: Any) -> None:
             if ev.actor == actor and ev.power == ref and ev.rolls:
                 self.result = ev.rolls[-1]
+                self._lent = None
 
         sub = self.world.bus.on(_PowerResolved, _keep)
         try:
@@ -10086,25 +10119,13 @@ class Cast:
         `m5808a0`'s rule, and the same direction `DIFFICULT_LABELS` keeps
         `shallow water` apart from `water` for.
         """
-        from .grid import SURFACE_WORDS
+        from .query import surface
 
-        bad = sorted(set(words) - SURFACE_WORDS)
-        if bad or not words:
-            raise ValueError(
-                f"{self.ref}: c.surface({bad or 'no word'}) -- not in the"
-                f" surface vocabulary; it holds {sorted(SURFACE_WORDS)}"
-            )
-        who = self.me if on is None else on
-        grid = self.world.grid
-        want = set(words)
-        held = grid.squares_of(who)
-        # **Any of its squares, not all of them.** A Large creature half on
-        # stone is standing on a stone surface in any plain reading of the
-        # printed line, and on a board whose `material` map is empty every
-        # square answers `ground` alike, so this only differs where a row
-        # has made the floor uneven on purpose.
-        return any((grid.material.get(sq) or grid.ground) in want
-                   for sq in held)
+        # A bad word is raised with this row's ref, so it can be found.
+        try:
+            return surface(self.world, self.me if on is None else on, *words)
+        except ValueError as wrong:
+            raise ValueError(f"{self.ref}: {wrong}") from None
 
     def milestone(self) -> int:
         """How many milestones the party has reached today. `c.milestone()`.
@@ -16493,6 +16514,7 @@ class Cast:
         # charge one creature of its choice". `c.grant_attack` hands over
         # the swing without the move or the flag, which is the half of that
         # line that matters.
+        self._lent = AttackResult()
         runner = who if who is not None else self.me
         # **The second door a charge comes through**, so it sets the same
         # flag `actions.execute` does: `query.charging` has to be true for
@@ -16525,11 +16547,12 @@ class Cast:
                     ref = self.world.decide(
                         runner, "choose", offered, "which attack to make"
                     )
-            return use(
-                self.world, runner, ref, targets=[victim], spend=False,
-                charge=True, granted_by=self.me, granted_via=self.ref,
-                ignoring=ignoring,
-            )
+            with self._noting(runner, ref, victim):
+                return use(
+                    self.world, runner, ref, targets=[victim], spend=False,
+                    charge=True, granted_by=self.me, granted_via=self.ref,
+                    ignoring=ignoring,
+                )
         finally:
             if mover is not None:
                 mover.charging = was_charging
@@ -31974,10 +31997,13 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
 
         "All its effects end, including those a save can end" is the half
         `Zones.end` does not do: a hold a zone laid on a creature lives on
-        that creature and outlives the zone. Nothing records which effect
-        came from which zone, so they are found by the label their maker
-        stamped them with -- a zone's label is the ref of the row that made
-        it, and every hold that row applied wears the same ref.
+        that creature and outlives the zone. They are found by the label
+        their maker stamped them with -- a zone's label is the ref of the row
+        that made it, and every hold that row applied wears the same ref.
+
+        **Another of the same kind keeps itself and its own holds.** While one
+        is standing the label is not enough, so `_laid_by_this_one` asks which
+        of them laid each hold. One it can't place is left alone. #2049.
         """
         from .components import Conjuration
         from .zones import Zone
@@ -31986,28 +32012,67 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         conj = self.world.get(thing, Conjuration)
         if zone is None and conj is None:
             return False
-        # Spelled out rather than a conditional expression: the guard
-        # above returns when BOTH are None, which leaves `conj` non-None
-        # in the else arm -- true, and not something a checker can
-        # follow from two separate names.
-        if zone is not None:
-            name = zone.label
-        elif conj is not None:
-            name = conj.ref
-        else:
-            return False
+        name = self._thing_name(thing)
         maker = self.made_by(thing)
         why = f"{self.ref} dispelled it"
-        for eff in list(self.world.effects.live.values()):
-            if eff.ended or eff.source != maker:
-                continue
-            if eff.label in (name, f"zone {name}") or eff.label.startswith(f"{name} "):
-                self.world.effects.end(eff, why)
+        others = [t for t in self.conjurations()
+                  if t != thing and self.made_by(t) == maker
+                  and self._thing_name(t) == name]
+        # All chosen before any is ended: ending its own effect takes the
+        # thing off the board, and with it what the rest are told apart by.
+        doomed = [
+            eff for eff in self.world.effects.live.values()
+            if not eff.ended and eff.source == maker
+            and (eff.label in (name, f"zone {name}")
+                 or eff.label.startswith(f"{name} "))
+            and (not others or self._laid_by_this_one(eff, thing, others))
+        ]
+        for eff in doomed:
+            self.world.effects.end(eff, why)
         if self.world.get(thing, Zone) is not None:
             self.world.zones.end(thing, why)
         elif self.world.get(thing, Position) is not None:
             self.world.despawn(thing)
         return True
+
+    def _thing_name(self, thing: int) -> str:
+        """The label a zone or conjuration's own holds are found by."""
+        from .components import Conjuration
+        from .zones import Zone
+
+        zone = self.world.get(thing, Zone)
+        if zone is not None:
+            return zone.label
+        conj = self.world.get(thing, Conjuration)
+        return conj.ref if conj is not None else ""
+
+    def _laid_by_this_one(self, eff: Effect, thing: int, others: list[int]) -> bool:
+        """Did this zone or conjuration lay that hold, and not one beside it?
+
+        First by the use that laid it: two uses are two things. Things made by
+        one use are told apart by which of them the creature stood in when it
+        was laid on, except a hold on their maker, which is the whole use's.
+        """
+        from .zones import Zone
+
+        if eff.owner == thing or eff.owner in others:
+            return eff.owner == thing
+        used = {e.owner: e.during for e in self.world.effects.live.values()
+                if e.owner in (thing, *others) and e.during is not None}
+        mine = used.get(thing)
+        if eff.during is not None and eff.during in used.values():
+            if eff.during is not mine:
+                return False
+            if not any(used.get(t) is mine for t in others):
+                return True
+            if eff.owner == eff.source:
+                return False
+
+        def rings(of: int) -> set[int]:
+            return {of} | {z for z, zone in self.world.each(Zone) if zone.owner == of}
+
+        return bool(eff.stood_in & rings(thing)) and not any(
+            eff.stood_in & rings(t) for t in others)
 
     def terraform(
         self, square: Square | None = None, *, raise_: int = 0, sink: int = 0

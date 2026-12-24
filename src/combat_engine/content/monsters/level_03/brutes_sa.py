@@ -44,6 +44,8 @@ from combat_engine.content.monsters.level_02.lurkers_sa import (
     _twice,
 )
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
+    _can_charge_somebody,
+    _chargeable,
     _ends_turn_in_aura,
     _melee_only,
     _until_escape,
@@ -1237,16 +1239,17 @@ def m4312a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     charges=True,
+    requires=_can_charge_somebody,
+    requires_text="it needs somebody to charge",
 )
 def m4312a1(c: Cast) -> None:
-    """`charges=True` or the engine measures reach before the run and refuses
-    the row whenever the target is further off than an arm -- which is every
-    situation a charge is for. The run carries the first claw; the second is an
+    """The victim is picked here: a melee header offers only who is already in
+    reach. The run carries the first claw; the second is an
     ordinary use of the same row."""
-    victim = c.target
+    victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
     if victim is None:
         return
     c.charge_at(victim, "m4312a0")

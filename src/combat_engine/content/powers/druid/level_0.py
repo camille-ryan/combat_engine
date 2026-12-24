@@ -228,7 +228,7 @@ def p13506(c: Cast) -> None:
     if not reachable:
         return
     bitten = reachable[0]
-    if c.basic(who=beast, on=bitten) and struck:
+    if c.basic(who=beast, on=bitten) and c.landed and struck:
         _both_hit_for_f3797(c, beast, bitten, since)
 
 

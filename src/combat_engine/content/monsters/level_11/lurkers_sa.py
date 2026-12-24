@@ -1157,7 +1157,7 @@ def m4124a1(c: Cast) -> None:
         return
     c.no_provoke(from_=victim, on=me, until=When.EOT)
     c.move(8, at="fly", toward=victim)
-    if c.basic(on=victim):
+    if c.basic(on=victim) and c.landed:
         c.prone(on=victim)
 
 

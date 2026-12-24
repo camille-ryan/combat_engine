@@ -159,7 +159,9 @@ def p11466(c: Cast) -> None:
     victim = c.target
     near = foes_around(c, victim)
     foe = c.choose(near) if near else None
-    if foe is not None and victim is not None and c.basic(who=victim, on=foe):
+    if foe is None or victim is None:
+        return
+    if c.basic(who=victim, on=foe) and c.landed:
         c.dazed(on=victim, until=When.EONT)
         c.dazed(on=foe, until=When.EONT)
 

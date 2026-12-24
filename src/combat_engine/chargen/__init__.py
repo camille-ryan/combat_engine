@@ -1653,7 +1653,7 @@ def class_line(key: str) -> ClassLine | None:
     return CLASSES.get(class_word(key))
 
 
-def build_of(cls: str, name: str = "") -> Build:
+def build_of(cls: str, name: str = "", chassis: str = "") -> Build:
     """One class's build, by name, or the first it lists.
 
     `cls` may be the word or the compendium ref -- see `class_word` (#339).
@@ -1662,10 +1662,30 @@ def build_of(cls: str, name: str = "") -> Build:
     options = BUILDS.get(cls) or ()
     if not options:
         return Build("", CLASSES[cls].key, CON)
-    for b in options:
-        if b.name == name:
-            return b
-    return options[0]
+    found = next((b for b in options if b.name == name), options[0])
+    return kind_build(cls, chassis, found)
+
+
+#: What a kind of a class carries in place of its class's arms, where its own page
+#: hands it a power they cannot make. #2091.
+KIND_ARMS: dict[tuple[str, str], tuple[Weapon, ...]] = {
+    # Cast through, one hand kept empty: `cf:wizard-bladesinger-f0`, `-f6`, `p14285`.
+    ("wizard", "bladesinger"): (replace(LONGSWORD, as_implement=True),),
+    ("ranger", "hunter"): (LONGBOW, SHORTSWORD),     # p13588 is a shot
+    ("ranger", "scout"): (SHORTSWORD, SHORTSWORD),   # p13619 needs two
+}
+
+
+def kind_build(cls: str, chassis: str, build: Build) -> Build:
+    """The build as this kind of the class is armed."""
+    arms = KIND_ARMS.get((class_word(cls), chassis))
+    if arms is None:
+        return build
+    # An archer who is a scout still owns the bow, and an old save's knows shots.
+    if not any(w.ranged for w in arms):
+        arms += tuple(w for w in build.weapons if w.ranged)
+    return replace(build, weapons=arms,
+                   free_hand=build.free_hand or any(w.as_implement for w in arms))
 
 
 @cache
@@ -3479,7 +3499,7 @@ def deal_build(rng: Random, cls: str = "", chassis: str = "",
     if len(options) == 1:
         return options[0]
     if not options:
-        return build_of(cls, "")
+        return build_of(cls, "", chassis)
     if not race:
         return rng.choice(list(options))
     line = RACES.get(race)
@@ -3491,8 +3511,13 @@ def deal_build(rng: Random, cls: str = "", chassis: str = "",
     return rng.choices(list(options), weights=weights, k=1)[0]
 
 
-@cache
 def legs_for(cls: str, chassis: str = "") -> tuple[Build, ...]:
+    """The legs a character on this chassis can be dealt, armed as it is."""
+    return tuple(kind_build(cls, chassis, b) for b in _legs_for(cls, chassis))
+
+
+@cache
+def _legs_for(cls: str, chassis: str = "") -> tuple[Build, ...]:
     """The legs a character on this chassis can be dealt.
 
     A leg belongs to a chassis when a declared row **of that chassis**
@@ -3971,7 +3996,7 @@ class Character:
 
     @property
     def chosen(self) -> Build:
-        return armed_build(build_of(self.cls, self.build), self.arms)
+        return armed_build(build_of(self.cls, self.build, self.chassis), self.arms)
 
     @property
     def choices(self) -> set[str]:
@@ -6983,7 +7008,9 @@ BUILD_OPTIONS: dict[
     # board that audits it. Asking whether `"archer"` is **among** the
     # recorded options is exact on a real character, where exactly one is
     # recorded, and lets the board pose the clause.
-    "cf:warlord-marshal-f0": ("plain", "archer"),
+    # The archer gives up the shield, so not beside a power that needs one. #2097.
+    "cf:warlord-marshal-f0": lambda held: (
+        ("plain",) if any(map(_needs_a_shield, held)) else ("plain", "archer")),
     # **The two tomes, whose options are POWERS drawn from the
     # registry.** Callables rather than literals -- see `_dailies_of`
     # and the note above this dict. Both deal two, which
@@ -8572,6 +8599,19 @@ PACT_BLADE: dict[str, str] = {
     "cf:warlock-hexblade-f3s5": "w3742",
 }
 
+#: Weapons that a choice's own powers name and the class does not start with: *"You
+#: must use this power with a garrote."* All are ones the hero is trained with. They
+#: go on the belt; an executioner swaps weapons for free, by
+#: `cf:assassin-executioner-f4`. #2091.
+CHOICE_ARMS: dict[str, tuple[str, ...]] = {
+    "cf:assassin-executioner-f2s0": ("w3661", "w3662", "w3627"),
+    "cf:assassin-executioner-f2s1": ("w3663", "w3594"),
+    "cf:assassin-executioner-f2s2": ("w3632", "w3750"),
+    "cf:seeker-f1s1": ("w3595",),   # p11462 wants one to throw
+    # *"You gain proficiency with military ranged weapons"*, and shoots a bow. #2097.
+    "option:cf:warlord-marshal-f0:archer": ("w3631",),
+}
+
 #: What each printed choice hands over: *"You gain the p4809 power."* Read by
 #: `settle`, so a hero holds its own choice's powers and nobody else's.
 #: A key is an option in `BUILD_OPTIONS`, or a row dealt to one leg or
@@ -9062,6 +9102,7 @@ def outfit(
     pool: dict[str, list[Weapon]] = {}
     for arm in carried:
         pool.setdefault(_role(arm), []).append(arm)
+    jobs = list(pool)
     owned = {w.ref for w in carried}
     casts = any(w.as_implement for w in carried)
     for arm in granted:
@@ -9176,6 +9217,9 @@ def outfit(
     # in its hand as well -- two arms became one and `two_weapon` went false.
     # Anything already in hand is simply not on the belt.
     in_hand = {w.ref for w in held}
+    # In the leg's own order of jobs, which `lead_with` settles a tie by: an
+    # archer's bow comes before its sword. #2093.
+    held.sort(key=lambda w: jobs.index(_role(w)) if _role(w) in jobs else len(jobs))
     carried[:] = held
     return [w for w in belt if w.ref not in in_hand]
 
@@ -11324,9 +11368,20 @@ def _build_for(cls: str, ref: str, scored: bool) -> str:
         # does nothing, correctly, and reads as broken. The fork is exactly the
         # choice of which secondary is good; picking the wrong leg to test on
         # says nothing about the row.
+        # And before that, a build whose own weapons will do. The one dealt
+        # below may have a crossbow from a feat, and the next one not.
+        line = CLASSES.get(cls)
+
+        def needs_luck(b: Build) -> bool:
+            if line is None:
+                return False
+            arms = starting_arms(line, b)
+            return _probe_gear(declared, arms, (), _shield_for(line, arms, b.free_hand),
+                               tuple(b.counts_as)) == NEVER
+
         options = sorted(
             BUILDS.get(cls, ()),
-            key=lambda b: -_leans_on(declared, b),
+            key=lambda b: (needs_luck(b), -_leans_on(declared, b)),
         )
         for build in options:
             probe = World(Grid(8, 8), Rng(1), Bus())
@@ -11506,11 +11561,17 @@ def _asks_for_gear() -> dict[str, frozenset[str]]:
         # A feat's own card is not in that table; its row asks for the weapon.
         import combat_engine.content
         from combat_engine.engine.dsl import REGISTRY
+        from combat_engine.engine.types import Keyword
 
         for feat in [r for r in REGISTRY if hands_over(r)]:
             card = REGISTRY.get(f"{feat}b")
             if card is not None and card.requires is not None:
                 _GEAR_GATES[card.ref] = frozenset()
+        # Nor does a shot always print a Requirement: "Ranged weapon" is one. #2094.
+        for ref, row in REGISTRY.items():
+            if (row.reach.kind == "ranged" and row.reach.alt is None
+                    and Keyword.WEAPON in row.keywords and row.cls in CLASSES):
+                _GEAR_GATES.setdefault(ref, frozenset())
     return _GEAR_GATES
 
 
@@ -11598,22 +11659,32 @@ def lead_with(carried: list[Weapon], belt: Sequence[Weapon],
     """
     from combat_engine.engine.dsl import get
 
-    rows = [get(BASIC), *(
+    arms = [w for w in carried if w.group != "implement" and not w.natural]
+    # The basic attack of the weapon this leg lists first: an archer shoots.
+    # #2093.
+    basic = "rba" if arms and arms[0].ranged else BASIC
+    rows = [get(basic), *(
         p for ref in known if (p := get(ref)) is not None
-        and p.level > 0 and p.attack is not None)]
+        and p.level > 0 and (p.attack is not None or p.requires is not None))]
     waived = tuple(counts_as)
 
-    def dead(first: Weapon) -> int:
+    def dead(first: Weapon) -> tuple[int, bool]:
+        """How many powers it cannot make, and on a tie the basic attack."""
         arms = [first, *(w for w in carried if w is not first)]
-        return sum(_probe_gear(p, arms, belt, shield, waived, draws=False) > 0
-                   for p in rows)
+        lost = [_probe_gear(p, arms, belt, shield, waived, draws=False) > 0
+                for p in rows]
+        return sum(lost[1:]), lost[0]
 
-    arms = [w for w in carried if w.group != "implement" and not w.natural]
     if len({w.ref for w in arms}) > 1:
         best = min(arms, key=dead)
         if dead(best) < dead(arms[0]):
             carried.remove(best)
             carried.insert(0, best)
+
+
+def _needs_a_shield(ref: str) -> bool:
+    return ref in _asks_for_gear() and (
+        gear_cost(ref, [LONGSWORD]) == NEVER > gear_cost(ref, [LONGSWORD], (), 1))
 
 
 def _some_gear_meets(row) -> bool:  # noqa: ANN001
@@ -12580,7 +12651,14 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     from_options = [v for v in map(option_value, sorted(took_options)) if v]
     from_feats = proficiency([*feats, *waived], carried)
     from_race = proficiency([*racial, *powers, *from_options])
-    fits = cast_through(line, (w for w in (*from_feats, *from_race)
+    from_choice = [
+        replace(PRINTED[w])
+        for ref in dict.fromkeys((*powers, *from_options, *sorted(took_options)))
+        for w in CHOICE_ARMS.get(ref, ()) if w in PRINTED]
+    if _is_small(who):
+        from_choice = [replace(PRINTED.get(SMALL_FOR.get(w.ref, ""), w))
+                       if _too_big(w) else w for w in from_choice]
+    fits = cast_through(line, (w for w in (*from_feats, *from_race, *from_choice)
                                if not (_is_small(who) and _too_big(w))))
     belt = outfit(
         carried,

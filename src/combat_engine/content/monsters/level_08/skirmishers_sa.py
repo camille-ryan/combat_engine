@@ -1455,7 +1455,7 @@ def m3289a2(c: Cast) -> None:
     victim = c.choose(near, f"{c.ref}: which enemy") if near else None
     if victim is None:
         return
-    if c.charge_at(victim):
+    if c.charge_at(victim) and c.landed:
         c.flat(c.roll("1d8"), on=victim)
 
 

@@ -1340,7 +1340,7 @@ def m2344a1(c: Cast) -> None:
         return
 
     def blow() -> None:
-        if c.basic(on=victim):
+        if c.basic(on=victim) and c.landed:
             c.flat(10, on=victim)
 
     _charge(c, victim, blow)

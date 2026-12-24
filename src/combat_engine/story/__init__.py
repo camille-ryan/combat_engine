@@ -184,6 +184,10 @@ def _magic_from(item: dict) -> Magic:
     })
 
 
+#: What `Sheet.withheld` calls a surge lost until the adventure is over. #1948.
+ADVENTURE = "the adventure"
+
+
 @dataclass
 class Sheet:
     """One character between fights.
@@ -308,6 +312,8 @@ class Sheet:
     #: Keyed by the danger or the deprivation, so the words are the same
     #: ones `module.DANGERS` holds and a reader can see what is owed.
     withheld: dict[str, int] = field(default_factory=dict)
+    #: Powers no rest gives back until the adventure is over, by ref. #1948.
+    kept_back: list[str] = field(default_factory=list)
     #: Every remnant this character has bargained with since its last rest.
     #:
     #: `#1046`. On the sheet rather than only on the component because the
@@ -553,6 +559,21 @@ class Sheet:
             self.hp = min(self.max_hp, self.hp + per)
             left -= 1
         self.surges = left
+
+    def power_to_lose(self, usage: str) -> str:
+        """The lowest-level power of this kind still to lose, or `""`. #1948.
+
+        The page says a hero loses one and not which, so this is our reading:
+        the one worth least. A class feature is not a power anybody picked.
+        """
+        from combat_engine.engine.dsl import get
+        from combat_engine.engine.types import ActionType
+
+        mine = [(row.level, ref) for ref in self.powers
+                if (row := get(ref)) is not None and row.level > 0
+                and row.usage.name == usage and ref not in self.kept_back
+                and row.action is not ActionType.NONE]
+        return min(mine)[1] if mine else ""
 
     def stabilise(self) -> None:
         """Bring a dying character to 1, which a rest does when surges cannot.
@@ -988,7 +1009,7 @@ class Party:
             # it inside either branch would have been half the rule.
             sheet.vestiges_used.clear()
             if extended:
-                sheet.spent.clear()
+                sheet.spent = dict.fromkeys(sheet.kept_back, 0)
                 sheet.per_day.clear()
                 # *"When you next take an extended rest, the effect
                 # ends."* The extended fork is the whole of that clause --
@@ -1050,7 +1071,8 @@ class Party:
             sheet.stable = False
             for ref in list(sheet.spent):
                 row = get(ref)
-                if row is None or row.usage is not Usage.DAILY:
+                if ref not in sheet.kept_back and (
+                        row is None or row.usage is not Usage.DAILY):
                     del sheet.spent[ref]
             sheet.heal()
             sheet.stabilise()
@@ -1293,7 +1315,8 @@ def harvest(world: World, party: Party) -> None:
             sheet.action_points = points.points
         powers = world.get(eid, Powers)
         if powers is not None:
-            sheet.spent = dict(powers.used)
+            # Something in the fight may have given a power back. #1948.
+            sheet.spent = dict.fromkeys(sheet.kept_back, 0) | powers.used
             sheet.per_day = dict(powers.per_day)
             # **Only what is left.** The row pops a face as it is spent, so
             # an emptied list is three results used and the effect over --

@@ -2631,7 +2631,7 @@ def m6650a5(c: Cast) -> None:
     c.insubstantial(on=me, until=When.EOT)
     c.move(c.speed_of())
     for foe in c.enemies():
-        if c.adjacent(foe) and c.use_power("m6650a1", on=foe):
+        if c.adjacent(foe) and c.use_power("m6650a1", on=foe) and c.landed:
             c.slide(2, on=foe)
             c.prone(on=foe)
 

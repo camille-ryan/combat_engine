@@ -1310,9 +1310,7 @@ def _action_points(world: World, encounter: Encounter, actor: int) -> list[Actio
     pool = world.get(actor, ActionPoints)
     if pool is None or pool.available <= 0:
         return []
-    # **One a round, whoever you are.** Only a solo can reach this -- it
-    # is the one thing with two points -- and the rule is that it may
-    # still spend just one per round.
+    # **One a round, whoever you are**, a creature with two points included.
     if pool.spent_round == world.round:
         return []
     # Offered whenever there is one to spend. Holding it back until the
