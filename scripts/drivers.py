@@ -103556,8 +103556,13 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     the record is kept, and a repeat or a clash is not.
 
     The model's verdicts are canned here. What it gets right is measured on
+    The model's verdicts are canned here. What it gets right is measured on
     #1919; this is what the engine does with each.
+
+    Both ways a reply is written: a question gets the person's own answer
+    (`Director.answer`), and anything else the DM's paragraph (`react`).
     """
+    from dataclasses import replace
     from pathlib import Path
     from unittest.mock import patch
 
@@ -103573,16 +103578,20 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     clash = "He never went near the north gate."
     away = "You will find him easily enough."
     again = "Odrick has a room at the north gate."
-    reply = (f'Halvard sighs. "{again} {clash} {away} {adds} Why do you ask '
-             'about him? The rain is here and we must live with it." He '
-             'wipes his hands. "Sit down and eat."')
+    spoken = (f"{again} {clash} {away} {adds} Why do you ask about him? "
+              "The rain is here and we must live with it.")
+    reply = (f'Halvard sighs. "{spoken}" He wipes his hands. '
+             '"Sit down and eat."')
     verdicts = {adds: "nothing in the record about it",
                 clash: "cannot both be true", again: "says the same"}
     put: list[str] = []
 
     def canned(role: llm.Role, messages: list[dict], schema: dict, *,
                tag: str = "") -> dict:
-        del role, schema, tag
+        del role, schema
+        if tag != "keep":
+            # He has heard of anybody he is asked about.
+            return {"how_well": "vaguely"}
         said = messages[-1]["content"]
         put.append(said)
         line = said.rsplit(": ", 1)[-1]
@@ -103592,6 +103601,10 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     class Says(bt.Director):
         def react(self, *_a: Any, **_k: Any) -> str:
             return reply
+
+        def answer(self, playing: Any, intent: Any, *_a: Any) -> Any:
+            return replace(intent, says=f"{spoken} Sit down and eat.",
+                           answered_by="Halvard")
 
         def match(self, *_a: Any, **_k: Any) -> dict:
             return {}
@@ -103607,53 +103620,102 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     canon.add(gr.Entity(id="odrick", name="Odrick", kind="person", facts=[
         gr.Fact(known, "page", where="p1", quote=known)]))
     party = run_mod.Party.of(["fighter"], level=1, seed=3)
-    live = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
     board = tbl.lay(party, seed=23)
     camp = run_mod.Campaign(module="probeK")
     dead = run_mod.Campaign(module="probeK")
+
+    def ask(playing: Any, says: str, director: Any) -> Any:
+        return bt.one_beat(
+            playing, board, [bt.Actor(0, "Fighter", "fighter", "human")],
+            director, ask_human=lambda _a, _s: (says, ""), party_level=1)
+
+    def fresh(book: Any = canon) -> Any:
+        return bt.Playing(scene=scene, canon=book, told=gr.Graph())
+
+    written: list[str] = []
+    unsure = "I don't know where Odrick is right now."
+
+    def writes(*_a: Any, **_k: Any) -> str:
+        written.append(unsure)
+        return unsure
+
+    roads = {"an answer": "Where is Odrick?",
+             "the DM's paragraph": "I am looking for Odrick."}
     try:
-        with patch.object(llm, "structured", canned):
-            beats = [bt.one_beat(
-                live, board, [bt.Actor(0, "Fighter", "fighter", "human")],
-                Says(), ask_human=lambda _a, _s: ("Where is Odrick?", ""),
-                party_level=1) for _ in range(2)]
-            run_mod._keep(camp, scene, live)
+        with patch.object(llm, "structured", canned), \
+                patch.object(llm, "chat", writes):
+            went = {}
+            for road, line in roads.items():
+                put.clear()
+                live = fresh()
+                beats = [ask(live, line, Says()) for _ in range(2)]
+                run_mod._keep(camp, scene, live)
+                went[road] = (live, beats, list(put))
+            quiet_model = not written
+            # The real `answer`, and a model that says it does not know.
+            blank = []
+            bare = gr.Graph()
+            bare.add(gr.Entity(id="odrick", name="Odrick", kind="person"))
+            for book in (canon, bare):
+                unknown = fresh(book)
+                beat = ask(unknown, roads["an answer"], bt.Director())
+                bt.collect_kept(unknown)
+                got = unknown.told.find("Odrick")
+                blank.append((beat.reaction, [f.text for f in got.facts]
+                              if got else [], beat.standing))
         # A model that gives no answer loses the detail, and must say so.
-        lost = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
-        with patch.object(llm, "structured", lambda *_a, **_k: {}):
-            bt.one_beat(
-                lost, board, [bt.Actor(0, "Fighter", "fighter", "human")],
-                Says(), ask_human=lambda _a, _s: ("Where is Odrick?", ""),
-                party_level=1)
+        lost = fresh()
+        with patch.object(llm, "structured", lambda *_a, **_k: {}), \
+                patch.object(llm, "chat", writes):
+            ask(lost, roads["an answer"], Says())
             run_mod._keep(dead, scene, lost)
-        quiet = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
+        quiet = fresh()
         for _ in range(2):
-            bt.one_beat(
-                quiet, board, [bt.Actor(0, "Fighter", "fighter", "human")],
-                bt.Director(scripted=True), party_level=1,
-                ask_human=lambda _a, _s: ("Where is Odrick?", ""))
+            ask(quiet, roads["an answer"], bt.Director(scripted=True))
         bt.collect_kept(quiet)
     finally:
         board.strike()
-    asked = [st for st in beats[1].standing if st.about == "Odrick"]
-    facts = asked[0].facts if asked else ()
-    held = live.told.find("Odrick")
-    kept = [f.text for f in held.facts] if held else []
-    out.that(known in facts and adds in facts,
-             "a new detail about somebody on record is handed back on the "
-             "very next question", f"{facts}")
-    out.that(kept.count(adds) == 1, "and is kept once however often it is "
-             "said", f"{kept}")
-    out.that(clash not in kept, "a line that clashes with the record is not "
-             "kept", f"{kept}")
-    out.that(again not in kept, "nor one that only repeats it", f"{kept}")
-    out.that(not any("Why do you" in k or "Sit down" in k or "wipes" in k
-                     or "rain" in k
-                     for k in kept),
-             "nor a question, an offer, the weather or somebody's hands",
-             f"{kept}")
-    out.that(bool(put) and all(known in p for p in put),
-             "each line is compared with what is on record", f"{len(put)} asked")
+    for road, (live, beats, judged) in went.items():
+        asked = [st for st in beats[1].standing if st.about == "Odrick"]
+        facts = asked[0].facts if asked else ()
+        held = live.told.find("Odrick")
+        kept = [f.text for f in held.facts] if held else []
+        out.that(adds in beats[0].reaction,
+                 f"the setup, by {road}: the reply is the one written here",
+                 beats[0].reaction[:120])
+        out.that(known in facts and adds in facts,
+                 f"by {road}, a new detail about somebody on record is handed "
+                 "back on the very next question", f"{facts}")
+        out.that(kept.count(adds) == 1, "and is kept once however often it is "
+                 "said", f"{kept}")
+        out.that(clash not in kept, "a line that clashes with the record is "
+                 "not kept", f"{kept}")
+        out.that(again not in kept, "nor one that only repeats it", f"{kept}")
+        out.that(not any("Why do you" in k or "Sit down" in k or "wipes" in k
+                         or "rain" in k
+                         for k in kept),
+                 "nor a question, an offer, the weather or somebody's hands",
+                 f"{kept}")
+        out.that(bool(judged) and all(known in p for p in judged),
+                 "each line is compared with what is on record",
+                 f"{len(judged)} asked")
+    out.that(quiet_model, "and no reply above came from a model", "")
+    out.that(
+        all(st.about == "Odrick" for *_, sts in blank for st in sts)
+        and [len(sts) for *_, sts in blank] == [1, 1]
+        and all(unsure[:12] in h or "do not know" in h for h, *_ in blank)
+        and all(k == [] for _, k, _ in blank) and bool(written),
+        "somebody who does not know adds nothing to the record, though the "
+        "model calls it new, whether or not there is a record to compare with",
+        f"{blank}")
+    out.that(
+        [bt.no_news(x) for x in (
+            unsure, "I could not tell you exactly.",
+            "I don't know, but he drinks at the mill.",
+            "He did not know his brother had died.")]
+        == [True, True, False, False],
+        "but what comes after the *but* is news, and so is what somebody else "
+        "does not know", "")
     out.that(all(v in bt._RECORD for v in bt._COMPARED),
              "and the prompt names every verdict the schema allows",
              f"{bt._COMPARED}")
@@ -133053,56 +133115,70 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
     #    observing the call settles it: `since` must be the index this
     #    beat's attempts begin at, and with the threading gone it is `None`
     #    every time. Same reason this rule already wiretaps `llm.chat`.
-    if llm.reachable(llm.roles_for()["companion"]):
-        out.skip("no model to drive a narrated challenge, which needs "
-                 "companions to declare before anything resolves")
-    else:
-        from combat_engine.story import beat as beat_mod
-        from combat_engine.story import run as run_mod
-        from combat_engine.story import table as table_mod
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
 
-        slices: list[tuple[int | None, int]] = []
-        real_standing = ch.standing
+    class Tries(beat_mod.Director):
+        """Everybody tries something, each a different skill. No model."""
 
-        def spy(run: Any, stake: str = "", since: int | None = None) -> str:
-            slices.append(
-                (since, len([a for a in run.attempts if a.rolled])))
-            return real_standing(run, stake, since)
+        def joins(self, playing: Any, actors: Any) -> list[int]:
+            return [a.slot for a in actors]
 
-        ch.standing = spy  # ty: ignore[invalid-assignment]
-        try:
-            camp = run_mod.begin(
-                mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json"),
-                seed=7)
-            # **`control`, not just a Director.** A scripted run declares
-            # nothing -- `Director.match` is called once per beat with zero
-            # intents -- so the resolver never fires and the slice is never
-            # passed. Companions act only when `control` says they do.
-            camp.control = ["ai"] * len(camp.party.sheets)
-            probe_step = run_mod.Step(scene=scene)
-            floor = table_mod.lay(camp.party, seed=7)
-            run_mod._challenge_beats(
-                camp, mod.load(
-                    ROOT / "scripts/fixtures/modules/sunken-mill.json"),
-                scene, probe_step, floor,
-                beat_mod.Director(roles=llm.roles_for()), beat_mod.silent)
-            floor.strike()
-        finally:
-            ch.standing = real_standing  # ty: ignore[invalid-assignment]
+        def declare(self, actor: Any, playing: Any, situation: str) -> Any:
+            return beat_mod.Intent(slot=actor.slot, name=actor.name,
+                                   played=True, doing="I try the wheel.")
 
-        out.that(bool(slices),
-                 "the narrated resolver ran and asked for a standing -- "
-                 "without this the two assertions below cannot fail",
-                 f"{len(slices)} call(s)")
-        out.that(all(since is not None for since, _ in slices),
-                 "**every call passes a slice** rather than defaulting to "
-                 "the last attempt -- `None` here is `#1809`'s clobber "
-                 "reinstated, and it is what removing the threading does",
-                 f"{slices}")
-        out.that([s for s, _ in slices] == sorted(s for s, _ in slices),
-                 "and the slice only ever ADVANCES, which is what makes it "
-                 "this beat's attempts rather than the whole challenge's",
-                 f"{[s for s, _ in slices]}")
+        def match(self, playing: Any, intents: list) -> dict[int, str]:
+            ways = playing.open_affordances()
+            return {n.slot: ways[n.slot % len(ways)].id if ways else "none"
+                    for n in intents}
+
+        def react(self, *_a: Any, **_k: Any) -> str:
+            return "The water keeps rising."
+
+    slices: list[tuple[int | None, int]] = []
+    real_standing = ch.standing
+
+    def spy(run: Any, stake: str = "", since: int | None = None) -> str:
+        slices.append(
+            (since, len([a for a in run.attempts if a.rolled])))
+        return real_standing(run, stake, since)
+
+    ch.standing = spy  # ty: ignore[invalid-assignment]
+    try:
+        camp = run_mod.begin(
+            mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json"),
+            seed=7)
+        # **`control`, not just a Director.** A scripted run declares
+        # nothing -- `Director.match` is called once per beat with zero
+        # intents -- so the resolver never fires and the slice is never
+        # passed. Companions act only when `control` says they do.
+        camp.control = ["ai"] * len(camp.party.sheets)
+        probe_step = run_mod.Step(scene=scene)
+        floor = table_mod.lay(camp.party, seed=7)
+        run_mod._challenge_beats(
+            camp, mod.load(
+                ROOT / "scripts/fixtures/modules/sunken-mill.json"),
+            scene, probe_step, floor,
+            Tries(), beat_mod.silent)
+        floor.strike()
+    finally:
+        ch.standing = real_standing  # ty: ignore[invalid-assignment]
+
+    out.that(bool(slices),
+             "the narrated resolver ran and asked for a standing -- "
+             "without this the two assertions below cannot fail",
+             f"{len(slices)} call(s)")
+    out.that(all(since is not None for since, _ in slices),
+             "**every call passes a slice** rather than defaulting to "
+             "the last attempt -- `None` here is `#1809`'s clobber "
+             "reinstated, and it is what removing the threading does",
+             f"{slices}")
+    out.that([s for s, _ in slices] == sorted(s for s, _ in slices),
+             "and the slice only ever ADVANCES, which is what makes it "
+             "this beat's attempts rather than the whole challenge's",
+             f"{[s for s, _ in slices]}")
 
     # -- the prompt is byte-identical with nothing to report -------------
     #
