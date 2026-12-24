@@ -101732,6 +101732,35 @@ def a_weapon_items_power_works_with_any_weapon_it_can_be(out: Result) -> None:
     out.that(hurt > 0, "and it hurts somebody out of reach", f"{hurt}")
 
 
+def a_power_that_throws_needs_a_thing_to_throw(out: Result) -> None:
+    """*"You must be wielding a thrown weapon"*, or that and a melee weapon too. A
+    short sword is not one, and four rows took it for one. #2102."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY, unmet_requirement
+
+    def opens(ref: str, *arms: str) -> bool:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        eid = chargen.spawn(world, chargen.Character("ranger", 5, race="r1"), (3, 3))
+        gear = world.need(eid, Gear)
+        gear.weapons[:] = [replace(chargen.PRINTED[a]) for a in arms]
+        gear.stowed.clear()
+        return not unmet_requirement(world, eid, REGISTRY[ref])
+
+    sword, axe, bow = "w3611", "w3604", "w3631"
+    for ref in ("p10593", "p10596", "p10615"):
+        out.that(opens(ref, sword, axe) and not opens(ref, sword, sword)
+                 and not opens(ref, axe) and not opens(ref, bow),
+                 f"{ref} takes a melee weapon and one to throw, and neither alone",
+                 f"{[opens(ref, *a) for a in ((sword, axe), (sword, sword), (axe,), (bow,))]}")
+    out.that(not opens("p10615", axe, sword), "p10615 throws the one in the off hand")
+    out.that(opens("p10614", axe) and not opens("p10614", sword, sword),
+             "p10614 takes one to throw, and no sword")
+
+
 def a_hero_starts_with_the_weapons_their_powers_need(out: Result) -> None:
     """What a card asks for by name -- *"must be wielding a bow or a crossbow"*, *"with a
     garrote"*, *"Ranged weapon"* -- a dealt hero who knows it owns, and an archer has the
@@ -101758,7 +101787,7 @@ def a_hero_starts_with_the_weapons_their_powers_need(out: Result) -> None:
 
     bare, asked, shots = [], 0, 0
     for cls in chargen.CLASSES:
-        for seed in range(16):
+        for seed in range(20):
             sheet, _world, _eid, gear, known = begun(cls, 5, seed)
             for ref in known:
                 row = REGISTRY.get(ref)
@@ -101773,7 +101802,10 @@ def a_hero_starts_with_the_weapons_their_powers_need(out: Result) -> None:
                 named |= {word for word, as_ in gear.counts_as if as_ in named}
                 if named and not any(w.of_group(g) for w in gear.weapons for g in named):
                     bare.append((cls, sheet.chassis, sheet.build, seed, ref, sorted(named)))
-                if shot and not any(w.ranged for w in gear.weapons):
+                # One thrown by hand needs no bow: what its own Requirement says.
+                if shot and (chargen.gear_cost(ref, gear.weapons) == chargen.NEVER
+                             if row.thrown_by_hand
+                             else not any(w.ranged for w in gear.weapons)):
                     bare.append((cls, sheet.chassis, sheet.build, seed, ref, "a shot"))
     out.that(asked > 200 and shots > 50 and not bare,
              "nobody is dealt a power for a weapon they do not own",
@@ -185433,6 +185465,10 @@ DRIVERS = {
     "item_weapons": (
         a_weapon_items_power_works_with_any_weapon_it_can_be,
         "a weapon item's own power works with every weapon the item can be (#1980)",
+    ),
+    "to_throw": (
+        a_power_that_throws_needs_a_thing_to_throw,
+        "a power that throws a weapon needs a thrown weapon in hand (#2102)",
     ),
     "own_gear": (
         a_hero_starts_with_the_weapons_their_powers_need,

@@ -75,14 +75,10 @@ def _has_ranged(world: World, eid: int) -> bool:
     return gear is not None and gear.ranged is not None
 
 
-def _melee_in_hand(world: World, eid: int) -> bool:
-    """"You must be wielding both a thrown weapon and a melee weapon."
-
-    A thrown weapon is a melee weapon that leaves the hand, and nothing on
-    `Weapon` distinguishes one, so the half that can be checked is checked.
-    """
+def _thrown_and_melee(world: World, eid: int) -> bool:
+    """"You must be wielding both a thrown weapon and a melee weapon." #2102."""
     gear = world.get(eid, Gear)
-    return gear is not None and bool(gear.melee)
+    return gear is not None and gear.thrown is not None and len(gear.melee) > 1
 
 
 def _step_beside(c: Cast, who: int, squares_: int) -> None:
@@ -184,7 +180,7 @@ def p10592(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     thrown_by_hand=True,
-    requires=_melee_in_hand,
+    requires=_thrown_and_melee,
     requires_text="needs both a thrown weapon and a melee weapon",
 )
 def p10593(c: Cast) -> None:
@@ -232,7 +228,7 @@ def p10595(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     thrown_by_hand=True,
     charges=True,
-    requires=_melee_in_hand,
+    requires=_thrown_and_melee,
     requires_text="needs both a thrown weapon and a melee weapon",
 )
 def p10596(c: Cast) -> None:
