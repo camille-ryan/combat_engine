@@ -61238,7 +61238,7 @@ def the_marshals_two_choices(out: Result) -> None:
 
     out.that(
         chargen.BUILD_OPTIONS.get(FORK) == THREE
-        and chargen.BUILD_OPTIONS.get(ARCH) == ("plain", "archer"),
+        and chargen.BUILD_OPTIONS[ARCH](()) == ("plain", "archer"),
         "the three leader features are one fork and the archer is a"
         " separate choice, which is the shape Camille ruled for",
         f"leader {chargen.BUILD_OPTIONS.get(FORK)};"
