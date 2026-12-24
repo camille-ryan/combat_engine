@@ -181257,8 +181257,8 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
     def numbered(lines: list[str]) -> str:
         return "\n\n".join(f"{n}. {x}" for n, x in enumerate(lines, 1))
 
-    def reads(page: str, starts: str = "if",
-              does: str = "ring the bell") -> gist.Gist | None:
+    def reads(page: str, starts: str = "if", does: str = "ring the bell",
+              copied: str = LINE) -> gist.Gist | None:
         def answer(_role: object, _messages: object, schema: dict,
                    *, tag: str = "") -> dict:
             have = schema["properties"]
@@ -181274,7 +181274,7 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
                      "theme": ""}], "danger": "easy", "arrives_later": "",
                         "goal": "", "special": ""}
             if "trigger" in have:
-                return {"quote": LINE, "trigger": does}
+                return {"quote": copied, "trigger": does}
             if "wants" in have:
                 return {"wants": "quiet", "doing": "", "hides": ""}
             return {"stance": "fight", "quote": "", "answer": "starts",
@@ -181288,8 +181288,8 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
         finally:
             llm.structured = real
 
-    def sets_off(page: str) -> str:
-        got = reads(page)
+    def sets_off(page: str, copied: str = LINE) -> str:
+        got = reads(page, copied=copied)
         return next((p["trigger"] for p in got.people), "nobody") if got else "none"
 
     plot = numbered(STEPS)
@@ -181319,6 +181319,155 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
              and wild is not None and len(wild.foes) == 1,
              "somebody the plot says is attacked by the heroes still does not "
              "start the fight")
+
+    # A page of a book with monsters' numbers on it. The line is the same; what
+    # the rest of its sentence says is not.
+    CUT = LINE[:-1]
+    rules = {
+        "damage": f"The keeper sleeps. {CUT}, dealing 1d6 extra damage.",
+        "a bare die": f"The keeper sleeps. {CUT} and stay for d4 rounds.",
+        "a bonus": f"The keeper sleeps. {CUT} with a +2 power bonus.",
+        "a penalty": f"The keeper sleeps. {CUT}, who take a \u22122 penalty.",
+        "dice first": "The keeper sleeps. After 1d4 rounds, if the heroes "
+                      "ring the bell, he comes.",
+        "a heading first": f"Bell: {CUT}\nand deals 2d8 damage.",
+    }
+    first = LINE.split(",")[0]
+    got = {why: sets_off(f"# The Tower\n\n{page}", first)
+           for why, page in rules.items()}
+    out.that(not any(got.values()),
+             "a sentence that rolls dice or gives a bonus says what a power "
+             "does, and sets nobody off", f"{ {k: v for k, v in got.items() if v} }")
+    beside = {
+        "the sentence before": f"It deals 1d6 damage. {LINE}",
+        "the sentence after": f"{LINE} It deals 1d6 damage.",
+        "the paragraph before": f"Attack +7, 2d6 + 4 damage\n\n{LINE}",
+        "the paragraph after": f"{CUT}\n\nMace 1d8 damage",
+        "a plain number": f"{CUT}, with 12 men and 3 dogs.",
+    }
+    got = {why: sets_off(f"# The Tower\n\n{page}", first)
+           for why, page in beside.items()}
+    out.that(all(v == "ring the bell" for v in got.values()),
+             "and dice in the sentence or paragraph beside it do not count",
+             f"{ {k: v for k, v in got.items() if v != 'ring the bell'} }")
+
+
+def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
+    """A dealt hero has one theme that they may take and that does something.
+
+    Camille, 2026-12-24, asked whether every hero dealt into the party should
+    get one: "sure". #1740, #1699. A player's own hero keeps what they chose,
+    and nothing outside a campaign is dealt one.
+    """
+    import json
+    from dataclasses import asdict
+    from pathlib import Path
+
+    from combat_engine import chargen
+    from combat_engine.chargen import themes
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.story import Party, run, save, tavern
+    from combat_engine.story import maker as mk
+    from combat_engine.story import module as module_mod
+
+    book = module_mod.load(Path("scripts/fixtures/modules/sunken-mill.json"))
+    begun = [run.begin(book, seed=n) for n in range(6)]
+    folk = [s for c in begun for s in c.party.sheets]
+    out.that(bool(folk) and all(s.theme for s in folk),
+             "everybody a campaign begins with has a theme",
+             f"{sum(not s.theme for s in folk)} of {len(folk)} have none")
+    inn = [c.sheet for n in range(4) for c in tavern.looking(
+        [], set(), count=4, level=1, seed=f"inn{n}")]
+    out.that(bool(inn) and all(s.theme for s in inn),
+             "and so has everybody looking for work at the inn")
+    said = tavern.describe
+    tavern.describe = lambda *_a, **_k: {  # ty: ignore[invalid-assignment]
+        "name": "", "cls": "ranger", "race": "", "tie": ""}
+    try:
+        pal = tavern.friend("My old friend the ranger", [], set(), level=1,
+                            seed="pal").sheet
+    finally:
+        tavern.describe = said
+    out.that(bool(pal.theme), "and a friend the player describes")
+
+    many, apart = [], []
+    for cls in chargen.CLASSES:
+        for level, seed in ((1, 0), (1, 3), (4, 8), (8, 5)):
+            one = Party.of([cls], level=level, seed=seed, themed=True).sheets[0]
+            many.append(one)
+            made = mk.dealt(cls, level=level, seed=seed, themed=True)
+            apart += [(cls, level, seed, k) for k, v in asdict(one).items()
+                      if asdict(made)[k] != v]
+    out.that(not apart and len(many) >= 100,
+             "both dealers give every class the same one", f"{apart[:3]}")
+    every = [*folk, *inn, pal, *many]
+    out.that(all(themes.starts_with(s.theme)
+                 and set(themes.starts_with(s.theme)) <= set(s.powers)
+                 for s in every),
+             "its first power is in the hero's hand")
+    barred = [(s.theme, s.race, s.cls) for s in every
+              if themes.lacks(s.theme, s.race, s.cls, s.skills)]
+    out.that(not barred,
+             "nobody has one their race, class or skills do not allow",
+             f"{barred[:3]}")
+
+    # Posed, not hoped for: every theme that asks for something, over many draws.
+    from random import Random
+
+    def drawn(cls: str, leg: str, skills: list[str], race: str = "r7") -> set[str]:
+        build = next(b for b in chargen.BUILDS[cls]
+                     if leg in (b.primary.value, b.secondary.value))
+        return {chargen.deal_theme(Random(n), race, cls, build, skills)
+                for n in range(3000)}
+
+    strong = drawn("fighter", "str", [])
+    out.that(len(strong) > 60 and not strong & set(themes.IDLE),
+             "one whose first power does nothing here is never dealt",
+             f"{len(strong)} themes, {sorted(strong & set(themes.IDLE))}")
+    out.that("" not in strong and all(themes.starts_with(t) for t in strong),
+             "nor one with no first power written")
+    out.that("x7_990" not in strong and "x7_990" in drawn("bard", "cha", []),
+             "one that attacks with Charisma goes to a hero who is strong in it")
+    out.that("x7_1017" not in strong
+             and not any(themes.lacks(t, "r7", "fighter", []) for t in strong),
+             "one that asks for a skill or a race waits for a hero who has it")
+    out.that("x7_897" not in strong
+             and "x7_897" in drawn("fighter", "str", ["insight"]),
+             "and is dealt to one who does")
+
+    plain = Party.of(seed=7, level=2)
+    asked = mk.interview(mk.take_default, level=2, seed=7, cls="fighter")
+    out.that(not any(s.theme for s in plain.sheets) and not asked.theme,
+             "outside a campaign nobody is dealt one, and a player's usual "
+             "answer is none")
+    chose = mk.interview(
+        lambda q: next((i for i, o in enumerate(q.options) if o.ref == "x7_918"),
+                       q.default) if q.key == "theme" else q.default,
+        level=1, seed=3, cls="fighter", show=None, themed=True)
+    refuse = mk.interview(
+        lambda q: next(i for i, o in enumerate(q.options) if o.ref == mk.NONE)
+        if q.key == "theme" else q.default,
+        level=1, seed=3, cls="fighter", themed=True)
+    out.that(chose.theme == "x7_918" and refuse.theme == "",
+             "a player's own choice stands, none included")
+
+    kept = save.from_dict(json.loads(json.dumps(save.to_dict(begun[0]))))
+    out.that([s.theme for s in kept.party.sheets]
+             == [s.theme for s in begun[0].party.sheets],
+             "a saved party comes back with the same themes")
+    old = json.loads(json.dumps(save.to_dict(begun[0])))
+    for sheet in old["party"]["sheets"] if isinstance(old["party"], dict) else old["party"]:
+        sheet.pop("theme")
+    out.that(not any(s.theme for s in save.from_dict(old).party.sheets),
+             "and a party saved before this is not given any")
+    hero = begun[0].party.sheets[0]
+    world = World(Grid(16, 12), Rng(99), Bus())
+    who = chargen.spawn(world, hero.character, (2, 2))
+    held = world.get(who, Powers)
+    out.that(held is not None and hero.character.theme == hero.theme
+             and set(themes.starts_with(hero.theme)) <= set(held.known),
+             "and the power is theirs to use when a fight starts")
 
 
 def an_imported_scene_never_shows_the_players_the_notes(
@@ -184999,6 +185148,10 @@ DRIVERS = {
         "a campaign character's trained skills do not change per encounter"
         " -- they were re-rolled off the fight's seed, 4 of 4 classes"
         " (#793)",
+    ),
+    "dealt_themes": (
+        every_hero_the_campaign_deals_has_a_theme,
+        "every hero a campaign deals has a theme that suits them (#1740)",
     ),
     "chargen_defaults": (
         every_default_makes_the_character_the_dealer_would_have,

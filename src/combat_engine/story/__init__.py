@@ -673,8 +673,12 @@ class Party:
         *,
         seed: int = 0,
         feats: dict[str, list[str]] | None = None,
+        themed: bool = False,
     ) -> Party:
         """A fresh party, unwounded, nothing spent -- and **dealt here**.
+
+        `themed` deals everybody a theme. A campaign asks for it and nothing
+        else does. #1740.
 
         The hand is dealt once, now, off `seed` rather than off whichever fight
         the party walks into. `chargen.spawn` deals from `world.rng.seed` when a
@@ -705,6 +709,7 @@ class Party:
             deal_fork,
             deal_race,
             deal_second_race,
+            deal_theme,
             dealt_hand,
             feats_for,
             power_swap,
@@ -787,13 +792,16 @@ class Party:
             # chassis. So a dealt warpriest's `Sheet.powers` held the
             # templar's four features while the character it built held
             # the warpriest's nine. Shipped in `2ece3624` and fixed here.
+            learnt = sorted(class_training(
+                key, race, Random(f"{seed}:{key}:skills"), chassis=chassis))
+            theme = (deal_theme(Random(f"{seed}:{key}:theme"), race, key,
+                                build, learnt) if themed else "")
             hand = dealt_hand(seed, key, level, build,
-                              who_chassis=chassis, race=race)
+                              who_chassis=chassis, race=race, theme=theme)
             taken = list((feats or {}).get(key, [])) or feats_for(
                 key, level, build,
                 Random(f"{seed}:{key}:{build.name}:feats"), list(hand), race,
-                skills=sorted(class_training(
-                    key, race, Random(f"{seed}:{key}:skills"), chassis=chassis)),
+                skills=learnt,
             )
             # The same swap `spawn` makes, and it has to happen here too: a feat
             # that hands over a card takes one back, so a hand pinned before the
@@ -904,7 +912,7 @@ class Party:
                 cls=key, level=level, build=build.name, chassis=chassis,
                 race=race,
                 powers=kept, feats=taken, kit=kit, skills=trained,
-                background=history, worships=god,
+                background=history, theme=theme, worships=god,
                 race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
             ))
