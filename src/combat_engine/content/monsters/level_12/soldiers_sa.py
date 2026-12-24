@@ -290,7 +290,7 @@ def _slide_to_my_side(c: Cast, victim: int, squares_: int) -> None:
 
 
 def _hit_me_since_my_turn(c: Cast) -> set[int]:
-    """Who has hit me since my last turn began.
+    """Who has hit me since my last turn ended.
 
     Asked *inside* the gate, when the swing happens, and never snapshotted
     when the action is spent: a monster spends a minor action before being
@@ -300,7 +300,7 @@ def _hit_me_since_my_turn(c: Cast) -> set[int]:
     me = c.me
     seen: set[int] = set()
     for past in reversed(c.world.bus.log):
-        if isinstance(past, TurnStart) and past.actor == me:
+        if isinstance(past, TurnEnd) and past.actor == me and not past.ghost:
             break
         if isinstance(past, Hit) and past.target == me:
             seen.add(past.attacker)
