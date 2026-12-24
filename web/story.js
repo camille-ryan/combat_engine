@@ -182,10 +182,10 @@ function draw(st) {
   $("asking").hidden = !typing;
   $("asking-prompt").textContent = asking && st.asking.kind === "tell"
     ? st.asking.prompt : "What would you like to do?";
-  $("over").hidden = !st.over;
+  $("over").hidden = !st.over || asking;
   $("over").textContent = st.ended === "wiped"
     ? "The adventure is over. None of the heroes lived." : "The adventure is over.";
-  const onward = st.over && st.ended === "module";
+  const onward = st.over && !asking && st.ended === "module";
   $("next").hidden = !onward;
   if (onward && !state.offered) offerNext(st);
   state.offered = onward;

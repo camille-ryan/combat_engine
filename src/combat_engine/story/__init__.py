@@ -29,7 +29,7 @@ exactly one thing that knows how to field one.
 from __future__ import annotations
 
 import collections
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from functools import lru_cache
 from random import Random
 from typing import TYPE_CHECKING
@@ -248,6 +248,9 @@ class Sheet:
     #: The abilities the player raised at levels 4 and 8, two for each. Empty is
     #: the dealer's pick. #1951.
     rises: list[str] = field(default_factory=list)
+    #: `choosable()` as it was before the levels a player has still to choose for. The
+    #: hero has the dealer's picks until then. Empty is none owed. #2124.
+    owed: dict = field(default_factory=dict)
     #: The background this character was dealt, as a ref. Carried for the
     #: same reason `skills` is, and against the same measurement: `spawn`
     #: deals one keyed on the **fight's** seed, so the same cleric came out
@@ -593,6 +596,17 @@ class Sheet:
         if self.hp is None or self.down or self.hp > 0:
             return
         self.hp = 1
+
+    @property
+    def before(self) -> Sheet:
+        """This hero without the levels still to be chosen for, worn as they are now."""
+        return replace(self, owed={}, **self.owed)
+
+    def choosable(self) -> dict:
+        """What `grow` writes, as it stands."""
+        return {"level": self.level, "feats": list(self.feats), "powers": list(self.powers),
+                "skills": list(self.skills), "rises": list(self.rises),
+                "choices": list(self.choices)}
 
     def grow(self, up: chargen.Character) -> None:
         """Write down a new level: everything one can change. #1951."""

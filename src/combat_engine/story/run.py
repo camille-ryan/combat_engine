@@ -3389,28 +3389,45 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
                 )
 
 
-#: Asks the player who plays hero `slot` how they level. `None` is no answer, and
-#: the hero levels the way a companion does. #1951.
-LevelUp = Callable[[Campaign, int], chargen.Character | None]
-
-
-def _grow(campaign: Campaign, slot: int, level_up: LevelUp | None) -> chargen.Character:
+def _grow(campaign: Campaign, slot: int, owe: bool) -> chargen.Character:
     """One level for one hero, written onto its sheet. Raises at the top level.
 
-    Only a hero a person plays is asked about.
+    The dealer picks. With `owe`, a hero a person plays is owed the choice, and
+    `settle` puts their picks in place of these. #2124.
     """
     from . import maker
 
     sheet = campaign.party.sheets[slot]
     up = maker.level_up(sheet, maker.take_default, seed=campaign.seed)
-    if level_up is not None and campaign.controls(slot) == "human":
-        up = level_up(campaign, slot) or up
+    if owe and campaign.controls(slot) == "human" and not sheet.owed:
+        sheet.owed = sheet.choosable()
     sheet.grow(up)
     return up
 
 
+def owing(campaign: Campaign) -> int | None:
+    """The first hero whose player has a level to choose for, or `None`."""
+    return next((i for i, s in enumerate(campaign.party.sheets) if s.owed), None)
+
+
+def settle(campaign: Campaign, slot: int, up: chargen.Character | None) -> None:
+    """The player's picks for the first level this hero is owed, in place of the
+    dealer's. `None` leaves it to the dealer. What the hero has gone through since,
+    and what they have found, stays. #2124."""
+    from . import maker
+
+    sheet = campaign.party.sheets[slot]
+    hero, level = sheet.before, sheet.level
+    hero.grow(up or maker.level_up(hero, maker.take_default, seed=campaign.seed))
+    # A second level earned at the same time is asked about next, from here.
+    sheet.owed = hero.choosable() if hero.level < level else {}
+    while hero.level < level:
+        hero.grow(maker.level_up(hero, maker.take_default, seed=campaign.seed))
+    sheet.grow(hero.character)
+
+
 def reward(campaign: Campaign, module: Module, scene: Scene,
-           made: Step, level_up: LevelUp | None = None) -> None:
+           made: Step, owe: bool = False) -> None:
     """Pay what the scene was worth, and say when somebody is ready. #967.
 
     > *Experience points (XP) are the fundamental reward of the game, just
@@ -3578,7 +3595,7 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
         want = sheet.level + 1
         feats, powers = set(sheet.feats), set(sheet.powers)
         try:
-            up = _grow(campaign, i, level_up)
+            up = _grow(campaign, i, owe)
         except ValueError as refused:
             # **The ceiling is a real answer and is said out loud.** A
             # heroic corpus has nothing above 10, so a character that
@@ -3593,8 +3610,9 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
                 f"{sheet.level} is as high as this game goes.",
             )
             continue
-        gained_feats = [f for f in up.feats if f not in feats]
-        gained_rows = [p for p in up.powers if p not in powers]
+        # A player has still to choose, so what they gain is not said yet.
+        gained_feats = [f for f in up.feats if f not in feats and not sheet.owed]
+        gained_rows = [p for p in up.powers if p not in powers and not sheet.owed]
         made.say(
             f"{sheet.cls} reaches level {up.level}"
             + (f", taking {len(gained_feats)} feat(s)" if gained_feats else "")
@@ -4940,7 +4958,7 @@ def _due(campaign: Campaign, module: Module, made: Step) -> str:
 
 
 def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
-                  made: Step, level_up: LevelUp | None = None) -> None:
+                  made: Step, owe: bool = False) -> None:
     """One level each when the party crosses into a higher-written chapter.
 
     Camille's ruling, 2026-12-13: *"level up in between chapters."*
@@ -4978,7 +4996,7 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
         if sheet.level >= nxt.level:
             continue
         try:
-            _grow(campaign, i, level_up)
+            _grow(campaign, i, owe)
         except ValueError as refused:
             # The heroic ceiling, said once rather than per character.
             made.say(f"the chapter ahead is written for level {nxt.level} "
@@ -5006,11 +5024,11 @@ def step(
     god: bool = False,
     held: Callable[[str], bool] | None = None,
     may_end: Callable[[beat_mod.Playing], bool] | None = None,
-    level_up: LevelUp | None = None,
+    owe: bool = False,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
 
-    `level_up` is asked when a hero a person plays earns a level. #1951.
+    `owe` leaves a level's choices to whoever plays the hero: `owing`, `settle`.
 
     `choice` names which exit to take and is honoured **only if the scene
     lists it** -- the same refusal `dm.py`'s tool makes. A campaign that can
@@ -5225,7 +5243,7 @@ def step(
         )
 
     quests(campaign, module, scene, made)
-    reward(campaign, module, scene, made, level_up)
+    reward(campaign, module, scene, made, owe)
     hoard(campaign, module, scene, made)
     learn(campaign, scene, made)
     search(campaign, scene, made)
@@ -5325,7 +5343,7 @@ def step(
         made.next_id = None
     # **Before the scene moves**, so the party that walks into the
     # chapter is the party the chapter was written for. `#1836`.
-    cross_chapter(campaign, module, scene, made, level_up)
+    cross_chapter(campaign, module, scene, made, owe)
     campaign.scene = made.next_id
     # **Say why it ended, not just that it did.** `finished` is `not scene`,
     # so a module played out and a party wiped out were the same answer --
