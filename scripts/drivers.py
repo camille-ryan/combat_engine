@@ -140048,7 +140048,7 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
              "it is two printed figures disagreeing",
              f"{[n for n in over if 'prices' in n][:1]}")
     # The page's own list, by name, comes whole: only a shape is cut. #1993.
-    def named(stated: int, level: int = 4) -> object:
+    def named(stated: int, level: int = 4) -> cl.Dressed:
         scene = mod.Scene(
             id="named", kind="combat", name="named", xp=stated, foes=(
                 FoeSpec(count=6, name="mill hand", rank="standard"),
