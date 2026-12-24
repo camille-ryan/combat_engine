@@ -31,7 +31,14 @@ from functools import lru_cache
 from html import unescape
 from pathlib import Path
 
-from combat_engine.db import GAME, NAMES, SOURCE, localisation
+from combat_engine.db import (
+    FROM_A_BOOK,
+    GAME,
+    NAMES,
+    SOURCE,
+    book_names,
+    localisation,
+)
 
 from . import feat, item, sanitise, wields
 from . import monster as monster_parser
@@ -120,15 +127,15 @@ CREATE TABLE monster (
   -- the reason `resist`/`vulnerable`/`immune` are: it is a property of the
   -- creature, not a thing a row does. Camille's call, #602.
   regen_unless_damaged_by TEXT, regen_unless_struck_by TEXT,
-  -- **Why this whole entry is unfit to field, or NULL.** Camille's call,
-  -- 2026-10-15: an attack line printing `+N vs` with no defence is malformed,
-  -- and #600 drops the entire entry for one defective part.
+  -- **Why this whole entry is unfit to field, or NULL.** A real attack that
+  -- lost its defence's name cannot be played, and #600 drops the entire entry
+  -- for one defective part. A roll the import pasted in is not that, and is
+  -- gone before this is asked: `etl.monster._drop_pasted_roll`. #612.
   --
-  -- Derived here rather than listed in `loader.UNUSABLE`, because 150 entries
-  -- carry one and 67 of them have no row written yet -- so there is nothing to
-  -- hang a `defect=` on, and a hand-kept list of that size is the staleness
-  -- `loader.defective`'s own docstring warns against. The page is read here
-  -- and nowhere else, so this is where the fact belongs.
+  -- Derived here rather than listed in `loader.UNUSABLE`, because an entry
+  -- may have no row written yet, and then there is nothing to hang a
+  -- `defect=` on. The page is read here and nowhere else, so this is where
+  -- the fact belongs.
   defect TEXT,
   -- **What the stat block's printed `Equipment :` line names**, as JSON:
   -- `[{"kind": "weapon", "slug": "short-sword"}, ...]`. `#1220`.
@@ -1065,7 +1072,10 @@ CREATE TABLE trap (
   -- instead and is deliberately not read here -- a different printed
   -- heading is a different shape, and guessing it into this column would
   -- be the invention this component is told not to commit.
-  secondary_attack INTEGER, secondary_defence TEXT, secondary_rider TEXT);
+  secondary_attack INTEGER, secondary_defence TEXT, secondary_rider TEXT,
+  -- The kinds of damage `damage` is, as a JSON list, or NULL where the page
+  -- names none. Two in the list are one roll of both at once. #2005.
+  damage_types TEXT);
 CREATE INDEX trap_level ON trap(level);
 
 -- **Every (skill, DC) a trap block prints**, which is what a countermeasure
@@ -1455,6 +1465,8 @@ class Report:
     #: capitalisation-shaped matcher over a column the importer has
     #: already lower-cased. #1736.
     immune_refs: int = 0
+    #: Creatures only an adventure prints. #2001.
+    book_creatures: int = 0
     #: How many trap blocks print an initiative **modifier**. Reported
     #: separately from `traps` because the gap between them is the number
     #: that matters: a NULL in that column covers both "names no
@@ -1519,6 +1531,8 @@ class Report:
     trap_secondaries: int = 0
     deity_domains: int = 0
     backgrounds: int = 0
+    #: Theme pages whose text reached the localisation. #2010.
+    theme_pages: int = 0
     background_skills: int = 0
     skill_uses: int = 0
     skill_tasks: int = 0
@@ -1629,6 +1643,7 @@ class Report:
             f"deities       {self.deities:6d}  "
             f"({self.deity_domains} print a domain line; the rest print "
             f"none, which is the page and not a parse failure)",
+            f"theme pages   {self.theme_pages:6d}  (their text, for the hero page)",
             f"backgrounds   {self.backgrounds:6d}  "
             f"({self.background_skills} name at least one of the "
             f"engine's seventeen skills)",
@@ -1831,6 +1846,7 @@ def build() -> Report:
     report.rituals, report.ritual_choices = _rituals(source, out, names)
     report.deities, report.deity_domains = _deities(source, out, names)
     report.backgrounds = _backgrounds(source, out, names)
+    report.theme_pages = _theme_pages(source, names)
     # The cross-check beside the count, the same shape `trap_hp` uses:
     # a shrinking total could be the corpus or the skill filter, and
     # two numbers say which.
@@ -1924,6 +1940,8 @@ def build() -> Report:
     # the text is a column `_monster` wrote long before either existed.
     # `#1736`.
     report.immune_refs = _immune_names(out, names)
+    # After every pass that swaps a name for a ref: these hold none.
+    report.book_creatures = _book_creatures(out, names)
 
     out.execute(
         "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -1937,6 +1955,72 @@ def build() -> Report:
     localisation.cache_clear()
     report.names = len(names)
     return report
+
+
+def _book_creatures(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]],
+) -> int:
+    """Creatures an adventure prints and the compendium lacks. #2001.
+
+    Written by hand in `book_creatures.json`: numbers, and our own words for
+    what each power does. A race is written as its ref, since its name may
+    not be in the file. Any clash of numbers stops the build.
+    """
+    top = out.execute("SELECT max(id) FROM monster").fetchone()[0] or 0
+    if top >= FROM_A_BOOK:
+        raise SystemExit(f"the compendium now numbers a creature {top}, and "
+                         f"{FROM_A_BOOK} up is for creatures out of a book")
+    held = json.loads(
+        (Path(__file__).parent / "book_creatures.json").read_text())
+    for ref, entry in held.items():
+        number = int(ref.removeprefix("m"))
+        if number < FROM_A_BOOK:
+            raise SystemExit(f"{ref} is a compendium number")
+        rank = entry["row"]["rank"]
+        row = {
+            "minion": int(rank == "minion"), "elite": int(rank == "elite"),
+            "solo": int(rank == "solo"), "leader": 0, "regeneration": 0,
+            "modes": {}, "resist": {}, "vulnerable": {}, "immune": [],
+            "book": "", "dialect": "earlier", "score": 1.0, "conjuration": 0,
+            "regen_unless_damaged_by": [], "regen_unless_struck_by": "",
+        } | entry["row"] | {"ref": ref, "id": number}
+        row["kind"] = _race_word(row["kind"], names)
+        row["keywords"] = [_race_word(w, names) for w in row["keywords"]]
+        _insert(out, "monster", row)
+        for idx, power in enumerate(entry["powers"]):
+            _insert(out, "monster_power", {
+                "recharge": 0, **power, "ref": f"{ref}a{idx}",
+                "monster_ref": ref, "idx": idx})
+    # The compendium prints one of these names too, on that book's own trap.
+    # Read from the adventure, so a build without it changes nothing here.
+    said = book_names()
+    for ref in held:
+        name = (said.get(ref) or {}).get("name")
+        if not name:
+            continue
+        word = re.compile(rf"\b{re.escape(name)}\b", re.I)
+        for (table,) in out.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+            has = {c[1] for c in out.execute(f"PRAGMA table_info({table})")}
+            if not {"ref", "spec"} <= has:
+                continue
+            for at, spec in out.execute(
+                    f"SELECT ref, spec FROM {table} WHERE spec LIKE ?",
+                    (f"%{name}%",)).fetchall():
+                out.execute(f"UPDATE {table} SET spec = ? WHERE ref = ?",
+                            (word.sub(ref, spec), at))
+    return len(held)
+
+
+def _race_word(word: str, names: dict[str, dict[str, str]]) -> str:
+    return names[word]["name"].lower() if re.fullmatch(r"r\d+", word) else word
+
+
+def _insert(out: sqlite3.Connection, table: str, row: dict) -> None:
+    said = [json.dumps(v) if isinstance(v, (dict, list)) else v
+            for v in row.values()]
+    out.execute(f"INSERT INTO {table} ({', '.join(row)}) "
+                f"VALUES ({', '.join('?' * len(row))})", said)
 
 
 #: Stat lines the local compendium has wrong, and what the published block
@@ -2104,11 +2188,16 @@ def _malformed_attack(m: monster_parser.Monster) -> str | None:
     """Why this stat block cannot be fielded, or None.
 
     One line of judgement, kept here because this is the only place the
-    compendium's text is read. 150 entries have an attack line whose defence
-    never made it onto the page; 83 have rows written today and 67 do not, so
-    deriving it beats `loader.UNUSABLE` -- there is nothing to hang a row
-    marker on for the 67, and `loader.defective`'s docstring is explicit that
-    a second hand-kept list is how the two go out of step.
+    compendium's text is read. Deriving it beats `loader.UNUSABLE`: an entry
+    may have no row to hang a marker on, and `loader.defective`'s docstring
+    is explicit that a second hand-kept list is how the two go out of step.
+
+    **By the time this runs, a roll the import made up is gone**
+    (`etl.monster._drop_pasted_roll`), so a blank defence still here is a
+    real attack that lost a word -- or one of the two rows named in
+    `_KEEPS_ITS_BLANK_ROLL`, which nobody can settle without a page. This
+    used to refuse the pasted ones too, 80 creatures that had nothing wrong
+    with them. #612.
 
     Reports the **first** offending ability by index, so the reason names
     something an author can look at rather than just asserting the entry is
@@ -4131,6 +4220,18 @@ _TRAP_ATTACK = re.compile(r"Attack:?\s*([+-]\s*\d+)\s*vs\.?\s*(\w+)", re.I)
 #: `Hit: ... takes 3d10 damage`. The dice only -- the rest of the Hit line is
 #: rules text for somebody to write as code, like a monster's.
 _TRAP_DAMAGE = re.compile(r"(\d+d\d+(?:\s*\+\s*\d+)?)\s+damage", re.I)
+#: The same dice with the kind the page prints: `1d10 poison damage`. One card
+#: misspells one kind, and it is read as what it means. #2005.
+_KIND = "acid|cold|fire|force|lightning|lighting|necrotic|poison|psychic|radiant|thunder"
+_TRAP_HIT_DAMAGE = re.compile(
+    r"(\d+d\d+(?:\s*\+\s*\d+)?)\s+(?:extra\s+|points\s+of\s+)?"
+    rf"((?:(?:{_KIND})(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|\s+))*)damage",
+    re.I)
+#: Where the Hit line stops. Capitals matter: "the effect" is prose.
+_TRAP_HIT_END = re.compile(
+    r"\bMiss\b|\bEffect\b|Countermeasures|\bAttack\s+\d\b")
+#: A Hit line that is a list to roll or choose from has no one number.
+_TRAP_HIT_LIST = re.compile(r"Hit:?\s*Roll\b|one of the following", re.I)
 #: `Thievery DC 12`, `Arcana check DC 20` -- a skill beside a DC.
 #:
 #: Built from `engine.skills.SKILLS` rather than from a hand-written list,
@@ -5001,6 +5102,28 @@ def _backgrounds(source: sqlite3.Connection, out: sqlite3.Connection,
     return written
 
 
+def _theme_pages(source: sqlite3.Connection, names: dict[str, dict[str, str]]) -> int:
+    """What each theme's page says, for the page that makes a hero. #2010.
+
+    It goes to `localization/` and nowhere else, like a background's: it is
+    flavour, and its powers are rows of their own already. Lines are kept,
+    since the page is long and has headings.
+    """
+    written = 0
+    for tid, name, plain in source.execute("SELECT ID, Name, PlainTxt FROM Theme ORDER BY ID"):
+        lines = [" ".join(line.split()) for line in (plain or "").splitlines()]
+        lines = [line for line in lines if line]
+        while lines and lines[0] == " ".join((name or "").split()):
+            lines.pop(0)
+        text = re.split(r"\n?Published in\b", "\n".join(lines))[0].strip()
+        if text:
+            entry = names.setdefault(f"x{_ALIAS_TABLES.index('Theme')}_{tid}", {})
+            entry["rules_text"] = text
+            entry.setdefault("name", name)
+            written += 1
+    return written
+
+
 #: The rank words the `Type` column glues onto a kind, lowercased. Closed
 #: by the book -- there is no fifth rank -- so this is a vocabulary and not
 #: a pattern.
@@ -5042,6 +5165,39 @@ def _trap_rank_kind(role: object, kind: object) -> tuple[str, str]:
     return rank, word
 
 
+def _trap_damage(spec: str) -> tuple[str | None, str | None]:
+    """`(dice, kinds)` off a trap's Hit line; `kinds` is JSON or `None`. #2005.
+
+    Only what follows the attack counts. The first dice anywhere in the block
+    belonged, on nine cards, to a miss, a fall or something else blowing up.
+
+    Several attacks, or a list to roll on, stay blank: one number cannot say
+    which it belongs to. **A block with several attacks whose first one was
+    already read keeps it.** A block with no attack line is read as before.
+    """
+    stop = _PRIMARY_STOP.search(spec)
+    head = spec[:stop.start()] if stop else spec
+    attacks = list(_TRAP_ATTACK.finditer(head))
+    plain = _TRAP_DAMAGE.search(spec)
+    old = plain.group(1).replace(" ", "") if plain else None
+    if not attacks:
+        return old, None
+    line = head[attacks[0].end():]
+    if end := _TRAP_HIT_END.search(line):
+        line = line[:end.start()]
+    if len(attacks) > 1:
+        line = line[:max(0, attacks[1].start() - attacks[0].end())]
+    found = _TRAP_HIT_DAMAGE.search(line)
+    if found is None or _TRAP_HIT_LIST.search(line[:found.start()]):
+        return None, None
+    dice = found.group(1).replace(" ", "")
+    said = found.group(2).lower().replace("lighting", "lightning")
+    if re.search(r"\bor\b", said) or (len(attacks) > 1 and dice != old):
+        return None, None
+    kinds = re.findall(r"[a-z]+", said.replace(" and ", " ").replace("and ", " "))
+    return dice, json.dumps(kinds) if kinds else None
+
+
 def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
            names: dict[str, dict[str, str]]) -> int:
     """Every trap and hazard block, which nothing had ever read.
@@ -5078,7 +5234,7 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
         ref = f"t:{tid}"
         dc = _TRAP_DC.search(spec)
         hit = _TRAP_ATTACK.search(spec)
-        dmg = _TRAP_DAMAGE.search(spec)
+        dice, kinds = _trap_damage(spec)
         init = _TRAP_INIT.search(spec)
         # Every (skill, DC) the block prints, de-duplicated but order kept,
         # so a block printing `Thievery DC 12` twice stores it once and a
@@ -5126,8 +5282,8 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
             "INSERT OR REPLACE INTO trap "
             "(ref, id, level, rank, role, kind, perception_dc, attack, "
             " defence, damage, spec, initiative, disable_skill, disable_dc, "
-            " dialect) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " dialect, damage_types) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 ref,
                 tid,
@@ -5155,12 +5311,13 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
                 int(dc.group(1)) if dc else None,
                 int(hit.group(1).replace(" ", "")) if hit else None,
                 hit.group(2).strip().lower() if hit else None,
-                dmg.group(1).replace(" ", "") if dmg else None,
+                dice,
                 sanitise.scrub(_trap_layout(spec), _own_forms(name, ref)),
                 int(init.group(1).replace(" ", "")) if init else None,
                 off[0],
                 off[1],
                 dialect,
+                kinds,
             ),
         )
         # `spec` here is the text *before* the scrub two lines up, which is
@@ -7397,7 +7554,7 @@ def _granted_by(out: sqlite3.Connection) -> int:
     # grant lost for a word order.
     grant = _re.compile(
         r"(?:gains? the|you gain|summon (?:a|the))\s+(?:the\s+)?"
-        r"(?:power\s+)?(p\d+)\b", _re.I)
+        r"(?:power\s+)?(p\d+\b(?:(?:,\s*|\s+)(?:and\s+)?p\d+\b)*)", _re.I)
     narrowed: dict[str, set[str]] = {}
     wide: set[str] = set()
     rows = out.execute(
@@ -7405,7 +7562,9 @@ def _granted_by(out: sqlite3.Connection) -> int:
     ).fetchall()
     for cls, build, spec in rows:
         where = (build or "").strip()
-        for ref in {m.group(1) for m in grant.finditer(spec or "")}:
+        # "the X, Y, and Z powers" hands over all three. #1937.
+        for ref in {r.lower() for m in grant.finditer(spec or "")
+                    for r in _re.findall(r"p\d+", m.group(1), _re.I)}:
             if not where:
                 wide.add(ref)
                 continue

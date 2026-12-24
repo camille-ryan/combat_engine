@@ -41,6 +41,7 @@ from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES, _saves_off_prone
 from combat_engine.content.monsters.level_02.lurkers_sa import _twice
+from combat_engine.content.monsters.level_02.skirmishers_sa import _can_charge_somebody, _chargeable
 from combat_engine.content.monsters.level_02.soldiers_sa import _armed, _recharge_when_bloodied
 from combat_engine.content.monsters.level_03.skirmishers import _is_bloodied
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
@@ -867,24 +868,24 @@ def m2043a0(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
-    defect="the printed attack line names no defence",
-
     requires=armed_with("w3610"),
     requires_text="needs the weapon its stat block carries",
 )
 def m2043a1(c: Cast) -> None:
-    """The printed Requirement naming its own longsword is not a gate
-    (#366). The granted ally swing is the printed "one ally within 3
-    squares makes a melee basic attack as a free action"."""
-    victim = c.target
-    if victim is None:
+    """The ally picked is one with somebody to hit, and it need not be this
+    row's own target."""
+    if c.target is not None:
+        c.use_power("m2043a0", on=c.target)
+    beside = {
+        mate: [f for f in c.enemies() if c.adjacent_to(f, mate)]
+        for mate in c.allies() if distance_between(c.world, c.me, mate) <= 3
+    }
+    mate = c.choose([m for m, foes in beside.items() if foes], "which ally attacks")
+    if mate is None:
         return
-    c.use_power("m2043a0", on=victim)
-    mate = next((a for a in c.allies() if distance_between(c.world, c.me, a) <= 3), None)
-    if mate is not None:
-        foe = next((f for f in c.enemies() if c.adjacent_to(f, mate)), None)
-        if foe is not None:
-            c.basic(who=mate, on=foe)
+    foe = c.choose(beside[mate], "which enemy to attack", who=mate)
+    if foe is not None:
+        c.basic(who=mate, on=foe)
 
 
 @power(
@@ -1130,19 +1131,22 @@ def m3539a2(c: Cast) -> None:
     level=6,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
-    defect="the printed attack line names no defence",
+    reach=PERSONAL,
+    target=NO_TARGET,
+    charges=True,
+    requires=_can_charge_somebody,
+    requires_text="it needs somebody to charge",
 )
 def m3539a3(c: Cast) -> None:
-    """The printed defence is garbled past reading in the spec. Kept as
-    "the lower of AC and Reflex", the shape every other row at this level
-    that prints the same ambiguity resolves to."""
-    victim = c.target
+    """`m3539a1` is a charge -- its own card says "charges and makes the
+    following attack" -- so this one runs at the target first. The second
+    attack is `m3539a0` by name, because `m3539a1` files itself as a basic
+    attack and `c.basic` would swing it again."""
+    victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
     if victim is None:
         return
-    c.use_power("m3539a1", on=victim)
-    c.basic(on=victim)
+    c.charge_at(victim, "m3539a1")
+    c.use_power("m3539a0", on=victim)
 
 
 @power(

@@ -51,6 +51,7 @@ from typing import Any
 
 from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
+from combat_engine.content.monsters.level_02.lurkers_sa import _twice
 from combat_engine.content.monsters.level_02.soldiers_sa import (
     _HELPLESS,
     _armed,
@@ -146,6 +147,7 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.grid import distance as square_distance
 from combat_engine.engine.monster_math import LIMITED
+from combat_engine.engine.movement import shift
 from combat_engine.engine.query import (
     creatures,
     distance_between,
@@ -227,17 +229,6 @@ def _katar_strike(c: Cast, crit_total: int, *, crit_dtype: DamageType = DamageTy
             extra = crit_total - 9
             if extra > 0:
                 c.flat(extra, dtype=crit_dtype)
-
-
-def _katar_flurry(c: Cast) -> None:
-    """"Makes two katar attacks" -- identical across the three creatures
-    that print it, so the per-target state (two rolls, two possible
-    victims) is handled in one pass guarded on `c.first`."""
-    if not c.first:
-        return
-    for victim in c.targets[:2]:
-        if _secondary(c, 13, AC, victim):
-            c.damage("2d6", 5, on=victim)
 
 
 def _katar_and_coil(
@@ -323,35 +314,42 @@ def m1017a0(c: Cast) -> None:
 
 @power(
     "m1017a1", level=8, usage=Usage.RECHARGE, recharge=5, action=STANDARD,
-    reach=Melee(1), target=UpTo(2), attack=Attack(vs=AC, printed=13),
-    damage=Damage("3d10", 5, kind=LIMITED),
-    defect="the printed attack line names no defence",
+    reach=Melee(1), target=UpTo(2),
 )
 def m1017a1(c: Cast) -> None:
-    """Two claw attacks against up to two targets, settled together: the
-    dazed rider asks about both ("hits a marked target" or "hits the same
-    target twice"), which only the whole use can answer."""
+    """Two claws, at one target or at two.
+
+    `m1017a0` marks whoever it hits, so "a target marked by the m1017" is
+    asked before each claw lands. Asked after, every hit would daze.
+    """
     if not c.first:
         return
     hits: dict[int, int] = {}
-    for victim in c.targets[:2]:
-        if _secondary(c, 13, AC, victim):
-            c.damage("3d10", 5, on=victim)
+    dazes: set[int] = set()
+    for victim in (c.targets[0], c.targets[-1]):
+        marked = c.marked(on=victim, by=c.me)
+        if c.use_power("m1017a0", on=victim) and c.landed:
             hits[victim] = hits.get(victim, 0) + 1
-    for victim, count in hits.items():
-        if count >= 2 or c.marked(on=victim, by=c.me):
-            c.dazed(on=victim)
+            if marked or hits[victim] > 1:
+                dazes.add(victim)
+    for victim in dazes:
+        c.dazed(until=When.EONT, on=victim)
 
 
 @power(
     "m1017a2", level=8, usage=ENCOUNTER, action=ActionType.NONE, reach=Ranged(10),
-    target=NO_TARGET,
+    target=NO_TARGET, no_provoke=True,
     trigger="it drops to 0 hit points",
     on=Trigger(Dropped, about_me, "it drops to 0 hit points"),
 )
 def m1017a2(c: Cast) -> None:
     """"One other m1017 of its level or lower" is a kind-and-level search,
-    not a target line `Target` can hold -- picked by hand within range."""
+    not a target line `Target` can hold -- picked by hand within range.
+
+    `no_provoke` because the engine drops a ranged use whose user cannot act
+    once the openings are over, and this one is already at 0. The gift is two
+    holds of one turn each, because a hold to the end of the fight ends with
+    the creature that laid it."""
     me = c.me
     mate = next(
         (
@@ -366,15 +364,19 @@ def m1017a2(c: Cast) -> None:
     )
     if mate is None:
         return
-    turns_left = [2]
 
-    def grant(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != mate or not turns_left[0]:
-            return
-        turns_left[0] -= 1
-        c.extra_action(cost=STANDARD, on=mate)
+    def give(turns: int) -> None:
+        def grant(ev: TurnStart) -> None:
+            if ev.ghost or ev.actor != mate:
+                return
+            c.extra_action(cost=STANDARD, on=mate)
+            if turns > 1:
+                give(turns - 1)
 
-    c.watch(TurnStart, grant, until=When.ENCOUNTER, on=me, label="m1017a2 gift")
+        c.watch(TurnStart, grant, until=When.EOTNT, on=mate, once=True,
+                label="m1017a2 gift")
+
+    give(2)
 
 
 @power(
@@ -423,10 +425,9 @@ def m1061a0(c: Cast) -> None:
 @power(
     "m1061a1", level=8, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=UpTo(2), keywords=[Keyword.WEAPON],
-    defect="the printed attack line names no defence",
 )
 def m1061a1(c: Cast) -> None:
-    _katar_flurry(c)
+    _twice(c, "m1061a0")
 
 
 @power(
@@ -724,10 +725,9 @@ def m1506a0(c: Cast) -> None:
 @power(
     "m1506a1", level=8, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=UpTo(2), keywords=[Keyword.WEAPON],
-    defect="the printed attack line names no defence",
 )
 def m1506a1(c: Cast) -> None:
-    _katar_flurry(c)
+    _twice(c, "m1506a0")
 
 
 @power(
@@ -898,37 +898,27 @@ def m1779a0(c: Cast) -> None:
 @power(
     "m1779a1", level=8, usage=Usage.RECHARGE, recharge=4, action=STANDARD,
     reach=CloseBurst(1), target=EACH_OTHER, keywords=[Keyword.WEAPON],
-    defect="the printed attack line names no defence",
 )
 def m1779a1(c: Cast) -> None:
-    """A **basic attack against each creature in the burst**, which is what
-    the card says, and no attack line of its own.
-
-    The shift afterwards covers the whole burst, so it is counted and
-    spent once rather than once per target. Where it ends -- adjacent to
-    somebody else -- is left to the decider, the same as any other bare
-    shift in this tree.
-
-    **The `attack=` and `damage=` this used to declare were invented.** It
-    carried `Attack(vs=AC, printed=13)` and `Damage("3d10", 5)`, lifted
-    from the stray run ahead of the effect text -- `+13 vs ; 3d10+5
-    damage..` -- with the `AC` supplied because the run names no defence at
-    all. The card's attack is the basic one, `m1779a0` at `+15 vs AC` for
-    `2d6+3`, and `c.basic` rolls whichever row the creature's basic
-    attack is rather than a copy of it. #767.
-
-    **The marker stays**, and that is #612 rather than a statement about
-    this body: a printed line reading `+N vs <blank>` is malformed and the
-    whole entry drops. Removing an invented roll is not the same as
-    deciding the card is writable -- *knowing why a line is junk does not
-    make the row writable* -- so this row is still refused in play and
-    `pick` still passes the creature over.
-    """
+    """The creature's own melee basic attack at each creature in the burst,
+    then one shift for the whole burst, a square for every **hit**. Only
+    squares beside another creature are offered, because the card says it must
+    end next to one."""
     if not c.first:
         return
-    hits = sum(1 for victim in c.targets if c.basic(on=victim))
-    if hits:
-        c.shift(hits)
+    hits = 0
+    for victim in c.targets:
+        if c.use_power("m1779a0", on=victim) and c.landed:
+            hits += 1
+    if not hits:
+        return
+    others = set(c.within(hits + 1, side="any")) - {c.me}
+    beside = {sq for who in others for sq in spread(squares(c.world, who), 1)}
+    routes = c.world.reachable_paths(c.me, hits, kind="shift", by=c.ref)
+    ends = [sq for sq in sorted(routes) if sq in beside]
+    if ends:
+        dest = c.world.decide(c.me, "shift", ends, f"{c.ref}: shift {hits}")
+        shift(c.world, c.me, dest, path=routes[dest])
 
 
 @power(
@@ -1096,10 +1086,9 @@ def m2505a0(c: Cast) -> None:
 @power(
     "m2505a1", level=8, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=UpTo(2), keywords=[Keyword.WEAPON],
-    defect="the printed attack line names no defence",
 )
 def m2505a1(c: Cast) -> None:
-    _katar_flurry(c)
+    _twice(c, "m2505a0")
 
 
 @power(

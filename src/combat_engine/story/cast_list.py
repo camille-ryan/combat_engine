@@ -51,6 +51,7 @@ worth and the clamp should not fire at all.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from functools import lru_cache
 from random import Random
@@ -117,6 +118,34 @@ def _singulars(word: str) -> list[str]:
     if word.endswith("s") and len(word) > 3:
         out.append(word[:-1])
     return out
+
+
+@lru_cache(maxsize=1)
+def _traps_by_name() -> dict[str, str]:
+    """Printed name -> trap ref. Its own table: a trap is not a creature."""
+    names = localisation()
+    out: dict[str, str] = {}
+    for (ref,) in game().execute("SELECT ref FROM trap ORDER BY id"):
+        word = ((names.get(ref) or {}).get("name") or "").strip().lower()
+        if word:
+            out.setdefault(word, ref)
+    return out
+
+
+def find_trap(name: str) -> str:
+    """The ref a page's word for a trap means, or `""`. A `t:` ref is itself."""
+    raw = name.strip().lower()
+    if raw.startswith("t:"):
+        known = game().execute("SELECT 1 FROM trap WHERE ref = ?", (raw,))
+        return raw if known.fetchone() else ""
+    table = _traps_by_name()
+    # A page's list says "falling sack trap" where the row says "Falling Sacks".
+    bare = re.sub(r"\s+(?:traps?|hazards?)$", "", raw)
+    for word in (raw, raw.removeprefix("the "), raw.removeprefix("a "), bare):
+        for candidate in (*_singulars(word), word + "s"):
+            if candidate in table:
+                return table[candidate]
+    return ""
 
 
 def find_by_name(name: str) -> str:
@@ -896,8 +925,29 @@ def resolve(
             )
 
     _for_party_size(out, scene, party_level, party_size, stated_size)
-    out.traps = _trap_allowance(out, party_level, want, spent)
+    if scene.traps:
+        out.traps, out.armed = 0, _named_traps(out, scene)
+    else:
+        out.traps = _trap_allowance(out, party_level, want, spent)
     return out
+
+
+def _named_traps(out: Dressed, scene: Scene) -> list[str]:
+    """The traps the page lists that can be armed, and a note for the rest."""
+    from combat_engine.content.terrain import named_trap
+
+    refs: list[str] = []
+    for spec in scene.traps:
+        ref = find_trap(spec.name)
+        if ref and named_trap(ref):
+            refs += [ref] * spec.count
+        else:
+            out.notes.append(
+                f"{scene.id}: the page lists {spec.count}x {spec.name}, and "
+                + ("its row has no attack or no damage to arm it with"
+                   if ref else "no trap of that name is in the database")
+                + ", so it is not on the board and pays nothing")
+    return refs
 
 
 #: A board never gets more than this many traps however much budget is

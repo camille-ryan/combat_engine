@@ -2758,6 +2758,21 @@ Six breaks tried. The one that let a wave walk on to a beaten party stayed
 green until the rule had a party that loses, which took a printed budget well
 over its level: at one hit point and no surges it still won an ordinary fight.
 
+### A page names its own traps (#2002)
+
+A page's XP counts its traps, and a scene had nowhere to write them. Play armed
+up to two drawn by level, so about half of the 32 fights that missed their
+page's figure missed it by a trap.
+
+* **The price is read off the row.** Up to level 13, 345 rows print an XP: 322
+  match a creature of the same level and rank, and 23 print something else.
+* **A trap with no attack or no damage is left off.** `arm` would invent the
+  missing number. Seven of the sixteen kinds first looked for are like this.
+* **They stand on free squares between the two sides**, from a stream of their
+  own. Our boards are not the book's map.
+* Ten breaks were tried. Nine went red at once. Traps standing in a starting
+  band stayed green with six traps and went red with 24.
+
 ### A page's own list is fielded whole (#1993)
 
 A page that prints a price and names its creatures used to lose some of them
@@ -3544,9 +3559,12 @@ temple where nobody sleeps well.
 
 * **Refused is said in the players' words**, because the reason is usually the
   story: `no_night` is read out as it is written.
-* **`NIGHT_AFTER = 2` is ours, not the book's.** The book says twelve hours and
-  `Campaign.clock` counts scenes. How often a party should sleep sets how hard
-  the game is, and is Camille's to say.
+* **A night was once refused until two fights had passed.** It counted fights
+  and not who was hurt: a party on its last legs after one was told that nobody
+  was tired. Camille, 2026-12-23, on `#1981`: *"In real play, parties will
+  often take a long rest when they feel they *need* to, unless there are high
+  story stakes preventing it."* So only the page refuses now, `worn_out` says
+  when somebody needs one, and the log counts them. `#2028`.
 * **The rest runs after the scene is over and again before the next.** The
   second is for a game saved before any of this, whose party would otherwise
   walk into one more fight unrested.
@@ -3607,3 +3625,34 @@ scene. The other 11 are the books' own gaps. Nothing was made up to fill one.
 pages list what a person "wants to say". A detail is only offered to the DM,
 who may leave it out, and with no model nobody hears it. The report counted
 one as sure to be heard and no longer does.
+
+## The DM is told the question, and which note answers it (#1917, #1915)
+
+Camille, 2026-12-23, on the version that lost its last test by one: *"New is
+much better. Let's try improving more here but the desktop is an eventual
+option."*
+
+The DM used to be told that a scene "has no answer" while the answer sat in a
+list below, and it did not use it. `beat.reported` turns the player's line into
+a plain question by rule, `Director.settle` has the small model pick the note
+that answers, and the DM is handed the two together. When the only note that
+answers is one the party has not reached, the person puts it off, and the DM
+hears what it was about but not what was asked. When nothing answers, the DM
+reacts as it always did: asked to make an answer up, 10 in 35 went against the
+book.
+
+**Asked twice, it answered twice.** All four failures in the last test were a
+note that did not hold the answer. So earlier answers are in the list the note
+is picked from, a second question that lands on the same note is handed what
+was said the first time, and what the DM added past the note is kept.
+
+**What is kept back is settled in one place**, `run._may_say`: a fact any local
+would tell, one from a page this campaign has been to, or one from a book it
+has finished. A tie to somebody not met yet goes too, because a name on its own
+can be the secret. A book nobody has sorted holds nothing back and says so when
+it is opened: held to pages alone, a third of it could never be told.
+
+**The book's own voice is taken out by rule** (`tabletalk`). Of 3,158 facts in
+six adventures, 297 are only for the person running the game and are held, and
+"the PCs" becomes "the party". The reply is cleaned too, but only of words that
+point out of the story: somebody's ledger may have a page 31.

@@ -521,7 +521,7 @@ fixes two identified non-overlapping gaps rather than improving an average.
 
 **And the surface-variant errors are deferred to entity resolution**, which
 is where they belong: `serpent s eye` / `Serpent's Eye`,
-`karavako` / `Karavakos`, `hobgoblin` / `hobgoblins` are one entity under
+one creature's name with and without its last letter, `hobgoblin` / `hobgoblins` are one entity under
 two strings, which is round two's problem and not a detector's.
 
 ## Arms, chosen for transfer

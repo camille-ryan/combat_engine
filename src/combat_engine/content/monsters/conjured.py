@@ -32,30 +32,16 @@ Two of these cards print paragon rider levels on heroic mounts (9th and
 10th level riders on level-1 blocks), which is a fact about the item they
 belong to rather than an error.
 
-One ruling, `m1179c0a1`, and **it went the other way in the end.** It
-imports as `+9 vs ; 1d10+4 damage..` -- a blank attack defence and a
-doubled full stop -- followed by the sentence that is the rest of the
-ability. For months this file read that fragment as **import junk rather
-than a second attack line**, on the strength of `#360`'s measurement that
-blank attack defences run 5-11x the corpus rate in the magazine imports,
-and the row was written with no marker.
+One ruling, `m1179c0a1`. Its card points to the block's own attack, and the
+import pastes a made-up roll in front of it: `+9 vs ; 1d10+4 damage..`. It
+was held as a defect for a while, and so was `m1807a1`, the same card under a
+second id. Camille settled every card of that shape on 2026-12-23 (#612):
 
-Camille ruled otherwise on `#1290`:
+> *"There is no problem with these, and it makes me concerned that others of
+> the same pattern were excluded. The reason that these have no attack roll is
+> because they direct to another power which does."*
 
-> *"It looks like it's a defect for both the creature and subsequently the
-> item that summons it."*
-
-So both ids of this card -- `m1179c0a1` here and `m1807a1` in
-`level_06/skirmishers_sa.py` -- carry
-`defect="the printed attack line names no defence"`, which defects both
-stat blocks through `loader.defective`, and `i1179p1` carries one too by
-her earlier ruling on `#1059`: *"if the conjuraiton is defective, the thing
-that summons it is also defective"*.
-
-Worth keeping rather than tidying away: the two ids print the line
-**identically**, byte for byte including the doubled stop, so whichever
-reading was taken had to be taken on both -- and for months they disagreed,
-one `defect=` and one written clean. `#1290` is that disagreement.
+`i1179p1`, the item that conjures it, was held only because this block was.
 
 No printed name appears above. The quotation this passage used to carry to
 make the fragment concrete named the creature, and the file cites its ref:
@@ -369,23 +355,10 @@ def m1179c0a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m1179c0a1(c: Cast) -> None:
-    """A shift, the block's own melee attack, and a shift out again --
-    **refused, because the printed attack line names no defence.**
-
-    The same card as `m1807a1` under a second compendium id; that row
-    carries the full account and Camille's ruling on `#1290`:
-
-    > *"It looks like it's a defect for both the creature and
-    > subsequently the item that summons it."*
-
-    This row had been written with no marker since `#360`, on the reading
-    that `+9 vs ;` is import debris rather than a lost defence word. Both
-    ids print the line identically, so one of the two readings had to be
-    wrong on both; the ruling says which.
-    """
+    """A shift, the block's own melee attack, and a shift out again. The same
+    card as `m1807a1` under a second id."""
     foes = [f for f in c.enemies() if alive(c.world, f)]
     if foes:
         c.shift(1, toward=min(foes, key=lambda f: (c.distance(f), f)))

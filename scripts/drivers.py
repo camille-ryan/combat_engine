@@ -8699,10 +8699,8 @@ def a_move_already_under_way_can_be_lengthened(out: Result) -> None:
     def dodged_it() -> int:
         """`m2341a4`: the opportunity attack MISSES, so a square is owed.
 
-        Its body is called directly rather than used. The stat block is
-        a defective entry -- `m2341a1`'s printed attack line names no
-        defence, so `loader.defective` refuses the whole creature -- and
-        that is pre-existing and nothing to do with this clause.
+        Its body is called directly rather than used, so the clause is
+        read on its own.
         """
         world, me, _ = _board(REF, 1)
         mv = world.need(me, Movement)
@@ -23040,40 +23038,59 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
              " rests on",
              f"{bare[:4]}")
 
-    # The printed progression of one theme, which is the mechanism.
-    rungs = sorted((getattr(themed[r], "level", 0) or 0, r)
-                   for r in themed if str(themed[r].cls) == "x7_918")
-    at1 = {r for r in chargen.loadout("fighter", 1, theme="x7_918") if r in themed}
-    at10 = {r for r in chargen.loadout("fighter", 10, theme="x7_918") if r in themed}
-    out.that(at1 < at10,
-             "a 1st-level character gets strictly fewer of a theme's rows"
-             " than a 10th-level one",
-             f"{len(at1)} -> {len(at10)}")
-    over = [r for r in at1 if (getattr(themed[r], "level", 0) or 0) > 1]
-    out.that(not over,
-             "and none above its own level -- the filter is the printed"
-             " rung, not the whole theme",
-             f"{over}")
-    out.that(rungs and at10 >= {r for _, r in rungs
-                                if (getattr(themed[r], 'level', 0) or 0) <= 10
-                                and not themed[r].unfinished},
-             "a 10th-level character gets every unmarked rung at or below"
-             " 10, with no slot arithmetic -- a theme is granted, not"
-             " chosen from",
-             f"{len(at10)} of {len(rungs)}")
+    # **What it starts with is given, and the rest is picked in place of a class
+    # power.** This rule said every row was *"granted, not chosen from"*. The
+    # book says otherwise: Heroes of the Elemental Chaos p38, *"Whenever you
+    # reach a level at which your class grants a power, you can choose a theme
+    # power instead."* #1740.
+    def offered(level: int, theme: str, take: str = "",
+                cls: str = "fighter", kind_of: str = "weaponmaster") -> tuple[set[str], list[str]]:
+        """The theme rows a player is shown, and the hand if `take` is taken."""
+        shown: set[str] = set()
+
+        def ask(slot: chargen.PowerSlot) -> str:
+            for ref in slot.offers:
+                if ref in themed:
+                    shown.add(ref)
+                    row = themed[ref]
+                    kind = "utility" if row.level in chargen.UTILITY_GAINS else row.usage.value
+                    if row.level > slot.level or kind != slot.kind:
+                        wrong.append((ref, slot.kind, slot.level))
+            return take if take in slot.offers else slot.dealt
+
+        return shown, chargen.loadout(cls, level, theme=theme, choose=ask,
+                                      who_chassis=kind_of)
+
+    wrong: list[tuple[str, str, int]] = []
+    start = [r for r in themed if themed[r].cls == "x7_918" and not themed[r].level]
+    for level in (1, 10):
+        got = [r for r in chargen.loadout("fighter", level, theme="x7_918") if r in themed]
+        out.that(got == start and len(start) == 1,
+                 f"at level {level} a theme gives the power it starts with and no other",
+                 f"{got} {start}")
+    shown, _ = offered(1, "x7_918")
+    out.that(not shown, "at level 1 it adds nothing to pick from", str(shown))
+    six = next(r for r in themed if themed[r].cls == "x7_918" and themed[r].level == 6)
+    shown, hand = offered(6, "x7_918", take=six)
+    _, plain = offered(6, "")
+    out.that(six in shown and six in hand and len(hand) == len(plain) + 1
+             and not any(themed[r].level > 6 for r in shown),
+             "at level 6 its level 6 power can be picked, in place of a class power",
+             f"{sorted(shown)} {len(hand)} {len(plain)}")
 
     # Every theme, because one working theme says nothing about 114.
-    dead = [th for th in themes
-            if not any(r in themed for r in chargen.loadout("fighter", 10, theme=th))]
-    out.that(not dead,
-             "every theme hands over at least one row at 10th level -- one"
-             " working theme says nothing about the other 113",
-             f"{len(dead)} dead: {dead[:4]}")
-
-    # A marked row must stay out of a hand, which is `deal`'s own rule.
-    reach = set()
+    reach: set[str] = set()
+    dead = []
     for th in themes:
-        reach |= {r for r in chargen.loadout("fighter", 10, theme=th) if r in themed}
+        # Two of the powers are at-will, and only a psionic class picks those later on.
+        mine = offered(10, th)[0] | offered(10, th, "", "psion", "")[0] | {
+            r for r in chargen.loadout("fighter", 10, theme=th) if r in themed}
+        reach |= mine
+        if not mine:
+            dead.append(th)
+    out.that(not dead, "every theme gives or offers something by level 10", str(dead[:4]))
+    out.that(not wrong, "and each power only in a slot of its own kind, at its level or later",
+             str(wrong[:4]))
     marked_in = [r for r in reach if themed[r].unfinished]
     out.that(not marked_in,
              "and no MARKED theme row is handed over -- a marked row in a"
@@ -23083,6 +23100,66 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
              "so nearly every declared theme row is reachable now, where"
              " #1282 measured none",
              f"{len(reach)} of {len(themed)}")
+
+
+def a_heros_past_is_the_players_to_choose(out: Result) -> None:
+    """A background's +2 goes to the skill picked, and a theme stays taken.
+
+    PHB2 p178: *"Gain a +2 bonus to checks with a skill associated with your
+    background."* Where the page lists two, which one is the player's. #1762, #1740.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine import chargen
+    from combat_engine.chargen import themes
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Mods, Powers
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, maker, save
+
+    past = "x6_143"
+    first, second = chargen.background_skills(past)
+
+    def answers(want: dict[str, str]) -> Any:
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            q.meant = want.get(q.key, "") in refs
+            return refs.index(want[q.key]) if q.meant else q.default
+        return answer
+
+    def told(sheet: Any, seed: int) -> tuple[list[tuple[str, int]], frozenset[str]]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        return ([(m.what, m.value) for m in world.need(eid, Mods).items
+                 if m.kind == "background"], frozenset(world.need(eid, Powers).known))
+
+    [starts] = themes.starts_with("x7_918")
+    for want in (first, second):
+        made = maker.interview(answers({
+            "background": past, "knack": want, "theme": "x7_918"}), cls="fighter", show=None)
+        with tempfile.TemporaryDirectory() as room:
+            was, save.SAVES = save.SAVES, Path(room)
+            try:
+                save.save_party(Party(sheets=[made]), "past", [])
+                back = save.load_party("past").sheets[0]
+            finally:
+                save.SAVES = was
+        seen = [told(back, seed) for seed in (1, 2, 3)]
+        out.that(all(mods == [(f"skill:{want}", 2)] for mods, _ in seen),
+                 f"the +2 is on {want}, as picked, in every fight after a save", str(seen[0][0]))
+        out.that(back.theme == "x7_918" and all(starts in known for _, known in seen),
+                 "and the theme and the power it starts with are there", back.theme)
+    plain = maker.dealt("fighter")
+    out.that(not plain.theme and bool(plain.background),
+             "a dealt hero has a background and no theme", f"{plain.theme} {plain.background}")
+    out.that(themes.lacks("x7_1003", "r7", "fighter", []).keys() == {"race", "class"}
+             and not themes.lacks("x7_1003", "r16", "wizard", [])
+             and not themes.lacks("x7_1017", "r7", "bard", ["Diplomacy"])
+             and "skill" in themes.lacks("x7_1017", "r7", "bard", []),
+             "a theme for some people, classes or skills says which is missing")
 
 
 def forgoing_a_pact_boon_ends_its_payout(out: Result) -> None:
@@ -34777,29 +34854,40 @@ def named_in_prose(out: Result) -> None:
                  f"dazed={got}")
 
 
+#: The six rows whose attack line names no defence for want of a word, and
+#: the creature each one takes off the board. #612.
+_LOST_A_DEFENCE = {
+    "m850a2": "a real attack, and its card names no defence",
+    "m3183a1": "a real attack, and its card names no defence",
+    "m4244a2": "a real attack, and its card names no defence",
+    "m3094a1": "a real attack, and its card names no defence",
+    "m2340a1": "its secondary attack prints no roll, so something is missing",
+    "m2346a1": "points to no other power, so the roll may have been its own",
+}
+
+
 def blank_defence_is_defective(out: Result) -> None:
-    """"+X vs <blank>" is malformed, and the whole entry drops. Camille, #612.
+    """A blank defence is a defect, and a roll the import pasted in is not one.
 
-    **The ruling, 2026-10-15:** *"If an attack says '+X vs. BLANK' it's
-    malformed... To be clear, this is different than something like '+X vs
-    reflex or will, whichever is lower.'"* With #600 -- a defective part
-    drops the entire compendium entry -- that makes every one of these a
-    `defect=` and takes its creature off the board.
+    **Camille's ruling, 2026-12-23, on #612:**
 
-    **I had this wrong and the correction is worth keeping.** I read the
-    blank line as importer boilerplate pasted in front of the real text,
-    retired the marker on 26 rows and called them finished. The measurement
-    behind that reading was sound and is still asserted below -- blank-defence
-    lines draw their damage from a pool of nineteen expressions where named
-    ones use over a thousand -- but the conclusion was mine to get wrong:
-    knowing *why* a line is junk does not make the row writable. The rows'
-    original docstrings said "a compendium defect rather than a number to
-    guess", which was right, and are restored.
+    > *"There is no problem with these, and it makes me concerned that others
+    > of the same pattern were excluded. The reason that these have no attack
+    > roll is because they direct to another power which does."*
 
-    The distinction the ruling draws matters and the corpus hides it: these
-    cards read `+N vs  or  (whichever is lower)` with **both** defence names
-    absent, which is the blank form with a conjunction left over -- not the
-    legitimate `vs Reflex or Will` that prints two real defences.
+    The import put a made-up roll in front of the card's own words: `+12 vs ;
+    2d6+5 damage.. The m959 makes two slam attacks.` The extra full stop is
+    the mark of it. This rule used to hold all of those as defects, under the
+    ruling of 2026-10-15 that "+X vs. BLANK" is malformed. That ruling still
+    covers a real attack that lost its defence's name, which has no such mark.
+
+    So there are three things to hold: the made-up rolls are gone from both
+    texts, the creatures that had one can be picked, and the six in
+    `_LOST_A_DEFENCE` stay out.
+
+    **The page is read here with a pattern of this rule's own**, and not with
+    `etl.monster._PASTED_ROLL`: a rule that asked the ETL what the ETL should
+    have done would agree with it whatever it did.
     """
     import re
     import sqlite3
@@ -34807,159 +34895,140 @@ def blank_defence_is_defective(out: Result) -> None:
     from html import unescape
 
     from combat_engine.content import loader
-    from combat_engine.db import SOURCE, localisation
+    from combat_engine.db import SOURCE, game, localisation
     from combat_engine.engine.dsl import REGISTRY
-
-    if not SOURCE.exists():
-        out.skip("compendium.sqlite is not on this machine, and it is never"
-                 " committed; nothing to measure")
-        return
-
-    comp = sqlite3.connect(f"file:{SOURCE}?mode=ro", uri=True)
-    loc = localisation()
-    # "+N vs" with no defence word. The `or` left behind by a blanked pair
-    # counts as blank -- that is the whole of the ruling's second sentence.
-    blank = re.compile(r"\+\s*\d+\s+vs\.?\s*(?:or\b|;|<|$)", re.I)
-
-    def line_of(ref: str) -> str:
-        name = (loc.get(ref) or {}).get("name") or ""
-        mid = re.match(r"m(\d+)a\d+", ref)
-        if not name or not mid:
-            return ""
-        got = comp.execute("SELECT Txt FROM Monster WHERE id=?",
-                           (mid.group(1),)).fetchone()
-        if not got:
-            return ""
-        found = re.search(
-            r"<b>\s*" + re.escape(name) + r"\s*</b>(.*?)</p>\s*<p[^>]*>(.*?)</p>",
-            unescape(got[0]), re.S | re.I)
-        return (re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", found.group(2))).strip()
-                if found else "")
-
-    malformed = [
-        ref for ref in REGISTRY
-        # The conjured shape too -- `m<item>c<n>a<n>` (#601, #604). The
-        # narrow spelling measured a corpus 23 rows smaller than the one
-        # this floor claims to be about.
-        if re.match(r"^m\d+(?:c\d+)?a\d+$", ref) and blank.search(line_of(ref))
-    ]
-    out.that(len(malformed) >= 50,
-             "the corpus still holds the rows this ruling is about -- the"
-             " floor, so the two assertions below cannot pass on an empty set",
-             f"{len(malformed)} rows")
-
-    # **Both blank shapes have to stay in scope, counted separately.** A
-    # floor on the total does not do it: narrowing the pattern to drop the
-    # blanked *pair* -- "vs  or  (whichever is lower)" -- left 50+ of the
-    # single-blank form behind and the rule stayed green while quietly
-    # stopping checking half its subject. A plant found that. The pair form
-    # is the one the ruling's second sentence is about, so it is the one most
-    # worth pinning.
-    pair = [r for r in malformed if re.search(r"vs\.?\s*or\b", line_of(r), re.I)]
-    lone = [r for r in malformed if r not in pair]
-    out.that(len(pair) >= 15 and len(lone) >= 15,
-             "and both blank shapes are in scope -- the bare `vs ;` and the"
-             " blanked pair `vs  or  (whichever is lower)`, which is the one"
-             " the ruling distinguishes from a real two-defence line",
-             f"{len(lone)} bare, {len(pair)} blanked pairs")
-
-    # **One named waiver, and it is a claim about the MARKUP rather than
-    # about the ruling.** `#1290` found one printed card imported under
-    # two compendium ids: `m1807`'s copy carries `+9 vs ;` with a doubled
-    # full stop, `m1179c0`'s copy of the same card carries no blank line
-    # at all. Applied to the extracted text alone, the ruling would make
-    # the same printed ability both defective and fine depending on which
-    # id a reader opened.
-    #
-    # What settles it is the sentence the fragment sits in -- *"makes a
-    # talon attack"* -- so the ability has no attack line of its own, it
-    # reuses the block's, and `+9 vs ;` is debris from the line above.
-    # `conjured.py` records the same reading as *"import junk rather than
-    # a second attack line"*. `3bca65c6`.
-    #
-    # **Camille has not ruled on the exception**, and her ruling as quoted
-    # above does not carve one out, so this is parked as a question on
-    # `#1290` rather than treated as settled. Named rather than folded
-    # into `blank`, so the matcher keeps seeing the row and the cost of
-    # being wrong is one entry.
-    waived = {
-        "m1807a1": "one printed card under two compendium ids; its own"
-                   " sentence says it makes the block's talon attack, so"
-                   " the `+9 vs ;` is debris -- #1290, 3bca65c6",
-    }
-    # **A stale waiver is red, not silent.** The `twins.py --declared-twice`
-    # lesson: an entry whose row no longer matches means either the markup
-    # was fixed (delete it) or the matcher went blind (a real fault), and
-    # only a human can say which.
-    stale = sorted(set(waived) - set(malformed))
-    out.that(not stale,
-             "every waived row is still one the matcher finds -- a waiver"
-             " the subject no longer matches is a check that may have gone"
-             " blind, which is the half a bare allowance cannot tell apart",
-             f"{len(stale)} stale: {stale}")
-
-    undeclared = [r for r in malformed
-                  if r not in waived
-                  and not getattr(REGISTRY[r], "defect", "")]
-    out.that(not undeclared,
-             "every row whose printed attack line names no defence carries"
-             " `defect=`, which is the ruling applied -- bar"
-             f" {len(waived)} named exception(s), which the arm above pins",
-             f"{len(undeclared)} do not: {undeclared[:8]}")
-
-    kept = [s for s in {r.split("a")[0] for r in malformed
-                        if r not in waived}
-            if not loader.defective(s)]
-    out.that(not kept,
-             "and every entry holding one is defective, so #600 takes the"
-             " whole creature off the board rather than the one row",
-             f"{len(kept)} entries survive: {kept[:8]}")
-
-    # ---- the entries with no row written, which is Camille's "all of them"
-    #
-    # *"Drop all of them for defect. I can review them later to see if we can
-    # bring them back in, but the answer is probably no."* 150 compendium
-    # entries have a blank attack line and only 85 have a row today, so a
-    # row-level marker cannot reach the rest -- `etl.build._malformed_attack`
-    # writes `monster.defect` at import instead, before anybody writes a row.
-    #
-    # **The 65 that are left are not a gap**: they are never imported into
-    # `game.db` at all, so there is nothing to field and nothing to drop. The
-    # assertion is that every *imported* one is marked, which is the whole of
-    # what "all of them" can mean.
-    from combat_engine.db import game
+    from combat_engine.etl.monster import parse
 
     db = game()
-    page = set()
-    for (mid, txt) in comp.execute("SELECT ID, Txt FROM Monster WHERE Txt IS NOT NULL"):
-        if blank.search(unescape(txt)):
-            page.add(f"m{mid}")
-    imported = {r["ref"] for r in db.execute("SELECT ref FROM monster")}
-    marked = {r["ref"] for r in db.execute(
-        "SELECT ref FROM monster WHERE defect IS NOT NULL")}
-    unmarked = sorted((page & imported) - marked)
-    out.that(len(page & imported) >= 50,
-             "the floor again -- there are imported blank-defence entries to"
-             " ask about",
-             f"{len(page & imported)} imported of {len(page)} on the page")
-    out.that(not unmarked,
-             "every imported entry with a blank attack line carries"
-             " `monster.defect`, including the ones with no row written --"
-             " which a row marker could never have reached",
-             f"{len(unmarked)} unmarked: {unmarked[:8]}")
-    fieldable = [r for r in marked if loader.usable(r)]
-    out.that(not fieldable,
-             "and none of them is fieldable, which is the point of the"
-             " column rather than the record",
-             f"{len(fieldable)} still usable: {fieldable[:8]}")
+    loc = localisation()
+    blank = re.compile(r"\+\s*\d+\s+vs\.?\s*(?:or\b|;|<|$)", re.I | re.M)
 
-    # ---- why the compendium looks like this, which the ruling does not
-    # ---- need but the next reader will want -----------------------------
+    # ---- what the two texts say now --------------------------------------
+    specs = {r["ref"]: r["spec"] or "" for r in db.execute(
+        "SELECT ref, spec FROM monster_power")}
+    texts = {ref: (loc.get(ref) or {}).get("rules_text") or "" for ref in specs}
+    out.that(len(specs) > 5000 and sum(1 for s in texts.values() if s) > 5000,
+             "there are cards to read in both places, so an empty answer below"
+             " means clean and not missing",
+             f"{len(specs)} specs, {sum(1 for s in texts.values() if s)} texts")
+    for where, cards in (("game.db", specs), ("names.json", texts)):
+        left = {ref for ref, text in cards.items() if blank.search(text)}
+        out.that(left == set(_LOST_A_DEFENCE),
+                 f"in {where} the only cards with a blank defence are the six"
+                 " that stay out",
+                 f"extra {sorted(left - set(_LOST_A_DEFENCE))[:8]},"
+                 f" missing {sorted(set(_LOST_A_DEFENCE) - left)}")
+
+    # **What stood around the roll is the card's and has to survive it.** One
+    # of each shape: a burst, a range with a target line, a target line alone,
+    # a blanked pair, and a card whose own damage follows the made-up one.
+    for ref, begins, ends in (
+        ("m1147a1", "Close burst 10; undead allies", "necrotic damage."),
+        ("m1522a1", "Ranged 10; targets two allies", "swap places."),
+        ("m2085a1", "Grabbed target only; 1d8 + 5", "damage."),
+        ("m105a2", "Close burst 1; automatic hit; 2d8 acid", "(save ends)."),
+        ("m959a1", "The m959 makes two slam", "attacks."),
+    ):
+        body = specs.get(ref, "").split("\n", 1)[-1].strip()
+        out.that(body.startswith(begins) and body.endswith(ends),
+                 f"{ref} lost the made-up roll and nothing else", f"{body!r}")
+
+    # ---- the six stay out ------------------------------------------------
+    offered: dict[int, set[str]] = {}
+
+    def offers(creature: str) -> bool:
+        """Is it one of the creatures `pick` would put in a fight?"""
+        row = db.execute("SELECT level, minion FROM monster WHERE ref = ?",
+                         (creature,)).fetchone()
+        key = row["level"] * 2 + bool(row["minion"])
+        if key not in offered:
+            offered[key] = set(loader.pick(
+                row["level"], limit=0, minion=bool(row["minion"])))
+        return creature in offered[key]
+
+    column = {r["ref"]: r["defect"] for r in db.execute(
+        "SELECT ref, defect FROM monster")}
+    for ref, why in _LOST_A_DEFENCE.items():
+        creature = ref.rsplit("a", 1)[0]
+        held = (bool(REGISTRY[ref].defect), bool(column.get(creature)),
+                not loader.usable(creature), not offers(creature))
+        out.that(all(held),
+                 f"{ref} keeps its creature off the board: {why}",
+                 f"(row, column, usable, pick) hold it: {held}")
+    marked = {ref for ref, p in REGISTRY.items()
+              if re.match(r"m\d", ref) and "defence" in (p.defect or "")}
+    out.that(marked == set(_LOST_A_DEFENCE),
+             "and no other row is refused for a missing defence",
+             f"extra {sorted(marked - set(_LOST_A_DEFENCE))[:8]},"
+             f" missing {sorted(set(_LOST_A_DEFENCE) - marked)}")
+
+    # ---- the rest are back -----------------------------------------------
+    if not SOURCE.exists():
+        out.skip("compendium.sqlite is not on this machine, and it is never"
+                 " committed; nothing to say which creatures had a made-up roll")
+        return
+    comp = sqlite3.connect(f"file:{SOURCE}?mode=ro", uri=True)
+    # Up to 80 characters from the blank to the doubled stop, or to a stop
+    # straight after a semicolon. No sentence end may come between them.
+    pasted = re.compile(
+        r"\+\s*\d+\s+vs\.?\s*(?:or\s*\([^)]*\)\s*)?;"
+        r"(?:\s*\.|[^.;]{0,80}\.\s*\.)", re.I)
+    page: set[str] = set()
+    pages = []
+    for mid, txt in comp.execute(
+            "SELECT ID, Txt FROM Monster WHERE Txt IS NOT NULL"):
+        plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", unescape(txt)))
+        pages.append(plain)
+        if pasted.search(plain):
+            page.add(f"m{mid}")
+    stay = {ref.rsplit("a", 1)[0] for ref in _LOST_A_DEFENCE}
+    back = sorted((page & set(column)) - stay)
+    out.that(len(back) >= 79,
+             "the pages still show the creatures this ruling is about -- the"
+             " floor, so the next lines cannot pass on an empty set. One more,"
+             " `m1179c0`, is printed on an item's page",
+             f"{len(back)} of {len(page)} on the page")
+    # The lines above read the last build. This asks today's import, so the
+    # strip cannot be lost and go unseen until somebody builds again.
+    for ref, bare in (("m959a1", False), ("m2085a1", False),
+                      ("m2340a1", True), ("m3094a1", True)):
+        mid = int(ref[1:].split("a")[0])
+        txt = comp.execute("SELECT Txt FROM Monster WHERE ID = ?",
+                           (mid,)).fetchone()[0]
+        at = int(ref.rsplit("a", 1)[1])
+        spec = next(a.spec for a in parse(mid, txt).abilities if a.index == at)
+        out.that(bool(blank.search(spec)) is bare,
+                 f"read off its page now, {ref} "
+                 + ("still shows its blank defence" if bare
+                    else "comes out with no made-up roll"),
+                 f"{spec[-120:]!r}")
+    for creature in [*back, "m1179c0"]:
+        if column[creature] or loader.defective(creature):
+            out.that(False, f"{creature} is no longer called defective",
+                     f"{column[creature]!r} {loader.defective(creature)!r}")
+    lost = [m for m in back if not loader.usable(m)]
+    out.that(not lost and loader.usable("m1179c0"),
+             "every creature whose only fault was a made-up roll is fit to"
+             " put on a board", f"{len(lost)} are not: {lost[:8]}")
+    # `pick` asks two things more. Every power on the card must be written: a
+    # creature short of that is unfinished and not defective. And a creature
+    # something else calls up is not an encounter.
+    called = {r["ref"] for r in db.execute(
+        "SELECT ref FROM monster WHERE conjuration = 1")}
+    waiting = {m for m in back if loader.load(m).missing or loader.unfinished(m)}
+    due = [m for m in back if m not in waiting | called]
+    unpicked = [m for m in due if not offers(m)]
+    out.that(not unpicked and len(due) >= 60,
+             "and `pick` offers every one whose other powers are all written",
+             f"{len(due)} due, {len(waiting)} waiting on another power,"
+             f" wrongly left out: {unpicked[:8]}")
+
+    # ---- how to tell the import made these up -----------------------------
     line = re.compile(r"\+(\d+)\s+vs\.?\s*([A-Za-z]*)\s*(or)?[^;<]*;\s*([^.<]*?)damage\.")
     pool: Counter[str] = Counter()
     named: Counter[str] = Counter()
-    for (txt,) in comp.execute("SELECT Txt FROM Monster WHERE Txt IS NOT NULL"):
-        for m in line.finditer(unescape(txt)):
+    for plain in pages:
+        for m in line.finditer(plain):
             dice = re.sub(r"\s+", "", m.group(4))
             (pool if m.group(2) in ("", "or") else named)[dice] += 1
     if sum(pool.values()) < 20 or sum(named.values()) < 200:
@@ -34967,11 +35036,10 @@ def blank_defence_is_defective(out: Result) -> None:
         return
     out.that(len(pool) < len(named) / 10,
              "a blank-defence line's damage comes from a tiny pool where a"
-             " named one's does not -- which is how the malformation got into"
-             " the source, and is why it is not a row fault to fix",
+             " named one's does not, which is how these were known to be the"
+             " import's and not the card's",
              f"{len(pool)} distinct over {sum(pool.values())} lines against"
              f" {len(named)} over {sum(named.values())}")
-
 
 
 def area_or_close_is_one_set(out: Result) -> None:
@@ -69260,17 +69328,9 @@ def a_row_that_stands_in_for_a_basic_on_its_own_card(out: Result) -> None:
                  " an implementation that conflated the two would fail",
                  f"{basics_of(world, me)}")
 
-    # -- the third row is correct and unobservable, which is said ---------
-    # `m3547a1` carries the same declaration. Its stat block is **defective**
-    # -- `m3547a2`'s printed attack line names no defence -- so `usable`
-    # refuses every row of the creature and `basic_options` drops it before
-    # the field is consulted. That is a fact about the compendium entry and
-    # not about this field, and asserting the row's absence here would be
-    # asserting the defect.
+    # -- the third row ----------------------------------------------------
     out.that(REGISTRY["m3547a1"].instead_of_basic == "charge",
-             "the third row of the family declares it too, and is refused in"
-             " play for an unrelated reason: its stat block is defective, so"
-             " the menu never reaches the field",
+             "the third row of the family declares it too",
              f"{REGISTRY['m3547a1'].instead_of_basic!r}")
 
     # -- and the empty declaration must not answer the empty window -------
@@ -83644,10 +83704,12 @@ def a_dead_trigger_ref_is_one_compared_to_the_power(out: Result) -> None:
              " its getsource is the @power call and does not parse, so an"
              " ast walk alone loses this row silently",
              f"{sorted(read('f1319'))}")
-    out.that("m1996a1" in read("m1996a2"),
+    # `m1798a2` and not `m1996a2`: that one was the last dead trigger on the
+    # list below, and it now reads `granted_via` (#612).
+    out.that("m1798a1" in read("m1798a2"),
              "and the `getattr(ev, \"power\", \"\") == ...` spelling,"
              " which an ast.Attribute test does not see",
-             f"{sorted(read('m1996a2'))}")
+             f"{sorted(read('m1798a2'))}")
     # **`f1060` and not `f1025` or `f1665`.** Both of those were rows
     # `#1409` went on to fix, and this assertion was re-keyed off the
     # first onto the second and went red again when the second landed --
@@ -85968,6 +86030,81 @@ def a_trap_lands_its_printed_burn(out: Result) -> None:
     out.that(nothing == [],
              "and a trap with no printed rider lays none -- 540 of the 631",
              f"{nothing}")
+
+
+def a_trap_deals_the_kind_of_damage_it_prints(out: Result) -> None:
+    """#2005. A trap printing "1d10 poison damage" had no damage at all, and
+    one that did have a number dealt it as no kind, so a creature that
+    resists fire took all of a fire trap.
+
+    The board halves are `terrain.arm`, which is what lays one in play, and
+    `traps.fire`, which is what sets it off.
+    """
+    import json
+    import random
+
+    from combat_engine.content import terrain
+    from combat_engine.db import game
+    from combat_engine.engine import traps
+    from combat_engine.engine.components import Defences, Health, Position, Trap
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import DamageType
+
+    rows = {r["ref"]: (r["damage"], r["damage_types"]) for r in game().execute(
+        "SELECT ref, damage, damage_types FROM trap")}
+    out.that(rows["t:8"] == ("1d10", '["poison"]'),
+             "t:8 prints 1d10 poison damage", f"{rows['t:8']}")
+    out.that(rows["t:6"] == ("1d8+3", None),
+             "t:6 prints 1d8 + 3 and names no kind", f"{rows['t:6']}")
+    out.that(rows["t:418"][1] == '["cold", "necrotic"]',
+             "t:418 prints two kinds at once and keeps both", f"{rows['t:418']}")
+    out.that(rows["t:298"] == ("2d8+5", '["force"]'),
+             "t:298's number is its Hit line's own, not the fall after it",
+             f"{rows['t:298']}")
+    out.that(all(rows[r] == (None, None) for r in ("t:13", "t:401", "t:49")),
+             "a list to pick from, a table to roll on and a trap with two "
+             "attacks each stay blank", f"{[rows[r] for r in ('t:13', 't:401', 't:49')]}")
+
+    def lost(kinds: tuple[str, ...], resists: dict[DamageType, int]) -> int:
+        world, me, _ = _board("m145a0", 1)
+        foe = sorted(enemies(world, me))[0]
+        world.add(foe, Defences(resist=dict(resists)))
+        where = must(world.get(foe, Position), "the foe stands").square
+        eid = world.spawn(Position(square=where), Trap(
+            ref="t:drv", attack=99, defence="reflex", damage="1d1+9",
+            damage_types=kinds))
+        health = must(world.get(foe, Health), "the foe has hit points")
+        health.max_hp = health.hp = before = 50
+        traps.fire(world, eid, foe, by=me, why="drivers")
+        return before - health.hp
+
+    fire, cold = DamageType.FIRE, DamageType.COLD
+    out.that(lost((), {fire: 6}) == 10, "no kind printed: all 10 land",
+             f"{lost((), {fire: 6})}")
+    out.that(lost(("fire",), {fire: 6}) == 4,
+             "a fire trap against resist 6 fire: 4 land", f"{lost(('fire',), {fire: 6})}")
+    out.that(lost(("fire",), {cold: 6}) == 10,
+             "resisting something else does not help", f"{lost(('fire',), {cold: 6})}")
+    out.that(lost(("fire", "cold"), {fire: 6}) == 10,
+             "two kinds at once: resisting one of them is not enough",
+             f"{lost(('fire', 'cold'), {fire: 6})}")
+    out.that(lost(("cold", "fire"), {fire: 6, cold: 3}) == 7,
+             "and resisting both shrugs off the smaller",
+             f"{lost(('cold', 'fire'), {fire: 6, cold: 3})}")
+
+    # What a board really lays carries the page's own kind.
+    seen = 0
+    for seed in range(40):
+        world, me, _ = _board("m145a0", 1)
+        where = must(world.get(me, Position), "somebody stands").square
+        eid = terrain.arm(world, where, level=8, pick=random.Random(seed))
+        trap = world.need(eid, Trap)
+        said = json.loads(rows[trap.ref][1] or "[]")
+        seen += bool(said)
+        if list(trap.damage_types) != said:
+            out.that(False, "an armed trap carries its row's kinds",
+                     f"{trap.ref}: {trap.damage_types} against {said}")
+    out.that(seen > 5, "and boards do lay traps that print one", f"{seen} of 40")
 
 
 def through_this_implement_is_narrowed(out: Result) -> None:
@@ -103804,6 +103941,254 @@ def a_loss_can_ask_for_one_more_success_later(out: Result) -> None:
              f"{wrong}")
 
 
+def a_question_gets_the_note_that_answers_it(out: Result) -> None:
+    """Asked something, the person asked answers it from a note, or puts it off.
+
+    One small call picks the note that answers and a second looks at it again.
+    Then the person's answer is written by itself. **What the party has not
+    reached, and what the person hides, go to those checks and never to the
+    call that writes.** #1917, #1915.
+
+    The picks are canned here. How often a model picks right is measured on
+    #1917; this is what the engine does with each.
+    """
+    from dataclasses import replace
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import hearsay, llm, tabletalk
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as tbl
+
+    lodges = "Odrick lodges by the north gate."
+    secret = "Odrick poisoned the well."
+    hint = "The well was dug by Odrick (see page 12)."
+    rules = "Spotting Odrick takes a DC 15 Perception check."
+    tie = "Odrick owes money to Vessna."
+    facts = [gr.Fact(t, "page", where=w, quote=t, common=c) for t, w, c in (
+        (lodges, "p1", False), (secret, "p9", False), (hint, "p30", True),
+        (rules, "p1", True), (tie, "p9", False))]
+    module = mod.parse({
+        "id": "probeQ", "party_level": 1, "party_size": 2, "start": "t",
+        "scenes": [{
+            "id": "t", "kind": "roleplay", "name": "T", "sets": "Dinner.",
+            "exits": ["u"], "max_beats": 3, "_pages": "1-2",
+            "npcs": [{"name": "Halvard", "wants": "an answer",
+                      "looks": "a cook"}]},
+            {"id": "u", "kind": "roleplay", "sets": "A well.", "exits": [],
+             "_pages": "9"}]}, Path("<driver>"))
+    scene = module.scene("t")
+
+    def canon(sort: bool = True) -> gr.Graph:
+        made = gr.Graph()
+        made.add(gr.Entity(id="odrick", name="Odrick", kind="person", facts=[
+            replace(f, common=f.common if sort else None) for f in facts],
+            links=(("owes", "vessna"),)))
+        made.add(gr.Entity(id="vessna", name="Vessna", kind="person"))
+        return made
+
+    party = run_mod.Party.of(["fighter", "cleric"], level=1, seed=3)
+    board = tbl.lay(party, seed=23)
+
+    class Game:
+        """One scene with a canned model, keeping what each call was sent."""
+
+        def __init__(self, visited: tuple[str, ...] = (), *,
+                     sort: bool = True, hides: str = "") -> None:
+            self.camp = run_mod.Campaign(module="probeQ", scene="t",
+                                         party=party)
+            self.camp.visited = list(visited)
+            run_mod._CANON["probeQ"] = self.canon = canon(sort)
+            self.playing = bt.Playing(
+                scene=replace(scene, npcs=tuple(
+                    replace(n, hides=(hides,) if hides else ())
+                    for n in scene.npcs)),
+                canon=self.canon, told=gr.Graph(),
+                may_say=run_mod._may_say(self.camp, module))
+            self.picks: list[str] = []
+            self.dm: list[str] = []
+
+        def ask(self, said: str, *, pick: str = "", reply: str = "",
+                own: bool = False,
+                verdict: str = "nothing in the record about it") -> bt.Beat:
+            """Say it, have the note holding `pick` chosen, get `reply`."""
+            def canned(role: Any, messages: list[dict], schema: dict, *,
+                       tag: str = "") -> dict:
+                del role, tag
+                sent = messages[-1]["content"]
+                if "note" in schema["properties"]:
+                    self.picks.append(sent)
+                    if pick:
+                        for line in sent.splitlines():
+                            if pick in line:
+                                return {"note": line.split(".")[0]}
+                    return {"note": "none"}
+                if "wants" in schema["properties"]:
+                    fits = pick and pick in sent.partition("THE NOTE:")[2]
+                    return {"verdict": bt._FIT[0 if fits else 1]}
+                if "about" in schema["properties"]:
+                    return {"about": bt._OWNS[0 if own else 1]}
+                if "verdict" in schema["properties"]:
+                    return {"record_line": "", "verdict": verdict}
+                return {}
+
+            def speaks(role: Any, messages: list[dict], *_a: Any,
+                       **_k: Any) -> str:
+                del role
+                self.dm.append("\n".join(m["content"] for m in messages))
+                return reply or '"I could not say."'
+
+            class Quiet(bt.Director):
+                def match(self, *_a: Any, **_k: Any) -> dict:
+                    return {}
+
+            with patch.object(llm, "structured", canned), \
+                    patch.object(llm, "chat", speaks):
+                made = bt.one_beat(
+                    self.playing, board,
+                    [bt.Actor(0, "Sten", "fighter", "human")],
+                    Quiet(roles=llm.ROLES), party_level=1,
+                    ask_human=lambda _a, _s: (said, ""))
+                bt.collect_kept(self.playing)
+            return made
+
+        def kept(self) -> list[str]:
+            return [f.text for e in self.playing.told.entities.values()
+                    for f in e.facts]
+
+    was = run_mod._CANON.get("probeQ")
+    try:
+        known = Game()
+        gate = '"By the north gate."'
+        answered = known.ask("Where does Odrick lodge?", pick=lodges,
+                             reply=gate)
+        out.that(len(known.dm) == 1 and f"THE ANSWER: {lodges}" in known.dm[0]
+                 and "Where does Odrick lodge?" in known.dm[0],
+                 "whoever is asked is told the question and the note that "
+                 "answers it", known.dm[0][-500:])
+        out.that(answered.reaction == 'Halvard says, "By the north gate."',
+                 "and the player reads who said it and what they said, with "
+                 "nothing after it", answered.reaction)
+        out.that(not any(x in sent for sent in known.dm
+                         for x in (secret, tie, "Vessna")),
+                 "nothing from a page the party has not reached is sent to the "
+                 "writer, nor who else he is tied to")
+        out.that(secret in known.picks[0],
+                 "which only the call that picks a note is shown")
+        out.that("page 12" not in known.dm[0] and "DC 15" not in known.dm[0]
+                 and "The well was dug by Odrick" in known.dm[0],
+                 "a page number and a rule never reach the writer, and the "
+                 "rest of the sentence does", known.dm[0][-500:])
+
+        later = Game()
+        made = later.ask("Did Odrick poison the well?", pick=secret,
+                         reply='"Odrick has a wooden leg."')
+        out.that(later.dm == [] and made.intents[0].says in bt.NOT_YET
+                 and made.intents[0].says in made.reaction,
+                 "a question the book answers later is put off in fixed words, "
+                 "and nothing is asked to write one",
+                 f"{later.dm} {made.reaction}")
+        out.that(later.kept() == [] and made.intents[0].unsaid == "later",
+                 "and nothing is kept from a put-off", f"{later.kept()}")
+
+        there = Game(("t", "u"))
+        there.ask("Did Odrick poison the well?", pick=secret, reply='"He did."')
+        out.that(f"THE ANSWER: {secret}" in there.dm[0],
+                 "once the party has been to that page the answer is given",
+                 there.dm[0][-300:])
+
+        crime = "Halvard keeps stolen barrels in the cellar."
+        sly = Game(hides=crime)
+        shifty = sly.ask("What is in the cellar?", pick=crime,
+                         reply='"Stolen barrels."')
+        out.that(sly.dm == [] and shifty.intents[0].says in bt.PUT_OFFS,
+                 "what somebody hides is put off too, and never sent to the "
+                 "writer", f"{sly.dm} {shifty.reaction}")
+
+        plain = Game()
+        plain.ask("Odrick sent us.")
+        out.that(not plain.picks and len(plain.dm) == 1
+                 and secret not in plain.dm[0],
+                 "a line that asks nothing goes to the DM as before, and still "
+                 "gives nothing away")
+
+        loose = Game(sort=False)
+        loose.ask("Odrick sent us.")
+        out.that(loose.playing.may_say is None and secret in loose.dm[0]
+                 and "connected to: Vessna" in loose.dm[0]
+                 and "not sorted" in hearsay.warn(loose.canon)
+                 and not hearsay.warn(known.canon),
+                 "a book nobody has sorted holds nothing back, and says so")
+        old = gr.Fact("It was Tuesday.", "page", where="before:p60")
+        out.that(known.playing.may_say is not None
+                 and known.playing.may_say(old),
+                 "a book the party finished is open, whatever its page")
+
+        # -- made up, and asked twice
+        cot = "I sleep on a cot in the cellar."
+        twice = Game()
+        first = twice.ask("Where do you sleep?", own=True, reply=f'"{cot}"')
+        again = twice.ask("Where do you sleep?", own=True,
+                          reply='"I sleep in the barn."')
+        out.that(cot in first.reaction and again.reaction == first.reaction
+                 and len(twice.dm) == 1,
+                 "somebody may make up a small thing about themself, and asked "
+                 "again says the same words, with no second call",
+                 f"{first.reaction} then {again.reaction}")
+        twice.ask("Is it cold where you sleep?", own=True, reply='"I am used to it."')
+        out.that(cot in twice.dm[1].partition("ALREADY SAID")[2],
+                 "and asked something near it they are held to it",
+                 twice.dm[1][-400:])
+        cat = Game().ask("Is there a cat?", reply='"She is called Pim."')
+        out.that("Pim" not in cat.reaction and "do not know" in cat.reaction,
+                 "a fact about anything else is not made up: they do not know",
+                 cat.reaction)
+        dog = '"He lodges there with a blind dog."'
+        kept = {}
+        for verdict in bt._COMPARED[2], bt._COMPARED[0]:
+            game = Game()
+            game.ask("Where does Odrick lodge?", pick=lodges, reply=dog,
+                     verdict=verdict)
+            kept[verdict] = "blind dog" in " ".join(game.kept())
+        out.that(list(kept.values()) == [True, False],
+                 "what an answer adds to its note is kept, and one that only "
+                 "repeats the note is not", f"{kept}")
+
+        # -- what the player reads
+        said = Game().ask(
+            "Odrick sent us.",
+            reply='"By the north gate," Halvard says. See page 31 of '
+                  'Adventure Book One. Sten nods slowly. Halvard shrugs.'
+        ).reaction
+        out.that("page 31" not in said and "Book" not in said
+                 and "north gate" in said and "Halvard shrugs." in said,
+                 "a reply that talks about the book loses that sentence and "
+                 "no other", said)
+        out.that("Sten nods" not in said,
+                 "and so does one that acts for the player", said)
+        out.that(tabletalk.told("The PCs may trust him. He hits for +5 bonus "
+                                "damage. A PC could follow.")
+                 == "The party may trust him. One of the party could follow.",
+                 "the book's word for the party is changed, not cut",
+                 tabletalk.told("The PCs may trust him. A PC could follow."))
+        diary = 'He taps page 31. "It is all in the ledger, on page 31."'
+        out.that(tabletalk.said(diary) == diary,
+                 "a page of somebody's ledger is left alone",
+                 tabletalk.said(diary))
+        logged = bt.as_json(known.playing)[0]["intents"][0]
+        out.that(logged.get("note") == lodges and logged.get("asks"),
+                 "and the log says what was asked and which note was given",
+                 f"{logged}")
+    finally:
+        board.strike()
+        run_mod._CANON.pop("probeQ", None)
+        if was is not None:
+            run_mod._CANON["probeQ"] = was
+
+
 def what_one_campaign_makes_up_stays_in_it(out: Result) -> None:
     """Two campaigns of one adventure do not share inventions. #1920.
 
@@ -113730,17 +114115,9 @@ def a_split_creature_halves_its_hit_points_and_shares_an_initiative(
     never acts. **'Splits into two'** and every summoner print this"* --
     with `after=` for the printed shared initiative.
 
-    **Driven through the body, not through `use`, and the reason is the
-    block rather than the row.** `m1981a1`'s printed attack line names no
-    defence, so the *whole stat block* is entry-defective -- `usable`
-    answers *"the compendium is missing what this row needs"* and `pick`
-    never fields the creature. So `audit` reports `DEFECT` rather than a
-    verdict and no board can exercise this clause.
-
-    That makes this rule the only gate the row has, and it is worth
-    having: the code is right and will run the moment the defect clears,
-    and nothing else would notice it rotting. What it does **not** claim
-    is that the clause reaches play today -- it does not.
+    Driven through the body and not through `use`, so the hit points it
+    halves are the ones set below. The creature was out of play for a while
+    over a sibling row; it is back since #612.
     """
     from combat_engine.content import loader as _loader
     from combat_engine.engine.cast import Cast
@@ -136706,30 +137083,75 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     m, c = start([fight(1, "f2"), fight(2, "t", asleep="You dream of water."),
                   talk("f3"), fight(3, "")])
     run_mod.step(c, m, record=False)
-    early = run_mod.rest(c, m, night=True)
-    out.that(
-        early.outcome == "refused" and c.rests == 0,
-        "one fight into the day is too soon to sleep again",
-        f"{early.outcome}, {[str(x) for x in early.lines]}",
-    )
-    run_mod.step(c, m, record=False)
     tire(c)
-    c.encounters = 2
+    c.encounters = 1
     slept = run_mod.rest(c, m, night=True)
     out.that(
         all(s.hp is None and s.surges is None and not s.spent
             for s in c.party.sheets)
         and (c.rests, c.encounters) == (1, 0)
-        and heard(slept, "You dream of water.") == 1,
-        "asked for after two, a night gives everything back, starts the count "
-        "to a milestone again, and says what the page says happens",
+        and heard(slept, "You dream of water.") == 0,
+        "one hard fight is enough to sleep on: a night gives everything back "
+        "and starts the count to a milestone again",
         f"{worn(c)}, nights {c.rests}, encounters {c.encounters}",
     )
     again = run_mod.rest(c, m, night=True)
     out.that(
         again.outcome == "refused" and c.rests == 1,
-        "and a second straight after is refused",
+        "and a second with nothing done since is the same night",
         f"{again.outcome}, nights {c.rests}",
+    )
+    run_mod.step(c, m, record=False)
+    second = run_mod.rest(c, m, night=True)
+    out.that(
+        second.outcome != "refused" and c.rests == 2
+        and heard(second, "You dream of water.") == 1
+        and any("Night 2 of this adventure" in str(x) for x in second.lines)
+        and not heard(second, "Night 2"),
+        "a second after another fight is not refused, says what the page says "
+        "happens, and is counted in the log and not to the players",
+        f"{second.outcome}, {[str(x) for x in second.lines]}",
+    )
+
+    # -- worn out ------------------------------------------------------------
+    def wear(surges: int, most: int = 8, **more: Any) -> tuple[int, Any, Any]:
+        """Fight twice with the first hero left at `surges`; times it is said."""
+        m, c = start([fight(1, "f2", **more), fight(2, "f3", **more),
+                      fight(3, "")])
+        told = 0
+        real = run_mod.worn_out
+
+        def spent(campaign: Any) -> int:
+            for k, sheet in enumerate(campaign.party.sheets):
+                sheet.surges = surges if k == 0 else most
+                sheet.max_surges = most
+                sheet.hp = max(1, sheet.hp or 1)
+            return real(campaign)
+
+        run_mod.worn_out = spent  # ty: ignore[invalid-assignment]
+        try:
+            for _ in range(2):
+                told += heard(run_mod.step(c, m, record=False), "worn out")
+        finally:
+            run_mod.worn_out = real
+        return told, c, m
+
+    said_, tired, tired_m = wear(2)
+    out.that(
+        (said_, wear(3)[0], wear(2, 2)[0]) == (1, 0, 0),
+        "a hero at two surges is said to be worn out, once and not after every "
+        "fight; one at three is not, nor one who never has more than two",
+        f"{said_}",
+    )
+    out.that(
+        wear(2, no_night="They will find you.")[0] == 0,
+        "and not where the page would refuse the night",
+    )
+    back = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(tired))))
+    run_mod.rest(tired, tired_m, night=True)
+    out.that(
+        back.told_worn and not tired.told_worn,
+        "having said so is saved with the game, and a night clears it",
     )
     m, c = start([fight(1, "f2"), fight(2, "f3", no_night="They will find you."),
                   fight(3, "")])
@@ -136775,13 +137197,13 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     )
     # **The DM is told the answer before it writes a word**, or it describes a
     # night that never came. What it is handed, caught on the wire.
-    def handed(line: str, **more: Any) -> tuple[str, Any, Any]:
+    def handed(*line: str, **more: Any) -> tuple[str, Any, Any]:
         m, c = start([fight(1, "f2"), fight(2, "t"), talk("f3", **more),
                       fight(3, "")])
         run_mod.step(c, m, record=False)
         run_mod.step(c, m, record=False)
         c.control = ["human"] * len(c.party.sheets)
-        said = iter([line])
+        said = iter(line)
         sent: list[str] = []
         real = llm.chat
 
@@ -136823,8 +137245,44 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "and is not told in the same breath that asking came to nothing",
         f"{[x for x in yes.splitlines() if 'Fighter' in x]}",
     )
+    # **Asking whether they may is not lying down.** It is told yes or no from
+    # the page, and not by somebody in the scene: "I do not know." #1917.
+    may = run_mod.REST_MAY["night"]
+    asked_p, asked_m, asked_c = handed("Can we sleep here tonight?")
+    out.that(
+        may in asked_p and run_mod.REST_YES["night"] not in asked_p
+        and asked_c.rests == 0 and asked_c.wants_rest == ""
+        and "THEY ASK YOU" not in asked_p
+        and heard(asked_m, "Oda nods.") > 0
+        and heard(asked_m, "You could sleep here") == 1
+        and heard(went, "You will sleep here") == 1,
+        "asked whether they may sleep, the DM is told they may and to offer "
+        "it, the game says so itself, and nobody sleeps",
+        f"nights {asked_c.rests}; {asked_p[-200:]!r}",
+    )
+    nope_p, _m, nope_c = handed("Can we sleep here tonight?",
+                                no_night="They will find you.")
+    out.that(
+        run_mod.REST_NO + "They will find you." in nope_p
+        and may not in nope_p and nope_c.rests == 0,
+        "where the page forbids it, asking gets the page's reason",
+        f"{nope_p[-200:]!r}",
+    )
+    then = {x: handed("Can we sleep here tonight?", x, max_beats=2)[2].rests
+            for x in ("Yes, please.", "Let's go.", "Who owns this place?")}
+    out.that(
+        list(then.values()) == [1, 0, 0],
+        "a yes takes the offer up, and nothing else does", f"{then}",
+    )
+    both_p, both_m, _c = handed("Let's get some sleep. Who owns this place?")
+    out.that(
+        run_mod.REST_YES["night"] in both_p and "THEY ASK YOU" in both_p
+        and heard(both_m, "Oda says") == 1 and heard(both_m, "Oda nods.") == 1,
+        "and a question beside it is answered as well",
+        f"{[str(x) for x in both_m.lines][:6]}; {both_p[-200:]!r}",
+    )
     # Its own words never reach the DM, so what is looked for is the page.
-    plain_p, _made, _c = handed("What about the rest of the gold?")
+    plain_p, _made, _c = handed("Share out the rest of the gold.")
     out.that(
         "ASKED TO" not in plain_p and "asked to rest" not in plain_p
         and "ATTEMPTED ONLY" in plain_p and "Oda: wants company." in plain_p,
@@ -140290,6 +140748,67 @@ def a_revisited_scene_does_not_raise_the_creatures_it_lost(
         f"{twice_over}",
     )
 
+    # -- the ones who joined late stay dead too, #2019 ---------------------
+    LATE = {**ROOM, "foes": [
+        {"count": 2, "role": "soldier", "rank": "standard"},
+        {"count": 2, "role": "brute", "rank": "standard", "at": 2}]}
+
+    def late(cleared: dict[str, int]) -> run_mod.Step:
+        module = mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 5,
+             "start": "room", "scenes": [LATE]}, Path("<driver>"))
+        campaign = run_mod.begin(module, seed=11)
+        if cleared:
+            campaign.cleared = {"room": dict(cleared)}
+        return run_mod.step(campaign, module, record=False)
+
+    whole = late({})
+    out.that(
+        len(whole.enemies) == 2 and len(whole.arrived) == 2
+        and len({*whole.enemies, *whole.arrived}) == 4,
+        "the control: on a first visit two start and two more join, all "
+        "four of them different creatures",
+        f"started {whole.enemies}, joined {whole.arrived}",
+    )
+    if len({*whole.enemies, *whole.arrived}) == 4:
+        dead_one, alive_one = whole.enemies
+        came_one, came_two = whole.arrived
+        back = late({dead_one: 1, came_one: 1, came_two: 1})
+        out.that(
+            back.enemies == [alive_one] and back.arrived == [],
+            "a creature that joined late and died does not join again when "
+            "the party comes back",
+            f"started {back.enemies}, joined {back.arrived}",
+        )
+        back = late({dead_one: 1, came_one: 1})
+        out.that(
+            back.enemies == [alive_one] and back.arrived == [came_two],
+            "and one that joined late and lived is still there to meet",
+            f"started {back.enemies}, joined {back.arrived}",
+        )
+        back = late({dead_one: 1, alive_one: 1, came_one: 1})
+        out.that(
+            back.outcome != "skipped" and back.enemies == [came_two],
+            "with everybody who started it dead, the late one who lived is "
+            "who is in the room -- it is not called clear",
+            f"{back.outcome}, started {back.enemies}, joined {back.arrived}",
+        )
+        back = late({r: 1 for r in (*whole.enemies, *whole.arrived)})
+        out.that(
+            back.outcome == "skipped",
+            "and with all four dead the room is clear",
+            f"{back.outcome}, started {back.enemies}, joined {back.arrived}",
+        )
+    from combat_engine.story.reflavour import Reflavour, Wave
+    each = Wave(at=2, every=1, until=4, refs=("mX",), flavour=Reflavour())
+    left, dead = run_mod.still_to_come([each], {"mX": 3}, ["mX"])
+    out.that(
+        [w.at for w in left] == [4] and dead == ["mX", "mX"],
+        "one that comes every round for three rounds, with one death spent "
+        "on the opening board and two left over, comes once more",
+        f"rounds {[w.at for w in left]}, dead {dead}",
+    )
+
     # -- and it survives being written down --------------------------------
     back = save_mod.from_dict(save_mod.to_dict(first))
     out.that(
@@ -141646,6 +142165,124 @@ def a_feat_named_in_monster_prose_resolves_to_the_feat(out: Result) -> None:
         " bare-name key rewrote the ability's own sentence to the feat on a"
         " posed page",
         f"{[r[0] for r in other]}",
+    )
+
+
+def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
+    """A page prices its traps, and a scene could not name one. #2002.
+
+    So play armed random ones, and a fight was worth less than its page says.
+    `t:140` has every number it needs. `t:131` prints no damage.
+    """
+    from copy import copy
+    from pathlib import Path
+
+    from combat_engine.content.terrain import lay_named
+    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.story import cast_list, field_encounter, intake, xp
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    good, bare = "t:140", "t:131"
+
+    def raw(traps: list, kind: str = "combat") -> dict:
+        scene: dict = {"id": "fight", "kind": kind, "name": "F", "exits": [],
+                       "traps": traps}
+        if kind == "combat":
+            scene |= {"xp": 400, "foes": [
+                {"count": 1, "role": "soldier", "rank": "minion"}]}
+        return {"id": "probe", "party_level": 5, "party_size": 4,
+                "start": "fight", "scenes": [scene]}
+
+    def played(traps: list) -> tuple[Any, Any, Any]:
+        built = mod.parse(raw(traps), Path("<driver>"))
+        campaign = run_mod.begin(built, seed=3)
+        was = campaign.party.sheets[0].xp
+        step = run_mod.step(campaign, built, record=False)
+        return step, campaign.party.sheets[0].xp - was, built
+
+    plain, plain_xp, _ = played([])
+    step, paid, built = played([{"name": good, "count": 2}])
+    out.that(
+        step.armed == [good, good] and step.traps == 2,
+        "a scene that names two traps has those two on its board and no others",
+        f"{step.armed}, {step.traps} on the board",
+    )
+    worth = xp.for_traps([good, good])
+    out.that(
+        plain.outcome == step.outcome == "won" and worth > 0
+        and paid == (xp.for_creatures(step.enemies) + worth) // 4
+        and plain_xp == xp.for_creatures(plain.enemies) // 4,
+        "winning pays the traps' printed XP once, on top of the creatures'",
+        f"{paid} each with them, {plain_xp} without, traps worth {worth}",
+    )
+
+    lost = copy(step)
+    lost.outcome, lost.lines = "lost", []
+    again = run_mod.begin(built, seed=3)
+    before = again.party.sheets[0].xp
+    run_mod.reward(again, built, built.scene("fight"), lost)
+    out.that(
+        again.party.sheets[0].xp == before,
+        "losing the fight pays nothing for its traps",
+        f"{again.party.sheets[0].xp - before} each",
+    )
+
+    for name, why in ((bare, "whose row prints no damage"),
+                      ("Wobbling Gong", "that nobody has heard of")):
+        step, paid, _ = played([{"name": name}])
+        out.that(
+            not step.armed and step.traps == 0 and paid == plain_xp
+            and any(name in note for note in step.notes)
+            and not any(name in str(line) or name in line.shown
+                        for line in step.lines),
+            f"a trap {why} is left off the board, pays nothing, is noted, and "
+            f"is not said to the players",
+            f"{step.armed}, {paid} each, {step.notes}",
+        )
+
+    made = field_encounter(5, 5, enemies=plain.enemies, traps=0)
+    lay_named(made.world, [good] * 24, 5)
+    Encounter(made.world).start()
+    wide = made.world.grid.width
+    at = [made.world.need(eid, Position).square
+          for eid, _ in made.world.each(Trap)]
+    out.that(
+        len(set(at)) == 24 and all(4 <= x < wide - 4 for x, _ in at)
+        and not any(sq in made.world.grid.blocking for sq in at),
+        "they stand between the two sides, each on open floor of its own",
+        f"{at}",
+    )
+
+    try:
+        mod.parse(raw([{"name": good}], kind="roleplay"), Path("<driver>"))
+        said = ""
+    except mod.ModuleError as err:
+        said = str(err)
+    out.that("lists traps" in said,
+             "a scene with no board refuses a trap", said or "it loaded")
+
+    page = ("The Mill\nSetup\n3 mill hands  (H)\n2 sets of swinging pillars (P)\n"
+            "Falling sack trap (T)\n1 captive (C)\nWet floor hazard\n"
+            "The hands sleep until\nnoon.\n")
+    out.that(
+        [(t["count"], t["name"]) for t in intake.traps_in(page)]
+        == [(2, "swinging pillars"), (1, "Falling sack trap"),
+            (1, "Wet floor hazard")]
+        and [f["name"] for f in intake.roster_in(page)] == ["mill hands"],
+        "the importer sorts a page's list into creatures and traps, and a "
+        "captive is neither",
+        f"{intake.traps_in(page)}, {intake.roster_in(page)}",
+    )
+    out.that(cast_list.find_trap("t:99999999") == "",
+             "a ref that is no trap finds nothing")
+    table = cast_list._traps_by_name()
+    word = next(w for w, ref in table.items() if ref == good)
+    out.that(
+        {cast_list.find_trap(w) for w in (word, f"{word} trap", f"The {word}s")}
+        == {good},
+        "a page's word for a trap is found with a plural or with \"trap\" after it",
     )
 
 
@@ -147709,7 +148346,10 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
     # the correct answer. `_CANON` is the seam `forget_canon` already
     # exists for, so a sentinel through it is an observable the default
     # cannot imitate.
-    _canon_sentinel = object()
+    from combat_engine.story import graph as graph_mod
+
+    # Empty books, not bare objects: the DM reads through what it is given.
+    _canon_sentinel = graph_mod.Graph()
     run_mod._CANON[loaded.id] = _canon_sentinel
     ch.resolve = _counting_resolve  # ty: ignore[invalid-assignment]
     try:
@@ -147720,7 +148360,7 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         run_mod.forget_canon(loaded.id)
     automatic_step = through_challenge_scene(beat_mod.Director(scripted=True))
     narrated, automatic = narrated_step.lines, automatic_step.lines
-    both_books = object()
+    both_books = graph_mod.Graph()
     run_mod._CANON[f"{loaded.id}|driver-gone"] = both_books
     try:
         down = through_challenge_scene(Narrator(scripted=False), behind=2)
@@ -153908,7 +154548,7 @@ def a_thievery_check_takes_a_trap_out_of_action(out: Result) -> None:
     because the printed rule has three bands -- make it, miss it, miss it
     by 5 -- and a sample over a d20 would leave which band fired to luck.
     """
-    from combat_engine.content.terrain import arm
+    from combat_engine.content.terrain import arm, named_trap
     from combat_engine.engine import query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Trap
@@ -153919,7 +154559,9 @@ def a_thievery_check_takes_a_trap_out_of_action(out: Result) -> None:
     ) -> tuple[Trap, list[str], bool]:
         world, me, _ = _board("i1371p1", 3)
         x, y = world.need(me, Position).square
-        laid = arm(world, (x + gap, y), level=1, ref="audit:trap")
+        # Named, not drawn: the pool of traps with damage grew under #2005.
+        laid = arm(world, (x + gap, y), level=1, ref="audit:trap",
+                   printed=named_trap("t:262"))
         trap = world.need(laid, Trap)
         trap.found = found
         world.rng.loaded = loaded  # ty: ignore[missing-attribute]
@@ -178227,6 +178869,11 @@ DRIVERS = {
         "a trap's printed save-ends burn lands on a hit and not on a"
         " miss, where nothing applied one (#1367)",
     ),
+    "trap_damage_kind": (
+        a_trap_deals_the_kind_of_damage_it_prints,
+        "a trap deals the kind of damage its Hit line prints, so a creature"
+        " that resists it takes less (#2005)",
+    ),
     "granted_by_narrows": (
         granted_by_narrows,
         "a power only one chassis grants is dealt only to that chassis,"
@@ -179111,6 +179758,11 @@ DRIVERS = {
         "a feat's printed armour or shield proficiency reaches `Gear`, and"
         " cannot arm a pair of hands that are full (#568)",
     ),
+    "hero_past": (
+        a_heros_past_is_the_players_to_choose,
+        "a background's +2 is on the skill picked and a theme stays taken, after"
+        " a save and in every fight (#1762, #1740)",
+    ),
     "terrain_origin": (
         a_terrain_power_comes_out_of_the_feature_not_its_user,
         "a printed terrain area is centred on the feature rather than on"
@@ -179450,6 +180102,11 @@ DRIVERS = {
     "one_more_success": (
         a_loss_can_ask_for_one_more_success_later,
         "a loss can make a later challenge want one more success (#1947)",
+    ),
+    "question_answered": (
+        a_question_gets_the_note_that_answers_it,
+        "somebody asked answers from the note that holds it, or puts it off "
+        "(#1917)",
     ),
     "challenge_teamwork": (
         the_party_works_a_challenge_together,
@@ -179799,6 +180456,10 @@ DRIVERS = {
     "party_rests": (
         the_party_rests_when_nothing_stops_it,
         "a short rest after a fight, and a night when asked for (#1981)",
+    ),
+    "named_traps": (
+        a_page_s_own_traps_are_the_ones_on_the_board,
+        "a page's own traps are the ones on the board, and are paid (#2002)",
     ),
     "roster_read": (
         a_page_s_list_of_foes_is_read_whole,
@@ -181897,8 +182558,9 @@ DRIVERS = {
                            "the three-level band does not cross a tier"
                            " boundary -- Camille, 2026-10-15"),
     "blank_defence_is_defective": (blank_defence_is_defective,
-                                   "\"+X vs <blank>\" is malformed and the"
-                                   " whole entry drops -- Camille, #612"),
+                                   "a blank defence drops the entry, and a"
+                                   " roll the import made up does not"
+                                   " -- Camille, #612"),
     "manoeuvres": (manoeuvres,
                    "bull rush, grab and aid another, electable by anybody"),
     "difficult_aura": (difficult_aura,

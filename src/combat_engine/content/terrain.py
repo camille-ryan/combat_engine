@@ -23,6 +23,7 @@ area, were asking about a thing no board had.
 
 from __future__ import annotations
 
+import json
 from random import Random
 
 from combat_engine.engine import AC, FORT, REF, WILL, World, traps
@@ -71,6 +72,49 @@ _GROUND = ("stone", "stone", "earth", "earth", "wood", "sand")
 _DEFENCES = {"ac": AC, "fortitude": FORT, "reflex": REF, "will": WILL}
 
 
+_TRAP_COLUMNS = (
+    "ref, level, perception_dc, attack, defence, damage, damage_types, "
+    "initiative, disable_skill, disable_dc, rider, "
+    "secondary_attack, secondary_defence, secondary_rider")
+
+
+def named_trap(ref: str) -> dict | None:
+    """One printed trap by its ref, or None if it cannot be armed.
+
+    None for a ref nobody knows and for a row with no attack or no damage:
+    `arm` would invent the number it is missing. #2002.
+    """
+    from combat_engine.db import game
+
+    row = game().execute(
+        f"SELECT {_TRAP_COLUMNS} FROM trap WHERE ref = ? "
+        "AND attack IS NOT NULL AND damage IS NOT NULL", (ref,)).fetchone()
+    return dict(row) if row else None
+
+
+def lay_named(world: World, refs: list[str], seed: int) -> None:
+    """Arm these printed traps when the fight starts, between the two sides.
+
+    A page says where its traps are and our boards are not its map, so each
+    goes on a free square of the scene's own draw. **Its own stream**, so a
+    board with traps named keeps the floor it had without them. #2002.
+    """
+    pick = Random(seed ^ 0x7A4B5)
+    width, height = world.grid.width, world.grid.height
+    spare = _band(0, 4, height) | _band(width - 4, width, height)
+
+    def lay(_: RoundStart) -> None:
+        for ref in refs:
+            row = named_trap(ref)
+            square = _open(world, pick, spare)
+            if row is None or square is None:
+                continue
+            spare.add(square)
+            arm(world, square, level=row["level"] or 1, pick=pick, printed=row)
+
+    world.bus.on(RoundStart, lay, once=True)
+
+
 def printed_trap(level: int, pick: Random | None = None) -> dict | None:
     """A printed trap worth this board's level, or None if the table is unread.
 
@@ -94,14 +138,18 @@ def printed_trap(level: int, pick: Random | None = None) -> dict | None:
 
     try:
         rows = list(game().execute(
-            "SELECT ref, level, perception_dc, attack, defence, damage, "
-            "initiative, disable_skill, disable_dc, rider, "
-            "secondary_attack, secondary_defence, secondary_rider FROM trap "
+            f"SELECT {_TRAP_COLUMNS} FROM trap "
             "WHERE attack IS NOT NULL AND level IS NOT NULL "
             "AND damage IS NOT NULL AND level <= ? ORDER BY level DESC, ref",
             (max(1, level),),
         ))
-    except Exception:            # no database, or a build without the table
+    except Exception as why:     # no database, or a build without the table
+        # A missing column is an old database under new code. Said out loud,
+        # because the fallback is made-up numbers on every board. #2005.
+        if "no such column" in str(why):
+            raise RuntimeError(
+                f"data/game.db is older than this code ({why}): rebuild it"
+            ) from why
         return None
     if not rows:
         return None
@@ -793,8 +841,11 @@ def _printed_rider(printed: object, column: str = "rider") -> tuple[int, str]:
 
 
 def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
-        pick: Random | None = None) -> int:
+        pick: Random | None = None, printed: dict | None = None) -> int:
     """Put a trap in `square` and have it attack whoever steps on it.
+
+    `printed` is the row to arm, for a page that names its trap. Without one
+    a row is drawn by level.
 
     Deliberately **not** in the occupancy index: a trap that owned its
     square could never be walked into, and being walked into is the whole
@@ -838,7 +889,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     `sprung` is deliberately not consulted on that branch: an ongoing trap
     is defined by not being done after one attack.
     """
-    printed = printed_trap(level, pick)
+    printed = printed or printed_trap(level, pick)
     eid = world.spawn(
         Ident(ref=printed["ref"] if printed else f"t:{ref}"),
         Position(square=square),
@@ -856,6 +907,8 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # never printed and no way to tell. Empty says "unpriced", which
             # is a reading the hazard term can act on. #981.
             damage=(printed["damage"] or "") if printed else "",
+            damage_types=tuple(json.loads(printed["damage_types"] or "[]"))
+            if printed else (),
             # **The attack line, stored rather than closed over.** These
             # two were locals here, reachable only by the `strike` closure
             # below -- so a trap could fire the two ways that closure was

@@ -61,6 +61,8 @@ from combat_engine.engine.movement import place
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
+from .themes import later, starts_with
+
 #: The printed armour table lives **below** chargen now, in
 #: `combat_engine/armour.py`. Five other readers wanted it and one was the
 #: kernel, which made `engine -> chargen` the only edge of its kind in the
@@ -2296,6 +2298,19 @@ def _sub_option_order(ref: str) -> int:
     return int(found.group(1)) if found else -1
 
 
+@cache
+def _trait_refs(rows: int, *, choices: bool = False) -> tuple[str, ...]:
+    """Every racial trait row, read once per size of the registry.
+
+    `spawn` asks for each hero, and reading all the rows each time was two
+    thirds of its cost. `rows` is only the key: a new row makes a new answer.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+
+    return tuple(r for r in REGISTRY
+                 if r.startswith("rt:") and bool(_SUB_OPTION.match(r)) == choices)
+
+
 @dataclass(frozen=True)
 class RaceLine:
     ref: str
@@ -2404,10 +2419,8 @@ class RaceLine:
         import combat_engine.content
         from combat_engine.engine.dsl import REGISTRY
 
-        return sorted(
-            r for r in REGISTRY
-            if r.startswith(f"rt:{self.ref}-") and not _SUB_OPTION.match(r)
-        )
+        return sorted(r for r in _trait_refs(len(REGISTRY))
+                      if r.startswith(f"rt:{self.ref}-"))
 
     @property
     def manifestations(self) -> list[str]:
@@ -2429,8 +2442,8 @@ class RaceLine:
         from combat_engine.engine.dsl import REGISTRY
 
         return sorted(
-            (r for r in REGISTRY if _SUB_OPTION.match(r)
-             and r.startswith(f"rt:{self.ref}-")),
+            (r for r in _trait_refs(len(REGISTRY), choices=True)
+             if r.startswith(f"rt:{self.ref}-")),
             key=_sub_option_order,
         )
 
@@ -4520,6 +4533,9 @@ def loadout(
             # Only the dealer leaves them out. #1950.
             offers += sorted(p.ref for p in printed if p.ref not in offers
                              and p.ref not in out and not p.unfinished)
+            offers += [r for r in later(theme) if REGISTRY[r].level <= at and r not in out
+                       and (REGISTRY[r].level in UTILITY_GAINS) == (usage is None)
+                       and usage in (None, REGISTRY[r].usage)]
             slots = min(count, len(offers))
             picked: list[str] = []
             for nth in range(slots):
@@ -4604,26 +4620,10 @@ def loadout(
     # board, because nothing held the choice. `Character.theme` holds it
     # now and this is the half that hands the rows over.
     #
-    # **A filter, not a transcription.** Each theme's rows carry their own
-    # printed level -- `x7_918` runs 0, 2, 3, 5, 6, 10 -- so "what this
-    # theme gives at this level" is `level <= level`, and no theme table
-    # has to be imported for it. That is why this is four lines rather
-    # than an ETL pass.
-    #
-    # **Every row of the theme at or below the level, with no slot
-    # arithmetic.** A theme is not a pool to choose from the way a class's
-    # powers are: the page gives you each of its features at a stated
-    # level, so there is nothing to pick between and `deal`'s
-    # usage-and-count machinery would be the wrong shape.
-    #
-    # Unfinished rows are skipped for `deal`'s own reason -- a marked row
-    # in a hand is a row refused in play.
-    if theme:
-        out += sorted(
-            ref for ref, row in REGISTRY.items()
-            if row.cls == theme and (row.level or 0) <= level
-            and not row.unfinished
-        )
+    # **Only what it gives at the start.** Its later powers are picked in place
+    # of a class power, so `deal` offers them to a player and the dealer leaves
+    # them. Handing over every row gave a level 10 hero three utilities over. #1740.
+    out += starts_with(theme)
     return out + sorted(r for ref in out for r in riders.get(ref, []))
 
 
@@ -5658,8 +5658,15 @@ def deal_background(rng: Random) -> str:
     return rng.choice(pool)[0] if pool else ""
 
 
-def background_skill(ref: str) -> str:
+def background_skills(ref: str) -> tuple[str, ...]:
+    """The skills a background's page lists, any one of which gets the +2."""
+    return dict(_background_pool()).get(ref, ())
+
+
+def background_skill(ref: str, pinned: Iterable[str] = ()) -> str:
     """The associated skill the +2 lands on, or `""`.
+
+    A player's own pick is `background:<ref>:<skill>` in `pinned`. #1762.
 
     **The first printed, which is `_build_options`' precedent and the same
     reasoning**: the card says *"a skill associated with your
@@ -5668,10 +5675,10 @@ def background_skill(ref: str) -> str:
     better of the two is a draw change of its own and would move every
     character holding a background, so it is not smuggled in here.
     """
-    for got, skills in _background_pool():
-        if got == ref:
-            return skills[0] if skills else ""
-    return ""
+    skills = background_skills(ref)
+    said = next((c.rsplit(":", 1)[1] for c in pinned
+                 if c.startswith(f"background:{ref}:")), "")
+    return said if said in skills else next(iter(skills), "")
 
 
 @cache
@@ -12851,7 +12858,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     if who.background:
         from combat_engine.engine.components import Mod as _Mod
 
-        skill = background_skill(who.background)
+        skill = background_skill(who.background, who.choices_pinned)
         if skill:
             # `need`, not `get`: the latter is `Mods | None` and the
             # attribute read is a `types` diagnostic the baseline does not

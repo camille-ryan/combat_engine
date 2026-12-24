@@ -13,7 +13,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from combat_engine.db import game
+from combat_engine.db import FROM_A_BOOK, game
 from combat_engine.engine import (
     AC,
     FORT,
@@ -988,12 +988,17 @@ def entry_defect_column(ref: str) -> str:
     **The third source of "unfit", and the only one that can speak for an
     entry with no rows written.** `UNUSABLE` is hand-kept and `defective`
     derives from `defect=` on a row; both need somebody to have looked at the
-    creature. A malformed attack line is visible in the compendium before any
-    row exists, so `etl/build._malformed_attack` writes it at import -- 150
-    entries carry one and 67 of them have no row yet.
+    creature. A real attack that lost its defence's name is visible in the
+    compendium before any row exists, so `etl/build._malformed_attack` writes
+    it at import.
 
-    Camille's call, 2026-10-15: drop all of them. *"I can review them later
-    to see if we can bring them back in, but the answer is probably no."*
+    Most of what it used to mark was a roll the import had made up, in front
+    of a card that points to another power. Those came back on 2026-12-23,
+    #612:
+
+    > *"There is no problem with these, and it makes me concerned that others
+    > of the same pattern were excluded. The reason that these have no attack
+    > roll is because they direct to another power which does."*
     """
     row = game().execute(
         "SELECT defect FROM monster WHERE ref = ?", (ref,)
@@ -1100,7 +1105,7 @@ def pick(
     lo, hi = max(lo, floor_), min(hi, floor_ + 9)    # ...10, 20, 30
     sql = ("SELECT ref FROM monster "
            f"WHERE level BETWEEN ? AND ? AND minion = {1 if minion else 0} "
-           "AND conjuration = 0")
+           f"AND conjuration = 0 AND id < {FROM_A_BOOK}")
     params: list = [lo, hi]
     if role:
         sql += " AND role = ?"
