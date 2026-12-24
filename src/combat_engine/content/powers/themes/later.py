@@ -12,7 +12,7 @@ from typing import Any
 
 from combat_engine.engine import (
     AC,
-    ENCOUNTER,
+    AT_WILL,
     FORT,
     NO_TARGET,
     PERSONAL,
@@ -33,8 +33,12 @@ DEFENCES = (AC, FORT, REF, WILL)
 
 
 def _feature(ref: str) -> Any:
-    """The header, which is the same on every row here that is always on."""
-    return power(ref, level=0, cls=ref.partition("f")[0], usage=ENCOUNTER,
+    """The header, which is the same on every row here that is always on.
+
+    At-will: a party that fights again without a rest has its encounter rows spent,
+    and one of these would then not be laid at all.
+    """
+    return power(ref, level=0, cls=ref.partition("f")[0], usage=AT_WILL,
                  action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 
 

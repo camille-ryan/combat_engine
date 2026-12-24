@@ -137,7 +137,7 @@ def x7_872f0(c: Cast) -> None:
 # -- x7_876: one of three ----------------------------------------------------
 
 
-@power("x7_876f0", level=0, cls="x7_876", usage=ENCOUNTER,
+@power("x7_876f0", level=0, cls="x7_876", usage=AT_WILL,
        action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def x7_876f0(c: Cast) -> None:
     """The one picked when the theme is taken. Each is a card of its own below."""

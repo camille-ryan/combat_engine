@@ -23813,8 +23813,10 @@ def themes_give_more_at_levels_five_and_ten(out: Result) -> None:
     hero = replace(maker.dealt("fighter", level=5, seed=3, race="r2"), theme="x7_872")
     hero.powers = [*hero.powers, "x7_872f5"]
     group = Party(sheets=[hero])
-    counts = []
-    for n in range(4):
+    counts, most_held = [], []
+    for n in range(5):
+        if n > 1:  # the first two fights have no rest between them
+            group.rest()
         laid = table.lay(group, seed=n)
         world, [me] = laid.world, laid.eids
         health = world.need(me, Health)
@@ -23822,7 +23824,10 @@ def themes_give_more_at_levels_five_and_ten(out: Result) -> None:
             health.surges -= 4
         harvest(world, group)
         counts.append(hero.surges)
-    out.that(len(set(counts)) == 1, "nor does one who fights again and again", str(counts))
+        most_held.append(hero.max_surges)
+    out.that(len(set(counts)) == 1 and len(set(most_held)) == 1,
+             "nor one who fights again and again, who keeps the higher count with a rest"
+             " and without", f"{counts} of {most_held}")
 
     # -- the first features whose place a later card had taken ------------------
     held = {}
