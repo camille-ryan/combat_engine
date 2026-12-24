@@ -758,7 +758,7 @@ def p7442(c: Cast) -> None:
                 swung = c.basic(on=foe, ranged=True)
     if not swung:
         swung = c.basic(on=foe) if c.adjacent(foe) else c.charge_at(foe)
-    if swung:
+    if swung and c.landed:
         c.dazed(on=foe, until=When.EONT)
 
 

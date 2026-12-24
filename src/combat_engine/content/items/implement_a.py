@@ -4482,7 +4482,7 @@ def i2759p1(c: Cast) -> None:
     the creature that triggered it -- the printed line does not say they
     are the same. Paragon numbers are out of scope."""
     foe = c.target
-    if foe is None or not c.basic(on=foe):
+    if foe is None or not (c.basic(on=foe) and c.landed):
         return
     if c.marked(on=foe):
         c.flat(c.roll("1d10"), on=foe)

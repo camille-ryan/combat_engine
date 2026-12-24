@@ -50,6 +50,9 @@ from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.soldiers_sa import _my_ward_attacked
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
     _aura_holds,
+    _may_charge,
+    _run_down,
+    _swing_at,
     _until_escape,
 )
 from combat_engine.content.monsters.level_02.soldiers_sa import (
@@ -1645,30 +1648,26 @@ def m3188a1(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=6,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     charges=True,
-    attack=Attack(vs=AC, printed=10),
+    requires=_may_charge,
+    requires_text="it needs somebody to charge",
     damage=Damage("1d8", 4, kind=LIMITED),
 )
 def m3188a2(c: Cast) -> None:
-    """A row whose printed Effect *is* the charge. `charges=True` is what
-    makes `dsl.usable` measure the reach after the run; without it the row is
-    refused whenever the target is further off than a sword, which is every
-    situation a charge is for. `c.run_at` rather than `c.charge_at(c.ref)`:
+    """A row whose printed Effect *is* the charge, so the victim is picked
+    here: a melee header offers only who is already in reach. `_run_down`
+    rather than `c.charge_at(c.ref)`:
     that one would spend this very row again to make the swing. The
     `c.as_basic` filing is how the engine's own charge action offers it, and
     that path does set the flag."""
     if c.first:
         c.as_basic(c.ref, window="charge", until=When.ENCOUNTER)
-    victim = c.target
-    if victim is None:
-        return
-    if not c.adjacent(victim):
-        c.run_at(victim)
-    if c.strike():
-        c.hit()
-        c.immobilized(until=When.SAVE_ENDS)
+    victim = _run_down(c)
+    if victim is not None and _swing_at(c, victim, 10, AC):
+        c.hit(on=victim)
+        c.immobilized(until=When.SAVE_ENDS, on=victim)
 
 
 @power(

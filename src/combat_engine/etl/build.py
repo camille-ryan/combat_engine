@@ -158,7 +158,11 @@ CREATE TABLE monster (
   -- The printed `Saving Throws` line: `{"all": 2, "charm": 7}`. Each number
   -- is the whole bonus to that throw. `{}` where the card prints none. Read
   -- off the card and never off the rank. #2048.
-  saves TEXT
+  saves TEXT,
+  -- The printed `Action Points` number, NULL where the card has no such line.
+  -- It is not always what the rank gives: one elite prints 2 and four
+  -- ordinary creatures print 1. `loader` says what a NULL plays as. #2054.
+  action_points INTEGER
 );
 CREATE INDEX monster_book ON monster(book, level);
 CREATE INDEX monster_level ON monster(level, role);
@@ -1989,6 +1993,7 @@ def _book_creatures(
             "minion": int(rank == "minion"), "elite": int(rank == "elite"),
             "solo": int(rank == "solo"), "leader": 0, "regeneration": 0,
             "modes": {}, "resist": {}, "vulnerable": {}, "immune": [], "saves": {},
+            "action_points": None,
             "book": "", "dialect": "earlier", "score": 1.0, "conjuration": 0,
             "regen_unless_damaged_by": [], "regen_unless_struck_by": "",
         } | entry["row"] | {"ref": ref, "id": number}
@@ -2278,7 +2283,7 @@ def _write_monster(
         # `equipment` is NULL here and written by `_monster_equipment`
         # afterwards, because it needs the finished `weapon` table.
         "INSERT INTO monster VALUES "
-        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             m.ref_id, m.id, m.level, m.role,
             int(m.minion), int(m.leader), int(m.elite), int(m.solo),
@@ -2293,6 +2298,7 @@ def _write_monster(
             _malformed_attack(m),
             None,
             json.dumps(m.saves),
+            m.action_points,
         ),
     )
     names[m.ref_id] = {"name": m.name, "description": m.description}
@@ -5182,9 +5188,9 @@ def _trap_damage(spec: str) -> tuple[str | None, str | None]:
     Only what follows the attack counts. The first dice anywhere in the block
     belonged, on nine cards, to a miss, a fall or something else blowing up.
 
-    Several attacks, or a list to roll on, stay blank: one number cannot say
-    which it belongs to. **A block with several attacks whose first one was
-    already read keeps it.** A block with no attack line is read as before.
+    With several attacks it is the first one's own Hit line, because the
+    `attack` and `defence` columns are the first one's too. #2042. A list to
+    roll on stays blank. A block with no attack line is read as before.
     """
     stop = _PRIMARY_STOP.search(spec)
     head = spec[:stop.start()] if stop else spec
@@ -5203,7 +5209,7 @@ def _trap_damage(spec: str) -> tuple[str | None, str | None]:
         return None, None
     dice = found.group(1).replace(" ", "")
     said = found.group(2).lower().replace("lighting", "lightning")
-    if re.search(r"\bor\b", said) or (len(attacks) > 1 and dice != old):
+    if re.search(r"\bor\b", said):
         return None, None
     kinds = re.findall(r"[a-z]+", said.replace(" and ", " ").replace("and ", " "))
     return dice, json.dumps(kinds) if kinds else None

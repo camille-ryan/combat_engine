@@ -117,6 +117,7 @@ from combat_engine.engine import (
     SecondWind,
     SkillCheck,
     SurgeSpent,
+    Target,
     TempHP,
     Trigger,
     TurnEnd,
@@ -4056,38 +4057,10 @@ def i1708p1(c: Cast) -> None:
 
 
 @power("i1751p1", level=9, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(10), target=ONE_CREATURE,
-       dropped=("story.terrain_words",))
+       reach=Ranged(10),
+       target=Target("enemy", 1, surface=("earth", "sand"),
+                     label="One creature standing on soil or sand"))
 def i1751p1(c: Cast) -> None:
-    """"Standing on soil or sand" is a condition on using the power, and
-    nothing in a fight says what the ground is. The restraint plays
-    ungated, which is one clause too generous and is the `dropped=` shape.
-
-    `query.ground` was the wrong name twice over: what exists is
-    `falling.ground(world, eid)`, which settles a creature onto the floor
-    of its square and answers how far it fell, and it is about a creature
-    rather than a square. What the board carries per square is
-    `Grid.blocking`, `Grid.elevation` and `Grid.difficult` -- and
-    `difficult` is a word for rough going, so plain soil never appears in
-    it and reading it here would gate the row on a map nothing draws.
-
-    **Re-pointed off `query.footing(world, square)`, which minted a reader
-    nobody else wants and would still have had nothing to read.** This
-    engine already has a model of what sort of place a fight is in:
-    `World.terrain` is a set of words and `c.terrain(word)` asks it, which
-    is how the other 68 terrain gates in this tree are written. Nothing
-    anywhere adds a word to it -- `terrain.dress` lays blocking squares,
-    rough going and traps and no words at all -- so every one of those
-    gates is False in every fight. Ten rows already name that gap and
-    `f2718`'s note has the measurement.
-
-    So the day a scene can declare its ground, this row's gate is
-    `c.terrain("soil") or c.terrain("sand")` and no new reader is needed.
-    That is coarser than the printed "standing on", which is per square
-    where a terrain word is per fight -- said here because it is an
-    approximation and not the card. A per-square material model would be
-    the exact answer and nothing else in the tree asks for one, so it is
-    not what this row should hold the queue open for."""
     c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS)
 
 

@@ -1011,6 +1011,8 @@ def _stat_block(row) -> str:  # noqa: ANN001
         lines.append("Saving Throws " + ", ".join(
             f"{v:+d}" + ("" if k == "all" else f" against {k}")
             for k, v in saves.items()))
+    if row["action_points"]:
+        lines.append(f"Action Points {row['action_points']}")
     lines.append("(these numbers load from game.db -- do not hand-write them)")
     return "\n".join(lines)
 

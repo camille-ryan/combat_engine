@@ -38,7 +38,7 @@ from .events import (
     TurnEnd,
     TurnStart,
 )
-from .query import immune_to, immune_to_power
+from .query import immune_to, immune_to_power, squares
 from .types import ActionType, Condition, DamageType, Relation
 
 if TYPE_CHECKING:
@@ -328,6 +328,10 @@ class Effect:
     #: for `reshape`. Shares `reshape_when`, because a card rewriting both
     #: rewrites them for the same attack. #712.
     retarget: Any = None
+    #: The use that laid it, and the zones its owner stood in as it was laid.
+    #: See `Effects._laid_where`. #2049.
+    during: Any = field(default=None, repr=False, compare=False)
+    stood_in: frozenset[int] = field(default=frozenset(), repr=False, compare=False)
     #: **Does the reshape replace the printed shape, or offer an alternative
     #: to it?** `False` replaces, which is what every caller meant until now
     #: and what `i2467p1` needs: the wand's *activation* is the choice, and
@@ -774,6 +778,7 @@ class Effects:
         # so all 333 call sites keep today's behaviour and only `c.condition`
         # says anything. #653.
         eff.weapon = weapon
+        eff.during, eff.stood_in = self._laid_where(owner, source)
         self.live[eff.id] = eff
 
         # Everything the effect installs goes on **before** anything is
@@ -1060,6 +1065,17 @@ class Effects:
         if any(_rules(self.world, eff.owner, c).off_the_board
                for c in eff.conditions):
             self._back_on_the_board(eff.owner)
+
+    def _laid_where(self, owner: int, source: int) -> tuple[Any, frozenset[int]]:
+        """The use this is laid by, if one is running, and the zones it is
+        laid in. `Cast.dispel` tells two zones of one power apart by them."""
+        from .dsl import _RUNNING
+        from .zones import Zone
+
+        use = _RUNNING[-1] if _RUNNING and _RUNNING[-1].me == source else None
+        here = squares(self.world, owner)
+        return use, frozenset(
+            z for z, zone in self.world.each(Zone) if zone.squares & here)
 
     def crediting(self) -> str:
         """Which row the innermost open `c.credit` block names, or `""`.

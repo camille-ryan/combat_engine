@@ -218,7 +218,7 @@ def p10156(c: Cast) -> None:
         for what in ("attack", "damage"):
             c.bonus(what, c.wis_mod, kind="power", on=pet, until=When.EOT,
                     once=True)
-    if c.charge_at(mark, who=pet):
+    if c.charge_at(mark, who=pet) and c.landed:
         c.prone(on=mark)
 
 

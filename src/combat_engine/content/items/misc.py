@@ -1796,7 +1796,7 @@ def i3395p1(c: Cast) -> None:
     near = c.within(1)
     if not near:
         return
-    if c.basic(on=near[0]):
+    if c.basic(on=near[0]) and c.landed:
         c.surge(on=c.me)
 
 
@@ -3505,7 +3505,7 @@ def i1132p1(c: Cast) -> None:
     the card narrows *which enemy* and a Requirement would allow the swing
     and then let it land on anybody."""
     foe = c.target
-    if foe is not None and c.basic(on=foe):
+    if foe is not None and c.basic(on=foe) and c.landed:
         c.grants_advantage(on=foe, until=When.EONT)
 
 

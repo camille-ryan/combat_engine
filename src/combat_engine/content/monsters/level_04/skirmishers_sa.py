@@ -128,6 +128,7 @@ from combat_engine.engine.events import (
     Moved,
     OpportunityWindow,
     PowerUsed,
+    TurnEnd,
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED
@@ -271,7 +272,10 @@ def _ally_beside_the_target(c: Cast) -> Callable[[dict[str, Any]], bool]:
 
 
 def _hit_me_since_my_turn(c: Cast) -> set[int]:
-    """Who has landed one on this creature since its own last turn began.
+    """Who has landed one on this creature since its last turn ended.
+
+    From the end of that turn and not from its latest `TurnStart`: asked on its
+    own turn, that one is this turn's, and nobody has hit it yet.
 
     Nothing records it, and the log is the only place the swings are. Read
     backwards and stopped at this creature's own turn, which is the window the
@@ -279,7 +283,7 @@ def _hit_me_since_my_turn(c: Cast) -> set[int]:
     """
     out: set[int] = set()
     for ev in reversed(c.world.bus.log):
-        if isinstance(ev, TurnStart) and ev.actor == c.me and not ev.ghost:
+        if isinstance(ev, TurnEnd) and ev.actor == c.me and not ev.ghost:
             break
         if isinstance(ev, Hit) and ev.target == c.me:
             out.add(ev.attacker)

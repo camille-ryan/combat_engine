@@ -102,7 +102,9 @@ def p15848(c: Cast) -> None:
     if victim is None:
         return
     dice = 1 + (c.level >= 11) + (c.level >= 21)
-    if c.basic(on=victim):
+    if not c.basic(on=victim):
+        return
+    if c.landed:
         c.damage(f"{dice}d8", on=victim)
     elif c.level >= 21:
         c.half_damage(f"{dice}d8", on=victim)

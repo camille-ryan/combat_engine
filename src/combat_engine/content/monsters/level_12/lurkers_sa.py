@@ -3127,7 +3127,7 @@ def m5480a4(c: Cast) -> None:
     attacker = getattr(ev, "source", None)
     if limb is None or attacker is None:
         return
-    if c.grant_attack(limb, on=attacker, damage_bonus=10):
+    if c.grant_attack(limb, on=attacker, damage_bonus=10) and c.landed:
         c.push(5, on=attacker, by=limb)
 
 

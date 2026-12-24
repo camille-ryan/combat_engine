@@ -3605,7 +3605,8 @@ def m850a3(c: Cast) -> None:
     "m850a4",
     level=3,
     usage=ENCOUNTER,
-    action=STANDARD,
+    # Printed as a standard action. A trait here, or using it wastes a turn.
+    action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
 )

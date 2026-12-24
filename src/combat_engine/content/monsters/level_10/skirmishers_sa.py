@@ -2049,7 +2049,7 @@ def m3586a1(c: Cast) -> None:
 )
 def m3586a2(c: Cast) -> None:
     for _ in range(3):
-        if c.basic(ranged=False):
+        if c.basic(ranged=False) and c.landed:
             c.shift(1)
 
 
@@ -2894,9 +2894,9 @@ def m4471a2(c: Cast) -> None:
     and the second swing landed from there anyway. Nothing is pending after
     the second, so that step keeps the free choice the card prints, which is
     why this is written out rather than looped."""
-    if c.basic(on=c.target):
+    if c.basic(on=c.target) and c.landed:
         c.shift(1, toward=c.target)
-    if c.basic(on=c.target):
+    if c.basic(on=c.target) and c.landed:
         c.shift(1)
 
 

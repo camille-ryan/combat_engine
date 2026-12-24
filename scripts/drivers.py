@@ -45830,6 +45830,286 @@ def printed_regeneration(out: Result) -> None:
                  f"healed {spared}")
 
 
+def one_of_several_ends_alone(out: Result) -> None:
+    """Ending one zone or conjuration leaves its twins standing. #2049.
+
+    A card that ends *"one conjuration or zone"* ends that one and all its own
+    effects, including those a save can end. `c.dispel` used to find those by
+    label, and every twin wears the same one: p11811 lost four elementals for
+    each one it gave up. Every arm goes through `use`, because the use is half
+    of what tells two twins apart.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Conjuration, Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Zone
+
+    def standing(world: World, by: int) -> list[int]:
+        return [e for e in world.having(Conjuration)
+                if world.need(e, Conjuration).by == by
+                and world.get(e, Position) is not None]
+
+    # -- several from one use --------------------------------------------
+    world, me, _ = _board("p11811")
+    dsl.use(world, me, "p11811")
+    four = standing(world, me)
+    hold = [e for e in world.effects.live.values()
+            if e.owner == me and e.label == "p11811"]
+    # As if its maker had stood beside this one alone when the hold was laid.
+    beside = {z for z, zone in world.each(Zone) if zone.owner == four[0]}
+    for e in hold:
+        e.stood_in = frozenset(beside)
+    Cast(world=world, me=me, ref="drivers").dispel(four[0])
+    out.that(len(four) == 4 and standing(world, me) == four[1:],
+             "p11811 gives up one elemental of its four and keeps three",
+             f"made {four}, left {standing(world, me)}")
+    out.that(bool(hold) and not any(e.ended for e in hold),
+             "and what it holds for all four is still held",
+             f"{[(e.label, e.ended) for e in hold]}")
+
+    # The same, and a creature it caught while beside that one alone.
+    world, me, _ = _board("p11811")
+    dsl.use(world, me, "p11811")
+    four = standing(world, me)
+    foe = loader.spawn(world, "m15", (1, 1), team=Team.ENEMY)
+    stuck = world.effects.apply(foe, me, When.SAVE_ENDS, label="p11811")
+    stuck.stood_in = frozenset(
+        z for z, zone in world.each(Zone) if zone.owner == four[0])
+    Cast(world=world, me=me, ref="drivers").dispel(four[0])
+    out.that(stuck.ended, "and a creature held beside the one that went is free",
+             f"{stuck.ended}")
+
+    # -- one each from two uses, with a hold laid before the zone --------
+    def two(which: int) -> tuple[list[bool], list[bool]]:
+        """Zones left, and who is still held, after ending one of two."""
+        world, _, _ = _board()
+        eid = loader.spawn(world, "m115939", (3, 3))
+        foes = [loader.spawn(world, "m15", sq, team=Team.PC)
+                for sq in ((6, 2), (2, 7))]
+        for foe in foes:
+            world.rng.loaded = 20
+            dsl.use(world, eid, "m115939a2", origin=_at(world, foe),
+                    targets=[foe], spend=False)
+        laid = sorted(z for z, zone in world.each(Zone)
+                      if zone.label == "m115939a2")
+        held = [next((e for e in world.effects.live.values()
+                      if e.owner == f and e.when is When.SAVE_ENDS), None)
+                for f in foes]
+        if len(laid) != 2 or None in held:
+            return [], []
+        Cast(world=world, me=foes[0], ref="drivers").dispel(laid[which])
+        return ([world.get(z, Zone) is not None for z in laid],
+                [e is not None and not e.ended for e in held])
+
+    for which, want in ((0, [False, True]), (1, [True, False])):
+        zones, held = two(which)
+        out.that(zones == want, f"ending zone {which + 1} of two ends only that"
+                 " one (m115939a2)", f"standing: {zones}")
+        out.that(held == want, "and frees the creature its own attack held, and"
+                 " not the other", f"held: {held}")
+
+    # -- a hold the zone itself lays, long after the use -----------------
+    def walked_in(which: int) -> bool | None:
+        """Is a foe slowed by the second zone still slowed when one ends?"""
+        world, me, _ = _board("i3531p1")
+        x, y = _at(world, me)
+        side = 1 if x < 5 else -1
+        spots = [(x + 4 * side, y), (x + 4 * side, y + (4 if y < 5 else -4))]
+        foe = loader.spawn(world, "m15", (x + side, y), team=Team.ENEMY)
+        for sq in spots:
+            dsl.use(world, me, "i3531p1", origin=sq, spend=False)
+        laid = sorted(z for z, zone in world.each(Zone) if zone.label == "i3531p1")
+        place(world, foe, spots[1])
+        world.zones.refresh()
+        caught = [e for e in world.effects.live.values()
+                  if e.owner == foe and e.when is When.SAVE_ENDS]
+        if len(laid) != 2 or not caught:
+            return None
+        Cast(world=world, me=foe, ref="drivers").dispel(laid[which])
+        return not any(e.ended for e in caught)
+
+    other, own = walked_in(0), walked_in(1)
+    out.that(other is True, "a creature slowed by walking into the second zone"
+             " stays slowed when the first one ends (i3531p1)", f"{other}")
+    out.that(own is False, "and is let go when the one that slowed it ends,"
+             " with the first still standing", f"{own}")
+
+
+def a_lent_swing_pays_only_when_it_lands(out: Result) -> None:
+    """*"If the attack hits"*, about a swing another row makes. #2034.
+
+    `c.basic`, `c.charge_at` and `c.grant_attack` return whether the swing was
+    made. Rows read that as a hit, and rows that asked `c.landed` got the
+    caster's own older roll or nothing. Each is played on a 20 and on a 2, so
+    neither always paying nor never paying can pass.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.types import Defense, Team
+
+    def played(card: str, ref: str, roll: int, gap: int) -> tuple[list[str], int]:
+        """What the row left on its victim, and the damage it took."""
+        world, _, _ = _board()
+        me = loader.spawn(world, card, (2, 2), team=Team.ENEMY)
+        foe = loader.spawn(world, "m15", (2 + gap, 2), team=Team.PC)
+        body = world.need(foe, Health)
+        body.hp = body.max_hp = 500
+        world.rng.loaded = roll
+        made = dsl.use(world, me, ref, targets=[foe], spend=False)
+        left = [e.label for e in world.effects.live.values()
+                if e.owner == foe and e.source == me]
+        return (left if made else ["not made"]), 500 - body.hp
+
+    hit, _ = played("m3827", "m3827a2", 20, 1)
+    miss, _ = played("m3827", "m3827a2", 2, 1)
+    out.that("m3827a2 mark" in hit, "a basic attack that hits marks its target"
+             " (m3827a2)", f"{hit}")
+    out.that(miss == [], "and one that misses does not", f"{miss}")
+
+    _, struck = played("m3289", "m3289a2", 20, 4)
+    after, missed = played("m3289", "m3289a2", 2, 4)
+    out.that(struck > 0, "a charge that hits deals its damage (m3289a2)",
+             f"{struck}")
+    out.that(after != ["not made"] and missed == 0,
+             "and one that misses deals no extra dice", f"{after}, {missed}")
+
+    # -- a hit of its own first, then a swing by its victim ---------------
+    def forced(lent_roll: int, near: bool) -> tuple[bool, bool]:
+        world, _, _ = _board()
+        me = loader.spawn(world, "m15", (2, 2), team=Team.PC)
+        foe = loader.spawn(world, "m3827", (3, 2), team=Team.ENEMY)
+        mate = loader.spawn(world, "m15", (4, 2) if near else (12, 12),
+                            team=Team.ENEMY)
+        c = Cast(world=world, me=me, ref="drivers", targets=[foe], target=foe)
+        world.rng.loaded = 20
+        c.attack(30, Defense.AC, on=foe)
+        world.rng.loaded = lent_roll
+        return c.grant_attack(foe, on=mate), c.landed
+
+    out.that(forced(20, True) == (True, True),
+             "a granted swing that hits reads as landed", f"{forced(20, True)}")
+    out.that(forced(2, True) == (True, False),
+             "one that misses does not, whatever the row's own attack did",
+             f"{forced(2, True)}")
+    out.that(forced(20, False) == (False, False),
+             "and one that was never made does not either", f"{forced(20, False)}")
+
+    # -- the same of a charge ---------------------------------------------
+    ran = []
+    for roll in (20, 2):
+        world, _, _ = _board()
+        me = loader.spawn(world, "m3289", (2, 2), team=Team.ENEMY)
+        foe = loader.spawn(world, "m15", (6, 2), team=Team.PC)
+        c = Cast(world=world, me=me, ref="drivers", targets=[foe], target=foe)
+        world.rng.loaded = roll
+        ran.append((c.charge_at(foe), c.landed))
+    out.that(ran == [(True, True), (True, False)],
+             "a charge reads as landed on a hit and not on a miss", f"{ran}")
+
+    # -- the row's own next attack is the last one again ------------------
+    world, _, _ = _board()
+    me = loader.spawn(world, "m15", (2, 2), team=Team.PC)
+    foe = loader.spawn(world, "m15", (3, 2), team=Team.ENEMY)
+    c = Cast(world=world, me=me, ref="drivers", targets=[foe], target=foe)
+    world.rng.loaded = 20
+    c.basic(on=foe)
+    lent = c.landed
+    world.rng.loaded = 2
+    c.attack(-30, Defense.AC, on=foe)
+    out.that(lent and not c.landed,
+             "an attack of its own afterwards is the one asked about",
+             f"{lent}, {c.landed}")
+
+
+def aimed_only_at_whoever_stands_on_it(out: Result) -> None:
+    """*"A target within 10 squares of you that is standing on soil or
+    sand"* (i1751p1). #2066. It could be aimed at anybody, on any floor."""
+    from combat_engine.content import loader
+    from combat_engine.engine import dsl
+    from combat_engine.engine.dsl import REGISTRY, candidates
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.types import Condition, Team
+
+    row = REGISTRY["i1751p1"]
+
+    def offered(ground: str, patch: str = "") -> tuple[bool, bool, bool]:
+        """Is the foe offered, does it take when aimed by hand, is it held?"""
+        world, me, _ = _board("i1751p1")
+        x, y = _at(world, me)
+        spot = (x + (2 if x < 8 else -2), y)
+        foe = loader.spawn(world, "m15", spot, team=Team.ENEMY)
+        world.grid.ground = ground
+        world.grid.material = {spot: patch} if patch else {}
+        seen = foe in candidates(world, me, row)
+        took = dsl.use(world, me, "i1751p1", targets=[foe], spend=False)
+        return seen, took, is_(world, foe, Condition.RESTRAINED)
+
+    for ground in ("earth", "sand"):
+        out.that(offered(ground) == (True, True, True),
+                 f"on {ground} the foe can be aimed at and is held",
+                 f"{offered(ground)}")
+    out.that(offered("stone") == (False, False, False),
+             "on stone it cannot, not even when named", f"{offered('stone')}")
+    out.that(offered("stone", "sand") == (True, True, True),
+             "one square of sand on a stone floor is enough",
+             f"{offered('stone', 'sand')}")
+    out.that(offered("earth", "wood") == (False, False, False),
+             "and boards laid over soil are not soil", f"{offered('earth', 'wood')}")
+    out.that(offered("") == (False, False, False),
+             "a floor nobody described is not soil either", f"{offered('')}")
+
+
+def printed_action_points(out: Result) -> None:
+    """A creature starts with the action points its card prints. #2054.
+
+    The numbers below were read off the cards by hand. They used to come from
+    the rank, which is wrong for five creatures of level 13 or under.
+    """
+    import sqlite3
+
+    from combat_engine.content import loader
+    from combat_engine.engine.components import ActionPoints
+
+    def has(ref: str) -> int:
+        world, _, _ = _board()
+        held = world.get(loader.spawn(world, ref, (1, 1)), ActionPoints)
+        return held.available if held is not None else 0
+
+    for ref, points, why in (
+        ("m822", 2, "an elite whose card prints 2"),
+        ("m914", 1, "an ordinary creature whose card prints 1"),
+        ("m6628", 1, "another, in the later layout"),
+        ("m850", 1, "an elite whose card prints 1"),
+        ("m9000001", 1, "an elite only an adventure prints"),
+        ("m15", 0, "an ordinary creature that prints none"),
+        ("m761", 1, "an elite that prints no line keeps its rank's 1"),
+        ("m790", 2, "and a solo that prints none its rank's 2"),
+    ):
+        out.that(has(ref) == points, f"{ref}: {why}", f"{has(ref)}")
+
+    # The pool alone is not enough: the limit for the fight has to match it.
+    world, _, _ = _board()
+    pool = world.need(loader.spawn(world, "m822", (1, 1)), ActionPoints)
+    out.that(pool.limit == 2, "m822 may spend both in one fight", f"{pool}")
+
+    old = sqlite3.connect(":memory:")
+    old.row_factory = sqlite3.Row
+    row = old.execute("SELECT 1 AS elite, 0 AS solo").fetchone()
+    try:
+        loader._action_points("m850", dict(row))
+        said = ""
+    except RuntimeError as stop:
+        said = str(stop)
+    out.that("action_points" in said, "a database from before the column stops"
+             " the spawn and says why", f"{said!r}")
+
+
 def printed_saves(out: Result) -> None:
     """A creature rolls its saves with the number its card prints. #2048.
 
@@ -86226,12 +86506,17 @@ def a_trap_deals_the_kind_of_damage_it_prints(out: Result) -> None:
              "t:6 prints 1d8 + 3 and names no kind", f"{rows['t:6']}")
     out.that(rows["t:418"][1] == '["cold", "necrotic"]',
              "t:418 prints two kinds at once and keeps both", f"{rows['t:418']}")
+    out.that(rows["t:112"] == ("1d10+5", '["psychic"]'),
+             "t:112 prints four attacks, and its number is the first one's",
+             f"{rows['t:112']}")
+    out.that(rows["t:283"] == ("1d8+3", '["lightning", "necrotic"]'),
+             "t:283's is too, both kinds of it", f"{rows['t:283']}")
     out.that(rows["t:298"] == ("2d8+5", '["force"]'),
              "t:298's number is its Hit line's own, not the fall after it",
              f"{rows['t:298']}")
     out.that(all(rows[r] == (None, None) for r in ("t:13", "t:401", "t:49")),
-             "a list to pick from, a table to roll on and a trap with two "
-             "attacks each stay blank", f"{[rows[r] for r in ('t:13', 't:401', 't:49')]}")
+             "a list to pick from, a table to roll on and a first attack that "
+             "deals none each stay blank", f"{[rows[r] for r in ('t:13', 't:401', 't:49')]}")
 
     def lost(kinds: tuple[str, ...], resists: dict[DamageType, int]) -> int:
         world, me, _ = _board("m145a0", 1)
@@ -184931,6 +185216,18 @@ DRIVERS = {
     "printed_regeneration": (printed_regeneration,
                              "a stat block's Regeneration heals it, and its"
                              " printed clause stops it"),
+    "one_of_several_ends_alone": (one_of_several_ends_alone,
+                                  "ending one of several zones or conjurations"
+                                  " leaves the others, and what they hold"),
+    "a_lent_swing_pays_only_when_it_lands": (
+        a_lent_swing_pays_only_when_it_lands,
+        "a rider on another row's swing is paid on a hit and not on a miss"),
+    "aimed_only_at_whoever_stands_on_it": (
+        aimed_only_at_whoever_stands_on_it,
+        "a power for targets on soil or sand is offered nobody else"),
+    "printed_action_points": (printed_action_points,
+                              "creatures start with the action points their card"
+                              " prints, and by rank where it prints none"),
     "printed_saves": (printed_saves,
                       "elites, solos and everyone else save with the number"
                       " their card prints, and an old database says so"),
