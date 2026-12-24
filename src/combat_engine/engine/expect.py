@@ -99,6 +99,7 @@ here. That is a real gap in the number, not a bug in the enumeration.
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
 from typing import Any
@@ -594,7 +595,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     damaged by the act of measuring it. `engine/threat.py` is the caller that
     gets this right, on a scratch board.
     """
-    from .components import Health, Position
+    from .components import Budget, Health, Position, Powers
     from .dsl import get
     from .events import DamageApplied
     from .movement import place
@@ -653,6 +654,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 hurt.hp = before
     stood = {e: at.square for e in (me, target) if (at := world.get(e, Position))}
     live = set(world.effects.live)
+    uses = [deepcopy(had) for kind in (Powers, Budget)
+            if (had := world.get(me, kind)) is not None]
 
     def walk(prefix: list[tuple[bool, bool, int]]) -> Fraction:
         # Every path starts from the same board, or one that moved swings at nobody.
@@ -663,6 +666,11 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             for who, square in stood.items():
                 if world.need(who, Position).square != square:
                     place(world, who, square)
+            # And with its own uses back. A reroll it has once a fight was spent on
+            # the first path, and every other path went without. #2129.
+            for had in uses:
+                if world.get(me, type(had)) != had:
+                    world.add(me, deepcopy(had))
         value, rolled = once(prefix)
         if rolled is None:
             return value if value is not None else Fraction(0)
