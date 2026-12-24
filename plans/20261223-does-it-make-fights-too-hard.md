@@ -55,7 +55,22 @@ picks its own distance (#2021), and a rogue's once-a-turn extra damage (#2033).
 
 ## Next: four runs, one side at a time
 
-Not started. It waits for #2022.
+Written on 2026-12-24, before the first of these days was played.
+
+**New is `1978bf6eb5524f3d877104bf949fcfb8ef84e4c3`**, the pushed master. Database 719ae719.
+
+**How the two sides stay fair**
+
+* Each side's AI is loaded as a copy of its own, in all four runs. So neither reads what the
+  other has worked out. New against new under two labels: 60 of 60 days the same.
+* The old AI against itself under two labels: only 58 of 60, measured on an earlier commit.
+  Its prices depended on what it had looked at first (#2059, #2088), so its own memory
+  changes play a little. Its worth over those 60 days moved by -3.5 surges, give or take
+  9.6. That is why both runs with the old AI load it twice.
+* Every day saves a mark of everybody on the board at its first fight. The four must match.
+
+**Known faults in both AIs**: each is paid twice for a charge (#2084), so charges are counted
+by role. Neither sees most of a rogue's extra damage (#2033).
 
 | heroes' AI | monsters' AI | |
 |---|---|---|
