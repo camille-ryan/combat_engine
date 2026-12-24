@@ -23558,7 +23558,7 @@ def themes_start_with_a_feature(out: Result) -> None:
 
 def _theme_board(ref: str, *, have: bool = True, race: str = "r7", level: int = 0,
                  pin: str = "", spent: int | None = None, foe: str = "m75",
-                 at: tuple[int, int] = (14, 6), seed: int = 3) -> tuple[Any, int, int]:
+                 ally: tuple[int, int] | None = None) -> tuple[Any, int, int]:
     """A hero of the theme `ref` belongs to, old enough to hold it, and one foe.
 
     `have=False` takes the row out of the hand before the fight starts, which is
@@ -23567,22 +23567,27 @@ def _theme_board(ref: str, *, have: bool = True, race: str = "r7", level: int = 
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Team
 
     theme, _, late = ref.partition("f")
-    world = World(Grid(24, 24), Rng(seed), Bus())
+    world = World(Grid(24, 24), Rng(3), Bus())
     me = chargen.spawn(world, chargen.Character(
         "fighter", level or max(int(late), 1), race=race, theme=theme,
         choices_pinned=(f"option:{ref}:{pin}",) if pin else ()), (6, 6))
     known = world.need(me, Powers).known
+    if REGISTRY[ref].unfinished:  # Nobody is dealt one, and what it does still counts.
+        known.append(ref)
     if ref not in known:
         raise AssertionError(f"{ref} is not in the hand")
     if not have:
         known.remove(ref)
     if spent is not None:
         world.need(me, Health).surges = spent
-    them = loader.spawn(world, foe, at, team=Team.ENEMY)
+    them = loader.spawn(world, foe, (14, 6), team=Team.ENEMY)
+    if ally is not None:
+        chargen.spawn(world, chargen.Character("fighter", 5, race="r7"), ally)
     Encounter(world).start()
     return world, me, them
 
@@ -24081,6 +24086,524 @@ def what_a_theme_gives_later_minds_whom_and_when(out: Result) -> None:
     out.that(idle == {"x7_854f10", "x7_859f5", "x7_865f10", "x7_886f5", "x7_915f10",
                       "x7_916f5", "x7_918f5", "x7_937f5", "x7_949f5", "x7_983f5"},
              "the ones only a story can use say so", str(sorted(idle)))
+
+
+def what_a_theme_gives_later_counts_in_a_fight(out: Result) -> None:
+    """The level 5 and 10 features that hang on how the fight stands: each is posed on
+    both sides of its condition, against the same hero without it. #2011."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Cast
+    from combat_engine.engine.components import Health, Initiative, Movement, Position, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled, PowerUsed, SavingThrow, TurnStart
+    from combat_engine.engine.movement import forced, place
+    from combat_engine.engine.query import (
+        allies,
+        flanked_by,
+        has_combat_advantage,
+        speed,
+        surge_value,
+    )
+    from combat_engine.engine.resolve import attack, deal_damage
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.types import (
+        Ability,
+        Condition,
+        DamageType,
+        Defense,
+        Forced,
+        Light,
+        Relation,
+        Team,
+        Window,
+    )
+
+    board = _theme_board
+    four = (Defense.AC, Defense.FORT, Defense.REF, Defense.WILL)
+    AC, WILL = Defense.AC, Defense.WILL
+
+    def edge(world: Any, who: int, at: int, power: str = "mba", vs: Defense = AC,
+             face: int = 2, **k: Any) -> int:
+        """What an attack adds to its die, less the defence it is rolled at."""
+        world.rng.loaded = face
+        try:
+            got = attack(world, who, at, 0, vs, power, **k)
+        finally:
+            world.rng.loaded = None
+        return got.total - got.natural - got.target_defence
+
+    def gain(ref: str, *poses: Callable[[Any, int, int], Any], **k: Any) -> list[Any]:
+        """Each pose, on a fresh board, with the feature less without it."""
+        found = []
+        for pose in poses:
+            on, off = (pose(*board(ref, have=have, **k)) for have in (True, False))
+            found.append([a - b for a, b in zip(on, off, strict=True)]
+                         if isinstance(on, list) else on - off)
+        return found
+
+    def hurt(world: Any, who: int) -> None:
+        health = world.need(who, Health)
+        health.hp = health.max_hp // 2
+
+    def by(world: Any, who: int, ref: str = "x") -> Any:
+        return Cast(world=world, me=who, ref=ref)
+
+    # -- allies, by where everybody stands ---------------------------------------
+    def flank(mine: tuple[int, int], attacker: str) -> Callable[[Any, int, int], int]:
+        def pose(world: Any, me: int, foe: int) -> int:
+            [ally] = allies(world, me)
+            place(world, foe, (10, 10))
+            place(world, ally, (11, 10))
+            place(world, me, mine)
+            return edge(world, ally if attacker == "ally" else me, foe, advantage=False)
+        return pose
+
+    out.that(gain("x7_865f5", flank((9, 10), "ally"), flank((9, 11), "ally"),
+                  flank((9, 10), "me"), ally=(2, 2)) == [1, 0, 0],
+             "x7_865: an ally hits better while the hero flanks, and the hero does not")
+
+    def late(world: Any, me: int, foe: int) -> int:
+        """An ally who joins once the fight is on, and has had a turn."""
+        friend = chargen.spawn(world, chargen.Character("fighter", 5, race="r7"), (11, 10))
+        world.bus.emit(TurnStart(actor=friend, round=1))
+        place(world, foe, (10, 10))
+        place(world, me, (9, 10))
+        return edge(world, friend, foe, advantage=False)
+
+    out.that(gain("x7_865f5", late) == [1], "and so does one who came late")
+
+    def crowd(mine: tuple[int, int], theirs: tuple[int, int], who: str,
+              power: str) -> Callable[[Any, int, int], int]:
+        def pose(world: Any, me: int, foe: int) -> int:
+            [ally] = allies(world, me)
+            place(world, foe, (10, 10))
+            place(world, ally, theirs)
+            place(world, me, mine)
+            return int(has_combat_advantage(world, ally if who == "ally" else me, foe, power))
+        return pose
+
+    both, apart = ((9, 10), (9, 11)), ((9, 10), (2, 2))
+    away = ((2, 2), (9, 11))
+    got = {ref: gain(ref, *(crowd(*spot, who, power) for spot, who, power in (
+        (both, "me", "mba"), (both, "ally", "mba"), (apart, "me", "mba"),
+        (away, "ally", "mba"), (both, "me", "p10280"))), ally=(2, 3))
+        for ref in ("x7_871f5", "x7_980f10")}
+    out.that(got == {"x7_871f5": [1, 1, 0, 0, 1], "x7_980f10": [1, 1, 0, 0, 0]},
+             "x7_871 and x7_980 give advantage to two beside one enemy, and x7_980 in"
+             " melee only", str(got))
+
+    def throw(spot: tuple[int, int], *, bloody: bool = False, deaf: bool = False,
+              blind: bool = False) -> Callable[[Any, int, int], int]:
+        def pose(world: Any, me: int, foe: int) -> int:
+            [ally] = allies(world, me)
+            place(world, ally, spot)
+            if bloody:
+                hurt(world, me)
+            for on, what in ((deaf, Condition.DEAFENED), (blind, Condition.BLINDED)):
+                if on:
+                    by(world, foe).condition(what, on=ally, until=When.ENCOUNTER)
+            held = by(world, foe).slowed(on=ally, until=When.SAVE_ENDS)
+            heard: list[int] = []
+            world.bus.on(SavingThrow, lambda ev: heard.append(ev.bonus))
+            world.effects.save(held)
+            return heard[0]
+        return pose
+
+    got = {"x7_853": gain("x7_853f10", throw((7, 6)), throw((8, 6)), ally=(7, 7)),
+           "x7_924": gain("x7_924f10", throw((8, 6)), throw((9, 6)),
+                          throw((8, 6), bloody=True), throw((8, 6), deaf=True),
+                          throw((8, 6), deaf=True, blind=True), ally=(7, 7))}
+    out.that(got == {"x7_853": [1, 0], "x7_924": [1, 0, 0, 1, 0]},
+             "x7_853 and x7_924 help an ally near enough to save, and x7_924 while unhurt"
+             " and seen or heard", str(got))
+
+    # -- the hero's own rolls ------------------------------------------------------
+    def swing(power: str = "mba", at: Defense = AC, before: Callable[[Any, int, int], Any]
+              | None = None, **k: Any) -> Callable[[Any, int, int], int]:
+        def pose(world: Any, me: int, foe: int) -> int:
+            place(world, foe, (7, 6))
+            if before is not None:
+                before(world, me, foe)
+            return edge(world, me, foe, power, at, advantage=False, **k)
+        return pose
+
+    def fells(stat: str) -> Callable[[Any, int, int], Any]:
+        def before(world: Any, me: int, foe: int) -> None:
+            other = loader.spawn(world, stat, (12, 12), team=Team.ENEMY)
+            deal_damage(world, me, other, 999)
+        return before
+
+    minion = "m58"
+    got = gain("x7_926f5", swing(before=fells("m104")), swing(before=fells(minion)),
+               swing("p10280", before=fells("m104")), swing())
+    out.that(got == [1, 0, 0, 0], "x7_926 swings better after felling one that is no minion",
+             str(got))
+
+    def opened(times: int, advantage: bool) -> Callable[[Any, int, int], Any]:
+        def before(world: Any, me: int, foe: int) -> None:
+            for _ in range(times):
+                world.rng.loaded = 19
+                attack(world, me, foe, 50, AC, "mba", advantage=advantage)
+                world.rng.loaded = None
+        return before
+
+    def wily(world: Any, me: int, foe: int) -> None:
+        by(world, me).stats.scores[Ability.CHA] = 16
+
+    def after(*steps: Callable[[Any, int, int], Any]) -> Callable[[Any, int, int], None]:
+        def before(world: Any, me: int, foe: int) -> None:
+            for step in steps:
+                step(world, me, foe)
+        return before
+
+    got = gain("x7_936f5", swing(before=after(wily, opened(1, True)), opportunity=True),
+               swing(before=after(wily, opened(2, True)), opportunity=True),
+               swing(before=after(wily, opened(1, True))),
+               swing(before=after(wily, opened(1, False)), opportunity=True))
+    out.that(got == [3, 3, 0, 0], "x7_936 punishes an enemy it caught off guard, once over",
+             str(got))
+
+    def first_turn(world: Any, me: int, foe: int) -> None:
+        world.round = 1
+        world.turn = me
+
+    def later_turn(world: Any, me: int, foe: int) -> None:
+        world.round = 2
+        world.turn = me
+
+    def their_turn(world: Any, me: int, foe: int) -> None:
+        world.round = 1
+        world.turn = foe
+
+    got = gain("x7_886f10", swing("p9404", before=first_turn), swing("p9404", before=later_turn),
+               swing("p9404", before=their_turn), swing("mba", before=first_turn))
+    out.that(got == [1, 0, 0, 0], "x7_886 strikes first with shadow, on its first turn", str(got))
+
+    def rallied(world: Any, me: int, foe: int) -> None:
+        by(world, me).second_wind(on=me)
+
+    got = {"x7_946": gain("x7_946f5", swing("p10191", before=rallied), swing("p10191"),
+                          swing("mba", before=rallied)),
+           "x7_985": gain("x7_985f5", swing(before=rallied), swing())}
+    out.that(got == {"x7_946": [1, 0, 0], "x7_985": [2, 0]},
+             "x7_946 and x7_985 hit better after a second wind", str(got))
+
+    def pinched(what: Condition) -> Callable[[Any, int, int], Any]:
+        return lambda world, me, foe: by(world, foe).condition(
+            what, on=me, until=When.ENCOUNTER)
+
+    def pace(world: Any, me: int, foe: int) -> int:
+        pinched(Condition.SQUEEZING)(world, me, foe)
+        return speed(world, me)
+
+    tight, flat = pinched(Condition.SQUEEZING), pinched(Condition.PRONE)
+    got = {"x7_986": gain("x7_986f5", swing(before=tight), swing(), swing(before=flat)),
+           "x7_989": gain("x7_989f10", swing(before=tight), swing(), swing(before=flat))}
+    slow = [pace(*board("x7_986f5", have=h)) for h in (True, False)]
+    out.that(got == {"x7_986": [3, 0, 0], "x7_989": [5, 0, 2]} and slow[0] > slow[1],
+             "x7_986 and x7_989 fight in a tight place, and x7_989 lying down",
+             f"{got} {slow}")
+
+    def blast(power: str, ally_in: bool) -> Callable[[Any, int, int], int]:
+        def pose(world: Any, me: int, foe: int) -> int:
+            hit = [foe, *(allies(world, me) if ally_in else [])]
+            world.bus.emit(PowerUsed(actor=me, power=power, targets=hit))
+            return edge(world, me, foe, power, advantage=False)
+        return pose
+
+    def then_another(world: Any, me: int, foe: int) -> int:
+        blast("p10272", True)(world, me, foe)
+        return edge(world, me, foe, "mba", advantage=False)
+
+    got = gain("x7_927f10", blast("p10272", True), blast("p10188", True), blast("p10272", False),
+               blast("mba", True), then_another, ally=(7, 7))
+    out.that(got == [2, 2, 0, 0, 0], "x7_927 aims a burst better when a friend is in it", str(got))
+
+    # -- attacks made at the hero ----------------------------------------------------
+    def struck(power: str = "mba", before: Callable[[Any, int, int], Any] | None = None,
+               who: str = "foe", **k: Any) -> Callable[[Any, int, int], list[int]]:
+        def pose(world: Any, me: int, foe: int) -> list[int]:
+            """The four defences, as the attacker finds them. Better for the hero is up."""
+            place(world, foe, (7, 6))
+            if before is not None:
+                before(world, me, foe)
+            by_whom = foe if who == "foe" else allies(world, me)[0]
+            return [-edge(world, by_whom, me, power, d, **{"advantage": False, **k})
+                    for d in four]
+        return pose
+
+    def turn(n: int) -> Callable[[Any, int, int], None]:
+        def before(world: Any, me: int, foe: int) -> None:
+            world.round = n
+        return before
+
+    def me_hurt(world: Any, me: int, foe: int) -> None:
+        hurt(world, me)
+
+    def foe_hurt(world: Any, me: int, foe: int) -> None:
+        hurt(world, foe)
+
+    def alone(world: Any, me: int, foe: int) -> None:
+        """The theme's own familiar is sent off, and counted by itself before that."""
+        by(world, me).dismiss_companion()
+
+    def spider(at: tuple[int, int]) -> Callable[[Any, int, int], None]:
+        def before(world: Any, me: int, foe: int) -> None:
+            alone(world, me, foe)
+            loader.spawn(world, "m87", at, team=Team.PC)
+        return before
+
+    got = {
+        "x7_877": gain("x7_877f10", struck(advantage=True), struck()),
+        "x7_1022": gain("x7_1022f10", struck(advantage=True), struck()),
+        "x7_898": gain("x7_898f10", struck(before=turn(1)), struck(before=turn(2))),
+        "x7_923": gain("x7_923f10", struck(before=turn(1)), struck(before=turn(2))),
+        "x7_1010": gain("x7_1010f10", struck(opportunity=True), struck()),
+        "x7_1001": gain("x7_1001f10", struck(who="ally"), struck(), ally=(7, 7)),
+        "x7_998": gain("x7_998f10", struck(before=foe_hurt), struck(),
+                       struck(before=after(foe_hurt, me_hurt))),
+        "x7_998 minion": gain("x7_998f10", struck(), struck(before=me_hurt), foe=minion),
+        "x7_1005": gain("x7_1005f10", struck("p10277"), struck()),
+        "x7_1005 kin": gain("x7_1005f10", struck("p10277"), struck(), foe="m1117"),
+        "x7_999": gain("x7_999f5", struck(), struck(before=alone), struck(
+            before=spider((9, 9))), struck(before=spider((20, 20)))),
+    }
+    no, one, two = [0] * 4, [1] * 4, [2] * 4
+    out.that(got == {
+        "x7_877": [two, no], "x7_1022": [two, no], "x7_898": [two, no], "x7_923": [two, no],
+        "x7_1010": [two, no], "x7_1001": [two, no], "x7_998": [two, no, no],
+        "x7_998 minion": [two, no], "x7_1005": [no, no], "x7_1005 kin": [two, no],
+        "x7_999": [one, no, one, no]},
+        "each is harder to hit when the page says, and only then", str(got))
+
+    def faces(power: str) -> int:
+        world, me, foe = board("x7_1005f10")
+        shown: list[int] = []
+        world.bus.on(AttackRolled, lambda ev: shown.append(len(ev.result.rolls)))
+        attack(world, foe, me, 0, WILL, power)
+        return shown[0]
+
+    out.that((faces("p10277"), faces("mba")) == (2, 1), "x7_1005 has a charm rolled twice")
+
+    # -- not surprised ------------------------------------------------------------------
+    def caught(ref: str, asleep: bool) -> bool:
+        world, me, foe = board(ref)
+        if asleep:
+            by(world, foe).condition(Condition.UNCONSCIOUS, on=me, until=When.ENCOUNTER)
+        by(world, foe).condition(Condition.SURPRISED, on=me, until=When.ENCOUNTER)
+        return by(world, me).is_(Condition.SURPRISED, on=me)
+
+    got = {ref: (caught(ref, False), caught(ref, True))
+           for ref in ("x7_898f10", "x7_974f10", "x7_1010f10")}
+    out.that(got == {"x7_898f10": (False, True), "x7_974f10": (False, False),
+                     "x7_1010f10": (False, True)},
+             "three are never surprised, two of them while awake", str(got))
+
+    # -- a throw of the hero's own ---------------------------------------------------
+    def own_throw(ref: str, how: str) -> int:
+        found = []
+        for have in (True, False):
+            world, me, foe = board(ref, have=have)
+            if "mounted" in how:
+                world.relations.set(Relation.RIDDEN_BY, foe, me)
+            if "quarry" in how:
+                by(world, me).quarry(on=foe)
+            heard: list[int] = []
+            world.bus.on(SavingThrow, lambda ev, heard=heard: heard.append(ev.bonus))
+            if "stay up" in how:  # Before the hero's other rows answer the throw.
+                heard = []
+                world.bus.on(SavingThrow, lambda ev, heard=heard: heard.append(ev.bonus),
+                             window=Window.BEFORE)
+                by(world, me).save(on=me, bare=True, avoiding=(Condition.PRONE,))
+            else:
+                world.effects.save(by(world, foe).slowed(on=me, until=When.SAVE_ENDS))
+            found.append(heard[0])
+        return found[0] - found[1]
+
+    got = {"x7_920": [own_throw("x7_920f10", h) for h in (
+               "", "mounted", "stay up", "mounted stay up")],
+           "x7_977": [own_throw("x7_977f10", h) for h in ("quarry", "")]}
+    out.that(got == {"x7_920": [1, 1, 1, 5], "x7_977": [2, 0]},
+             "x7_920 stays in the saddle, and x7_977 shakes off its quarry's doing", str(got))
+
+    # -- damage taken, moved, healed --------------------------------------------------
+    def loses(ref: str, kind: DamageType, before: Callable[[Any, int, int], Any] | None = None,
+              amount: int = 12, **k: Any) -> int:
+        world, me, foe = board(ref, **k)
+        if before is not None:
+            before(world, me, foe)
+        health = world.need(me, Health)
+        was = health.hp + health.temp
+        deal_damage(world, foe, me, amount, kind)
+        return was - health.hp - health.temp
+
+    any_, acid, poison = DamageType.UNTYPED, DamageType.ACID, DamageType.POISON
+    got_ = [[loses("x7_947f5", any_, me_hurt, level=n) for n in (5, 11, 21)],
+            loses("x7_947f5", any_), loses("x7_999f5", poison), loses("x7_999f5", acid),
+            loses("x7_1004f10", acid), loses("x7_1004f10", poison)]
+    out.that(got_ == [[10, 8, 6], 12, 5, 12, 2, 12], "each resistance is the printed size",
+             str(got_))
+
+    def shoved(ref: str, who: str, power: str = "", flying: bool = False) -> int:
+        world, me, foe = board(ref, foe="m102")
+        a, b = (me, foe) if who == "me" else (foe, me)
+        place(world, foe, (7, 6))
+        if flying:
+            world.need(me, Movement).using = "fly"
+        here = by(world, a).world.need(b, Position).square
+        forced(world, a, b, Forced.PUSH, 3, power=power)
+        there = world.need(b, Position).square
+        return max(abs(here[0] - there[0]), abs(here[1] - there[1]))
+
+    got_ = [shoved("x7_1012f10", "me", "mba"), shoved("x7_1012f10", "me", "p10272"),
+            shoved("x7_1012f10", "foe", "mba"), shoved("x7_944f10", "foe"),
+            shoved("x7_944f10", "me"), shoved("x7_944f10", "foe", flying=True)]
+    out.that(got_ == [4, 3, 3, 2, 3, 3], "x7_1012 shoves further and x7_944 is shoved less",
+             str(got_))
+
+    def worth(light: Light) -> int:
+        found = []
+        for have in (True, False):
+            world, me, _ = board("x7_874f5", have=have)
+            world.grid.light[world.need(me, Position).square] = light
+            found.append(surge_value(world, me))
+        return found[0] - found[1]
+
+    out.that([worth(x) for x in (Light.BRIGHT, Light.DIM, Light.DARK)] == [0, 4, 4],
+             "x7_874 mends better out of the light")
+
+    def thick(ref: str, then: Callable[[Any, int, int], Any], **k: Any) -> int:
+        world, me, foe = board(ref, **k)
+        then(world, me, foe)
+        return world.need(me, Health).temp
+
+    def bled(world: Any, me: int, foe: int) -> None:
+        health = world.need(me, Health)
+        deal_damage(world, foe, me, health.hp - health.max_hp // 2 + 1, any_)
+
+    def bled_twice(world: Any, me: int, foe: int) -> None:
+        bled(world, me, foe)
+        health = world.need(me, Health)
+        health.temp = 0
+        by(world, me).heal(99, on=me)
+        bled(world, me, foe)
+
+    def spent(world: Any, me: int, foe: int) -> None:
+        by(world, me).spend_surge(on=me)
+
+    def surged(world: Any, me: int, foe: int) -> None:
+        hurt(world, me)
+        by(world, me).surge(on=me)
+
+    con = by(*board("x7_991f10")[:2]).con_mod
+    got_ = [thick("x7_897f10", bled), thick("x7_897f10", bled_twice), thick("x7_897f10", spent),
+            thick("x7_991f10", surged) - con, thick("x7_991f10", surged, level=21) - by(
+                *board("x7_991f10", level=21)[:2]).con_mod, thick("x7_991f10", spent)]
+    out.that(con > 0 and got_ == [7, 0, 0, 2, 5, 0],
+             "x7_897 toughens when first bloodied, and x7_991 with each surge that heals",
+             str(got_))
+
+    def heartens(near: tuple[int, int]) -> int:
+        world, me, _ = board("x7_951f5", ally=near)
+        by(world, me).second_wind(on=me)
+        [ally] = allies(world, me)
+        best = max(by(world, me).mod(a) for a in Ability)
+        return world.need(ally, Health).temp - best
+
+    out.that(heartens((11, 6)) == 0 and heartens((12, 6)) < 0,
+             "x7_951 shares a second wind with an ally within 5")
+
+    # -- what a blow leaves behind ------------------------------------------------------
+    def leaves(ref: str, power: str = "mba", **k: Any) -> tuple[bool, bool]:
+        world, me, foe = board(ref, have=True)
+        place(world, foe, (7, 6))
+        world.rng.loaded = 19
+        attack(world, me, foe, 50, AC, power, advantage=False, **k)
+        world.rng.loaded = None
+        return (by(world, me).is_(Condition.SLOWED, on=foe),
+                has_combat_advantage(world, me, foe, "mba"))
+
+    got_ = [leaves("x7_1002f5", opportunity=True), leaves("x7_1002f5"),
+            leaves("x7_1004f10", "p7638"), leaves("x7_1004f10")]
+    out.that(got_ == [(True, False), (False, False), (False, True), (False, False)],
+             "x7_1002 slows with an opportunity attack, and x7_1004 opens a guard with acid",
+             str(got_))
+
+    def sickens(kind: DamageType) -> list[int]:
+        """Two attacks by the one it hurt, less what they were before."""
+        world, me, foe = board("x7_1006f10")
+        place(world, foe, (7, 6))
+        plain = edge(world, foe, me, advantage=False)
+        deal_damage(world, me, foe, 3, kind)
+        return [edge(world, foe, me, advantage=False) - plain for _ in range(2)]
+
+    out.that((sickens(poison), sickens(acid)) == ([-2, 0], [0, 0]),
+             "x7_1006 spoils the next attack of one it poisons")
+
+    # -- going first -----------------------------------------------------------------------
+    def sooner(ref: str, **k: Any) -> int:
+        a, b = (board(ref, have=h, **k) for h in (True, False))
+        return a[0].need(a[1], Initiative).rolled - b[0].need(b[1], Initiative).rolled
+
+    def charms_its_way(better: Ability) -> int:
+        world, me, _ = board("x7_1013f10", have=False)
+        for ability in (Ability.CHA, Ability.DEX):
+            by(world, me).stats.scores[ability] = 16 if ability is better else 12
+        was = world.need(me, Initiative).rolled
+        world.need(me, Powers).known.append("x7_1013f10")
+        use(world, me, "x7_1013f10")
+        return world.need(me, Initiative).rolled - was
+
+    got_ = [sooner("x7_980f5"), sooner("x7_1001f10"), charms_its_way(Ability.CHA),
+            charms_its_way(Ability.DEX)]
+    out.that(got_ == [2, 1, 2, 0], "three go sooner, x7_1013 by the better of two abilities",
+             str(got_))
+
+    def rerolls(mine: int, round_: int, power: str) -> bool:
+        """Is a damage die that shows a 1 thrown again? Then a d2 always shows 2."""
+        world, me, foe = board("x7_980f5")
+        world.need(me, Initiative).rolled = mine
+        world.need(foe, Initiative).rolled = 10
+        world.round = round_
+        world.turn = me
+        cast = Cast(world=world, me=me, ref=power, targets=[foe], target=foe)
+        health = world.need(foe, Health)
+        dealt = []
+        for _ in range(12):
+            health.hp = health.max_hp
+            cast.damage("1d2", on=foe)
+            dealt.append(health.max_hp - health.hp)
+        return len(set(dealt)) == 1
+
+    got_ = [rerolls(20, 1, "mba"), rerolls(5, 1, "mba"), rerolls(20, 2, "mba"),
+            rerolls(20, 1, "p10280")]
+    out.that(got_ == [True, False, False, False],
+             "x7_980 throws a low damage die again, on a first turn it won", str(got_))
+
+    # -- senses, and the skills that come along --------------------------------------------
+    got_ = [(lambda c: (c.has_sense("low_light", on=c.me), c.has_sense("darkvision", on=c.me)))(
+        by(*board("x7_938f10", race=race)[:2])) for race in ("r7", "r2")]
+    seer = by(*board("x7_986f10")[:2])
+    out.that(got_[0] == (True, False) and got_[1][1] and seer.has_sense("blindsight", on=seer.me),
+             "x7_938 sees better than it did, and x7_986 without eyes", str(got_))
+    with_ = {"x7_923f10": (2, "intimidate"), "x7_924f10": (4, "bluff streetwise"),
+             "x7_946f5": (2, "acrobatics"), "x7_951f5": (2, "heal insight"),
+             "x7_986f5": (4, "dungeoneering")}
+    off = []
+    for ref, (amount, words) in with_.items():
+        (on, me, _), (no, him, _) = board(ref), board(ref, have=False)
+        found = {n: modifier(on, me, n) - modifier(no, him, n) for n in (
+            "acrobatics", "bluff", "dungeoneering", "heal", "insight", "intimidate",
+            "streetwise")}
+        # A smaller bonus of the same kind from an earlier level gives way.
+        if {n for n, v in found.items() if v} != set(words.split()) or max(
+                found.values()) > amount:
+            off.append((ref, found))
+    out.that(not off, "and the skills printed with them", str(off))
+    out.that(not flanked_by(*(lambda b: (b[0], b[2], b[1]))(board("x7_980f10"))),
+             "x7_980 is not flanking from across the room")
 
 
 def a_heros_past_is_the_players_to_choose(out: Result) -> None:
@@ -188846,6 +189369,11 @@ DRIVERS = {
         what_a_theme_gives_later_minds_whom_and_when,
         "a theme's level 5 and 10 features that hold only against some creatures or at"
         " some moments count then and not otherwise (#2011)",
+    ),
+    "themes_later_fights": (
+        what_a_theme_gives_later_counts_in_a_fight,
+        "a theme's level 5 and 10 features that hang on how the fight stands pay when the"
+        " page says, and not on the other side of it (#2011)",
     ),
     "forgo_the_boon": (
         forgoing_a_pact_boon_ends_its_payout,
