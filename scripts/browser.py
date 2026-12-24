@@ -996,10 +996,37 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "a step with no cards to read shows no empty card")
     pick("knight")
     step("Powers")
+    # A knight picks no attack, and two stances. #2008.
+    stances = page.locator(".pick")
+    refs = [e.get_attribute("data-ref") or "" for e in stances.all()]
+    pick(refs[-1])
+    pick(refs[-2])
+    marked = [e.get_attribute("data-ref") for e in
+              page.locator(".pick[aria-pressed=true]").all()]
+    check.that(len(refs) == 7 and page.locator(".hero-group").count() == 1
+               and "Pick 2. 2 picked." in page.locator(".group-count").inner_text()
+               and set(marked) == set(refs[-2:]),
+               "a knight picks two stances out of seven", f"{refs} {marked}")
+    step("Class")
+    pick("assassin")
+    step("Build")
+    pick("executioner")
+    guild = page.locator(".hero-group", has=page.locator(
+        ".pick[data-ref='cf:assassin-executioner-f2s1']"))
+    guild.locator(".pick").first.hover()
+    page.wait_for_timeout(250)
+    check.that(guild.locator(".pick").count() == 3
+               and page.locator("#detail .band").count() == 3,
+               "an executioner picks a guild, and its card shows the powers it brings",
+               str(page.locator("#detail .band").all_inner_texts()))
+    step("Powers")
     there = page.locator(".pick").count()
     page.locator("#step-link button").click()
     check.that(there == 0 and page.locator("#step-title").inner_text() == "Build",
                "a kind with no powers to pick has a button to change it", str(there))
+    step("Class")
+    pick("fighter")
+    step("Build")
     pick("weaponmaster")
 
     # No ancestry is named until the player picks some.

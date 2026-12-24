@@ -34,20 +34,20 @@ from .wire import Wire, names_enabled
 #: The steps in the order a player takes them, with the questions each one holds.
 STEPS = (
     ("class", "Class", ("class",)),
-    ("build", "Build", ("chassis", "build")),
+    ("build", "Build", ("chassis", "build", "fork")),
     ("race", "Ancestry", ("race", "boost", "trait")),
     ("background", "Background", ("background", "knack")),
     ("theme", "Theme", ("theme",)),
     ("ability", "Ability scores", ("ability",)),
     ("skill", "Skills", ("skill",)),
     ("arms", "Weapons", ("arms",)),
-    ("power", "Powers", ("borrow", "power")),
+    ("power", "Powers", ("borrow", "known", "power")),
     ("feat", "Feats", ("feat",)),
     ("item", "Magic items", ("item",)),
 )
 
 #: Lists too long to read a whole card at a time.
-BROWSED = ("race", "background", "theme", "power", "borrow", "feat")
+BROWSED = ("race", "background", "theme", "fork", "power", "known", "borrow", "feat")
 
 #: Which jobs a group wants filled first.
 ROLES = ("defender", "leader", "striker", "controller")
@@ -207,10 +207,16 @@ class _Asked:
             return max(range(len(refs)), key=lambda i: self._skilled(refs[i]))
         if q.key == "opens":
             return 0
-        if q.key not in ("skill", "power", "feat", "item"):
+        if q.key == "fork" and PLAIN in refs:
+            return refs.index(PLAIN)
+        if q.key not in ("skill", "power", "known", "fork", "feat", "item"):
             return q.default
         good = refs
-        if q.key == "skill":
+        if q.key in ("known", "fork"):
+            # What the dealer drew comes first where the guides tie.
+            good = sorted(refs, key=lambda ref: (
+                -(rating(ref, self.of) or UNRATED), ref not in q.usual))
+        elif q.key == "skill":
             good = sorted(refs, key=lambda ref: -self._skilled(ref))
         elif q.key == "item":
             good = [o.ref for o in sorted(q.options, key=lambda o: -o.score)]
@@ -420,6 +426,10 @@ def _item(ref: str) -> tuple[str, str]:
     return "", "\n".join(b for b in blocks if b)
 
 
+def _comes_with(item: str) -> list[str]:
+    return [f"{item}p{n}" for n in range(1, 6)]
+
+
 def _usage(ref: str) -> str:
     row = get(ref)
     return str(row.usage) if row is not None else ""
@@ -514,7 +524,12 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         text = _HEADING.sub("", _printed(ref)).partition(" Associated Skills:")[0]
         facts = f"+2 to {_either([_title(s) for s in chargen.background_skills(ref)])}"
         more["brief"], more["shelf"] = facts, _background_kinds().get(ref) or "Other"
-    elif q.key in ("power", "borrow"):
+    elif q.key == "fork":
+        label, text = _fork(ref, wire)
+        facts = FORK_WORDS.get(ref, "")
+        more["brief"] = facts or text
+        more["powers"] = _powers(_brings(ref), wire)
+    elif q.key in ("power", "known", "ready", "borrow"):
         label, (facts, text) = wire.power(ref), _power(ref)
         row = get(ref)
         more["brief"] = _does(ref, text)
@@ -522,7 +537,7 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         if q.kind == "utility":
             # One list holds all three kinds.
             more["shelf"] = more["usage"].capitalize()
-        suits = row is None or q.key == "borrow" or option.ref in q.suits
+        suits = row is None or q.key != "power" or option.ref in q.suits
         if q.key == "borrow" and row is not None:
             more["shelf"] = _title(row.cls.lower())
         elif row is not None and row.cls == sheet.theme != "":
@@ -543,9 +558,41 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         more["shelf"] = hero_gear.sort_of(ref)
     elif q.key == "item":
         label, (facts, text) = wire.item(ref), _item(ref)
-        more["powers"] = _powers((f"{ref}p{n}" for n in range(1, 6)), wire)
+        more["powers"] = _powers(_comes_with(ref), wire)
     return dto.HeroOptionDTO(
         ref=ref, label=label, facts=facts, text=text, suits=suits, mini=face, **more)
+
+
+#: A class's choice that is a yes or a no. The game prints a name for the yes only.
+PLAIN = "plain"
+FORK_WORDS = {
+    PLAIN: "Keep the armor and the shield of an ordinary one.",
+    "archer": "Learn every military bow and crossbow. "
+              "Give up chainmail and the light shield.",
+}
+
+
+#: *"You also gain the following powers"*, and the card stops there. What each
+#: domain's row hands over at the first level. `drivers.inside_choices` holds it to that.
+DOMAIN_POWERS = {
+    f"cf:cleric-warpriest-f1s{n}": tuple(f"p{i}" for i in range(first, first + 4))
+    for n, first in enumerate(
+        (14233, 13939, 16418, 13706, 14246, 14258, 12634, 12647, 14271))}
+
+
+def _brings(ref: str) -> Iterable[str]:
+    if ref.startswith("i"):
+        return _comes_with(ref)
+    return DOMAIN_POWERS.get(ref) or chargen.CHOICE_POWERS.get(ref, ())
+
+
+def _fork(ref: str, wire: Wire) -> tuple[str, str]:
+    """What one of a class's inside choices is called, and its card."""
+    if ref in FORK_WORDS:
+        return ("With a bow" if ref != PLAIN else "Without"), ""
+    if ref.startswith("i"):
+        return wire.item(ref), _item(ref)[1]
+    return wire.power(ref), _printed(ref)
 
 
 #: What the compendium prints before a background's own words.
@@ -623,14 +670,21 @@ def _hero(sheet: Sheet, wire: Wire) -> tuple[dto.HeroSheetDTO, Gear]:
     ), gear
 
 
-def _groups(key: str, slots: list[dto.HeroSlotDTO],
-            asked: dict[str, maker.Question]) -> list[dto.HeroGroupDTO]:
+def _fork_title(ref: str, wire: Wire) -> str:
+    if ref == chargen.SECOND_PRAYER:
+        return "A second prayer"
+    return wire.power(ref) if wire.show_names else "A choice your class gives you"
+
+
+def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Question],
+            wire: Wire) -> list[dto.HeroGroupDTO]:
     """Slots filled from the same list are one group: *pick 2 of these*."""
     out: list[dto.HeroGroupDTO] = []
     last = None
     for slot in slots:
         q = asked[slot.id]
         same = ((q.kind, q.level) if q.key == "power" else
+                (q.key, q.kind) if q.key in ("known", "fork") else
                 (key, q.kind) if key == "skill" else slot.id)
         if out and same == last:
             out[-1].slots.append(slot)
@@ -641,6 +695,12 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO],
         if q.key == "borrow":
             title = "One more power from your ancestry"
             note = "Your ancestry's trait gives it. Change the trait on the Ancestry step."
+        elif q.key in ("known", "fork"):
+            title = _fork_title(q.kind, wire)
+            if q.kind in maker.BOOKS:
+                note = "Both go in your book. You have one of them ready for a fight."
+        elif q.key == "ready":
+            title = "Which of the two is ready?"
         elif key == "power":
             when, note = OFTEN[q.kind]
             title = f"A power to use {when}" if q.kind != "utility" else "A power to help"
@@ -773,14 +833,15 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     questions = {slot: q for slot, q, _, _ in asked.slots}
     picked = {slot: q.options[took].ref for slot, q, took, _ in asked.slots}
     fixer = hero_gear.Fixer(sheet, gear, questions, picked, answers, wire)
-    offered = dict.fromkeys(o.ref for q in questions.values() if q.key == "power"
+    offered = dict.fromkeys(o.ref for q in questions.values() if q.key in ("power", "known")
                             for o in q.options if o.ref != maker.NONE)
     locked = [p for p in offered if not hero_gear.in_play(p, gear)]
     made: dict[str, list[dto.HeroSlotDTO]] = {}
     for slot, q, took, first in asked.slots:
         if q.key in ("boost", "trait", "borrow") and not chosen:
             continue
-        made.setdefault(q.key, []).append(dto.HeroSlotDTO(
+        # Beside the two it is about.
+        made.setdefault("known" if q.key == "ready" else q.key, []).append(dto.HeroSlotDTO(
             id=slot, prompt=q.prompt, picked=q.options[took].ref,
             suggested=q.options[first].ref,
             options=[_option(q, o, sheet.cls, wire, trained, sheet, fixer, locked)
@@ -798,11 +859,11 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             note=(_ancestry_note(sheet, wire, chosen, "build:0" in settled)
                   if key == "race" else _note(key, party, sheet, hero, not slots)),
             link=_link(key, sheet, settled, slots, wire),
-            groups=_groups(key, slots, questions)))
+            groups=_groups(key, slots, questions, wire)))
         if key == "arms":
             steps[-1].groups += _untrained(fixer, sheet, wire, picked)
         if key == "feat":
-            steps[-1].groups += _groups("opens", made.get("opens", []), questions)
+            steps[-1].groups += _groups("opens", made.get("opens", []), questions, wire)
 
     standing = settled
     odd = next((o.why for s in made.get("theme", ()) for o in s.options
@@ -828,7 +889,9 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
 def _said(slot: str, ref: str, wire: Wire) -> str:
     """A pick that no longer stands, in words."""
     key = slot.split(":", 1)[0]
-    if key in ("power", "feat", "race", "trait", "borrow", "background", "theme"):
+    if key == "fork":
+        return _fork(ref, wire)[0]
+    if key in ("power", "known", "ready", "feat", "race", "trait", "borrow", "background", "theme"):
         return _trait_name(ref) or wire.power(ref)
     if key == "item":
         return wire.item(ref)

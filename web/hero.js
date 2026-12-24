@@ -351,7 +351,7 @@ function choicesOf(group) {
   const list = div(group.browse ? "picks browse" : "picks");
   // Every class, ancestry and power is on the page, never behind a button.
   const short = id.startsWith("class:") || all.length <= FIRST;
-  const whole = short || id.startsWith("power:") || id.startsWith("race:");
+  const whole = short || /^(power|known|fork):/.test(id) || id.startsWith("race:");
   // Once one is picked, what it asks next should be in sight, not under the rest.
   const [picked] = mine(group);
   const shut = SHUTS.test(id) && picked && !state.open.has(id);

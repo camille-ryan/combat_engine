@@ -110,6 +110,10 @@ class Question:
         return self.options[self.default].ref if self.options else ""
 
 
+#: A mage's lists of two for the book, of which one is ready.
+BOOKS = frozenset(f"cf:wizard-mage-f{n}" for n in (9, 10, *range(13, 20)))
+
+
 #: `(question) -> index into question.options`.
 Answerer = Callable[[Question], int]
 
@@ -330,6 +334,37 @@ def ask_skills(answer: Answerer, cls: str, race: str, chassis: str,
     return frozenset(granted | set(picked) | extra)
 
 
+def ask_forks(answer: Answerer, forks: list[chargen.Fork]) -> set[str]:
+    """The choices a class prints inside itself, as the records a sheet keeps. #2008."""
+    records: set[str] = set()
+    for fork in forks:
+        powers = all(ref.startswith("p") for ref in fork.offers)
+        picked: list[str] = []
+        many = len(fork.dealt)
+        for nth in range(many):
+            left = [Option(ref=ref) for ref in fork.offers if ref not in picked]
+            usual = next(ref for ref in fork.dealt if ref not in picked) \
+                if set(fork.dealt) - set(picked) else left[0].ref
+            of = f" ({nth + 1} of {many})" if many > 1 else ""
+            question = Question(
+                key="known" if powers else "fork", kind=fork.ref,
+                prompt=f"Your class lets you choose. Which one?{of}",
+                options=left, default=_index_of(left, usual),
+                many=many > 1, usual=fork.dealt)
+            picked.append(left[answer(question)].ref)
+        records |= {f"option:{fork.ref}:{ref}" for ref in picked}
+        if fork.ref not in BOOKS:
+            continue
+        # Two go in the book and one is ready. A dealt mage readies the first by ref.
+        both = [Option(ref=ref) for ref in sorted(picked)]
+        question = Question(key="ready", kind=fork.ref, options=both,
+                            prompt="Which one do you have ready?")
+        ready = both[answer(question)].ref
+        if ready != both[0].ref:
+            records.add(f"ready:{fork.ref}:{ready}")
+    return records
+
+
 def interview(
     answer: Answerer, *, level: int = 1, seed: int = 0, cls: str = "",
     race: str = "", show: int | None = SHOW,
@@ -454,6 +489,10 @@ def interview(
         answer, cls, race, chassis,
         chargen.class_training(cls, race, stream, chassis=chassis))
 
+    inside = ask_forks(answer, chargen.class_forks(
+        cls, level, build, chassis, race, seed))
+    records |= inside
+
     # -- the hand ----------------------------------------------------------
     # `race=` for the reason `Party.of` passes it: the hand now depends on
     # the pre-feat trained set, and `drivers.chargen_defaults` asserts this
@@ -484,7 +523,7 @@ def interview(
 
     hand = chargen.dealt_hand(seed, cls, level, build, who_chassis=chassis,
                               race=race, choose=_pick_the_power, arms=arms,
-                              theme=theme, trained=before)
+                              theme=theme, trained=before, pinned=tuple(inside))
 
     # **And the ability array, which is `#793`'s item (3) and the SEVENTH
     # thing this function has had to be taught rather than inherit.**

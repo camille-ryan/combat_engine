@@ -8556,11 +8556,7 @@ def deal_build_options(rng: Random | None, ref: str, leg: str = "", *,
     # name a set no literal can hold -- *"this tome contains two wizard
     # daily cold powers ... of a level equal to or lower than that of
     # the tome"*. Every existing entry is a tuple and is untouched.
-    options = list(options_for(ref, held))
-    if leg and all(o in OPTION_PACT for o in options):
-        options = [o for o in options if leg in legs_of_arm(o)]
-        if not options:
-            return ()
+    options = _open_to(ref, leg, held)
     # **Capped at the list**, which is not a formality: a ranger holding
     # both knack rows picks four of five, and one more rung would ask for
     # six of five and raise inside `rng.sample`.
@@ -8568,6 +8564,61 @@ def deal_build_options(rng: Random | None, ref: str, leg: str = "", *,
     if rng is None:
         return tuple(options[:pick])
     return tuple(sorted(rng.sample(options, pick)))
+
+
+def _open_to(ref: str, leg: str, held: Iterable[str]) -> list[str]:
+    """The options of a choice that this build may take."""
+    options = list(options_for(ref, held))
+    if leg and all(o in OPTION_PACT for o in options):
+        options = [o for o in options if leg in legs_of_arm(o)]
+    return options
+
+
+@dataclass(frozen=True)
+class Fork:
+    """A choice printed inside a class: which stances, which domain. #2008."""
+
+    ref: str
+    offers: tuple[str, ...]
+    #: What the dealer takes, and so how many are taken.
+    dealt: tuple[str, ...]
+
+
+def class_forks(cls: str, level: int, build: Build, chassis: str, race: str,
+                seed: int | str) -> list[Fork]:
+    """The choices this kind of hero makes. Powers go by level and by how often.
+
+    Left out: one the build has settled, and a list of powers that a kind which
+    picks by level is asked for as a power of that level.
+    """
+    from combat_engine.engine.dsl import get
+
+    hand = dealt_hand(seed, cls, level, build, chassis, race)
+    by_level = any(PAGE_GAINS.get((cls, chassis), (ATTACK_GAINS,)))
+    rows = [get(ref) for ref in hand]
+    held = [ref for ref, row in zip(hand, rows, strict=True)
+            if ref.startswith("cf:") and row is not None]
+    dealt: dict[str, list[str]] = {}
+    for record in sorted(_build_options(
+            held, None, build.name, key=f"{seed}:{cls}:build-option")):
+        value = option_value(record)
+        dealt.setdefault(record[len("option:"):-len(value) - 1], []).append(value)
+    out = []
+    for ref in dict.fromkeys([*held, SECOND_PRAYER]):
+        took = dealt.get(ref, [])
+        offers = _open_to(ref, build.name, hand)
+        gained = [row is not None and row.level > 0 for row in map(get, offers)]
+        if len(offers) > len(took) > 0 and not (by_level and all(gained)):
+            out.append(Fork(ref, tuple(offers), tuple(took)))
+
+    def when(fork: Fork) -> tuple[int, int]:
+        row = get(fork.offers[0])
+        if row is None or not fork.offers[0].startswith("p"):
+            return 0, 0
+        return row.level, list(ATTACK_GAINS).index(row.usage) \
+            if row.usage in ATTACK_GAINS else 0
+
+    return sorted(out, key=when)
 
 
 #: Which weapon each pact-weapon option manifests, by ref.
@@ -12820,6 +12871,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 *took_options,
                 # A power a racial trait borrows, picked by a player. #1950.
                 *(c for c in who.choices_pinned if c.startswith("option:rt:")),
+                # Which spell of two in the book a mage has ready. #2008.
+                *(c for c in who.choices_pinned if c.startswith("ready:")),
                 # The pool draw above, under the same `option:` key, so
                 # one reader (`Cast.chosen_option`) answers both. #1114.
                 *swapped_in,
