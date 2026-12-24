@@ -111,6 +111,16 @@ header button:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.config select {
+  max-width: 10rem;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.15rem 0.3rem;
+  font: inherit;
+}
+
 .config input[type="number"]:focus {
   outline: none;
   border-color: var(--pc);

@@ -1520,6 +1520,22 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
         and [p.name for p in save.load_personas(HERO_GROUP)] == ["Ash", "Birch"],
         "two heroes saved to one group are both in it, by name, with their weapon",
         str(saved))
+    # The group goes to a fight on the table, and its file is only read. #2147.
+    before = save.party_path(HERO_GROUP).read_bytes()
+    fight = server.post("/api/encounter", {"seed": 5, "level": 9, "group": HERO_GROUP})
+    ours = [a for a in fight["actors"] if a["side"] == "pc"]
+    check.that([(a["level"], a["hp_max"] > 0) for a in ours] == [(1, True)] * 2
+               and (sorted(a["label"] for a in ours) == ["Ash", "Birch"]) == names,
+               "a saved group fights under its own names, at its own level",
+               str([(a["label"], a["level"]) for a in ours]))
+    long = server.post("/api/day", {"seed": 5, "group": HERO_GROUP})
+    first = server.get(f"/api/encounter/{long['encounter']}")
+    check.that((sorted(a["label"] for a in first["actors"] if a["side"] == "pc")
+                == ["Ash", "Birch"]) == names, "and so in a day of fights")
+    check.that(save.party_path(HERO_GROUP).read_bytes() == before,
+               "and the saved group is as it was")
+    check.that(server.post_status("/api/encounter", {"group": "no-such-group"}) == 404,
+               "a group that is not there is refused")
     save.party_path(HERO_GROUP).unlink(missing_ok=True)
 
 

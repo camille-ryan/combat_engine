@@ -1535,7 +1535,25 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and "Wren" in page.locator(".saved").inner_text()
                and page.locator("#next").is_disabled(),
                "and with one it is, once", str([s.cls for s in who]))
+
+    # And the hero fights on the table, picked by the group's name. #2147.
+    page.goto(base)
+    page.wait_for_selector("#group-field:visible", timeout=30000)
+    check.that(page.locator("#level").is_visible() and page.locator("#group").input_value() == "",
+               "a fight is with new heroes unless a group is picked")
+    page.select_option("#group", group)
+    check.that(not page.locator("#level").is_visible() and not page.locator("#party").is_visible(),
+               "a saved group brings its own heroes and level, so nobody asks for them")
+    page.click("#restart")
+    page.wait_for_selector("#order .unit.side-pc >> text=Wizard", timeout=60000)
+    ours = [x.split("\n") for x in page.locator("#order .unit.side-pc").all_inner_texts()]
+    check.that(ours == [["Wren", "Wizard"]],
+               "and the hero just made is on the table, by name and class", str(ours))
     save.party_path(group).unlink(missing_ok=True)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.wait_for_selector("#group-field", state="hidden")
+    check.that(page.locator("#group").input_value() == "" and page.locator("#level").is_visible(),
+               "a group that is gone is no longer offered")
 
     # A feat paid for with a power, for a thief who picks none of that kind. #2023.
     page.goto(f"{base}/hero.html?seed=3&level=4")

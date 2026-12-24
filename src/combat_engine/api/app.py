@@ -26,8 +26,8 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from combat_engine.story import Party, llm, tavern
 from combat_engine.story import beat as beat_mod
-from combat_engine.story import llm, tavern
 from combat_engine.story.module import ModuleError
 from combat_engine.story.save import SaveError
 
@@ -86,6 +86,8 @@ class NewEncounter(BaseModel):
     #: Ignored when `enemies` names the monsters, which `field_encounter`
     #: decides rather than this.
     scale: float | None = None
+    #: A saved group to fight with. It sets the level, and `pcs` is not read. #2147.
+    group: str = ""
 
 
 class ActRequest(BaseModel):
@@ -126,18 +128,39 @@ async def health() -> dict[str, bool | str]:
     return {"ok": True, "names": names_enabled()}
 
 
+def _group(name: str) -> tuple[Party, list[str], int]:
+    """A saved group, rested, with its heroes' names and level. The file is only
+    read: what a fight here costs them is forgotten. #2147."""
+    from combat_engine.story import save
+
+    if not save.party_path(name).exists():
+        raise HTTPException(404, f"there is no saved group called {name}")
+    try:
+        party = save.load_party(name)
+    except SaveError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not party.sheets:
+        raise HTTPException(409, f"{name} has no heroes in it yet")
+    party.rest(extended=True)
+    names = [p.name for p in save.load_personas(name)]
+    return party, names, round(sum(s.level for s in party.sheets) / len(party.sheets))
+
+
 @app.post("/api/encounter")
 def create_encounter(body: NewEncounter | None = None) -> dto.EncounterStateDTO:
     body = body or NewEncounter()
     seed = body.seed if body.seed is not None else _draw()
+    party, names, level = _group(body.group) if body.group else (None, [], body.level)
     try:
         session = Session.create(
             seed=seed,
-            level=body.level,
+            level=level,
             scaling=body.scaling,
-            pcs=body.pcs,
+            pcs=None if party else body.pcs,
             enemies=body.enemies,
             scale=body.scale if body.scale else 1.0,
+            party=party,
+            names=names,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -596,6 +619,8 @@ class NewDay(BaseModel):
     pcs: list[str] | None = None
     scaling: str = "full"
     scales: list[float] | None = None
+    #: A saved group to fight with, as in `NewEncounter`.
+    group: str = ""
 
 
 @app.post("/api/day")
@@ -609,13 +634,16 @@ def start_day(body: NewDay | None = None) -> dto.DayStateDTO:
     """
     body = body or NewDay()
     seed = body.seed if body.seed is not None else _draw()
+    party, names, level = _group(body.group) if body.group else (None, [], body.level)
     try:
         the_day = day_mode.Day.create(
             seed=seed,
-            level=body.level,
+            level=level,
             scaling=body.scaling,
-            pcs=body.pcs,
+            pcs=None if party else body.pcs,
             want=body.scales,
+            party=party,
+            names=names,
         )
         session = the_day.build_leg()
     except ValueError as exc:

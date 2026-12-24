@@ -296,6 +296,8 @@ class Day:
     #: coincide with one, and "which model did the user ask for" is not the
     #: same question as "which model does this look like". #979.
     curve: str = ""
+    #: What the player called each hero, for a saved group. #2147.
+    names: list[str] = field(default_factory=list)
     leg: int = 0
     #: The session being played, if one is. Cleared when its fight ends.
     session_id: str = ""
@@ -323,6 +325,8 @@ class Day:
         want: list[float] | None = None,
         curve: str = "balanced",
         fights: int = 4,
+        party: story.Party | None = None,
+        names: list[str] | None = None,
     ) -> Day:
         """Deal the party and set out the legs. No fight is built yet.
 
@@ -362,7 +366,7 @@ class Day:
             raise ValueError("a day needs at least one fight")
         if any(x <= 0 for x in picked):
             raise ValueError("a fight's budget multiplier must be positive")
-        party = story.Party.of(pcs or list(story.PARTY), level, seed=seed)
+        party = party or story.Party.of(pcs or list(story.PARTY), level, seed=seed)
         return cls(
             id=uuid.uuid4().hex[:12],
             seed=seed,
@@ -372,6 +376,7 @@ class Day:
             scales=picked,
             curve=model,
             party=party,
+            names=names or [],
             legs=[_Leg(index=i, scale=s) for i, s in enumerate(picked)],
         )
 
@@ -406,6 +411,7 @@ class Day:
             party=self.party,
             scale=here.scale,
             on_fielded=lambda s: self._fielded(s, here),
+            names=self.names,
         )
         self.session_id = session.id
         here.status = "fighting"

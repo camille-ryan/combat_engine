@@ -1565,6 +1565,10 @@ function connect() {
 // takes has a server-side default and the page is better for not restating it.
 
 const cfg = {
+  group: document.getElementById("group"),
+  groupField: document.getElementById("group-field"),
+  levelField: document.getElementById("level-field"),
+  partyField: document.getElementById("party-field"),
   level: document.getElementById("level"),
   party: document.getElementById("party"),
   enemies: document.getElementById("enemies"),
@@ -1603,9 +1607,13 @@ function list(input) {
  * of the default party into a static asset (#325).
  */
 function commonBody() {
-  const body = { level: Math.round(number(cfg.level, 1)) };
+  const body = {};
   const party = list(cfg.party);
-  if (party) body.pcs = party;
+  if (cfg.group.value) body.group = cfg.group.value;
+  else {
+    body.level = Math.round(number(cfg.level, 1));
+    if (party) body.pcs = party;
+  }
   const seed = Number.parseInt(cfg.seed.value, 10);
   if (Number.isFinite(seed)) body.seed = seed;
   return body;
@@ -1648,7 +1656,24 @@ function syncConfig() {
   // A day has no enemies box to honour: every fight is built to a budget, so
   // a named monster has nowhere to go. Hidden rather than ignored.
   cfg.enemiesField.hidden = on;
+  // A saved group has its own heroes, at their own level.
+  cfg.levelField.hidden = cfg.partyField.hidden = Boolean(cfg.group.value);
   document.getElementById("restart").textContent = on ? "Start the day" : "Start";
+}
+
+/** Offer every saved group, and keep the one that is picked. */
+async function readGroups() {
+  let names = [];
+  try {
+    ({ names } = await getJSON("/api/party"));
+  } catch {
+    return; // no groups to offer; new heroes still work
+  }
+  const picked = cfg.group.value;
+  cfg.group.replaceChildren(cfg.group.options[0], ...names.map((name) => new Option(name, name)));
+  cfg.group.value = names.includes(picked) ? picked : "";
+  cfg.groupField.hidden = !names.length;
+  syncConfig();
 }
 
 /** Open one encounter — a standalone fight, or one leg of a day. */
@@ -1902,6 +1927,9 @@ rawToggle.addEventListener("change", () => setRawShown(rawToggle.checked));
 setRawShown(rawToggle.checked);
 
 cfg.dayOn.addEventListener("change", syncConfig);
+cfg.group.addEventListener("change", syncConfig);
+// A hero saved in another tab is there when the player comes back to this one.
+window.addEventListener("focus", readGroups);
 syncConfig();
 
 // On the form's submit rather than the button's click, so Enter in any of the
@@ -1921,8 +1949,9 @@ onRestart({
     scales: [...cfg.dayScales.querySelectorAll(".leg-scale")].map((i) => i.value),
   }),
 });
-const typed = ["level", "party", "enemies", "seed", "scale", "day-on"];
-putBack(typed).then(() => {
+const typed = ["group", "level", "party", "enemies", "seed", "scale", "day-on"];
+readGroups().then(() => putBack(typed)).then(() => {
+  syncConfig();
   cfg.dayScales.querySelectorAll(".leg-scale").forEach((box, i) => {
     box.value = kept?.page.scales[i] ?? box.value;
   });

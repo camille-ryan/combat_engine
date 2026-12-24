@@ -21,7 +21,7 @@ from __future__ import annotations
 import queue
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -199,6 +199,7 @@ class Session:
         party: story.Party | None = None,
         scale: float = 1.0,
         on_fielded: Callable[[Session], None] | None = None,
+        names: Sequence[str] = (),
     ) -> Session:
         # **`party` and `scale` are what an adventuring day adds**, and both
         # are pass-throughs to `story.field_encounter` rather than anything
@@ -261,6 +262,10 @@ class Session:
             level=level,
             scaling=scaling,
         )
+        # In the party's order, as `story.harvest` reads them. A beast is not one.
+        heroes = [eid for eid, ident in world.each(Ident) if ident.ref.startswith("c:")]
+        for eid, name in zip(heroes, names, strict=False):
+            session.wire.call(eid, name)
         session._install()
         # **The one moment the party as it walked in exists.** `create` ends
         # by running the monsters' turns, so by the time it returns the

@@ -177,6 +177,8 @@ class ActorDTO(BaseModel):
 
     id: str
     label: str
+    #: What a hero the player named is: their class. Empty where `label` says it.
+    calling: str = ""
     side: str
     square: Square
     squares: list[Square]
