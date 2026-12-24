@@ -203,6 +203,14 @@ def card(url: str, what: str) -> None:
     take("gpu", what)
 
 
+def give(name: str) -> None:
+    """Let go of `name` before this process ends, for a job that needs it briefly."""
+    fd = _held.pop(name, None)
+    if fd is not None:
+        os.environ.pop(_var(name), None)
+        os.close(fd)
+
+
 def _take_away(name: str, what: str) -> None:
     r, w = os.pipe()
     keeper = subprocess.Popen(
