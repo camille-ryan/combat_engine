@@ -147604,6 +147604,87 @@ def one_refs_effect_is_not_anothers(out: Result) -> None:
     out.that(not D.running(w, eid, "m1091a1"), "and not as another power's", f"{laid}")
 
 
+def a_square_is_paid_for_only_while_the_attack_is_to_come(out: Result) -> None:
+    """`reach_gained` pays a creature for ending where it can attack better.
+
+    That holds while it still has its attack. A charge is the attack, and a second
+    move costs it, so neither may be paid. #2084: a wizard at full health charged
+    with an orb in hand, for the spells it could cast from there next turn.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Team, Usage
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    def board(turn: str, gap: int, moved: bool) -> Any:
+        """A wizard and `m100`, a brute, `gap` squares apart."""
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        hero = chargen.spawn(world, chargen.Character("wizard", 5, []), (3, 6))
+        brute = loader.spawn(world, "m100", (3 + gap, 6), team=Team.ENEMY)
+        threat.clear()
+        D.forget()
+        enc = Encounter(world)
+        enc.start()
+        who = hero if turn == "wizard" else brute
+        for _ in range(3):
+            if world.turn == who:
+                break
+            enc.advance()
+        # At-will spells only, so nothing big hides what the square is paid.
+        known = must(world.get(hero, Powers), "the wizard's powers")
+        for ref in known.known:
+            row = get(ref)
+            if row is not None and row.usage in (Usage.ENCOUNTER, Usage.DAILY):
+                known.used[ref] = 99
+        if moved:
+            must(world.get(who, Budget), "a budget").move = 0
+        return world, enc, who, legal(world, enc, who)
+
+    pol = D.DoctrinePolicy()
+
+    def paid(at: Any, one: Any) -> float:
+        return pol.weighed(at[0], at[1], at[2], one).get("reach_gained", 0.0)
+
+    fresh, spent = board("wizard", 6, False), board("wizard", 6, True)
+    first = [a for a in fresh[3] if a.kind == "move"]
+    second = [a for a in spent[3] if a.kind == "move"]
+    charges = [a for a in fresh[3] if a.kind == "charge"]
+    ends = {a.dest for a in charges}
+    out.that(bool(ends) and any(paid(fresh, a) > 5 for a in first if a.dest in ends),
+             "a first move to a square the wizard can cast better from is paid for it,"
+             " and a charge ends in the same square",
+             f"{[(a.dest, round(paid(fresh, a), 1)) for a in first if a.dest in ends]}")
+    out.that(bool(charges) and not any(paid(fresh, a) for a in charges),
+             "**a charge is not**: it is the attack (#2084)",
+             f"{[(a.dest, round(paid(fresh, a), 1)) for a in charges]}")
+    out.that({a.dest for a in second} == {a.dest for a in first}
+             and not any(paid(spent, a) for a in second),
+             "**nor is a second move**, which costs the attack",
+             f"{sorted({round(paid(spent, a), 1) for a in second})}")
+
+    def best(at: Any, *kinds: str) -> float:
+        return max(pol.score(at[0], at[1], at[2], a) for a in at[3] if a.kind in kinds)
+
+    out.that(best(spent, "power") > best(spent, "charge") + 5,
+             "so a wizard with only its at-will spells left still casts one before"
+             " it charges",
+             f"spell {best(spent, 'power'):.1f}, charge {best(spent, 'charge'):.1f}")
+
+    near, far = board("brute", 5, False), board("brute", 9, True)
+    chose = pol.act(near[0], near[1], near[2], near[3])
+    out.that(chose.kind == "charge",
+             "a brute five squares off still charges", f"{chose}")
+    chose = pol.act(far[0], far[1], far[2], far[3])
+    out.that(chose.kind in ("move", "run"),
+             "and one too far to reach anybody still spends its attack on a second"
+             " move", f"{chose}")
+
+
 def a_power_that_charges_is_worth_what_its_charge_does(out: Result) -> None:
     """Nobody charges the enemy beside them, and the measuring board starts there.
     A power that swings where it stands must not be given the room.
@@ -147731,6 +147812,9 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
     from combat_engine import story
     from combat_engine.engine import Encounter
     from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Gear
+    from combat_engine.engine.durations import When
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install
     from combat_engine.policy import threat as T
@@ -147750,6 +147834,41 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
              and all(e.seq == n for n, e in enumerate(b.bus.log)),
              "and wiping the board gives no event number out twice",
              f"{before} events, then {len(b.bus.log)}")
+    # A penalty the last try laid was there while a stance was tried, and it was put
+    # back for good. A reaction the last try spent stayed spent. #2137.
+    T.clear()
+    T.row_damage(w, eid, "m5444a0")
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    b.need(me, Budget).immediate_round = b.round
+    T.scrub(b, me, foe)
+    out.that(b.need(me, Budget).immediate_round != b.round,
+             "a reaction spent in one try is there for the next")
+    b.need(me, Gear).stowed.add("drv")
+    T.scrub(b, me, foe)
+    out.that("drv" not in b.need(me, Gear).stowed,
+             "**and so is a weapon that was put away**")
+    Cast(world=w, me=eid, ref="p12662").stance(label="p12662")
+    out.that(bool(w.effects.stances_of(eid)), "premise: it stands in a stance")
+    T.clear()
+    sound = T.row_damage(w, eid, "m5444a0")
+    for ref in T.swings(w, eid):
+        T.row_damage(w, eid, ref)
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    Cast(world=b, me=foe, ref="drv").penalty("attack", 6, on=me, until=When.EONT)
+    T.stance_gain(w, eid, "p12662")
+    T.memo(w, T.ROWS).clear()
+    after = T.row_damage(w, eid, "m5444a0")
+    out.that(sound == after > 0, "**nor does what the last try laid, once a stance is tried**",
+             f"alone {sound}, after a stance {after}")
+
+    # This one rolls a check when it is tried. #2136.
+    seen = []
+    for _ in range(12):
+        T.memo(w, T.EFFECTS).pop((eid, "p7546"), None)
+        seen.append(len(T.row_effects(w, eid, "p7546")))
+        b.rng.d20()
+    out.that(len(set(seen)) == 1, "**nor do the dice rolled for one power count in the next**",
+             f"{seen}")
 
     pol = D.DoctrinePolicy()
     w = story.field_encounter(1, 1, party=story.Party.of(story.PARTY, 1, seed=1)).world
@@ -147801,7 +147920,7 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
     from combat_engine.content import dummy
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.components import Gear, Health, Movement
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import Note
     from combat_engine.engine.types import Condition, Team
@@ -147874,6 +147993,26 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
     out.that(after == fresh < before,
              "**and so is one that applies to that attack and no other**",
              f"{before}, kept {after}, fresh {fresh}")
+
+    # One that hands its owner combat advantage and touches no number itself. #2137.
+    alone, _ = ask()
+    lent = c.bonus("gains_ca_when", 1, on=me, until=When.ENCOUNTER)
+    ahead, fresh = ask()
+    out.that(ahead == fresh > alone, "**one that gives combat advantage is noticed too**",
+             f"{alone}, kept {ahead}, fresh {fresh}")
+    if lent is not None:
+        w.effects.end(lent, "drv")
+
+    # One attack is only made from under the ground, and nothing else says it is there.
+    m, digger = _measured("m5303")
+    walks = T.row_damage(m, digger, "m5303a3")
+    T.keep_up(m)
+    m.need(digger, Movement).using = "burrow"
+    m.bus.emit(Note(text="-"))
+    T.keep_up(m)
+    digs = T.row_damage(m, digger, "m5303a3")
+    out.that(digs > walks == 0, "**one that starts to dig is asked again**",
+             f"walking {walks}, digging {digs}")
 
     # There and back again, with nothing cleared: each state keeps its own worth. #2047.
     T.clear()
@@ -187096,6 +187235,10 @@ DRIVERS = {
     "an_attack_through_another_is_averaged": (
         an_attack_made_through_another_power_is_worth_its_average,
         "a power that attacks through another is worth what it does on average (#2004)",
+    ),
+    "a_square_is_paid_once": (
+        a_square_is_paid_for_only_while_the_attack_is_to_come,
+        "a charge or a second move is not paid for attacks from where it ends (#2084)",
     ),
     "a_charge_needs_room": (
         a_power_that_charges_is_worth_what_its_charge_does,
