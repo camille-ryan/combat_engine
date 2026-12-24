@@ -222,6 +222,8 @@ class Step:
     #: the board. Two, because only the second is what happened. #1947.
     caught: list[int] = field(default_factory=list)
     ambushed: list[int] = field(default_factory=list)
+    #: Who rolled Stealth for the party, what they got, and what against. #2099.
+    crept: tuple[int, int, int] | None = None
     #: Somebody noticed first, and the opposition is the one caught.
     turned: bool = False
     #: The board this fight was actually built on, as `(width, height)`.
@@ -910,9 +912,12 @@ def _fight(
     # **A free round is a real swing in a fight the budget sized for a fair
     # start**, so it is printed rather than applied quietly: this is a
     # balance lever as much as a narrative one.
+    crept = scene.sneak and creep_up(campaign, module, scene, step, max(
+        (passive(world, eid, "perception") for eid in _enemy_eids(world)),
+        default=0))
     caught = (
         [eid for eid in _enemy_eids(world)]
-        if scene.readiness in CAUGHT or step.turned else []
+        if scene.readiness in CAUGHT or step.turned or crept else []
     )
     # Party slots, read back the way a borrowed board does it. #1947.
     party = table_mod.characters(world)
@@ -934,6 +939,11 @@ def _fight(
             f"Ambush turned: {step.surprised} creature(s) are surprised and "
             "lose the first round.", "note",
             "The party notices them first, and gets to act before they do.")
+    elif step.surprised and crept:
+        step.say(
+            f"Crept up on: {step.surprised} creature(s) are surprised and "
+            "lose the first round.", "note",
+            "Nobody hears the party coming, and it gets to act first.")
     elif step.surprised:
         step.say(
             f"The opposition is {scene.readiness}: {step.surprised} "
@@ -2794,6 +2804,34 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
         (saw if got >= hidden.dc else missed).append(slot)
     step.caught = [] if hidden.safe or (hidden.warns and saw) else missed
     step.turned = hidden.turns and bool(saw)
+
+
+def creep_up(campaign: Campaign, module: Module, scene: Scene, step: Step,
+             sharp: int) -> bool:
+    """Does the party come up on them unheard? `sharp` is who listens best.
+
+    As the book has it: the worst at Stealth rolls once for everybody, against
+    a passive Perception. A room that has seen the party before is on its
+    guard. On a scratch board, like `look_round` and for its reasons. #2099.
+    """
+    if scene.where in {module.scenes[s].where for s in campaign.visited
+                       if s in module.scenes}:
+        return False
+    table = table_mod.lay(campaign.party,
+                          seed=seed_for(campaign, scene, "sneak"))
+    up = [slot for slot, sheet in enumerate(campaign.party.sheets)
+          if sheet.hp is None or sheet.hp > 0]
+    if not up:
+        return False
+    slot = min(up, key=lambda s: passive(table.world, table.eids[s], "stealth"))
+    got = table.check(slot, "stealth", sharp).total
+    step.crept = (slot, got, sharp)
+    who = campaign.persona(slot).name or campaign.party.sheets[slot].cls.title()
+    step.say(
+        f"  {who} is the loudest: Stealth {got} against {sharp}.", "roll",
+        f"  The party tries to come up quietly. {who} is the loudest."
+        + ("" if got >= sharp else " They are heard."))
+    return got >= sharp
 
 
 def _within(world: World, actor: int, position: str, reach: int) -> bool:
@@ -4929,6 +4967,7 @@ def step(
     if scene.warned and scene.warned.told(campaign.fled):
         scene = replace(
             scene, readiness=scene.warned.readiness or scene.readiness,
+            sneak=False,
             sets="\n\n".join(filter(None, [scene.sets, scene.warned.says])))
     if any(a.if_done or a.unless_done for a in scene.affordances):
         scene = replace(scene, affordances=tuple(

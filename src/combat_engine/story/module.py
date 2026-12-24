@@ -1708,6 +1708,9 @@ class Scene:
     finds: tuple[Found, ...] = ()
     #: The party is the one caught out. Combat only. #1947.
     ambush: Ambush | None = None
+    #: The page says these can be surprised, if the party is quiet. Not that
+    #: they are: that is `readiness`. A warning ends it. #2099.
+    sneak: bool = False
 
     #: How big the room is, and what shape: `(width, height, kind)`, with
     #: `kind` one of `ROOM_KINDS`. Empty leaves the board the floor every
@@ -3860,6 +3863,12 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if ambush and readiness in CAUGHT:
         problems.append(f"{where}: the opposition is {readiness} and in "
                         "ambush. Only one side can be caught out")
+    sneak = raw.get("sneak", False)
+    if not isinstance(sneak, bool) or (sneak and (
+            kind != "combat" or ambush or readiness in CAUGHT)):
+        problems.append(
+            f"{where}: sneak is true or false, for a fight where nobody is "
+            "caught out already")
     objective = _as_objective(raw.get("objective"), where, problems)
     grants = tuple(
         g for g in (
@@ -3983,6 +3992,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         notices=notices,
         finds=finds,
         ambush=ambush,
+        sneak=sneak is True,
         npcs=npcs,
         affordances=affordances,
         details=details,

@@ -105202,6 +105202,102 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
              f"{passed}")
 
 
+def a_party_can_creep_up_on_a_room(out: Result) -> None:
+    """The page says they can be surprised, not that they are. #2099.
+
+    The worst at Stealth rolls once for everybody, against the best passive
+    Perception among the foes. Real fights, through `run.step`.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine import skills
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
+
+    def foe(name: str, count: int, **more: object) -> dict:
+        return {"count": count, "name": name, "role": "brute", **more}
+
+    def book(**b: object) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 5, "start": "b",
+             "scenes": [
+                 {"id": "b", "kind": "combat", "name": "B", "exits": ["a"],
+                  "foes": [foe("zz two", 2), foe("zz nine", 1)], **b},
+                 {"id": "a", "kind": "combat", "name": "A", "exits": [],
+                  "foes": [foe("zz one", 1, quits={
+                      "when": [{"bloodied": True}], "how": "runs"})]}]},
+            Path("<driver>"))
+
+    # What the board says each foe would notice, read by us and not by it.
+    heard: list[int] = []
+    real = run_mod.stand
+
+    def looked(world: World, foes: list[int], *rest: object) -> list[str]:
+        heard.append(max(10 + skills.modifier(world, e, "perception")
+                         for e in foes))
+        return real(world, foes, *rest)
+
+    def play(module: mod.Module, seed: int, **state: object) -> tuple:
+        campaign = run_mod.begin(module, seed=seed)
+        for name, value in state.items():
+            setattr(campaign, name, value)
+        floor = table_mod.lay(campaign.party, seed=1)
+        quiet = [skills.modifier(floor.world, e, "stealth") for e in floor.eids]
+        made = run_mod.step(campaign, module, record=False)
+        return made, quiet
+
+    run_mod.stand = looked  # ty: ignore[invalid-assignment]
+    try:
+        can = book(sneak=True)
+        tries = [play(can, seed) for seed in range(1, 13)]
+        sharp = list(heard)
+        never = [play(book(), seed)[0] for seed in range(1, 5)]
+        warned = {"warned": {"by": ["a"], "says": "Ready."}, "sneak": True}
+        away = play(book(**warned), 1, fled={"a": {"zz one": 0}})[0]
+        calm = [play(book(**warned), seed)[0] for seed in range(1, 3)]
+        back = play(can, 1, visited=["b"])[0]
+    finally:
+        run_mod.stand = real
+    rolls = [(m.crept, m.surprised) for m, _ in tries]
+    out.that(all(c is not None and hit == (3 if c[1] >= c[2] else 0)
+                 for c, hit in rolls)
+             and {hit for _, hit in rolls} == {0, 3},
+             "the whole room is caught out when the roll is good enough, and "
+             "nobody is when it is not", f"{rolls}")
+    out.that(all(c and c[2] == want for (c, _), want in
+                 zip(rolls, sharp, strict=True)),
+             "the roll is against whoever there listens best",
+             f"{rolls} {sharp}")
+    out.that(all(m.crept and quiet[m.crept[0]] == min(quiet)
+                 for m, quiet in tries),
+             "and the worst at it rolls, once for everybody",
+             f"{[(m.crept, q) for m, q in tries]}")
+    out.that(not any(m.crept or m.surprised for m in never),
+             "a page that says nothing of it gives no roll", "")
+    out.that(away.crept is None and not away.surprised
+             and all(m.crept for m in calm),
+             "a room that was warned can't be crept up on", f"{away.crept}")
+    out.that(back.crept is None and not back.surprised,
+             "nor one that has seen the party before", f"{back.crept}")
+    said = [" ".join(x.shown for x in m.lines) for m, _ in tries]
+    out.that(all(("Nobody hears" in t) == bool(m.surprised)
+                 and ("They are heard" in t) != bool(m.surprised)
+                 for t, (m, _) in zip(said, tries, strict=True)),
+             "and the players are told which it was", "")
+    passed = []
+    for bad in ({"sneak": 1}, {"sneak": True, "readiness": "asleep"},
+                {"sneak": True, "ambush": {"dc": 12}}):
+        try:
+            book(**bad)
+            passed.append(bad)
+        except mod.ModuleError as exc:
+            if "sneak" not in str(exc):
+                passed.append(bad)
+    out.that(not passed, "it is refused where somebody is caught out already",
+             f"{passed}")
+
+
 def a_stand_in_is_the_level_the_page_prints(out: Result) -> None:
     """The page's creature is missing, but its level is printed. #1997.
 
@@ -183720,6 +183816,10 @@ DRIVERS = {
     "trap_condition": (
         a_trap_lays_the_condition_its_card_prints,
         "a trap lays the condition its card prints (#1367)",
+    ),
+    "creep_up": (
+        a_party_can_creep_up_on_a_room,
+        "a page can say its foes can be surprised (#2099)",
     ),
     "got_away": (
         one_that_got_away_warns_the_next_room,
