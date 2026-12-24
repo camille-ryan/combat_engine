@@ -428,6 +428,9 @@ class Wave:
     flavour: Reflavour
     worth: bool = True
     name: str = ""
+    #: What brings it in when no round does. `module.WHENS`. #2015.
+    when: tuple[str, str | int] | None = None
+    says: str = ""
 
     def due(self, round_now: int) -> bool:
         """Does this wave walk on at the start of `round_now`.
@@ -436,6 +439,8 @@ class Wave:
         a `Dressed` outlives the scene it came from and the schedule has
         to survive with it.
         """
+        if self.when is not None:
+            return False
         if round_now < self.at:
             return False
         if round_now == self.at:

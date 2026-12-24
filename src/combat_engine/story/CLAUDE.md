@@ -368,14 +368,13 @@ design.
   start, so it is printed. `alert` is accepted and does nothing yet, and
   that is asserted rather than implied.
 * **Reinforcements must state `until`** — with no last round they are an
-  unbounded fight, and one that earned XP an unbounded reward. `worth=False`
-  earns nothing, and **an unpriced wave is said out loud** because it is
-  difficulty nobody paid for. Waves are **not** in `refs`; the opening board
-  is the same size with and without one. An arrival needs all of
+  unbounded fight and reward. `worth=False` earns nothing, and **an unpriced
+  wave is said out loud**. **`when` is for an event only** (`WHENS`); a walk is
+  a round, `at`. Waves are **not** in `refs`. An arrival needs all of
   `loader.spawn`, `Encounter.join`, `join(beside=)` and `apply_flavour` — or
   it is scenery.
 * **An ally is a `FoeSpec`**, deliberately the same type, so it is drawn by
-  the same tiers and can arrive on a schedule for free. Allies are drawn
+  the same tiers. **It is there from the start**: a later one is refused. Drawn
   **before** a penny is spent and their worth is added to what the
   opposition may cost — at **their own XP**, not a standard monster each. The
   XP share divides by characters *plus* allies. An ally is not a character:

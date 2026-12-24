@@ -306,6 +306,21 @@ class TrapSpec:
     count: int = 1
 
 
+#: What can bring a line of foes in, besides a round (`at`). #2015.
+#:
+#: `heard the fight` is not here: that is a walk, so it is a round.
+WHENS = {
+    #: This power hits somebody. A ref.
+    "hit_by": str,
+    #: This many of their own kind are dead.
+    "fallen": int,
+    #: This many heroes are bloodied at once.
+    "bloodied_heroes": int,
+    #: A d20 at the top of each round after the first comes up this or higher.
+    "roll": int,
+}
+
+
 @dataclass(frozen=True)
 class FoeSpec:
     """One line of a scene's opposition: *four of something, roughly like this*.
@@ -341,7 +356,11 @@ class FoeSpec:
     #: Does this line earn XP. The module states its own cutoff -- only
     #: its earliest waves count toward the reward -- which is also what
     #: keeps a ten-round fight from being worth an arbitrary amount.
+    #:
+    #: On a line of allies: do they take a share of the party's XP. #2017.
     worth: bool = True
+    #: On a line of allies: no more of them than there are heroes. #2017.
+    per_hero: bool = False
     #: Cards this line also has, by **ref**. #985.
     #:
     #: DMG2's theme step 4 adds powers to a stat block, and this is the
@@ -355,11 +374,16 @@ class FoeSpec:
     #: computed by `cast_list` from the level gap rather than asked for, so
     #: there was no precedent and this is it.
     powers: tuple[str, ...] = ()
+    #: What brings them, for a line no round brings: a word of `WHENS` and its
+    #: value. In place of `at`. #2015.
+    when: tuple[str, str | int] | None = None
+    #: The page's own words as they arrive, to the players.
+    says: str = ""
 
     @property
     def arrives(self) -> bool:
         """Is this line a reinforcement rather than part of the opening board."""
-        return self.at > 1 or bool(self.every)
+        return self.at > 1 or bool(self.every) or self.when is not None
 
     def due(self, round_now: int) -> bool:
         """Does this line walk on at the start of `round_now`."""
@@ -2078,6 +2102,44 @@ def _as_room(
     return (size[0], size[1], kind)
 
 
+def _as_when(
+    raw: dict, where: str, problems: list[str],
+) -> tuple[str, str | int] | None:
+    """What brings this line in, or None for a line a round brings. #2015."""
+    said = raw.get("when")
+    if said is None:
+        return None
+    if not isinstance(said, dict) or len(said) != 1:
+        problems.append(
+            f"{where}: when is one word and its value, like "
+            f"{{'fallen': 1}}, got {said!r}")
+        return None
+    word, value = next(iter(said.items()))
+    if word not in WHENS:
+        problems.append(
+            f"{where}: when {word!r} is not one of {', '.join(WHENS)}")
+        return None
+    if both := [k for k in ("at", "every", "until") if k in raw]:
+        problems.append(
+            f"{where}: when and {', '.join(both)} both say when this line "
+            "comes; keep one")
+    if WHENS[word] is str:
+        if not isinstance(value, str) or not _REF_SHAPED.match(value):
+            problems.append(
+                f"{where}: when {word} takes a power's ref like `m1234a5`, "
+                f"got {value!r}")
+            return None
+        return word, value
+    most = 20 if word == "roll" else 99
+    if (not isinstance(value, int) or isinstance(value, bool)
+            or not 1 <= value <= most):
+        problems.append(
+            f"{where}: when {word} takes a number from 1 to {most}, "
+            f"got {value!r}")
+        return None
+    return word, value
+
+
 def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
     if not isinstance(raw, dict):
         problems.append(f"{where}: a foe must be an object, got {type(raw).__name__}")
@@ -2152,7 +2214,10 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         words=words, role=role, rank=rank,
         at=at, every=every, until=until,
         worth=bool(raw.get("worth", True)),
+        per_hero=bool(raw.get("per_hero", False)),
         powers=powers,
+        when=_as_when(raw, where, problems),
+        says=str(raw.get("says", "")).strip(),
     )
 
 
@@ -3079,6 +3144,21 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     allies = tuple(
         _as_foe(a, where, problems) for a in raw.get("allies", ())
     )
+    # **An ally is there from the start.** A round was accepted here and
+    # ignored: they stood on the board before the first turn. #2017.
+    if any(a.arrives for a in allies):
+        problems.append(
+            f"{where}: an ally is there from the start; one who comes later "
+            "is not built")
+    if len({a.worth for a in allies}) > 1:
+        problems.append(
+            f"{where}: some allies take a share of the XP and some do not; "
+            "keep one")
+    if any(f.per_hero for f in foes):
+        problems.append(f"{where}: per_hero is for allies, not foes")
+    if foes and all(f.when for f in foes):
+        problems.append(
+            f"{where}: every foe waits on `when`, so the fight never starts")
     armed = tuple(_as_trap(t, where, problems) for t in raw.get("traps", ()))
     if armed and kind != "combat":
         problems.append(

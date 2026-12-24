@@ -132037,6 +132037,48 @@ def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
         f"would have been {xp.share(with_allies_counted, 6)}",
     )
 
+    # -- a page that sets its own terms. #2017 -----------------------------
+    # *"Place only as many guards as there are players"*, of "up to 6"; and
+    # *"allies do not affect the amount of XP the characters receive"*.
+    def six(**more: Any) -> list[dict]:
+        return [{"count": 6, "rank": "minion", "role": "soldier", **more}]
+
+    out.that(
+        [len(dressed(six(per_hero=n > 2, count=n)).allies)
+         for n in (2, 3, 6)] == [2, 3, 4],
+        "one for each hero, up to what the page lists: six for a party of "
+        "four is four, and three is still three",
+        f"{[len(dressed(six(per_hero=True, count=n)).allies) for n in (3, 6)]}",
+    )
+    free = dressed(six(worth=False), foes=8)
+    out.that(
+        len(free.refs) == len(none.refs) and len(free.allies) == 6
+        and not any("topped up by" in n for n in free.notes),
+        "and where they cost the party nothing, no foe is added for them",
+        f"{len(free.refs)} foes against {len(none.refs)} with no allies",
+    )
+    free_c, freed = play([{**GUARDS[0], "worth": False}])
+    out.that(
+        len(freed.allies) == 2 and freed.outcome == "won"
+        and gained(free_c) == xp.share(xp.for_creatures(freed.enemies), 4),
+        "each hero is then paid a fourth and not a sixth, with two allies "
+        "beside four heroes",
+        f"{gained(free_c)}, against {gained(with_c)} when they share",
+    )
+    out.that(
+        "is there from the start" in refused(scene_of(
+            [{"count": 1, "at": 3}]))
+        and "keep one" in refused(scene_of(
+            [{"count": 1}, {"count": 1, "worth": False}])),
+        "an ally who comes later is refused, where it used to be put on the "
+        "board at once; and so is a scene that pays some allies and not others",
+        refused(scene_of([{"count": 1, "at": 3}]))[-90:],
+    )
+    foe_per = scene_of()
+    foe_per["foes"][0]["per_hero"] = True
+    out.that("not foes" in refused(foe_per),
+             "and foes cannot be counted by the heroes")
+
     # -- which side of the board, and dressed how --------------------------
     built = parsed(scene_of(GUARDS))
     campaign = run_mod.begin(built, seed=9)
@@ -140729,6 +140771,237 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
              "THE CONTROL: and the pools are not empty afterwards -- a"
              " filter that removed everything would pass the assertion"
              " above while fielding nobody at all")
+
+
+def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
+    """Some foes are not there until something happens. #2015.
+
+    The claims, from the printed pages: one comes *if a power hits*; one
+    joins *if one of its kind falls*; two rush in *if two or more characters
+    are bloodied*; one is freed on a d20 of ten or more each round. Until then
+    they are not on the board, and a party that wins first never meets them,
+    is not paid for them, and has still won.
+    """
+    import json
+    from pathlib import Path
+
+    from combat_engine.db import NAMES
+    from combat_engine.engine import Ident, Team
+    from combat_engine.engine.components import Health, Initiative
+    from combat_engine.engine.query import alive
+    from combat_engine.engine.query import bloodied as hurt
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    START = {"count": 2, "role": "soldier", "rank": "standard"}
+
+    def scene(foes: list[dict], **more: object) -> dict:
+        return {"id": "room", "kind": "combat", "name": "R", "exits": [],
+                "difficulty": "standard", "foes": foes, **more}
+
+    def parsed(foes: list[dict], **more: object) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 5,
+             "start": "room", "scenes": [scene(foes, **more)]},
+            Path("<driver>"))
+
+    def refused(foes: list[dict], **more: object) -> str:
+        try:
+            parsed(foes, **more)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    # -- the loader --------------------------------------------------------
+    late = {"count": 1, "role": "brute", "rank": "standard"}
+    for bad, why in (
+        ({"when": {"smells": 1}}, "is not one of"),
+        ({"when": {"fallen": 0}}, "takes a number"),
+        ({"when": {"roll": 21}}, "takes a number"),
+        ({"when": {"hit_by": "a loud word"}}, "takes a power's ref"),
+        ({"when": {"fallen": 1, "roll": 10}}, "one word and its value"),
+        ({"when": {"fallen": 1}, "at": 2}, "keep one"),
+    ):
+        said = refused([START, {**late, **bad}])
+        out.that(why in said, f"{bad} is refused, and says why",
+                 said[-160:] or "accepted")
+    out.that(
+        "never starts" in refused([{**late, "when": {"fallen": 1}}]),
+        "a fight where everybody is waiting is refused, or it would be "
+        "skipped as empty", "")
+    out.that(
+        "one who comes later is not built" in refused(
+            [START], allies=[{**late, "when": {"fallen": 1}}]),
+        "an ally with `when` is refused, since nothing would bring one in",
+        "")
+
+    # -- in play -----------------------------------------------------------
+    real = run_mod.reinforce
+
+    def play(foes: list[dict], seed: int = 11, level: int = 2):  # noqa: ANN202
+        """One fight, with what the board held as each group walked on."""
+        seen: list[dict] = []
+
+        def spy(world, encounter, waves, round_now):  # noqa: ANN001, ANN202
+            foes_now = [e for e in run_mod._enemy_eids(world)]
+            state = {
+                "round": world.round,
+                "down": sum(not alive(world, e) for e in foes_now),
+                "hurt": sum(1 for e, who in world.each(Ident)
+                            if who.ref.startswith("c:") and hurt(world, e)),
+                "clear": encounter.winner is Team.PC,
+            }
+            came = real(world, encounter, waves, round_now)
+            if came:
+                fresh = [e for e in run_mod._enemy_eids(world)
+                         if e not in foes_now]
+                state["came"] = came
+                state["placed"] = all(
+                    world.get(e, Initiative) is not None
+                    and world.need(e, Health).hp > 0 for e in fresh)
+                seen.append(state)
+            return came
+
+        module = parsed(foes)
+        campaign = run_mod.begin(module, seed=seed)
+        run_mod.reinforce = spy
+        try:
+            made = run_mod.step(campaign, module, record=False)
+        finally:
+            run_mod.reinforce = real
+        return made, seen
+
+    def shown(made: run_mod.Step) -> str:
+        return " ".join(line.shown for line in made.lines)
+
+    # one of its own kind falls
+    names = json.loads(NAMES.read_text()) if NAMES.exists() else {}
+    if "m859" not in names:
+        out.skip("its own kind falling needs a named creature, and there are "
+                 "no names here")
+    else:
+        # Named, or the draw may hand the two groups different kinds.
+        kin = {"count": 2, "name": names["m859"]["name"], "rank": "standard"}
+        made, seen = play([kin, {**kin, "count": 1, "when": {"fallen": 1},
+                                 "says": "A door bangs."}])
+        out.that(
+            len(made.enemies) == 2,
+            "a foe that waits is not in the opening board", f"{made.enemies}")
+        same = bool(seen) and seen[0]["came"][0][0] in made.enemies
+        out.that(
+            len(seen) == 1 and same and seen[0]["down"] >= 1
+            and seen[0]["placed"],
+            "one that waits on its own kind falling walks on once, after one "
+            "has fallen, alive and in the turn order", f"{seen}")
+        out.that(
+            made.arrived == made.arrived_worth and len(made.arrived) == 1
+            and "A door bangs." in shown(made),
+            "it is paid for once, and the players hear the page's own words",
+            f"{made.arrived}, {made.arrived_worth}")
+        before = [line for line in made.lines[:next(
+            (n for n, line in enumerate(made.lines)
+             if "door bangs" in line.shown), 0)]]
+        out.that(
+            bool(before) and not any(
+                "wait" in line.shown or "fallen" in line.shown
+                for line in before),
+            "and nothing shown to the players before that says it is waiting",
+            f"{[line.shown for line in before][:4]}")
+
+    # another kind falling is not its own
+    made, seen = play([START, {**late, "when": {"fallen": 1}}])
+    out.that(
+        made.outcome == "won" and not seen and not made.arrived
+        and len(made.enemies) == 2,
+        "the control: a different kind falling does not bring it. The party "
+        "wins first, nobody comes, nobody is paid for, and it is still a win",
+        f"{made.outcome}, {seen}, {made.arrived}")
+
+    # two heroes bloodied
+    hit, brought = 0, []
+    for seed in range(1, 9):
+        made, seen = play(
+            [{**START, "count": 4},
+             {**late, "when": {"bloodied_heroes": 2}}], seed=seed)
+        brought += seen
+        hit += bool(seen)
+    out.that(
+        0 < hit < 8 and all(s["hurt"] >= 2 for s in brought),
+        "one that waits on two bloodied heroes comes in some fights and not "
+        "in others, and never with fewer than two bloodied",
+        f"{hit} of 8, {[s['hurt'] for s in brought]}")
+
+    # a die each round
+    rounds: list[int] = []
+    for seed in range(1, 9):
+        made, seen = play(
+            [{**START, "count": 3}, {**late, "when": {"roll": 10}}],
+            seed=seed)
+        out.that(
+            len(made.arrived) == 1,
+            f"one that waits on the dice always comes in the end, seed {seed}",
+            f"{made.arrived}")
+        rounds += [s["round"] for s in seen]
+    out.that(
+        min(rounds, default=0) >= 1 and len(set(rounds)) > 1,
+        "and not in the same round every time", f"{rounds}")
+    made, seen = play([{**START, "count": 3}, {**late, "when": {"roll": 1}}])
+    out.that(
+        [s["round"] for s in seen] == [2],
+        "the first roll is at the top of round 2: a roll that cannot fail "
+        "brings it then and not before", f"{seen}")
+
+    # -- still to come on a second visit -----------------------------------
+    from combat_engine.story.reflavour import Reflavour, Wave
+    owed = Wave(at=1, every=0, until=0, refs=("mX", "mX"),
+                flavour=Reflavour(), when=("fallen", 1))
+    left, dead = run_mod.still_to_come([owed], {"mX": 1}, [])
+    out.that(
+        [(w.refs, w.when) for w in left] == [(("mX",), ("fallen", 1))]
+        and dead == ["mX"],
+        "a group that waits is still waiting when the party comes back, "
+        "less its dead", f"{left}, {dead}")
+
+    # a power that hits
+    from combat_engine.engine.events import Hit
+    if not {"m4609", "m298"} <= names.keys():
+        out.skip("hit_by needs a named creature, and there are no names here")
+        return
+    oiler = {"count": 1, "name": names["m4609"]["name"], "rank": "standard"}
+    # Its own guards, so it lives long enough to use the power at all.
+    guards = {"count": 2, "name": names["m298"]["name"], "rank": "standard"}
+    installed = run_mod.install
+    struck: list[int] = []
+
+    def watched(world, *args, **more):  # noqa: ANN001, ANN002, ANN003, ANN202
+        struck.append(0)
+
+        def note(ev: Hit) -> None:
+            if ev.power == "m4609a2" and not ev.cancelled:
+                struck[-1] += 1
+        world.bus.on(Hit, note, late=True)
+        return installed(world, *args, **more)
+
+    run_mod.install = watched
+    try:
+        cames = [len(play([oiler, guards, {
+            **late, "when": {"hit_by": "m4609a2"}}], seed=seed)[0].arrived)
+            for seed in range(1, 13)]
+    finally:
+        run_mod.install = installed
+    out.that(
+        cames == [min(1, n) for n in struck] and 0 < sum(cames) < len(cames),
+        "a foe that waits on a power hitting comes in every fight where it "
+        "hit, once however often it hit, and in no other",
+        f"hits {struck}, came {cames}")
+
+    def lonely(foes: list[dict]) -> bool:
+        made, _ = play([*foes, {**late, "when": {"hit_by": "m4609a2"}}])
+        return any("nobody here has m4609a2" in n for n in made.notes)
+    out.that(
+        lonely([guards]) and not lonely([guards, {**oiler, "at": 2}]),
+        "the log says so when nobody in the fight has that power, and does "
+        "not when the one who has it walks on later")
 
 
 def a_revisited_scene_does_not_raise_the_creatures_it_lost(
@@ -180508,6 +180781,10 @@ DRIVERS = {
     "budget_ceiling": (
         the_budget_clamps_to_what_the_database_can_field_and_says_so,
         "the budget clamps to what the database can field and says so (#963)",
+    ),
+    "waits_for": (
+        a_foe_waits_for_what_the_page_says_brings_it,
+        "a foe waits for what the page says brings it (#2015)",
     ),
     "stays_cleared": (
         a_revisited_scene_does_not_raise_the_creatures_it_lost,
