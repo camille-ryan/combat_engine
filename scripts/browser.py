@@ -292,6 +292,7 @@ def main() -> int:
         _check_hero(server.base, browser, check)
 
         _check_inn(server.base, browser, check)
+        _check_level(server.base, browser, check)
 
         if args.shot:
             page.screenshot(path=args.shot, full_page=True)
@@ -934,6 +935,108 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that(len(told()) > before and page.locator("#asking-prompt").inner_text()
                == "What would you like to do?", "after which the adventure starts")
     check.that(not wrong, "the inn raised no error", str(wrong[:2]))
+    page.close()
+
+
+def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A hero who earns a level: the player picks what it brings. #1951."""
+    from combat_engine.story import save, xp
+
+    group = "browser-level-group"
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+    made = page.request.post(f"{base}/api/hero", data={
+        "level": 3, "seed": 3, "group": group, "name": "Wren",
+        "answers": {"class:0": "fighter", "chassis:0": "weaponmaster", "race:0": "r7"}})
+    party, folk = save.load_party(group), save.load_personas(group)
+    party.sheets[0].xp = xp.to_advance(3) + 5
+    save.save_party(party, group, folk)
+    st = page.request.post(f"{base}/api/story", data={
+        "seed": 4, "scripted": True, "god": True, "heroes": "own", "group": group}).json()
+    save.party_path(group).unlink()
+    where = f"{base}/api/story/{st['id']}"
+    st = page.request.post(f"{where}/advance").json()
+    out = [o["ref"] for o in st["asking"]["options"]].index("set out")
+    st = page.request.post(f"{where}/say", data={"pick": out}).json()
+    for _ in range(12):
+        asking = st["asking"]
+        if asking and asking["kind"] == "level":
+            break
+        st = page.request.post(f"{where}/{'say' if asking else 'advance'}", data=(
+            {"speech": "I look around"} if asking else {})).json()
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    def step(name: str) -> None:
+        page.locator("#steps button", has_text=name).first.click()
+
+    def pick(ref: str) -> None:
+        page.locator(f".pick[data-ref='{ref}']").first.click()
+        ready()
+
+    page.goto(f"{base}/story.html?story={st['id']}")
+    page.wait_for_selector(".choice-button")
+    check.that(made.ok and page.locator("#choosing-prompt").inner_text()
+               == "Wren has reached level 4."
+               and page.locator(".choice-button b").all_inner_texts()
+               == ["Choose what they learn", "Pick for me"],
+               "the story stops when your hero earns a level", str(st["asking"]))
+    page.locator(".choice-button").first.click()
+    page.wait_for_selector(".pick")
+    ready()
+    check.that(page.locator("#steps button").all_inner_texts()
+               == ["Abilities", "Feats", "Trade", "Level up"]
+               and page.locator("#hero-title").inner_text() == "Wren, level 4"
+               and not page.locator("#level").is_visible(),
+               "the page asks for what this level gives and no more",
+               str(page.locator("#steps button").all_inner_texts()))
+    check.that("Pick 2. 0 picked." in page.locator(".group-count").inner_text()
+               and page.locator(".pick[aria-pressed=true]").count() == 0
+               and page.locator(".pick .pick-tag").count() == 2,
+               "abilities start unpicked, with two suggested")
+    pick("con")
+    pick("wis")
+    check.that(page.locator(".pick[data-ref=str]").get_attribute("aria-disabled") == "true"
+               and "2 picked" in page.locator(".group-count").inner_text(),
+               "and two are all that can be picked")
+    step("Feats")
+    first = page.locator(".pick").nth(1)
+    check.that("Builds on" in first.inner_text(),
+               "a feat that carries on a chain is right under the suggested one",
+               first.inner_text()[:120])
+    feat = first.get_attribute("data-ref")
+    pick(feat)
+    step("Trade")
+    check.that(not page.locator(".pick").first.is_visible(),
+               "the trade is under a lid, closed")
+    page.locator(".hero-fold summary").click()
+    page.locator(".hero-fold .chip", has_text="Your powers").click()
+    old = page.locator(".hero-fold .pick").first
+    gone, given = old.get_attribute("data-ref"), old.locator(".pick-head").inner_text()
+    pick(gone)
+    check.that(page.locator(".hero-group").count() == 2
+               and "or you keep it" in page.locator("#warnings").inner_text(),
+               "giving a power up asks what comes in its place",
+               page.locator("#warnings").inner_text())
+    new = page.locator(".hero-group").nth(1).locator(".pick").nth(1)
+    come = new.get_attribute("data-ref")
+    pick(come)
+    step("Level up")
+    told = page.locator(".gains").inner_text()
+    table = page.locator("#before-after").inner_text()
+    check.that("Constitution" in told and "Wisdom" in told and f"In place of {given}" in told
+               and page.locator(".gains .pick-tag").count() == 0
+               and "Level 3" in table and page.locator("#before-after .moved").count() > 3,
+               "the last step lists all of it, with the numbers before and after", told)
+    page.click("#next")
+    page.wait_for_url("**/story.html*")
+    page.wait_for_selector("#transcript .line")
+    page.wait_for_function(
+        "document.querySelector('#transcript').innerText.includes('reaches level 4')")
+    check.that(page.request.get(where).json()["level"] == 4 and not wrong,
+               "and the story goes on with the hero one level up", str(wrong[:2]))
     page.close()
 
 

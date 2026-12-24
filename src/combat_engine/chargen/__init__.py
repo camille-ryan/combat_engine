@@ -2243,6 +2243,23 @@ def base_scores(who: Character, line: ClassLine,
     return scores_for(line, build)
 
 
+#: The levels at which two abilities go up by one.
+RISES = (4, 8)
+
+
+def raised(who: Character, build: Build) -> list[Ability]:
+    """Every +1 the levels so far have given, in order: two at each of `RISES`.
+
+    The player's own pick where there is one, else the main and second ability.
+    """
+    out: list[Ability] = []
+    for at, step in enumerate(RISES):
+        if who.level >= step:
+            own = who.rises[2 * at:2 * at + 2]
+            out += [Ability(a) for a in own] or [build.primary, build.secondary]
+    return out
+
+
 def scores_at(who: Character, line: ClassLine, build: Build) -> dict[Ability, int]:
     """The scores this character has at its level: the array, the race, the increases.
 
@@ -2275,12 +2292,9 @@ def scores_at(who: Character, line: ClassLine, build: Build) -> dict[Ability, in
     # `Build.secondary` is not optional, and across all **99** declared
     # builds it is never unset and never equal to the primary.
     #
-    # The printed rule lets a *player* pick any two; that half is the level-up
-    # screen Camille also asked for, and it is `#1013`'s own remaining body.
-    for step in (4, 8):
-        if who.level >= step:
-            scores[build.primary] += 1
-            scores[build.secondary] += 1
+    # The printed rule lets a *player* pick any two, which is `rises`. #1951.
+    for ability in raised(who, build):
+        scores[ability] += 1
     return scores
 
 
@@ -3751,6 +3765,9 @@ class Character:
     #: Which ability a player put the race's own +2 on, or `""` for the
     #: dealer's pick. #1950.
     race_up: str = ""
+    #: The abilities a player raised at levels 4 and 8, two for each, or `()`
+    #: for the dealer's. #1951.
+    rises: tuple[str, ...] = ()
     #: **The theme this character took, as its `x7_` ref, or `""` for
     #: none.** `#1282`: 509 declared rows carry a theme ref in `cls=` and
     #: not one could reach a board, because nothing held the choice.
@@ -10487,6 +10504,90 @@ def retrain_on_rest(
         replace(who, powers=[p for p in who.powers if p != gone]),
         kept | {granted},
     )
+
+
+@cache
+def builds_on(feat: str) -> frozenset[str]:
+    """The feats and features this feat asks for. #1951."""
+    import json
+
+    from combat_engine.db import game
+
+    row = game().execute("SELECT prereq FROM feat WHERE ref = ?", (feat,)).fetchone()
+    return frozenset(_refs_named(json.loads(row["prereq"]))
+                     if row is not None and row["prereq"] else ())
+
+
+def _needed_by(who: Character, named: Callable[[object], set[str]]) -> set[str]:
+    """What the feats held name in their prerequisites, so cannot be given up."""
+    import json
+
+    from combat_engine.db import game
+
+    out: set[str] = set()
+    for ref in who.feats:
+        row = game().execute("SELECT prereq FROM feat WHERE ref = ?", (ref,)).fetchone()
+        if row is not None and row["prereq"]:
+            out |= named(json.loads(row["prereq"]))
+    return out
+
+
+def _power_swaps(who: Character, seed: int | str) -> dict[str, list[str]]:
+    """Each power this character picked, and what `retrain` would take for it.
+
+    Only what fills a slot was picked: a class feature is in no slot's list.
+    """
+    from combat_engine.db import game
+
+    rows = {r["ref"]: r for r in game().execute(
+        "SELECT ref, class, kind, usage, level FROM power")}
+    found: set[str] = set()
+
+    def look(slot: PowerSlot) -> str:
+        found.update(r for r in slot.offers if r in rows)
+        return slot.dealt
+
+    dealt_hand(seed, who.cls, who.level, who.chosen, who.chassis, who.race,
+               trained=who.skills or None, feats=who.feats, theme=who.theme,
+               choose=look, arms=who.arms)
+
+    def like(a: str, b: str) -> bool:
+        return all((rows[a][k] or "").lower() == (rows[b][k] or "").lower()
+                   for k in ("class", "kind", "usage"))
+
+    # The highest first: a swap down is allowed and seldom wanted.
+    return {
+        mine: sorted((r for r in found if r not in who.powers and like(r, mine)
+                      and rows[r]["level"] <= rows[mine]["level"]),
+                     key=lambda r: (-rows[r]["level"], r))
+        for mine in who.powers if mine in found}
+
+
+def droppable(who: Character, *, seed: int | str = 0) -> list[str]:
+    """What this character picked and could trade: feats, powers, skills. #1951."""
+    given = {s.lower() for s in given_skills(who.cls, who.race)}
+    pool = {s.lower() for s in skill_pool(who.cls)[0]}
+    refs, words = _needed_by(who, _refs_named), _needed_by(who, _skills_named)
+    return [
+        *(f for f in who.feats if f not in refs),
+        *(p for p, takes in _power_swaps(who, seed).items() if takes),
+        *(s for s in who.skills if s.lower() in pool - given - words),
+    ]
+
+
+def swaps_for(who: Character, drop: str, *, seed: int | str = 0) -> list[str]:
+    """What `retrain` would take for `drop`, for a player to pick from. #1951."""
+    from .choices import legal_feats
+
+    if drop in who.feats:
+        kept = [f for f in who.feats if f != drop]
+        return [f for f in legal_feats(who.cls, who.level, who.chosen, who.race,
+                                       taken=[*who.powers, *kept], like=who)
+                if f not in who.feats]
+    if drop in who.skills:
+        given = set(given_skills(who.cls, who.race))
+        return [s for s in skill_pool(who.cls)[0] if s not in who.skills and s not in given]
+    return _power_swaps(who, seed).get(drop, [])
 
 
 def retrain(who: Character, drop: str, take: str) -> Character:

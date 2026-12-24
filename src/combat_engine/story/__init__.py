@@ -245,6 +245,9 @@ class Sheet:
     #: Which ability the player put the race's own +2 on. Empty is the
     #: dealer's pick. #1950.
     race_up: str = ""
+    #: The abilities the player raised at levels 4 and 8, two for each. Empty is
+    #: the dealer's pick. #1951.
+    rises: list[str] = field(default_factory=list)
     #: The background this character was dealt, as a ref. Carried for the
     #: same reason `skills` is, and against the same measurement: `spawn`
     #: deals one keyed on the **fight's** seed, so the same cleric came out
@@ -591,6 +594,13 @@ class Sheet:
             return
         self.hp = 1
 
+    def grow(self, up: chargen.Character) -> None:
+        """Write down a new level: everything one can change. #1951."""
+        self.level = up.level
+        self.feats, self.powers = list(up.feats), list(up.powers)
+        self.skills, self.rises = list(up.skills), list(up.rises)
+        self.choices = list(up.choices_pinned)
+
     @property
     def character(self) -> chargen.Character:
         """The build request this sheet is a record of."""
@@ -603,6 +613,7 @@ class Sheet:
             skills=tuple(self.skills),
             arms=tuple(self.arms),
             race_up=self.race_up,
+            rises=tuple(self.rises),
             # **Handed back, or `spawn` deals a fresh one.** This is the
             # read half of #1156: the field exists so the board stops
             # dealing its own off the fight's seed, and it only stops if

@@ -471,6 +471,13 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     more: dict[str, Any] = {}
     if q.key == "theme":
         return _theme(ref, wire, sheet)
+    if q.key in ("out", "in") and ref == maker.NONE:
+        return dto.HeroOptionDTO(ref=ref, label="Keep what you have")
+    if q.key in ("out", "in"):
+        # A trade is of a feat, a power or a skill, and each is shown as itself.
+        q = replace(q, key="skill" if get(ref) is None else
+                    "feat" if ref in hero_gear.feat_gates() else "power", suits=frozenset((ref,)))
+        more["shelf"] = f"Your {q.key}s"
     if ref == maker.NONE:
         label = "Nothing"
         known = max(sheet.character.line.shield, chargen.armour_opened(sheet.feats)[1])
@@ -503,6 +510,10 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         face = _class_mini(cls).model_copy(update={"head": HEAD_OF.get(ref, "human")})
     elif q.key in ("ability", "boost"):
         label = ABILITIES[ref]
+    elif q.key == "rise":
+        label, has = ABILITIES[ref], option.score
+        facts = f"{has:.0f} now, {has + 1:.0f} after." + (
+            " It helps right away." if has % 2 else " It helps once it goes up again.")
     elif ref == chargen.EMPTY_HAND:
         label, facts = "Nothing", "Some powers need a free hand."
     elif q.key == "trait":
@@ -555,7 +566,7 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         more["leads"] = hero_gear.leads(ref, locked, fixer)
         on = hero_gear.after(ref, sheet.feats)
         more["follows"] = wire.power(on) if on else ""
-        more["shelf"] = hero_gear.sort_of(ref)
+        more.setdefault("shelf", hero_gear.sort_of(ref))
     elif q.key == "item":
         label, (facts, text) = wire.item(ref), _item(ref)
         more["powers"] = _powers(_comes_with(ref), wire)
@@ -683,7 +694,7 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Quest
     last = None
     for slot in slots:
         q = asked[slot.id]
-        same = ((q.kind, q.level) if q.key == "power" else
+        same = (key if key == "rise" else (q.kind, q.level) if key == "power" else
                 (q.key, q.kind) if q.key in ("known", "fork") else
                 (key, q.kind) if key == "skill" else slot.id)
         if out and same == last:
@@ -709,6 +720,8 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Quest
             title = f"Feat {len(out) + 1} of {len(slots)}"
         elif key == "feat":
             title = "Your feat"
+        elif key == "rise":
+            title = "Two abilities go up by 1"
         elif key == "skill" and not q.kind:
             title = "Skills you are trained in"
         out.append(dto.HeroGroupDTO(
@@ -886,12 +899,92 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     )
 
 
+LEVEL_STEPS = (
+    ("rise", "Abilities", ("rise",)),
+    ("power", "Powers", ("power",)),
+    ("feat", "Feats", ("feat", "opens")),
+    ("swap", "Trade", ("out", "in")),
+)
+
+
+def grown(sheet: Sheet, seed: int, answers: dict[str, str]) -> tuple[Sheet, _Asked]:
+    """The hero one level on, as picked so far. The sheet handed in is untouched. #1951."""
+    import combat_engine.content  # noqa: F401 -- registers the rows
+
+    asked = _Asked(answers, sheet.cls)
+    after = replace(sheet)
+    after.grow(maker.level_up(sheet, asked, seed=seed))
+    return after, asked
+
+
+def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> dto.HeroDraftDTO:
+    """What a new level gives this hero, and what is left to the player. #1951."""
+    after, asked = grown(sheet, seed, answers)
+    wire = Wire(show_names=names_enabled())
+    was, (hero, gear) = _hero(sheet, wire)[0], _hero(after, wire)
+    hero.title = f"{name}, level {after.level}"
+    standing = asked.standing
+    questions = {slot: q for slot, q, _, _ in asked.slots}
+    picked = {slot: q.options[took].ref for slot, q, took, _ in asked.slots}
+    # The new feat first: it is the one slot a fix may fill.
+    new = [f for f in after.feats if f not in sheet.feats]
+    front = replace(after, feats=[*new, *(f for f in after.feats if f not in new)])
+    fixer = hero_gear.Fixer(front, gear, questions, picked, answers, wire)
+    offered = dict.fromkeys(o.ref for q in questions.values() if q.key == "power"
+                            for o in q.options)
+    locked = [p for p in [*offered, *after.powers] if not hero_gear.in_play(p, gear)]
+    trained = {s.lower() for s in after.skills}
+    made: dict[str, list[dto.HeroSlotDTO]] = {}
+    for slot, q, took, first in asked.slots:
+        options = [_option(q, o, sheet.cls, wire, trained, sheet, fixer, locked)
+                   for o in q.options]
+        if q.key in ("out", "in"):
+            for option in options:
+                option.fixes = []
+        made.setdefault(q.key, []).append(dto.HeroSlotDTO(
+            id=slot, prompt=q.prompt, picked=q.options[took].ref,
+            suggested=q.options[first].ref, options=options))
+    steps = []
+    for key, title, keys in LEVEL_STEPS:
+        groups = [g for k in keys for g in _groups(k, made.get(k, []), questions)]
+        if groups:
+            steps.append(dto.HeroStepDTO(key=key, title=title, groups=groups))
+    out, into = picked.get("out:0", maker.NONE), next(
+        (r for s, r in picked.items() if s.startswith("in:")), maker.NONE)
+    for step in steps:
+        if step.key == "swap":
+            step.note = "You may change one thing you chose before. You do not have to."
+            for group in step.groups:
+                group.suggested = []
+            if out == maker.NONE:
+                step.groups[0].fold = "Trade a feat, a power or a skill for another?"
+    gains = [dto.GainDTO(
+        what={"rise": "Goes up by 1", "power": "You learn", "feat": "Your new feat",
+              "opens": "You learn to use"}[q.key],
+        name=_said(slot, picked[slot], wire), yours=slot in standing)
+        for slot, q, _, _ in asked.slots if q.key not in ("out", "in")]
+    if into != maker.NONE:
+        gains.append(dto.GainDTO(what=f"In place of {_said('out', out, wire)}",
+                                 name=_said("in", into, wire), yours=True))
+    warnings = [f"{wire.power(p)} will not work. {fixer.why(p)[0]} You can keep it all the same."
+                for p in after.powers if p in locked and p not in sheet.powers]
+    if out != maker.NONE and into == maker.NONE:
+        warnings.append(f"Pick what to take in place of {_said('out', out, wire)}, "
+                        "or you keep it.")
+    return dto.HeroDraftDTO(
+        steps=steps, hero=hero, level=after.level, rising=True, before=was.numbers,
+        gains=gains, answers=standing, warnings=warnings,
+        undone=[_said(slot, ref, wire) for slot, ref in answers.items()
+                if slot not in standing])
+
+
 def _said(slot: str, ref: str, wire: Wire) -> str:
-    """A pick that no longer stands, in words."""
+    """A pick, in words."""
     key = slot.split(":", 1)[0]
     if key == "fork":
         return _fork(ref, wire)[0]
-    if key in ("power", "known", "ready", "feat", "race", "trait", "borrow", "background", "theme"):
+    if key in ("power", "known", "ready", "feat", "race", "trait", "borrow", "background",
+               "theme") or (key in ("out", "in") and get(ref) is not None):
         return _trait_name(ref) or wire.power(ref)
     if key == "item":
         return wire.item(ref)

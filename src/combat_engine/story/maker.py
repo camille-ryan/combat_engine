@@ -721,3 +721,76 @@ def interview(
 def dealt(cls: str, *, level: int = 1, seed: int = 0, race: str = "") -> Sheet:
     """What `Party.of` would deal for that class. The control."""
     return interview(take_default, level=level, seed=seed, cls=cls, race=race)
+
+
+def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Character:
+    """One level, with a player choosing. #1951.
+
+    Taking every suggestion is `chargen.advance`, with the level's new choices
+    written down. The swap comes first: what is learnt next may build on it.
+    """
+    who = sheet.character
+    build, records = who.chosen, set(who.choices_pinned)
+
+    def forget(ref: str) -> None:
+        records.difference_update(
+            [r for r in records if r.startswith((f"option:{ref}:", f"swapped:{ref}:"))])
+
+    # The scores go up first: a feat may ask for the new number. #1989.
+    if who.level + 1 in chargen.RISES:
+        usual = [build.primary.value, build.secondary.value]
+        # A level passed before anybody was asked keeps the dealer's pair.
+        before = chargen.RISES.index(who.level + 1) - len(who.rises) // 2
+        picked: list[str] = []
+        has = chargen.scores_at(who, who.line, build)
+        for want in usual:
+            options = [Option(ref=a.value, score=has[a]) for a in chargen.Ability
+                       if a.value not in picked]
+            picked.append(options[answer(Question(
+                key="rise", prompt="Which abilities go up by 1?", options=options,
+                default=_index_of(options, want), usual=tuple(usual)))].ref)
+        who = chargen.replace(who, rises=(*who.rises, *usual * before, *picked))
+
+    # "One change at each level", and it is up to the player whether to.
+    soon = chargen.replace(who, level=min(who.level + 1, chargen.HEROIC_TOP))
+    offer = [Option(ref=NONE), *(Option(ref=r) for r in chargen.droppable(soon, seed=seed))]
+    drop = offer[answer(Question(
+        key="out", prompt="Give up one thing you chose before?", options=offer))].ref
+    if drop != NONE:
+        offer = [Option(ref=NONE), *(Option(ref=r) for r in
+                                     chargen.swaps_for(soon, drop, seed=seed))]
+        take = offer[answer(Question(
+            key="in", kind=drop, prompt="What do you take in its place?", options=offer))].ref
+        if take != NONE:
+            who = chargen.replace(chargen.retrain(soon, drop, take), level=who.level)
+            forget(drop)
+
+    def power(slot: chargen.PowerSlot) -> str:
+        first = [r for r in slot.offers if r == slot.dealt]
+        refs = [*first, *(r for r in slot.offers if r in slot.suits and r not in first),
+                *(r for r in slot.offers if r not in slot.suits and r not in first)]
+        options = [Option(ref=r) for r in refs]
+        return refs[answer(Question(
+            key="power", kind=slot.kind, level=slot.level, prompt="Which power do you learn?",
+            options=options, suits=slot.suits))]
+
+    def feat(legal: list[str], usual: str) -> str:
+        found = ranking.feat_options(legal, who.cls, build)
+        ranked = [o.ref for o in _ranked(found, limit=None)]
+        # What a feat already held leads to, before what it does not. #1950.
+        onward = [r for r in legal if chargen.builds_on(r) & set(who.feats)]
+        refs = list(dict.fromkeys([*([usual] if usual else []), *onward, *ranked, *legal]))
+        return refs[answer(Question(
+            key="feat", prompt="Which feat do you take?", options=[Option(ref=r) for r in refs],
+            suits=frozenset([*onward, *ranked])))] if refs else ""
+
+    up = chargen.advance(who, seed=seed, power=power, feat=feat)
+    new = [f for f in up.feats if f not in sheet.feats]
+    for ref in (f for f in new if f in ANY_WEAPON):
+        offer = [Option(ref=w) for w in untrained(up.line, build, up.race)]
+        records.add(f"option:{ref}:" + offer[answer(Question(
+            key="opens", kind=ref, prompt="Which weapon do you learn?", options=offer))].ref)
+    records |= chargen._build_options(
+        [*(p for p in up.powers if p not in sheet.powers), *new], None, build.name,
+        key=f"{seed}:{up.cls}:build-option", pinned=tuple(records))
+    return chargen.replace(up, choices_pinned=tuple(sorted(records)))

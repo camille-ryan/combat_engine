@@ -101,7 +101,8 @@ function heroChip(hero) {
 /** A question answered with a button: who comes along, or a hero to make. */
 function drawChoices(asked) {
   const hero = asked && asked.kind === "hero";
-  const on = Boolean(asked) && (hero || asked.kind === "choose");
+  const level = asked && asked.kind === "level";
+  const on = Boolean(asked) && (hero || level || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
   const now = on ? JSON.stringify(asked) : "";
@@ -124,10 +125,15 @@ function drawChoices(asked) {
     });
     return b;
   };
+  const page = () => { location.href = `./hero.html?story=${state.id}`; };
+  if (level) {
+    $("choices").replaceChildren(
+      button("Choose what they learn", "Powers, feats and the rest, one at a time.", page),
+      button("Pick for me", "They learn what suits them best.", () => leaveIt()));
+    return;
+  }
   $("choices").replaceChildren(...(hero
-    ? [button("Make a hero", `Level ${asked.options[0].level}.`, () => {
-      location.href = `./hero.html?story=${state.id}`;
-    })]
+    ? [button("Make a hero", `Level ${asked.options[0].level}.`, page)]
     : asked.options.map((o, i) => {
       const person = o.ref.startsWith("ask ") && o.ref.slice(4);
       // "NAME, a such-and-such: what they do". The name is on the button already.
@@ -274,6 +280,11 @@ async function resume(id) {
 
 async function answer(body) {
   draw(await call(`/api/story/${state.id}/say`, body));
+}
+
+/** The hero takes the suggestions for the level. */
+async function leaveIt() {
+  draw(await call(`/api/story/${state.id}/hero`));
 }
 
 /** List what this party could play next. The server leaves out what it has finished. */

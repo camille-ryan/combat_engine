@@ -640,7 +640,7 @@ def legal_feats(
     """The feats this character could actually take.
 
     `like` is somebody whose own ability picks count: the array they arranged and
-    where the race's +2 went. Without one it is the dealer's. #1989.
+    where the race's +2 and the levels' increases went. Without one it is the dealer's. #1989.
 
     One pool, and both the dealer and the advisor draw from it: the advisor
     has to rank exactly what the dealer could have taken, and a second copy of
@@ -723,7 +723,8 @@ def legal_feats(
                              race, tuple(taken), tuple(sorted(skills)),
                              worships, tuple(sorted(options)),
                              tuple(sorted(like.scores.items())) if like else (),
-                             like.race_up if like else ""))
+                             like.race_up if like else "",
+                             like.rises if like else ()))
 
 
 def _build_of(cls: str):  # noqa: ANN202
@@ -738,6 +739,7 @@ def _legal_feats(
     skills: tuple[str, ...] = (), worships: str = "",
     options: tuple[str, ...] = (),
     scores: tuple[tuple[str, int], ...] = (), race_up: str = "",
+    rises: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """The cached body of `legal_feats`. See its docstring for the key.
 
@@ -763,7 +765,8 @@ def _legal_feats(
     gates = feat_gates()
     who = Character(cls=cls, level=level, build=leg_name, race=race,
                     skills=skills, worships=worships,
-                    line_options=options, scores=dict(scores), race_up=race_up)
+                    line_options=options, scores=dict(scores), race_up=race_up,
+                    rises=rises)
     held = list(taken)
     return tuple(
         ref
