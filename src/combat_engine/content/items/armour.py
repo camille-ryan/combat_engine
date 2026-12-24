@@ -2343,8 +2343,8 @@ def i2017p1(c: Cast) -> None:
     left = c.per_day_left(pool, limit)
     if left <= 0:
         return
-    wanted = c.choose(list(range(1, left + 1)), "charges to spend", optional=True)
-    if wanted is None:
+    wanted = c.world.decide(c.me, "amount", [*range(1, left + 1), 0], "charges to spend")
+    if not wanted:
         return
     spent = 0
     while spent < wanted and c.spend_per_day(pool, limit):

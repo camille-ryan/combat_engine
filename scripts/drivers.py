@@ -15810,7 +15810,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     ard, caster, _ = _board("p13783", 9)
 
     def one_point(actor, kind, options, prompt):  # noqa: ANN001, ANN202
-        return options.index(1) if kind == "choose" and 1 in options else 0
+        return options.index(1) if kind == "amount" and 1 in options else 0
 
     ard.decider = one_point
     _use_spot(ard, caster, "p13783", spend=False)
@@ -99708,6 +99708,56 @@ def a_terrain_power_comes_out_of_the_feature_not_its_user(out: Result) -> None:
              f"nearest square to the feature: {near_feature}")
 
 
+def a_question_reads_in_words(out: Result) -> None:
+    """What a player is asked, as the page prints it. #2062, #2063.
+
+    A power point question showed three creatures' names for 2, 1 and 0, and the "no" of
+    a reaction was a button with nothing on it.
+    """
+    from combat_engine.api import render
+    from combat_engine.api import session as S
+    from combat_engine.content.powers.augment import augment
+    from combat_engine.engine import Team
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.query import creatures, team
+
+    sess = S.Session.create(seed=9, level=1, pcs=["battlemind", "psion", "cleric", "rogue"])
+    world = sess.world
+    me = next(e for e in creatures(world) if team(world, e) is Team.PC
+              and Cast(world=world, me=e, ref="p1").points() >= 2)
+    asked: list[S.Question] = []
+
+    def record(actor: int, kind: str, options: list, prompt: str) -> Any:
+        asked.append(S.Question(kind, actor, prompt, list(options)))
+        return options[0]
+
+    def shown(q: S.Question) -> list[str]:
+        sess.gate.question = q
+        got = render.pending(sess)
+        sess.gate.question = None
+        return [a.label for a in got.answers]
+
+    world.decider = record
+    augment(Cast(world=world, me=me, ref="p1"))
+    out.that(len(asked) == 1 and shown(asked[0]) == [str(o) for o in asked[0].options]
+             and set(asked[0].options) >= {0, 1, 2},
+             "power points to spend are numbers on the page",
+             f"{[(q.kind, q.options, shown(q)) for q in asked]}")
+    pick = S.Question("choose", me, "who", [me])
+    out.that(shown(pick) == [render._name(sess, me)],
+             "THE CONTROL, a creature to choose is still called by its name", f"{shown(pick)}")
+
+    react = S.Question("trigger", me, "", ["p419", "p419#1", "", "i2017p1"])
+    for named in (True, False):
+        sess.wire.show_names = named
+        words = shown(react)
+        out.that(words[0] == sess.wire.power("p419") and (words[0] == "p419") is not named
+                 and words[0] in words[1] and words[1] != words[0] and "#" not in words[1]
+                 and words[2] == "No" and words[3] == sess.wire.power("i2017p1"),
+                 "a reaction to take is named, with names on or off, and the other answer"
+                 " says No", f"names {named}: {words if not named else words[1:]}")
+
+
 def a_hero_is_the_same_in_every_fight(out: Result) -> None:
     """A race's choice stays made, and a trading feat is paid for once.
 
@@ -181024,6 +181074,10 @@ DRIVERS = {
     "trading_feats": (
         a_feat_that_trades_takes_something,
         "a feat that swaps a power takes the one its card says (#2009)",
+    ),
+    "question_words": (
+        a_question_reads_in_words,
+        "numbers read as numbers and a no says no, in every question on the page",
     ),
     "same_hero": (
         a_hero_is_the_same_in_every_fight,
