@@ -2363,7 +2363,7 @@ AIMLESS_SEED = 7
 #: is laid at all is a coin toss and whether it is *noticed* depends on the
 #: party's Wisdom -- two draws deep, so an unpinned run would check this on
 #: maybe one board in six.
-TRAP_SEED = 22
+TRAP_SEED = 24
 
 #: A fight that opens with a wall hiding somebody and with somebody under a condition.
 #: Another wall has somebody just out of its cover, and must stay solid.
