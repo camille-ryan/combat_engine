@@ -51,7 +51,7 @@ import argparse
 import re
 import sys
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -101686,16 +101686,31 @@ def a_player_picks_what_a_level_brings(out: Result) -> None:
     who = after(hero(), pick(out=gone))
     out.that(gone in who.powers, "giving one up for nothing keeps it", f"{who.powers}")
 
-    # A feat may take a power as its price: f2103 took p9420 from this assassin, who
-    # could trade p9432 for it if nothing said so.
-    paid = maker.dealt("assassin", level=8, seed=3)
-    takes = chargen.swaps_for(paid.character, "p9432", seed=3)
-    out.that("traded:f2103:p9420" in paid.choices and takes and "p9420" not in takes,
-             "a power a feat took cannot be traded back for", f"{paid.choices} {takes}")
-    who = after(maker.dealt("rogue", level=8, seed=0), pick(out="f1254", **{"in": 1}))
-    out.that("f1254" not in who.feats and "p10763" in who.powers
-             and "traded:f1254:p10763" not in who.choices,
-             "but it comes back when the feat itself is traded away", f"{who.powers}")
+    # A feat may take a power as its price. Found and not named: whom the dealer
+    # gives one to changes. One whose power could be had again if nothing said so.
+    def paid_for() -> Iterator[tuple[Any, int, str, str, str]]:
+        for cls in ("rogue", "assassin"):
+            for seed in range(30):
+                sheet = maker.dealt(cls, level=8, seed=seed)
+                for record in (r for r in sheet.choices if r.startswith("traded:f")):
+                    _, feat, lost = record.split(":", 2)
+                    open_ = chargen.replace(sheet.character, choices_pinned=tuple(
+                        r for r in sheet.choices if r != record))
+                    for drop in chargen.droppable(sheet.character, seed=seed):
+                        if drop != feat and lost in chargen.swaps_for(open_, drop, seed=seed):
+                            yield sheet, seed, feat, lost, drop
+
+    found = next(paid_for(), None)
+    out.that(found is not None, "a hero who paid for a feat with a power is found")
+    if found is not None:
+        sheet, seed, feat, lost, drop = found
+        takes = chargen.swaps_for(sheet.character, drop, seed=seed)
+        out.that(bool(takes) and lost not in takes,
+                 "a power a feat took cannot be traded back for", f"{drop} for {takes}")
+        who = after(sheet, pick(out=feat, **{"in": 1}))
+        out.that(feat not in who.feats and lost in who.powers
+                 and f"traded:{feat}:{lost}" not in who.choices,
+                 "but it comes back when the feat itself is traded away", f"{who.powers}")
 
     # -- who is asked ----------------------------------------------------------
     camp = run.Campaign(module="probe", seed=2, party=Party(sheets=[hero(), hero()]),
@@ -104434,6 +104449,9 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
         threat.scrub(b, who, them)
         return float(expected(b, who, "mba", them))
 
+    # The two this was written about, whether or not this fighter was dealt them.
+    known.known += [r for r in ("p9315", "p12668") if r not in known.known]
+    threat.clear()
     alone = swing()
     spoilt = []
     for r in known.known:
