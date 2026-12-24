@@ -44,10 +44,11 @@ class Part:
 
 @dataclass(frozen=True)
 class Guest:
-    """One who ran from another fight: which, and its name there. #2098."""
+    """One who ran from another fight: which, its name there, and how hurt."""
 
     one: str
     name: str
+    hp: int
 
 
 @dataclass
@@ -64,8 +65,9 @@ class Quitting:
     ran: list[str] = field(default_factory=list)
     #: The same, by who it was on this board.
     left: dict[int, str] = field(default_factory=dict)
-    #: Of those, the ones that got away: the page's name, and how many. #2098.
-    fled: dict[str, int] = field(default_factory=dict)
+    #: Of those, the ones that got away: the page's name, and the hit
+    #: points each had. #2098, #2100.
+    fled: dict[str, list[int]] = field(default_factory=dict)
     #: Had their one chance to give up.
     asked: set[int] = field(default_factory=set)
 
@@ -212,7 +214,8 @@ class Quitting:
         self.running.discard(eid)
         self.ran.append(ref)
         self.left[eid] = ref
-        self.fled[part.name] = self.fled.get(part.name, 0) + 1
+        self.fled.setdefault(part.name, []).append(
+            self.world.need(eid, Health).hp)
         self.say(f"{ref} runs, and is gone.",
                  part.quits.says
                  or f"{part.name or 'One of them'} turns and runs.")

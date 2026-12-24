@@ -46,7 +46,7 @@ from typing import Any, Protocol
 from combat_engine import chargen
 from combat_engine.content.terrain import lay_named
 from combat_engine.engine import Ident, Side, Team
-from combat_engine.engine.components import Condition, Conditions, Position, Trap
+from combat_engine.engine.components import Condition, Conditions, Health, Position, Trap
 from combat_engine.engine.ecs import World
 from combat_engine.engine.events import Hit, TurnEnd
 from combat_engine.engine.query import alive, bloodied
@@ -820,9 +820,11 @@ def _fight(
 
     for eid, flavour in zip(_enemy_eids(world), dressed.flavours, strict=False):
         apply_flavour(world, eid, flavour)
-    guests: dict[int, tuple[str, str]] = {}
+    guests: dict[int, tuple[str, str, int]] = {}
     if len(dressed.refs) > own:
         guests |= zip(_enemy_eids(world)[own:], whence, strict=False)
+    for eid, (_, _, hp) in guests.items():
+        still_hurt(world, eid, hp)
     step.notes += [
         f"{scene.id}: {said}" for said in stand(
             world, _enemy_eids(world), dressed.flavours, step.stood,
@@ -1084,7 +1086,7 @@ def _fight(
                 f"{scene.id}: {len(step.arrived) + owed} would have walked "
                 f"on, and only {listed} are listed")
         came = reinforce(world, encounter, waves, round_now)
-        guests.update((eid, (g.one, g.name)) for eid, g in world.each(Guest))
+        guests.update((eid, (g.one, g.name, g.hp)) for eid, g in world.each(Guest))
         if came:
             said = [w.says for w in waves if w.says and w.due(round_now)]
             step.say(f"{len(came)} walk on in round {round_now}.", "note",
@@ -1305,15 +1307,14 @@ def _fight(
             fallen[ref] = fallen.get(ref, 0) + 1
     # Those who only turned up here are not this place's own: one still
     # standing goes back on the list, and is here if the party comes back.
-    for eid, (one, name) in guests.items():
+    for eid, (one, name, _) in guests.items():
         if eid not in quitting.left and alive(world, eid):
-            campaign.fled[one][name] += 1
-    for (one, name), many in (
-            Counter(whence) - Counter(guests.values())).items():
-        campaign.fled[one][name] += many
-    for name, many in quitting.fled.items():
-        away = campaign.fled.setdefault(scene.id, {})
-        away[name] = away.get(name, 0) + many
+            campaign.fled[one][name].append(world.need(eid, Health).hp)
+    for one, name, hp in (
+            Counter(whence) - Counter(guests.values())).elements():
+        campaign.fled[one][name].append(hp)
+    for name, hps in quitting.fled.items():
+        campaign.fled.setdefault(scene.id, {}).setdefault(name, []).extend(hps)
     record_fallen(campaign.cleared, scene.where, fallen)
     # **The round the fight stopped in, and for an objective that is not the
     # same number.** `world.round` has already rolled over by the time the
@@ -3102,14 +3103,21 @@ def field_allies(world: World, dressed: Dressed,
     return stood
 
 
+def still_hurt(world: World, eid: int, hp: int) -> None:
+    """It ran with this many hit points, and nothing has healed it. #2100."""
+    health = world.need(eid, Health)
+    health.hp = min(health.hp, hp)
+
+
 def turned_up(
     campaign: Campaign, module: Module, scene: Scene, level: int,
-) -> tuple[Dressed, list[tuple[str, str]]]:
+) -> tuple[Dressed, list[tuple[str, str, int]]]:
     """Whoever ran from the fights this scene was warned by. #2098.
 
     Taken off the campaign's list, so nobody is met twice. Drawn from the
     fight they ran from, with its own dice, so each is who it was there. The
-    second list says where each was on it: the fight, and the name.
+    second list says where each was on it: the fight, the name, and the hit
+    points it ran with.
     """
     out, whence = Dressed(), []
     for one in scene.warned.by if scene.warned and scene.warned.join else ():
@@ -3117,7 +3125,7 @@ def turned_up(
         came = module.scene(one)
         lines = []
         for spec in came.foes:
-            many = min(spec.count, away.get(spec.name, 0))
+            many = min(spec.count, len(away.get(spec.name, ())))
             if many and scene.warned.brings(spec.name):
                 lines.append(replace(
                     spec, count=many, at=1, every=0, until=0, when=None,
@@ -3131,8 +3139,7 @@ def turned_up(
             out.refs += drew.refs
             out.flavours += drew.flavours
             for flavour in drew.flavours:
-                away[flavour.name] -= 1
-                whence.append((one, flavour.name))
+                whence.append((one, flavour.name, away[flavour.name].pop(0)))
     return out, whence
 
 
@@ -3176,6 +3183,7 @@ def reinforce(
             apply_flavour(world, eid, wave.flavour)
             if wave.whence:
                 world.add(eid, Guest(*wave.whence))
+                still_hurt(world, eid, wave.whence[2])
             encounter.join(eid, beside=beside)
             arrived.append((ref, wave.worth))
     return arrived

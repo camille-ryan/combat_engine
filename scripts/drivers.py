@@ -104959,7 +104959,8 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     from copy import deepcopy
     from pathlib import Path
 
-    from combat_engine.engine import Ident
+    from combat_engine.engine import Ident, Side
+    from combat_engine.engine.components import Health
     from combat_engine.engine.query import alive
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
@@ -105003,8 +105004,9 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
         out.that(False, "somebody got away in one of 24 fights", "")
         return
     campaign, one = got
-    away = campaign.fled["a"].get("zz one", 0)
-    out.that(campaign.fled == {"a": {"zz one": len(one.quit)}},
+    hurt = list(campaign.fled["a"].get("zz one", ()))
+    away = len(hurt)
+    out.that(list(campaign.fled) == ["a"] and away == len(one.quit),
              "the campaign knows who got away, and from where",
              f"{campaign.fled} {one.quit}")
     kept = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(campaign))))
@@ -105024,21 +105026,41 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
 
     # Read off the board: a list of who should be there proves nothing.
     boards: list[list[tuple[str, str]]] = []
+    wounds: list[list[tuple[int, int]]] = []
     real = run_mod.stand
 
     def looked(world: World, foes: list[int], *rest: object) -> list[str]:
         boards.append([(world.need(e, Ident).ref,
                         getattr(world.get(e, Part), "name", "nobody"))
                        for e in foes])
+        wounds.append([(e, world.need(e, Health).max_hp) for e in foes])
+        board.append(world)
         return real(world, foes, *rest)
 
+    # As the first turn is about to start, which is after they are dressed.
+    begun: list[list[int]] = []
+    board: list[World] = []
+    opened = run_mod.Encounter.start
+
+    def start(enc: object, *args: object, **kw: object) -> object:
+        begun.append([board[-1].need(e, Health).hp for e, _ in wounds[-1]])
+        return opened(enc, *args, **kw)  # ty: ignore[invalid-argument-type]
+
+    run_mod.Encounter.start = start  # ty: ignore[invalid-assignment]
     run_mod.stand = looked  # ty: ignore[invalid-assignment]
     try:
         warned, after, _, words = then(True)
         calm, _, _, quiet = then(False)
     finally:
         run_mod.stand = real
+        run_mod.Encounter.start = opened
     met, unmet = boards
+    out.that(begun[0][2:] == hurt and all(
+                 hp < most for hp, (_, most) in
+                 zip(begun[0][2:], wounds[0][2:], strict=True))
+             and begun[0][:2] == [most for _, most in wounds[0][:2]],
+             "and one that ran hurt is still hurt, and nobody else is",
+             f"{begun[0]} {wounds[0]} {hurt}")
     out.that(calm.surprised == 2 and warned.surprised == 0,
              "a room that was warned is not caught off guard, and one that "
              "was not is", f"{calm.surprised} {warned.surprised}")
@@ -105063,9 +105085,9 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     if after.scene == "c" and not after.finished:
         for sheet in after.party.sheets:
             sheet.hp = None
-        again = after.fled["a"].get("zz one", 0)
+        again = len(after.fled["a"].get("zz one", ()))
         third = run_mod.step(after, here, record=False)
-        out.that(again == 0 and not third.joined
+        out.that(not again and not third.joined
                  and "They are waiting." in " ".join(
                      line.shown for line in third.lines),
                  "a third room is warned as well, and nobody is met twice "
@@ -105115,7 +105137,7 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     try:
         for seed in range(1, 13):
             mine = run_mod.begin(twice, seed=seed)
-            mine.scene, mine.fled = "b", {"a": {"zz one": 2}}
+            mine.scene, mine.fled = "b", {"a": {"zz one": [999, 999]}}
             first = run_mod.step(mine, twice, record=False)
             if first.quit or len(mine.party.sheets) < 3:
                 continue
@@ -105142,25 +105164,46 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     # -- or they come in later, with a group that does --------------------------
     late = book({**told, "join": 3})
     tally = []
+    came_in: list[tuple[int, int]] = []
+    walked = run_mod.reinforce
+
+    def reinforce(world: World, *rest: Any) -> list:
+        before = {e for e, _ in world.each(Side)}
+        came = walked(world, *rest)
+        came_in.extend((world.need(e, Health).hp, world.need(e, Health).max_hp)
+                       for e, _ in world.each(Side) if e not in before)
+        return came
+
     for seed in range(1, 11):
         mine = run_mod.begin(late, seed=seed)
-        mine.scene, mine.fled = "b", {"a": {"zz one": 2}}
-        made = run_mod.step(mine, late, record=False)
+        mine.scene, mine.fled = "b", {"a": {"zz one": [30, 31]}}
+        run_mod.reinforce = reinforce  # ty: ignore[invalid-assignment]
+        try:
+            made = run_mod.step(mine, late, record=False)
+        finally:
+            run_mod.reinforce = walked
         turned_up = [r for r in made.arrived if r == made.joined[0]]
+        rounds = [str(x) for x in made.lines if "walk on in round" in x]
+        out_there = sorted(mine.fled["a"]["zz one"])
         tally.append((made.rounds, len(made.enemies), len(turned_up),
-                      len(made.arrived_worth), mine.fled["a"]["zz one"],
-                      made.outcome))
+                      len(made.arrived_worth), out_there, made.outcome,
+                      all("round 3" in x for x in rounds)))
+    out.that(bool(came_in) and all(hp in (30, 31) and hp < most
+                                   for hp, most in came_in),
+             "and they walk on as hurt as they ran", f"{came_in}")
     out.that(all(foes == 2 and not worth for _, foes, _, worth, *_ in tally)
              and all(came == (2 if rounds >= 3 else 0)
                      for rounds, _, came, *_ in tally)
-             and any(came for _, _, came, *_ in tally),
+             and any(came for _, _, came, *_ in tally)
+             and all(on_time for *_, on_time in tally),
              "a page can say which round they come in, still for no XP",
              f"{tally}")
-    out.that(all(left == 2 for _, _, came, _, left, _ in tally if not came)
-             and all(left == 0 for _, _, came, _, left, end in tally
+    out.that(all(left == [30, 31]
+                 for _, _, came, _, left, *_ in tally if not came)
+             and all(not left for _, _, came, _, left, end, _ in tally
                      if came and end == "won")
              and any(not came for _, _, came, *_ in tally),
-             "and one the party never met is still out there", f"{tally}")
+             "and one the party never met is still out there, as hurt as it was", f"{tally}")
 
     # -- only some of them bring word -----------------------------------------
     some = mod.parse(
@@ -105173,15 +105216,15 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
               "readiness": "distracted", "foes": [foe("zz two", 2)],
               "warned": {**told, "who": ["zz six"]}}]}, Path("<driver>"))
     asked = []
-    for ran in ({"zz one": 1}, {"zz one": 1, "zz six": 1}):
+    for ran in ({"zz one": [9]}, {"zz one": [9], "zz six": [9]}):
         mine = deepcopy(campaign)
-        mine.fled = {"a": dict(ran)}
+        mine.fled = {"a": deepcopy(ran)}
         for sheet in mine.party.sheets:
             sheet.hp = None
         made = run_mod.step(mine, some, record=False)
         asked.append((made.surprised, len(made.joined), mine.fled["a"]))
-    out.that(asked == [(2, 0, {"zz one": 1}),
-                       (0, 1, {"zz one": 1, "zz six": 0})],
+    out.that(asked == [(2, 0, {"zz one": [9]}),
+                       (0, 1, {"zz one": [9], "zz six": []})],
              "where the page says who brings word, nobody else does",
              f"{asked}")
 
@@ -105278,7 +105321,7 @@ def a_party_can_creep_up_on_a_room(out: Result) -> None:
         sharp = list(heard)
         never = [play(book(), seed)[0] for seed in range(1, 5)]
         warned = {"warned": {"by": ["a"], "says": "Ready."}, "sneak": True}
-        away = play(book(**warned), 1, fled={"a": {"zz one": 0}})[0]
+        away = play(book(**warned), 1, fled={"a": {"zz one": []}})[0]
         calm = [play(book(**warned), seed)[0] for seed in range(1, 3)]
         back = play(can, 1, visited=["b"])[0]
     finally:
@@ -178035,7 +178078,8 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
     enc = Encounter(world)
     enc.start()
     came = reinforce(world, enc, [SimpleNamespace(
-        due=lambda now: True, refs=[huge["ref"]] * 30, flavour=Reflavour(), worth=True)], 1)
+        due=lambda now: True, refs=[huge["ref"]] * 30, flavour=Reflavour(), worth=True,
+        whence=None)], 1)
     now = set(creatures(world)) - before
     out.that(0 < len(came) < 30 and not wrong(world),
              "thirty more arrive: those that fit do, and none is stacked",

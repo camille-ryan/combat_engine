@@ -663,7 +663,7 @@ class Warned:
     def brings(self, name: str) -> bool:
         return not self.who or name in self.who
 
-    def told(self, fled: dict[str, dict[str, int]]) -> bool:
+    def told(self, fled: dict[str, dict[str, list[int]]]) -> bool:
         """Did word get here, given who ran from where?"""
         return any(self.brings(name)
                    for one in self.by for name in fled.get(one, ()))

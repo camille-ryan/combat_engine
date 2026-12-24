@@ -444,8 +444,8 @@ class Wave:
     needs: tuple[tuple[str, int], ...] = ()
     says: str = ""
     #: Who this is on the campaign's list of runaways: the fight they ran
-    #: from, and the page's name. #2098.
-    whence: tuple[str, str] | None = None
+    #: from, the page's name, and their hit points. #2098, #2100.
+    whence: tuple[str, str, int] | None = None
 
     def due(self, round_now: int) -> bool:
         """Does this wave walk on at the start of `round_now`.
