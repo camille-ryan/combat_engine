@@ -505,7 +505,7 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
         rests += 1
         scenes.insert(at, {
             "id": f"gist-rest-{rests}", "kind": "rest", "extended": night,
-            "name": "A Night's Rest" if night else "Catching Breath",
+            "name": "A Night's Sleep" if night else "Catching Breath",
             "_pages": f"{page}-{page}", "brief": why})
         say(f"p{page}: {'a night' if night else 'five minutes'} -- {why[:70]}")
         return 1
