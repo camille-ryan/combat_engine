@@ -843,6 +843,7 @@ def feat_options(
         _asks_for_gear,
         _shield_for,
         build_of,
+        cast_through,
         outfit,
         starting_arms,
     )
@@ -864,6 +865,7 @@ def feat_options(
         """How much better than the hero's own it is, or 0 if not held."""
         if arm.ref not in held:
             hands = list(arms)
+            [arm] = cast_through(line, [arm])
             outfit(hands, [arm], asking, spent={arm.ref},
                    shield=room,
                    counts_as=leg.counts_as, free_hand=leg.free_hand)

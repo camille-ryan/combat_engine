@@ -100084,6 +100084,71 @@ def a_trade_takes_a_power_with_a_level(out: Result) -> None:
              f"{len(offered)} offered, wrong {wrong}")
 
 
+def a_swordmage_casts_through_the_blade(out: Result) -> None:
+    """The class page: *"Implements: Any light blade or heavy blade"*. And its ward is
+    +3 with one blade and nothing else in hand, +1 otherwise. #2045."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content.features.defenders_sa import warding
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party
+
+    def stood(who: chargen.Character) -> tuple[World, int, Gear]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        eid = chargen.spawn(world, who, (3, 3))
+        return world, eid, world.need(eid, Gear)
+
+    seen, wards, wrong, plain = 0, [], [], []
+    for level in (1, 5, 10):
+        for seed in range(12):
+            who = Party.of(["swordmage"], level=level, seed=seed).sheets[0].character
+            world, eid, gear = stood(who)
+            seen += 1
+            wards.append(warding(world, eid))
+            through = gear.implement
+            if through is None or through is not gear.main or "blade" not in through.group:
+                wrong.append((level, seed, [w.ref for w in gear.held]))
+            elif level > 1 and not through.enhancement:
+                plain.append((level, seed, through.ref))
+    out.that(seen == 36 and not wrong,
+             "every swordmage dealt casts through the blade they swing", f"{wrong[:3]}")
+    out.that(set(wards) == {3}, "with the other hand free, for the whole ward",
+             f"{sorted(wards)}")
+    out.that(not plain, "and above first level the blade is magic for both", f"{plain[:3]}")
+
+    # A feat that teaches a staff or a symbol, and one that teaches a flail.
+    base = Party.of(["swordmage"], level=5, seed=0).sheets[0].character
+    for feat in ("f3675", "f1628", "f3780"):
+        for arms in ([], ["w3611"]):
+            who = replace(base, feats=[feat], arms=arms)
+            world, eid, gear = stood(who)
+            out.that(gear.implement is gear.main and warding(world, eid) == 3
+                     and len(gear.weapons) > len(gear.held),
+                     f"{feat} does not take the blade's place"
+                     + (" for a player who chose it" if arms else ""),
+                     f"held {[w.ref for w in gear.held]}")
+    for leg in chargen.BUILDS["swordmage"]:
+        world, eid, gear = stood(replace(base, feats=["f162"], arms=[], build=leg.name))
+        out.that(gear.shield == 0 and warding(world, eid) == 3,
+                 f"nor does a light shield take the free hand of the {leg.name} one",
+                 f"shield {gear.shield}")
+    # What the player picks counts, if it is a blade.
+    for ref, good in (("w3610", True), ("w3605", False)):
+        _, _, gear = stood(replace(base, feats=[], arms=[ref]))
+        out.that(gear.main is not None and gear.main.ref == ref
+                 and (gear.implement is gear.main) is good,
+                 f"a swordmage who picks {ref} {'casts' if good else 'cannot cast'}"
+                 " through it")
+    _, _, gear = stood(Party.of(["fighter"], level=1, seed=0).sheets[0].character)
+    out.that(all(not w.as_implement for w in gear.weapons),
+             "THE CONTROL, a fighter's blade is only a blade")
+
+
 def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
     """PHB p.28: the scores go up before the feat is picked, and the race's +2 is in
     them. So a prerequisite asks for the number on the board. #1989."""
@@ -182257,6 +182322,10 @@ DRIVERS = {
     "fair_trades": (
         a_trade_takes_a_power_with_a_level,
         "a trade takes a power with a level, and no trade means no feat (#2058, #2023)",
+    ),
+    "blade_implement": (
+        a_swordmage_casts_through_the_blade,
+        "a swordmage casts through the blade in hand, with the other hand free (#2045)",
     ),
     "same_hero": (
         a_hero_is_the_same_in_every_fight,

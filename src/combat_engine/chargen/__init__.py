@@ -121,6 +121,8 @@ class ClassLine:
     #: soldier and the rest), and the pair is what lets either side ask "which
     #: of them is dangerous" instead of only "which of them is hurt".
     role: str = ""
+    #: The weapon groups it casts through, for a class whose implement is a blade.
+    casts_through: frozenset[str] = frozenset()
 
     @property
     def armour_bonus(self) -> int:
@@ -769,6 +771,7 @@ def _from_the_book() -> dict[str, ClassLine]:
             bands=_bands(row["weapons"] or ""),
             ref=row["ref"] or "",
             role=(row["role"] or "").lower(),
+            casts_through=_blades_cast(row["implements"] or ""),
         )
     return out
 
@@ -873,6 +876,11 @@ def _heaviest(printed: str) -> str:
     return "cloth"
 
 
+def _blades_cast(implements: str) -> frozenset[str]:
+    """The kinds of blade a class casts through: *"Any light blade or heavy blade"*."""
+    return frozenset(g for g in ("light blade", "heavy blade") if g in implements.lower())
+
+
 def _arms(weapons: str, implements: str) -> tuple[Weapon, ...]:
     """Something to fight with, and something to cast through.
 
@@ -943,10 +951,8 @@ def _arms(weapons: str, implements: str) -> tuple[Weapon, ...]:
     # **Two of `#1723`'s own eight are NOT among them**, and its table was
     # wrong about both. The warlock prints *"Rods, wands"* -- rod first --
     # so its rod is already right. The swordmage prints *"Any light blade
-    # or heavy blade"*, not nothing: no implement word at all, so the
-    # fallback is the honest answer and its real gap is that it ought to
-    # cast through the blade it already holds, which is a different
-    # question.
+    # or heavy blade"* and gets nothing here: `ClassLine.casts_through` is
+    # how it casts through the blade it holds. #2045.
     #
     # Longest-first among the multi-word names, so `holy symbol` is not
     # missed by a search for a shorter word sitting inside it, and
@@ -957,7 +963,7 @@ def _arms(weapons: str, implements: str) -> tuple[Weapon, ...]:
         held.append(STAFF)
     elif "totem" in low:
         held.append(TOTEM)
-    elif implements.strip():
+    elif implements.strip() and not _blades_cast(implements):
         rest = (("ki focus", KI_FOCUS), ("holy symbol", HOLY_SYMBOL),
                 ("tome", TOME), ("wand", WAND), ("orb", ORB), ("rod", ROD))
         found = [(low.index(word), arm) for word, arm in rest if word in low]
@@ -1201,9 +1207,10 @@ BUILDS: dict[str, tuple[Build, ...]] = {
     # you. The scores are the derived pair, because the page prints build
     # names without ability lines.
     "swordmage": (
-        Build("assault", INT, STR),
-        Build("shielding", INT, CON),
-        Build("ensnarement", INT, CON),
+        # The free hand is `cf:swordmage-f2`'s, worth 2 more AC. #2045.
+        Build("assault", INT, STR, free_hand=True),
+        Build("shielding", INT, CON, free_hand=True),
+        Build("ensnarement", INT, CON, free_hand=True),
     ),
     # Six classes whose rows were written against legs nobody added, so
     # every `c.build(...)` in them answered False in every fight: 82
@@ -9045,7 +9052,8 @@ def outfit(
         for arm in granted:
             if any(w.ref == arm.ref for w in carried):
                 continue
-            if any(_role(w) == _role(arm) for w in carried):
+            if any(_role(w) == _role(arm) or (
+                    w.as_implement and _role(arm) == "implement") for w in carried):
                 belt.append(arm)
             else:
                 carried.append(arm)
@@ -9062,6 +9070,7 @@ def outfit(
     for arm in carried:
         pool.setdefault(_role(arm), []).append(arm)
     owned = {w.ref for w in carried}
+    casts = any(w.as_implement for w in carried)
     for arm in granted:
         if arm.ref in owned:
             continue
@@ -9076,6 +9085,11 @@ def outfit(
         # out of the audit's reach with it. It still fills an empty job, which
         # is what this function always did with a granted arm.
         if job in pool and arm.ref not in bought:
+            belt.append(arm)
+            continue
+        # A blade that is cast through wants no staff beside it, and is not put
+        # away for a weapon that cannot do both. #2045.
+        if casts and not arm.as_implement and not arm.ranged and arm.ref not in wanted:
             belt.append(arm)
             continue
         # **Nor does a feat's, unless it is the better weapon** or a power of
@@ -11401,6 +11415,12 @@ def _too_big(arm: Weapon) -> bool:
     return arm.hands == "two-handed" and "small" not in arm.properties
 
 
+def cast_through(line: ClassLine, arms: Iterable[Weapon]) -> list[Weapon]:
+    """These weapons, each marked if this class casts through its kind. #2045."""
+    return [replace(w, as_implement=w.as_implement or w.group in line.casts_through)
+            for w in arms]
+
+
 def starting_arms(line: ClassLine, build: Build | None,
                   race: str = "", chosen: Iterable[str] = ()) -> list[Weapon]:
     """What this leg carries before any feat, sized for who carries it.
@@ -11414,10 +11434,10 @@ def starting_arms(line: ClassLine, build: Build | None,
         arms = [*picked, *(w for w in arms if w.group == "implement")]
     size = RACES.get(race)
     if size is None or str(size.size.value).strip().lower() != "small":
-        return [replace(w) for w in arms]
+        return cast_through(line, arms)
     fitted = [PRINTED.get(SMALL_FOR.get(w.ref, ""), w) if _too_big(w) else w
               for w in arms]
-    return [replace(w) for w in fitted if not _too_big(w)]
+    return cast_through(line, (w for w in fitted if not _too_big(w)))
 
 
 #: Among `Character.arms`: the other hand holds nothing, not even a shield.
@@ -12546,8 +12566,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     from_options = [v for v in map(option_value, sorted(took_options)) if v]
     from_feats = proficiency([*feats, *waived], carried)
     from_race = proficiency([*racial, *powers, *from_options])
-    fits = [w for w in (*from_feats, *from_race)
-            if not (_is_small(who) and _too_big(w))]
+    fits = cast_through(line, (w for w in (*from_feats, *from_race)
+                               if not (_is_small(who) and _too_big(w))))
     belt = outfit(
         carried,
         fits,
@@ -12828,8 +12848,9 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # lines up, so a `None` here is a broken build and the `+=` below
         # would raise on it anyway.
         gear = world.need(eid, Gear)
-        gear.weapons += [replace(w) for w in belt]
-        gear.stowed |= {w.ref for w in belt if not w.worn}
+        # Kept in a pocket: worn, it would be cast through ahead of the blade. #2045.
+        gear.weapons += [replace(w, worn=w.worn and not line.casts_through) for w in belt]
+        gear.stowed |= {w.ref for w in belt if not w.worn or line.casts_through}
     # **Ordinary ammunition for whatever launcher it owns.** Camille's
     # ruling on #520, 2026-10-28 -- 50 pieces, a supplied number because the
     # page prints none for a character. `ammunition.MUNDANE` carries the
