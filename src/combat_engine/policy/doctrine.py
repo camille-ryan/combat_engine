@@ -834,6 +834,11 @@ def stance_value(world: Any, actor: int, ref: str) -> float:
     return worth
 
 
+def _laid_by(label: str, ref: str) -> bool:
+    """`a1 attack+2` is `a1`'s, and `a10 reach+2` is not. #2038."""
+    return label.startswith(ref) and not label[len(ref):len(ref) + 1].isalnum()
+
+
 def running(world: Any, actor: int, ref: str) -> bool:
     """Is what this row lays already in place on this creature?
 
@@ -850,13 +855,13 @@ def running(world: Any, actor: int, ref: str) -> bool:
     rows tagged with `Keyword.STANCE`, and this row's keywords are empty while its
     body calls `c.stance`, so that guard could not see it either.
     """
-    if any(eff.label.startswith(ref) for eff in world.effects.of(actor)):
+    if any(_laid_by(eff.label, ref) for eff in world.effects.of(actor)):
         return True
     for _, zone in world.zones.all():
         if zone.owner == actor and zone.label == ref:
             return True
     stance = world.effects.stance_of(actor)
-    return stance is not None and stance.label.startswith(ref)
+    return stance is not None and _laid_by(stance.label, ref)
 
 
 def _square_of(world: Any, eid: int) -> Any:

@@ -142793,6 +142793,19 @@ def the_ai_is_paid_for_a_blow_that_names_no_target(out: Result) -> None:
         out.that(got == 0, f"{ref}, {what}, is not paid for as a blow", f"{got}")
 
 
+def one_refs_effect_is_not_anothers(out: Result) -> None:
+    """`m1091a10` begins with `m1091a1`, and only the first lays anything."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.policy import doctrine as D
+
+    w, eid = _measured("m134")
+    Cast(world=w, me=eid, ref="m1091a10").bonus("reach", 2, on=eid, until=When.ENCOUNTER)
+    laid = [e.label for e in w.effects.of(eid)]
+    out.that(D.running(w, eid, "m1091a10"), "what a power laid is seen as running", f"{laid}")
+    out.that(not D.running(w, eid, "m1091a1"), "and not as another power's", f"{laid}")
+
+
 def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
     from combat_engine.policy import threat as T
 
@@ -180390,6 +180403,10 @@ DRIVERS = {
     "an_attack_through_another_is_averaged": (
         an_attack_made_through_another_power_is_worth_its_average,
         "a power that attacks through another is worth what it does on average (#2004)",
+    ),
+    "one_name_inside_another": (
+        one_refs_effect_is_not_anothers,
+        "a power is not already on because one with a longer ref is (#2038)",
     ),
     "a_blow_that_names_nobody_is_paid_for": (
         the_ai_is_paid_for_a_blow_that_names_no_target,
