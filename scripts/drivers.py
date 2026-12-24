@@ -145499,6 +145499,78 @@ def the_ai_prices_a_round_by_the_powers_still_unspent(out: Result) -> None:
              "with nothing spent, what was worked out is kept", f"{len(kept)} kept")
 
 
+def a_good_square_is_kept_whichever_way_the_map_faces(out: Result) -> None:
+    """The AI scores only some of the squares it can reach. Which ones may not hang
+    on where they are on the map. #2060.
+
+    One fight turned four ways: a hero in the middle of an empty room, and three
+    monsters off to one side.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    turns = ((1, 0), (0, 1), (-1, 0), (0, -1))
+
+    def pose(cls: str, way: tuple[int, int], hurt: bool) -> Any:
+        w = World(bus=Bus(), grid=Grid(31, 31), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character(cls, 5, []), (15, 15))
+        for ahead, aside in ((6, -2), (7, 1), (6, 3)):
+            at = (15 + ahead * way[0] - aside * way[1], 15 + ahead * way[1] + aside * way[0])
+            loader.spawn(w, "m1007", at, team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(4):
+            if w.turn == hero:
+                break
+            enc.advance()
+        body = w.need(hero, Health)
+        body.hp = body.max_hp // 5 if hurt else body.max_hp
+        moves = [a for a in legal(w, enc, hero)
+                 if a.kind in ("move", "shift", "run") and a.dest]
+        pol = D.DoctrinePolicy()
+        kept = D.worth_standing(w, hero, moves)
+        return w, moves, kept, lambda a: pol.score(w, enc, hero, a)
+
+    # -- the best square in the class the AI keeps, and the best it got -------
+    for cls in ("wizard", "fighter"):
+        lost, full, best = [], [], []
+        for way in turns:
+            _w, moves, kept, worth = pose(cls, way, False)
+            keep = D.KEEP
+            setattr(D, "KEEP", 10_000)  # noqa: B010 -- its type is the number
+            try:
+                # With room for all, the cut never happens; one more than it holds
+                # stops the early return for a short list.
+                pool = D.worth_standing(_w, _w.turn, moves * (10_001 // len(moves) + 1))
+            finally:
+                setattr(D, "KEEP", keep)  # noqa: B010
+            full.append(len({id(a) for a in pool}))
+            best.append(max(map(worth, kept)))
+            lost.append(max(map(worth, pool)) - best[-1])
+        out.that(min(full) > D.KEEP + 3,
+                 f"premise: a {cls} has more good squares than the AI keeps", f"{full}")
+        out.that(max(lost) < 1,
+                 f"**a {cls} keeps a square as good as the best, facing any way**",
+                 f"lost {[round(x, 1) for x in lost]}, best {[round(x, 1) for x in best]}")
+
+    # -- nearly dead ----------------------------------------------------------
+    gone = []
+    for way in turns:
+        w, moves, kept, _worth = pose("wizard", way, True)
+        goal = D._square_of(w, must(D.aim(w, w.turn), "somebody to walk at"))
+        far = max(distance(a.dest, goal) for a in moves)
+        gone.append(sum(distance(a.dest, goal) == far for a in kept))
+    out.that(min(gone) >= 1, "**and nearly dead, it keeps its farthest way out**",
+             f"{gone}")
+
+
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
     """The book, on both numbers a weapon prints: past the second a square "can't
     be targeted", and past the first the attack "takes a -2 penalty". For a thrown
@@ -183674,6 +183746,10 @@ DRIVERS = {
     "prices_follow_spent_powers": (
         the_ai_prices_a_round_by_the_powers_still_unspent,
         "a creature that has used up its best power is priced without it at once (#2088)",
+    ),
+    "good_squares_are_kept": (
+        a_good_square_is_kept_whichever_way_the_map_faces,
+        "the AI keeps its best square wherever that is on the map, and a way out (#2060)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,

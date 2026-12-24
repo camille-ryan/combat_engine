@@ -2185,6 +2185,37 @@ def _can_charge_from(world: Any, actor: int, dest: Any) -> bool:
     return False
 
 
+def _likeliest(world: Any, actor: int, moves: list[Action]) -> list[Action]:
+    """The same moves with the likeliest first, for a list about to be cut.
+
+    Taken in turn from two orders: nearest to where it stands, and nearest to all
+    its enemies together. The map's own order threw good squares away. #2060.
+
+    A run to a square a walk also reaches goes last: it is never the better one.
+    """
+    from combat_engine.engine.grid import distance
+
+    here = _square_of(world, actor)
+    them = [at for f in foes(world, actor) if (at := _square_of(world, f)) is not None]
+    walked = {a.dest for a in moves if a.kind != "run"}
+    steps: dict[Any, int] = {}
+    crowd: dict[Any, int] = {}
+    for a in moves:
+        to: Any = a.dest
+        if to not in steps:
+            steps[to] = distance(here, to) if here is not None else 0
+            crowd[to] = sum(distance(to, at) for at in them)
+
+    def order(first: dict[Any, int], then: dict[Any, int]) -> list[Action]:
+        return sorted(moves, key=lambda a: (a.kind == "run" and a.dest in walked,
+                                            first[a.dest], then[a.dest], str(a)))
+
+    out: dict[int, Action] = {}
+    for pair in zip(order(steps, crowd), order(crowd, steps), strict=True):
+        out.update((id(a), a) for a in pair)
+    return list(out.values())
+
+
 def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     """Camille's rule: only score destinations that could matter.
 
@@ -2292,7 +2323,10 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     if third:
         # Closest to the target it is walking at, not to whatever is nearest.
         third.sort(key=lambda a: (toward(a.dest), str(a)))
-    keep = first or second or third
+    keep = first or second
+    if len(keep) > KEEP:
+        keep = _likeliest(world, actor, keep)
+    keep = keep or third
     if not keep:
         # No tier matched, so close the distance instead. For a ranged creature with
         # nothing in range this is the same thing: get in range.
@@ -2300,10 +2334,10 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
         keep = [a for _, _, a in ranked[:KEEP]]
     health = world.get(actor, Health)
     if health is not None and health.hp < health.max_hp * 0.35:
+        # The retreats go in before the cut, or a full list throws them away.
         ranked.sort(key=lambda t: (-t[0], t[1]))
-        for _, _, a in ranked[:3]:
-            if a not in keep:
-                keep.append(a)
+        away = [a for _, _, a in ranked[:3]]
+        return [a for a in keep if a not in away][:KEEP] + away
     return keep[:KEEP + 3]
 
 
