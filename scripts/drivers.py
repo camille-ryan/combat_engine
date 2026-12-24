@@ -85970,6 +85970,81 @@ def a_trap_lands_its_printed_burn(out: Result) -> None:
              f"{nothing}")
 
 
+def a_trap_deals_the_kind_of_damage_it_prints(out: Result) -> None:
+    """#2005. A trap printing "1d10 poison damage" had no damage at all, and
+    one that did have a number dealt it as no kind, so a creature that
+    resists fire took all of a fire trap.
+
+    The board halves are `terrain.arm`, which is what lays one in play, and
+    `traps.fire`, which is what sets it off.
+    """
+    import json
+    import random
+
+    from combat_engine.content import terrain
+    from combat_engine.db import game
+    from combat_engine.engine import traps
+    from combat_engine.engine.components import Defences, Health, Position, Trap
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import DamageType
+
+    rows = {r["ref"]: (r["damage"], r["damage_types"]) for r in game().execute(
+        "SELECT ref, damage, damage_types FROM trap")}
+    out.that(rows["t:8"] == ("1d10", '["poison"]'),
+             "t:8 prints 1d10 poison damage", f"{rows['t:8']}")
+    out.that(rows["t:6"] == ("1d8+3", None),
+             "t:6 prints 1d8 + 3 and names no kind", f"{rows['t:6']}")
+    out.that(rows["t:418"][1] == '["cold", "necrotic"]',
+             "t:418 prints two kinds at once and keeps both", f"{rows['t:418']}")
+    out.that(rows["t:298"] == ("2d8+5", '["force"]'),
+             "t:298's number is its Hit line's own, not the fall after it",
+             f"{rows['t:298']}")
+    out.that(all(rows[r] == (None, None) for r in ("t:13", "t:401", "t:49")),
+             "a list to pick from, a table to roll on and a trap with two "
+             "attacks each stay blank", f"{[rows[r] for r in ('t:13', 't:401', 't:49')]}")
+
+    def lost(kinds: tuple[str, ...], resists: dict[DamageType, int]) -> int:
+        world, me, _ = _board("m145a0", 1)
+        foe = sorted(enemies(world, me))[0]
+        world.add(foe, Defences(resist=dict(resists)))
+        where = must(world.get(foe, Position), "the foe stands").square
+        eid = world.spawn(Position(square=where), Trap(
+            ref="t:drv", attack=99, defence="reflex", damage="1d1+9",
+            damage_types=kinds))
+        health = must(world.get(foe, Health), "the foe has hit points")
+        health.max_hp = health.hp = before = 50
+        traps.fire(world, eid, foe, by=me, why="drivers")
+        return before - health.hp
+
+    fire, cold = DamageType.FIRE, DamageType.COLD
+    out.that(lost((), {fire: 6}) == 10, "no kind printed: all 10 land",
+             f"{lost((), {fire: 6})}")
+    out.that(lost(("fire",), {fire: 6}) == 4,
+             "a fire trap against resist 6 fire: 4 land", f"{lost(('fire',), {fire: 6})}")
+    out.that(lost(("fire",), {cold: 6}) == 10,
+             "resisting something else does not help", f"{lost(('fire',), {cold: 6})}")
+    out.that(lost(("fire", "cold"), {fire: 6}) == 10,
+             "two kinds at once: resisting one of them is not enough",
+             f"{lost(('fire', 'cold'), {fire: 6})}")
+    out.that(lost(("cold", "fire"), {fire: 6, cold: 3}) == 7,
+             "and resisting both shrugs off the smaller",
+             f"{lost(('cold', 'fire'), {fire: 6, cold: 3})}")
+
+    # What a board really lays carries the page's own kind.
+    seen = 0
+    for seed in range(40):
+        world, me, _ = _board("m145a0", 1)
+        where = must(world.get(me, Position), "somebody stands").square
+        eid = terrain.arm(world, where, level=8, pick=random.Random(seed))
+        trap = world.need(eid, Trap)
+        said = json.loads(rows[trap.ref][1] or "[]")
+        seen += bool(said)
+        if list(trap.damage_types) != said:
+            out.that(False, "an armed trap carries its row's kinds",
+                     f"{trap.ref}: {trap.damage_types} against {said}")
+    out.that(seen > 5, "and boards do lay traps that print one", f"{seen} of 40")
+
+
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
     <implement>"* and the attack context had no `implement` key, so every
@@ -177885,6 +177960,11 @@ DRIVERS = {
         a_trap_lands_its_printed_burn,
         "a trap's printed save-ends burn lands on a hit and not on a"
         " miss, where nothing applied one (#1367)",
+    ),
+    "trap_damage_kind": (
+        a_trap_deals_the_kind_of_damage_it_prints,
+        "a trap deals the kind of damage its Hit line prints, so a creature"
+        " that resists it takes less (#2005)",
     ),
     "granted_by_narrows": (
         granted_by_narrows,

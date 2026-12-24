@@ -23,6 +23,7 @@ area, were asking about a thing no board had.
 
 from __future__ import annotations
 
+import json
 from random import Random
 
 from combat_engine.engine import AC, FORT, REF, WILL, World, traps
@@ -94,7 +95,7 @@ def printed_trap(level: int, pick: Random | None = None) -> dict | None:
 
     try:
         rows = list(game().execute(
-            "SELECT ref, level, perception_dc, attack, defence, damage, "
+            "SELECT ref, level, perception_dc, attack, defence, damage, damage_types, "
             "initiative, disable_skill, disable_dc, rider, "
             "secondary_attack, secondary_defence, secondary_rider FROM trap "
             "WHERE attack IS NOT NULL AND level IS NOT NULL "
@@ -856,6 +857,8 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # never printed and no way to tell. Empty says "unpriced", which
             # is a reading the hazard term can act on. #981.
             damage=(printed["damage"] or "") if printed else "",
+            damage_types=tuple(json.loads(printed["damage_types"] or "[]"))
+            if printed else (),
             # **The attack line, stored rather than closed over.** These
             # two were locals here, reachable only by the `strike` closure
             # below -- so a trap could fire the two ways that closure was

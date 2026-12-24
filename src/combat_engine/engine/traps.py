@@ -260,8 +260,10 @@ def fire(
                   power=trap.ref):
         return False
     if dice:
+        kinds = tuple(DamageType(k) for k in trap.damage_types)
         world.damage(eid, victim, world.rng.roll(dice).total,
-                     DamageType.UNTYPED, detail=trap.ref)
+                     kinds[0] if kinds else DamageType.UNTYPED,
+                     detail=trap.ref, dtypes=kinds if len(kinds) > 1 else ())
     # **And the printed save-ends burn, which nothing applied.**
     # `check.py --only rules` has named this on every run: *"303 of 631
     # printed traps carry a save-ends rider and `terrain.arm` applies

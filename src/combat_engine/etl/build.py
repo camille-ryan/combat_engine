@@ -1072,7 +1072,10 @@ CREATE TABLE trap (
   -- instead and is deliberately not read here -- a different printed
   -- heading is a different shape, and guessing it into this column would
   -- be the invention this component is told not to commit.
-  secondary_attack INTEGER, secondary_defence TEXT, secondary_rider TEXT);
+  secondary_attack INTEGER, secondary_defence TEXT, secondary_rider TEXT,
+  -- The kinds of damage `damage` is, as a JSON list, or NULL where the page
+  -- names none. Two in the list are one roll of both at once. #2005.
+  damage_types TEXT);
 CREATE INDEX trap_level ON trap(level);
 
 -- **Every (skill, DC) a trap block prints**, which is what a countermeasure
@@ -4208,6 +4211,18 @@ _TRAP_ATTACK = re.compile(r"Attack:?\s*([+-]\s*\d+)\s*vs\.?\s*(\w+)", re.I)
 #: `Hit: ... takes 3d10 damage`. The dice only -- the rest of the Hit line is
 #: rules text for somebody to write as code, like a monster's.
 _TRAP_DAMAGE = re.compile(r"(\d+d\d+(?:\s*\+\s*\d+)?)\s+damage", re.I)
+#: The same dice with the kind the page prints: `1d10 poison damage`. One card
+#: misspells one kind, and it is read as what it means. #2005.
+_KIND = "acid|cold|fire|force|lightning|lighting|necrotic|poison|psychic|radiant|thunder"
+_TRAP_HIT_DAMAGE = re.compile(
+    r"(\d+d\d+(?:\s*\+\s*\d+)?)\s+(?:extra\s+|points\s+of\s+)?"
+    rf"((?:(?:{_KIND})(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|\s+))*)damage",
+    re.I)
+#: Where the Hit line stops. Capitals matter: "the effect" is prose.
+_TRAP_HIT_END = re.compile(
+    r"\bMiss\b|\bEffect\b|Countermeasures|\bAttack\s+\d\b")
+#: A Hit line that is a list to roll or choose from has no one number.
+_TRAP_HIT_LIST = re.compile(r"Hit:?\s*Roll\b|one of the following", re.I)
 #: `Thievery DC 12`, `Arcana check DC 20` -- a skill beside a DC.
 #:
 #: Built from `engine.skills.SKILLS` rather than from a hand-written list,
@@ -5119,6 +5134,39 @@ def _trap_rank_kind(role: object, kind: object) -> tuple[str, str]:
     return rank, word
 
 
+def _trap_damage(spec: str) -> tuple[str | None, str | None]:
+    """`(dice, kinds)` off a trap's Hit line; `kinds` is JSON or `None`. #2005.
+
+    Only what follows the attack counts. The first dice anywhere in the block
+    belonged, on nine cards, to a miss, a fall or something else blowing up.
+
+    Several attacks, or a list to roll on, stay blank: one number cannot say
+    which it belongs to. **A block with several attacks whose first one was
+    already read keeps it.** A block with no attack line is read as before.
+    """
+    stop = _PRIMARY_STOP.search(spec)
+    head = spec[:stop.start()] if stop else spec
+    attacks = list(_TRAP_ATTACK.finditer(head))
+    plain = _TRAP_DAMAGE.search(spec)
+    old = plain.group(1).replace(" ", "") if plain else None
+    if not attacks:
+        return old, None
+    line = head[attacks[0].end():]
+    if end := _TRAP_HIT_END.search(line):
+        line = line[:end.start()]
+    if len(attacks) > 1:
+        line = line[:max(0, attacks[1].start() - attacks[0].end())]
+    found = _TRAP_HIT_DAMAGE.search(line)
+    if found is None or _TRAP_HIT_LIST.search(line[:found.start()]):
+        return None, None
+    dice = found.group(1).replace(" ", "")
+    said = found.group(2).lower().replace("lighting", "lightning")
+    if re.search(r"\bor\b", said) or (len(attacks) > 1 and dice != old):
+        return None, None
+    kinds = re.findall(r"[a-z]+", said.replace(" and ", " ").replace("and ", " "))
+    return dice, json.dumps(kinds) if kinds else None
+
+
 def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
            names: dict[str, dict[str, str]]) -> int:
     """Every trap and hazard block, which nothing had ever read.
@@ -5155,7 +5203,7 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
         ref = f"t:{tid}"
         dc = _TRAP_DC.search(spec)
         hit = _TRAP_ATTACK.search(spec)
-        dmg = _TRAP_DAMAGE.search(spec)
+        dice, kinds = _trap_damage(spec)
         init = _TRAP_INIT.search(spec)
         # Every (skill, DC) the block prints, de-duplicated but order kept,
         # so a block printing `Thievery DC 12` twice stores it once and a
@@ -5203,8 +5251,8 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
             "INSERT OR REPLACE INTO trap "
             "(ref, id, level, rank, role, kind, perception_dc, attack, "
             " defence, damage, spec, initiative, disable_skill, disable_dc, "
-            " dialect) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " dialect, damage_types) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 ref,
                 tid,
@@ -5232,12 +5280,13 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
                 int(dc.group(1)) if dc else None,
                 int(hit.group(1).replace(" ", "")) if hit else None,
                 hit.group(2).strip().lower() if hit else None,
-                dmg.group(1).replace(" ", "") if dmg else None,
+                dice,
                 sanitise.scrub(_trap_layout(spec), _own_forms(name, ref)),
                 int(init.group(1).replace(" ", "")) if init else None,
                 off[0],
                 off[1],
                 dialect,
+                kinds,
             ),
         )
         # `spec` here is the text *before* the scrub two lines up, which is
