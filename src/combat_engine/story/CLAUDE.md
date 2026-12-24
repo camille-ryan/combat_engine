@@ -252,8 +252,7 @@ design.
   take the scene's ordinary exit. `Scene.cost` is the penalty: any kind of
   scene, **the stake said first** (a cost discovered afterwards is a
   punishment, one stated beforehand is a stake), the **exit untouched**, and
-  a `rest` cost spent rather than sticky — the flag is cleared by the rest it
-  denies.
+  a `rest` cost spent, not sticky. A `lasting` one is owed until `play_on`.
 * **The dead stay dead on a revisit.** `Campaign.cleared` is a count **per
   ref**, not a set of cleared scenes, and `refs` and `flavours` are filtered
   in step — they are zipped downstream, so dropping a ref without its

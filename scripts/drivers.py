@@ -43784,6 +43784,178 @@ def a_shove_may_refuse_a_square(out: Result) -> None:
     # and could never have redded this one.
 
 
+
+def a_book_ends_by_how_its_quests_went(out: Result) -> None:
+    """How a book ends can hang on the quests, and on who lived. #2069.
+
+    The page counts three small quests and reads "Success" if at least as many
+    were done as failed, else "Failure"; a line is added by whether one person
+    lived. One of the three is failed if a helper dies, in a fight the party
+    may still win.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine.components import Health
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    FIGHT = {"id": "fight", "kind": "combat", "name": "F", "exits": ["end"],
+             "foes": [{"count": 4, "role": "brute", "rank": "standard"}],
+             "allies": [{"count": 1, "name": "Healer", "words": ["human"],
+                         "role": "soldier", "rank": "minion"}]}
+    END = {"id": "end", "kind": "roleplay", "name": "E", "exits": [],
+           "sets": "It is over.",
+           "read_if": [
+               {"among": ["a", "b", "keep"], "least": 2, "says": "GOOD END."},
+               {"among": ["a", "b", "keep"], "most": 1, "says": "BAD END."},
+               {"done": ["keep"], "undone": ["b"], "says": "SHE LIVED ALONE."},
+           ]}
+    QUESTS = [
+        {"id": "a", "kind": "minor", "xp": 40, "done_when": "end"},
+        {"id": "b", "kind": "minor", "xp": 40, "done_when": "end"},
+        {"id": "keep", "kind": "minor", "xp": 40, "done_when": "fight",
+         "keeps": "Healer"},
+    ]
+
+    def book(fight: dict | None = None, end: dict | None = None,
+             quests: list | None = None) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 4, "start": "fight",
+             "scenes": [{**FIGHT, **(fight or {})}, {**END, **(end or {})}],
+             "quests": QUESTS if quests is None else quests}, Path("<driver>"))
+
+    # -- the helper, through a real fight ----------------------------------
+    # Whether they died is read off the board's hit points, not off the
+    # runner's own list: a runner with the two swapped passed otherwise.
+    built, seen = book(), {}
+    boards: list[tuple[World, set[int]]] = []
+    real = run_mod.field_allies
+
+    def watched(world: World, *rest: object) -> list[str]:
+        before = set(world.having(Health))
+        stood = real(world, *rest)
+        boards.append((world, set(world.having(Health)) - before))
+        return stood
+
+    run_mod.field_allies = watched
+    try:
+        for seed in range(1, 40):
+            camp = run_mod.begin(built, seed=seed)
+            made = run_mod.step(camp, built, record=False)
+            world, helpers = boards[-1]
+            if made.outcome == "won" and len(helpers) == 1:
+                hurt = world.get(helpers.pop(), Health)
+                seen.setdefault(hurt is None or hurt.hp <= 0, (camp, made))
+            if len(seen) == 2:
+                break
+    finally:
+        run_mod.field_allies = real
+    if len(seen) < 2:
+        out.skip("no two fights were won, one with the helper dead and one "
+                 "with them alive, so the quest could not be posed both ways")
+    else:
+        camp, made = seen[False]
+        out.that(camp.quests.get("keep") == "done",
+                 "a quest to keep somebody alive is done when the fight is "
+                 "won and they lived", f"{camp.quests}")
+        camp, made = seen[True]
+        said = [str(x) for x in made.lines]
+        out.that(camp.quests.get("keep") == "failed"
+                 and any("Quest failed" in x for x in said)
+                 and not any("Quest done: keep" in x for x in said),
+                 "and failed, out loud and unpaid, when they died in it, "
+                 "though the party won", f"{camp.quests}")
+        other = run_mod.step(camp, built, record=False)
+        out.that(camp.quests.get("keep") == "failed" and other is not None,
+                 "and it stays failed afterwards", f"{camp.quests}")
+
+    # -- the words, by what was done ---------------------------------------
+    def told(states: dict[str, str],
+             end: dict | None = None) -> tuple[list[str], str]:
+        made_book = book(end=end)
+        camp = run_mod.begin(made_book, seed=3)
+        camp.scene, camp.quests = "end", dict(states)
+        step = run_mod.step(camp, made_book, record=False)
+        lines = [x.text if hasattr(x, "text") else str(x) for x in step.lines
+                 if getattr(x, "kind", "") == "scene"]
+        return lines, step.scene.seen
+
+    F, D = "failed", "done"
+    cases = {
+        (D, D, D): ["It is over.", "GOOD END."],
+        (D, F, D): ["It is over.", "GOOD END.", "SHE LIVED ALONE."],
+        (D, F, F): ["It is over.", "BAD END."],
+        (F, F, D): ["It is over.", "BAD END.", "SHE LIVED ALONE."],
+        (F, F, F): ["It is over.", "BAD END."],
+        ("open", D, "open"): ["It is over.", "BAD END."],
+    }
+    got = {k: told(dict(zip(("a", "b", "keep"), k, strict=True)))
+           for k in cases}
+    out.that(
+        all(got[k][0] == want for k, want in cases.items()),
+        "the ending read out is the one the quests earned, in the page's "
+        "order, and a quest left open counts as not done",
+        f"{ {k: v[0] for k, v in got.items() if v[0] != cases[k]} }")
+    out.that(
+        all("BAD END." not in got[k][1] if "GOOD END." in cases[k]
+            else "GOOD END." not in got[k][1] and "BAD END." in got[k][1]
+            for k in cases),
+        "and the DM is handed that ending and never the other")
+    out.that(told({}, end={"read_if": []})[0] == ["It is over."],
+             "a scene that says nothing about quests reads as it always did")
+
+    # -- what can be tried -------------------------------------------------
+    CURE = [{"id": "cure", "what": "give the cure", "if_done": "keep"},
+            {"id": "cure", "what": "tend them", "unless_done": "keep"},
+            {"id": "talk", "what": "talk"}]
+
+    def offers(state: str) -> list[str]:
+        made_book = book(end={"affordances": CURE})
+        camp = run_mod.begin(made_book, seed=3)
+        camp.scene, camp.quests = "end", {"keep": state} if state else {}
+        step = run_mod.step(camp, made_book, record=False)
+        return [a.what for a in step.played.scene.affordances]
+
+    out.that(
+        offers("done") == ["give the cure", "talk"]
+        and offers("failed") == offers("") == ["tend them", "talk"],
+        "something to try can wait on a quest too, done or not done, and "
+        "one that waits on none is always there",
+        f"{offers('done')} {offers('failed')} {offers('')}")
+
+    # -- what is refused ---------------------------------------------------
+    def refused(**kw: object) -> str:
+        try:
+            book(**kw)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def reads(**kw: object) -> str:
+        return refused(end={"read_if": [{"says": "x", **kw}]})
+
+    bad = {
+        "a helper who is not in the fight": refused(quests=[
+            {**QUESTS[2], "keeps": "Nobody"}, *QUESTS[:2]]),
+        "a helper in a scene with no fight": refused(quests=[
+            {**QUESTS[2], "done_when": "end"}, *QUESTS[:2]]),
+        "a quest that is not there": reads(done=["zzz"]),
+        "no quest at all": reads(),
+        "no words": refused(end={"read_if": [{"done": ["a"]}]}),
+        "a count with nothing to count": reads(done=["a"], least=1),
+        "quests to count and no count": reads(among=["a", "b"]),
+        "a count past the end": reads(among=["a"], least=2),
+        "a word it does not know": reads(done=["a"], when="now"),
+        "a try that waits on no such quest": refused(end={"affordances": [
+            {"id": "x", "what": "x", "if_done": "zzz"}]}),
+        "one id for two tries that are open together": refused(end={
+            "affordances": [{"id": "x", "what": "x", "if_done": "a"},
+                            {"id": "x", "what": "y", "unless_done": "b"}]}),
+    }
+    out.that(all(bad.values()), "and a module that asks for the impossible is "
+             "refused", f"let through: {[k for k, v in bad.items() if not v]}")
+
+
 def being_bloodied_is_a_question_with_an_asker(out: Result) -> None:
     """"Enemy attacks never treat you as being bloodied."
 
@@ -137530,6 +137702,171 @@ def the_scene_s_text_is_read_once_and_details_are_spent(out: Result) -> None:
     )
 
 
+def a_lasting_cost_outlives_every_rest(out: Result) -> None:
+    """A loss can take surges and powers until the adventure is over. #1948.
+
+    The page: *"Each PC loses two healing surges and the use of one encounter
+    power and one daily power for the rest of the adventure."*
+
+    So neither rest gives them back, a fight does not offer them, a save keeps
+    them, and the next adventure starts whole.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine.components import Ident, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.story import field_encounter
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def raw(cost: list[dict]) -> dict:
+        return {"id": "probe", "party_level": 5, "party_size": 5, "start": "c",
+                "scenes": [
+                    {"id": "c", "kind": "skill_challenge", "name": "C",
+                     "exits": ["r"], "complexity": 5, "cost": cost,
+                     "primary": [{"skill": "athletics", "dc": 60}]},
+                    {"id": "r", "kind": "rest", "name": "R",
+                     "extended": True, "exits": []}]}
+
+    def refused(cost: dict) -> str:
+        try:
+            mod.parse(raw([cost]), Path("<driver>"))
+        except mod.ModuleError as why:
+            return "; ".join(why.problems)
+        return ""
+
+    TAKES = [{"what": "surge", "each": 2, "lasting": True},
+             {"what": "encounter power", "lasting": True},
+             {"what": "daily power", "lasting": True}]
+
+    def play(cost: list[dict]) -> tuple:
+        built = mod.parse(raw(cost), Path("<driver>"))
+        camp = run_mod.begin(built, seed=3)
+        first = run_mod.step(camp, built, record=False)
+        return built, camp, first
+
+    def kinds(refs) -> list[str]:  # noqa: ANN001
+        return sorted(get(r).usage.name for r in refs)
+
+    built, camp, made = play(TAKES)
+    if made.outcome != "lost":
+        out.skip("nobody loses a challenge at DC 60 any more, so nothing here "
+                 "can be charged")
+        return
+    party = camp.party
+    could = [{u: sum(1 for r in s.powers if (row := get(r)) and row.level > 0
+                     and row.usage.name == u)
+              for u in ("ENCOUNTER", "DAILY")} for s in party.sheets]
+    owed = [sorted(u for u, n in c.items() if n) for c in could]
+    took = [list(s.kept_back) for s in party.sheets]
+    out.that(
+        [kinds(t) for t in took] == owed and any(len(o) == 2 for o in owed),
+        "each hero loses one encounter power and one daily power, of the "
+        "ones they picked, and one who has none of a kind loses none",
+        f"took {[kinds(t) for t in took]}, could lose {owed}")
+    said = [line for line in made.lines if "loses" in line]
+    out.that(
+        len(said) == sum(map(len, took))
+        and all(r in " ".join(said) for t in took for r in t),
+        "every power taken is said, and which", f"{len(said)} said")
+    short = [i for i, o in enumerate(owed) if len(o) < 2]
+    out.that(
+        not short or sum("to lose" in line for line in made.lines)
+        == sum(2 - len(owed[i]) for i in short),
+        "and so is a hero with nothing of that kind to give",
+        f"{[str(x) for x in made.lines if 'to lose' in x]}")
+    lowest = all(
+        get(r).level == min(
+            get(x).level for x in s.powers
+            if get(x) and get(x).level > 0 and get(x).usage is get(r).usage)
+        for s, t in zip(party.sheets, took, strict=True) for r in t)
+    out.that(lowest, "it is the lowest-level power of its kind that goes",
+             f"{[[(r, get(r).level) for r in t] for t in took]}")
+    ahead = [x for x in made.lines if "Losing this will cost" in x]
+    out.that(
+        len(ahead) == 3 and all(
+            "for the rest of the adventure" in getattr(x, "shown", "")
+            for x in ahead),
+        "the players are told before it starts that it lasts",
+        f"{[getattr(x, 'shown', '') for x in ahead]}")
+
+    pools = [s.max_surges for s in party.sheets]
+    kept = save_mod.from_dict(save_mod.to_dict(camp))
+    out.that(
+        [s.kept_back for s in kept.party.sheets] == took,
+        "a saved game remembers them", "")
+
+    def gone(who) -> bool:  # noqa: ANN001
+        return all(set(t) <= set(s.spent)
+                   for s, t in zip(who.sheets, took, strict=True))
+
+    party.rest(extended=False)
+    out.that(gone(party), "a short rest does not give them back",
+             f"{[sorted(s.spent) for s in party.sheets]}")
+    run_mod.step(camp, built, record=False)     # the night, through the runner
+    out.that(
+        gone(party) and all(set(s.spent) == set(t) for s, t in zip(
+            party.sheets, took, strict=True)),
+        "nor does a night's sleep, which gives back everything else",
+        f"{[sorted(s.spent) for s in party.sheets]}")
+    out.that(
+        [s.surges for s in party.sheets] == [n - 2 for n in pools],
+        "and each wakes two surges short of a full pool",
+        f"{[s.surges for s in party.sheets]} of {pools}")
+
+    # -- a real board, where a spent power is one the hero cannot use -----
+    def hands(who):  # noqa: ANN001, ANN202
+        world = field_encounter(7, 5, enemies=["m298"], party=who).world
+        return world, [world.need(e, Powers) for e, w in sorted(
+            world.each(Ident)) if w.ref.startswith("c:")]
+
+    world, on_board = hands(party)
+    out.that(
+        all(set(t) <= set(p.used) for p, t in zip(
+            on_board, took, strict=True)),
+        "in the next fight they are already spent",
+        f"{[sorted(p.used) for p in on_board]}")
+    for p in on_board:
+        p.used.clear()                      # a row that gives powers back
+    from combat_engine.story import harvest
+    harvest(world, party)
+    out.that(gone(party),
+             "and a fight that gives a power back does not give back these",
+             f"{[sorted(s.spent) for s in party.sheets]}")
+
+    # -- the control: the same loss, not lasting --------------------------
+    built, camp, made = play([{**c, "lasting": False} for c in TAKES])
+    used = [set(s.spent) for s in camp.party.sheets]
+    run_mod.step(camp, built, record=False)
+    out.that(
+        any(used) and not any(s.spent or s.kept_back
+                              for s in camp.party.sheets)
+        and all(s.surges is None for s in camp.party.sheets),
+        "a loss that is not lasting takes them too, and a night's sleep "
+        "gives everything back",
+        f"spent {[len(u) for u in used]}, then "
+        f"{[len(s.spent) for s in camp.party.sheets]}")
+
+    # -- the next adventure -----------------------------------------------
+    built, camp, _ = play(TAKES)
+    while not camp.finished:
+        run_mod.step(camp, built, record=False)
+    other = mod.parse({**raw([]), "id": "after"}, Path("<driver>"))
+    on = run_mod.play_on(camp, other)
+    out.that(
+        not any(s.kept_back or s.spent or s.withheld for s in on.party.sheets)
+        and all(s.surges is None for s in on.party.sheets),
+        "the next adventure starts with all of them back",
+        f"{[(s.kept_back, s.surges) for s in on.party.sheets]}")
+
+    bad = [refused({"what": "rest", "lasting": True}),
+           refused({"what": "surge", "lasting": "yes"})]
+    out.that(all("lasting" in b for b in bad),
+             "lasting is refused where it means nothing, or is not yes or no",
+             f"{bad}")
+
+
 def losing_a_scene_costs_something_and_the_plot_goes_on(out: Result) -> None:
     """Camille's ruling -- *"skill challenges should never prevent the plot
     from progressing"* -- was honoured, and that was the whole problem: a
@@ -183005,9 +183342,18 @@ DRIVERS = {
         a_recurring_character_is_the_same_person_each_time,
         "a recurring character is the same person each time (#944)",
     ),
+    "quest_endings": (
+        a_book_ends_by_how_its_quests_went,
+        "a book ends by which quests were done, and a quest can hang on a "
+        "helper living (#2069)",
+    ),
     "scene_once": (
         the_scene_s_text_is_read_once_and_details_are_spent,
         "the scene's text is read once and details are spent (#936)",
+    ),
+    "lasting_costs": (
+        a_lasting_cost_outlives_every_rest,
+        "a loss can take powers until the adventure is over (#1948)",
     ),
     "lost_costs": (
         losing_a_scene_costs_something_and_the_plot_goes_on,

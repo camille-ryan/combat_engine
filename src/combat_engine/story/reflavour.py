@@ -482,6 +482,8 @@ class Dressed:
     #: something the party overcame nor something it killed. #961.
     allies: list[str] = field(default_factory=list)
     ally_flavours: list[Reflavour] = field(default_factory=list)
+    #: The module's own name for each, in step. May be short or empty.
+    ally_names: list[str] = field(default_factory=list)
     #: How many traps this board's budget can still afford, for
     #: `terrain.dress`. **`None` means nobody worked it out** and the
     #: dresser keeps its own draw -- which is arcade mode, where there is
