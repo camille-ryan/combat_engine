@@ -137033,30 +137033,75 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     m, c = start([fight(1, "f2"), fight(2, "t", asleep="You dream of water."),
                   talk("f3"), fight(3, "")])
     run_mod.step(c, m, record=False)
-    early = run_mod.rest(c, m, night=True)
-    out.that(
-        early.outcome == "refused" and c.rests == 0,
-        "one fight into the day is too soon to sleep again",
-        f"{early.outcome}, {[str(x) for x in early.lines]}",
-    )
-    run_mod.step(c, m, record=False)
     tire(c)
-    c.encounters = 2
+    c.encounters = 1
     slept = run_mod.rest(c, m, night=True)
     out.that(
         all(s.hp is None and s.surges is None and not s.spent
             for s in c.party.sheets)
         and (c.rests, c.encounters) == (1, 0)
-        and heard(slept, "You dream of water.") == 1,
-        "asked for after two, a night gives everything back, starts the count "
-        "to a milestone again, and says what the page says happens",
+        and heard(slept, "You dream of water.") == 0,
+        "one hard fight is enough to sleep on: a night gives everything back "
+        "and starts the count to a milestone again",
         f"{worn(c)}, nights {c.rests}, encounters {c.encounters}",
     )
     again = run_mod.rest(c, m, night=True)
     out.that(
         again.outcome == "refused" and c.rests == 1,
-        "and a second straight after is refused",
+        "and a second with nothing done since is the same night",
         f"{again.outcome}, nights {c.rests}",
+    )
+    run_mod.step(c, m, record=False)
+    second = run_mod.rest(c, m, night=True)
+    out.that(
+        second.outcome != "refused" and c.rests == 2
+        and heard(second, "You dream of water.") == 1
+        and any("Night 2 of this adventure" in str(x) for x in second.lines)
+        and not heard(second, "Night 2"),
+        "a second after another fight is not refused, says what the page says "
+        "happens, and is counted in the log and not to the players",
+        f"{second.outcome}, {[str(x) for x in second.lines]}",
+    )
+
+    # -- worn out ------------------------------------------------------------
+    def wear(surges: int, most: int = 8, **more: Any) -> tuple[int, Any, Any]:
+        """Fight twice with the first hero left at `surges`; times it is said."""
+        m, c = start([fight(1, "f2", **more), fight(2, "f3", **more),
+                      fight(3, "")])
+        told = 0
+        real = run_mod.worn_out
+
+        def spent(campaign: Any) -> int:
+            for k, sheet in enumerate(campaign.party.sheets):
+                sheet.surges = surges if k == 0 else most
+                sheet.max_surges = most
+                sheet.hp = max(1, sheet.hp or 1)
+            return real(campaign)
+
+        run_mod.worn_out = spent  # ty: ignore[invalid-assignment]
+        try:
+            for _ in range(2):
+                told += heard(run_mod.step(c, m, record=False), "worn out")
+        finally:
+            run_mod.worn_out = real
+        return told, c, m
+
+    said_, tired, tired_m = wear(2)
+    out.that(
+        (said_, wear(3)[0], wear(2, 2)[0]) == (1, 0, 0),
+        "a hero at two surges is said to be worn out, once and not after every "
+        "fight; one at three is not, nor one who never has more than two",
+        f"{said_}",
+    )
+    out.that(
+        wear(2, no_night="They will find you.")[0] == 0,
+        "and not where the page would refuse the night",
+    )
+    back = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(tired))))
+    run_mod.rest(tired, tired_m, night=True)
+    out.that(
+        back.told_worn and not tired.told_worn,
+        "having said so is saved with the game, and a night clears it",
     )
     m, c = start([fight(1, "f2"), fight(2, "f3", no_night="They will find you."),
                   fight(3, "")])
@@ -137158,9 +137203,11 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         may in asked_p and run_mod.REST_YES["night"] not in asked_p
         and asked_c.rests == 0 and asked_c.wants_rest == ""
         and "THEY ASK YOU" not in asked_p
-        and heard(asked_m, "Oda nods.") > 0,
+        and heard(asked_m, "Oda nods.") > 0
+        and heard(asked_m, "You could sleep here") == 1
+        and heard(went, "You will sleep here") == 1,
         "asked whether they may sleep, the DM is told they may and to offer "
-        "it, and nobody sleeps",
+        "it, the game says so itself, and nobody sleeps",
         f"nights {asked_c.rests}; {asked_p[-200:]!r}",
     )
     nope_p, _m, nope_c = handed("Can we sleep here tonight?",

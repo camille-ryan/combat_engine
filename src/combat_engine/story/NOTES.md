@@ -3559,9 +3559,12 @@ temple where nobody sleeps well.
 
 * **Refused is said in the players' words**, because the reason is usually the
   story: `no_night` is read out as it is written.
-* **`NIGHT_AFTER = 2` is ours, not the book's.** The book says twelve hours and
-  `Campaign.clock` counts scenes. How often a party should sleep sets how hard
-  the game is, and is Camille's to say.
+* **A night was once refused until two fights had passed.** It counted fights
+  and not who was hurt: a party on its last legs after one was told that nobody
+  was tired. Camille, 2026-12-23, on `#1981`: *"In real play, parties will
+  often take a long rest when they feel they *need* to, unless there are high
+  story stakes preventing it."* So only the page refuses now, `worn_out` says
+  when somebody needs one, and the log counts them. `#2028`.
 * **The rest runs after the scene is over and again before the next.** The
   second is for a game saved before any of this, whose party would otherwise
   walk into one more fight unrested.

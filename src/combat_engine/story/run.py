@@ -4320,10 +4320,19 @@ def _back(campaign: Campaign, module: Module) -> Iterator[tuple[str, bool]]:
             yield scene.kind, scene.kind == "rest" and scene.extended
 
 
-#: Fights since the last night before the party may sleep again by asking. The
-#: page says twelve hours and nothing here counts hours, so this is ours. A
-#: scene the book wrote as a night's rest is not held to it. #1981.
-NIGHT_AFTER = 2
+#: At this many healing surges or fewer a hero needs a night. #2028.
+WORN_AT = 2
+
+
+def worn_out(campaign: Campaign) -> int:
+    """How many heroes only a night's sleep will put right.
+
+    Hit points are not counted: a hero with surges heals in five minutes, and
+    one with none is counted here already.
+    """
+    return sum(s.surges is not None and s.surges <= WORN_AT
+               and s.surges < s.max_surges and not s.down
+               for s in campaign.party.sheets)
 
 
 #: What the DM is told when a player asks to stop. **Settled before it writes**,
@@ -4345,6 +4354,14 @@ REST_MAY = {
     "short": "THE PARTY ASKED WHETHER THEY COULD REST HERE. They can, for five"
              " minutes. Have somebody say so in a few words and ask if they"
              " want to. Nobody rests in what you write.",
+}
+#: **And the players are told by the game**, as they are when it is refused. Left
+#: to a 7B, half of those who asked were never answered. #2028.
+REST_SAYS = {
+    ("may", "night"): "You could sleep here, if you want to.",
+    ("may", "short"): "You could stop here for five minutes, if you want to.",
+    ("yes", "night"): "You will sleep here once this talk is over.",
+    ("yes", "short"): "You will take a short rest once this talk is over.",
 }
 _TAKES_IT = re.compile(
     r"\W*(?:yes|yeah|aye|sure|okay|ok|please|let['\u2019]s do (?:it|that))\b", re.I)
@@ -4379,8 +4396,12 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
                 for part in re.findall(r"[^.?!]+[.?!]*[\"'\u201d\u2019]*", line)
                 if asks_to_rest(part)):
             offered = asked
+            step.say(f"Asked about a {asked} rest: allowed.", "note",
+                     REST_SAYS["may", asked])
             return REST_MAY[asked]
         campaign.wants_rest = asked
+        step.say(f"A {asked} rest once this scene is over.", "note",
+                 REST_SAYS["yes", asked])
         return REST_YES[asked]
     return heard
 
@@ -4402,14 +4423,10 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
         return ""
     if here is not None and here.no_night:
         return here.no_night
-    fights = 0
-    for kind, slept in _back(campaign, module):
-        if kind == "rest" and slept:
-            break
-        fights += kind == "combat"
-    if fights < NIGHT_AFTER:
-        # Said by an innkeeper as often as not, so no rule is quoted in it.
-        return "It is too early to sleep. Nobody is tired enough yet."
+    # **A night is once a day, as printed, and otherwise only the page refuses
+    # one.** Nothing done since the last means it is still that day. #2028.
+    if next(_back(campaign, module), ("", False)) == ("rest", True):
+        return "You have already slept today."
     return ""
 
 
@@ -4448,10 +4465,13 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
     if night:
         campaign.encounters = 0
         campaign.rests += 1
+        campaign.told_worn = False
         for line in affliction.tick(
                 campaign.party, seed_for(campaign, here, "disease")):
             made.say(line, "note")
-        made.say("Extended rest: everything back.", "note",
+        # One an adventure is what to expect, and nothing holds them to it.
+        made.say("Extended rest: everything back. Night "
+                 f"{campaign.rests} of this adventure.", "note",
                  "The party takes a long rest, and gets everything back.")
     else:
         made.say("Short rest: encounter powers back, surges spent to heal.",
@@ -4482,6 +4502,17 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     if owed and not slept and not (stopped and (before or wants == "night")):
         rest(campaign, module, made=made)
     made.outcome = outcome
+    # **Said once a day, after a fight**, or nobody thinks to ask. Not where
+    # the page would refuse it. #2028.
+    worn = worn_out(campaign)
+    if worn and not before and made.scene.kind == "combat" \
+            and not campaign.told_worn \
+            and not why_not_rest(campaign, module, night=True):
+        campaign.told_worn = True
+        made.say(f"{worn} at {WORN_AT} surges or fewer.", "note",
+                 ("One of you is" if worn == 1 else "Some of you are")
+                 + " worn out, and a short rest will not put that right. You"
+                 " could stop for the night.")
 
 
 def _due(campaign: Campaign, module: Module, made: Step) -> str:
@@ -4772,12 +4803,14 @@ def step(
             #: rather than derived from `visited`, because deriving it would
             #: need the module to ask which of those scenes were extended.
             campaign.rests += 1
+            campaign.told_worn = False
         if not refused and not denied:
             # The refusal note above already says what the party got, so
             # this would otherwise print "Extended rest: everything back"
             # directly underneath a line saying they did not get one.
             made.say(
-                "Extended rest: everything back."
+                f"Extended rest: everything back. Night {campaign.rests} of "
+                "this adventure."
                 if scene.extended
                 else "Short rest: encounter powers back, surges spent to heal.",
                 "note",
