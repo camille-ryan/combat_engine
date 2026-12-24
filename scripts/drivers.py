@@ -100947,6 +100947,59 @@ def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
              "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
 
 
+def a_dealt_power_uses_what_the_build_is_good_at(out: Result) -> None:
+    """`p7398` attacks with Strength and adds the *Charisma* modifier to a heal. A
+    warlord of Strength and Intelligence is offered it, and is not dealt it while
+    others are left. One of Strength and Charisma is. #1978."""
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.content import declared
+
+    rows = declared()
+
+    def weak(ref: str, build: chargen.Build) -> bool:
+        row = rows.get(ref)
+        return bool(row is not None and row.level and row.attack is not None and
+                    choices._pays_off_through(row)
+                    - {build.primary.value, build.secondary.value})
+
+    def hands(cls: str, build: chargen.Build, seeds: int) -> list[str]:
+        return [p for seed in range(seeds) for p in chargen.dealt_hand(seed, cls, 1, build)]
+
+    leg = {b.name: b for b in chargen.BUILDS["warlord"]}
+    smart, bold = leg["tactical"], leg["bravura"]
+    out.that(weak("p7398", smart) and not weak("p7398", bold),
+             "p7398 leans on an ability one warlord is weak in and the other is not")
+    out.that("p7398" not in hands("warlord", smart, 40), "the first is never dealt it")
+    out.that("p7398" in hands("warlord", bold, 40), "the second still is")
+    marked = {b.name: "leans_on_a_weak_one" in
+              choices.power_options(["p7398"], "warlord", b)[0].terms for b in (smart, bold)}
+    out.that(marked == {"tactical": True, "bravura": False},
+             "and its second ability is not held against it", f"{marked}")
+
+    asked: list[chargen.PowerSlot] = []
+
+    def look(slot: chargen.PowerSlot) -> str:
+        asked.append(slot)
+        return "p7398" if "p7398" in slot.offers else slot.dealt
+
+    hand = chargen.dealt_hand(1, "warlord", 1, smart, choose=look)
+    out.that(any("p7398" in s.offers and "p7398" in s.suits for s in asked)
+             and "p7398" in hand, "and a player may still pick it", f"{hand}")
+
+    seen = bad = 0
+    for cls in chargen.CLASSES:
+        for build in chargen.BUILDS[cls]:
+            for ref in hands(cls, build, 4):
+                row = rows.get(ref)
+                if row is not None and row.level and row.attack is not None:
+                    seen += 1
+                    bad += weak(ref, build)
+    out.that(seen > 1000 and bad * 25 < seen,
+             "over every build, fewer than 1 in 25 dealt attacks use a weak one",
+             f"{bad} of {seen}")
+
+
 def a_player_picks_what_a_level_brings(out: Result) -> None:
     """At a new level the player picks the abilities, the feat, the power, what the
     class lets them choose, and one trade. Leaving it all alone is the usual level,
@@ -183838,6 +183891,10 @@ DRIVERS = {
     "inside_choices": (
         a_class_asks_for_the_choices_inside_it,
         "a choice printed inside a class is asked for and kept (#2008)",
+    ),
+    "power_fit": (
+        a_dealt_power_uses_what_the_build_is_good_at,
+        "a dealt power uses the abilities its build is good at (#1978)",
     ),
     "level_picks": (
         a_player_picks_what_a_level_brings,

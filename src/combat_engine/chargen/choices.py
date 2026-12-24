@@ -136,6 +136,9 @@ WEIGHTS: dict[str, float] = {
     # on element could leave a leg unable to fill its slots at all. The
     # weight has to lose to availability.
     "offelement_build": -9.0,
+    # Part of the power is paid through an ability that is neither of the leg's
+    # two. Priced, so it stays possible and is still there when a pool is thin.
+    "leans_on_a_weak_one": -9.0,
     # -- a feat -----------------------------------------------------------
     # `_leans_on` reads the row's own source for `c.<ability>_mod`, so this is
     # "does the feat pay out through the ability this build is good at". It
@@ -366,6 +369,21 @@ def _leans_on_companion(declared) -> bool:  # noqa: ANN001
         _COMPANION.search(body)
         or _COMPANION.search(getattr(declared, "requires_text", "") or "")
     )
+
+
+#: `_pays_off_through` per power, for the reason `_LEANS` has.
+_PAYS: dict[str, frozenset[str]] = {}
+
+
+def _leans_on_a_weak_one(declared, leg: Build, ref: str) -> bool:  # noqa: ANN001
+    """Does any part of this power go through an ability the build is weak in? #1978.
+
+    Wider than `_on_a_dump_stat`, which asks whether all of it does: a leg's
+    powers attack with its main ability, so none is ever wholly on a weak one.
+    """
+    if ref not in _PAYS:
+        _PAYS[ref] = frozenset(_pays_off_through(declared))
+    return bool(_PAYS[ref] - {a.value for a in (leg.primary, leg.secondary) if a})
 
 
 def _on_a_dump_stat(declared, leg: Build) -> bool:  # noqa: ANN001
@@ -963,6 +981,7 @@ def power_options(
         score, terms = _priced(
             {
                 "leans_on_build": float(_leaning(declared, leg, ref)),
+                "leans_on_a_weak_one": float(_leans_on_a_weak_one(declared, leg, ref)),
                 "hits_several": float(several),
                 "has_a_rider": float(_does_more_than_damage(declared)),
                 "reliable": float(Keyword.RELIABLE in (declared.keywords or ())),
