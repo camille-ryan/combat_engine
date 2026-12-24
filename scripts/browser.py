@@ -827,17 +827,17 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "a kind with no powers to pick has a button to change it", str(there))
     pick("weaponmaster")
 
-    # Nobody's people are named until the player picks some.
+    # No ancestry is named until the player picks some.
     title = page.locator("#hero-title").inner_text()
-    step("People")
+    step("Ancestry")
     check.that(title == "Fighter, level 1" and page.locator("#hero-mini canvas").count() == 1
                and page.locator(".hero-group").count() == 1
                and page.locator(".pick[aria-pressed=true]").count() == 0,
-               "a hero has no people in words until they are picked", title)
+               "a hero has no ancestry in words until one is picked", title)
     panel = page.locator("#detail-card")
     tall = page.locator("#groups").evaluate("e => e.scrollHeight / e.clientHeight")
     check.that(page.locator(".pick.small canvas").count() == page.locator(".pick").count() > 40
-               and tall < 4, "every people has a small card with a picture", str(tall))
+               and tall < 4, "every ancestry has a small card with a picture", str(tall))
     page.locator(".pick[data-ref=r33]").hover()
     page.wait_for_timeout(250)
     fits = panel.evaluate("e => e.getBoundingClientRect().bottom <= innerHeight")
@@ -853,14 +853,36 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.wait_for_timeout(250)
     whole = panel.inner_text()
     check.that("+2 Athletics" in whole and "dim light" in whole and "bloodied" in whole,
-               "a people's card says their skills, sight and power", whole[:200])
+               "an ancestry's card says its skills, sight and power", whole[:200])
     names = page.locator(".small-name")
     best = names.all_inner_texts()
+    parts = page.locator(".picks-rest").all_inner_texts()
+    lit = page.locator(".pick.both").evaluate_all("""all => all.map((e) => {
+        const words = [...e.querySelectorAll(".pick-tag")].map((t) => t.textContent);
+        const above = e.previousElementSibling?.classList;
+        return [words.includes("Raises both"),
+                Boolean(above?.contains("picks-rest") || above?.contains("both")),
+                getComputedStyle(e).backgroundColor];
+    })""")
+    plain = page.locator(".pick:not(.both)").first.evaluate(
+        "e => getComputedStyle(e).backgroundColor")
+    check.that(len(parts) == 4 and parts[0].startswith("Raises ") and " and " in parts[0]
+               and ", not " in parts[1] and ", not " in parts[2] and "neither" in parts[3],
+               "ancestries come in four parts by which of the build's abilities they raise",
+               str(parts))
+    check.that(bool(lit) and all(word and top and colour != plain for word, top, colour in lit),
+               "and those that raise both come first, in another colour and with a word",
+               f"{lit[:3]} {plain}")
+    check.that(page.locator(".pick.both .pick-tag", has_text="Suggested").count() == 1,
+               "and one of them is the suggestion", "")
     page.locator(".sorts button", has_text="A to Z").click()
     check.that(names.all_inner_texts() == sorted(best, key=str.lower) != best
                and "All 46" in page.locator(".sum").inner_text(),
-               "people can be listed from A to Z, and the page says how many there are",
+               "ancestries can be listed from A to Z, and the page says how many there are",
                str(names.all_inner_texts()[:4]))
+    check.that(page.locator(".picks-rest").count() == 0
+               and page.locator(".pick.both").count() == len(lit),
+               "with no parts then, and the same ones lit", "")
     chips = page.locator(".shelves button").all_inner_texts()
     page.locator(".shelves button", has_text="Wis").click()
     wise = page.locator(".small-line").all_inner_texts()
@@ -895,17 +917,17 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     asks = page.locator("#step-link button").count()
     usual = page.locator(".hero-group").count()
     page.locator("#step-link button").click()
-    pick("rt:r7-t4", "do your people give")
+    pick("rt:r7-t4", "does your ancestry give")
     here = page.locator(".hero-group").count()
     step("Powers")
-    borrow = page.locator(".hero-group", has_text="One more power from your people")
+    borrow = page.locator(".hero-group", has_text="One more power from your ancestry")
     more = borrow.locator(".pick:not(.grey)").nth(1).get_attribute("data-ref")
-    pick(more, "One more power from your people")
+    pick(more, "One more power from your ancestry")
     check.that(asks == 1 and here == 3 and page.locator(".hero-group").count() == usual + 1
                and borrow.locator(".pick[aria-pressed=true]").get_attribute("data-ref") == more,
                "a trait that gives one more power asks which with the powers")
-    step("People")
-    pick("p13213", "do your people give")
+    step("Ancestry")
+    pick("p13213", "does your ancestry give")
     lost = page.locator("#undone").inner_text()
     step("Powers")
     check.that("undid" in lost and page.locator(".hero-group").count() == usual
@@ -991,13 +1013,14 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that(lid.count() == 1 and not lid.locator(".pick").first.is_visible()
                and lid.locator(".pick").count() >= 12,
                "weapons that cost a feat are under a lid, closed")
-    check.that("longsword" in page.locator("#step-note").inner_text(),
+    check.that("greataxe" in page.locator("#step-note").inner_text(),
                "the weapon step says what the hero holds",
                page.locator("#step-note").inner_text())
-    pick("w3610")
+    pick("w3612")
     settled = page.locator("#hero-holds").inner_text()
-    check.that("longsword" in settled, "pressing the suggested weapon puts it in hand",
+    check.that("greataxe" in settled, "pressing the suggested weapon puts it in hand",
                settled)
+    pick("w3612")
     before = page.locator("#hero-holds").inner_text()
     step("Build")
     pick("guardian")
@@ -1071,7 +1094,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that(one.locator(".pick").count() > 0 and page.locator("#detail .pick-leads").count() > 0
                and "Showing" in one.locator(".sum").inner_text(),
                "a feat that starts a chain can be found, and says what follows it")
-    page.locator(".shelves .chip", has_text="For your people").first.click()
+    page.locator(".shelves .chip", has_text="For your ancestry").first.click()
     page.locator(".hero-group input[type=search]").first.fill("zzzz")
     check.that(one.locator(".pick").count() == 0
                and one.locator(".picks-rest").count() == 1,
@@ -1263,7 +1286,7 @@ def _check_chargen(page, check: Checks, problems: list[str]) -> None:  # noqa: A
 
     # Nothing is chosen until a human clicks, which is the whole difference
     # between this page and the dealer.
-    check.that("race —" in page.inner_text("#picked"),
+    check.that("ancestry —" in page.inner_text("#picked"),
                "chargen chooses nothing on its own")
     races.nth(0).click()
     check.that("taken" in (races.nth(0).get_attribute("class") or ""),
