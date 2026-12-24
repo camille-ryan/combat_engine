@@ -1865,11 +1865,12 @@ def p16373(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.MARTIAL],
     trigger="you make a Dungeoneering check and dislike the result",
-    out_of_combat=True,
+    on=Trigger(SkillCheck, both(my_check("dungeoneering"), check_failed),
+               "you make a Dungeoneering check and dislike the result"),
 )
 def p16433(c: Cast) -> None:
-    """Dungeoneering is never rolled on a board, so there is no check here
-    for the reroll to reach."""
+    """A story rolls this one, on a board of its own. #2116."""
+    c.reroll_check()
 
 
 @power(
