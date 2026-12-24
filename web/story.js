@@ -18,6 +18,7 @@
 // the page is where that has to be visible.
 
 import { paintMini, recipeFor } from "./minis.js";
+import { onRestart } from "./restart.js";
 
 const POLL_MS = 700;
 
@@ -142,6 +143,7 @@ function draw(st) {
   $("party-line").replaceChildren(...(st.heroes || []).map(heroChip));
   addLines(st.lines || []);
 
+  state.playing = !st.gathering && !st.over && $("advance").hidden;
   drawChoices(st.asking);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell"].includes(st.asking.kind);
@@ -191,8 +193,9 @@ async function call(path, body) {
 
 async function poll() {
   if (!state.id) return;
-  const res = await fetch(`/api/story/${state.id}`);
-  if (res.ok) draw(await res.json());
+  // Nobody answers in the middle of a restart. The next poll will.
+  const res = await fetch(`/api/story/${state.id}`).catch(() => null);
+  if (res?.ok) draw(await res.json());
 }
 
 function watch() {
@@ -300,6 +303,10 @@ $("speech").addEventListener("keydown", (ev) => {
 loadSettings();
 // Nothing is playing until somebody starts one: a module is the user's own
 // file and the server should not open one on a page load.
+onRestart({
+  loses: () => (state.playing
+    ? "You are in the middle of a scene. It would start over; everything before it is kept." : ""),
+});
 const known = new URLSearchParams(location.search).get("story");
 if (known) resume(known);
 else $("settings").hidden = false;

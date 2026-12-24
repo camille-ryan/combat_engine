@@ -1963,7 +1963,7 @@ body.tabletop:not(.replay-page) .table-stage {
   --gold: #c79a4b;
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100vh - var(--restart-bar, 0px));
   background: #2c241d;
   color: #f1e7d3;
 }
@@ -2104,3 +2104,13 @@ body.tabletop:not(.replay-page) .table-stage {
 .pick-power { margin-top: 0.4rem; border: 1px solid #b9a888; border-radius: 4px; overflow: hidden; }
 .pick-power .pick-text { padding: 0.4rem 0.6rem; }
 .pick.grey .band { filter: saturate(0.5); }
+
+/* The restart bar. #2025. It stands outside the page and takes room of its own. */
+#restart-bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; padding: 0.6rem 1rem; font: 15px/1.45 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; color: #2c241d; background: #f0c66b; }
+#restart-bar[hidden], #restart-bar [hidden] { display: none; }
+#restart-bar > div { flex: 1 1 20rem; display: flex; flex-wrap: wrap; gap: 0 0.7rem; }
+#restart-bar button { padding: 0.45rem 0.9rem; font: inherit; font-weight: 700; color: #fff; background: #2c241d; border: 0; border-radius: 6px; cursor: pointer; }
+#restart-bar button:hover { background: #55493d; }
+.restart-loses { flex-basis: 100%; font-weight: 700; color: #7a1f12; }
+.restart-aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+html { scroll-padding-top: var(--restart-bar, 0px); }

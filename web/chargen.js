@@ -14,6 +14,7 @@
  */
 
 import { hideCard, moveCard, showCard, choiceCard } from "./card.js";
+import { putBack } from "./restart.js";
 
 const state = {
   cls: "fighter",
@@ -165,6 +166,6 @@ async function start() {
   await load();
 }
 
-start().catch((err) => {
+start().then(() => putBack(["cls", "build", "level"])).catch((err) => {
   $("leg").textContent = `could not load: ${err.message}`;
 });

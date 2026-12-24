@@ -8,6 +8,7 @@
 
 import { clear, div } from "./dom.js";
 import { paintMini, recipeFor } from "./minis.js";
+import { kept, onRestart } from "./restart.js";
 
 /** How many choices to show before asking for the rest. */
 const FIRST = 12;
@@ -631,5 +632,10 @@ $("level").addEventListener("change", () => {
   refresh();
 });
 
+onRestart({ keeps: () => ({ ...picks(), name: state.name, at: state.at }) });
+if (kept?.page) {
+  Object.assign(state, kept.page);
+  $("level").value = state.level;
+}
 call("/api/party").then((got) => (state.groups = got.names)).catch(() => {});
 refresh();

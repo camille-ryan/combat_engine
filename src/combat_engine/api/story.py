@@ -37,8 +37,11 @@ words stay. #1945.
 
 from __future__ import annotations
 
+import json
 import re
+import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -69,6 +72,11 @@ class Story:
     #: import frontier and re-reads the module between scenes; leave it
     #: empty and the path below is byte-for-byte what it was.
     streaming: str = ""
+    #: The module's file, to open it again after a restart.
+    path: str = ""
+    #: How many lines were there when it was opened again. The inn does not say
+    #: them twice.
+    told: int = 0
     #: Every line so far, oldest first, each with the kind that decides how
     #: the page styles it. #930.
     lines: list[dict[str, Any]] = field(default_factory=list)
@@ -129,6 +137,57 @@ class Story:
 #: Every campaign this process is holding. Same shape as `session.SESSIONS`.
 STORIES: dict[str, Story] = {}
 
+#: Where each is kept, so a restart does not end it, and how many. #2025.
+KEPT, KEEP = saves.SAVES / "open", 30
+
+
+def keep(story: Story, *, making: bool = False) -> None:
+    """Write the story down as it stands between scenes, or between two questions at
+    the inn. Never in the middle of a scene: half of what it did would be done twice.
+    """
+    KEPT.mkdir(parents=True, exist_ok=True)
+    where = KEPT / f"{story.id}.json"
+    new = where.with_suffix(".new")
+    new.write_text(json.dumps({
+        "path": story.path, "campaign": saves.to_dict(story.campaign),
+        "making": making,
+        **{name: getattr(story, name) for name in _FIELDS}}))
+    new.replace(where)  # whole or not at all: the server may stop at any time
+    old = sorted(KEPT.glob("*.json"), key=lambda p: p.stat().st_mtime)[:-KEEP]
+    for path in old:
+        path.unlink(missing_ok=True)
+
+
+_FIELDS = ("streaming", "lines", "notes", "god", "scripted", "over", "outcome",
+           "gathering", "by_hand")
+
+
+def reopen(story_id: str, *,
+           director: Callable[[Story], beat_mod.Director]) -> Story:
+    """A story from before the server was restarted. Raises when there is none."""
+    if not re.fullmatch(r"[0-9a-f]{12}", story_id):
+        raise ValueError(story_id)
+    with _REOPENING:
+        if story_id in STORIES:
+            return STORIES[story_id]
+        raw = json.loads((KEPT / f"{story_id}.json").read_text())
+        story = Story(id=story_id, path=raw["path"], module=load(Path(raw["path"])),
+                      campaign=saves.from_dict(raw["campaign"]),
+                      **{name: raw[name] for name in _FIELDS})
+        if story.gathering and (raw["making"] or story.campaign.party.sheets):
+            # Back to the question the inn was asking.
+            story.told = len(story.lines)
+            advance(story, director=director(story))
+            asked = story.gate.question
+            if raw["making"] and asked is not None and asked.kind == "choose":
+                story.gate.answer_free(
+                    next(i for i, o in enumerate(asked.options) if o["ref"] == "make"))
+        STORIES[story_id] = story
+        return story
+
+
+_REOPENING = threading.Lock()
+
 
 def start(module_path: str, *, seed: int = 0, god: bool = False,
           streaming: str = "", heroes: str = "ready", group: str = "") -> Story:
@@ -147,7 +206,7 @@ def start(module_path: str, *, seed: int = 0, god: bool = False,
     campaign.control = (
         ["human"] + ["ai"] * (len(campaign.party.sheets) - 1))
     made = Story(id=uuid.uuid4().hex[:12], module=module,
-                 campaign=campaign, god=god, streaming=streaming,
+                 campaign=campaign, god=god, streaming=streaming, path=str(path),
                  gathering=own, by_hand=own)
     if own:
         campaign.party, campaign.control = Party(), []
@@ -158,6 +217,7 @@ def start(module_path: str, *, seed: int = 0, god: bool = False,
         first = campaign.party.sheets[:1]
         campaign.began = (first[0].level, first[0].xp) if first else ()
     STORIES[made.id] = made
+    keep(made)
     return made
 
 
@@ -180,6 +240,7 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         shown = [{"ref": o.ref, "text": _unnamed(o.why),
                   "mini": face(o.sheet).model_dump() if o.sheet is not None else None}
                  for o in question.options]
+        keep(story)
         at = story.gate.ask_free(0, "choose", question.prompt, shown)
         return at if isinstance(at, int) and 0 <= at < len(shown) else question.default
 
@@ -191,6 +252,7 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         level = max((s.level for s in sheets), default=story.module.party_level)
         prompt = ("Make another hero of your own." if sheets
                   else "First, make the hero you will play.")
+        keep(story, making=True)
         came = story.gate.ask_free(0, "hero", prompt, [{"level": level}])
         return came if isinstance(came, tavern.Comer) else None
 
@@ -198,13 +260,19 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         return llm.chat(roles["companion"], [{"role": "user", "content": prompt}],
                         tag="personality") if roles else ""
 
+    def say(line: str) -> None:
+        line = _unnamed(line)
+        if not any(old["text"] == line for old in story.lines[:story.told]):
+            story.seen(run_mod.Line(line, "scene"), "tavern")
+
     tavern.gather(
         campaign, story.module.party_size, answer=answer, tell=tell, make=make,
-        say=lambda line: story.seen(run_mod.Line(_unnamed(line), "scene"), "tavern"),
+        say=say,
         ask=personality if roles else None,
         role=roles["match"] if roles else None)
     # Nobody at all is a player who backed out of making the first hero.
-    story.gathering = not sheets
+    story.gathering, story.told = not sheets, 0
+    keep(story)
 
 
 def hero_wanted(story: Story) -> int:
@@ -282,6 +350,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         # one layer up.
         story.over = (False if made.outcome == "held"
                       else story.campaign.finished or not made.next_id)
+        keep(story)
 
     story.gate.run(body)
 
@@ -334,10 +403,12 @@ def play_on(story: Story, module_path: str) -> None:
         raise ValueError("this adventure is not finished")
     story.campaign = run_mod.play_on(story.campaign, module)
     story.module, story.streaming = module, ""
+    story.path = str(path if path.is_absolute() else ROOT / path)
     story.over, story.outcome, story.notes = False, "", []
     story.gathering = story.by_hand
     story.seen(run_mod.Line(f"The same party goes on to {module.id}.", "note"),
                story.campaign.scene)
+    keep(story)
 
 
 def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
