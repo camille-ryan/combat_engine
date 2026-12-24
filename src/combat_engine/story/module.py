@@ -295,6 +295,18 @@ _REF_SHAPED = re.compile(r"^(?:[a-z]{1,3}:)?[a-z]\d[\w:-]*$|^[a-z]{2,3}:[\w-]+$"
 
 
 @dataclass(frozen=True)
+class TrapSpec:
+    """A trap or hazard the page prints in a fight, by its name or `t:` ref.
+
+    Looked up among traps only. One that is not found is said and left out:
+    a random trap is not what the page meant. #2002.
+    """
+
+    name: str = ""
+    count: int = 1
+
+
+@dataclass(frozen=True)
 class FoeSpec:
     """One line of a scene's opposition: *four of something, roughly like this*.
 
@@ -1511,6 +1523,9 @@ class Scene:
     #: rules file forbids. #937.
     going: str = ""
     foes: tuple[FoeSpec, ...] = ()
+    #: What the page lists beside its creatures. **A scene that lists any is
+    #: given those and no drawn ones.** #2002.
+    traps: tuple[TrapSpec, ...] = ()
     tactics: str = ""
     #: How ready the opposition is -- see `READINESS`. `asleep` or
     #: `distracted` gives the party a surprise round.
@@ -2139,6 +2154,20 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         worth=bool(raw.get("worth", True)),
         powers=powers,
     )
+
+
+def _as_trap(raw: Any, where: str, problems: list[str]) -> TrapSpec:
+    if not isinstance(raw, dict) or not str(raw.get("name", "")).strip():
+        problems.append(f"{where}: a trap is an object with a name")
+        return TrapSpec()
+    count = raw.get("count", 1)
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        problems.append(
+            f"{where}: a trap's count must be a positive integer, got {count!r}")
+        count = 1
+    if left := sorted(set(raw) - {"name", "count"}):
+        problems.append(f"{where}: a trap has no {', '.join(left)}")
+    return TrapSpec(name=str(raw["name"]).strip(), count=count)
 
 
 def _as_quest(raw: Any, where: str, problems: list[str]) -> Quest | None:
@@ -3050,6 +3079,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     allies = tuple(
         _as_foe(a, where, problems) for a in raw.get("allies", ())
     )
+    armed = tuple(_as_trap(t, where, problems) for t in raw.get("traps", ()))
+    if armed and kind != "combat":
+        problems.append(
+            f"{where}: a {kind} scene lists traps, but only a combat scene "
+            "has a board to put one on")
     room = _as_room(raw.get("room"), where, problems)
     if room and kind != "combat":
         problems.append(
@@ -3535,6 +3569,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         terrain=terrain,
         going=going,
         foes=foes,
+        traps=armed,
         allies=allies,
         room=room,
         tactics=str(raw.get("tactics", "")),

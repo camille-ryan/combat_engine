@@ -43,6 +43,7 @@ from random import Random
 from typing import Any, Protocol
 
 from combat_engine import chargen
+from combat_engine.content.terrain import lay_named
 from combat_engine.engine import Ident, Side, Team
 from combat_engine.engine.components import Condition, Conditions, Position, Trap
 from combat_engine.engine.ecs import World
@@ -65,10 +66,12 @@ from . import (
     bands_of,
     field_encounter,
     harvest,
+    hearsay,
     journey,
     line_up,
     loot,
     plain,
+    reached,
     tension,
     treasure,
 )
@@ -77,6 +80,7 @@ from . import challenge as challenge_mod
 from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
+from .beat import asks_to_rest
 from .cast_list import resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
 from .challenge import attempt as challenge_attempt
@@ -233,6 +237,8 @@ class Step:
     #: `_fight` pass no allowance at all stayed green against a driver
     #: that could only see the outcome. #958.
     traps: int = 0
+    #: The traps the page named that were really on the board, by ref. #2002.
+    armed: list[str] = field(default_factory=list)
     #: Creatures fielded **on the party's side**, by ref. Not in
     #: `enemies`, and not characters -- they carry no sheet and take no
     #: wear out of the fight. #961.
@@ -604,9 +610,18 @@ def _fight(
     if standing:
         keep_refs, keep_flavours, gone = survivors(
             dressed.refs, dressed.flavours, standing)
+        dressed.waves, late = still_to_come(dressed.waves, standing, gone)
+        gone += late
+        # Whoever joined late and lived is who is standing here now.
+        lived = [w for w in dressed.waves if w.worth]
+        if not keep_refs and lived:
+            first = min(lived, key=lambda w: w.at)
+            keep_refs = list(first.refs)
+            keep_flavours = [first.flavour] * len(first.refs)
+            dressed.waves = [w for w in dressed.waves if w is not first]
+        dressed.refs = keep_refs
+        dressed.flavours = keep_flavours
         if gone:
-            dressed.refs = keep_refs
-            dressed.flavours = keep_flavours
             step.say(
                 f"Already cleared: {len(gone)} creature(s) killed here "
                 "before and not fielded again.",
@@ -787,6 +802,9 @@ def _fight(
         )
         written.attach(world)
         step.transcript = str(written.path)
+
+    if dressed.armed:
+        lay_named(world, dressed.armed, board_seed)
 
     encounter = Encounter(world)
     policy = DoctrinePolicy()
@@ -1104,6 +1122,9 @@ def _fight(
         else world.round
     step.enemies = list(dressed.refs)
     step.traps = len(list(world.each(Trap)))
+    # Off the board: one that found no free square is not there to be paid for.
+    if dressed.armed:
+        step.armed = [world.need(e, Ident).ref for e, _ in world.each(Trap)]
     step.room = (world.grid.width, world.grid.height)
     objective_line = ""
     if watch is None:
@@ -1447,6 +1468,28 @@ def _books(campaign: Campaign) -> tuple[str, ...]:
     return tuple(p.module for p in campaign.past)
 
 
+def _may_say(campaign: Campaign, module: Module) -> Callable[[Any], bool] | None:
+    """Which printed facts people may tell this party yet. #1915.
+
+    `None` holds nothing back, which is right only for a graph nobody has
+    sorted: with no fact marked as common knowledge, two thirds of the book
+    would be out of reach for good. `hearsay.warn` says so at load.
+    **A book the party has finished is open**, and its pages are marked with
+    its own name, so they are never mistaken for this one's.
+    """
+    canon = _canon(module, _books(campaign))
+    if canon is None or not hearsay.is_sorted(canon):
+        return None
+    been = reached.so_far(campaign, module)
+    return lambda fact: ":" in fact.where or reached.is_open(fact, been)
+
+
+def unsorted(module: Module) -> str:
+    """What to say at load when this book can hold nothing back. #1915."""
+    canon = _canon(module)
+    return hearsay.warn(canon) if canon is not None else ""
+
+
 def forget_canon(module_id: str = "") -> None:
     """Drop the cached graph for one module, or for all of them.
 
@@ -1621,6 +1664,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         speaks,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, asked=set(campaign.recalled),
+        may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)), told=campaign.told,
         carried=carried,
         may_end=may_end,
@@ -2151,6 +2195,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
         asked=set(campaign.recalled),
+        may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)),
         told=campaign.told, carried=carried,
         rests=_hears_rest(campaign, module, scene, step),
@@ -2876,6 +2921,35 @@ def survivors(
     return keep_refs, keep_flavours, gone
 
 
+def still_to_come(
+    waves: list[Wave], cleared: dict[str, int], gone: list[str],
+) -> tuple[list[Wave], list[str]]:
+    """Take the already-dead off the late arrivals. Returns `(waves, gone)`.
+
+    `gone` in is who `survivors` took off the opening board, so a death is
+    spent once. A repeating wave is opened out into one wave per round first:
+    its dead came from some of its rounds and not from all of them.
+    """
+    budget = dict(cleared)
+    for ref in gone:
+        budget[ref] = budget.get(ref, 0) - 1
+    left: list[Wave] = []
+    late: list[str] = []
+    for wave in waves:
+        for due in range(wave.at, max(wave.at, wave.until) + 1):
+            if not wave.due(due):
+                continue
+            refs, _, dead = survivors(
+                list(wave.refs), [None] * len(wave.refs), budget)
+            for ref in dead:
+                budget[ref] -= 1
+            late += dead
+            if refs:
+                left.append(replace(
+                    wave, at=due, every=0, until=0, refs=tuple(refs)))
+    return left, late
+
+
 def record_fallen(
     cleared: dict[str, dict[str, int]], scene_id: str, fallen: dict[str, int],
 ) -> None:
@@ -3032,12 +3106,13 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
         # its earliest waves toward the reward, and that is what keeps a
         # ten-round wave fight from being worth an arbitrary amount. #962.
         fought = made.enemies + made.arrived_worth
-        total = xp_mod.for_creatures(fought)
+        total = xp_mod.for_creatures(fought) + xp_mod.for_traps(made.armed)
         earned.append(xp_mod.Award(
             "encounter", each=0, total=total,
             why=f"{len(fought)} creatures overcome"
                 + (f", {len(made.arrived_worth)} of them reinforcements"
-                   if made.arrived_worth else ""),
+                   if made.arrived_worth else "")
+                + (f", and {len(made.armed)} trap(s)" if made.armed else ""),
         ))
     elif scene.kind == "puzzle" and made.outcome == "solved":
         # **Priced as a SOLO monster, which is printed.** DMG chapter 7:
@@ -4250,35 +4325,6 @@ def _back(campaign: Campaign, module: Module) -> Iterator[tuple[str, bool]]:
 #: scene the book wrote as a night's rest is not held to it. #1981.
 NIGHT_AFTER = 2
 
-#: A player's own line asking to stop. Read by rule, so it works with no model.
-_ASKS_NIGHT = re.compile(
-    r"\b(?:make|set up|pitch|strike up) camp\b|\b(?:long|extended) rest\b"
-    r"|\b(?:rest|sleep|camp|bed down|stop)\b[^.?!]{0,20}\b(?:for the night(?! \w)|"
-    r"until (?:morning|dawn|tomorrow))\b|\bspend the night\b"
-    r"|\b(?:we|let's|let us)(?: \w+){0,3} sleep\b", re.I)
-_ASKS_REST = re.compile(
-    r"\bshort rest\b|\b(?:we|let's|let us|party|I|I'd)(?: \w+){0,4}(?<! the) (?:rest|take "
-    r"(?:a|five|ten) (?:breather|minutes)|catch (?:our|my) breath)\b"
-    r"|\btake (?:a|some) rest\b", re.I)
-#: What makes a clause something other than asking: a refusal, a condition, or
-#: talk of somebody else's rest.
-_NOT_ASKED = re.compile(
-    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you|if|when|"
-    r"before|after|while|until we)\b", re.I)
-_CLAUSE = re.compile(r"[,.?!;:]+|\s-+\s|\b(?:but|so|then)\b", re.I)
-
-
-def asks_to_rest(line: str) -> str:
-    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop.
-
-    Judged a clause at a time: "we can't go on like this, let's rest" refuses
-    one thing and asks for another.
-    """
-    asks = [part for part in _CLAUSE.split(line.replace("\u2019", "'"))
-            if not _NOT_ASKED.search(part)]
-    return ("night" if any(map(_ASKS_NIGHT.search, asks))
-            else "short" if any(map(_ASKS_REST.search, asks)) else "")
-
 
 #: What the DM is told when a player asks to stop. **Settled before it writes**,
 #: or it describes a night that never happens. Orders, not facts, so neither
@@ -4291,15 +4337,36 @@ REST_YES = {
              " once this talk is over. Have somebody agree to it in a few"
              " words. Do not write the rest itself.",
 }
+#: Asked whether they could, which is not saying that they will.
+REST_MAY = {
+    "night": "THE PARTY ASKED WHETHER THEY COULD SLEEP HERE. They can. Have"
+             " somebody say so in a few words and ask if they want to. Nobody"
+             " sleeps or makes camp in what you write.",
+    "short": "THE PARTY ASKED WHETHER THEY COULD REST HERE. They can, for five"
+             " minutes. Have somebody say so in a few words and ask if they"
+             " want to. Nobody rests in what you write.",
+}
+_TAKES_IT = re.compile(
+    r"\W*(?:yes|yeah|aye|sure|okay|ok|please|let['\u2019]s do (?:it|that))\b", re.I)
 REST_NO = ("THE PARTY ASKED TO REST, and it cannot. Nobody rests, sleeps or"
            " makes camp in what you write. Have somebody tell them why:\n  ")
 
 
 def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
                 step: Step) -> Callable[[str], str]:
-    """Answers a player's line that asks to rest, for the DM to put in words."""
+    """Answers a player's line that asks to rest, for the DM to put in words.
+
+    **"Can we rest here?" is told whether they may, and nobody lies down.** The
+    next line can take it up with a yes.
+    """
+    offered = ""
+
     def heard(line: str) -> str:
+        nonlocal offered
+        was, offered = offered, ""
         asked = asks_to_rest(line)
+        took = not asked and was and _TAKES_IT.match(line)
+        asked = asked or (was if took else "")
         # A scene that is a rest already is one: they are at camp.
         if not asked or scene.kind == "rest":
             return ""
@@ -4307,6 +4374,12 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
         if why:
             step.say(f"No {asked} rest: {why}", "note", why)
             return REST_NO + why
+        if not took and all(
+                part.rstrip(" \"'\u201d\u2019").endswith("?")
+                for part in re.findall(r"[^.?!]+[.?!]*[\"'\u201d\u2019]*", line)
+                if asks_to_rest(part)):
+            offered = asked
+            return REST_MAY[asked]
         campaign.wants_rest = asked
         return REST_YES[asked]
     return heard

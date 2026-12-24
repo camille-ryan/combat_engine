@@ -470,6 +470,9 @@ class Dressed:
     #: dresser keeps its own draw -- which is arcade mode, where there is
     #: no encounter budget to overspend. #958.
     traps: int | None = None
+    #: The traps the page names, by ref, one entry per trap. When a scene names
+    #: any, `traps` is 0: it gets these and no drawn ones. #2002.
+    armed: list[str] = field(default_factory=list)
     #: What an **in-combat challenge** took out of the opposition's budget,
     #: in XP. DMG2: *"it effectively replaces one or more monsters in the
     #: encounter. (In terms of XP, it's worth a number of monsters of its

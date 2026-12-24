@@ -28,8 +28,9 @@ between all of them. The combat engine is a thing this drives.
 | `shelf.py` | which pages of a book are an adventure and which only describe the world. By page, never by book. |
 | `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |
 | `sight.py` | what the players are told on arriving in an imported scene: the book's read-aloud text, else its own sentences sorted by rule, else the title. **Never let a model write it**, and never leave `sets` empty: `Scene.seen` falls back to the DM's page. |
-| `reached.py` | which pages a campaign has been to. **A scene it cannot place opens nothing**, never everything. **Nothing is held back by it yet** (#1915). |
-| `hearsay.py` | which facts any local would tell a stranger, marked at import by `ingest.py --common`. An unmarked fact is held back. |
+| `reached.py` | which pages a campaign has been to. **A scene it cannot place opens nothing**, never everything. `run._may_say` holds the rest back from the DM. |
+| `hearsay.py` | which facts any local would tell a stranger, marked at import by `ingest.py --common`. An unmarked fact is held back, unless the whole book is unsorted. |
+| `tabletalk.py` | takes page numbers and rules talk out of a fact before the DM reads it, and out of the reply. |
 | `resolve.py` | which names mean the same thing. **Nothing in play calls it yet** (#1838). |
 | `scripts/ingest.py` | an adventure's pages into a graph, locally, every fact quoted and checked against the page. |
 | `llm.py` | the model. A `Role` per job, two backends, a URL that can be a Tailscale host. |
@@ -139,10 +140,9 @@ enum-constrained call, the DC comes from `dc.py`, the roll from
   story."* So the pages' own sentences go in under "already true",
   `Director.would_know` runs *before* invention, and what is invented is
   written down and binds the next beat.
-* **Only the player's own line is mined.** A companion's intent came out of
-  the model that is about to answer it, so resolving it feeds the model its
-  own output back as a thing to be consistent with. That is a loop, not
-  consistency.
+* **Only the player's own line is mined.** Resolving a companion's intent
+  feeds the model its own output back as a thing to be consistent with.
+* **What is held back goes to `Director.settle` and never to the DM.**
 * **Keep a measured prompt a verbatim literal.** Never assemble one by
   interpolation, `textwrap` or `dedent`. A *reflow* of word-for-word
   identical text flips this model 5/5 to a different stable answer, and it
@@ -386,8 +386,8 @@ design.
   arms is ongoing. The allowance is worked out *before* the board exists, so
   which kind each will be is unknowable: the cautious rate is the right one,
   because an allowance may be too small and must not overspend.
-  `None` means "nobody worked it out", not "none" — which is what keeps
-  every arcade board bit for bit what it was.
+  `None` means "nobody worked it out", which keeps every arcade board as it
+  was. **A scene that lists `traps` gets those, paid as printed, and none drawn.**
 * **A room's default does not move.** `bands_of(FLOOR)` reproduces the old
   constants and `line_up` is byte-identical to the expressions it replaced.
   A cut corner is **blocking squares**, the mechanism a pillar already uses.
