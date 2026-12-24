@@ -643,6 +643,32 @@ class Quest:
 
 
 @dataclass(frozen=True)
+class Warned:
+    """What is different here if somebody ran from an earlier fight. #2098.
+
+    One that gave up warns nobody. `by` is any of these fights.
+    """
+
+    by: tuple[str, ...] = ()
+    #: Only these bring word, by the page's name. Empty is anybody.
+    who: tuple[str, ...] = ()
+    #: How ready they are then, in place of the scene's own.
+    readiness: str = ""
+    #: Those who ran are here too. They were paid for when they ran.
+    join: bool = False
+    #: Read to the players on arriving.
+    says: str = ""
+
+    def brings(self, name: str) -> bool:
+        return not self.who or name in self.who
+
+    def told(self, fled: dict[str, dict[str, int]]) -> bool:
+        """Did word get here, given who ran from where?"""
+        return any(self.brings(name)
+                   for one in self.by for name in fled.get(one, ()))
+
+
+@dataclass(frozen=True)
 class ReadIf:
     """Words a scene opens with only if the quests went a certain way. #2069.
 
@@ -1783,6 +1809,8 @@ class Scene:
     if_wiped: str = ""
     #: What is read after `sets`, by how the quests went. #2069.
     read_if: tuple[ReadIf, ...] = ()
+    #: What a foe that got away from an earlier fight changes here. #2098.
+    warned: Warned | None = None
 
     #: The puzzle a `puzzle` scene runs. #960.
     puzzle: Puzzle | None = None
@@ -2476,6 +2504,32 @@ def _as_quest(raw: Any, where: str, problems: list[str]) -> Quest | None:
         says=str(raw.get("says", "")).strip(),
         keeps=str(raw.get("keeps", "")).strip(),
     )
+
+
+def _as_warned(raw: Any, where: str, problems: list[str]) -> Warned | None:
+    """What a warning changes. Its scenes are checked in `parse`. #2098."""
+    if raw is None:
+        return None
+    if (not isinstance(raw, dict)
+            or set(raw) - {f.name for f in fields(Warned)}
+            or not isinstance(raw.get("by"), list) or not raw["by"]
+            or not all(isinstance(x, str) for x in raw["by"])
+            or not isinstance(raw.get("who", []), list)
+            or not all(isinstance(x, str) for x in raw.get("who", []))
+            or raw.get("readiness", "ready") not in READINESS
+            or not isinstance(raw.get("join", False), bool)
+            or not isinstance(raw.get("says", ""), str)):
+        problems.append(
+            f"{where}: warned takes by (a list of fights), who (names), "
+            f"readiness, join (true or false) and says, got {raw!r}")
+        return None
+    out = Warned(tuple(raw["by"]), tuple(raw.get("who", [])),
+                 raw.get("readiness", ""),
+                 raw.get("join", False), raw.get("says", "").strip())
+    if not (out.readiness or out.join or out.says):
+        problems.append(f"{where}: warned changes nothing here")
+        return None
+    return out
 
 
 def _as_read_if(raw: Any, where: str, problems: list[str]) -> ReadIf | None:
@@ -3960,6 +4014,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         no_rest=str(raw.get("no_rest", "")).strip(),
         no_night=str(raw.get("no_night", "")).strip(),
         night_after=tuple(str(x).strip() for x in raw.get("night_after", ())),
+        warned=_as_warned(raw.get("warned"), where, problems),
         asleep=str(raw.get("asleep", "")).strip(),
         if_wiped=str(raw.get("if_wiped", "")).strip(),
         read_if=tuple(r for r in (_as_read_if(x, where, problems)
@@ -4190,6 +4245,16 @@ def parse(raw: dict, path: Path) -> Module:
                           for q in (a.if_done, a.unless_done) if q} - set(by_id)):
             problems.append(f"scene {scene.id!r}: an affordance waits on {bad}, "
                             "not a quest in this module")
+        if scene.warned and (scene.kind != "combat" or scene.id in scene.warned.by):
+            problems.append(f"scene {scene.id!r}: warned is for a fight, and by "
+                            "an earlier one")
+        for one in scene.warned.by if scene.warned else ():
+            if one not in scenes or not any(
+                    w.how == "runs" and scene.warned.brings(f.name)
+                    for f in scenes[one].foes if f.quits
+                    for w in f.quits.when):
+                problems.append(f"scene {scene.id!r}: warned by {one!r}, where "
+                                "nobody ever runs")
         if scene.night_after and not scene.no_night:
             problems.append(
                 f"scene {scene.id!r}: night_after says when a night is safe "

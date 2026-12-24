@@ -104949,6 +104949,199 @@ def a_foe_stops_when_the_page_says_it_does(out: Result) -> None:
     out.that(not passed, "a reason that is no reason is refused", f"{passed}")
 
 
+def one_that_got_away_warns_the_next_room(out: Result) -> None:
+    """Somebody ran from an earlier fight, so a later one is ready. #2098.
+
+    Real fights, one after the other, through `run.step`. The second is played
+    twice from the same moment: once with somebody away, once with nobody.
+    """
+    import json
+    from copy import deepcopy
+    from pathlib import Path
+
+    from combat_engine.engine import Ident
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+    from combat_engine.story.quits import Part
+
+    def foe(name: str, count: int = 1, **more: object) -> dict:
+        return {"count": count, "name": name, "role": "brute", **more}
+
+    runs = {"when": [{"bloodied": True}], "how": "runs"}
+    told = {"by": ["a"], "readiness": "ready", "join": True,
+            "says": "They are waiting."}
+
+    def book(warned: dict | None = told, quits: dict | None = runs,
+             **c: object) -> mod.Module:
+        first = foe("zz one", 4, **({"quits": quits} if quits else {}))
+        later = {"warned": warned} if warned else {}
+        return mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 5, "start": "a",
+             "scenes": [
+                 {"id": "a", "kind": "combat", "name": "A",
+                  "foes": [first], "exits": ["b"]},
+                 {"id": "b", "kind": "combat", "name": "B", "sets": "A hall.",
+                  "readiness": "distracted", "foes": [foe("zz two", 2)],
+                  "exits": ["c"], **later},
+                 {"id": "c", "kind": "combat", "name": "C",
+                  "foes": [foe("zz two", 1)], "exits": [], **later, **c},
+             ]}, Path("<driver>"))
+
+    # -- a fight somebody runs from, and lives to be met again ----------------
+    here = book()
+    got = None
+    for seed in range(1, 25):
+        campaign = run_mod.begin(here, seed=seed)
+        one = run_mod.step(campaign, here, record=False)
+        if one.outcome == "won" and campaign.fled and len(
+                campaign.party.sheets) == 5:
+            got = campaign, one
+            break
+    if got is None:
+        out.that(False, "somebody got away in one of 24 fights", "")
+        return
+    campaign, one = got
+    away = campaign.fled["a"].get("zz one", 0)
+    out.that(campaign.fled == {"a": {"zz one": len(one.quit)}},
+             "the campaign knows who got away, and from where",
+             f"{campaign.fled} {one.quit}")
+    kept = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(campaign))))
+    out.that(kept.fled == campaign.fled, "and still does after a save",
+             f"{kept.fled}")
+
+    def then(fled: bool, module: mod.Module = here) -> tuple:
+        mine = deepcopy(campaign)
+        if not fled:
+            mine.fled = {}
+        # A board with a fresh party, so either of them can be won.
+        for sheet in mine.party.sheets:
+            sheet.hp = None
+        had = mine.party.sheets[0].xp
+        made = run_mod.step(mine, module, record=False)
+        return made, mine, had, " ".join(line.shown for line in made.lines)
+
+    # Read off the board: a list of who should be there proves nothing.
+    boards: list[list[tuple[str, str]]] = []
+    real = run_mod.stand
+
+    def looked(world: World, foes: list[int], *rest: object) -> list[str]:
+        boards.append([(world.need(e, Ident).ref,
+                        getattr(world.get(e, Part), "name", "nobody"))
+                       for e in foes])
+        return real(world, foes, *rest)
+
+    run_mod.stand = looked  # ty: ignore[invalid-assignment]
+    try:
+        warned, after, _, words = then(True)
+        calm, _, _, quiet = then(False)
+    finally:
+        run_mod.stand = real
+    met, unmet = boards
+    out.that(calm.surprised == 2 and warned.surprised == 0,
+             "a room that was warned is not caught off guard, and one that "
+             "was not is", f"{calm.surprised} {warned.surprised}")
+    out.that("They are waiting." in words and "They are waiting." not in quiet,
+             "the page's words for it are read, and only then", "")
+    out.that(met == [*unmet, *[(one.quit[0], "zz one")] * away]
+             and len(unmet) == 2,
+             "those who ran are here too, the same creature as before",
+             f"{met} {unmet}")
+    out.that(len(warned.enemies) == 2 and warned.enemies == calm.enemies,
+             "and are not among those the party is paid for",
+             f"{warned.enemies} {calm.enemies}")
+    paid = []
+    for fled in (True, False):
+        mine = deepcopy(campaign)
+        made = run_mod.Step(scene=here.scene("b"), outcome="won",
+                            enemies=list((warned if fled else calm).enemies))
+        had = mine.party.sheets[0].xp
+        run_mod.reward(mine, here, made.scene, made)
+        paid.append(mine.party.sheets[0].xp - had)
+    out.that(paid[0] == paid[1] > 0, "so they pay nothing twice", f"{paid}")
+    if after.scene == "c" and not after.finished:
+        for sheet in after.party.sheets:
+            sheet.hp = None
+        again = after.fled["a"].get("zz one", 0)
+        third = run_mod.step(after, here, record=False)
+        out.that(again == 0 and not third.joined
+                 and "They are waiting." in " ".join(
+                     line.shown for line in third.lines),
+                 "a third room is warned as well, and nobody is met twice "
+                 "over", f"{again} {third.joined}")
+    else:
+        out.that(False, "the second fight was won, so a third can be asked",
+                 f"{warned.outcome}")
+
+    alone, left, _, _ = then(True, book({**told, "join": False}))
+    out.that(alone.surprised == 0 and not alone.joined
+             and left.fled["a"] == campaign.fled["a"],
+             "word can come without those who brought it",
+             f"{alone.surprised} {alone.joined} {left.fled}")
+
+    # -- only some of them bring word -----------------------------------------
+    some = mod.parse(
+        {"id": "probe", "party_level": 3, "party_size": 5, "start": "a",
+         "scenes": [
+             {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+              "foes": [foe("zz one", 2, quits=runs),
+                       foe("zz six", 2, quits=runs)]},
+             {"id": "b", "kind": "combat", "name": "B", "exits": [],
+              "readiness": "distracted", "foes": [foe("zz two", 2)],
+              "warned": {**told, "who": ["zz six"]}}]}, Path("<driver>"))
+    asked = []
+    for ran in ({"zz one": 1}, {"zz one": 1, "zz six": 1}):
+        mine = deepcopy(campaign)
+        mine.fled = {"a": dict(ran)}
+        for sheet in mine.party.sheets:
+            sheet.hp = None
+        made = run_mod.step(mine, some, record=False)
+        asked.append((made.surprised, len(made.joined), mine.fled["a"]))
+    out.that(asked == [(2, 0, {"zz one": 1}),
+                       (0, 1, {"zz one": 1, "zz six": 0})],
+             "where the page says who brings word, nobody else does",
+             f"{asked}")
+
+    # -- giving up is not getting away ----------------------------------------
+    mild = book(None, {**runs, "how": "yields"})
+    ends = []
+    for seed in range(1, 9):
+        other = run_mod.begin(mild, seed=seed)
+        made = run_mod.step(other, mild, record=False)
+        if made.quit:
+            ends.append(other.fled)
+    out.that(bool(ends) and not any(ends), "one that gave up warns nobody",
+             f"{ends}")
+
+    # -- what a page cannot say ------------------------------------------------
+    bad = [{**told, "by": []}, {**told, "by": ["nowhere"]},
+           {**told, "by": ["b"]}, {**told, "readiness": "cross"},
+           {"by": ["a"]}, {**told, "join": 1}, {**told, "who": "x"},
+           {**told, "who": ["zz two"]}, {**told, "extra": 1}]
+    passed = []
+    for one_bad in bad:
+        try:
+            book(one_bad)
+            passed.append(one_bad)
+        except mod.ModuleError as exc:
+            if "warned" not in str(exc):
+                passed.append(one_bad)
+    try:
+        book(told, {**runs, "how": "yields"})
+        passed.append("a fight nobody runs from")
+    except mod.ModuleError as exc:
+        if "nobody ever runs" not in str(exc):
+            passed.append(str(exc))
+    try:
+        book({**told, "by": ["c"]}, foes=[foe("zz two", quits=runs)])
+        passed.append("a room warned by itself")
+    except mod.ModuleError as exc:
+        if "an earlier one" not in str(exc):
+            passed.append(str(exc))
+    out.that(not passed, "a warning that could never come is refused",
+             f"{passed}")
+
+
 def a_stand_in_is_the_level_the_page_prints(out: Result) -> None:
     """The page's creature is missing, but its level is printed. #1997.
 
@@ -183467,6 +183660,10 @@ DRIVERS = {
     "trap_condition": (
         a_trap_lays_the_condition_its_card_prints,
         "a trap lays the condition its card prints (#1367)",
+    ),
+    "got_away": (
+        one_that_got_away_warns_the_next_room,
+        "a foe that got away warns the next room (#2098)",
     ),
     "foe_quits": (
         a_foe_stops_when_the_page_says_it_does,

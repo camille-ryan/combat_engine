@@ -54,6 +54,8 @@ class Quitting:
     running: set[int] = field(default_factory=set)
     #: Refs that left, and refs that gave up and were not hit again.
     ran: list[str] = field(default_factory=list)
+    #: Of those, the ones that got away: the page's name, and how many. #2098.
+    fled: dict[str, int] = field(default_factory=dict)
     #: Had their one chance to give up.
     asked: set[int] = field(default_factory=set)
 
@@ -198,6 +200,7 @@ class Quitting:
         ref = self._who(eid)
         self.running.discard(eid)
         self.ran.append(ref)
+        self.fled[part.name] = self.fled.get(part.name, 0) + 1
         self.say(f"{ref} runs, and is gone.",
                  part.quits.says
                  or f"{part.name or 'One of them'} turns and runs.")

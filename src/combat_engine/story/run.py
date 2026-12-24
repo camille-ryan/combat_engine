@@ -259,6 +259,9 @@ class Step:
     arrived: list[str] = field(default_factory=list)
     #: The subset of `arrived` that earns XP, by the module's own rule.
     arrived_worth: list[str] = field(default_factory=list)
+    #: Those who ran from an earlier fight and were met again here. Not in
+    #: `enemies`: they were paid for when they ran. #2098.
+    joined: list[str] = field(default_factory=list)
     #: Foes the party kept from ever coming, and is paid for. #2018.
     prevented: list[str] = field(default_factory=list)
     #: Foes that ran or gave up, by ref. #1873.
@@ -655,6 +658,15 @@ def _fight(
         )
         return
 
+    back = turned_up(campaign, module, scene, min(living))
+    if back.refs:
+        step.joined = list(back.refs)
+        dressed.refs = [*dressed.refs, *back.refs]
+        dressed.flavours = [*dressed.flavours, *back.flavours]
+        step.say(
+            f"{len(back.refs)} who got away before are here too, and pay no "
+            "XP a second time.", "note",
+            "Somebody who got away from the party before is here.")
 
     board_seed = seed_for(campaign, scene, "fight")
     # **Where the party is standing, which nobody could choose before.**
@@ -1264,6 +1276,12 @@ def _fight(
     step.quit = list(quitting.ran)
     for ref in step.quit:
         fallen[ref] = fallen.get(ref, 0) + 1
+    # Those who only turned up here are not this place's own.
+    for ref in step.joined:
+        fallen[ref] = max(0, fallen.get(ref, 0) - 1)
+    for name, many in quitting.fled.items():
+        away = campaign.fled.setdefault(scene.id, {})
+        away[name] = away.get(name, 0) + many
     record_fallen(campaign.cleared, scene.where, fallen)
     # **The round the fight stopped in, and for an objective that is not the
     # same number.** `world.round` has already rolled over by the time the
@@ -1273,7 +1291,8 @@ def _fight(
     # watcher's own count is the authority when there is one.
     step.rounds = watch.rounds if watch is not None and watch.resolved \
         else world.round
-    step.enemies = list(dressed.refs)
+    # What the party is paid for, so not those paid for when they ran.
+    step.enemies = dressed.refs[:len(dressed.refs) - len(step.joined)]
     step.traps = len(list(world.each(Trap)))
     # Off the board: one that found no free square is not there to be paid for.
     if dressed.armed:
@@ -3021,6 +3040,37 @@ def field_allies(world: World, dressed: Dressed,
         if names is not None and name:
             names[eid] = name
     return stood
+
+
+def turned_up(
+    campaign: Campaign, module: Module, scene: Scene, level: int,
+) -> Dressed:
+    """Whoever ran from the fights this scene was warned by. #2098.
+
+    Taken off the campaign's list, so nobody is met twice. Drawn from the
+    fight they ran from, with its own dice, so each is who it was there.
+    """
+    out = Dressed()
+    for one in scene.warned.by if scene.warned and scene.warned.join else ():
+        away = campaign.fled.get(one, {})
+        came = module.scene(one)
+        lines = []
+        for spec in came.foes:
+            many = min(spec.count, away.get(spec.name, 0))
+            if many and scene.warned.brings(spec.name):
+                away[spec.name] -= many
+                lines.append(replace(
+                    spec, count=many, at=1, every=0, until=0, when=None,
+                    needs=(), stands=None))
+        if lines:
+            drew = resolve(
+                replace(came, foes=tuple(lines), allies=(), traps=()),
+                party_level=level, draw=_stream(campaign, came, "cast"),
+                party_size=len(campaign.party.sheets),
+                stated_size=module.party_size)
+            out.refs += drew.refs
+            out.flavours += drew.flavours
+    return out
 
 
 def reinforce(
@@ -4869,6 +4919,10 @@ def step(
     # In `sets`, so the DM is told the same ending the players are. #2069.
     if more := [r.says for r in scene.read_if if r.holds(campaign.quests)]:
         scene = replace(scene, sets="\n\n".join(filter(None, [scene.sets, *more])))
+    if scene.warned and scene.warned.told(campaign.fled):
+        scene = replace(
+            scene, readiness=scene.warned.readiness or scene.readiness,
+            sets="\n\n".join(filter(None, [scene.sets, scene.warned.says])))
     if any(a.if_done or a.unless_done for a in scene.affordances):
         scene = replace(scene, affordances=tuple(
             a for a in scene.affordances if a.offered(campaign.quests)))
