@@ -385,7 +385,8 @@ class Campaign:
     #: re-decided by walking back into the room. #970.
     cleared: dict[str, dict[str, int]] = field(default_factory=dict)
     #: Who ran from which fight, by scene id: the page's name, and the hit
-    #: points of each who has not been met again. **A name stays listed with
+    #: points of each who has not been met again, 0 for one that has had a
+    #: night to heal. **A name stays listed with
     #: none left**: somebody still got away. #2098, #2100.
     fled: dict[str, dict[str, list[int]]] = field(default_factory=dict)
     #: Fights won, by scene id. What makes a place safe to sleep in. #2030.

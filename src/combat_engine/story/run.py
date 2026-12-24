@@ -3117,9 +3117,17 @@ def field_allies(world: World, dressed: Dressed,
 
 
 def still_hurt(world: World, eid: int, hp: int) -> None:
-    """It ran with this many hit points, and nothing has healed it. #2100."""
+    """It ran with this many hit points; 0 if it has slept since. #2100."""
     health = world.need(eid, Health)
-    health.hp = min(health.hp, hp)
+    if hp:
+        health.hp = min(health.hp, hp)
+
+
+def they_sleep_too(campaign: Campaign) -> None:
+    """The party's night is a night for whoever got away as well. #2100."""
+    for away in campaign.fled.values():
+        for name, hps in away.items():
+            away[name] = [0] * len(hps)
 
 
 def turned_up(
@@ -4762,7 +4770,7 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
         return here.no_night
     # **A night is once a day, as printed, and otherwise only the page refuses
     # one.** Nothing done since the last means it is still that day. #2028.
-    if next(_back(campaign, module), ("", False)) == ("rest", True):
+    if _already_rested(campaign, module):
         return "You have already slept today."
     return ""
 
@@ -4800,6 +4808,7 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
         _out_of_the_cold(campaign, here, made)
     campaign.party.rest(extended=night)
     if night:
+        they_sleep_too(campaign)
         campaign.encounters = 0
         campaign.rests += 1
         campaign.told_worn = False
@@ -5146,6 +5155,7 @@ def step(
             # points back to one -- so without this the count would run for
             # the whole module and every later fight would claim milestones
             # the party had rested away. #968.
+            they_sleep_too(campaign)
             campaign.encounters = 0
             #: The other unit a timeline entry can be due in. Counted here
             #: rather than derived from `visited`, because deriving it would

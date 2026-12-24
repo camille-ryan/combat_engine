@@ -105161,6 +105161,40 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
              "though they are the same creature, and either may be the one that "
              "died", f"{visits}")
 
+    # -- a night heals them, five minutes doesn't, whichever way it is taken ----
+    slept = {}
+    for how in ("asked, a night", "asked, five minutes",
+                "a scene, a night", "a scene, five minutes"):
+        night = how.endswith("a night")
+        camp = mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 5, "start": "r",
+             "scenes": [{"id": "r", "kind": "rest", "name": "R", "exits": [],
+                         "extended": night}]}, Path("<driver>"))
+        mine = run_mod.begin(camp, seed=1)
+        mine.fled = {"a": {"zz one": [30, 31]}}
+        if how.startswith("asked"):
+            run_mod.rest(mine, camp, night=night)
+        else:
+            run_mod.step(mine, camp, record=False)
+        # The next room, really built.
+        mine.visited, mine.scene, mine.ended = [], "b", ""
+        begun.clear()
+        run_mod.stand, run_mod.Encounter.start = (
+            looked, start)  # ty: ignore[invalid-assignment]
+        try:
+            run_mod.step(mine, book(told), record=False)
+        finally:
+            run_mod.stand, run_mod.Encounter.start = real, opened
+        slept[how] = [(hp, most) for hp, (_, most) in
+                      zip(begun[0][2:], wounds[-1][2:], strict=True)]
+    out.that(all(len(got) == 2 and all(
+                     (hp == most) == how.endswith("a night")
+                     and (how.endswith("a night") or hp in (30, 31))
+                     for hp, most in got)
+                 for how, got in slept.items()),
+             "a night heals them as it does the party, and five minutes don't",
+             f"{slept}")
+
     # -- or they come in later, with a group that does --------------------------
     tally = []
     came_in: list[tuple[int, int]] = []
@@ -139399,6 +139433,19 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "and a second with nothing done since is the same night",
         f"{again.outcome}, nights {c.rests}",
     )
+    # Five minutes is not a day. Asked before and after a save. #2104.
+    asked = []
+    for _ in range(2):
+        asked.append((run_mod.rest(c, m).outcome,
+                      run_mod.why_not_rest(c, m, night=True),
+                      run_mod.rest(c, m, night=True).outcome, c.rests))
+        c = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+    out.that(
+        all(five != "refused" and why == "You have already slept today."
+            and night == "refused" and nights == 1
+            for five, why, night, nights in asked),
+        "nor does a short rest in between start another day", f"{asked}",
+    )
     run_mod.step(c, m, record=False)
     second = run_mod.rest(c, m, night=True)
     out.that(
@@ -150983,12 +151030,13 @@ def a_page_can_put_its_own_pillars_in_a_room(out: Result) -> None:
 
     Read off the board of a real scene as its first turn is about to start.
     """
+    import contextlib
     import copy
     from pathlib import Path
 
     from combat_engine.db import game, localisation
     from combat_engine.engine import Encounter, Side, Team
-    from combat_engine.engine.components import Position
+    from combat_engine.engine.components import Position, Trap
     from combat_engine.engine.grid import distance
     from combat_engine.engine.movement import standing_at
     from combat_engine.story import cast_list, run
@@ -151104,6 +151152,49 @@ def a_page_can_put_its_own_pillars_in_a_room(out: Result) -> None:
              and said and said == column - {11},
              "and none is by a wall that crosses the room, nor counted there",
              f"{column} {said}")
+
+    # The thing a fight is about, with a pillar exactly where it would go.
+    from combat_engine.story import objective as aims
+
+    buried = []
+    for pillar in (False, True):
+        world = board(raw(), 1)
+        world.grid.blocking.clear()
+        aim = aims.Objective(kind="carry", thing="crate")
+        middle = sorted(aims.area(world, "centre"))
+        spot = [q for q in middle if world.grid.occupant(q) is None]
+        spot = spot[len(spot) // 2]
+        if pillar:
+            world.grid.blocking.add(spot)
+        lies = world.need(aims.field_thing(world, aim, 3), Position).square
+        buried.append((lies == spot, lies in world.grid.blocking,
+                       distance(lies, spot)))
+    out.that(buried == [(True, False, 0), (False, False, 1)],
+             "a thing to fetch or guard is never inside one", f"{buried}")
+
+    # Traps go down as the first round starts. Half the floor is pillars, or
+    # missing them all would be luck.
+    worlds: list = []
+    began, spread = Encounter.start, run.pillars_of
+
+    def begin(self, *a, **k):  # noqa: ANN001, ANN002, ANN003, ANN202
+        worlds.append(self.world)
+        began(self, *a, **k)
+        raise Stop
+
+    Encounter.start = begin
+    run.pillars_of = lambda *_: [  # ty: ignore[invalid-assignment]
+        (x, y) for x in range(4, 12, 2) for y in range(12)]
+    try:
+        for seed in range(1, 9):
+            book = mod.parse(raw({"tree": 12}), Path("<driver>"))
+            with contextlib.suppress(Stop):
+                run.step(run.begin(book, seed=seed), book, record=False)
+    finally:
+        Encounter.start, run.pillars_of = began, spread
+    traps = [(world.need(e, Position).square in world.grid.blocking)
+             for world in worlds for e, _ in world.each(Trap)]
+    out.that(len(traps) > 2 and not any(traps), "nor is a trap", f"{traps}")
 
     passed = []
     for bad in ({}, {"tree": 0}, {"tree": 25}, {"tree": True}, {"": 2}, ["x"], 4):
