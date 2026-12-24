@@ -141789,7 +141789,7 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
     """A page prices its traps, and a scene could not name one. #2002.
 
     So play armed random ones, and a fight was worth less than its page says.
-    `t:140` has every number it needs. `t:142` prints no damage.
+    `t:140` has every number it needs. `t:131` prints no damage.
     """
     from copy import copy
     from pathlib import Path
@@ -141801,7 +141801,7 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
 
-    good, bare = "t:140", "t:142"
+    good, bare = "t:140", "t:131"
 
     def raw(traps: list, kind: str = "combat") -> dict:
         scene: dict = {"id": "fight", "kind": kind, "name": "F", "exits": [],
@@ -153821,7 +153821,7 @@ def a_thievery_check_takes_a_trap_out_of_action(out: Result) -> None:
     because the printed rule has three bands -- make it, miss it, miss it
     by 5 -- and a sample over a d20 would leave which band fired to luck.
     """
-    from combat_engine.content.terrain import arm
+    from combat_engine.content.terrain import arm, named_trap
     from combat_engine.engine import query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Trap
@@ -153832,7 +153832,9 @@ def a_thievery_check_takes_a_trap_out_of_action(out: Result) -> None:
     ) -> tuple[Trap, list[str], bool]:
         world, me, _ = _board("i1371p1", 3)
         x, y = world.need(me, Position).square
-        laid = arm(world, (x + gap, y), level=1, ref="audit:trap")
+        # Named, not drawn: the pool of traps with damage grew under #2005.
+        laid = arm(world, (x + gap, y), level=1, ref="audit:trap",
+                   printed=named_trap("t:262"))
         trap = world.need(laid, Trap)
         trap.found = found
         world.rng.loaded = loaded  # ty: ignore[missing-attribute]
