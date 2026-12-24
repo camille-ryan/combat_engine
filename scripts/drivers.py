@@ -74032,11 +74032,11 @@ def a_zone_may_go_unnoticed_until_a_creature_perceives_it(out: Result) -> None:
     minor action**: a creature that has spent none is noticing passively,
     which is `skills.passive`.
 
-    **And the consumer is NOT here**, which these assertions do not
-    pretend otherwise about: nothing in `policy/` avoids a hazardous zone,
-    so an enemy walks into the snare whether it has noticed it or not.
-    That is `#1388`. What is asserted here is the fact and its reader.
+    **The AI asks too.** `doctrine._enemy_zone_squares` lists the squares
+    it would rather not stand in, and a snare nobody noticed is not one of
+    them. Once an enemy notices it, it is. #1388.
     """
+    from combat_engine.engine.actions import Action
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.durations import When
     from combat_engine.engine.query import allies, enemies, notices
@@ -74086,6 +74086,34 @@ def a_zone_may_go_unnoticed_until_a_creature_perceives_it(out: Result) -> None:
     out.that(not snare.noticed,
              "and nothing is recorded, because nobody passed",
              f"{sorted(snare.noticed)}")
+
+    # -- what the AI makes of it (#1388) ---------------------------------
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType
+    from combat_engine.policy.doctrine import doctrine_features
+
+    enc = Encounter(world)
+
+    def wary(eid: int) -> float:
+        step = Action(kind="move", cost=ActionType.MOVE,
+                      dest=min(snare.squares))
+        return doctrine_features(world, enc, eid, step).get(
+            "into_enemy_zone", 0.0)
+
+    out.that(all(wary(f) == 0.0 for f in foes),
+             "**the AI walks an enemy that has not noticed the snare into"
+             " its square as if it were plain floor** (#1388)",
+             f"{[(f, wary(f)) for f in foes]}")
+    snare.noticed.add(foes[0])
+    out.that(wary(foes[0]) == 1.0 and wary(foes[1]) == 0.0,
+             "**and the one enemy that has noticed it is wary, while the"
+             " next still is not**: it is asked per creature",
+             f"{[(f, wary(f)) for f in foes]}")
+    snare.noticed.discard(foes[0])
+    snare.perception_dc, printed = 0, snare.perception_dc
+    out.that(wary(foes[0]) == 1.0,
+             "and an enemy's zone that hides from nobody is still avoided")
+    snare.perception_dc = printed
 
     # -- the other two branches, on zones built for them -----------------
     #
@@ -138088,6 +138116,56 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         f"{held}, then {five.outcome}",
     )
 
+    # -- safe once it is cleared ---------------------------------------------
+    # *"...without first having overcome every encounter in those locations,
+    # they probably won't be able to take an uninterrupted rest."* #2030.
+    held_place = {"no_night": "They will find you.",
+                  "night_after": ["f1", "f2"]}
+
+    def nights(first: str, second: str) -> list[int]:
+        """Is a night allowed after each of two fights that went like this?"""
+        m, c = start([fight(1, "f2", **held_place),
+                      fight(2, "f3", **held_place), fight(3, "")])
+        got = []
+        for n, how in (("f1", first), ("f2", second)):
+            if how:
+                here = m.scenes[n]
+                c.visited.append(n)
+                c.scene = here.exits[0]
+                run_mod.reward(c, m, here, run_mod.Step(
+                    scene=here, outcome=how))
+            c = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+            got.append(int(not run_mod.why_not_rest(c, m, night=True)))
+        return got
+    out.that(
+        (nights("won", "won"), nights("won", "lost"), nights("lost", "won"))
+        == ([0, 1], [0, 0], [0, 0]),
+        "a place whose fights are all won is safe to sleep in, saved game or "
+        "not; one still to win and it is not",
+        f"{nights('won', 'won')}, {nights('won', 'lost')}")
+    m, c = start([fight(1, "f2", no_night="They will find you.",
+                        night_after=["f1"]), fight(2, "")])
+    real_won = run_mod.step(c, m, record=False)
+    out.that(
+        c.won == ["f1"] and real_won.outcome == "won"
+        and run_mod.rest(c, m, night=True).outcome != "refused",
+        "and a fight really played and won counts", f"{c.won}")
+    c.ended = "module"
+    other = mod.parse({"id": "probe-two", "party_level": 2, "party_size": 4,
+                       "start": "f1", "scenes": [fight(1, "")]},
+                      Path("<driver>"))
+    out.that(run_mod.play_on(c, other).won == [],
+             "and it does not carry into the next adventure")
+    for bad, why in (({"night_after": ["f1"]}, "does not refuse one"),
+                     ({**held_place, "night_after": ["zz"]}, "not a fight"),
+                     ({**held_place, "night_after": ["t"]}, "not a fight")):
+        try:
+            start([fight(1, "t", **bad), talk("")])
+            said = "accepted"
+        except mod.ModuleError as exc:
+            said = str(exc)
+        out.that(why in said, f"night_after is refused: {why}", said[-160:])
+
     # -- what a lost scene cost ----------------------------------------------
     m, c = start([fight(1, "f2"), fight(2, "")])
     c.denied = True
@@ -141840,6 +141918,181 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         "not when the one who has it walks on later")
 
 
+def a_late_foe_needs_somebody_to_bring_it(out: Result) -> None:
+    """Some foes only come if others live long enough to bring them. #2018.
+
+    The claim, from a printed page: two of them go to a cage and need two
+    rounds to open it; if the party stops them, what is in it is never let
+    out. So with enough of them up it comes in its round, and otherwise never,
+    not even once the board is clear. The party is paid for it either way.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine import Ident
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import DamageApplied, TurnStart
+    from combat_engine.engine.query import alive
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.quits import Part
+
+    def foe(name: str, count: int = 1, **more: object) -> dict:
+        return {"name": name, "count": count, "role": "brute",
+                "rank": "standard", **more}
+
+    def parsed(foes: list[dict], **more: object) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 5,
+             "start": "room", "scenes": [{
+                 "id": "room", "kind": "combat", "name": "R", "exits": [],
+                 "difficulty": "standard", "foes": foes, **more}]},
+            Path("<driver>"))
+
+    def refused(foes: list[dict], **more: object) -> str:
+        try:
+            parsed(foes, **more)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    held = foe("zz held", at=3, needs={"zz keeper": 1})
+    keepers = foe("zz keeper", 2)
+    for bad, why in (
+        ([keepers, {**held, "needs": {}}], "needs is a name and how many"),
+        ([keepers, {**held, "needs": {"zz keeper": 0}}],
+         "needs is a name and how many"),
+        ([keepers, {**held, "needs": {"zz nobody": 1}}], "fewer than that"),
+        ([keepers, {**held, "needs": {"zz keeper": 3}}], "fewer than that"),
+        ([keepers, foe("zz other"), foe("zz late", at=2),
+          {**held, "needs": {"zz late": 1}}], "fewer than that"),
+        ([keepers, foe("zz other", needs={"zz keeper": 1})],
+         "needs has nothing to stop"),
+    ):
+        said = refused(bad)
+        out.that(why in said, f"needs {bad[-1]['needs']} is refused: {why}",
+                 said[-160:] or "accepted")
+    out.that("needs is for a foe" in refused(
+        [keepers], allies=[foe("zz friend", needs={"zz keeper": 1})]),
+        "an ally cannot need somebody", "")
+
+    installed = run_mod.install
+
+    def play(foes: list[dict], kill: int = 0, *, by: int = 1,
+             spare: bool = False) -> run_mod.Step:
+        """One fight. `kill` keepers die in round `by`; the rest cannot.
+
+        `spare`: no blow lands on one, or it would be back in the fight.
+        """
+        module = parsed(foes)
+
+        def rigged(world, *args, **more):  # noqa: ANN001, ANN002, ANN003, ANN202
+            done: list[int] = []
+
+            def strike(_ev: TurnStart) -> None:
+                if done or world.round < by:
+                    return
+                done.append(1)
+                named = sorted(e for e, p in world.each(Part)
+                               if p.name == "zz keeper")
+                party = next(e for e, who in world.each(Ident)
+                             if who.ref.startswith("c:"))
+                for i, eid in enumerate(named):
+                    if i < kill:
+                        world.need(eid, Health).hp = 1
+                        Cast(world, party, "drivers:needs").damage(99, on=eid)
+                        assert not alive(world, eid)
+                    else:
+                        world.need(eid, Health).hp = 900
+                for eid, part in list(world.each(Part)):
+                    if part.name == "zz wall":
+                        world.need(eid, Health).hp = 900
+
+            def soften(ev: DamageApplied) -> None:
+                part = world.get(ev.target, Part)
+                if spare and part is not None and part.name == "zz keeper":
+                    ev.amount = 0
+
+            world.bus.on(TurnStart, strike)
+            world.bus.on(DamageApplied, soften)
+            return installed(world, *args, **more)
+
+        run_mod.install = rigged  # ty: ignore[invalid-assignment]
+        cap = run_mod.MAX_ROUNDS
+        run_mod.MAX_ROUNDS = 8  # ty: ignore[invalid-assignment]
+        try:
+            return run_mod.step(run_mod.begin(module, seed=5), module,
+                                record=False)
+        finally:
+            run_mod.install = installed
+            run_mod.MAX_ROUNDS = cap  # ty: ignore[invalid-assignment]
+
+    def came(made: run_mod.Step) -> tuple[int, int, int]:
+        return (len(made.arrived), len(made.arrived_worth),
+                len(made.prevented))
+
+    made = play([keepers, held])
+    out.that(came(made) == (1, 1, 0),
+             "with both up it comes, and is paid for as an arrival",
+             f"{came(made)}")
+    made = play([keepers, held], kill=1)
+    out.that(came(made) == (1, 1, 0), "one of the two is enough for one",
+             f"{came(made)}")
+    made = play([keepers, {**held, "needs": {"zz keeper": 2}}], kill=1)
+    out.that(came(made) == (0, 0, 1), "and not enough for two",
+             f"{came(made)}")
+
+    made = play([keepers, held], kill=2)
+    plain = play([keepers, {k: v for k, v in held.items() if k != "needs"}],
+                 kill=2)
+    out.that(
+        came(plain) == (1, 1, 0) and plain.outcome == "won",
+        "the control: with nobody needed it comes though the board is clear",
+        f"{came(plain)}, {plain.outcome}")
+    out.that(
+        came(made) == (0, 0, 1) and made.outcome == "won"
+        and made.rounds < plain.rounds + 1,
+        "with both dead it never comes, and a clear board is a win",
+        f"{came(made)}, {made.outcome} in {made.rounds}")
+    out.that(
+        sum("will not come" in line for line in made.lines) == 1,
+        "the record says so, once",
+        f"{[line for line in made.lines if 'come' in line]}")
+
+    def pay(step: run_mod.Step) -> list[str]:
+        return [m.group(1) for line in step.lines
+                if (m := re.search(r"(\d+) XP.*creatures overcome", line))]
+    out.that(len(pay(made)) == 1 and pay(made) == pay(plain),
+             "stopping it pays what beating it does",
+             f"{pay(made)} against {pay(plain)}")
+
+    # One who outlasts the fight, so the board is never clear.
+    wall = foe("zz wall")
+    guard = foe("zz guard", 1)
+    made = play([keepers, wall, {**held, "every": 1, "until": 6}], kill=2)
+    out.that(came(made) == (0, 0, 0) and made.rounds > 5,
+             "a line that keeps coming is stopped too, and pays nothing",
+             f"{came(made)}, {made.rounds} rounds")
+    out.that(sum("will not come" in line for line in made.lines) == 1,
+             "and that is said once, not every round", "")
+    made = play([keepers, wall, {
+        **{k: v for k, v in held.items() if k != "at"},
+        "when": {"roll": 1}}], kill=2)
+    out.that(came(made) == (0, 0, 1),
+             "and so is one the dice would have brought", f"{came(made)}")
+    made = play([{**keepers, "quits": {"when": [{"hp": 999}],
+                                       "how": "yields"}}, wall, held],
+                spare=True)
+    out.that(came(made) == (0, 0, 1),
+             "keepers who gave up do not bring it", f"{came(made)}")
+
+    runner = {**guard, "quits": {"when": [{"left": 1}], "how": "runs"}}
+    made = play([keepers, runner, {**held, "at": 8}], kill=2)
+    out.that(len(made.quit) == 1,
+             "the last one runs, since nobody more is coming",
+             f"{made.quit}, {made.outcome}")
+
+
 def a_revisited_scene_does_not_raise_the_creatures_it_lost(
     out: Result,
 ) -> None:
@@ -144171,6 +144424,63 @@ def an_effect_is_priced_by_the_save_that_ends_it(out: Result) -> None:
         out.that(plain > 0 and abs(tough / plain - 11 / 16) < 0.01,
                  f"{what} a creature with +5 to saves is worth 11/16 as much",
                  f"{tough:.2f} of {plain:.2f}")
+
+
+def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
+    """Every power is tried on one board, so whatever a try leaves there is in the
+    next answer. Each choice is scored forwards, backwards and with nothing asked
+    before it. A shift is asked before the blow that counts squares shifted.
+    """
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.actions import legal
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+    from combat_engine.policy import threat as T
+
+    w, eid = _measured("m5444")
+    alone = T.row_damage(w, eid, "m5444a0")
+    T.clear()
+    T.row_damage(w, eid, "m5444a1")
+    after = T.row_damage(w, eid, "m5444a0")
+    out.that(0 < alone == after, "steps taken trying one power are not in the next",
+             f"alone {alone}, after a shift {after}")
+    # Some rows remember an event by its number, so no number may come round again.
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    before = len(b.bus.log)
+    T.scrub(b, me, foe)
+    out.that(len(b.bus.log) >= before > 0
+             and all(e.seq == n for n, e in enumerate(b.bus.log)),
+             "and wiping the board gives no event number out twice",
+             f"{before} events, then {len(b.bus.log)}")
+
+    pol = D.DoctrinePolicy()
+    w = story.field_encounter(1, 1, party=story.Party.of(story.PARTY, 1, seed=1)).world
+    enc = Encounter(w)
+    install(w, enc, {}, default=pol)
+    enc.start()
+    asked, wrong = 0, []
+    for _ in range(2 * len(enc.order)):
+        me = w.turn
+        if me is None:
+            break
+        todo = [a for a in legal(w, enc, me)
+                if a.available and a.kind not in ("move", "run", "shift")]
+        T.clear()
+        D.forget()
+        there = [pol.score(w, enc, me, a) for a in todo]
+        T.clear()
+        D.forget()
+        back = [pol.score(w, enc, me, a) for a in todo[::-1]][::-1]
+        for a, x, y in zip(todo, there, back, strict=True):
+            T.clear()
+            D.forget()
+            asked += 1
+            if not x == y == pol.score(w, enc, me, a):
+                wrong.append(f"{a}: {x:.3f}, {y:.3f}")
+        enc.advance()
+    out.that(asked > 100 and not wrong, "a choice scores the same whatever was scored before",
+             f"{len(wrong)} of {asked}: {wrong[:3]}")
 
 
 def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
@@ -148745,21 +149055,23 @@ def a_feat_granted_remnant_offers_pays_and_augments(out: Result) -> None:
              " rows silently miss the one boon a feat pays",
              f"{list(BOONS)}")
 
-def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
-    """A module's own creature, four levels off, is adjusted not replaced. #1031
+def a_named_creature_is_fielded_at_its_printed_level(out: Result) -> None:
+    """A module's own creature, three levels off, comes as printed. #1031
+
+    It used to be brought down to the party's level when it was out of tier.
+    Camille on `#966`: *"Still field monsters as written in modules."*
 
     `monster_math.adjust_level` has existed and been verified since `#972`
     and **nothing called it**, so a module naming a creature outside the
-    party's tier got a substitute of the right shape instead. The DMG says
-    otherwise, and narrowly: adjust by up to five levels, and past that
-    pick a different creature.
+    party's tier got a substitute of the right shape instead. Past five
+    levels the book says to pick a different creature, and that still holds.
 
     So the composition `#1031` asks for is three-way, and this asserts all
     three plus the thing that makes them mean anything -- that the delta
     reaches the board.
 
         in the party's tier        fielded as printed, no adjustment
-        out of tier, within +-5    fielded re-levelled, and said so
+        out of tier, within +-5    fielded as printed, and said so
         beyond +-5                 substituted, as before
 
     **`in_tier` is kept for the pool and dropped for the named creature**,
@@ -148825,7 +149137,7 @@ def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
              " printed level",
              f"{levels_of(same)}")
 
-    # -- out of tier, within reach: re-levelled, and said so --------------
+    # -- out of tier, within reach: as printed, and said so ---------------
     NEAR = 8                       # floor 1, so a level-11 creature is out
     gap = NEAR - LEVEL             # -3
     near = dressed(NEAR)
@@ -148837,12 +149149,12 @@ def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
     out.that(REF in near.refs,
              "so it is fielded by name rather than substituted",
              f"{near.refs}")
-    out.that(levels_of(near) == gap,
-             f"carrying exactly the gap as its adjustment, {gap}",
+    out.that(levels_of(near) == 0,
+             "at its printed level, not the party's",
              f"{levels_of(near)}")
-    out.that(any("level adjustment" in n for n in near.notes),
-             "and the module author is told it was adjusted rather than"
-             " left to infer it from a creature that looks wrong",
+    out.that(any(f"level {LEVEL}, {-gap} from the party" in n
+                 for n in near.notes),
+             "and the module author is told how far off it is",
              f"{near.notes}")
 
     # -- beyond reach: substituted, exactly as before ---------------------
@@ -148897,6 +149209,368 @@ def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
     out.that(hp1 < hp0,
              "and hit points come down, by the printed per-role table",
              f"{hp0} -> {hp1}")
+
+def foes_start_where_the_page_says(out: Result) -> None:
+    """A foe line's `stands` puts it there, and no line moves without one. #2056
+
+    Asked of a fight the campaign runner built, at the moment it starts. The
+    foes are the fixture's own, by shape and not by name.
+    """
+    import copy
+    from pathlib import Path
+
+    from combat_engine.db import game, localisation
+    from combat_engine.engine import Encounter, Ident, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.story import cast_list, run
+    from combat_engine.story import module as mod
+
+    def raw(helpers=None, room=None, many=8, big=""):  # noqa: ANN001, ANN202
+        boss = {"count": 1, "name": "zz chief", "rank": "standard",
+                "level": 3}
+        line = {"count": many, "name": big or "zz helper",
+                "rank": "standard" if big else "minion", "level": 3}
+        if helpers:
+            line["stands"] = helpers
+        scene = {"id": "f", "kind": "combat", "name": "F", "sets": "A hall.",
+                 "exits": [], "xp": 4000, "foes": [boss, line]}
+        if room:
+            scene["room"] = room
+        return {"id": "p", "party_level": 3, "party_size": 5, "start": "f",
+                "scenes": [scene]}
+
+    class Stop(Exception):
+        pass
+
+    def board(said: dict, seed: int):  # noqa: ANN202
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        seen: dict = {}
+
+        def look(self, *_a, **_k):  # noqa: ANN001, ANN002, ANN003, ANN202
+            world = self.world
+            sides = {eid: side.team for eid, side in world.each(Side)}
+            at = {eid: world.need(eid, Position).squares for eid in sides
+                  if world.get(eid, Position) is not None}
+            foes = [e for e in sorted(at) if sides[e] is Team.ENEMY]
+            seen.update(
+                boss=at[foes[0]], helpers=[at[e] for e in foes[1:]],
+                party=[at[e] for e in sorted(at) if sides[e] is Team.PC],
+                sound=all(world.grid.squares_of(e) == at[e]
+                          and all(world.grid.passable(q) for q in at[e])
+                          for e in at),
+                refs=[world.need(e, Ident).ref for e in foes])
+            raise Stop
+
+        was = Encounter.start
+        Encounter.start = look
+        try:
+            run.step(campaign, book, record=False)
+        except Stop:
+            pass
+        finally:
+            Encounter.start = was
+        return seen
+
+    def gap(a, b) -> int:  # noqa: ANN001
+        return min(distance(p, q) for p in a for q in b)
+
+    def nearest(seen: dict) -> float:
+        """How far the average helper is from the next one."""
+        h = seen["helpers"]
+        return sum(min(gap(a, b) for j, b in enumerate(h) if j != i)
+                   for i, a in enumerate(h)) / len(h)
+
+    seeds = range(1, 7)
+    plain = {s: board(raw(), s) for s in seeds}
+    out.that(all(len(p["helpers"]) == 8 for p in plain.values()),
+             "eight helpers and one more are on the board, or nothing below"
+             " means anything", f"{[len(p['helpers']) for p in plain.values()]}")
+
+    apart = {s: board(raw("spread"), s) for s in seeds}
+    out.that(all(nearest(apart[s]) > nearest(plain[s]) for s in seeds),
+             "`spread` leaves them further apart than the row they are dealt",
+             f"{[(nearest(plain[s]), nearest(apart[s])) for s in seeds]}")
+    out.that(all(min(x for h in a["helpers"] for x, _ in h) >= 8
+                 for a in apart.values()),
+             "and on their own half of the floor")
+
+    way = {s: board(raw("in the way"), s) for s in seeds}
+    out.that(all(max(x for p in w["party"] for x, _ in p)
+                 < min(x for h in w["helpers"] for x, _ in h)
+                 and max(x for h in w["helpers"] for x, _ in h)
+                 < min(x for x, _ in w["boss"]) for w in way.values()),
+             "`in the way` is between the party and the one behind",
+             f"{[(w['helpers'], w['boss']) for w in way.values()][:1]}")
+    out.that(all(max(y for h in w["helpers"] for _, y in h)
+                 - min(y for h in w["helpers"] for _, y in h) >= 8
+                 for w in way.values()),
+             "and reaches across the room, not a knot in the middle")
+    out.that(all(gap(a, b) >= 2 for w in way.values()
+                 for i, a in enumerate(w["helpers"])
+                 for b in w["helpers"][:i]),
+             "with a square between any two, so the party can still get past")
+
+    by = {s: board(raw({"beside": "zz chief"}), s) for s in seeds}
+    out.that(all(gap(h, b["boss"]) <= 2 for b in by.values()
+                 for h in b["helpers"]),
+             "`beside` is next to the one it names",
+             f"{[[gap(h, b['boss']) for h in b['helpers']] for b in by.values()]}")
+
+    for word, got in (("spread", apart), ("in the way", way), ("beside", by)):
+        out.that(all(got[s]["boss"] == plain[s]["boss"]
+                     and got[s]["party"] == plain[s]["party"]
+                     and got[s]["refs"] == plain[s]["refs"] for s in seeds),
+                 f"`{word}` moves nobody but the line that says it")
+
+    # Every size of room, with creatures of every size in it. A big one is
+    # asked for by name, read at run time and never written here.
+    called = {}
+    for want in ("large", "huge"):
+        for (ref,) in game().execute(
+                "SELECT ref FROM monster WHERE size = ? AND level BETWEEN 2"
+                " AND 8 ORDER BY ref", (want,)):
+            word = (localisation().get(ref) or {}).get("name", "")
+            if cast_list.usable(ref) and cast_list.find_by_name(word) == ref:
+                called[want] = word
+                break
+    if len(called) < 2:
+        out.skip("no localisation, so no big creature can be asked for")
+        return
+    bad, most = [], 0
+    for wide, tall, many in ((5, 5, 4), (6, 6, 12), (6, 8, 4), (8, 8, 4),
+                             (10, 10, 4), (24, 24, 4)):
+        for word in ("spread", "in the way", {"beside": "zz chief"}):
+            for big in ("", *called.values()):
+                for s in (1, 2):
+                    seen = board(raw(word, {"width": wide, "height": tall},
+                                     many, big), s)
+                    most = max(most, *map(len, seen["helpers"]))
+                    if seen["sound"]:
+                        continue
+                    row = board(raw("", {"width": wide, "height": tall},
+                                    many, big), s)
+                    if row["sound"] or row["helpers"] != seen["helpers"]:
+                        bad.append((wide, tall, word, bool(big), s))
+    out.that(most == 9, "a creature nine squares big was among them",
+             f"{most}")
+    out.that(not bad, "nobody shares a square, or stands in a wall or off the"
+             " board, in a small room or with a big creature; where the page's"
+             " way does not fit, they keep the row they were dealt", f"{bad[:4]}")
+
+    book = mod.parse(raw("spread"), Path("<driver>"))
+    campaign = run.begin(book, seed=1)
+    made = run.step(campaign, book, record=False)
+    out.that(any("the squares are ours" in n for n in made.notes),
+             "the notes say the squares are our choice", f"{made.notes}")
+
+    def refused(change) -> str:  # noqa: ANN001
+        said = raw()
+        change(said["scenes"][0]["foes"])
+        try:
+            mod.parse(said, Path("<driver>"))
+        except mod.ModuleError as no:
+            return str(no)
+        return ""
+
+    out.that("stands is" in refused(lambda f: f[1].update(stands="upstairs")),
+             "a word it does not know is refused")
+    out.that("has to be another foe" in refused(
+                 lambda f: f[1].update(stands={"beside": "zz nobody"})),
+             "so is standing beside somebody who is not there")
+    out.that("has to be another foe" in refused(
+                 lambda f: f[1].update(stands={"beside": "zz helper"})),
+             "or beside itself")
+    out.that("arrives later" in refused(
+                 lambda f: f[1].update(stands="spread", at=3)),
+             "or a place for a foe who is not here yet")
+
+
+def a_wall_across_a_room_cuts_nobody_off(out: Result) -> None:
+    """A `divided` room has a wall with ways through that everybody fits. #2056
+
+    A foe that can't reach the party isn't in the fight, and a big one does
+    not fit through a small gap. So the board of a real scene is walked, with
+    each foe's own size, from where it starts to somebody it can stand beside.
+    """
+    import copy
+    from pathlib import Path
+
+    from combat_engine.db import game, localisation
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import standing_at
+    from combat_engine.story import cast_list, run
+    from combat_engine.story import module as mod
+
+    def raw(wide, high, many=6, big="", stands=None, level=3):  # noqa: ANN001, ANN202
+        line = {"count": many, "name": big or "zz helper",
+                "rank": "standard" if big else "minion", "level": level}
+        if stands:
+            line["stands"] = stands
+        return {"id": "p", "party_level": level, "party_size": 5, "start": "f",
+                "scenes": [{
+                    "id": "f", "kind": "combat", "name": "F", "exits": [],
+                    "sets": "A hall.", "xp": 2000,
+                    "room": {"width": wide, "height": high, "kind": "divided"},
+                    "foes": [{"count": 1, "name": "zz chief", "level": 3},
+                             line]}]}
+
+    class Stop(Exception):
+        pass
+
+    def board(said: dict, seed: int):  # noqa: ANN202
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        held: list = []
+
+        def look(self, *_a, **_k):  # noqa: ANN001, ANN002, ANN003, ANN202
+            held.append(self.world)
+            raise Stop
+
+        was = Encounter.start
+        Encounter.start = look
+        try:
+            run.step(campaign, book, record=False)
+        except Stop:
+            pass
+        finally:
+            Encounter.start = was
+        return held[0]
+
+    def of(world, team):  # noqa: ANN001, ANN202
+        return [e for e, side in sorted(world.each(Side)) if side.team is team
+                and world.get(e, Position) is not None]
+
+    def walled(world, x: int) -> list[int]:  # noqa: ANN001
+        return [y for y in range(world.grid.height)
+                if (x, y) in world.grid.blocking]
+
+    def reaches(world, eid: int) -> bool:  # noqa: ANN001
+        """Can it walk, at its own size, to a square beside the party?"""
+        pos = world.need(eid, Position)
+        near = {q for e in of(world, Team.PC)
+                for q in world.need(e, Position).squares}
+        seen, todo = {pos.square}, [pos.square]
+        while todo:
+            at = todo.pop()
+            if any(distance(a, b) <= 1 for a in standing_at(pos, at)
+                   for b in near):
+                return True
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    to = (at[0] + dx, at[1] + dy)
+                    if to not in seen and all(
+                            world.grid.passable(q)
+                            for q in standing_at(pos, to)):
+                        seen.add(to)
+                        todo.append(to)
+        return False
+
+    called = {}
+    for want in ("large", "huge", "gargantuan"):
+        for (ref,) in game().execute(
+                "SELECT ref FROM monster WHERE size = ? AND level BETWEEN 2"
+                " AND ? ORDER BY ref",
+                (want, 12 if want == "gargantuan" else 8)):
+            word = (localisation().get(ref) or {}).get("name", "")
+            if cast_list.usable(ref) and cast_list.find_by_name(word) == ref:
+                called[want] = word
+                break
+    if len(called) < 3:
+        out.skip("no localisation, so no big creature can be asked for")
+        return
+
+    # One too big for any way through: the room goes undivided and says so.
+    giant = called.pop("gargantuan")
+    for late in (False, True):
+        said = raw(16, 12, 1, giant, level=10)
+        if late:
+            said["scenes"][0]["foes"][1]["at"] = 3
+        world = board(said, 1)
+        out.that(len(walled(world, 7)) < 6 and all(
+                     reaches(world, e) for e in of(world, Team.ENEMY)),
+                 "a creature sixteen squares big"
+                 + (" on its way" if late else "") + " means no wall")
+    book = mod.parse(raw(16, 12, 1, giant, level=10), Path("<driver>"))
+    made = run.step(run.begin(book, seed=1), book, record=False)
+    out.that(any("too big for a way through" in n for n in made.notes)
+             and not any("where it stands is ours" in n for n in made.notes),
+             "and the notes say why", f"{made.notes}")
+
+    # The wall of each, worked out here and not asked of the code: just short
+    # of the middle, and a way through near each end.
+    sizes = {(12, 9): 5, (13, 10): 5, (16, 12): 7, (20, 16): 9, (24, 24): 11}
+    open_wall, cut_off, wrong_side, most = [], [], [], 0
+    for (wide, high), x in sizes.items():
+        for big in ("", *called.values()):
+            for stands in (None, "in the way", "spread"):
+                for seed in range(1, 7):
+                    world = board(raw(wide, high, 6 if not big else 3, big,
+                                      stands), seed)
+                    tag = (wide, high, bool(big), stands, seed)
+                    if not (3 <= len(walled(world, x)) <= high - 6):
+                        open_wall.append(tag)
+                    foes = of(world, Team.ENEMY)
+                    most = max(most, *(len(world.need(e, Position).squares)
+                                       for e in foes))
+                    if not all(reaches(world, e) for e in foes):
+                        cut_off.append(tag)
+                    if any(q[0] < x for e in foes
+                           for q in world.need(e, Position).squares) or any(
+                               q[0] >= x for e in of(world, Team.PC)
+                               for q in world.need(e, Position).squares):
+                        wrong_side.append(tag)
+    out.that(not open_wall, "every such room has a wall, with six squares or"
+             " more open in it", f"{open_wall[:4]}")
+    out.that(most == 9, "a creature nine squares big was among the foes",
+             f"{most}")
+    out.that(not cut_off, "every foe can walk to the party, at its own size",
+             f"{len(cut_off)}: {cut_off[:4]}")
+    out.that(not wrong_side, "and starts on its own side, or in a way through",
+             f"{len(wrong_side)}: {wrong_side[:4]}")
+
+    # A dozen would fill four columns, and the fourth is past the wall.
+    crowd = [board(raw(16, 12, 19), seed) for seed in range(1, 4)]
+    out.that(all(min(q[0] for e in of(w, Team.ENEMY)
+                     for q in w.need(e, Position).squares) > 7 for w in crowd),
+             "and so does a crowd of twenty")
+
+    shut = []
+    for seed in range(1, 7):
+        world = board(raw(16, 12, 6, "", "in the way"), seed)
+        ways = [y for y in range(12) if y not in walled(world, 7)]
+        there = {q for e in of(world, Team.ENEMY)
+                 for q in world.need(e, Position).squares}
+        if not all((7, y) in there for y in ways):
+            shut.append((seed, ways, sorted(there)))
+    out.that(not shut, "six told to stand `in the way` stand in the ways"
+             " through", f"{shut[:1]}")
+
+    ended = []
+    for seed in (1, 2, 3):
+        book = mod.parse(raw(16, 12, 6, "", "in the way"), Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        made = run.step(campaign, book, record=False)
+        ended.append((made.outcome, made.rounds))
+    out.that(all(o in ("won", "lost") and r < run.MAX_ROUNDS
+                 for o, r in ended),
+             "a fight over held doorways comes to an end", f"{ended}")
+    out.that(any("where it stands is ours" in n for n in made.notes),
+             "the notes say the wall is our choice", f"{made.notes}")
+
+    for wide, high in ((11, 12), (16, 8)):
+        try:
+            mod.parse(raw(wide, high), Path("<driver>"))
+            said = ""
+        except mod.ModuleError as no:
+            said = str(no)
+        out.that("a divided room is at least" in said,
+                 f"{wide}x{high} is too small to divide, and is refused",
+                 said)
+
 
 #: Backticked words in the importer brief that sit in a closed vocabulary's
 #: own paragraph and are **not** values of it. Each is allowed for a stated
@@ -182032,6 +182706,10 @@ DRIVERS = {
         the_budget_clamps_to_what_the_database_can_field_and_says_so,
         "the budget clamps to what the database can field and says so (#963)",
     ),
+    "needs_a_bringer": (
+        a_late_foe_needs_somebody_to_bring_it,
+        "a late foe needs somebody to bring it (#2018)",
+    ),
     "waits_for": (
         a_foe_waits_for_what_the_page_says_brings_it,
         "a foe waits for what the page says brings it (#2015)",
@@ -182098,6 +182776,10 @@ DRIVERS = {
     "a_save_ends_it_sooner": (
         an_effect_is_priced_by_the_save_that_ends_it,
         "the AI asks the target's own bonus to saves (#2051)",
+    ),
+    "asked_in_any_order": (
+        a_worth_does_not_depend_on_what_was_asked_first,
+        "trying one power leaves nothing in what the next is worth (#2059)",
     ),
     "one_name_inside_another": (
         one_refs_effect_is_not_anothers,
@@ -185429,8 +186111,16 @@ DRIVERS = {
         "a feat-granted remnant is offered, pays and augments (#1034)",
     ),
     "relevel_named": (
-        a_named_creature_is_relevelled_rather_than_substituted,
-        "a module's named creature is re-levelled, not replaced (#1031)",
+        a_named_creature_is_fielded_at_its_printed_level,
+        "a module's named creature comes as printed, not brought down (#1031)",
+    ),
+    "foe_stands": (
+        foes_start_where_the_page_says,
+        "foes start where the page says they stand (#2056)",
+    ),
+    "divided_room": (
+        a_wall_across_a_room_cuts_nobody_off,
+        "a wall across a room cuts nobody off (#2056)",
     ),
     "brief_agrees": (
         the_importer_brief_and_the_parser_agree,

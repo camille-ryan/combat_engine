@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import replace
 from functools import lru_cache
 from random import Random
@@ -59,6 +60,7 @@ from random import Random
 from combat_engine.content import loader
 from combat_engine.db import game, localisation
 from combat_engine.engine.monster_math import LEVEL_REACH
+from combat_engine.engine.types import Size
 
 from . import BAND, SIDE, WORTH, budget, ceiling
 from .module import DIFFICULTY, FoeSpec, Scene
@@ -183,6 +185,17 @@ def _facts(ref: str) -> tuple[int, int, frozenset[str], str, str]:
         int(row[0] or 0), int(row[1] or 0), frozenset(words),
         (row[5] or "").strip().lower(), (row[6] or "standard").strip().lower(),
     )
+
+
+def biggest(refs: Iterable[str]) -> int:
+    """How many squares across the largest of these is. #2056."""
+    across = 1
+    for ref in refs:
+        row = game().execute(
+            "SELECT size FROM monster WHERE ref = ?", (ref,)).fetchone()
+        if row and row[0]:
+            across = max(across, Size(row[0]).squares)
+    return across
 
 
 def usable(ref: str) -> bool:
@@ -549,7 +562,7 @@ def _draw_for(
     # played all 45.
     #
     # The **name** tier is untouched by this: a creature the module
-    # named by name is still fielded out of band, re-levelled within
+    # named by name is still fielded out of band, as printed, within
     # the DMG's own reach, which is the 'as written' half of the same
     # ruling. `#1836`.
     wanted = scene.level or party_level
@@ -576,22 +589,21 @@ def _draw_for(
     # a different creature. `monster_math.LEVEL_REACH` is that ceiling and
     # it is the book's own.
     #
-    # So the order is: in tier, field it as printed; out of tier but within
-    # reach, field it re-levelled; beyond reach, substitute as before. The
-    # third case is unchanged and is still the common one -- a level-20
-    # creature for a level-3 party is not a level adjustment.
-    levels = 0
+    # **Within that reach it is fielded as printed, and its level does not
+    # move.** It used to be brought down to the party's own level when it was
+    # out of tier, so a level-15 boss met a level-10 party at 10 and a level-11
+    # one at 15. Camille on `#966`: *"Still field monsters as written in
+    # modules."* Beyond reach, substitute as before.
     if named and usable(named):
         gap = pitch_at - _facts(named)[1]
         if in_tier(named, pitch_at):
             tier, pool = BY_NAME, [named]
         elif abs(gap) <= LEVEL_REACH:
-            tier, pool, levels = BY_NAME, [named], gap
+            tier, pool = BY_NAME, [named]
             out.notes.append(
                 f"{scene.id}: the creature written for {spec.name!r} is "
                 f"level {_facts(named)[1]}, {abs(gap)} from the party -- "
-                f"fielding it at {party_level} by the DMG's level "
-                f"adjustment rather than substituting"
+                "fielded as the page has it"
             )
         else:
             out.notes.append(
@@ -602,7 +614,7 @@ def _draw_for(
             )
     # **No out-of-tier branch here.** `#1031` made the in-tier test one of
     # three cases and gave each its own note, so a creature outside the
-    # tier is already answered above -- re-levelled within `LEVEL_REACH`,
+    # tier is already answered above -- as printed within `LEVEL_REACH`,
     # substituted past it. The branch that used to sit here repeated
     # `named and usable(named)` verbatim and could never be reached; making
     # it reachable would print a second note contradicting the right one.
@@ -652,15 +664,8 @@ def _draw_for(
         if tier == BY_SHAPE
         else Reflavour(name=spec.name)
     )
-    # **The level delta is carried whichever tier found the creature**, so
-    # a re-levelled by-name creature keeps its cosmetic reflavour and gains
-    # the one mechanical thing the module did ask for. `themed` builds the
-    # shape-tier flavour and never sets this, because a creature drawn from
-    # the pool was already chosen near the party's level.
-    if levels:
-        flavour = replace(flavour, levels=levels)
-    # **Carried whichever tier found the creature**, like `levels` above and
-    # for the same reason: a card the module asked for is the one mechanical
+    # **Carried whichever tier found the creature**: a card the module asked
+    # for is the one mechanical
     # thing it *stated*, so a by-name creature keeps its cosmetic reflavour
     # and still gains it. `themed` never sets this -- it builds the shape
     # tier from words, and a card is not a word. #985.
@@ -668,6 +673,8 @@ def _draw_for(
         flavour = replace(flavour, powers=spec.powers)
     if spec.quits:
         flavour = replace(flavour, quits=spec.quits)
+    if spec.stands:
+        flavour = replace(flavour, stands=spec.stands)
     return pool, flavour
 
 
@@ -881,7 +888,8 @@ def resolve(
             out.waves.append(Wave(
                 at=spec.at, every=spec.every, until=spec.until,
                 refs=picked, flavour=flavour, worth=spec.worth,
-                name=spec.name, when=spec.when, says=spec.says))
+                name=spec.name, when=spec.when, needs=spec.needs,
+                says=spec.says))
             unpaid = sum(float(_facts(r)[0]) for r in picked)
             if spec.worth:
                 # A wave that earns XP is paid for out of the budget, the

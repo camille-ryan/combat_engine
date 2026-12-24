@@ -1846,6 +1846,31 @@ CHAMBERS = (
 FLOOR = Shape(16, 12)
 
 
+def wall_at(shape: Shape) -> int:
+    """The column a divided room's wall stands in. #2056."""
+    return shape.width // 2 - 1
+
+
+#: How wide each way through a divided room's wall is, in squares.
+WAY = 3
+
+
+def ways_through(shape: Shape) -> list[list[tuple[int, int]]]:
+    """The gaps in a divided room's wall, and none in any other room. #2056.
+
+    **`WAY` squares each**, because a creature three squares across does not
+    fit through less and a foe that starts cut off is not in the fight. Two
+    of them, and a third in a room tall enough to leave wall between.
+    """
+    if shape.kind != "divided":
+        return []
+    x, high = wall_at(shape), shape.height
+    tops = [1, high - WAY - 1]
+    if high >= 16:
+        tops.insert(1, high // 2 - 1)
+    return [[(x, y) for y in range(top, top + WAY)] for top in tops]
+
+
 def corners_of(shape: Shape) -> set[tuple[int, int]]:
     """The blocking squares that make a room this shape.
 
@@ -1857,6 +1882,10 @@ def corners_of(shape: Shape) -> set[tuple[int, int]]:
     """
     if shape.kind == "rectangle":
         return set()
+    if shape.kind == "divided":
+        x = wall_at(shape)
+        ways = {sq for way in ways_through(shape) for sq in way}
+        return {(x, y) for y in range(shape.height)} - ways
     cut = max(1, min(shape.width, shape.height) // 4)
     blocked: set[tuple[int, int]] = set()
     which = (
@@ -2074,6 +2103,12 @@ def field_encounter(
     # **`level=` matters**: `dress` takes it to decide what a trap on this board
     # is worth, and one of the two copies this replaces did not pass it.
     terrain.dress(world, seed, level=level, traps=traps)
+    if room.kind == "divided":
+        # No pillar near the wall, or a big creature can't get to a way through.
+        wall = corners_of(room)
+        world.grid.blocking -= {
+            sq for sq in world.grid.blocking
+            if sq not in wall and abs(sq[0] - wall_at(room)) <= 3}
 
     clamped: list[str] = []
     stood: list[tuple[str, int]] = []
@@ -2145,6 +2180,10 @@ def field_encounter(
         for eid in list(world.entities)
         if (spot := world.get(eid, Position)) is not None
     }
+    if room.kind == "divided":
+        # Their own side of the wall, however many of them there are.
+        standing_now |= {(x, y) for x in range(wall_at(room) + 1)
+                         for y in range(room.height)}
     facing = line_up(enemy_at, len(pool), room, inward=-1,
                      taken=standing_now)
     for i, ref in enumerate(pool):

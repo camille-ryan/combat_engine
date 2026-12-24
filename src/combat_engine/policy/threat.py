@@ -65,6 +65,7 @@ from combat_engine.engine.components import (
     Side,
 )
 from combat_engine.engine.durations import When, keywords_of
+from combat_engine.engine.events import Note
 from combat_engine.engine.query import alive, creatures
 from combat_engine.engine.types import (
     ActionType,
@@ -359,9 +360,11 @@ def _level_of(world: Any, eid: int) -> int:
 
 @dataclass
 class _Unspent:
-    """What a creature on a measuring board had left before anything was measured."""
+    """How a measuring board stood before anything was measured on it."""
 
     powers: Powers
+    #: How much of its log is forgotten. A row that reads how far it has come reads it.
+    told: int
 
 
 def _roll_here(w: Any, me: int) -> None:
@@ -452,7 +455,7 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         place(w, foe, HOME[1])
         had = w.get(me, Powers)
         if had is not None:
-            w.add(me, _Unspent(copy.deepcopy(had)))
+            w.add(me, _Unspent(copy.deepcopy(had), len(w.bus.log)))
         # It moves as it would in the fight, or it walks off and swings at nobody.
         w.decider = partial(DoctrinePolicy().decide, w)
     except Exception:
@@ -571,6 +574,13 @@ def scrub(w: Any, me: int, foe: int) -> None:
     kept = w.get(me, _Unspent)
     if kept is not None:
         w.add(me, copy.deepcopy(kept.powers))
+        # Blanked and not cut: some rows remember an event by its number, and a cut
+        # would hand the same number out twice.
+        log = w.bus.log
+        for n in range(kept.told, len(log)):
+            log[n] = Note(text="")
+            log[n].seq = n
+        kept.told = len(log)
     # A push or a slide moves them, and the next row would then be measured at a
     # different range -- which silently changes whether it can reach at all.
     place(w, me, HOME[0])
@@ -1107,6 +1117,10 @@ def _baseline_hit(world: Any, eid: int, ref: str) -> float | None:
     """
     from combat_engine.engine.dsl import get
 
+    store = memo(world, ROWS)
+    key = (eid, ref, "to hit")
+    if key in store:
+        return store[key]
     boards = memo(world, BOARDS)
     made = boards.get(eid)
     if made is None:
@@ -1115,9 +1129,11 @@ def _baseline_hit(world: Any, eid: int, ref: str) -> float | None:
             return None
         boards[eid] = made
     w, me, foe = made
+    # Whatever was tried last may have left something that helps or hinders.
+    scrub(w, me, foe)
     p = get(ref)
-    return p.hit_chance(w, me, foe) if p is not None else None
-
+    got = store[key] = p.hit_chance(w, me, foe) if p is not None else None
+    return got
 
 
 def row_types(ref: str) -> tuple[DamageType, ...]:
