@@ -1,0 +1,82 @@
+# Do smarter monsters make the day too hard?
+
+Written before any of its days were played. #2006.
+
+## What changed
+
+Many monsters never used their best attack. The AI thought it was worth nothing.
+Four fixes: #2004, #2013, #2006, #2014.
+
+Mostly monsters gain. 295 monster powers were touched, on 283 monsters. For heroes, about
+80 of 2,999 powers changed price, and most went down.
+
+## The run
+
+| | |
+|---|---|
+| Before | `7a1fa350`: has #1988 and #2003, not the four |
+| After | the end of the chain, `through-another` |
+| Days | 200 at each of levels 1, 5 and 10, so 600 each way |
+| Seeds | 31,000,000 up, by 100. The first 66 a level are part 1's days |
+| Day sizes | `selfplay.FAIR`, which the party is meant to clear about half the time |
+| Where | the desktop. Similar days ran at about 15 a minute, so about 80 minutes |
+
+Both sides get the fixes, as they would in play. So it says how the day changes. It does
+not say how much came from the heroes and how much from the monsters.
+
+## What is counted
+
+* **Days lost**, out of 100. This decides.
+* Surges spent, and heroes dropped. Reported, and they decide nothing.
+
+If a third of the days come out differently, the answer is good to about 5 days in 100.
+
+## No line decides anything
+
+This had a line at 10 more days lost in 100. Camille dropped it, 2026-12-23:
+
+> *"A fully resourced party using optimal tactics should always beat a level appropriate
+> challenge. That said, don't peg tests to it. If I'm not mistaken we are still working on
+> BOTH sides, and so it's hard to assess progress? Let everyone use their full suite of
+> abilities."*
+
+So this run is reported and decides nothing. It started before that was said. The four runs
+below answer the better question.
+
+## The heroes are weak ones
+
+Added before the run. Many dealt heroes hold a net or a whip over a better weapon (#2022,
+being fixed). Both sides of this run have the same heroes, so the comparison is fair. But
+how hard a day is will move once that is fixed. So the result is "with weak heroes", and no
+fight size is proposed from it. The "after" side is played again on the fixed heroes first.
+
+Also missing: a power that lets an ally attack (#2020, 32 monster powers), a trample that
+picks its own distance (#2021), and a rogue's once-a-turn extra damage (#2033).
+
+## Next: four runs, one side at a time
+
+Not started. It waits for #2022.
+
+| heroes' AI | monsters' AI | |
+|---|---|---|
+| old | old | the start |
+| old | new | what the monsters gained |
+| new | old | what the heroes gained |
+| new | new | play as it will be |
+
+* **Old** is the yardstick: the AI of `a25d69ba`, which `scripts/frozen.py` loads. Rules,
+  heroes and monsters are today's for all four. That file says when it may be replaced.
+* **New** is the end of this chain, by commit, written here before the start.
+* 200 days at each of levels 1, 5 and 10, so 600 a run and 2,400 in all. The same days in
+  all four. Seeds 32,000,000 up, by 100. None are added afterwards.
+* Shown: days lost, surges' worth, rounds a fight, heroes dropped, time a turn.
+
+**How small a gap it can show**, from 1,200 such days on #1988:
+
+| | likely range | a real gap this big shows up 4 times in 5 |
+|---|---|---|
+| days lost, of 100 | give or take 4 | 6 |
+| surges' worth a day, of about 98 | give or take 4 | 5 to 6 |
+
+A gap inside its likely range is called "too few days to tell", not a gain and not "no
+change". Each level is shown, but has a third of the days: only about 10 in 100 would show.

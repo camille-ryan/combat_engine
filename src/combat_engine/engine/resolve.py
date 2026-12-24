@@ -972,7 +972,11 @@ def attack(
             branch=branch, among=among,
         )
 
-        d20 = world.rng.d20()
+        def need() -> tuple[int, int]:
+            return (defence(world, target, vs, ctx) - bonus - situational,
+                    _mods(world, attacker, "crit_range", ctx))
+
+        d20 = world.rng.to_hit(need)
         natural = d20.total
         result.rolls.append(natural)
         # "Make the attack roll twice and use either result" is printed on
@@ -980,7 +984,7 @@ def attack(
         # can arrange afterwards: by the time `c.strike` has returned the
         # first roll has already decided hit or miss and paid out its riders.
         if keep:
-            again = world.rng.d20().total
+            again = world.rng.to_hit(need).total
             result.rolls.append(again)
             natural = min(natural, again) if keep == "worst" else max(natural, again)
         total = natural + bonus + situational
@@ -1493,16 +1497,18 @@ def _long_range(
     if p.reach_of(branch).kind != "ranged":
         return 0
     gear = world.get(attacker, Gear)
-    weapon = gear.ranged if gear is not None else None
-    if weapon is None or weapon.ranged is None:
+    weapon = gear.aimed if gear is not None else None
+    # What fires, or else what is thrown: the same order `dsl` takes the range in.
+    band = (weapon.ranged or weapon.thrown) if weapon is not None else None
+    if band is None:
         return 0
-    normal = weapon.ranged[0] + _stretched(
+    normal = band[0] + _stretched(
         world, attacker, "ranged",
         {**ctx, "power": power, "range_kind": "ranged"},
         # The weapon's own short range is the base a doubling scales, so
         # the long-range penalty moves with the card rather than being
         # worked out from the printed number while the attack uses another.
-        printed=weapon.ranged[0],
+        printed=band[0],
     )
     if distance_between(world, attacker, target) <= normal:
         return 0

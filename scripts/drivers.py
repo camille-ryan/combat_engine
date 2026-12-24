@@ -101844,9 +101844,9 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
     out.that(during > without == over,
              "a bonus gained in the fight is seen at the next decision, and one"
              " that has ended is not", f"{without}, {during}, {over}")
-    out.that(same == rate < risen,
-             "what depends on the moment as well is read once a round, and has it"
-             " the round after", f"{rate}, {same}, {risen}")
+    out.that(rate < same == risen,
+             "what depends on the moment as well has it at the next decision, and"
+             " the same the round after", f"{rate}, {same}, {risen}")
     threat.clear()
 
     # A creature that ran is as dangerous as ever by its own next turn.
@@ -142836,6 +142836,382 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     )
 
 
+def _measured(monster: str) -> tuple[Any, int]:
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+
+    w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+    return w, loader.spawn(w, monster, (4, 6))
+
+
+def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> None:
+    """Set against really using each power on the same board. One swings twice
+    where it stands, one swings, moves and swings again, two move and then swing.
+    Two leave ongoing damage by the power they swing with, one by its own body.
+    """
+    from combat_engine.engine import Rng
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.policy import threat as T
+
+    for monster, ref in (("m3472", "m3472a2"), ("m1173", "m1173a1"), ("m396", "m396a6"),
+                         ("m4305", "m4305a2"), ("m2097", "m2097a2"),
+                         ("m2093", "m2093a1"), ("m6655", "m6655a6")):
+        w, eid = _measured(monster)
+        row = get(ref)
+        if row is None or row.body is None:
+            out.that(False, f"{ref} can be used")
+            continue
+        said = []
+        for _ in range(3):
+            T.memo(w, T.ROWS).clear()
+            said.append(T.row_damage(w, eid, ref))
+        out.that(len(set(said)) == 1, f"{ref} is worth the same each time it is asked",
+                 f"{said}")
+        b, me, foe = T.memo(w, T.BOARDS)[eid]
+        b.rng = Rng(7)
+        dealt: list[int] = []
+        b.bus.on(DamageApplied, lambda ev, me=me, dealt=dealt: dealt.append(
+            ev.amount if ev.source == me != ev.target else 0))
+        tries, burn = 600, 0
+        for _ in range(tries):
+            T.scrub(b, me, foe)
+            row.body(Cast(world=b, me=me, ref=ref, target=foe, targets=[foe]))
+            burn += sum(e.ongoing[0] for e in b.effects.of(foe) if e.ongoing)
+        # A save is 10 or more on the die, so a burn lasts 20/11 turns.
+        real = (sum(dealt) + burn * 20 / 11) / tries
+        out.that(real > 0 and abs(said[0] - real) < 0.12 * real,
+                 f"{ref} is worth what it does on average",
+                 f"said {said[0]:.2f}, did {real:.2f}")
+
+    plain, asked = Rng(5), Rng(5)
+    out.that([plain.d20().total for _ in range(50)]
+             == [asked.to_hit(lambda: (11, 0)).total for _ in range(50)],
+             "and in a fight the die is the one it always was")
+
+
+def the_ai_is_paid_for_a_blow_that_names_no_target(out: Result) -> None:
+    """Paid near an enemy and not far from one, however dear the power is. What
+    deals nothing is never paid, whoever is beside it.
+    """
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def paid(monster: str, ref: str, gap: int) -> tuple[float | None, float]:
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+        eid = loader.spawn(w, monster, (2, 6))
+        dummy.spawn(w, 5, (2 + gap, 6), team=Team.PC)
+        enc = Encounter(w)
+        enc.start()
+        w.turn = eid
+        got = [D.doctrine_features(w, enc, eid, x).get("hp_swing", 0.0)
+               for x in legal(w, enc, eid) if x.ref == ref]
+        return (max(got, key=abs) if got else None), T.row_damage(w, eid, ref)
+
+    for monster, ref, near in (("m396", "m396a6", 3), ("m5331", "m5331a2", 3),
+                               ("m1279", "m1279a1", 1)):
+        close, worth = paid(monster, ref, near)
+        far, _ = paid(monster, ref, 14)
+        out.that(worth > 0 and close is not None and close > 0,
+                 f"{ref} is paid for with an enemy {near} off", f"{close} of {worth}")
+        out.that(far == 0, f"{ref} is not paid for with nobody in reach", f"{far}")
+    still, _ = paid("m1279", "m1279a1", 3)
+    out.that(still == 0, "nor is one that swings before it moves, at 3 squares", f"{still}")
+    for monster, ref, what in (
+            ("m1104", "m1104a7", "a heal"), ("m135", "m135a3", "a heal"),
+            ("m1002", "m1002a4", "a shift"), ("m1007", "m1007a5", "a shift"),
+            ("m1000", "m1000a2", "a bonus"), ("m1003", "m1003a5", "a bonus"),
+            ("m3440", "m3440a2", "a summons that hurts its user")):
+        got, _ = paid(monster, ref, 1)
+        out.that(got == 0, f"{ref}, {what}, is not paid for as a blow", f"{got}")
+
+
+def one_refs_effect_is_not_anothers(out: Result) -> None:
+    """`m1091a10` begins with `m1091a1`, and only the first lays anything."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.policy import doctrine as D
+
+    w, eid = _measured("m134")
+    Cast(world=w, me=eid, ref="m1091a10").bonus("reach", 2, on=eid, until=When.ENCOUNTER)
+    laid = [e.label for e in w.effects.of(eid)]
+    out.that(D.running(w, eid, "m1091a10"), "what a power laid is seen as running", f"{laid}")
+    out.that(not D.running(w, eid, "m1091a1"), "and not as another power's", f"{laid}")
+
+
+def a_power_that_charges_is_worth_what_its_charge_does(out: Result) -> None:
+    """Nobody charges the enemy beside them, and the measuring board starts there.
+    A power that swings where it stands must not be given the room.
+    """
+    from combat_engine.engine.query import distance_between
+    from combat_engine.policy import threat as T
+
+    for monster, ref in (("m2096", "m2096a1"), ("m3539", "m3539a3"),
+                         ("m3544", "m3544a1"), ("m3562", "m3562a1")):
+        w, eid = _measured(monster)
+        out.that(T.row_damage(w, eid, ref) > 0, f"{ref} charges, and is worth something",
+                 f"{T.row_damage(w, eid, ref)}")
+    w, eid = _measured("m2096")
+    T.row_damage(w, eid, "m2096a0")
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    out.that(distance_between(b, me, foe) == 1, "a plain blow is still tried side by side")
+
+
+def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
+    from combat_engine.policy import threat as T
+
+    for monster, ref in (("m6570", "m6570a3"), ("m2870", "m2870a4"), ("m2095", "m2095a3")):
+        w, eid = _measured(monster)
+        out.that(T.row_damage(w, eid, ref) == 0, f"{ref} hurts only its user, so it deals 0",
+                 f"{T.row_damage(w, eid, ref)}")
+    w, eid = _measured("m3472")
+    out.that(T.row_damage(w, eid, "m3472a2") > 0, "and one that hurts an enemy still deals")
+
+
+def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None:
+    """What a power is worth is kept, so each answer is set against one asked with
+    nothing kept. The numbers must also differ, or nothing here was tested.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.types import Condition, Team
+    from combat_engine.policy import threat as T
+
+    w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+    me = chargen.spawn(w, chargen.Character(
+        "fighter", 1, [], build="great-weapon", race="r5"), (4, 6))
+    foe = dummy.spawn(w, 1, (5, 6), team=Team.ENEMY)
+    gear = w.need(me, Gear)
+    gear.weapons[:] = [replace(chargen.PRINTED[r]) for r in ("w3610", "w3594")]
+    gear.stowed.clear()
+    gear.stowed.add("w3594")
+    gear.shield = 0
+    Encounter(w).start()
+    w.turn = me
+
+    def ask() -> tuple[float, float]:
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        kept = T.row_damage(w, me, "mba")
+        T.clear()
+        T.keep_up(w)
+        return kept, T.row_damage(w, me, "mba")
+
+    sound, _ = ask()
+    c = Cast(world=w, me=foe, ref="drv")
+    c.condition(Condition.WEAKENED, on=me, until=When.ENCOUNTER)
+    weak, fresh = ask()
+    out.that(weak == fresh != sound, "weakened, its swing is worth less",
+             f"{sound}, kept {weak}, fresh {fresh}")
+    gear.stowed.discard("w3594")
+    gear.stowed.add("w3610")
+    small, fresh = ask()
+    out.that(small == fresh != weak, "with a dagger drawn, what the dagger does",
+             f"kept {small}, fresh {fresh}")
+
+    def kept() -> bool:
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        return (me, "mba") in T.memo(w, T.ROWS)
+
+    out.that(kept(), "with nothing changed, the worth is kept")
+    body = w.need(me, Health)
+    body.hp -= 1
+    out.that(kept(), "and with a scratch, still kept")
+    body.hp = body.max_hp // 2
+    out.that(not kept(), "and once bloodied, it is asked again")
+
+    ask()
+    c.penalty("will", 2, on=me, until=When.ENCOUNTER)
+    out.that(kept(), "an effect that touches no attack leaves it kept")
+
+    # A penalty that asks about the fight, so its answer changes by itself.
+    stands = [False]
+    c.penalty("attack", 4, on=me, until=When.ENCOUNTER, when=lambda ctx: stands[0])
+    before, _ = ask()
+    stands[0] = True
+    after, fresh = ask()
+    out.that(after == fresh < before, "a penalty that starts to apply is noticed",
+             f"{before}, kept {after}, fresh {fresh}")
+
+
+def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
+    """Asked in one round, with a hero walking up to the target in between.
+
+    Each price is set against one asked with nothing remembered, through
+    `weighed`, which is what every choice is scored by.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.movement import teleport
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine
+    from combat_engine.policy import threat as T
+
+    w = World(bus=Bus(), grid=Grid(30, 12), rng=Rng(1))
+    me = chargen.spawn(w, chargen.Character(
+        "fighter", 1, ["f963"], build="great-weapon", race="r5"), (4, 6))
+    friend = chargen.spawn(w, chargen.Character(
+        "fighter", 1, [], build="great-weapon", race="r5"), (1, 1))
+    foe = loader.spawn(w, "m134", (8, 6), team=Team.ENEMY)
+    gear = w.need(me, Gear)
+    gear.weapons[:] = [replace(chargen.PRINTED["w3660"])]
+    gear.stowed.clear()
+    gear.shield = 0
+    enc = Encounter(w)
+    enc.start()
+    w.turn = me
+    who = doctrine.DoctrinePolicy()
+
+    def price() -> float:
+        throw = next(a for a in actions.legal(w, enc, me) if a.ref == "rba")
+        return who.weighed(w, enc, me, throw).get("hp_swing", 0.0)
+
+    def both() -> tuple[float, float]:
+        kept = price()
+        T.clear()
+        return kept, price()
+
+    # Far away, with nobody near: the slow keeps it out of reach.
+    teleport(w, me, (3, 6))
+    far = both()
+    out.that(abs(far[0] - far[1]) < 1e-6 and far[0] > 0,
+             "premise: with nobody beside it the price is the fresh one", f"{far}")
+    round_was = w.round
+    teleport(w, friend, (9, 6))
+    near = both()
+    out.that(w.round == round_was, "premise: the same round")
+    out.that(abs(near[0] - near[1]) < 1e-6,
+             "a hero walks up to it and the price is the fresh one", f"{near}")
+    out.that(near[0] != far[0], "and it is a different price", f"{far[0]} {near[0]}")
+
+    # -- and somebody who drops is nobody to stand near --------------------
+    out.that(friend in doctrine.foes(w, foe), "premise: the monster counts that hero")
+    w.need(friend, Health).hp = -999
+    w.bus.emit(Note(text="-"))
+    T.keep_up(w)
+    out.that(friend not in doctrine.foes(w, foe), "and not once it is down")
+
+    # -- nothing moved, so nothing is worked out again ---------------------
+    price()
+    kept = dict(T.memo(w, T.ROUND_OF))
+    w.bus.emit(Note(text="-"))
+    T.keep_up(w)
+    out.that(bool(kept) and T.memo(w, T.ROUND_OF) == kept,
+             "with nobody moving, what was worked out is kept", f"{len(kept)} kept")
+
+
+def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
+    """The book, on both numbers a weapon prints: past the second a square "can't
+    be targeted", and past the first the attack "takes a -2 penalty". For a thrown
+    weapon as for one that fires.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.types import Team
+
+    def board(*arms: str, away: tuple[int, ...]):  # noqa: ANN202
+        w = World(bus=Bus(), grid=Grid(44, 12), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character(
+            "fighter", 1, [], build="great-weapon", race="r5"), (2, 6))
+        foes = {dummy.spawn(w, 1, (2 + n, 6 + (i % 5) - 2), team=Team.ENEMY): n
+                for i, n in enumerate(away)}
+        gear = w.need(me, Gear)
+        gear.weapons[:] = [replace(chargen.PRINTED[ref]) for ref in arms]
+        gear.stowed.clear()
+        gear.shield = 0
+        enc = Encounter(w)
+        enc.start()
+        w.turn = me
+        return w, enc, me, foes
+
+    def bonus(*arms: str, away: int) -> int:
+        w, _enc, me, foes = board(*arms, away=(away,))
+        mark = len(w.bus.log)
+        use(w, me, "rba", targets=list(foes), spend=False)
+        rolled = next(e for e in w.bus.log[mark:] if type(e).__name__ == "AttackRolled")
+        return rolled.total - rolled.natural
+
+    SWORD, LONG = "w3610", "w3630"
+    for arms, normal, far in (
+            ((SWORD, "w3660"), 2, 5), (("w3594",), 5, 10),
+            (("w3661",), 4, 8), ((LONG,), 15, 30), ((LONG, "w3594"), 15, 30)):
+        what = " and ".join(arms)
+        ref = arms[0] if arms[0] != SWORD else arms[1]
+        card = chargen.PRINTED[ref]
+        out.that((card.ranged or card.thrown) == (normal, far),
+                 f"premise: {ref} prints {normal} and {far}",
+                 f"{card.ranged} {card.thrown}")
+        w, enc, me, foes = board(*arms, away=(normal, normal + 1, far, far + 1))
+        seen = {foes[a.targets[0]] for a in actions.legal(w, enc, me)
+                if a.ref == "rba"}
+        out.that(seen == {normal, normal + 1, far},
+                 f"with {what} it can be aimed {far} squares and not {far + 1}",
+                 f"{sorted(seen)}")
+        near, past = bonus(*arms, away=normal), bonus(*arms, away=normal + 1)
+        out.that(near - past == 2, f"and is at -2 from {normal + 1}", f"{near} {past}")
+
+
+def a_card_cannot_order_terrain_to_attack(out: Result) -> None:
+    """`m4008a4`: "an enemy starts its turn within 2 squares", and must attack.
+
+    A trap with an initiative starts turns too, and has no ability scores.
+    Asked with a hero as well, or a row that never fired would pass.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader, terrain
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Stats
+    from combat_engine.engine.events import AttackRolled, PowerUsed, TurnStart
+    from combat_engine.engine.types import Team
+
+    def swings(trap: bool) -> tuple[bool, int, bool]:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character(
+            "fighter", 10, [], build="great-weapon", race="r5"), (5, 5))
+        loader.spawn(w, "m4008", (5, 7), team=Team.ENEMY)
+        loader.spawn(w, "m4008", (6, 6), team=Team.ENEMY)
+        Encounter(w).start()
+        who = terrain.put(w, (5, 6), kind="object") if trap else hero
+        w.turn = who
+        mark = len(w.bus.log)
+        w.bus.emit(TurnStart(actor=who, round=1))
+        now = w.bus.log[mark:]
+        fired = any(isinstance(e, PowerUsed) and e.power == "m4008a4" for e in now)
+        made = sum(isinstance(e, AttackRolled) and e.attacker == who for e in now)
+        return fired, made, w.get(who, Stats) is not None
+
+    fired, made, able = swings(trap=False)
+    out.that(fired and made > 0 and able, "a hero starting its turn there is made to swing",
+             f"fired {fired}, {made} swings")
+    fired, made, able = swings(trap=True)
+    out.that(fired and not able, "premise: the card answers terrain's turn as well,"
+             " and terrain has no scores", f"fired {fired}")
+    out.that(made == 0, "and terrain makes no attack", f"{made} swings")
+
+
 def a_weapon_pays_for_its_own_hits_and_not_the_other_hands(out: Result) -> None:
     """`f963`: you "hit with a weapon attack using a net". `f959`: "with your bola".
     `f967`: "with a whip". Each in one hand, with a longsword in the other.
@@ -180183,6 +180559,42 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "an_attack_through_another_is_averaged": (
+        an_attack_made_through_another_power_is_worth_its_average,
+        "a power that attacks through another is worth what it does on average (#2004)",
+    ),
+    "a_charge_needs_room": (
+        a_power_that_charges_is_worth_what_its_charge_does,
+        "a power that begins with a charge is worth something (#2039)",
+    ),
+    "one_name_inside_another": (
+        one_refs_effect_is_not_anothers,
+        "a power is not already on because one with a longer ref is (#2038)",
+    ),
+    "a_blow_that_names_nobody_is_paid_for": (
+        the_ai_is_paid_for_a_blow_that_names_no_target,
+        "a power that picks its own victim is paid for what it does from here (#2006)",
+    ),
+    "a_price_paid_is_not_dealt": (
+        what_a_power_costs_its_user_is_not_damage_dealt,
+        "damage a power does to its own user is not counted as dealt (#2013)",
+    ),
+    "worth_follows_the_creature": (
+        a_powers_worth_is_measured_again_when_its_owner_changes,
+        "weakened, bloodied or holding something else, a power is worth something else (#2003)",
+    ),
+    "prices_follow_moves": (
+        the_ai_prices_a_slow_by_where_everybody_is_now,
+        "a slow is worth nothing once a hero is beside its target, in the same round (#1988)",
+    ),
+    "as_far_as_the_weapon": (
+        a_ranged_basic_attack_goes_as_far_as_its_weapon,
+        "a ranged basic attack reaches the weapon's long range, at -2 past the normal (#1987)",
+    ),
+    "terrain_cannot_be_ordered": (
+        a_card_cannot_order_terrain_to_attack,
+        "terrain takes turns, and a card answering one cannot make it swing (#1992)",
     ),
     "hit_with_it": (
         a_weapon_pays_for_its_own_hits_and_not_the_other_hands,

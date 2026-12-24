@@ -723,6 +723,7 @@ BEST = "best"
 #: Cover from the nearest enemy, per (round, creature, square). 29,798 calls
 #: for 3.6 seconds, and `Grid.cover` traces corner to corner each time.
 COVER = "cover"
+T.PLACED |= {FOES, BEST, COVER}
 
 def _round(world: Any) -> int:
     return getattr(world, "round", 0)
@@ -833,6 +834,11 @@ def stance_value(world: Any, actor: int, ref: str) -> float:
     return worth
 
 
+def _laid_by(label: str, ref: str) -> bool:
+    """`a1 attack+2` is `a1`'s, and `a10 reach+2` is not. #2038."""
+    return label.startswith(ref) and not label[len(ref):len(ref) + 1].isalnum()
+
+
 def running(world: Any, actor: int, ref: str) -> bool:
     """Is what this row lays already in place on this creature?
 
@@ -849,13 +855,13 @@ def running(world: Any, actor: int, ref: str) -> bool:
     rows tagged with `Keyword.STANCE`, and this row's keywords are empty while its
     body calls `c.stance`, so that guard could not see it either.
     """
-    if any(eff.label.startswith(ref) for eff in world.effects.of(actor)):
+    if any(_laid_by(eff.label, ref) for eff in world.effects.of(actor)):
         return True
     for _, zone in world.zones.all():
         if zone.owner == actor and zone.label == ref:
             return True
     stance = world.effects.stance_of(actor)
-    return stance is not None and stance.label.startswith(ref)
+    return stance is not None and _laid_by(stance.label, ref)
 
 
 def _square_of(world: Any, eid: int) -> Any:
@@ -1568,6 +1574,27 @@ def _finishes(world: Any, target: int, ref: str) -> float:
     return float(health.max_hp) if health is not None else 0.0
 
 
+def _aimed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
+    """Who this would hit, and how much of its worth it does from here.
+
+    A row that attacks inside its body can name nobody, or name only its user, and
+    was then paid nothing for the blow. It is paid for the nearest enemy. #2006.
+    """
+    from combat_engine.engine.query import distance_between
+
+    named = [(t, 1.0) for t in action.targets]
+    p = get(action.ref) if action.ref else None
+    if (p is None or p.attack is not None or any(t != actor for t in action.targets)
+            or T.row_damage(world, actor, action.ref) <= 0):
+        return named
+    near = min(((distance_between(world, actor, t), t) for t in foes(world, actor)
+                if alive(world, t)), default=None)
+    if near is None:
+        return named
+    share = T.lands_from(world, actor, action.ref, near[0])
+    return [(near[1], share)] if share > 0 else []
+
+
 def doctrine_features(
     world: Any, encounter: Encounter, actor: int, action: Action
 ) -> dict[str, float]:
@@ -1606,7 +1633,7 @@ def doctrine_features(
     blind = mindless(world, actor)
     if action.ref:
         laid = T.row_effects(world, actor, action.ref)
-        for t in action.targets:
+        for t, share in _aimed(world, actor, action):
             theirs = world.get(t, Side)
             if mine is None or theirs is None or not alive(world, t):
                 continue
@@ -1675,6 +1702,7 @@ def doctrine_features(
             shoved = T.row_push(world, actor, action.ref)
             if shoved:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
+            got *= share
             removed += -got if ours else got
     if removed:
         f["hp_swing"] = removed
