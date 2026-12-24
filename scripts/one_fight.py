@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import Party, module, run, xp
+from combat_engine.story import Party, cast_list, module, run, xp
 
 
 def levels(book: module.Module) -> dict[str, int]:
@@ -61,6 +61,16 @@ def play(path: Path, scene: str, level: int, seed: int) -> dict:
         "standing": sum(not s.down for s in campaign.party.sheets)}
 
 
+def stood_in(scene: module.Scene) -> list[str]:
+    """The foes this machine has no creature for by name.
+
+    An adventure's own creatures are named in `modules/<id>/names.json`, and
+    without that file a last boss was quietly somebody else for 40 plays.
+    """
+    return [f.name for f in scene.foes if f.name
+            and not cast_list.usable(cast_list.find_by_name(f.name))]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -86,6 +96,9 @@ def main() -> int:
         ap.error(f"no fight called {args.scene!r} in {args.module}")
     # The first copy sets the level for both, or they are not one test.
     due = levels(first)
+    for scene in fights:
+        if missing := stood_in(first.scenes[scene]):
+            print(f"{scene}  STAND-INS for {', '.join(missing)}", flush=True)
 
     kept: dict[tuple, dict] = {}
     if args.out and args.out.exists():

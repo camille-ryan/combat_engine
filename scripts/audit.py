@@ -640,6 +640,11 @@ KNOWN_SILENT = {
              "multiclass -- see `drivers.multiclassed_into`",
     "f2732": "grants what the multiclass swap drew; the board deals no "
              "multiclass -- see `drivers.multiclassed_into`",
+    # The same three words on the cards for an encounter, a utility and a daily
+    # power. `drivers.trading_feats` stands up a hero with each. #2009.
+    "f339": "as `f2697` -- see `drivers.trading_feats`",
+    "f340": "as `f2697` -- see `drivers.trading_feats`",
+    "f341": "as `f2697` -- see `drivers.trading_feats`",
     # **An item row that banks power points, on a board with no pool to
     # bank from.** `i1980p1`'s whole Effect is moving 1 or 2 points out of
     # the character's pool into the orb, and `PowerPoints.spend` on an
@@ -1302,21 +1307,6 @@ KNOWN_SILENT = {
     # in the wide sweep and in three separate narrow runs. If any comes
     # back, it belongs here with the oscillation named rather than as a
     # bare allowance.
-    # **A trait the board's fighter cannot have.**
-    # `cf:fighter-weaponmaster-f3s2` is gated on `on_leg("brawling")` and
-    # every modifier it lays is further gated on a manoeuvre -- a grab
-    # attempt or a drag. Measured: the dealt fighter is a *slayer*
-    # carrying a shield, so the row returns at its printed Requirement
-    # (*"your off hand is free"*) before laying anything, and no board
-    # modifier is labelled with this ref. Nothing here can be fixed by a
-    # better row; it needs a different chassis and a manoeuvre.
-    # `drivers.brawler_manoeuvres` poses both, and measures the **two**
-    # arms the card prints one number for -- planted in both directions,
-    # narrowed and ungated.
-    "cf:fighter-weaponmaster-f3s2": "a brawling-leg trait whose every"
-                                    " modifier is gated on a grab or a"
-                                    " drag; the board deals a shielded"
-                                    " slayer",
     # **A cap with nothing to cap.** `cf:bard-skald-f1` sets a budget
     # across the class's daily attack powers, and the board's skald knows
     # **none** of them -- measured -- so `Powers.daily_cap` is written and

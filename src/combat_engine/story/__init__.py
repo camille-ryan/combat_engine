@@ -255,6 +255,11 @@ class Sheet:
     background: str = ""
     #: The theme this character took, or `""`, which is most of them. #1740.
     theme: str = ""
+    #: Who they worship, and an `r47`'s other race with its power. Blank on an
+    #: old save, and then each fight draws its own. #2012.
+    worships: str = ""
+    race2: str = ""
+    race2_power: str = ""
     #: **The ability array this character chose**, keyed on
     #: `Ability.value`, or empty for one the dealer arranges. `#793`'s
     #: item (3).
@@ -583,6 +588,7 @@ class Sheet:
             # the request carries it.
             background=self.background,
             theme=self.theme,
+            worships=self.worships, race2=self.race2, race2_power=self.race2_power,
             # **The chosen array, handed back for `background`'s reason.**
             # `chargen.base_scores` prefers it over the class page's own
             # arrangement, so a person who put the 16 somewhere else keeps
@@ -662,6 +668,7 @@ class Party:
 
         from combat_engine.chargen import (
             DEAL_BUILDS,
+            DEAL_DEITY,
             DEAL_RACES,
             Character,
             _build_options,
@@ -672,7 +679,10 @@ class Party:
             deal_build,
             deal_chassis,
             deal_consumables,
+            deal_deity,
+            deal_fork,
             deal_race,
+            deal_second_race,
             dealt_hand,
             feats_for,
             power_swap,
@@ -765,7 +775,8 @@ class Party:
             # that hands over a card takes one back, so a hand pinned before the
             # swap is a hand `spawn` would then alter -- which is the drift this
             # method exists to stop.
-            kept = power_swap(list(hand), list(taken))
+            traded: set[str] = set()
+            kept = power_swap(list(hand), list(taken), record=traded)
             # **The kit, dealt here for the same reason the hand is.** It was
             # dealt inside `spawn` off `world.rng.seed` -- the fight's seed --
             # so a party walked into every encounter wearing different things:
@@ -798,6 +809,9 @@ class Party:
             # `background_skill` bonuses -- athletics, heal, arcana. Its own
             # stream, keyed the way the others are. #1156.
             history = deal_background(Random(f"{seed}:{key}:background"))
+            god = deal_deity(Random(f"{seed}:{key}:deity"), key) if DEAL_DEITY else ""
+            race2, race2_power = deal_second_race(
+                Random(f"{seed}:{key}:second-race"), race, key, build)
             # **And the consumables, for the reason the kit is dealt here,
             # one step further.** `spawn` deals two off the *fight's* seed,
             # so a party walked into every encounter with different potions
@@ -833,7 +847,7 @@ class Party:
             # second copy of the fork walk, and `BUILD_OPTIONS`,
             # `EXTRA_PICKS` and `options_for`'s `held` are all its to know.
             # Its own stream, keyed the way the other four are. #1727.
-            picked = sorted(_build_options(
+            picked = sorted(traded | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option"))
             # **And the ability array, which is the SEVENTH thing this
@@ -865,7 +879,8 @@ class Party:
                 cls=key, level=level, build=build.name, chassis=chassis,
                 race=race,
                 powers=kept, feats=taken, kit=kit, skills=trained,
-                background=history, consumables=potions, choices=picked,
+                background=history, worships=god,
+                race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
             ))
         return cls(sheets=sheets)
@@ -1831,6 +1846,31 @@ CHAMBERS = (
 FLOOR = Shape(16, 12)
 
 
+def wall_at(shape: Shape) -> int:
+    """The column a divided room's wall stands in. #2056."""
+    return shape.width // 2 - 1
+
+
+#: How wide each way through a divided room's wall is, in squares.
+WAY = 3
+
+
+def ways_through(shape: Shape) -> list[list[tuple[int, int]]]:
+    """The gaps in a divided room's wall, and none in any other room. #2056.
+
+    **`WAY` squares each**, because a creature three squares across does not
+    fit through less and a foe that starts cut off is not in the fight. Two
+    of them, and a third in a room tall enough to leave wall between.
+    """
+    if shape.kind != "divided":
+        return []
+    x, high = wall_at(shape), shape.height
+    tops = [1, high - WAY - 1]
+    if high >= 16:
+        tops.insert(1, high // 2 - 1)
+    return [[(x, y) for y in range(top, top + WAY)] for top in tops]
+
+
 def corners_of(shape: Shape) -> set[tuple[int, int]]:
     """The blocking squares that make a room this shape.
 
@@ -1842,6 +1882,10 @@ def corners_of(shape: Shape) -> set[tuple[int, int]]:
     """
     if shape.kind == "rectangle":
         return set()
+    if shape.kind == "divided":
+        x = wall_at(shape)
+        ways = {sq for way in ways_through(shape) for sq in way}
+        return {(x, y) for y in range(shape.height)} - ways
     cut = max(1, min(shape.width, shape.height) // 4)
     blocked: set[tuple[int, int]] = set()
     which = (
@@ -2059,6 +2103,12 @@ def field_encounter(
     # **`level=` matters**: `dress` takes it to decide what a trap on this board
     # is worth, and one of the two copies this replaces did not pass it.
     terrain.dress(world, seed, level=level, traps=traps)
+    if room.kind == "divided":
+        # No pillar near the wall, or a big creature can't get to a way through.
+        wall = corners_of(room)
+        world.grid.blocking -= {
+            sq for sq in world.grid.blocking
+            if sq not in wall and abs(sq[0] - wall_at(room)) <= 3}
 
     clamped: list[str] = []
     stood: list[tuple[str, int]] = []
@@ -2130,6 +2180,10 @@ def field_encounter(
         for eid in list(world.entities)
         if (spot := world.get(eid, Position)) is not None
     }
+    if room.kind == "divided":
+        # Their own side of the wall, however many of them there are.
+        standing_now |= {(x, y) for x in range(wall_at(room) + 1)
+                         for y in range(room.height)}
     facing = line_up(enemy_at, len(pool), room, inward=-1,
                      taken=standing_now)
     for i, ref in enumerate(pool):

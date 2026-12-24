@@ -38,6 +38,7 @@ from .events import (
     Boosted,
     CompanionDestroyed,
     Event,
+    Hit,
     ItemDestroyed,
     ItemPowerUsed,
     ItemRestored,
@@ -547,6 +548,8 @@ class Cast:
     #: reads -- `target`, `result` and `index` -- and a closure is the only
     #: thing that carries all three with the arguments.
     _deferred: list[Any] = field(default_factory=list, repr=False)
+    #: The attack whose damage already has its two-handed bonus. #2037.
+    _gripped: AttackResult | None = field(default=None, repr=False)
     #: The event this row was offered in answer to, for a triggered power.
     #: None for everything used on its own turn.
     trigger: Any = None
@@ -4261,6 +4264,21 @@ class Cast:
             by=self.ref,
         )
 
+    def keep_a_hand_free(self, *, until: When = When.ENCOUNTER) -> Effect | None:
+        """Keep the other hand off a versatile weapon, for a trait that pays for
+        it being empty. The weapon then does not get its two-handed bonus. #2037.
+        """
+        gear = self.world.get(self.me, Gear)
+        if gear is None or gear.keeps_a_hand_free:
+            return None
+        gear.keeps_a_hand_free = True
+        return self.world.effects.apply(
+            self.me, self.me, until, label=f"{self.ref} hand free",
+            on_suspend=[lambda: setattr(gear, "keeps_a_hand_free", False)],
+            on_resume=[lambda: setattr(gear, "keeps_a_hand_free", True)],
+            by=self.ref,
+        )
+
     def _ignores_difficult_unlit(
         self, who: int, moves: Any, until: When
     ) -> Effect | None:
@@ -4780,6 +4798,41 @@ class Cast:
             if focus is not None and focus.lends_natural:
                 return focus.enhancement
         return arm.enhancement
+
+    def _grip(self, dice: str | int) -> int:
+        """1 more on a weapon's damage roll for a versatile one held in two hands.
+
+        Heroes only: a stat block's number is finished. A Small wielder must use
+        both hands and gets nothing, unless the weapon is made for them. A hand
+        that throws, holds a foe, or has to be free is not on the weapon.
+
+        Once a blow: "1[W] extra damage" is the same roll, however many calls or
+        rows a card's body makes of it. #2037.
+        """
+        from .components import Build
+
+        gear, p = self.world.get(self.me, Gear), self._declared()
+        if not dice or gear is None or p is None or not self.world.get(self.me, Build):
+            return 0
+        words = self.keywords_of(p)
+        fires = self.ranged if p.reach.alt is not None else Keyword.RANGED in words
+        if Keyword.WEAPON not in words or fires or "hand free" in p.requires_text:
+            return 0
+        weapon = self._swinging(hand=getattr(self, "_swung_hand", "") or "main")
+        if weapon is None or not gear.in_both_hands(weapon):
+            return 0
+        if self.result is None and isinstance(self.trigger, Hit):
+            return 0
+        if self.result is not None and self.result is self._gripped:
+            return 0
+        if self.world.relations.targets(Relation.GRABBED_BY, self.me):
+            return 0
+        pos = self.world.get(self.me, Position)
+        small = pos is not None and pos.size is Size.SMALL
+        if small and "small" not in weapon.properties:
+            return 0
+        self._gripped = self.result
+        return 1
 
     @property
     def str_(self) -> int:
@@ -7306,7 +7359,7 @@ class Cast:
             amount += bonus
         else:
             amount = bonus
-        enh = self._enhancement()
+        enh = self._enhancement() + self._grip(dice)
         amount += enh
 
         # **What the blow is worth if one of its dice shows a different
@@ -7472,7 +7525,7 @@ class Cast:
             full += bonus
         else:
             full = bonus
-        enh = self._enhancement()
+        enh = self._enhancement() + self._grip(dice)
         amount = (full + enh) // 2
 
         # The halving is **inside the recipe**, which is the whole reason

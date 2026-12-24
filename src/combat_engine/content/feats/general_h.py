@@ -137,6 +137,7 @@ from combat_engine.engine import (
     Relation,
     RelationSet,
     SurgeSpent,
+    Swap,
     Trigger,
     TurnStart,
     Usage,
@@ -783,7 +784,7 @@ def f1252(c: Cast) -> None:
 
 
 
-_swap("f1253", "f1253b")
+_swap("f1253", "f1253b", Swap(3, ENCOUNTER))
 
 
 @power("f1253b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
@@ -799,7 +800,7 @@ def f1253b(c: Cast) -> None:
         c.prone()
 
 
-_swap("f1254", "f1254b")
+_swap("f1254", "f1254b", Swap(6, utility=True))
 
 
 @power("f1254b", level=1, cls="", usage=DAILY, action=MINOR, reach=PERSONAL,
@@ -816,7 +817,7 @@ def f1254b(c: Cast) -> None:
     c.threatens(2, on=c.me, until=When.STANCE)
 
 
-_swap("f1255", "f1255b")
+_swap("f1255", "f1255b", Swap(9, DAILY))
 
 
 @power("f1255b", level=1, cls="", usage=DAILY, action=STANDARD,
@@ -923,7 +924,7 @@ The third has landed too: `c.weapon_group` re-files the
     c.gains_property("sling", ref="w3662", on=me)
 
 
-_swap("f1276", "f1276b")
+_swap("f1276", "f1276b", Swap(3, ENCOUNTER))
 
 
 @power("f1276b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
@@ -940,7 +941,7 @@ def f1276b(c: Cast) -> None:
         c.dazed()
 
 
-_swap("f1278", "f1278b")
+_swap("f1278", "f1278b", Swap(6, utility=True))
 
 
 @power("f1278b", level=1, cls="", usage=ENCOUNTER, action=MINOR,
@@ -956,7 +957,7 @@ def f1278b(c: Cast) -> None:
     c.bonus("damage", 0, dice=c.w(), on=me, until=When.EONT, once=True)
 
 
-_swap("f1279", "f1279b")
+_swap("f1279", "f1279b", Swap(9, DAILY))
 
 
 @power("f1279b", level=1, cls="", usage=DAILY, action=STANDARD,
@@ -1055,7 +1056,7 @@ def f1288(c: Cast) -> None:
     c.gains_advantage(still_holding_it, until=When.ENCOUNTER, on=me)
 
 
-_swap("f1289", "f1289b")
+_swap("f1289", "f1289b", Swap(3, ENCOUNTER))
 
 
 @power("f1289b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
@@ -1074,7 +1075,7 @@ def f1289b(c: Cast) -> None:
         c.grab()
 
 
-_swap("f1290", "f1290b")
+_swap("f1290", "f1290b", Swap(6, utility=True))
 
 
 @power("f1290b", level=1, cls="", usage=ENCOUNTER,
@@ -1094,7 +1095,7 @@ def f1290b(c: Cast) -> None:
         c.redirect(to=shield[0])
 
 
-_swap("f1291", "f1291b")
+_swap("f1291", "f1291b", Swap(9, DAILY))
 
 
 @power("f1291b", level=1, cls="", usage=DAILY, action=STANDARD,
@@ -1167,7 +1168,7 @@ def f1280(c: Cast) -> None:
         )
 
 
-_swap("f1281", "f1281b")
+_swap("f1281", "f1281b", Swap(3, ENCOUNTER))
 
 
 def _at_will_attack(c: Cast, *, melee: bool = True, ranged: bool = True) -> str:
@@ -1282,7 +1283,7 @@ def f1281b(c: Cast) -> None:
     c.use_power(chosen, on=c.target)
 
 
-_swap("f1282", "f1282b")
+_swap("f1282", "f1282b", Swap(6, utility=True))
 
 
 _F1282B = "you are flanked, or your prey gains combat advantage against you"
@@ -1389,7 +1390,7 @@ def f1282b(c: Cast) -> None:
         c.grants_advantage(on=prey, until=When.EONT)
 
 
-_swap("f1283", "f1283b")
+_swap("f1283", "f1283b", Swap(9, DAILY))
 
 
 @power("f1283b", level=1, cls="", usage=DAILY, action=STANDARD,
@@ -1413,7 +1414,7 @@ def f1283b(c: Cast) -> None:
         c.dazed(until=When.SAVE_ENDS)
 
 
-_swap("f1285", "f1285b")
+_swap("f1285", "f1285b", Swap(3, ENCOUNTER))
 
 
 @power("f1285b", level=1, cls="", usage=ENCOUNTER,
@@ -1439,7 +1440,7 @@ def f1285b(c: Cast) -> None:
         c.use_power(chosen, on=attacker)
 
 
-_swap("f1286", "f1286b")
+_swap("f1286", "f1286b", Swap(6, utility=True))
 
 
 @power("f1286b", level=1, cls="", usage=ENCOUNTER, action=MINOR,
@@ -1462,7 +1463,7 @@ def f1286b(c: Cast) -> None:
     )
 
 
-_swap("f1287", "f1287b")
+_swap("f1287", "f1287b", Swap(9, DAILY))
 
 
 @power("f1287b", level=1, cls="", usage=DAILY, action=STANDARD,
@@ -1495,7 +1496,7 @@ def f1287b(c: Cast) -> None:
 # -- the poison chain -------------------------------------------------------
 
 
-_swap("f1293", "f1293b")
+_swap("f1293", "f1293b", Swap(3, ENCOUNTER))
 
 
 @power("f1293b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
@@ -1521,7 +1522,7 @@ def f1293b(c: Cast) -> None:
         c.ongoing(5, DamageType.POISON)
 
 
-_swap("f1294", "f1294b")
+_swap("f1294", "f1294b", Swap(6, utility=True))
 
 
 @power("f1294b", level=1, cls="", usage=ENCOUNTER, action=FREE,
@@ -1544,7 +1545,7 @@ def f1294b(c: Cast) -> None:
     c.reroll_attack()
 
 
-_swap("f1295", "f1295b")
+_swap("f1295", "f1295b", Swap(9, DAILY))
 
 
 @power("f1295b", level=1, cls="", usage=DAILY, action=STANDARD,

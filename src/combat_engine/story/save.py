@@ -384,6 +384,8 @@ class Campaign:
     #: rebuilt every time a scene is entered, so anything tracked there is
     #: re-decided by walking back into the room. #970.
     cleared: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: Fights won, by scene id. What makes a place safe to sleep in. #2030.
+    won: list[str] = field(default_factory=list)
     #: The party's standing marching order: a band per slot, and how far
     #: apart. Empty means the single column placement has always used, so
     #: a campaign saved before this plays exactly as it did. #994.
@@ -592,6 +594,7 @@ def to_dict(campaign: Campaign) -> dict:
         "began": list(campaign.began),
         "change": campaign.change,
         "looted": list(campaign.looted),
+        "won": list(campaign.won),
         "drama": bool(campaign.drama),
         "aftermath": str(campaign.aftermath),
         "record": list(campaign.record),
@@ -685,6 +688,7 @@ def from_dict(raw: dict) -> Campaign:
         began=tuple(int(n) for n in raw.get("began", ()) or ()),
         change=float(raw.get("change", 0) or 0),
         looted=[str(p) for p in raw.get("looted", ()) or ()],
+        won=[str(p) for p in raw.get("won", ()) or ()],
         drama=bool(raw.get("drama", False)),
         aftermath=str(raw.get("aftermath", "")),
         record=[str(o) for o in raw.get("record", ())],

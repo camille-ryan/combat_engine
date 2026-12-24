@@ -1275,7 +1275,8 @@ def i925p1(c: Cast) -> None:
     if here is None:
         return
     at = [here]
-    fuse = [c.choose(list(range(1, 7)), f"{c.ref}: rounds before it goes off") or 6]
+    fuse = [c.world.decide(c.me, "amount", list(range(1, 7)),
+                           f"{c.ref}: rounds before it goes off")]
     hold: list[Effect] = []
     spent: list[bool] = []
 

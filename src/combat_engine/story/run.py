@@ -58,6 +58,7 @@ from combat_engine.policy.doctrine import DoctrinePolicy
 from . import (
     FLOOR,
     PARTY,
+    WAY,
     Party,
     Shape,
     Sheet,
@@ -74,6 +75,7 @@ from . import (
     reached,
     tension,
     treasure,
+    ways_through,
 )
 from . import beat as beat_mod
 from . import challenge as challenge_mod
@@ -81,7 +83,7 @@ from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
 from .beat import asks_to_rest
-from .cast_list import resolve
+from .cast_list import biggest, resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
 from .challenge import attempt as challenge_attempt
 from .challenge import play as play_challenge
@@ -115,6 +117,7 @@ from .quits import Quitting
 from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .save import Campaign, Finished, Persona
+from .standing import stand
 
 #: A fight that has not finished by here is a grind, not a fight. The charter's
 #: target is 7-8 rounds; this is the backstop, not the goal.
@@ -251,6 +254,8 @@ class Step:
     arrived: list[str] = field(default_factory=list)
     #: The subset of `arrived` that earns XP, by the module's own rule.
     arrived_worth: list[str] = field(default_factory=list)
+    #: Foes the party kept from ever coming, and is paid for. #2018.
+    prevented: list[str] = field(default_factory=list)
     #: Foes that ran or gave up, by ref. #1873.
     quit: list[str] = field(default_factory=list)
     #: **The in-combat challenge that ran during this fight**, if any, as
@@ -456,7 +461,8 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         past=[*campaign.past,
               Finished(module=campaign.module, visited=campaign.visited)],
         flags=dict(module.flags),
-        visited=[], recalled=[], fired=[], cleared={}, behind={}, quests={},
+        visited=[], recalled=[], fired=[], cleared={}, won=[], behind={},
+        quests={},
         without={}, encounters=0, rests=0, parcels=0, looted=[], denied=False,
         aftermath="",
     )
@@ -653,6 +659,13 @@ def _fight(
     # always begun -- and on a chamber smaller than 16x12 that walks a
     # character off the map. #974.
     room = Shape(*scene.room) if scene.room else FLOOR
+    everybody = [*dressed.refs, *dressed.allies,
+                 *(ref for wave in dressed.waves for ref in wave.refs)]
+    if room.kind == "divided" and biggest(everybody) > WAY:
+        room = Shape(room.width, room.height)
+        step.notes.append(
+            f"{scene.id}: somebody here is too big for a way through a wall, "
+            "so this room has none")
     corner, _ = bands_of(room)
     wanted = formation_mod.squares(
         len(campaign.party.sheets), corner,
@@ -774,6 +787,14 @@ def _fight(
 
     for eid, flavour in zip(_enemy_eids(world), dressed.flavours, strict=False):
         apply_flavour(world, eid, flavour)
+    step.notes += [
+        f"{scene.id}: {said}" for said in stand(
+            world, _enemy_eids(world), dressed.flavours, step.stood,
+            ways_through(room))]
+    if room.kind == "divided":
+        step.notes.append(
+            f"{scene.id}: a wall crosses this room; where it stands is ours, "
+            "not the page's")
 
     written = None
     if record:
@@ -936,11 +957,34 @@ def _fight(
 
     #: The waves a `when` has already brought in, and their own dice.
     called: set[int] = set()
+    #: The waves that will never come: whoever was to bring them in is gone.
+    off: set[int] = set()
     chance = Random(seed_for(campaign, scene, "late arrivals"))
+
+    def coming(i: int) -> bool:
+        """Is there still somebody to bring this wave in? #2018.
+
+        Those who bring it are here from the start and nobody replaces them,
+        so once this says no it is no for good.
+        """
+        wave = dressed.waves[i]
+        if i not in off and any(
+                quitting.up(name) < most for name, most in wave.needs):
+            off.add(i)
+            # Overcome without being met. Not for one that keeps coming: the
+            # page pays for a set number of those.
+            if wave.worth and not wave.every:
+                step.prevented.extend(wave.refs)
+            step.say(f"{len(wave.refs)} will not come: whoever was to bring "
+                     "them in is gone.", "note")
+        return i not in off
 
     def call(which: list[int], why: str) -> None:
         """Bring in waves whose moment has come. #2015."""
         called.update(which)
+        which = [i for i in which if coming(i)]
+        if not which:
+            return
         step.say(f"Called in by {why}.", "note")
         walk_on([replace(dressed.waves[i], when=None, at=world.round,
                          every=0, until=0) for i in which], world.round)
@@ -1021,11 +1065,12 @@ def _fight(
             return
         # One that waits on the dice was always coming. The other words need
         # somebody alive to bring it about, so theirs never will.
-        sure = [i for i, _ in waiting("roll") if dressed.waves[i].worth]
+        sure = [i for i, _ in waiting("roll")
+                if dressed.waves[i].worth]
         left = [(r, i) for i, wave in enumerate(dressed.waves) if wave.worth
                 for r in range(world.round + 1,
                                max(wave.at, wave.until) + 1)
-                if wave.due(r) and (i, r) not in early]
+                if wave.due(r) and (i, r) not in early and coming(i)]
         if not left:
             if sure:
                 call(sure, "the board being clear")
@@ -1043,7 +1088,7 @@ def _fight(
         world, lambda line, shown: step.say(line, "note", shown),
         coming=lambda: any(
             w.worth and w.when is None and max(w.at, w.until) > world.round
-            for w in dressed.waves))
+            and coming(i) for i, w in enumerate(dressed.waves)))
     quitting.attach()
     if dressed.waves:
         # `turned` first: the last of them falling may be what brings more.
@@ -1115,7 +1160,8 @@ def _fight(
             if world.round > 1:
                 rolled()
             walk_on([wave for i, wave in enumerate(dressed.waves)
-                     if (i, world.round) not in early], world.round)
+                     if (i, world.round) not in early
+                     and wave.due(world.round) and coming(i)], world.round)
         if watch is not None and watch.resolved:
             # **The third exit from the loop.** A fight has always ended when
             # a side was wiped or the round cap ran out; an objective with a
@@ -3194,6 +3240,9 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     warned-against failure, so the field stays unspent and this paragraph
     is why.
     """
+    if (scene.kind == "combat" and made.outcome == "won"
+            and scene.id not in campaign.won):
+        campaign.won.append(scene.id)
     level = scene.level or module.party_level
     earned: list[xp_mod.Award] = []
 
@@ -3202,13 +3251,15 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
         # those.** The adventure states its own cutoff, counting only
         # its earliest waves toward the reward, and that is what keeps a
         # ten-round wave fight from being worth an arbitrary amount. #962.
-        fought = made.enemies + made.arrived_worth
+        fought = made.enemies + made.arrived_worth + made.prevented
         total = xp_mod.for_creatures(fought) + xp_mod.for_traps(made.armed)
         earned.append(xp_mod.Award(
             "encounter", each=0, total=total,
             why=f"{len(fought)} creatures overcome"
                 + (f", {len(made.arrived_worth)} of them reinforcements"
                    if made.arrived_worth else "")
+                + (f", {len(made.prevented)} of them kept from coming"
+                   if made.prevented else "")
                 + (f", and {len(made.armed)} trap(s)" if made.armed else ""),
         ))
     elif scene.kind == "puzzle" and made.outcome == "solved":
@@ -4520,7 +4571,8 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
         return here.no_rest
     if not night:
         return ""
-    if here is not None and here.no_night:
+    if here is not None and here.no_night and not (
+            here.night_after and set(here.night_after) <= set(campaign.won)):
         return here.no_night
     # **A night is once a day, as printed, and otherwise only the page refuses
     # one.** Nothing done since the last means it is still that day. #2028.

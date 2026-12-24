@@ -6,7 +6,7 @@
  */
 
 import { clear, div } from "./dom.js";
-import { choicesFor, paintMini, recipeFor } from "./minis.js";
+import { choicesFor, paintMini, recipeFor, sketch } from "./minis.js";
 
 const STORE_KEY = "dnd4e.looks";
 const ROWS = [["skin", "Skin"], ["hair", "Hair"], ["cloth", "Clothes"], ["trim", "Trim"]];
@@ -50,6 +50,23 @@ function picture(recipe, title) {
   return face;
 }
 
+/** The choices that change the picture: most armor hides the clothes under it. */
+function seen(can, now) {
+  const paint = (part, value) => sketch({ ...now, [part]: value });
+  const out = { ...can };
+  for (const [part] of ROWS)
+    if (can[part].length && paint(part, can[part][0]) === paint(part, can[part][1])) out[part] = [];
+  // The style in use comes first, so it is the one kept of two that look alike.
+  const styles = new Map();
+  for (const style of [...can.style].sort((a, b) => (b === now.style) - (a === now.style))) {
+    const face = paint("style", style);
+    if (!styles.has(face)) styles.set(face, style);
+  }
+  out.style = styles.size > 1 ? [...styles.values()].sort() : [];
+  if (can.beard.length && paint("beard", true) === paint("beard", false)) out.beard = [];
+  return out;
+}
+
 /** Fill `dialog` with one card per hero. `onChange` is called after every pick. */
 export function openLooks(dialog, heroes, onChange) {
   const draw = () => {
@@ -83,7 +100,8 @@ export function openLooks(dialog, heroes, onChange) {
 
   function card(actor) {
     const now = dressed(actor);
-    const can = choicesFor(actor.mini);
+    const all = choicesFor(actor.mini);
+    const can = seen(all, now);
     const box = div("look-card");
     box.dataset.hero = actor.label;
     box.append(div("look-name", actor.label), picture(now, actor.label));
@@ -119,7 +137,7 @@ export function openLooks(dialog, heroes, onChange) {
     }
     const surprise = button("", "Surprise me", false, () => {
       const any = (list) => list[Math.floor(Math.random() * list.length)];
-      set(actor, Object.fromEntries(Object.entries(can).filter(([, l]) => l.length).map(([k, l]) => [k, any(l)])));
+      set(actor, Object.fromEntries(Object.entries(all).filter(([, l]) => l.length).map(([k, l]) => [k, any(l)])));
     });
     surprise.textContent = "Surprise me";
     const reset = button("", "Reset", false, () => set(actor, null));

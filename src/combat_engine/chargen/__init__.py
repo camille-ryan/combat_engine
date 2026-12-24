@@ -2201,15 +2201,9 @@ def base_scores(who: Character, line: ClassLine,
     dealt character and the wrong one for a person who wants the 16
     somewhere else.
 
-    **One door for all three readers**, because there are exactly three
-    and they must not drift: `meets`' ability atom, `spawn`, and the
-    sheet. A fourth would be the fault this file's own notes keep
-    recording -- two places deciding the same thing.
-
-    **The base array, before the race.** Every one of the three adds the
-    racial +2s to whatever this returns, so a field holding the final
-    numbers would count the race twice. What a person assigns is the
-    base, and the race still applies on top.
+    **The base array, before the race.** `scores_at` is the one reader and adds
+    the racial +2s, so a field holding the final numbers would count the race
+    twice. What a person assigns is the base.
 
     `who.scores` is keyed on `Ability.value` for the `Sheet` round-trip
     -- see the field -- so the enum is rebuilt here rather than at each
@@ -2220,6 +2214,47 @@ def base_scores(who: Character, line: ClassLine,
     if who.scores:
         return {Ability(k): v for k, v in who.scores.items()}
     return scores_for(line, build)
+
+
+def scores_at(who: Character, line: ClassLine, build: Build) -> dict[Ability, int]:
+    """The scores this character has at its level: the array, the race, the increases.
+
+    What the board, the sheet and a feat's prerequisite all read. PHB p.28 raises
+    the scores before it hands out the feat: *"If you increased an ability score,
+    you might meet the prerequisites for some feats that you didn't qualify for
+    before."* #1989.
+    """
+    scores = base_scores(who, line, build)
+    race = RACES.get(who.race) if who.race else None
+    if race is not None:
+        for ability in race.taken(build, who.race_up):
+            scores[ability] = scores.get(ability, 10) + 2
+    # Level 4, 8 and so on raise two scores by one. Applied here rather than
+    # recorded, so a level 8 character is derivable from its class and level.
+    #
+    # **Primary and secondary, which is Camille's ruling on `#1013`:**
+    #
+    #   > *"Almost always, the character should be improving their primary
+    #   > and secondary abilities. The primary would be what their attack
+    #   > rolls key off and the secondary is what their riders key off.
+    #   > Adjust that for autogen."*
+    #
+    # This was `primary` and **CON**, which is a defensible house pick -- it
+    # buys hit points and surges -- and not what the autogen should want: a
+    # character's riders key off the secondary, so raising CON instead left
+    # every rider a point behind for the whole paragon tier.
+    #
+    # No fallback needed and that was checked rather than assumed:
+    # `Build.secondary` is not optional, and across all **99** declared
+    # builds it is never unset and never equal to the primary.
+    #
+    # The printed rule lets a *player* pick any two; that half is the level-up
+    # screen Camille also asked for, and it is `#1013`'s own remaining body.
+    for step in (4, 8):
+        if who.level >= step:
+            scores[build.primary] += 1
+            scores[build.secondary] += 1
+    return scores
 
 
 def _shores_up(line: ClassLine, placed: dict[Ability, int]) -> Ability | None:
@@ -3179,7 +3214,8 @@ def deal_race(rng: Random, cls: str = "", build: Build | None = None,
     the reason to keep some of that: a player picks for flavour at least as
     often as for the numbers, and a draw that always took the best pair would
     make every fighter the same two races. So the score ranks and `sample`
-    draws -- a Strength race is likelier for a fighter and never certain.
+    draws. **Only among those that raise the build's main ability**: a third
+    of all heroes had one that did not. #2024.
 
     `cls` is optional so the old one-argument call still answers; without it
     there is no build to score against and the draw stays uniform.
@@ -3218,6 +3254,10 @@ def deal_race(rng: Random, cls: str = "", build: Build | None = None,
     # set and throwing the answer away.
     offered = [o for o in race_options(cls, build=build)
                if getattr(o, "ref", "") != other_than]
+    if not other_than:
+        # A second race gives traits and no scores, so it is not asked this.
+        leg = build or build_of(cls)
+        offered = [o for o in offered if leg.primary in RACES[o.ref].taken(leg)]
     drawn = sample(offered, rng)
     return drawn.ref if drawn is not None else rng.choice(pool)
 
@@ -5107,9 +5147,7 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
     if "level" in node:
         return who.level >= node["level"]
     if "ability" in node:
-        # `base_scores`, so a character that chose its array is read by
-        # the prerequisite rather than by the dealer's arrangement. #793.
-        scores = base_scores(who, who.line, who.chosen)
+        scores = scores_at(who, who.line, who.chosen)
         return scores.get(Ability(node["ability"]), 10) >= node["min"]
     if "race" in node:
         # **Either race answers, and only here.** #1029. `rt:r47-t1` is
@@ -5545,6 +5583,19 @@ def _all_deities() -> tuple[str, ...]:
             r["ref"] for r in game().execute("SELECT ref FROM deity")))
     except Exception:
         return ()
+
+
+def deal_second_race(rng: Random, race: str, cls: str, build: Build) -> tuple[str, str]:
+    """The other race of an `r47` and which of its powers, or two blanks.
+
+    **The power comes out of the same stream**, after the race: it is the
+    second half of one printed decision, `f3568`'s *"if that race has more than
+    one racial power, choose one"*.
+    """
+    if not DEAL_RACES or race != SECOND_RACE_FROM:
+        return "", ""
+    drew = deal_race(rng, cls, build, other_than=race)
+    return drew, RACES[drew].one_power(rng) if drew in RACES else ""
 
 
 def deal_deity(rng: Random, cls: str = "") -> str:
@@ -6650,8 +6701,8 @@ BUILD_OPTIONS: dict[
     # `f2624` -- a `wNNNN` option value cannot collide with a feat ref.
     #
     # **Not scored, and that is a real limit.** `choices.py` reads a
-    # feat's `proficiency=` HEADER to price `opens_a_weapon` and
-    # `weapon_is_superior`, and a `BUILD_OPTIONS` pick is not a header --
+    # feat's `proficiency=` HEADER to price `better_weapon`
+    # and `weapon_no_better`, and a `BUILD_OPTIONS` pick is not a header --
     # so taking this feat is priced as though it opened nothing. `#1749`
     # carries the measurement.
     "f178": lambda: tuple(sorted(_of_category("superior"))),
@@ -8653,9 +8704,14 @@ def feats_for(
     cls: str, level: int = 1, build: Build | None = None,
     rng: Random | None = None, powers: list[str] | None = None,
     race: str = "", skills: Sequence[str] = (), worships: str = "",
-    options: Sequence[str] = (),
+    options: Sequence[str] = (), like: Character | None = None,
+    choose: Callable[[int, str, list[str]], str] | None = None,
 ) -> list[str]:
     """The feats this character has taken, drawn like its powers are.
+
+    `choose` is a person taking the slot instead: it is told which slot, what would
+    be dealt, and everything held so far, and answers with a feat or nothing. So the
+    dealer and the hero maker ask one function. `like` is `legal_feats`'s.
 
     Only feats that are **written**, that are not a card some other feat hands
     over, and whose prerequisite this character **meets** -- so the draw cannot
@@ -8700,10 +8756,12 @@ def feats_for(
         # character so far"*, and the options are part of "so far".
         legal = legal_feats(cls, at, build, race_ref, taken=held + taken,
                             skills=skills, worships=worships,
-                            options=options)
-        if not legal:
+                            options=options, like=like)
+        dealt = _one_feat(legal, cls, build, pick, held) if legal else ""
+        took = choose(len(taken), dealt, held + taken) if choose else dealt
+        if not took:
             break
-        taken.append(_one_feat(legal, cls, build, pick))
+        taken.append(took)
     return sorted(taken)
 
 
@@ -8731,7 +8789,8 @@ def _feat_levels(level: int, race: str = "") -> list[int]:
 
 
 def _one_feat(
-    legal: list[str], cls: str, build: Build | None, pick: Random
+    legal: list[str], cls: str, build: Build | None, pick: Random,
+    known: Sequence[str] = (),
 ) -> str:
     """One feat from the legal pool -- scored and sampled, or uniform.
 
@@ -8745,7 +8804,7 @@ def _one_feat(
         return pick.choice(legal)
     from .choices import FEAT_TOP, feat_options, sample
 
-    drawn = sample(feat_options(legal, cls, build), pick, top=FEAT_TOP)
+    drawn = sample(feat_options(legal, cls, build, known), pick, top=FEAT_TOP)
     return drawn.ref if drawn is not None else pick.choice(legal)
 
 
@@ -8931,6 +8990,8 @@ def outfit(
     shield: Callable[[list[Weapon]], int] = lambda _arms: 0,
     counts_as: Iterable[tuple[str, str]] = (),
     settled: bool = False,
+    wanted: Iterable[str] = (),
+    free_hand: bool = False,
 ) -> list[Weapon]:
     """What the character ends up holding, and what goes on its belt.
 
@@ -8965,8 +9026,13 @@ def outfit(
     power in `known`, nor the basic swing, gets harder to make for it; otherwise it goes on the
     belt. `shield` says what shield a set of arms leaves room for. #1943.
 
+    `wanted` is what a player took a feat to hold. It goes in the hand, better
+    or not, and the page says which powers that costs. #2022.
+
     `settled` is a player who chose what to hold: a feat's weapon then goes on
     the belt unless there is nothing for its job. #1950.
+
+    `free_hand`: the other hand is no help with a versatile weapon. #2037.
 
     Returns the belt; `carried` is edited in place.
     """
@@ -8981,9 +9047,10 @@ def outfit(
                 carried.append(arm)
         return belt
 
-    from .choices import wield_options
+    from .choices import beats, hand_to_spare, wield_options
 
-    bought = {w.ref for w in granted} if spent is None else set(spent)
+    wanted = set(wanted)
+    bought = ({w.ref for w in granted} if spent is None else set(spent)) | wanted
     # Every arm the character may use, by the job it does. Duplicates inside
     # `carried` are kept -- see the docstring; a granted one that duplicates
     # something already owned is not a second option.
@@ -9005,6 +9072,17 @@ def outfit(
         # out of the audit's reach with it. It still fills an empty job, which
         # is what this function always did with a granted arm.
         if job in pool and arm.ref not in bought:
+            belt.append(arm)
+            continue
+        # **Nor does a feat's, unless it is the better weapon** or a power of
+        # the hero's own cannot be made without it. A net took the hand from a
+        # longsword for having cost a feat. #2022.
+        own_arms = [w for w in carried if _role(w) == job]
+        if (job != "implement" and own_arms and arm.ref not in wanted
+                and not beats(arm, own_arms, shield, hand_to_spare(carried, free_hand))
+                and not any(gear_cost(ref, own_arms, (), 0, counts_as) >= NEVER
+                            > gear_cost(ref, [arm], (), 0, counts_as)
+                            for ref in known if ref in _asks_for_gear())):
             belt.append(arm)
             continue
         pool.setdefault(job, []).append(arm)
@@ -9073,7 +9151,7 @@ def outfit(
                                  order.get(w.ref, len(order)), w.ref))
         keep = hands[role]
         trial = {**filled, role: arms[:keep]}
-        if any(
+        if not any(w.ref in wanted for w in arms[:keep]) and any(
                 new > old for new, old in
                 zip(costs(trial), costs(filled), strict=True)):
             mine = {id(w) for w in own[role]}
@@ -9522,6 +9600,31 @@ def _stock_thrown(gear: Gear | None) -> None:
             gear.thrown_left.setdefault(arm.ref, THROWN)
 
 
+def hands_over(feat: str) -> bool:
+    """Does this feat bring a card of its own and take a power for it?"""
+    from combat_engine.engine.dsl import REGISTRY
+
+    trade = getattr(REGISTRY.get(feat), "swap", None)
+    return trade is not None and not trade.pool
+
+
+def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "") -> set[str]:
+    """Which of a race's "choose one" rows a character has, as `manifest:` records.
+
+    Pinned when the character is made. Left to `spawn` it was drawn off each
+    fight's seed, so a hero changed between fights. #1990. `chosen` is a
+    player's own answer, and comes first.
+    """
+    line = RACES.get(race)
+    if line is None or not line.fork:
+        return set()
+    legs = list(line.fork)
+    Random(f"{key}:{race}:racial").shuffle(legs)
+    legs.sort(key=lambda leg: leg != chosen)
+    more = sum(1 for f in feats if f in MORE_MANIFESTATIONS)
+    return {f"manifest:{race}:{leg}" for leg in legs[:1 + more]}
+
+
 def power_swap(powers: list[str], feats: list[str], *,
                cls: str = "", level: int = 0,
                multiclass: str = "",
@@ -9650,6 +9753,17 @@ def power_swap(powers: list[str], feats: list[str], *,
                 elif not live and old_gone not in out:
                     out.append(old_gone)
                 continue
+        # A feat that hands over its own card is paid for once. The hand on a
+        # sheet has already paid, and paying again on the board took a second
+        # power. #1991.
+        paid = next((c for c in was if c.startswith(f"traded:{ref}:")), "")
+        if paid:
+            gone = paid.split(":", 2)[2]
+            if gone in out:
+                out.remove(gone)
+            if record is not None:
+                record.add(paid)
+            continue
         pool = [
             p
             for p in out
@@ -9702,6 +9816,8 @@ def power_swap(powers: list[str], feats: list[str], *,
             # A row with no pool at all is the pre-`#1114` shape: the feat
             # hands over a specific card and the removal is its price, so
             # there is nothing to put back.
+            if record is not None:
+                record.add(f"traded:{ref}:{gone}")
             continue
         # **The incoming half.** Same level as the one that went, same
         # usage, this character's class, and not already in hand.
@@ -9999,21 +10115,23 @@ def advance(who: Character, *, seed: int | str = 0,
     feats = list(who.feats)
     for _ in range(feat_slots(at, who.race) - feat_slots(who.level, who.race)):
         legal = legal_feats(who.cls, at, build, who.race,
-                            taken=[*who.powers, *feats])
+                            taken=[*who.powers, *feats], like=who)
         usual = dealt.pop(0) if dealt else next(iter(legal), "")
         said = feat(legal, usual) if feat is not None else usual
         took = said if said in legal else usual
         if took:
             feats.append(took)
-    return replace(
-        who,
-        level=at,
-        feats=feats,
-        powers=([*who.powers, *_cards_gained(who, at, seed, feats, power)]
-                if who.powers else
-                dealt_hand(seed, who.cls, at, build, who.chassis, who.race,
-                           feats=who.feats, arms=who.arms)),
-    )
+    powers = ([*who.powers, *_cards_gained(who, at, seed, feats, power)]
+              if who.powers else
+              dealt_hand(seed, who.cls, at, build, who.chassis, who.race,
+                         feats=who.feats, arms=who.arms))
+    # A new feat that hands over a card takes one back now, once. #1991.
+    paid: set[str] = set()
+    trades = [f for f in feats if f not in who.feats and hands_over(f)]
+    if trades:
+        powers = power_swap(powers, trades, record=paid)
+    return replace(who, level=at, feats=feats, powers=powers, choices_pinned=(
+        *who.choices_pinned, *sorted(c for c in paid if c.startswith("traded:"))))
 
 
 def manifest_on_rest(
@@ -10342,7 +10460,7 @@ def retrain(who: Character, drop: str, take: str) -> Character:
         kept = [f for f in who.feats if f != drop]
         if take not in legal_feats(
                 who.cls, who.level, build_of(who.cls, who.build),
-                who.race, taken=[*who.powers, *kept]):
+                who.race, taken=[*who.powers, *kept], like=who):
             raise ValueError(
                 f"{take} is not a feat this character may take")
         return replace(who, feats=[*kept, take])
@@ -11355,6 +11473,14 @@ def _asks_for_gear() -> dict[str, frozenset[str]]:
             said = json.loads(raw)
             if said["gate_groups"] or said["gate_shapes"]:
                 _GEAR_GATES[ref] = frozenset(said["gate_groups"])
+        # A feat's own card is not in that table; its row asks for the weapon.
+        import combat_engine.content
+        from combat_engine.engine.dsl import REGISTRY
+
+        for feat in [r for r in REGISTRY if hands_over(r)]:
+            card = REGISTRY.get(f"{feat}b")
+            if card is not None and card.requires is not None:
+                _GEAR_GATES[card.ref] = frozenset()
     return _GEAR_GATES
 
 
@@ -12018,18 +12144,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # out, which is the hazard `_trained_skills` records about a pinned
     # set.
     if DEAL_RACES and who.race == SECOND_RACE_FROM and not who.race2:
-        second = Random(f"{world.rng.seed}:{who.race}:second-race")
-        drew = deal_race(second, who.cls, build, other_than=who.race)
-        # **The power pick comes out of the SAME stream**, and after the
-        # race, because it is the second half of one printed decision --
-        # `f3568`'s *"if that race has more than one racial power, choose
-        # one"*. A stream of its own would be the usual arrangement here
-        # and is wrong for this one: the pick is not independent of the
-        # race, it is conditional on it, and 39 of the 46 races make it no
-        # choice at all. Drawing from `second` after `deal_race` has
-        # finished with it spends values only for the races where there is
-        # something to choose.
-        picked = RACES[drew].one_power(second) if drew in RACES else ""
+        drew, picked = deal_second_race(
+            Random(f"{world.rng.seed}:{who.race}:second-race"), who.race, who.cls, build)
         who = replace(who, race2=drew, race2_power=picked)
     # Its own stream, like the race's above and for the same reason: adding
     # this draw must not move the dice every other decision reads. `#454`.
@@ -12068,35 +12184,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # It is appended further down, once the options have been dealt --
     # see `_pact_weapons`, which reads the option actually recorded
     # rather than drawing a second answer that could disagree with it.
-    scores = base_scores(who, line, build)
-    if race is not None:
-        for ability in race.taken(build, who.race_up):
-            scores[ability] = scores.get(ability, 10) + 2
-    # Level 4, 8 and so on raise two scores by one. Applied here rather than
-    # recorded, so a level 8 character is derivable from its class and level.
-    #
-    # **Primary and secondary, which is Camille's ruling on `#1013`:**
-    #
-    #   > *"Almost always, the character should be improving their primary
-    #   > and secondary abilities. The primary would be what their attack
-    #   > rolls key off and the secondary is what their riders key off.
-    #   > Adjust that for autogen."*
-    #
-    # This was `primary` and **CON**, which is a defensible house pick -- it
-    # buys hit points and surges -- and not what the autogen should want: a
-    # character's riders key off the secondary, so raising CON instead left
-    # every rider a point behind for the whole paragon tier.
-    #
-    # No fallback needed and that was checked rather than assumed:
-    # `Build.secondary` is not optional, and across all **99** declared
-    # builds it is never unset and never equal to the primary.
-    #
-    # The printed rule lets a *player* pick any two; that half is the level-up
-    # screen Camille also asked for, and it is `#1013`'s own remaining body.
-    for step in (4, 8):
-        if who.level >= step:
-            scores[build.primary] += 1
-            scores[build.secondary] += 1
+    scores = scores_at(who, line, build)
 
     # Its own stream, like the loadout's and for the same reason: dealing
     # a character's feats must not move the dice the fight is about to
@@ -12446,11 +12534,15 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     belt = outfit(
         carried,
         fits,
-        [*powers, *(HANDS_OVER[p] for p in powers if p in HANDS_OVER)],
+        [*powers, *(HANDS_OVER[p] for p in powers if p in HANDS_OVER),
+         *(f"{f}b" for f in feats if hands_over(f))],
         spent={w.ref for w in from_feats},
         shield=lambda arms: _shield_for(line, arms, build.free_hand),
         counts_as=build.counts_as,
         settled=bool(who.arms),
+        free_hand=build.free_hand or _is_small(who),
+        wanted={c.removeprefix("hold:") for c in who.choices_pinned
+                if c.startswith("hold:")},
     )
     # **A Small character cannot use a two-handed weapon.** `#1246`.
     # PHB Deluxe p.220, the *Weapons and Size* glossary entry, read out of
@@ -12928,14 +13020,9 @@ def sheet(who: Character) -> str:
     modifier, the hit points off CON, the surges off CON and all four
     defences.
 
-    `#793`'s item 6, and the only plain bug in that issue. The three steps
-    are copied from `spawn` rather than factored out of it deliberately:
-    extracting them would put a second caller on a path the fixtures pin,
-    and this function fields nothing. If they drift, `drivers.chargen_sheet`
-    is what says so -- it asserts this against a really-spawned creature
-    rather than against a second copy of the arithmetic, because a
-    comparison against a re-derivation would pass while both halves were
-    wrong together.
+    `#793`'s item 6, and the only plain bug in that issue. `scores_at` is
+    the one place they are added, and `drivers.chargen_sheet` asserts this
+    against a really-spawned creature.
 
     **The skills line prints `-` for a character whose skills are not
     pinned, and that is correct rather than missing.** `Character.skills` is
@@ -12950,18 +13037,7 @@ def sheet(who: Character) -> str:
 
     line = who.line
     build = build_of(who.cls, who.build)
-    race = RACES.get(who.race) if who.race else None
-    scores = base_scores(who, line, build)
-    if race is not None:
-        for ability in race.taken(build, who.race_up):
-            scores[ability] = scores.get(ability, 10) + 2
-    # Primary and secondary, the same as `spawn` -- Camille's `#1013` ruling,
-    # quoted in full there. The two have to agree or the sheet a human reads
-    # describes a different character from the one on the board.
-    for step in (4, 8):
-        if who.level >= step:
-            scores[build.primary] += 1
-            scores[build.secondary] += 1
+    scores = scores_at(who, line, build)
     con = modifier(scores[CON])
     d = defences(line, scores, who.level)
     step = who.level // 2  # what scaling adds at full strength

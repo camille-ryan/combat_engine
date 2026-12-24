@@ -20,6 +20,7 @@ between all of them. The combat engine is a thing this drives.
 | `challenge.py` | successes against three failures. |
 | `objective.py` | what a fight is *for*, and what counts as failing it. |
 | `quits.py` | a foe that runs or gives up, by the page. **It pays like a dead one**, and one held fast cannot run. |
+| `standing.py` | where the foes start, when the page says. **The page gives words and never squares**, so the notes say the squares are ours. |
 | `loot.py` | what a scene hands the party, and the item refs they carry away. |
 | `formation.py` | where the party is standing when a fight starts. |
 | `tension.py` | the party's recent record, read back into the next scene's numbers. |
@@ -180,8 +181,7 @@ enum-constrained call, the DC comes from `dc.py`, the roll from
   answer — a budget sized for the answer alone has bought a page of thought
   and an empty reply. A cold load is minutes, not seconds; do not read a
   first-call timing as the model's speed.
-* **A bigger model is not the fix.** A 14B reasoning model gave identical
-  coverage at twice the latency.
+* **A bigger model is not the fix.** Same coverage, twice the wait.
 
 ## Importing an adventure
 
@@ -264,8 +264,8 @@ design.
   deadline is useless as pacing if it is a secret.
 * **The party rests by itself after a fight, and sleeps when a player asks**
   (`run.rest`). A page that forbids either says why in `no_rest` or
-  `no_night`, **in words to the players**. **Only the page refuses a night**;
-  one refused in a rest scene is a short rest, and no refusal prints a benefit.
+  `no_night` (`night_after`: the fights that end it), **in words to the players**.
+  **Only the page refuses a night**; in a rest scene that leaves a short rest.
 * **Beats run BEFORE the rest, and the ordering is load-bearing.**
   `Table.strike` harvests the board's counts back over every sheet, so beats
   after the restoration write a board's resource state on top of it.
@@ -371,9 +371,9 @@ design.
 * **Reinforcements must state `until`** — with no last round they are an
   unbounded fight and reward. `worth=False` earns nothing, and **an unpriced
   wave is said out loud**. **`when` is for an event only** (`WHENS`); a walk is
-  a round, `at`. Waves are **not** in `refs`. An arrival needs all of
-  `loader.spawn`, `Encounter.join`, `join(beside=)` and `apply_flavour` — or
-  it is scenery.
+  a round, `at`. **`needs` names who brings it**; kill them and it is paid for
+  and never comes. Waves are **not** in `refs`. An arrival needs all of
+  `loader.spawn`, `Encounter.join`, `join(beside=)` and `apply_flavour`.
 * **An ally is a `FoeSpec`**, deliberately the same type, so it is drawn by
   the same tiers. **It is there from the start**: a later one is refused. Drawn
   **before** a penny is spent and their worth is added to what the

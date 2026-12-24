@@ -15810,7 +15810,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     ard, caster, _ = _board("p13783", 9)
 
     def one_point(actor, kind, options, prompt):  # noqa: ANN001, ANN202
-        return options.index(1) if kind == "choose" and 1 in options else 0
+        return options.index(1) if kind == "amount" and 1 in options else 0
 
     ard.decider = one_point
     _use_spot(ard, caster, "p13783", spend=False)
@@ -22970,7 +22970,9 @@ def a_chosen_weapon_proficiency_opens_the_weapon(out: Result) -> None:
         for seed in range(8):
             world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
             eid = chargen.spawn(world, chargen.Character(
-                cls="wizard", level=5, feats=list(feats)), (3, 3))
+                # Some races open a weapon of their own, and no feats at all
+                # means dealt ones: so a human, and a feat that opens none.
+                cls="wizard", level=5, race="r7", feats=list(feats)), (3, 3))
             kit = must(world.get(eid, Gear), "the character's gear")
             refs = {getattr(x, "ref", "") for x in
                     [*(kit.weapons or []), *(getattr(kit, "carried", ()) or [])]}
@@ -22983,7 +22985,7 @@ def a_chosen_weapon_proficiency_opens_the_weapon(out: Result) -> None:
              " and a different one on different seeds -- so the choice is"
              " drawn rather than fixed",
              f"{len(with_feat)} distinct: {sorted(with_feat)[:4]}")
-    out.that(not carried([]),
+    out.that(not carried(["f738"]),
              "and a wizard WITHOUT the feat gets none -- the control, since"
              " a wizard is not military-proficient by its class line",
              f"{sorted(carried([]))[:4]}")
@@ -46521,9 +46523,13 @@ def multiclassed_into(out: Result) -> None:
         "f2697": (Usage.AT_WILL, True, Usage.AT_WILL, True),
         "f2698": (Usage.ENCOUNTER, False, Usage.AT_WILL, True),
         "f2732": (Usage.AT_WILL, True, Usage.ENCOUNTER, False),
+        # The same trade with one kind on both halves. #2009.
+        "f339": (Usage.ENCOUNTER, False, Usage.ENCOUNTER, False),
+        "f340": (None, False, None, False),
+        "f341": (Usage.DAILY, False, Usage.DAILY, False),
     }
     out.that(set(declarers) == set(want),
-             f"the three cards declare the multiclass pool ({sorted(declarers)})")
+             f"the six cards declare the multiclass pool ({sorted(declarers)})")
     off = [r for r, (ou, oa, iu, ia) in want.items()
            if r not in declarers
            or (declarers[r].usage, declarers[r].augmentable,
@@ -57918,7 +57924,7 @@ def a_rest_time_retrain_survives_a_save(out: Result) -> None:
              f" issue: it read back `True` before, so the choice was UNDONE"
              f" rather than merely unsaved",
              f"{[(s.feat, s.holding_drawn) for s in after_trip]}")
-    out.that(next(s for s in after_trip if s.feat == "f2445").holding_drawn,
+    out.that(next(s for s in after_trip if s.feat == first[1].feat).holding_drawn,
              "and the swap that was NOT re-tuned is untouched -- the pin is"
              " keyed per feat, so pinning one does not freeze the other",
              f"{[(s.feat, s.holding_drawn) for s in after_trip]}")
@@ -74306,11 +74312,11 @@ def a_zone_may_go_unnoticed_until_a_creature_perceives_it(out: Result) -> None:
     minor action**: a creature that has spent none is noticing passively,
     which is `skills.passive`.
 
-    **And the consumer is NOT here**, which these assertions do not
-    pretend otherwise about: nothing in `policy/` avoids a hazardous zone,
-    so an enemy walks into the snare whether it has noticed it or not.
-    That is `#1388`. What is asserted here is the fact and its reader.
+    **The AI asks too.** `doctrine._enemy_zone_squares` lists the squares
+    it would rather not stand in, and a snare nobody noticed is not one of
+    them. Once an enemy notices it, it is. #1388.
     """
+    from combat_engine.engine.actions import Action
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.durations import When
     from combat_engine.engine.query import allies, enemies, notices
@@ -74360,6 +74366,34 @@ def a_zone_may_go_unnoticed_until_a_creature_perceives_it(out: Result) -> None:
     out.that(not snare.noticed,
              "and nothing is recorded, because nobody passed",
              f"{sorted(snare.noticed)}")
+
+    # -- what the AI makes of it (#1388) ---------------------------------
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType
+    from combat_engine.policy.doctrine import doctrine_features
+
+    enc = Encounter(world)
+
+    def wary(eid: int) -> float:
+        step = Action(kind="move", cost=ActionType.MOVE,
+                      dest=min(snare.squares))
+        return doctrine_features(world, enc, eid, step).get(
+            "into_enemy_zone", 0.0)
+
+    out.that(all(wary(f) == 0.0 for f in foes),
+             "**the AI walks an enemy that has not noticed the snare into"
+             " its square as if it were plain floor** (#1388)",
+             f"{[(f, wary(f)) for f in foes]}")
+    snare.noticed.add(foes[0])
+    out.that(wary(foes[0]) == 1.0 and wary(foes[1]) == 0.0,
+             "**and the one enemy that has noticed it is wary, while the"
+             " next still is not**: it is asked per creature",
+             f"{[(f, wary(f)) for f in foes]}")
+    snare.noticed.discard(foes[0])
+    snare.perception_dc, printed = 0, snare.perception_dc
+    out.that(wary(foes[0]) == 1.0,
+             "and an enemy's zone that hides from nobody is still avoided")
+    snare.perception_dc = printed
 
     # -- the other two branches, on zones built for them -----------------
     #
@@ -90052,6 +90086,10 @@ def a_hero_holds_only_the_powers_of_the_choice_it_made(out: Result) -> None:
                     # A feat may hand over one of these by its own card.
                     bought = {c.rsplit(":", 1)[-1] for c in chose
                               if c.startswith(("option:f", "swapped:f"))}
+                    if "race:r20" in chose and not any(
+                            c.endswith(":p1217") for c in chose):
+                        # That race's own trait hands over `p1217`.
+                        bought.add("p1217")
                     if held & others - bought:
                         wrong.append(f"seed {seed}: {sorted(held & others)}")
                     for fork, (stem, rungs) in later.items():
@@ -96882,14 +96920,14 @@ def a_borrowed_power_rolls_on_charisma(out: Result) -> None:
         ref for ref, row in REGISTRY.items()
         if getattr(getattr(row, "swap", None), "pool", "") == "multiclass"
     )
-    out.that(len(swaps) == 3 and FEAT in swaps,
-             "three feats draw their incoming card from the class a"
+    out.that(swaps == ["f2697", "f2698", "f2732", "f339", "f340", "f341"],
+             "six feats draw their incoming card from the class a"
              " character multiclassed into, found by asking the registry"
              " rather than by a list in the row",
              f"{swaps}")
     out.that(all(not REGISTRY[r].unfinished for r in swaps),
-             "and none of the three carries a marker -- the note that"
-             " kept this row marked said all three were blocked on"
+             "and none of the six carries a marker -- the note that"
+             " kept this row marked said three were blocked on"
              " `dsl.augmentable`, which landed",
              f"{[(r, REGISTRY[r].unfinished) for r in swaps]}")
 
@@ -99983,6 +100021,346 @@ def a_terrain_power_comes_out_of_the_feature_not_its_user(out: Result) -> None:
              f"nearest square to the feature: {near_feature}")
 
 
+def a_question_reads_in_words(out: Result) -> None:
+    """What a player is asked, as the page prints it. #2062, #2063.
+
+    A power point question showed three creatures' names for 2, 1 and 0, and the "no" of
+    a reaction was a button with nothing on it.
+    """
+    from combat_engine.api import render
+    from combat_engine.api import session as S
+    from combat_engine.content.powers.augment import augment
+    from combat_engine.engine import Team
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.query import creatures, team
+
+    sess = S.Session.create(seed=9, level=1, pcs=["battlemind", "psion", "cleric", "rogue"])
+    world = sess.world
+    me = next(e for e in creatures(world) if team(world, e) is Team.PC
+              and Cast(world=world, me=e, ref="p1").points() >= 2)
+    asked: list[S.Question] = []
+
+    def record(actor: int, kind: str, options: list, prompt: str) -> Any:
+        asked.append(S.Question(kind, actor, prompt, list(options)))
+        return options[0]
+
+    def shown(q: S.Question) -> list[str]:
+        sess.gate.question = q
+        got = render.pending(sess)
+        sess.gate.question = None
+        return [a.label for a in got.answers]
+
+    world.decider = record
+    augment(Cast(world=world, me=me, ref="p1"))
+    out.that(len(asked) == 1 and shown(asked[0]) == [str(o) for o in asked[0].options]
+             and set(asked[0].options) >= {0, 1, 2},
+             "power points to spend are numbers on the page",
+             f"{[(q.kind, q.options, shown(q)) for q in asked]}")
+    pick = S.Question("choose", me, "who", [me])
+    out.that(shown(pick) == [render._name(sess, me)],
+             "THE CONTROL, a creature to choose is still called by its name", f"{shown(pick)}")
+
+    react = S.Question("trigger", me, "", ["p419", "p419#1", "", "i2017p1"])
+    for named in (True, False):
+        sess.wire.show_names = named
+        words = shown(react)
+        out.that(words[0] == sess.wire.power("p419") and (words[0] == "p419") is not named
+                 and words[0] in words[1] and words[1] != words[0] and "#" not in words[1]
+                 and words[2] == "No" and words[3] == sess.wire.power("i2017p1"),
+                 "a reaction to take is named, with names on or off, and the other answer"
+                 " says No", f"names {named}: {words if not named else words[1:]}")
+
+
+def a_hero_is_the_same_in_every_fight(out: Result) -> None:
+    """A race's choice stays made, and a trading feat is paid for once.
+
+    `r6`, `r7` and `r33` print a choice of rows. #1990: a dealt hero's was drawn
+    again in each fight. #1991: `f2956`, `f2151` and `f2152` take one power for
+    the card they bring, and took a second when the hero stood on the board.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine import Build as BuildState
+    from combat_engine.engine import Encounter, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, maker
+
+    def stood(who: Any, seed: int) -> frozenset[str]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+        known = world.need(chargen.spawn(world, who, (3, 3)), Powers)
+        return frozenset(known.known)
+
+    moved, legs, asked = [], set(), 0
+    for cls in ("fighter", "wizard", "cleric", "rogue"):
+        for race in ("r6", "r7", "r33"):
+            fork = set(chargen.RACES[race].fork)
+            sheet = maker.dealt(cls, level=1, seed=1, race=race)
+            on = [stood(sheet.character, k) & fork for k in range(1, 7)]
+            asked += 1
+            legs |= on[0]
+            if len(set(on)) != 1 or len(on[0]) != 1:
+                moved.append((cls, race, [sorted(x) for x in on]))
+    out.that(not moved and asked == 12,
+             "a dealt hero has one of its race's choices, the same in six fights",
+             str(moved[:2]))
+    out.that(len(legs) > 3, "and which one still differs from hero to hero",
+             str(sorted(legs)))
+
+    # The two dealers agree, or a hero from one is not the hero of the other.
+    apart, forked = [], 0
+    for seed in range(12):
+        dealt = Party.of(["fighter", "wizard"], level=1, seed=seed).sheets
+        for sheet in dealt:
+            made = maker.dealt(sheet.cls, level=1, seed=seed)
+            forked += any(c.startswith("manifest:") for c in sheet.choices)
+            if sheet.choices != made.choices:
+                apart.append((sheet.cls, seed, sheet.choices, made.choices))
+    out.that(forked > 0 and not apart,
+             "both dealers record the same choices for the same hero",
+             f"{forked} with a race's choice; apart {apart[:1]}")
+
+    # Looked for and not named: which heroes trade moves with every new feat.
+    short, traded = [], 0
+    for cls, seed in ((c, s) for s in range(6) for c in chargen.CLASSES):
+        if traded >= 8:
+            break
+        sheet = maker.dealt(cls, level=10, seed=seed)
+        trades = sum(c.startswith("traded:") for c in sheet.choices)
+        if not trades:
+            continue
+        traded += trades
+        party = Party.of([cls], level=10, seed=seed).sheets[0]
+        if party.choices != sheet.choices:
+            apart.append((cls, seed, party.choices, sheet.choices))
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        # Another sort of feat trades one power for one of the player's choosing, once
+        # the fight starts: gone is right if the other one came.
+        Encounter(world).start()
+        known = world.need(eid, Powers).known
+        fair = {gone for c in world.need(eid, BuildState).choices
+                if c.startswith("swapped:")
+                for gone, _, came in [c.split(":", 2)[2].partition("+")] if came in known}
+        lost = [p for p in sheet.powers if p not in known and p not in fair]
+        if lost:
+            short.append((cls, lost))
+    out.that(traded >= 8 and not short,
+             "a hero whose feat took a power has all the rest on the board",
+             f"{traded} traded, short {short}")
+    out.that(not apart, "and both dealers write down what it took", str(apart[:1]))
+
+    # Going up to a trading feat: one power goes, and only one.
+    who = maker.dealt("fighter", level=9, seed=1).character
+    offered: list[str] = []
+
+    def trading(legal: list[str], usual: str) -> str:
+        offered.extend(f for f in legal if chargen.hands_over(f)
+                       and chargen.power_swap(list(who.powers), [f]) != who.powers)
+        return offered[0] if offered else usual
+
+    up = chargen.advance(who, seed=1, feat=trading)
+    out.that(bool(offered) and offered[0] in up.feats and offered[0] not in who.feats,
+             "a hero can go up to a feat that trades", str(offered[:3]))
+    if not offered:
+        return
+    paid = [c.split(":", 2)[2] for c in up.choices_pinned
+            if c.startswith(f"traded:{offered[0]}:")]
+    out.that(len(paid) == 1 and paid[0] in who.powers and paid[0] not in up.powers
+             and set(up.powers) <= stood(up, 1),
+             "and gives up one power for it, once",
+             f"{paid} {sorted(set(up.powers) - stood(up, 1))}")
+
+
+def a_hero_keeps_one_god(out: Result) -> None:
+    """Who a hero worships, and an `r47`'s other race, last from fight to fight.
+
+    `rt:r47-t1`: *"Select a race other than r47"* -- select, once. #2012.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine import chargen
+    from combat_engine.engine import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, maker, save
+
+    gods, seconds, moved = set(), set(), []
+    for cls in ("cleric", "fighter", "wizard"):
+        for race in ("r47", "r7"):
+            for seed in (1, 2, 3):
+                made = maker.dealt(cls, level=3, seed=seed, race=race)
+                with tempfile.TemporaryDirectory() as room:
+                    was, save.SAVES = save.SAVES, Path(room)
+                    try:
+                        save.save_party(Party(sheets=[made]), "one", [])
+                        sheet = save.load_party("one").sheets[0]
+                    finally:
+                        save.SAVES = was
+                on = set()
+                for fight in range(1, 5):
+                    world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(fight))
+                    # `spawn` tells its caller what it settled on. #1745.
+                    who = sheet.character
+                    chargen.spawn(world, who, (3, 3))
+                    on.add((who.worships, who.race2, who.race2_power))
+                gods.add(sheet.worships)
+                seconds.add(sheet.race2)
+                if len(on) != 1 or bool(sheet.race2) != (race == "r47") or not sheet.worships:
+                    moved.append((cls, race, seed, sorted(on)[:2]))
+    out.that(not moved, "eighteen heroes keep their god and other race in four fights each",
+             str(moved[:1]))
+    out.that(len(gods) > 3 and len(seconds) > 3, "and they differ from hero to hero",
+             f"{len(gods)} gods, {len(seconds)} other races")
+    twins = [s for s in Party.of(["cleric", "fighter"], level=3, seed=4).sheets
+             if s.worships != maker.dealt(s.cls, level=3, seed=4).worships]
+    out.that(not twins, "both dealers give the same hero the same god")
+
+
+def a_feat_that_trades_takes_something(out: Result) -> None:
+    """*"You can swap one 3rd-level or higher encounter attack power you know
+    for"* the feat's own: `f1253` and thirty like it. #2009."""
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.db import localisation
+    from combat_engine.engine.dsl import REGISTRY
+
+    says = re.compile(r"swap one (?:(\d+)\w\w-level or higher )?"
+                      r"(encounter attack|daily attack|utility) power you know for")
+    wrong, asked = [], 0
+    for ref, row in REGISTRY.items():
+        card = says.search((localisation().get(ref) or {}).get("rules_text") or "")
+        if not re.fullmatch(r"f\d+", ref) or card is None or row.unfinished:
+            continue
+        asked += 1
+        level, kind = int(card[1] or 1), card[2].split()[0]
+        got = row.swap
+        if got is None or got.level != level or (
+                "utility" if got.utility else str(got.usage)) != kind:
+            wrong.append((ref, level, kind, got))
+    out.that(asked >= 31 and not wrong, "each asks the price printed on its card",
+             f"{asked} read, wrong {wrong[:3]}")
+
+    # A kind that picks its powers; a knight has no encounter attack to give.
+    hand = chargen.loadout("fighter", 10, who_chassis="weaponmaster")
+    for ref in ("f1253", "f1254", "f1255"):
+        record: set[str] = set()
+        left = chargen.power_swap(list(hand), [ref], record=record)
+        [gone] = set(hand) - set(left) or {""}
+        swap, row = REGISTRY[ref].swap, REGISTRY.get(gone)
+        out.that(row is not None and swap is not None and row.level >= swap.level
+                 and len(left) == len(hand) - 1 and record == {f"traded:{ref}:{gone}"},
+                 f"{ref} takes one power of its kind and writes it down", gone)
+
+    # `f339` to `f341`: the new power is one of the second class's.
+    from combat_engine.db import game
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    [second] = game().execute(
+        "SELECT min(ref) FROM feat WHERE category = 'Multiclass Wizard'").fetchone()
+
+    def stood(*feats: str) -> tuple[set[str], set[str]]:
+        """The hand, and what the feats' bodies are told to hand over."""
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        who = chargen.Character("fighter", 10, powers=list(hand), feats=list(feats),
+                                chassis="weaponmaster", race="r7")
+        eid = chargen.spawn(world, who, (3, 3))
+        return set(world.need(eid, Powers).known), {
+            c.split(":", 2)[2] for c in world.need(eid, chargen.BuildState).choices
+            if c.startswith(tuple(f"option:{f}:" for f in feats))}
+
+    for ref, kind in (("f339", "encounter"), ("f340", "utility"), ("f341", "daily")):
+        (before, _), (after, told) = stood(second), stood(second, ref)
+        lost = [REGISTRY[r] for r in before - after]
+        come = [REGISTRY[r] for r in told]
+        out.that(len(lost) == len(come) == 1 and come[0].cls == "wizard"
+                 and lost[0].cls == "fighter" and come[0].level <= lost[0].level
+                 and all(("utility" if p.attack is None else str(p.usage)) == kind
+                         for p in (*lost, *come)),
+                 f"{ref} trades one {kind} power for the second class's",
+                 f"{[p.ref for p in lost]} -> {[p.ref for p in come]}")
+        (plain, _), (alone, told) = stood("f173"), stood("f173", ref)
+        out.that(alone - {ref} == plain and not told,
+                 f"and {ref} takes and gives nothing where there is one class")
+
+
+def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
+    """PHB p.28: the scores go up before the feat is picked, and the race's +2 is in
+    them. So a prerequisite asks for the number on the board. #1989."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.chargen.choices import feat_gates, legal_feats
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Stats
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    wrong, asked = [], 0
+    for cls in sorted(chargen.CLASSES):
+        for race, level in (("r7", 1), ("r2", 3), ("r2", 4), ("r3", 8)):
+            who = chargen.Character(cls, level, race=race)
+            world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+            eid = chargen.spawn(world, who, (3, 3))
+            for ability, stands in world.need(eid, Stats).scores.items():
+                asked += 1
+                gate = {"ability": ability.value, "min": stands}
+                over = {"ability": ability.value, "min": stands + 1}
+                if not chargen.meets(gate, who, []) or chargen.meets(over, who, []):
+                    wrong.append((cls, race, level, ability.value, stands))
+    out.that(asked > 500 and not wrong,
+             "a feat that needs a score takes the number on the board, and no more",
+             f"{asked} asked, {wrong[:4]}")
+
+    build = chargen.build_of("fighter")
+    human = chargen.Character("fighter", 1, build=build.name, race="r7")
+    top = chargen.base_scores(human, human.line, build)[build.primary]
+    gate = {"ability": build.primary.value, "min": top + 1}
+    other = next(a for a in chargen.Ability if a is not build.primary)
+    out.that(chargen.meets(gate, human, [])
+             and not chargen.meets(gate, replace(human, race=""), [])
+             and not chargen.meets(gate, replace(human, race_up=other.value), []),
+             "the race's +2 counts, where the player put it and nowhere else")
+
+    # Counted, since the board and the check read one function.
+    up = {level: chargen.scores_at(replace(human, level=level), human.line, build)
+          for level in (1, 3, 4, 7, 8)}
+    rose = [{a for a in up[1] if up[now][a] == up[was][a] + 1}
+            for was, now in ((1, 3), (3, 4), (4, 7), (7, 8))]
+    pair = {build.primary, build.secondary}
+    out.that(rose == [set(), pair, set(), pair] and up[1][build.primary] == top + 2,
+             "two abilities go up by one at level 4 and again at 8, and at no other",
+             f"{rose}")
+
+    # The list a player picks from, for somebody who arranged the array.
+    plain = chargen.base_scores(human, human.line, build)
+    low = min(plain, key=lambda a: plain[a])
+    moved = {**plain, low: plain[build.primary], build.primary: plain[low]}
+    swapped = replace(human, scores={a.value: n for a, n in moved.items()})
+    gates = feat_gates()
+
+    def needs(ref: str) -> bool:
+        node = gates[ref] or {}
+        atoms = [node, *(node.get("all") or ())]
+        return any(n.get("ability") == low.value and n.get("min", 0) > plain[low] + 2
+                   for n in atoms)
+
+    usual = legal_feats("fighter", 1, build, "r7")
+    theirs = legal_feats("fighter", 1, build, "r7", like=swapped)
+    out.that(not [f for f in usual if needs(f)] and [f for f in theirs if needs(f)],
+             "a player who puts the big number elsewhere is offered that ability's feats",
+             f"{len(usual)} usual, {len(theirs)} theirs")
+
+
 def the_printed_sheet_agrees_with_the_creature_it_describes(out: Result) -> None:
     """`chargen.sheet` against a really-spawned creature. `#793` item 6.
 
@@ -101823,7 +102201,9 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                     # one a blow away from dead, so it is the better target.
                     reach = {e: distance_between(w, me, e) for a in options
                              if a.available and (a.kind == "charge" or D._is_attack(a.ref))
-                             for e in a.targets if e in enemies(w, me)}
+                             for e in a.targets if e in enemies(w, me)
+                             # One already down is not the nearest to attack.
+                             and (up := w.get(e, Health)) is not None and up.hp > 0}
                     if len(set(reach.values())) > 1:
                         far = max(reach, key=lambda e: (reach[e], e))
                         soft = w.get(far, Health)
@@ -103624,6 +104004,7 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
     """
     from dataclasses import asdict
 
+    from combat_engine import chargen
     from combat_engine.story import Party
     from combat_engine.story import maker as mk
 
@@ -103640,6 +104021,21 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
                 for k in asdict(sheet) if asdict(sheet)[k] != asdict(made)[k]
             ),
         )
+
+    # **Every class, and not one party.** The two dealers gave one hero in five
+    # different feats while the four above agreed.
+    apart, asked = [], 0
+    for cls in chargen.CLASSES:
+        for level, seed in ((1, 0), (2, 7), (4, 8), (10, 2), (10, 5)):
+            dealt = Party.of([cls], level=level, seed=seed).sheets[0]
+            made = mk.dealt(cls, level=level, seed=seed)
+            asked += 1
+            if asdict(made) != asdict(dealt):
+                apart.append((cls, level, seed, [
+                    k for k, v in asdict(dealt).items() if asdict(made)[k] != v]))
+    out.that(not apart and asked >= 100,
+             "**and so do both dealers for every class**, at four levels",
+             f"{len(apart)} of {asked} differ: {apart[:3]}")
 
     # **A character the swap actually moves.** The four above do not exercise
     # `power_swap` at all -- a feat that hands over a card takes one back, and
@@ -103814,8 +104210,8 @@ def a_player_is_offered_every_power_and_chooses_the_weapon(out: Result) -> None:
         [w.ref for w in held.held] == [two_hands] and not held.shield,
         "a fighter who picks a two-handed weapon holds it, with no shield",
         f"{[w.slug for w in held.held]}, shield {held.shield}")
-    usual = mk.interview(saying(chassis="weaponmaster", arms_main=sword),
-                         level=1, seed=3, cls="fighter")
+    usual = mk.interview(saying(chassis="weaponmaster", arms_main=sword, feat="f963"),
+                         level=1, seed=3, cls="fighter", show=None)
     feat_arms = {w for f in usual.feats if f in REGISTRY for w in REGISTRY[f].proficiency}
     out.that(
         bool(feat_arms) and [w.ref for w in gear_of(usual).held] == [sword],
@@ -138005,6 +138401,56 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         f"{held}, then {five.outcome}",
     )
 
+    # -- safe once it is cleared ---------------------------------------------
+    # *"...without first having overcome every encounter in those locations,
+    # they probably won't be able to take an uninterrupted rest."* #2030.
+    held_place = {"no_night": "They will find you.",
+                  "night_after": ["f1", "f2"]}
+
+    def nights(first: str, second: str) -> list[int]:
+        """Is a night allowed after each of two fights that went like this?"""
+        m, c = start([fight(1, "f2", **held_place),
+                      fight(2, "f3", **held_place), fight(3, "")])
+        got = []
+        for n, how in (("f1", first), ("f2", second)):
+            if how:
+                here = m.scenes[n]
+                c.visited.append(n)
+                c.scene = here.exits[0]
+                run_mod.reward(c, m, here, run_mod.Step(
+                    scene=here, outcome=how))
+            c = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+            got.append(int(not run_mod.why_not_rest(c, m, night=True)))
+        return got
+    out.that(
+        (nights("won", "won"), nights("won", "lost"), nights("lost", "won"))
+        == ([0, 1], [0, 0], [0, 0]),
+        "a place whose fights are all won is safe to sleep in, saved game or "
+        "not; one still to win and it is not",
+        f"{nights('won', 'won')}, {nights('won', 'lost')}")
+    m, c = start([fight(1, "f2", no_night="They will find you.",
+                        night_after=["f1"]), fight(2, "")])
+    real_won = run_mod.step(c, m, record=False)
+    out.that(
+        c.won == ["f1"] and real_won.outcome == "won"
+        and run_mod.rest(c, m, night=True).outcome != "refused",
+        "and a fight really played and won counts", f"{c.won}")
+    c.ended = "module"
+    other = mod.parse({"id": "probe-two", "party_level": 2, "party_size": 4,
+                       "start": "f1", "scenes": [fight(1, "")]},
+                      Path("<driver>"))
+    out.that(run_mod.play_on(c, other).won == [],
+             "and it does not carry into the next adventure")
+    for bad, why in (({"night_after": ["f1"]}, "does not refuse one"),
+                     ({**held_place, "night_after": ["zz"]}, "not a fight"),
+                     ({**held_place, "night_after": ["t"]}, "not a fight")):
+        try:
+            start([fight(1, "t", **bad), talk("")])
+            said = "accepted"
+        except mod.ModuleError as exc:
+            said = str(exc)
+        out.that(why in said, f"night_after is refused: {why}", said[-160:])
+
     # -- what a lost scene cost ----------------------------------------------
     m, c = start([fight(1, "f2"), fight(2, "")])
     c.denied = True
@@ -139026,13 +139472,16 @@ def armour_prereq(out: Result) -> None:
     # is seven rows arriving rather than the gate changing its mind about
     # anything it already answered. **A row got better**, which is the one
     # reason to move a pinned census.
-    out.that(pairs == 92 and classes == 20,
-             "**92 (class, feat) pairs are legal across 20 of 26 classes,"
+    # **92 -> 96, and all four are #1989.** `f1839` for three classes and `f114`
+    # for one ask for Constitution 15. Each starts with 14 and gains a point at
+    # level 4, so at level 5 they have it. `meets` used to read the 14.
+    out.that(pairs == 96 and classes == 20,
+             "**96 (class, feat) pairs are legal across 20 of 26 classes,"
              " where every one was 0 before `045878ee`** -- the assertion"
              " that this is a gate answering rather than a column being"
              " written. A count of atoms says the parse changed; this says"
-             " `meets` changed its mind. 41 of the 92 are the seven rows"
-             " #568 un-marked; the other 51 are unmoved",
+             " `meets` changed its mind. 41 of the 96 are the seven rows"
+             " #568 un-marked; 51 are older, 4 are #1989",
              f"{pairs} pairs, {classes} classes")
 
 
@@ -139632,11 +140081,14 @@ def a_feat_draws_its_swap_from_the_class_list(out: Result) -> None:
     if eligible:
         nopool: set[str] = set()
         traded = _cg.power_swap(list(hand), [eligible[0]], record=nopool)
-        out.that(not nopool and hand[0] not in traded,
+        # The record is what stops the board taking a second power for the
+        # same feat, so this trade leaves one. #1991.
+        price = f"traded:{eligible[0]}:{hand[0]}"
+        again = _cg.power_swap(list(traded), [eligible[0]], pinned=nopool)
+        out.that(nopool == {price} and hand[0] not in traded and again == traded,
                  f"{eligible[0]}: a no-pool `Swap` still trades away with"
-                 " no class passed -- the old contract, held by the rows"
-                 " it was written for, where a `pool` row now keeps its"
-                 " card instead",
+                 " no class passed, writes down what went, and takes nothing"
+                 " more when it is read back",
                  f"recorded {sorted(nopool) or 'nothing'}, hand {hand} ->"
                  f" {sorted(traded)}")
 
@@ -141751,6 +142203,181 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         "not when the one who has it walks on later")
 
 
+def a_late_foe_needs_somebody_to_bring_it(out: Result) -> None:
+    """Some foes only come if others live long enough to bring them. #2018.
+
+    The claim, from a printed page: two of them go to a cage and need two
+    rounds to open it; if the party stops them, what is in it is never let
+    out. So with enough of them up it comes in its round, and otherwise never,
+    not even once the board is clear. The party is paid for it either way.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine import Ident
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import DamageApplied, TurnStart
+    from combat_engine.engine.query import alive
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.quits import Part
+
+    def foe(name: str, count: int = 1, **more: object) -> dict:
+        return {"name": name, "count": count, "role": "brute",
+                "rank": "standard", **more}
+
+    def parsed(foes: list[dict], **more: object) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 5,
+             "start": "room", "scenes": [{
+                 "id": "room", "kind": "combat", "name": "R", "exits": [],
+                 "difficulty": "standard", "foes": foes, **more}]},
+            Path("<driver>"))
+
+    def refused(foes: list[dict], **more: object) -> str:
+        try:
+            parsed(foes, **more)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    held = foe("zz held", at=3, needs={"zz keeper": 1})
+    keepers = foe("zz keeper", 2)
+    for bad, why in (
+        ([keepers, {**held, "needs": {}}], "needs is a name and how many"),
+        ([keepers, {**held, "needs": {"zz keeper": 0}}],
+         "needs is a name and how many"),
+        ([keepers, {**held, "needs": {"zz nobody": 1}}], "fewer than that"),
+        ([keepers, {**held, "needs": {"zz keeper": 3}}], "fewer than that"),
+        ([keepers, foe("zz other"), foe("zz late", at=2),
+          {**held, "needs": {"zz late": 1}}], "fewer than that"),
+        ([keepers, foe("zz other", needs={"zz keeper": 1})],
+         "needs has nothing to stop"),
+    ):
+        said = refused(bad)
+        out.that(why in said, f"needs {bad[-1]['needs']} is refused: {why}",
+                 said[-160:] or "accepted")
+    out.that("needs is for a foe" in refused(
+        [keepers], allies=[foe("zz friend", needs={"zz keeper": 1})]),
+        "an ally cannot need somebody", "")
+
+    installed = run_mod.install
+
+    def play(foes: list[dict], kill: int = 0, *, by: int = 1,
+             spare: bool = False) -> run_mod.Step:
+        """One fight. `kill` keepers die in round `by`; the rest cannot.
+
+        `spare`: no blow lands on one, or it would be back in the fight.
+        """
+        module = parsed(foes)
+
+        def rigged(world, *args, **more):  # noqa: ANN001, ANN002, ANN003, ANN202
+            done: list[int] = []
+
+            def strike(_ev: TurnStart) -> None:
+                if done or world.round < by:
+                    return
+                done.append(1)
+                named = sorted(e for e, p in world.each(Part)
+                               if p.name == "zz keeper")
+                party = next(e for e, who in world.each(Ident)
+                             if who.ref.startswith("c:"))
+                for i, eid in enumerate(named):
+                    if i < kill:
+                        world.need(eid, Health).hp = 1
+                        Cast(world, party, "drivers:needs").damage(99, on=eid)
+                        assert not alive(world, eid)
+                    else:
+                        world.need(eid, Health).hp = 900
+                for eid, part in list(world.each(Part)):
+                    if part.name == "zz wall":
+                        world.need(eid, Health).hp = 900
+
+            def soften(ev: DamageApplied) -> None:
+                part = world.get(ev.target, Part)
+                if spare and part is not None and part.name == "zz keeper":
+                    ev.amount = 0
+
+            world.bus.on(TurnStart, strike)
+            world.bus.on(DamageApplied, soften)
+            return installed(world, *args, **more)
+
+        run_mod.install = rigged  # ty: ignore[invalid-assignment]
+        cap = run_mod.MAX_ROUNDS
+        run_mod.MAX_ROUNDS = 8  # ty: ignore[invalid-assignment]
+        try:
+            return run_mod.step(run_mod.begin(module, seed=5), module,
+                                record=False)
+        finally:
+            run_mod.install = installed
+            run_mod.MAX_ROUNDS = cap  # ty: ignore[invalid-assignment]
+
+    def came(made: run_mod.Step) -> tuple[int, int, int]:
+        return (len(made.arrived), len(made.arrived_worth),
+                len(made.prevented))
+
+    made = play([keepers, held])
+    out.that(came(made) == (1, 1, 0),
+             "with both up it comes, and is paid for as an arrival",
+             f"{came(made)}")
+    made = play([keepers, held], kill=1)
+    out.that(came(made) == (1, 1, 0), "one of the two is enough for one",
+             f"{came(made)}")
+    made = play([keepers, {**held, "needs": {"zz keeper": 2}}], kill=1)
+    out.that(came(made) == (0, 0, 1), "and not enough for two",
+             f"{came(made)}")
+
+    made = play([keepers, held], kill=2)
+    plain = play([keepers, {k: v for k, v in held.items() if k != "needs"}],
+                 kill=2)
+    out.that(
+        came(plain) == (1, 1, 0) and plain.outcome == "won",
+        "the control: with nobody needed it comes though the board is clear",
+        f"{came(plain)}, {plain.outcome}")
+    out.that(
+        came(made) == (0, 0, 1) and made.outcome == "won"
+        and made.rounds < plain.rounds + 1,
+        "with both dead it never comes, and a clear board is a win",
+        f"{came(made)}, {made.outcome} in {made.rounds}")
+    out.that(
+        sum("will not come" in line for line in made.lines) == 1,
+        "the record says so, once",
+        f"{[line for line in made.lines if 'come' in line]}")
+
+    def pay(step: run_mod.Step) -> list[str]:
+        return [m.group(1) for line in step.lines
+                if (m := re.search(r"(\d+) XP.*creatures overcome", line))]
+    out.that(len(pay(made)) == 1 and pay(made) == pay(plain),
+             "stopping it pays what beating it does",
+             f"{pay(made)} against {pay(plain)}")
+
+    # One who outlasts the fight, so the board is never clear.
+    wall = foe("zz wall")
+    guard = foe("zz guard", 1)
+    made = play([keepers, wall, {**held, "every": 1, "until": 6}], kill=2)
+    out.that(came(made) == (0, 0, 0) and made.rounds > 5,
+             "a line that keeps coming is stopped too, and pays nothing",
+             f"{came(made)}, {made.rounds} rounds")
+    out.that(sum("will not come" in line for line in made.lines) == 1,
+             "and that is said once, not every round", "")
+    made = play([keepers, wall, {
+        **{k: v for k, v in held.items() if k != "at"},
+        "when": {"roll": 1}}], kill=2)
+    out.that(came(made) == (0, 0, 1),
+             "and so is one the dice would have brought", f"{came(made)}")
+    made = play([{**keepers, "quits": {"when": [{"hp": 999}],
+                                       "how": "yields"}}, wall, held],
+                spare=True)
+    out.that(came(made) == (0, 0, 1),
+             "keepers who gave up do not bring it", f"{came(made)}")
+
+    runner = {**guard, "quits": {"when": [{"left": 1}], "how": "runs"}}
+    made = play([keepers, runner, {**held, "at": 8}], kill=2)
+    out.that(len(made.quit) == 1,
+             "the last one runs, since nobody more is coming",
+             f"{made.quit}, {made.outcome}")
+
+
 def a_revisited_scene_does_not_raise_the_creatures_it_lost(
     out: Result,
 ) -> None:
@@ -142658,7 +143285,8 @@ def the_party_travels_as_far_as_its_slowest_member(out: Result) -> None:
     # pace from `Sheet.race` drops a point in the generous direction. On
     # the real dealt party the two answers genuinely differ, so this is a
     # measurement rather than a restatement.
-    party = Party.of(["fighter", "cleric", "rogue", "wizard"], 2)
+    # Nobody slower than 6, or the armour has nobody to slow. Seed 0 deals a 5.
+    party = Party.of(["fighter", "cleric", "rogue", "wizard"], 2, seed=1)
     races = chargen._races_from_the_book()
     by_race = [races[s.race].speed for s in party.sheets if s.race in races]
     board = table_mod.lay(party, seed=3)
@@ -144081,6 +144709,63 @@ def an_effect_is_priced_by_the_save_that_ends_it(out: Result) -> None:
         out.that(plain > 0 and abs(tough / plain - 11 / 16) < 0.01,
                  f"{what} a creature with +5 to saves is worth 11/16 as much",
                  f"{tough:.2f} of {plain:.2f}")
+
+
+def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
+    """Every power is tried on one board, so whatever a try leaves there is in the
+    next answer. Each choice is scored forwards, backwards and with nothing asked
+    before it. A shift is asked before the blow that counts squares shifted.
+    """
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.actions import legal
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+    from combat_engine.policy import threat as T
+
+    w, eid = _measured("m5444")
+    alone = T.row_damage(w, eid, "m5444a0")
+    T.clear()
+    T.row_damage(w, eid, "m5444a1")
+    after = T.row_damage(w, eid, "m5444a0")
+    out.that(0 < alone == after, "steps taken trying one power are not in the next",
+             f"alone {alone}, after a shift {after}")
+    # Some rows remember an event by its number, so no number may come round again.
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    before = len(b.bus.log)
+    T.scrub(b, me, foe)
+    out.that(len(b.bus.log) >= before > 0
+             and all(e.seq == n for n, e in enumerate(b.bus.log)),
+             "and wiping the board gives no event number out twice",
+             f"{before} events, then {len(b.bus.log)}")
+
+    pol = D.DoctrinePolicy()
+    w = story.field_encounter(1, 1, party=story.Party.of(story.PARTY, 1, seed=1)).world
+    enc = Encounter(w)
+    install(w, enc, {}, default=pol)
+    enc.start()
+    asked, wrong = 0, []
+    for _ in range(2 * len(enc.order)):
+        me = w.turn
+        if me is None:
+            break
+        todo = [a for a in legal(w, enc, me)
+                if a.available and a.kind not in ("move", "run", "shift")]
+        T.clear()
+        D.forget()
+        there = [pol.score(w, enc, me, a) for a in todo]
+        T.clear()
+        D.forget()
+        back = [pol.score(w, enc, me, a) for a in todo[::-1]][::-1]
+        for a, x, y in zip(todo, there, back, strict=True):
+            T.clear()
+            D.forget()
+            asked += 1
+            if not x == y == pol.score(w, enc, me, a):
+                wrong.append(f"{a}: {x:.3f}, {y:.3f}")
+        enc.advance()
+    out.that(asked > 100 and not wrong, "a choice scores the same whatever was scored before",
+             f"{len(wrong)} of {asked}: {wrong[:3]}")
 
 
 def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
@@ -148655,21 +149340,23 @@ def a_feat_granted_remnant_offers_pays_and_augments(out: Result) -> None:
              " rows silently miss the one boon a feat pays",
              f"{list(BOONS)}")
 
-def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
-    """A module's own creature, four levels off, is adjusted not replaced. #1031
+def a_named_creature_is_fielded_at_its_printed_level(out: Result) -> None:
+    """A module's own creature, three levels off, comes as printed. #1031
+
+    It used to be brought down to the party's level when it was out of tier.
+    Camille on `#966`: *"Still field monsters as written in modules."*
 
     `monster_math.adjust_level` has existed and been verified since `#972`
     and **nothing called it**, so a module naming a creature outside the
-    party's tier got a substitute of the right shape instead. The DMG says
-    otherwise, and narrowly: adjust by up to five levels, and past that
-    pick a different creature.
+    party's tier got a substitute of the right shape instead. Past five
+    levels the book says to pick a different creature, and that still holds.
 
     So the composition `#1031` asks for is three-way, and this asserts all
     three plus the thing that makes them mean anything -- that the delta
     reaches the board.
 
         in the party's tier        fielded as printed, no adjustment
-        out of tier, within +-5    fielded re-levelled, and said so
+        out of tier, within +-5    fielded as printed, and said so
         beyond +-5                 substituted, as before
 
     **`in_tier` is kept for the pool and dropped for the named creature**,
@@ -148735,7 +149422,7 @@ def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
              " printed level",
              f"{levels_of(same)}")
 
-    # -- out of tier, within reach: re-levelled, and said so --------------
+    # -- out of tier, within reach: as printed, and said so ---------------
     NEAR = 8                       # floor 1, so a level-11 creature is out
     gap = NEAR - LEVEL             # -3
     near = dressed(NEAR)
@@ -148747,12 +149434,12 @@ def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
     out.that(REF in near.refs,
              "so it is fielded by name rather than substituted",
              f"{near.refs}")
-    out.that(levels_of(near) == gap,
-             f"carrying exactly the gap as its adjustment, {gap}",
+    out.that(levels_of(near) == 0,
+             "at its printed level, not the party's",
              f"{levels_of(near)}")
-    out.that(any("level adjustment" in n for n in near.notes),
-             "and the module author is told it was adjusted rather than"
-             " left to infer it from a creature that looks wrong",
+    out.that(any(f"level {LEVEL}, {-gap} from the party" in n
+                 for n in near.notes),
+             "and the module author is told how far off it is",
              f"{near.notes}")
 
     # -- beyond reach: substituted, exactly as before ---------------------
@@ -148807,6 +149494,368 @@ def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
     out.that(hp1 < hp0,
              "and hit points come down, by the printed per-role table",
              f"{hp0} -> {hp1}")
+
+def foes_start_where_the_page_says(out: Result) -> None:
+    """A foe line's `stands` puts it there, and no line moves without one. #2056
+
+    Asked of a fight the campaign runner built, at the moment it starts. The
+    foes are the fixture's own, by shape and not by name.
+    """
+    import copy
+    from pathlib import Path
+
+    from combat_engine.db import game, localisation
+    from combat_engine.engine import Encounter, Ident, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.story import cast_list, run
+    from combat_engine.story import module as mod
+
+    def raw(helpers=None, room=None, many=8, big=""):  # noqa: ANN001, ANN202
+        boss = {"count": 1, "name": "zz chief", "rank": "standard",
+                "level": 3}
+        line = {"count": many, "name": big or "zz helper",
+                "rank": "standard" if big else "minion", "level": 3}
+        if helpers:
+            line["stands"] = helpers
+        scene = {"id": "f", "kind": "combat", "name": "F", "sets": "A hall.",
+                 "exits": [], "xp": 4000, "foes": [boss, line]}
+        if room:
+            scene["room"] = room
+        return {"id": "p", "party_level": 3, "party_size": 5, "start": "f",
+                "scenes": [scene]}
+
+    class Stop(Exception):
+        pass
+
+    def board(said: dict, seed: int):  # noqa: ANN202
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        seen: dict = {}
+
+        def look(self, *_a, **_k):  # noqa: ANN001, ANN002, ANN003, ANN202
+            world = self.world
+            sides = {eid: side.team for eid, side in world.each(Side)}
+            at = {eid: world.need(eid, Position).squares for eid in sides
+                  if world.get(eid, Position) is not None}
+            foes = [e for e in sorted(at) if sides[e] is Team.ENEMY]
+            seen.update(
+                boss=at[foes[0]], helpers=[at[e] for e in foes[1:]],
+                party=[at[e] for e in sorted(at) if sides[e] is Team.PC],
+                sound=all(world.grid.squares_of(e) == at[e]
+                          and all(world.grid.passable(q) for q in at[e])
+                          for e in at),
+                refs=[world.need(e, Ident).ref for e in foes])
+            raise Stop
+
+        was = Encounter.start
+        Encounter.start = look
+        try:
+            run.step(campaign, book, record=False)
+        except Stop:
+            pass
+        finally:
+            Encounter.start = was
+        return seen
+
+    def gap(a, b) -> int:  # noqa: ANN001
+        return min(distance(p, q) for p in a for q in b)
+
+    def nearest(seen: dict) -> float:
+        """How far the average helper is from the next one."""
+        h = seen["helpers"]
+        return sum(min(gap(a, b) for j, b in enumerate(h) if j != i)
+                   for i, a in enumerate(h)) / len(h)
+
+    seeds = range(1, 7)
+    plain = {s: board(raw(), s) for s in seeds}
+    out.that(all(len(p["helpers"]) == 8 for p in plain.values()),
+             "eight helpers and one more are on the board, or nothing below"
+             " means anything", f"{[len(p['helpers']) for p in plain.values()]}")
+
+    apart = {s: board(raw("spread"), s) for s in seeds}
+    out.that(all(nearest(apart[s]) > nearest(plain[s]) for s in seeds),
+             "`spread` leaves them further apart than the row they are dealt",
+             f"{[(nearest(plain[s]), nearest(apart[s])) for s in seeds]}")
+    out.that(all(min(x for h in a["helpers"] for x, _ in h) >= 8
+                 for a in apart.values()),
+             "and on their own half of the floor")
+
+    way = {s: board(raw("in the way"), s) for s in seeds}
+    out.that(all(max(x for p in w["party"] for x, _ in p)
+                 < min(x for h in w["helpers"] for x, _ in h)
+                 and max(x for h in w["helpers"] for x, _ in h)
+                 < min(x for x, _ in w["boss"]) for w in way.values()),
+             "`in the way` is between the party and the one behind",
+             f"{[(w['helpers'], w['boss']) for w in way.values()][:1]}")
+    out.that(all(max(y for h in w["helpers"] for _, y in h)
+                 - min(y for h in w["helpers"] for _, y in h) >= 8
+                 for w in way.values()),
+             "and reaches across the room, not a knot in the middle")
+    out.that(all(gap(a, b) >= 2 for w in way.values()
+                 for i, a in enumerate(w["helpers"])
+                 for b in w["helpers"][:i]),
+             "with a square between any two, so the party can still get past")
+
+    by = {s: board(raw({"beside": "zz chief"}), s) for s in seeds}
+    out.that(all(gap(h, b["boss"]) <= 2 for b in by.values()
+                 for h in b["helpers"]),
+             "`beside` is next to the one it names",
+             f"{[[gap(h, b['boss']) for h in b['helpers']] for b in by.values()]}")
+
+    for word, got in (("spread", apart), ("in the way", way), ("beside", by)):
+        out.that(all(got[s]["boss"] == plain[s]["boss"]
+                     and got[s]["party"] == plain[s]["party"]
+                     and got[s]["refs"] == plain[s]["refs"] for s in seeds),
+                 f"`{word}` moves nobody but the line that says it")
+
+    # Every size of room, with creatures of every size in it. A big one is
+    # asked for by name, read at run time and never written here.
+    called = {}
+    for want in ("large", "huge"):
+        for (ref,) in game().execute(
+                "SELECT ref FROM monster WHERE size = ? AND level BETWEEN 2"
+                " AND 8 ORDER BY ref", (want,)):
+            word = (localisation().get(ref) or {}).get("name", "")
+            if cast_list.usable(ref) and cast_list.find_by_name(word) == ref:
+                called[want] = word
+                break
+    if len(called) < 2:
+        out.skip("no localisation, so no big creature can be asked for")
+        return
+    bad, most = [], 0
+    for wide, tall, many in ((5, 5, 4), (6, 6, 12), (6, 8, 4), (8, 8, 4),
+                             (10, 10, 4), (24, 24, 4)):
+        for word in ("spread", "in the way", {"beside": "zz chief"}):
+            for big in ("", *called.values()):
+                for s in (1, 2):
+                    seen = board(raw(word, {"width": wide, "height": tall},
+                                     many, big), s)
+                    most = max(most, *map(len, seen["helpers"]))
+                    if seen["sound"]:
+                        continue
+                    row = board(raw("", {"width": wide, "height": tall},
+                                    many, big), s)
+                    if row["sound"] or row["helpers"] != seen["helpers"]:
+                        bad.append((wide, tall, word, bool(big), s))
+    out.that(most == 9, "a creature nine squares big was among them",
+             f"{most}")
+    out.that(not bad, "nobody shares a square, or stands in a wall or off the"
+             " board, in a small room or with a big creature; where the page's"
+             " way does not fit, they keep the row they were dealt", f"{bad[:4]}")
+
+    book = mod.parse(raw("spread"), Path("<driver>"))
+    campaign = run.begin(book, seed=1)
+    made = run.step(campaign, book, record=False)
+    out.that(any("the squares are ours" in n for n in made.notes),
+             "the notes say the squares are our choice", f"{made.notes}")
+
+    def refused(change) -> str:  # noqa: ANN001
+        said = raw()
+        change(said["scenes"][0]["foes"])
+        try:
+            mod.parse(said, Path("<driver>"))
+        except mod.ModuleError as no:
+            return str(no)
+        return ""
+
+    out.that("stands is" in refused(lambda f: f[1].update(stands="upstairs")),
+             "a word it does not know is refused")
+    out.that("has to be another foe" in refused(
+                 lambda f: f[1].update(stands={"beside": "zz nobody"})),
+             "so is standing beside somebody who is not there")
+    out.that("has to be another foe" in refused(
+                 lambda f: f[1].update(stands={"beside": "zz helper"})),
+             "or beside itself")
+    out.that("arrives later" in refused(
+                 lambda f: f[1].update(stands="spread", at=3)),
+             "or a place for a foe who is not here yet")
+
+
+def a_wall_across_a_room_cuts_nobody_off(out: Result) -> None:
+    """A `divided` room has a wall with ways through that everybody fits. #2056
+
+    A foe that can't reach the party isn't in the fight, and a big one does
+    not fit through a small gap. So the board of a real scene is walked, with
+    each foe's own size, from where it starts to somebody it can stand beside.
+    """
+    import copy
+    from pathlib import Path
+
+    from combat_engine.db import game, localisation
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import standing_at
+    from combat_engine.story import cast_list, run
+    from combat_engine.story import module as mod
+
+    def raw(wide, high, many=6, big="", stands=None, level=3):  # noqa: ANN001, ANN202
+        line = {"count": many, "name": big or "zz helper",
+                "rank": "standard" if big else "minion", "level": level}
+        if stands:
+            line["stands"] = stands
+        return {"id": "p", "party_level": level, "party_size": 5, "start": "f",
+                "scenes": [{
+                    "id": "f", "kind": "combat", "name": "F", "exits": [],
+                    "sets": "A hall.", "xp": 2000,
+                    "room": {"width": wide, "height": high, "kind": "divided"},
+                    "foes": [{"count": 1, "name": "zz chief", "level": 3},
+                             line]}]}
+
+    class Stop(Exception):
+        pass
+
+    def board(said: dict, seed: int):  # noqa: ANN202
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        held: list = []
+
+        def look(self, *_a, **_k):  # noqa: ANN001, ANN002, ANN003, ANN202
+            held.append(self.world)
+            raise Stop
+
+        was = Encounter.start
+        Encounter.start = look
+        try:
+            run.step(campaign, book, record=False)
+        except Stop:
+            pass
+        finally:
+            Encounter.start = was
+        return held[0]
+
+    def of(world, team):  # noqa: ANN001, ANN202
+        return [e for e, side in sorted(world.each(Side)) if side.team is team
+                and world.get(e, Position) is not None]
+
+    def walled(world, x: int) -> list[int]:  # noqa: ANN001
+        return [y for y in range(world.grid.height)
+                if (x, y) in world.grid.blocking]
+
+    def reaches(world, eid: int) -> bool:  # noqa: ANN001
+        """Can it walk, at its own size, to a square beside the party?"""
+        pos = world.need(eid, Position)
+        near = {q for e in of(world, Team.PC)
+                for q in world.need(e, Position).squares}
+        seen, todo = {pos.square}, [pos.square]
+        while todo:
+            at = todo.pop()
+            if any(distance(a, b) <= 1 for a in standing_at(pos, at)
+                   for b in near):
+                return True
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    to = (at[0] + dx, at[1] + dy)
+                    if to not in seen and all(
+                            world.grid.passable(q)
+                            for q in standing_at(pos, to)):
+                        seen.add(to)
+                        todo.append(to)
+        return False
+
+    called = {}
+    for want in ("large", "huge", "gargantuan"):
+        for (ref,) in game().execute(
+                "SELECT ref FROM monster WHERE size = ? AND level BETWEEN 2"
+                " AND ? ORDER BY ref",
+                (want, 12 if want == "gargantuan" else 8)):
+            word = (localisation().get(ref) or {}).get("name", "")
+            if cast_list.usable(ref) and cast_list.find_by_name(word) == ref:
+                called[want] = word
+                break
+    if len(called) < 3:
+        out.skip("no localisation, so no big creature can be asked for")
+        return
+
+    # One too big for any way through: the room goes undivided and says so.
+    giant = called.pop("gargantuan")
+    for late in (False, True):
+        said = raw(16, 12, 1, giant, level=10)
+        if late:
+            said["scenes"][0]["foes"][1]["at"] = 3
+        world = board(said, 1)
+        out.that(len(walled(world, 7)) < 6 and all(
+                     reaches(world, e) for e in of(world, Team.ENEMY)),
+                 "a creature sixteen squares big"
+                 + (" on its way" if late else "") + " means no wall")
+    book = mod.parse(raw(16, 12, 1, giant, level=10), Path("<driver>"))
+    made = run.step(run.begin(book, seed=1), book, record=False)
+    out.that(any("too big for a way through" in n for n in made.notes)
+             and not any("where it stands is ours" in n for n in made.notes),
+             "and the notes say why", f"{made.notes}")
+
+    # The wall of each, worked out here and not asked of the code: just short
+    # of the middle, and a way through near each end.
+    sizes = {(12, 9): 5, (13, 10): 5, (16, 12): 7, (20, 16): 9, (24, 24): 11}
+    open_wall, cut_off, wrong_side, most = [], [], [], 0
+    for (wide, high), x in sizes.items():
+        for big in ("", *called.values()):
+            for stands in (None, "in the way", "spread"):
+                for seed in range(1, 7):
+                    world = board(raw(wide, high, 6 if not big else 3, big,
+                                      stands), seed)
+                    tag = (wide, high, bool(big), stands, seed)
+                    if not (3 <= len(walled(world, x)) <= high - 6):
+                        open_wall.append(tag)
+                    foes = of(world, Team.ENEMY)
+                    most = max(most, *(len(world.need(e, Position).squares)
+                                       for e in foes))
+                    if not all(reaches(world, e) for e in foes):
+                        cut_off.append(tag)
+                    if any(q[0] < x for e in foes
+                           for q in world.need(e, Position).squares) or any(
+                               q[0] >= x for e in of(world, Team.PC)
+                               for q in world.need(e, Position).squares):
+                        wrong_side.append(tag)
+    out.that(not open_wall, "every such room has a wall, with six squares or"
+             " more open in it", f"{open_wall[:4]}")
+    out.that(most == 9, "a creature nine squares big was among the foes",
+             f"{most}")
+    out.that(not cut_off, "every foe can walk to the party, at its own size",
+             f"{len(cut_off)}: {cut_off[:4]}")
+    out.that(not wrong_side, "and starts on its own side, or in a way through",
+             f"{len(wrong_side)}: {wrong_side[:4]}")
+
+    # A dozen would fill four columns, and the fourth is past the wall.
+    crowd = [board(raw(16, 12, 19), seed) for seed in range(1, 4)]
+    out.that(all(min(q[0] for e in of(w, Team.ENEMY)
+                     for q in w.need(e, Position).squares) > 7 for w in crowd),
+             "and so does a crowd of twenty")
+
+    shut = []
+    for seed in range(1, 7):
+        world = board(raw(16, 12, 6, "", "in the way"), seed)
+        ways = [y for y in range(12) if y not in walled(world, 7)]
+        there = {q for e in of(world, Team.ENEMY)
+                 for q in world.need(e, Position).squares}
+        if not all((7, y) in there for y in ways):
+            shut.append((seed, ways, sorted(there)))
+    out.that(not shut, "six told to stand `in the way` stand in the ways"
+             " through", f"{shut[:1]}")
+
+    ended = []
+    for seed in (1, 2, 3):
+        book = mod.parse(raw(16, 12, 6, "", "in the way"), Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        made = run.step(campaign, book, record=False)
+        ended.append((made.outcome, made.rounds))
+    out.that(all(o in ("won", "lost") and r < run.MAX_ROUNDS
+                 for o, r in ended),
+             "a fight over held doorways comes to an end", f"{ended}")
+    out.that(any("where it stands is ours" in n for n in made.notes),
+             "the notes say the wall is our choice", f"{made.notes}")
+
+    for wide, high in ((11, 12), (16, 8)):
+        try:
+            mod.parse(raw(wide, high), Path("<driver>"))
+            said = ""
+        except mod.ModuleError as no:
+            said = str(no)
+        out.that("a divided room is at least" in said,
+                 f"{wide}x{high} is too small to divide, and is refused",
+                 said)
+
 
 #: Backticked words in the importer brief that sit in a closed vocabulary's
 #: own paragraph and are **not** values of it. Each is allowed for a stated
@@ -169870,6 +170919,254 @@ def a_refusal_is_announced(out: Result) -> None:
                  f"fired {ran.fired}, silent {ran.silent}")
 
 
+def a_versatile_weapon_in_two_hands_does_one_more(out: Result) -> None:
+    """The glossary: used two-handed it gains +1 to its damage rolls, and a Small
+    hero must use both hands and gains nothing. #2037.
+
+    Every case swings twice on the same dice, with the weapon as printed and
+    with the property taken off, so the difference is the grip and nothing else.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Powers, Team
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import DamageRolled
+    from combat_engine.engine.expect import expected
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.relations import Relation
+    from combat_engine.engine.resolve import AttackResult
+
+    P = chargen.PRINTED
+
+    def swing(ref: str = "mba", arm: str = "w3610", *, plain: bool, seed: int = 0,
+              cls: str = "fighter", race: str = "r7", build: str = "", shield: int = 0,
+              other: str = "", chassis: str = "weaponmaster",
+              grabbing: bool = False, price: bool = False) -> float:
+        """What one use of `ref` does, or is reckoned to do, before resistance."""
+        world = World(Grid(12, 10), Rng(seed), Bus())
+        me = chargen.spawn(world, chargen.Character(
+            cls, 1, [], feats=["f738"], race=race, build=build,
+            chassis=chassis if cls == "fighter" else ""), (4, 5))
+        world.need(me, Powers).known.append(ref)
+        foe = dummy.spawn(world, 1, (5, 5), team=Team.ENEMY)
+        gear = world.need(me, Gear)
+        mine = replace(P[arm])
+        if plain:
+            mine = replace(mine, properties=type(mine.properties)(
+                p for p in mine.properties if p != "versatile"))
+        gear.weapons[:] = [mine, *([replace(P.get(other) or chargen.ROD)] if other else [])]
+        gear.shield = shield
+        gear.stowed.clear()
+        gear.wield(mine)
+        Encounter(world).start()
+        place(world, me, (4, 5))
+        place(world, foe, (5, 5))
+        if grabbing:
+            world.relations.set(Relation.GRABBED_BY, me, foe)
+        if price:
+            return float(expected(world, me, ref, foe))
+        world.rng = Rng(seed)
+        done: list[int] = []
+        world.bus.on(DamageRolled, lambda ev: done.append(ev.amount)
+                     if ev.source == me and ev.target == foe else None)
+        use(world, me, ref, targets=[foe])
+        return sum(done)
+
+    def gained(**kw: Any) -> set[float]:
+        """The difference on each hit, over a run of dice."""
+        pairs = [(swing(plain=False, seed=s, **kw), swing(plain=True, seed=s, **kw))
+                 for s in range(1, 25)]
+        return {a - b for a, b in pairs if a or b}
+
+    for want, what, kw in (
+        ({1}, "with the other hand empty it does 1 more", {}),
+        ({0}, "with a shield it does not", {"shield": 2}),
+        ({0}, "nor with a second weapon", {"other": "w3594"}),
+        ({0}, "nor with an implement there", {"other": "w:rod"}),
+        ({0}, "nor with a grabbed foe there", {"grabbing": True}),
+        ({0}, "nor for a Small hero", {"race": "r5"}),
+        ({1}, "but it does for a Small hero whose weapon is made for them",
+         {"race": "r5", "arm": "w3608"}),
+        ({1}, "extra damage on the same blow does not get it again",
+         {"chassis": "knight"}),
+        ({0}, "nor does a thrown one", {"ref": "rba", "arm": "w3640"}),
+        ({0}, "nor a spell cast with the weapon in hand",
+         {"cls": "wizard", "ref": "p1167"}),
+        ({0}, "a power that needs a hand free does not get it", {"ref": "p10473"}),
+        ({0}, "nor does a fighter paid for keeping a hand free", {"build": "brawling"}),
+        ({0}, "nor a swordmage, whose ward asks the same", {"cls": "swordmage"}),
+    ):
+        got = gained(**kw)
+        out.that(got == set(want), what, f"{sorted(got)}")
+
+    # What the AI and the dealer reckon with has to agree with the swing.
+    more = swing(plain=False, price=True) - swing(plain=True, price=True)
+    none = (swing(plain=False, price=True, shield=2)
+            - swing(plain=True, price=True, shield=2))
+    out.that(0 < more < 1 and none == 0,
+             "the reckoned swing gains 1 for each hit, and none with a shield",
+             f"{more:.3f} {none:.3f}")
+
+    # A body may deal one blow in two calls, and a flat amount is no roll.
+    world = World(Grid(12, 10), Rng(0), Bus())
+    me = chargen.spawn(world, chargen.Character(
+        "fighter", 1, [], race="r7", chassis="weaponmaster"), (4, 5))
+    gear = world.need(me, Gear)
+    gear.weapons[:], gear.shield = [replace(P["w3610"])], 0
+    gear.stowed.clear()
+    one = Cast(world=world, me=me, ref="mba", result=AttackResult(hit=True))
+    paid = [one._grip(0), one._grip("1d8"), one._grip("1d8")]
+    one.result = AttackResult(hit=True)
+    out.that([*paid, one._grip("1d8")] == [0, 1, 0, 1],
+             "once a blow, again on the next, and never on damage nobody rolls",
+             f"{paid}")
+
+    def bare(_arms: list) -> int:
+        return 0
+
+    out.that(choices.weapon_worth(P["w3610"], bare, True)
+             == choices.weapon_worth(P["w3610"], bare) + 1
+             and choices.weapon_worth(P["w3610"], lambda _a: 2, True)
+             == choices.weapon_worth(P["w3610"], lambda _a: 2),
+             "the dealer counts it, but not beside a shield")
+
+    # A stat block's damage is already its last word.
+    world = World(Grid(12, 10), Rng(0), Bus())
+    beast = loader.spawn(world, "m5310", (4, 5))
+    world.need(beast, Gear).weapons[:] = [replace(P["w3610"])]
+    world.need(beast, Gear).stowed.clear()
+    out.that(Cast(world=world, me=beast, ref="mba")._grip("1d8") == 0,
+             "a monster gets nothing")
+
+
+def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
+    """A dealt hero holds a feat's weapon that beats its own, and a player any. #2022.
+
+    `w3610` is 1d8 and +3 to hit, `w3660` 1d6 and +2, `w3623` 2d4 and +3 in two
+    hands. So the second never beats the first, and the third does unless it
+    costs a shield. With a bonus for having spent the feat, 177 of 312 heroes
+    at level 10 held one of six such weapons.
+    """
+    from dataclasses import replace
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Keyword
+    from combat_engine.story import maker
+
+    P = chargen.PRINTED
+
+    def held(own: str, extra: str, known: list[str], shield: int = 0,
+             wanted: tuple[str, ...] = (), other: Any = None) -> list[str]:
+        arms = [replace(P[own]), *([replace(other)] if other else [])]
+        chargen.outfit(
+            arms, [replace(P[extra])], known, spent={extra}, wanted=wanted,
+            shield=lambda those: 0 if any(w.two_handed for w in those) else shield)
+        return [w.ref for w in arms]
+
+    out.that(held("w3610", "w3660", []) == ["w3610"], "a worse weapon stays on the belt",
+             f"{held('w3610', 'w3660', [])}")
+    out.that(held("w3611", "w3623", []) == ["w3623"], "a better one is held")
+    out.that(held("w3610", "w3623", []) == ["w3610"],
+             "but `w3610` in both hands is as good")
+    out.that(held("w3610", "w3623", [], other=chargen.ROD) == ["w:rod", "w3623"],
+             "unless an implement has the other hand",
+             f"{held('w3610', 'w3623', [], other=chargen.ROD)}")
+    def alone(*own: str) -> bool:
+        return choices.beats(P["w3598"], [P[w] for w in own], lambda _a: 0, True)
+
+    out.that(alone("w3611") and not alone("w3611", "w3611"),
+             "a versatile weapon counts both hands only when it would have them")
+    out.that(held("w3610", "w3623", [], shield=2) == ["w3610"],
+             "but not when it costs more shield than it adds")
+    out.that(held("w3610", "w3660", ["f964b"]) == ["w3660"],
+             "a worse one is held by a hero whose own power needs it")
+    out.that(held("w3610", "w3660", [], wanted=("w3660",)) == ["w3660"],
+             "and by a player who took the feat to hold it")
+
+    # -- what the dealer pays for such a feat -----------------------------
+    def price(feat: str, known: list[str]) -> dict[str, float]:
+        found = choices.feat_options(
+            [feat], "runepriest", chargen.build_of("runepriest"), known)
+        return dict(found[0].terms)
+
+    swung = [r.ref for r in REGISTRY.values()
+             if r.cls == "runepriest" and Keyword.WEAPON in r.keywords][:4]
+    cast = [r.ref for r in REGISTRY.values()
+            if r.cls == "wizard" and Keyword.IMPLEMENT in r.keywords][:4]
+    good, bad = price("f1252", swung), price("f963", swung)
+    out.that(good.get("better_weapon", 0) > 0 and not bad.get("better_weapon")
+             and bad.get("weapon_no_better", 0) < 0,
+             "a feat for a better weapon scores, and one for a worse weapon costs",
+             f"{good} {bad}")
+    out.that(not price("f1252", cast).get("better_weapon"),
+             "and neither scores for a hero who casts", f"{price('f1252', cast)}")
+
+    # -- real heroes, through the dealer ----------------------------------
+    wrong, seen, good_race = [], 0, []
+    for cls in chargen.CLASSES:
+        for seed in range(4):
+            sheet = maker.dealt(cls, level=10, seed=seed)
+            world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+            eid = chargen.spawn(world, sheet.character, (3, 3))
+            gear = world.need(eid, Gear)
+            build = chargen.build_of(cls, sheet.build)
+            own = [w for w in chargen.starting_arms(chargen.CLASSES[cls], build, sheet.race)
+                   if w.group != "implement" and not w.ranged]
+            taught = {w.ref for w in chargen.proficiency(list(sheet.feats))}
+            for arm in gear.held:
+                if arm.ref not in taught or arm.ranged or not own or (
+                        arm.group == "implement") or arm.ref in {
+                        w.ref for w in own}:
+                    continue
+                seen += 1
+                needs = any(chargen.gear_cost(p, own) >= chargen.NEVER
+                            > chargen.gear_cost(p, [arm])
+                            for p in (*sheet.powers, *(f"{f}b" for f in sheet.feats)))
+                spare = choices.hand_to_spare(gear.held, build.free_hand)
+                if not needs and not choices.beats(arm, own, lambda _: 0, spare):
+                    wrong.append((cls, seed, arm.ref, [w.ref for w in own]))
+            race = chargen.RACES[chargen.deal_race(Random(f"{seed}:{cls}:r"), cls, build)]
+            if build.primary not in race.taken(build):
+                good_race.append((cls, seed))
+    out.that(seen > 3 and not wrong,
+             "no dealt hero holds a feat's weapon that is worse than its own",
+             f"{seen} hold one, wrong {wrong[:4]}")
+    out.that(not good_race, "and each is drawn a race that raises its build's main ability",
+             f"{good_race[:4]}")
+
+    # -- a player, through the interview ----------------------------------
+    def make(**said: str) -> list[str]:
+        def answer(q: maker.Question) -> int:
+            refs = [o.ref for o in q.options]
+            want = said.get(q.key if not q.kind else f"{q.key}_{q.kind}")
+            q.meant = want in refs
+            return refs.index(want) if want in refs else q.default
+
+        sheet = maker.interview(answer, level=1, seed=3, cls="fighter", show=None)
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        return [w.ref for w in world.need(eid, Gear).held]
+
+    kind = {"chassis": "weaponmaster", "build": "guardian"}
+    out.that("w3660" in make(**kind, feat="f963"),
+             "a player who takes the feat holds its weapon, worse or not",
+             f"{make(**kind, feat='f963')}")
+    out.that("w3660" in make(**kind, feat="f178", opens_f178="w3660"),
+             "and so does one who learns it by the feat for any weapon")
+    out.that("w3610" in make(**kind, feat="f963", arms_main="w3610"),
+             "unless they said to hold another")
+
+
 def a_dealt_hero_can_make_its_powers(out: Result) -> None:
     """*"Requirement: You must be wielding"* -- and a dealt hero can. #1943.
 
@@ -170010,12 +171307,15 @@ def a_dealt_hero_can_make_its_powers(out: Result) -> None:
                  f"a feat's weapon goes on the belt when it would cost a power"
                  f" -- {why}",
                  f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
-    arms = [replace(P["w3612"])]
-    belt = chargen.outfit(arms, [replace(P["w3623"])], [], spent={"w3623"})
-    out.that([w.ref for w in arms] == ["w3623"],
-             "and in the hand when it costs none, which is what the feat"
-             " was spent for",
-             f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
+    for extra, held, why in (
+            ("w3650", "w3650", "and in the hand when it costs none and is the better"
+                               " weapon"),
+            ("w3623", "w3610", "but not over a longsword, which does as much held in"
+                               " two hands and hits as often")):
+        arms = [replace(P["w3610"])]
+        belt = chargen.outfit(arms, [replace(P[extra])], [], spent={extra})
+        out.that([w.ref for w in arms] == [held], why,
+                 f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
 
     arms = [replace(P["w3678"]), replace(chargen.KI_FOCUS)]
     belt = chargen.outfit(arms, [replace(P["w3661"])], [], spent={"w3661"})
@@ -170140,7 +171440,7 @@ def a_small_character_gets_no_two_handed_weapon(out: Result) -> None:
     # everybody.
     cls = classes_with_two_handed[0]
     world = World(bus=Bus(), grid=Grid(20, 16), rng=Rng(1))
-    eid = chargen.spawn(world, chargen.Character(cls, 1, []), (2, 2))
+    eid = chargen.spawn(world, chargen.Character(cls, 1, [], race="r7"), (2, 2))
     gear = world.get(eid, Gear)
     kept = sorted({w.ref for w in (gear.weapons if gear else ())
                    if w.hands == "two-handed"})
@@ -178487,8 +179787,10 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     board wrong and reads as a broken engine.
     """
     from pathlib import Path
+    from unittest.mock import patch
 
     from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
     from combat_engine.story import Party
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
@@ -178508,9 +179810,9 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     EAST = {"what": "the east door", "skill": "thievery", "dc": 12,
             "action": "minor"}
 
-    def played(obstacles: list[dict]) -> tuple[set[str], int, list[str]]:
+    def played(obstacles: list[dict], seed: int = 7) -> tuple[set[str], int, list[str]]:
         module = mod.parse(fight(obstacles), Path("<driver>"))
-        campaign = run_mod.begin(module, seed=7)
+        campaign = run_mod.begin(module, seed=seed)
         step = run_mod.step(campaign, module, record=False)
         worked = {what for _who, what, _skill, _ok in step.obstacle_rolls}
         return (worked, step.obstacle_unreachable,
@@ -178526,14 +179828,34 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     )
 
     # -- and now located at opposite ends ---------------------------------
-    worked, refused, said = played([
-        {**WEST, "position": "west"}, {**EAST, "position": "east"}])
+    # A fight can end with both doors worked, by somebody beside each. So ask where
+    # each one stood when they tried, by measuring and not by the code's own test.
+    tries: list[tuple[str, int]] = []
+    real = run_mod._obstacle_try
+
+    def watched(encounter, scene, floor, actor, step, *rest) -> None:  # noqa: ANN001, ANN002
+        before = len(step.obstacle_rolls)
+        at = encounter.world.get(actor, Position)
+        real(encounter, scene, floor, actor, step, *rest)
+        for _who, what, _skill, _ok in step.obstacle_rolls[before:]:
+            band = area(encounter.world, "west" if "west" in what else "east")
+            tries.append((what, min(distance(at.square, sq) for sq in band)))
+
+    located = [{**WEST, "position": "west"}, {**EAST, "position": "east"}]
+    alone = 0
+    with patch.object(run_mod, "_obstacle_try", watched):
+        for seed in range(1, 9):
+            alone += len(played(located, seed)[0]) == 1
+    near = mod.parse(fight(located), Path("<driver>")).scene("hall").obstacles[0].reach
     out.that(
-        len(worked) == 1,
-        "located at opposite ends, a turn works ONE of the two doors -- the "
+        len({what for what, _far in tries}) == 2 and all(far <= near for _what, far in tries),
+        "located at opposite ends, **nobody works a door they are not beside** -- the "
         "finding as filed: two doors in one room are told apart",
-        f"worked {sorted(worked)}",
+        f"reach {near}, tries {tries}",
     )
+    out.that(alone > 0, "so there are fights where only one of the two is worked",
+             f"{alone} of 8")
+    worked, refused, said = played(located)
     out.that(
         refused > 0,
         "and the other is refused and counted, not silently skipped",
@@ -181048,6 +182370,15 @@ DRIVERS = {
         "a feat's printed armour or shield proficiency reaches `Gear`, and"
         " cannot arm a pair of hands that are full (#568)",
     ),
+    "two_hands": (
+        a_versatile_weapon_in_two_hands_does_one_more,
+        "a versatile weapon held in both hands does 1 more damage (#2037)",
+    ),
+    "feat_weapon": (
+        a_feats_weapon_is_held_only_when_it_is_better,
+        "a feat's weapon is held when it is better, or when a player says so"
+        " (#2022, #2024)",
+    ),
     "hero_past": (
         a_heros_past_is_the_players_to_choose,
         "a background's +2 is on the skill picked and a theme stays taken, after"
@@ -181058,6 +182389,28 @@ DRIVERS = {
         "a printed terrain area is centred on the feature rather than on"
         " whoever reached for it, and a close blast 3 can be aimed at all"
         " (#1127)",
+    ),
+    "one_god": (
+        a_hero_keeps_one_god,
+        "a hero's god and an r47's other race are the same in every fight (#2012)",
+    ),
+    "trading_feats": (
+        a_feat_that_trades_takes_something,
+        "a feat that swaps a power takes the one its card says (#2009)",
+    ),
+    "question_words": (
+        a_question_reads_in_words,
+        "numbers read as numbers and a no says no, in every question on the page",
+    ),
+    "same_hero": (
+        a_hero_is_the_same_in_every_fight,
+        "a dealt hero keeps its race's choice from fight to fight, and a feat"
+        " that trades a power takes one, once (#1990, #1991)",
+    ),
+    "feat_scores": (
+        a_feat_reads_the_scores_the_hero_has,
+        "a feat that needs an ability score reads the one on the board, the"
+        " race's +2 and the levels' increases in it (#1989)",
     ),
     "chargen_sheet": (
         the_printed_sheet_agrees_with_the_creature_it_describes,
@@ -181638,6 +182991,10 @@ DRIVERS = {
         the_budget_clamps_to_what_the_database_can_field_and_says_so,
         "the budget clamps to what the database can field and says so (#963)",
     ),
+    "needs_a_bringer": (
+        a_late_foe_needs_somebody_to_bring_it,
+        "a late foe needs somebody to bring it (#2018)",
+    ),
     "waits_for": (
         a_foe_waits_for_what_the_page_says_brings_it,
         "a foe waits for what the page says brings it (#2015)",
@@ -181704,6 +183061,10 @@ DRIVERS = {
     "a_save_ends_it_sooner": (
         an_effect_is_priced_by_the_save_that_ends_it,
         "the AI asks the target's own bonus to saves (#2051)",
+    ),
+    "asked_in_any_order": (
+        a_worth_does_not_depend_on_what_was_asked_first,
+        "trying one power leaves nothing in what the next is worth (#2059)",
     ),
     "one_name_inside_another": (
         one_refs_effect_is_not_anothers,
@@ -185047,8 +186408,16 @@ DRIVERS = {
         "a feat-granted remnant is offered, pays and augments (#1034)",
     ),
     "relevel_named": (
-        a_named_creature_is_relevelled_rather_than_substituted,
-        "a module's named creature is re-levelled, not replaced (#1031)",
+        a_named_creature_is_fielded_at_its_printed_level,
+        "a module's named creature comes as printed, not brought down (#1031)",
+    ),
+    "foe_stands": (
+        foes_start_where_the_page_says,
+        "foes start where the page says they stand (#2056)",
+    ),
+    "divided_room": (
+        a_wall_across_a_room_cuts_nobody_off,
+        "a wall across a room cuts nobody off (#2056)",
     ),
     "brief_agrees": (
         the_importer_brief_and_the_parser_agree,

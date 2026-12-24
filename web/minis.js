@@ -1357,6 +1357,18 @@ function counter(p, { letters, side }) {
   p.c.fillText(letters, 128, 222);
 }
 
+/** The figure alone, small and quick, as text: do two recipes look the same? */
+export function sketch(recipe) {
+  const small = document.createElement("canvas");
+  small.width = Math.round(W / 2);
+  small.height = Math.round(H / 2);
+  const c = small.getContext("2d", { willReadFrequently: true });
+  c.scale(0.5, 0.5);
+  c.translate(PAD, TOP);
+  (DRAW[recipe.shape] || counter)(pen(c), recipe);
+  return small.toDataURL();
+}
+
 /** The printed face, and the plain card of the same outline that sits behind it. */
 export function paintMini(recipe, { bloodied = false } = {}) {
   const [figure, f] = canvas();
