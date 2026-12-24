@@ -591,7 +591,7 @@ DEFERRED_ROWS = (
     (
         "heroic rows refused for want of a page",
         _count_defect_in_band,
-        90,
+        27,
         "`defect=` rows in the heroic band: the compendium is missing or"
         " garbled what they would be written from, and 71 of them need"
         " one word each -- which defence the printed attack line names."
@@ -611,7 +611,11 @@ DEFERRED_ROWS = (
         " this as lowest priority? I\'d like to leave them off but we can"
         " come back to it after a lot of other work is finished.\"* The"
         " `lowest priority` label is the other half of that marking."
-        " **Now 90, and the +5 is a ruling rather than a discovery.**"
+        " **Now 27.** 63 came back on 2026-12-23, when the import stopped"
+        " pasting a made-up roll in front of cards that point to another"
+        " power. Camille on `#612`: *\"The reason that these have no attack"
+        " roll is because they direct to another power which does.\"*"
+        " **It was 90 before, and its +5 is a ruling, not a discovery.**"
         " `#1666`'s five monster rows draw from a deck of cards that is in"
         " no table of the import, and they carried `todo=` -- which let all"
         " five stat blocks onto boards with their signature trait refused,"

@@ -103602,7 +103602,8 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
         def react(self, *_a: Any, **_k: Any) -> str:
             return reply
 
-        def answer(self, playing: Any, intent: Any, *_a: Any) -> Any:
+        def answer(self, playing: Any, intent: Any, standing: Any,
+                   held: Any) -> Any:
             return replace(intent, says=f"{spoken} Sit down and eat.",
                            answered_by="Halvard")
 
@@ -133164,7 +133165,7 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
             Tries(), beat_mod.silent)
         floor.strike()
     finally:
-        ch.standing = real_standing  # ty: ignore[invalid-assignment]
+        ch.standing = real_standing
 
     out.that(bool(slices),
              "the narrated resolver ran and asked for a standing -- "
