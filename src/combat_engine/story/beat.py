@@ -807,7 +807,7 @@ _TELL = re.compile(
     r"(?:tell (?:me|us)|say(?: plainly)?|explain)\s+"
     r"(?=(?:who|what|which|where|when|why|how|about|everything)\b)",
     re.I)
-#: "Brugg, who ..." -- who the question is put to.
+#: "Oda, who ..." -- who the question is put to.
 _TO = re.compile(r"([A-Z][\w'\u2019-]*(?: [A-Z][\w'\u2019-]*)*),\s+(?=\w)")
 _PARTY = "the party"
 _THIRD = {
@@ -1237,7 +1237,7 @@ _FIT = ("it answers", "it does not answer")
 _HOW_MUCH = re.compile(r"\b(?:how (?:many|much|long|far|old|often)|when)\b", re.I)
 _NOT_SURE = re.compile(r"\b(?:not (?:sure|certain|know)|do(?:es)?n't know"
                        r"|(?:cannot|can't|could not) say)\b", re.I)
-#: "Brugg knows: he watches" and "I know: he watches": a note, not speech.
+#: "Oda knows: he watches" and "I know: he watches": a note, not speech.
 _LABEL = re.compile(r"^(?:[\w' -]{1,40}? (?:knows|notices?)|[^:.!?\"]{2,40}):\s*")
 
 

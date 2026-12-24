@@ -147829,7 +147829,10 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
     # the correct answer. `_CANON` is the seam `forget_canon` already
     # exists for, so a sentinel through it is an observable the default
     # cannot imitate.
-    _canon_sentinel = object()
+    from combat_engine.story import graph as graph_mod
+
+    # Empty books, not bare objects: the DM reads through what it is given.
+    _canon_sentinel = graph_mod.Graph()
     run_mod._CANON[loaded.id] = _canon_sentinel
     ch.resolve = _counting_resolve  # ty: ignore[invalid-assignment]
     try:
@@ -147840,7 +147843,7 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         run_mod.forget_canon(loaded.id)
     automatic_step = through_challenge_scene(beat_mod.Director(scripted=True))
     narrated, automatic = narrated_step.lines, automatic_step.lines
-    both_books = object()
+    both_books = graph_mod.Graph()
     run_mod._CANON[f"{loaded.id}|driver-gone"] = both_books
     try:
         down = through_challenge_scene(Narrator(scripted=False), behind=2)
