@@ -876,6 +876,49 @@ _MUTE = re.compile(r"\bhe says nothing\b|\b(?:she|it) says nothing\b"
                    r"|\bthey say nothing\b|\bwill not (?:speak|be drawn)\b"
                    r"|\bcannot speak\b", re.I)
 SILENT = "{who} does not answer."
+#: Said by the code when the model twice would not say what the note says.
+TELLS = "{who} tells you this: {note}"
+
+
+def _from_page(who: str, note: str, asks: str) -> str:
+    """The note's own words, no more of it than answers.
+
+    A page's note can be a paragraph with stage directions. What somebody says
+    aloud in it, or tells in the first person, is said; the rest is told.
+    """
+    note = _LABEL.sub("", note)
+    aloud = " ".join(re.findall(r'["\u201c]([^"\u201d]{20,})["\u201d]?', note))
+    lines = [x.strip() for x in re.findall(r"[^.!?]+[.!?]*", aloud or note)
+             if len(x.split()) > 2] or [note]
+    best = nearest(asks, lines)[:2] or lines[:2]
+    said = " ".join(x for x in lines if x in best)
+    mine = aloud or re.search(r"\b(?:I|my|me)\b", said)
+    return said if mine else TELLS.format(who=who, note=said)
+
+
+_HE_OR_SHE = re.compile(r"\b(?:he|she|him|his|her|hers|himself|herself)\b", re.I)
+#: Asks whether they did it, which `Director.own` files under what happened.
+_DID_THEY = re.compile(r"\byour (?:own )?(?:doing|idea|work|plan|fault)\b"
+                       r"|\b(?:did|was it|were) you\b", re.I)
+_BE = {"is": "am", "was": "was", "has": "have", "does": "do"}
+
+
+def _as_me(says: str) -> str:
+    """A note about the speaker, "the attack was his", in their own mouth.
+
+    `""` where a verb would have to be guessed at.
+    """
+    out = re.sub(r"\b(?:he|she) (is|has|does)\b", lambda m: f"I {_BE[m[1]]}",
+                 says, flags=re.I)
+    if re.search(r"\b(?:he|she) (?:\w+ly )?(?!was\b|always\b)\w+s\b", out, re.I):
+        return ""
+    out = re.sub(r"\b(?:his|hers)\b(?=\s*(?:[,.;:!?]|$|and\b|but\b))", "mine", out,
+                 flags=re.I)
+    for old, new in ((r"he|she", "I"), (r"himself|herself", "myself"),
+                     (r"his", "my"), (r"him", "me"),
+                     (r"her(?=\s+[a-z])", "my"), (r"her", "me")):
+        out = re.sub(rf"\b(?:{old})\b", new, out, flags=re.I)
+    return out[:1].upper() + out[1:]
 
 
 def _gives_away(note: str, hides: list[str]) -> bool:
@@ -920,13 +963,18 @@ def _reads_out(says: str, voice: str) -> bool:
 
 def _new_names(says: str, known: str) -> list[str]:
     """Names in an answer that nothing on record has."""
-    seen = set(_bare(known))
+    # "Yes, Master" names nobody.
+    # "The King's Road" on the page has the King in it.
+    seen = {w.removesuffix("'s") for w in _bare(known.replace("\u2019", "'"))}
+    seen |= {*_bare(known), "master", "mistress", "sir", "madam", "lord",
+            "lady", "father", "sister", "brother", "friend", "friends"}
     return [w for w in re.findall(r"(?<=[a-z,;] )[A-Z][a-z]{2,}", says)
             if w.lower() not in seen]
 
 
+#: "Enjoy the night" and "in the days of old" give no length.
 _TIME = re.compile(
-    r"\b(?:minute|hour|day|night|week|fortnight|month|moon|season|year|decade|"
+    r"\b(?<!the )(?:minute|hour|day|night|week|fortnight|month|moon|season|year|decade|"
     r"centur(?:y|ie)|generation)s?\b", re.I)
 
 
@@ -942,8 +990,15 @@ _WHOLE = re.compile(r"\b(?:every|everyone|everybody|all|none|never|always|"
 
 def _stretched(says: str, known: str) -> bool:
     """"Every last one", where the note says "most"."""
-    return bool({w.lower() for w in _WHOLE.findall(says)}
-                - {w.lower() for w in _WHOLE.findall(known)})
+    # "As always", "that is all" and "there is none" claim nothing about all.
+    says = re.sub(r"\bas always\b|\bthat(?: i|')s all\b|\bthere(?: i|')s none\b",
+                  "", says, flags=re.I)
+    # "Every errand" on the page is "all of it" in the answer.
+    none = {"none", "never", "nobody", "no one"}
+
+    def sides(text: str) -> set[bool]:
+        return {w.lower() in none for w in _WHOLE.findall(text)}
+    return bool(sides(says) - sides(known))
 
 
 #: A sentence about whoever says it or whoever hears it.
@@ -1120,6 +1175,15 @@ PUT_OFFS = (
     "I will not talk about that here.",
     "That is worth something to me. What would you do for it?",
     "I would rather not talk about that. It worries me.",
+)
+
+#: For what the book answers further on and this person is not hiding. Asked
+#: who leads the raiders, a friendly man said "that is worth something to me".
+#: None of these says there is no answer, so none goes against the page.
+NOT_YET = (
+    "I could not tell you.",
+    "I am not the one to ask about that.",
+    "That I cannot say. You may find out for yourselves.",
 )
 
 _FITS = """\
@@ -2149,9 +2213,14 @@ class Director:
         earlier = [f"Asked {i.wondered}, they answered: {said}"
                    for i, said in before[-RECALLED:]]
         every = (notes + earlier + [" ".join(h.split()) for h in held])
-        if got := self._which(every, intent.asks):
-            if got > len(notes) + len(earlier):
+        got = self._which(every, intent.asks)
+        if got > len(notes) + len(earlier):
+            # **Looked at again, as a note is.** Taken on one pick, half the
+            # questions put off had nothing to hide: "have you rooms?" #1917.
+            if self._fits(every[got - 1], intent.asks):
                 return replace(intent, unsaid="later", about=about)
+            got = self._which(every[:len(notes) + len(earlier)], intent.asks)
+        if got:
             if got > len(notes):
                 was, said = before[-RECALLED:][got - len(notes) - 1]
                 note = was.note
@@ -2192,7 +2261,8 @@ class Director:
             return replace(intent, says=SILENT, answered_by=npc.name)
         # "Name: the keep's lord" does not read as saying who the lord is.
         intent = replace(intent, note=re.sub(
-            r"^([^:.!?\"]{2,40}): (?=(?:the|an?)\b)", r"\1 is ", intent.note))
+            r"^(?![^:]* knows:)([^:.!?\"]{2,40}): (?=(?:the|an?)\b)", r"\1 is ",
+            intent.note))
         # **Picked once and then looked at again.** The pick is made from a long
         # list, and 14 of 51 notes it chose did not answer: asked who a man
         # was, it was given a line about a place, and made the rest up.
@@ -2203,10 +2273,17 @@ class Director:
                 self._fits(npc.knows[got - 1], intent.speech):
             # Picked from their own short list, where the long one had none.
             intent = replace(intent, note=npc.knows[got - 1])
+        if not intent.note and intent.unsaid != "later" and any(
+                self._fits(h, intent.speech) for h in npc.hides):
+            # What they hide is the answer. The writer is not shown it, and
+            # guessed it: a sage said how little he could do. #1917.
+            intent = replace(intent, unsaid="later")
         if intent.unsaid == "later":
             # Written here and not by the model, which wandered off instead.
-            return replace(intent, answered_by=npc.name, says=PUT_OFFS[
-                zlib.crc32(intent.wondered.encode()) % len(PUT_OFFS)])
+            lines = PUT_OFFS if any(self._fits(h, intent.speech)
+                                    for h in npc.hides) else NOT_YET
+            return replace(intent, answered_by=npc.name, says=lines[
+                zlib.crc32(intent.wondered.encode()) % len(lines)])
         notes = [" ".join(n.split()) for n in re.findall(
             r"[^.!?]+[.!?]+", tabletalk.told(scene.seen))]
         hides = [h for n in scene.npcs for h in n.hides]
@@ -2300,9 +2377,9 @@ class Director:
                 if again:
                     break
                 continue
-            if not says or not (
+            if not says or (not (
                     intent.note and _stretched(says, known)) and not self.clash(
-                    says, nearest(f"{intent.wondered} {says}", record)):
+                    says, nearest(f"{intent.wondered} {says}", record))):
                 break
             if again:
                 says = self._retell(who, intent)
@@ -2315,6 +2392,17 @@ class Director:
                 r"(?:he|she|his|her|they|their)\b", told_, re.I) or (
                 re.match(r"you\b", told_, re.I)
                 and not _ABOUT_THEM.search(bare)) else told_
+        if intent.note and _HE_OR_SHE.search(says) and not _OWN_LINE.search(says) \
+                and not re.search(r"(?<!^)\b[A-Z][a-z]", bare) \
+                and (_DID_THEY.search(intent.speech)
+                     or self.own(npc.name, intent.speech)):
+            says = _as_me(says) or TELLS.format(who=npc.name, note=says)
+        if intent.note and not _NOT_SURE.search(bare) and all(
+                _NOT_SURE.search(x) or "could not tell you" in x
+                for x in re.findall(r"[^.!?]+[.!?]*", says) or [""]):
+            # They hold the answer. "I do not know" over it is a lie, and
+            # three in 40 were. #1917.
+            says = _from_page(npc.name, bare, intent.speech)
         return replace(intent, says=_sentence(says), answered_by=npc.name)
 
     def _retell(self, who: str, intent: Intent) -> str:
@@ -3260,6 +3348,8 @@ def one_beat(
 
     # -- react
     answers = [SILENT.format(who=i.answered_by) if i.says == SILENT
+               else i.says if i.says.startswith(
+                   TELLS.format(who=i.answered_by, note=""))
                else f'{i.answered_by} says, "{i.says}"'
                for i in beat.intents if i.says]
     # **An answer is not followed by a paragraph from the DM.** Half the faults
