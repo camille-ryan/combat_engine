@@ -33,7 +33,14 @@ from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from .components import Powers, Side
-from .events import ConditionApplied, Event, RelationSet, SkillCheck
+from .events import (
+    AttackRolled,
+    ConditionApplied,
+    Event,
+    RelationSet,
+    SavingThrow,
+    SkillCheck,
+)
 from .query import alive, can_act, unused_by
 from .relations import IMPLIES
 from .types import ActionType, Condition, Keyword, Window
@@ -1296,23 +1303,37 @@ def my_check(*skills: str) -> Callable[[World, int, Event], bool]:
 
 
 def _wasted(world: World, eid: int, ref: str, ev: Event, window: Window) -> bool:
-    """Would this row roll again a check its own side has already made? #2128.
+    """Would this row roll again what its own side has already made? #2128.
 
     A check with no number to beat is never one: a better roll there still
     pays. Before the roll settles, `success` is not known yet, so the total
     is worked out as `skills.check` is about to.
+
+    Nor is an attack where the better roll is kept, which can still turn a
+    hit into a critical. An attack on this very creature is not its side's,
+    whoever swings. #2129.
     """
     from .dsl import get
     from .skills import SKILLS, modifier
 
-    if not isinstance(ev, SkillCheck) or ev.dc <= 0:
-        return False
+    verb, who = {
+        SkillCheck: ("reroll_check", "actor"),
+        SavingThrow: ("reroll_save", "actor"),
+        AttackRolled: ("reroll_attack", "attacker"),
+    }.get(type(ev), ("", ""))
     p = get(ref)
-    if p is None or "reroll_check" not in getattr(
-            getattr(p.body, "__code__", None), "co_names", ()):
+    code = getattr(p.body, "__code__", None) if p is not None else None
+    if not verb or code is None or verb not in code.co_names:
         return False
-    mine, theirs = world.get(eid, Side), world.get(ev.actor, Side)
+    mine, theirs = world.get(eid, Side), world.get(getattr(ev, who), Side)
     if mine is None or theirs is None or mine.team is not theirs.team:
+        return False
+    if isinstance(ev, AttackRolled):
+        return (ev.target != eid and "best" not in code.co_consts
+                and bool(getattr(getattr(ev, "result", None), "hit", False)))
+    if isinstance(ev, SavingThrow):
+        return ev.saved
+    if not isinstance(ev, SkillCheck) or ev.dc <= 0:
         return False
     if window is not Window.BEFORE:
         return ev.success
