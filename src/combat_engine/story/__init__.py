@@ -253,6 +253,8 @@ class Sheet:
     #: is what stops the board dealing its own. #1156, and `#1079` is what
     #: wants it stable.
     background: str = ""
+    #: The theme this character took, or `""`, which is most of them. #1740.
+    theme: str = ""
     #: **The ability array this character chose**, keyed on
     #: `Ability.value`, or empty for one the dealer arranges. `#793`'s
     #: item (3).
@@ -580,6 +582,7 @@ class Sheet:
             # dealing its own off the fight's seed, and it only stops if
             # the request carries it.
             background=self.background,
+            theme=self.theme,
             # **The chosen array, handed back for `background`'s reason.**
             # `chargen.base_scores` prefers it over the class page's own
             # arrangement, so a person who put the 16 somewhere else keeps

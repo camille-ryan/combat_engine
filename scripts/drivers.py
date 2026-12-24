@@ -23040,40 +23040,59 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
              " rests on",
              f"{bare[:4]}")
 
-    # The printed progression of one theme, which is the mechanism.
-    rungs = sorted((getattr(themed[r], "level", 0) or 0, r)
-                   for r in themed if str(themed[r].cls) == "x7_918")
-    at1 = {r for r in chargen.loadout("fighter", 1, theme="x7_918") if r in themed}
-    at10 = {r for r in chargen.loadout("fighter", 10, theme="x7_918") if r in themed}
-    out.that(at1 < at10,
-             "a 1st-level character gets strictly fewer of a theme's rows"
-             " than a 10th-level one",
-             f"{len(at1)} -> {len(at10)}")
-    over = [r for r in at1 if (getattr(themed[r], "level", 0) or 0) > 1]
-    out.that(not over,
-             "and none above its own level -- the filter is the printed"
-             " rung, not the whole theme",
-             f"{over}")
-    out.that(rungs and at10 >= {r for _, r in rungs
-                                if (getattr(themed[r], 'level', 0) or 0) <= 10
-                                and not themed[r].unfinished},
-             "a 10th-level character gets every unmarked rung at or below"
-             " 10, with no slot arithmetic -- a theme is granted, not"
-             " chosen from",
-             f"{len(at10)} of {len(rungs)}")
+    # **What it starts with is given, and the rest is picked in place of a class
+    # power.** This rule said every row was *"granted, not chosen from"*. The
+    # book says otherwise: Heroes of the Elemental Chaos p38, *"Whenever you
+    # reach a level at which your class grants a power, you can choose a theme
+    # power instead."* #1740.
+    def offered(level: int, theme: str, take: str = "",
+                cls: str = "fighter", kind_of: str = "weaponmaster") -> tuple[set[str], list[str]]:
+        """The theme rows a player is shown, and the hand if `take` is taken."""
+        shown: set[str] = set()
+
+        def ask(slot: chargen.PowerSlot) -> str:
+            for ref in slot.offers:
+                if ref in themed:
+                    shown.add(ref)
+                    row = themed[ref]
+                    kind = "utility" if row.level in chargen.UTILITY_GAINS else row.usage.value
+                    if row.level > slot.level or kind != slot.kind:
+                        wrong.append((ref, slot.kind, slot.level))
+            return take if take in slot.offers else slot.dealt
+
+        return shown, chargen.loadout(cls, level, theme=theme, choose=ask,
+                                      who_chassis=kind_of)
+
+    wrong: list[tuple[str, str, int]] = []
+    start = [r for r in themed if themed[r].cls == "x7_918" and not themed[r].level]
+    for level in (1, 10):
+        got = [r for r in chargen.loadout("fighter", level, theme="x7_918") if r in themed]
+        out.that(got == start and len(start) == 1,
+                 f"at level {level} a theme gives the power it starts with and no other",
+                 f"{got} {start}")
+    shown, _ = offered(1, "x7_918")
+    out.that(not shown, "at level 1 it adds nothing to pick from", str(shown))
+    six = next(r for r in themed if themed[r].cls == "x7_918" and themed[r].level == 6)
+    shown, hand = offered(6, "x7_918", take=six)
+    _, plain = offered(6, "")
+    out.that(six in shown and six in hand and len(hand) == len(plain) + 1
+             and not any(themed[r].level > 6 for r in shown),
+             "at level 6 its level 6 power can be picked, in place of a class power",
+             f"{sorted(shown)} {len(hand)} {len(plain)}")
 
     # Every theme, because one working theme says nothing about 114.
-    dead = [th for th in themes
-            if not any(r in themed for r in chargen.loadout("fighter", 10, theme=th))]
-    out.that(not dead,
-             "every theme hands over at least one row at 10th level -- one"
-             " working theme says nothing about the other 113",
-             f"{len(dead)} dead: {dead[:4]}")
-
-    # A marked row must stay out of a hand, which is `deal`'s own rule.
-    reach = set()
+    reach: set[str] = set()
+    dead = []
     for th in themes:
-        reach |= {r for r in chargen.loadout("fighter", 10, theme=th) if r in themed}
+        # Two of the powers are at-will, and only a psionic class picks those later on.
+        mine = offered(10, th)[0] | offered(10, th, "", "psion", "")[0] | {
+            r for r in chargen.loadout("fighter", 10, theme=th) if r in themed}
+        reach |= mine
+        if not mine:
+            dead.append(th)
+    out.that(not dead, "every theme gives or offers something by level 10", str(dead[:4]))
+    out.that(not wrong, "and each power only in a slot of its own kind, at its level or later",
+             str(wrong[:4]))
     marked_in = [r for r in reach if themed[r].unfinished]
     out.that(not marked_in,
              "and no MARKED theme row is handed over -- a marked row in a"
@@ -23083,6 +23102,66 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
              "so nearly every declared theme row is reachable now, where"
              " #1282 measured none",
              f"{len(reach)} of {len(themed)}")
+
+
+def a_heros_past_is_the_players_to_choose(out: Result) -> None:
+    """A background's +2 goes to the skill picked, and a theme stays taken.
+
+    PHB2 p178: *"Gain a +2 bonus to checks with a skill associated with your
+    background."* Where the page lists two, which one is the player's. #1762, #1740.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine import chargen
+    from combat_engine.chargen import themes
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Mods, Powers
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, maker, save
+
+    past = "x6_143"
+    first, second = chargen.background_skills(past)
+
+    def answers(want: dict[str, str]) -> Any:
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            q.meant = want.get(q.key, "") in refs
+            return refs.index(want[q.key]) if q.meant else q.default
+        return answer
+
+    def told(sheet: Any, seed: int) -> tuple[list[tuple[str, int]], frozenset[str]]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        return ([(m.what, m.value) for m in world.need(eid, Mods).items
+                 if m.kind == "background"], frozenset(world.need(eid, Powers).known))
+
+    [starts] = themes.starts_with("x7_918")
+    for want in (first, second):
+        made = maker.interview(answers({
+            "background": past, "knack": want, "theme": "x7_918"}), cls="fighter", show=None)
+        with tempfile.TemporaryDirectory() as room:
+            was, save.SAVES = save.SAVES, Path(room)
+            try:
+                save.save_party(Party(sheets=[made]), "past", [])
+                back = save.load_party("past").sheets[0]
+            finally:
+                save.SAVES = was
+        seen = [told(back, seed) for seed in (1, 2, 3)]
+        out.that(all(mods == [(f"skill:{want}", 2)] for mods, _ in seen),
+                 f"the +2 is on {want}, as picked, in every fight after a save", str(seen[0][0]))
+        out.that(back.theme == "x7_918" and all(starts in known for _, known in seen),
+                 "and the theme and the power it starts with are there", back.theme)
+    plain = maker.dealt("fighter")
+    out.that(not plain.theme and bool(plain.background),
+             "a dealt hero has a background and no theme", f"{plain.theme} {plain.background}")
+    out.that(themes.lacks("x7_1003", "r7", "fighter", []).keys() == {"race", "class"}
+             and not themes.lacks("x7_1003", "r16", "wizard", [])
+             and not themes.lacks("x7_1017", "r7", "bard", ["Diplomacy"])
+             and "skill" in themes.lacks("x7_1017", "r7", "bard", []),
+             "a theme for some people, classes or skills says which is missing")
 
 
 def forgoing_a_pact_boon_ends_its_payout(out: Result) -> None:
@@ -179233,6 +179312,11 @@ DRIVERS = {
         a_feats_armour_proficiency_reaches_the_board,
         "a feat's printed armour or shield proficiency reaches `Gear`, and"
         " cannot arm a pair of hands that are full (#568)",
+    ),
+    "hero_past": (
+        a_heros_past_is_the_players_to_choose,
+        "a background's +2 is on the skill picked and a theme stays taken, after"
+        " a save and in every fight (#1762, #1740)",
     ),
     "terrain_origin": (
         a_terrain_power_comes_out_of_the_feature_not_its_user,
