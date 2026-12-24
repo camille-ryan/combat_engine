@@ -5182,9 +5182,9 @@ def _trap_damage(spec: str) -> tuple[str | None, str | None]:
     Only what follows the attack counts. The first dice anywhere in the block
     belonged, on nine cards, to a miss, a fall or something else blowing up.
 
-    Several attacks, or a list to roll on, stay blank: one number cannot say
-    which it belongs to. **A block with several attacks whose first one was
-    already read keeps it.** A block with no attack line is read as before.
+    With several attacks it is the first one's own Hit line, because the
+    `attack` and `defence` columns are the first one's too. #2042. A list to
+    roll on stays blank. A block with no attack line is read as before.
     """
     stop = _PRIMARY_STOP.search(spec)
     head = spec[:stop.start()] if stop else spec
@@ -5203,7 +5203,7 @@ def _trap_damage(spec: str) -> tuple[str | None, str | None]:
         return None, None
     dice = found.group(1).replace(" ", "")
     said = found.group(2).lower().replace("lighting", "lightning")
-    if re.search(r"\bor\b", said) or (len(attacks) > 1 and dice != old):
+    if re.search(r"\bor\b", said):
         return None, None
     kinds = re.findall(r"[a-z]+", said.replace(" and ", " ").replace("and ", " "))
     return dice, json.dumps(kinds) if kinds else None

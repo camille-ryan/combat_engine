@@ -86385,12 +86385,17 @@ def a_trap_deals_the_kind_of_damage_it_prints(out: Result) -> None:
              "t:6 prints 1d8 + 3 and names no kind", f"{rows['t:6']}")
     out.that(rows["t:418"][1] == '["cold", "necrotic"]',
              "t:418 prints two kinds at once and keeps both", f"{rows['t:418']}")
+    out.that(rows["t:112"] == ("1d10+5", '["psychic"]'),
+             "t:112 prints four attacks, and its number is the first one's",
+             f"{rows['t:112']}")
+    out.that(rows["t:283"] == ("1d8+3", '["lightning", "necrotic"]'),
+             "t:283's is too, both kinds of it", f"{rows['t:283']}")
     out.that(rows["t:298"] == ("2d8+5", '["force"]'),
              "t:298's number is its Hit line's own, not the fall after it",
              f"{rows['t:298']}")
     out.that(all(rows[r] == (None, None) for r in ("t:13", "t:401", "t:49")),
-             "a list to pick from, a table to roll on and a trap with two "
-             "attacks each stay blank", f"{[rows[r] for r in ('t:13', 't:401', 't:49')]}")
+             "a list to pick from, a table to roll on and a first attack that "
+             "deals none each stay blank", f"{[rows[r] for r in ('t:13', 't:401', 't:49')]}")
 
     def lost(kinds: tuple[str, ...], resists: dict[DamageType, int]) -> int:
         world, me, _ = _board("m145a0", 1)
