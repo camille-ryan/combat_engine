@@ -111,7 +111,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.components import Defences, Gear, Health, Initiative, Movement
+from combat_engine.engine.components import Defences, Health, Initiative, Movement
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import (
     AttackDeclared,
@@ -149,14 +149,6 @@ from combat_engine.engine.triggers import (
 # --------------------------------------------------------------------------
 # Shared shapes
 # --------------------------------------------------------------------------
-
-
-def _has_scimitar(world: World, eid: int) -> bool:
-    """A printed "must be wielding a scimitar", asked of `Gear` the way
-    `_has_bell` asks about a bell."""
-    gear = world.get(eid, Gear)
-    weapon = gear.main if gear is not None else None
-    return weapon is not None and (weapon.group == "scimitar" or "scimitar" in weapon.properties)
 
 
 def _ongoing_amount(world: World, eid: int, dtype: DamageType) -> int:
@@ -2955,10 +2947,11 @@ def m952a1(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d8", 6, dtype=DamageType.PSYCHIC, kind=LIMITED),
-    requires=_has_scimitar,
-    requires_text="the m952 must be wielding a scimitar",
 )
 def m952a2(c: Cast) -> None:
+    """The card needs a scimitar and lists no equipment, so asking its hands
+    refused every use. It is the creature's own kit, and true while it stands,
+    as `m3562a1` reads the same line."""
     if c.strike():
         c.hit()
         _forbid_everything(c, c.target, until=When.SAVE_ENDS)
