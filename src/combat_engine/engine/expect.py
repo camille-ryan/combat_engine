@@ -400,6 +400,12 @@ class Ledger(Cast):
              for what, asked in (("damage", from_attack), ("crit_damage", crit))
              if asked), Fraction(0))
 
+    def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
+                                           str | int]) -> None:
+        """Write a line down, unless it is a price this creature pays itself. #2013."""
+        if who != self.me:
+            self.lines.append(line)
+
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
                on: int | None = None, **kw: Any) -> int:
         who = self._who(on)
@@ -407,14 +413,14 @@ class Ledger(Cast):
             return 0
         extra = self._riders(who, crit=self.crit, swung=True, **kw)
         if extra:
-            self.lines.append(("flat", 0, extra, 0, False, 0))
+            self._dealt(who, ("flat", 0, extra, 0, False, 0))
         # **Asked at record time and not in `worth`.** The dice depend on the
         # weapon in hand and the row's keywords, which `worth` is handed none
         # of -- and asking the `Cast` is what keeps one reading of "which
         # dice" rather than two. Only on a critical, because that is the only
         # branch `Cast.damage` adds it on. #678.
-        self.lines.append(("full", dice, bonus, self._enhancement(), self.crit,
-                           self._high_crit_dice() if self.crit else 0))
+        self._dealt(who, ("full", dice, bonus, self._enhancement(), self.crit,
+                          self._high_crit_dice() if self.crit else 0))
         # A body writing `if c.damage(...):` is asking whether damage landed,
         # so this has to come back truthy.
         return int(mean(dice)) + bonus + 1
@@ -427,17 +433,17 @@ class Ledger(Cast):
         # Added after the halving, as `deal_damage` does.
         extra = self._riders(who, f"{self.ref} (half)", **kw)
         if extra:
-            self.lines.append(("flat", 0, extra, 0, False, 0))
+            self._dealt(who, ("flat", 0, extra, 0, False, 0))
         # No high crit: `Cast.half_damage` does not add it, and a halved
         # critical is not a thing the kernel produces anyway.
-        self.lines.append(("half", dice, bonus, 0, False, 0))
+        self._dealt(who, ("half", dice, bonus, 0, False, 0))
         return int(mean(dice)) + bonus
 
     def flat(self, amount: int, *, on: int | None = None, **kw: Any) -> int:
         who = self._who(on)
         if who is None:
             return 0
-        self.lines.append(("flat", 0, amount + self._riders(who, **kw), 0, False, 0))
+        self._dealt(who, ("flat", 0, amount + self._riders(who, **kw), 0, False, 0))
         return amount
 
     def ongoing(self, amount: int, *_a: Any, on: int | None = None,
@@ -469,9 +475,10 @@ class Ledger(Cast):
         Returns `None` rather than the amount, matching `Cast.ongoing`'s
         `Effect | None` -- no body in the corpus reads it as a number.
         """
-        if self._who(on) is None:
+        who = self._who(on)
+        if who is None:
             return None
-        self.lines.append(("ongoing", 0, int(amount), 0, False, 0))
+        self._dealt(who, ("ongoing", 0, int(amount), 0, False, 0))
         return None
 
     def hit(self, *, on: int | None = None, half: bool = False) -> int:

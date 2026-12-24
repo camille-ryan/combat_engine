@@ -141941,6 +141941,64 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     )
 
 
+def _measured(monster: str) -> tuple[Any, int]:
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+
+    w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+    return w, loader.spawn(w, monster, (4, 6))
+
+
+def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> None:
+    """Set against really using each power on the same board. One swings twice
+    where it stands, one swings, moves and swings again.
+    """
+    from combat_engine.engine import Rng
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.policy import threat as T
+
+    for monster, ref in (("m3472", "m3472a2"), ("m1173", "m1173a1"), ("m396", "m396a6")):
+        w, eid = _measured(monster)
+        row = get(ref)
+        said = []
+        for _ in range(3):
+            T.memo(w, T.ROWS).clear()
+            said.append(T.row_damage(w, eid, ref))
+        out.that(len(set(said)) == 1, f"{ref} is worth the same each time it is asked",
+                 f"{said}")
+        b, me, foe = T.memo(w, T.BOARDS)[eid]
+        b.rng = Rng(7)
+        dealt: list[int] = []
+        b.bus.on(DamageApplied, lambda ev, me=me, dealt=dealt: dealt.append(
+            ev.amount if ev.source == me != ev.target else 0))
+        tries = 600
+        for _ in range(tries):
+            T.scrub(b, me, foe)
+            row.body(Cast(world=b, me=me, ref=ref, target=foe, targets=[foe]))
+        real = sum(dealt) / tries
+        out.that(real > 0 and abs(said[0] - real) < 0.12 * real,
+                 f"{ref} is worth what it does on average",
+                 f"said {said[0]:.2f}, did {real:.2f}")
+
+    plain, asked = Rng(5), Rng(5)
+    out.that([plain.d20().total for _ in range(50)]
+             == [asked.to_hit(lambda: (11, 0)).total for _ in range(50)],
+             "and in a fight the die is the one it always was")
+
+
+def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
+    from combat_engine.policy import threat as T
+
+    for monster, ref in (("m6570", "m6570a3"), ("m2870", "m2870a4"), ("m2095", "m2095a3")):
+        w, eid = _measured(monster)
+        out.that(T.row_damage(w, eid, ref) == 0, f"{ref} hurts only its user, so it deals 0",
+                 f"{T.row_damage(w, eid, ref)}")
+    w, eid = _measured("m3472")
+    out.that(T.row_damage(w, eid, "m3472a2") > 0, "and one that hurts an enemy still deals")
+
+
 def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None:
     """What a power is worth is kept, so each answer is set against one asked with
     nothing kept. The numbers must also differ, or nothing here was tested.
@@ -179492,6 +179550,14 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "an_attack_through_another_is_averaged": (
+        an_attack_made_through_another_power_is_worth_its_average,
+        "a power that attacks through another is worth what it does on average (#2004)",
+    ),
+    "a_price_paid_is_not_dealt": (
+        what_a_power_costs_its_user_is_not_damage_dealt,
+        "damage a power does to its own user is not counted as dealt (#2013)",
     ),
     "worth_follows_the_creature": (
         a_powers_worth_is_measured_again_when_its_owner_changes,
