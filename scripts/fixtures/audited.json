@@ -1,9 +1,9 @@
 {
-  "sha": "8d9f0611671a9b63f271475f439463e43719f49d",
-  "refs": 22716,
-  "fired": 21597,
+  "sha": "7d8956f9e155d0564e727df3331731a07413cd76",
+  "refs": 22719,
+  "fired": 21595,
   "silent": 443,
-  "never": 463,
+  "never": 461,
   "never_refs": [
     "cf:barbarian-f2c0",
     "cf:wizard-mage-f0s3",
@@ -108,7 +108,6 @@
     "i1094p1",
     "i1111p1",
     "i1132p1",
-    "i1139p1",
     "i1150p1",
     "i1184p1",
     "i1197p1",
@@ -160,7 +159,6 @@
     "i2610x1",
     "i2716p1",
     "i2740p1",
-    "i2744p1",
     "i2802p1",
     "i2852p1",
     "i2894p1",
@@ -469,7 +467,7 @@
     "p9580",
     "x2_127"
   ],
-  "known_quiet": 217,
+  "known_quiet": 220,
   "known_quiet_refs": [
     "cf:assassin-executioner-f13",
     "cf:assassin-executioner-f3",
@@ -533,6 +531,9 @@
     "f3190",
     "f3235",
     "f3292",
+    "f339",
+    "f340",
+    "f341",
     "f3548",
     "f3616",
     "f3725",
