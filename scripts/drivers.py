@@ -181483,14 +181483,14 @@ def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
     and nothing outside a campaign is dealt one.
     """
     import json
-    from dataclasses import asdict
+    from dataclasses import asdict, replace
     from pathlib import Path
 
     from combat_engine import chargen
     from combat_engine.chargen import themes
     from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.components import Powers
-    from combat_engine.story import Party, run, save, tavern
+    from combat_engine.story import Party, run, save, table, tavern
     from combat_engine.story import maker as mk
     from combat_engine.story import module as module_mod
 
@@ -181538,10 +181538,11 @@ def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
     # Posed, not hoped for: every theme that asks for something, over many draws.
     from random import Random
 
-    def drawn(cls: str, leg: str, skills: list[str], race: str = "r7") -> set[str]:
+    def drawn(cls: str, leg: str, skills: list[str], race: str = "r7",
+              level: int = 1) -> set[str]:
         build = next(b for b in chargen.BUILDS[cls]
                      if leg in (b.primary.value, b.secondary.value))
-        return {chargen.deal_theme(Random(n), race, cls, build, skills)
+        return {chargen.deal_theme(Random(n), race, cls, build, skills, level)
                 for n in range(3000)}
 
     strong = drawn("fighter", "str", [])
@@ -181555,9 +181556,27 @@ def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
     out.that("x7_1017" not in strong
              and not any(themes.lacks(t, "r7", "fighter", []) for t in strong),
              "one that asks for a skill or a race waits for a hero who has it")
-    out.that("x7_897" not in strong
-             and "x7_897" in drawn("fighter", "str", ["insight"]),
+    out.that("x7_1017" in drawn("fighter", "str", ["diplomacy"]),
              "and is dealt to one who does")
+
+    out.that("x7_1008" not in strong
+             and "x7_1008" in drawn("fighter", "str", [], level=2),
+             "one that pays half your level waits for level 2")
+    # The story's own checks, on the board it rolls them on.
+    twice = []
+    for theme, cls, skill in (("x7_917", "fighter", "endurance"),
+                              ("x7_1017", "bard", "diplomacy")):
+        sheet = Party.of([cls], seed=3).sheets[0]
+        for on in ("", theme):
+            sheet = replace(sheet, theme=on, powers=[
+                *sheet.powers, *themes.starts_with(on)])
+            laid = table.lay(Party(sheets=[sheet]), seed=1)
+            rolls = [laid.check(0, skill, 15).natural for _ in range(400)]
+            twice.append(sum(rolls) / len(rolls))
+    out.that(len(twice) == 4 and all(9 < twice[i] < 12 < twice[i + 1]
+                                     for i in (0, 2)),
+             "a theme that rolls a skill twice does so in the story's checks",
+             f"average d20 without and with: {[round(t, 1) for t in twice]}")
 
     plain = Party.of(seed=7, level=2)
     asked = mk.interview(mk.take_default, level=2, seed=7, cls="fighter")
