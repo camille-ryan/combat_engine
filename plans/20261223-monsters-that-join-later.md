@@ -1,4 +1,4 @@
-# Monsters that join a fight later
+# Monsters that join a fight later (#)
 
 **What it fixes.** Many pages keep some monsters out of the fight at first. Ours
 mostly start them all together, which is a harder fight than the book's.
@@ -93,6 +93,6 @@ joins. We do not know the door, so we use the page's first case and say so.
 
 ## Not in this plan
 
-* Monsters that run away or give up (#1873).
-* Helpers, and a thing on the map that stops arrivals.
+* Monsters that run away or give up (#1873, #).
+* Helpers (#), and a thing on the map that stops arrivals (#).
 * Stand-ins at the wrong level (#1997).
