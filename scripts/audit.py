@@ -409,6 +409,13 @@ KNOWN_SILENT = {
                "board deals one weapon, so `gear.off` is None and the "
                "gate is correctly False. drivers.off_hand_item stages a "
                "two-weapon hand and is the proof. #1492",
+    # A theme's first features. `drivers.themes_start` poses each one. #2011.
+    "x7_1008f0": "temporary hit points of half the hero's level, and the board"
+                 " is level 1. drivers.themes_start plays it at level 2.",
+    "x7_915f0a": "the beast's own attack, and the board gives it to the hero."
+                 " drivers.themes_start has the beast use it.",
+    "x7_999f0": "calls no familiar beside another companion, and the board's"
+                " hero has one. drivers.themes_start plays it without.",
     "i2730p1": "swaps a ranged basic for a ranged at-will, and the board's"
                " fighter seldom holds one -- see SOMETIMES."
                " drivers.swing_replaced hands one over and is the proof.",
