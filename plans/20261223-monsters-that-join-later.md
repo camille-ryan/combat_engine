@@ -5,6 +5,8 @@ mostly start them all together, which is a harder fight than the book's.
 
 ## The count, read off the pages of all 124 fights
 
+SF is one of the six converted adventures; its folder's name is a printed word.
+
 * **33 fights** have monsters who join after the start.
 * **14 of them** already do, but only in the copies waiting to go live. In the
   live copies it is 1.
@@ -14,11 +16,11 @@ mostly start them all together, which is a harder fight than the book's.
 | how the 19 join | fights |
 |---|---|
 | **in a round the page gives, or we can work out** (7) | slaying-stone 11; thunderspire A2-1, H6, W4; pyramid P1, P2, D1 |
-| **they hear the fight, or somebody calls** (7) | shadowfell area 4, area 13; thunderspire C4, H3, H4, T2; pyramid C2 |
+| **they hear the fight, or somebody calls** (7) | SF area 4, area 13; thunderspire C4, H3, H4, T2; pyramid C2 |
 | **a monster's own power brings them** (2) | slaying-stone 6, 7 |
 | **one of their side falls** (1) | pyramid S2 |
 | **a die rolled each round** (1) | pyramid S1 |
-| **a hero opens a door** (1) | shadowfell area 15 |
+| **a hero opens a door** (1) | SF area 15 |
 
 thunderspire W4 also has two who join once two heroes are bloodied.
 
@@ -43,7 +45,7 @@ A line of foes gets one new field, `when`, in place of `at`:
 * `roll: 10` is a d20 at the start of each round, from the scene's own dice.
 * A word the loader does not know, or `when` beside `at`, is refused.
 * Without `when`, nothing changes.
-* **Not covered:** the door in shadowfell area 15. A fight has no doors to open.
+* **Not covered:** the door in SF area 15. A fight has no doors to open.
 
 ## Who decides
 
@@ -57,7 +59,7 @@ code as today's waves, so it takes turns and is paid for the same way.
 * A group whose event can no longer happen does not come. The fight ends.
 * Nobody is paid for a group that never came. That is already how it works.
 
-**Which door the party used:** at C4 and shadowfell area 4 the page changes who
+**Which door the party used:** at C4 and SF area 4 the page changes who
 joins. We do not know the door, so we use the page's first case and say so.
 
 ## What a saved game keeps
