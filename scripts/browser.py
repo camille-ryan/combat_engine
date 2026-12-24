@@ -1048,10 +1048,14 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "the +2 goes where the player put it", life)
     step("Powers")
     asks = page.locator("#step-link button").count()
-    usual = page.locator(".hero-group").count()
     page.locator("#step-link button").click()
-    pick("rt:r7-t4", "does your ancestry give")
     here = page.locator(".hero-group").count()
+    # Either trait may be the one suggested, so start from the one with nothing to ask.
+    pick("p13213", "does your ancestry give")
+    step("Powers")
+    usual = page.locator(".hero-group").count()
+    step("Ancestry")
+    pick("rt:r7-t4", "does your ancestry give")
     step("Powers")
     borrow = page.locator(".hero-group", has_text="One more power from your ancestry")
     more = borrow.locator(".pick:not(.grey)").nth(1).get_attribute("data-ref")
@@ -2500,10 +2504,10 @@ TRAP_SEED = 24
 
 #: A fight that opens with a wall hiding somebody and with somebody under a condition.
 #: Another wall has somebody just out of its cover, and must stay solid.
-HIDDEN_SEED = 55
+HIDDEN_SEED = 18
 
 #: A fight with an aura that reaches past the edge of the board.
-AURA_SEED = 9
+AURA_SEED = 7
 
 #: The fight the whole run opens on. Picked because every check has its
 #: precondition met under it -- somebody with a kit is acting, there is a
@@ -2512,7 +2516,7 @@ AURA_SEED = 9
 #: **A `skip` naming a missing power or square means one of these has gone stale**, since
 #: any change to chargen or the dealer deals them a different fight. Pick another then;
 #: do not leave the skip standing.
-START_SEED = 5
+START_SEED = 4
 
 
 def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa: ANN001
@@ -2802,7 +2806,7 @@ def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
 
     def press(part) -> None:  # noqa: ANN001
         page.locator("#looks").click()
-        part(page.locator(".look-card").first).click()
+        part(cards.first).click()
         page.locator("#looks-panel").get_by_text("Done", exact=True).click()
         page.mouse.move(2, 2)
 
@@ -2816,6 +2820,29 @@ def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
     cards = page.locator(".look-card")
     check.that(cards.count() == len(heroes), "the looks panel has a card for every hero",
                f"{cards.count()} cards for {heroes}")
+    # Every row on every card, pressed: a button that changes nothing is not there.
+    dead = page.evaluate("""() => {
+      const out = [], face = (i) => document.querySelectorAll('.look-card')[i]
+        .querySelector('.look-mini').toDataURL();
+      const n = document.querySelectorAll('.look-card').length;
+      let tried = 0;
+      for (let i = 0; i < n; i++) for (const part of ['style', 'skin', 'hair', 'cloth', 'trim']) {
+        const b = document.querySelectorAll('.look-card')[i]
+          .querySelector(`[data-part=${part}][aria-pressed=false]`);
+        if (!b) continue;
+        const was = face(i);
+        tried++;
+        b.click();
+        if (face(i) === was) out.push(`${i} ${part}`);
+      }
+      for (let i = 0; i < n; i++) [...document.querySelectorAll('.look-card')[i]
+        .querySelectorAll('button')].find(b => b.textContent === 'Reset').click();
+      return [tried, out];
+    }""")
+    check.that(dead[0] > 2 * len(heroes) and not dead[1],
+               "every choice in the looks panel changes the mini", f"{dead}")
+    # Most armor hides the clothes, so ask somebody whose clothes are seen.
+    cards = page.locator(".look-card", has=page.locator('[data-part="cloth"]'))
     value = other(cards.first).get_attribute("data-value")
     page.locator("#looks-panel").get_by_text("Done", exact=True).click()
 
