@@ -100854,6 +100854,35 @@ def a_feat_that_asks_for_a_skill_goes_to_somebody_with_it(out: Result) -> None:
                          + ("works with the skill" if sure else "is refused without it"))
 
 
+def a_grey_power_says_what_it_needs(out: Result) -> None:
+    """The bar shows why a power cannot be used, and "requirement not met" does not say.
+    A feature is never on the bar, and a monster has no bar. #1938."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers, Team
+    from combat_engine.engine.dsl import REGISTRY, usable
+
+    # Two forms, and one of them is always open.
+    never_shut = {"p3404", "p16497", "p16566"}
+    asks = {r for r, p in REGISTRY.items() if (p.requires or p.requires_alt)
+            and not r.startswith(("cf:", "m"))}
+    dumb = {r for r in asks if not REGISTRY[r].requires_text}
+    out.that(len(asks) > 400 and dumb == never_shut, "every power a hero can be short"
+             " of something for has words for it",
+             f"{len(asks)} ask, without words {sorted(dumb ^ never_shut)[:6]}")
+    world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+    eid = chargen.spawn(world, chargen.Character("fighter", 5, race="r7", arms=["w3610"]),
+                        (3, 3))
+    dummy.spawn(world, 5, (7, 3), team=Team.ENEMY)
+    Encounter(world).start()
+    for ref in ("p10612", "p10699", "p7251", "p4400"):
+        world.need(eid, Powers).known.append(ref)
+        ok, why = usable(world, eid, REGISTRY[ref])
+        out.that(not ok and why == REGISTRY[ref].requires_text,
+                 f"a swordsman is told why {ref} is grey", why)
+
+
 def a_weapon_items_power_works_with_any_weapon_it_can_be(out: Result) -> None:
     """*"Even if it doesn't have the light thrown or the heavy thrown property"*, and
     *"You make a melee basic attack as a ranged 20 attack with this weapon"*. So what is
@@ -183461,6 +183490,10 @@ DRIVERS = {
     "feat_skills": (
         a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
         "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
+    ),
+    "grey_reasons": (
+        a_grey_power_says_what_it_needs,
+        "a power that cannot be used says what it needs (#1938)",
     ),
     "item_weapons": (
         a_weapon_items_power_works_with_any_weapon_it_can_be,

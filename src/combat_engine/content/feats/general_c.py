@@ -182,7 +182,8 @@ def _bloodied_now(world, eid: int) -> bool:  # noqa: ANN001
 @power("f723b", level=1, cls="", usage=ENCOUNTER, action=MINOR,
        reach=PERSONAL, target=SELF, keywords=DIVINE, group=CHANNEL_DIVINITY,
        trigger="when you become bloodied",
-       requires=_bloodied_now)
+       requires=_bloodied_now,
+       requires_text="must be bloodied")
 def f723b(c: Cast) -> None:
     """A plain "+1 bonus" on the card, so untyped.
 

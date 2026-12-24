@@ -555,6 +555,7 @@ def p7247(c: Cast) -> None:
     keywords=DIVINE_WEAPON,
     attack=Attack(STR, vs=AC),
     requires=_has_shield,
+    requires_text="needs a shield",
 )
 def p7384(c: Cast) -> None:
     if not c.strike():

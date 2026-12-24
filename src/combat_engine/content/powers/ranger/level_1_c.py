@@ -155,6 +155,7 @@ def p2595(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p2602(c: Cast) -> None:
     """One target buys a fatter damage roll, two cost accuracy. `c.first and
@@ -285,6 +286,7 @@ def p4371(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p4372(c: Cast) -> None:
     victim = c.target
@@ -467,6 +469,7 @@ def p7390(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p7397(c: Cast) -> None:
     """`advantage=None` is "ask the board", which is what the row wants when
@@ -491,6 +494,7 @@ def p7397(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p883(c: Cast) -> None:
     """The attack reroll is armed; the damage-die reroll is not. `c.damage`

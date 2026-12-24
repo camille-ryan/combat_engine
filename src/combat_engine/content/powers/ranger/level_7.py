@@ -175,6 +175,7 @@ def p848(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p920(c: Cast) -> None:
     """No `requires_text`, deliberately: `chargen.build_for` picks the build

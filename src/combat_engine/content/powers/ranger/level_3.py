@@ -324,6 +324,7 @@ def p10611(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p10612(c: Cast) -> None:
     """`resolve.attack` breaks the attacker's hiding, so staying hidden is
@@ -389,6 +390,7 @@ def p10613(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     thrown_by_hand=True,
     requires=_melee_in_hand,
+    requires_text="needs a thrown weapon",
 )
 def p10614(c: Cast) -> None:
     if c.strike():
@@ -407,6 +409,7 @@ def p10614(c: Cast) -> None:
     keywords=[*MARTIAL_RANGED, Keyword.AREA, Keyword.ZONE],
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a bow or a crossbow",
 )
 def p10700(c: Cast) -> None:
     """A zone and a watch rather than `c.hazard`: the printed line bites on
@@ -439,6 +442,7 @@ def p10700(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p2603(c: Cast) -> None:
     """One target buys a fatter damage roll, two cost accuracy."""
@@ -612,6 +616,7 @@ def p4387(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=FORT),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p4389(c: Cast) -> None:
     if c.strike():

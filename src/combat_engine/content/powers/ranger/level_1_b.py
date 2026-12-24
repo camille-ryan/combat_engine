@@ -185,6 +185,7 @@ def p10592(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     thrown_by_hand=True,
     requires=_melee_in_hand,
+    requires_text="needs both a thrown weapon and a melee weapon",
 )
 def p10593(c: Cast) -> None:
     """No `requires_text`: `chargen.build_for` looks for the word
@@ -232,6 +233,7 @@ def p10595(c: Cast) -> None:
     thrown_by_hand=True,
     charges=True,
     requires=_melee_in_hand,
+    requires_text="needs both a thrown weapon and a melee weapon",
 )
 def p10596(c: Cast) -> None:
     """Throw, then run in after it. `charges=True` is what lets the row be
@@ -281,6 +283,7 @@ def p10597(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p10598(c: Cast) -> None:
     if c.first:
@@ -300,6 +303,7 @@ def p10598(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p10599(c: Cast) -> None:
     """"Until the target is no longer your quarry" is the rest of the fight:
@@ -481,6 +485,7 @@ def p10603(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p10696(c: Cast) -> None:
     """The watched square is chosen, the second shot is taken longhand: it
@@ -518,6 +523,7 @@ def p10696(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p10697(c: Cast) -> None:
     if c.strike():
@@ -536,6 +542,7 @@ def p10697(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
+    requires_text="needs a ranged weapon",
 )
 def p10698(c: Cast) -> None:
     """The standing offer is a watcher rather than a declared trigger: it is
