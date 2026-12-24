@@ -145571,6 +145571,72 @@ def a_good_square_is_kept_whichever_way_the_map_faces(out: Result) -> None:
              f"{gone}")
 
 
+def a_swap_is_priced_as_a_move_to_the_others_square(out: Result) -> None:
+    """`m9000001a5`, a minor action, trades places with one `m9000002`. #2061.
+
+    The AI saw no destination in it and scored it as a power that does nothing.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    pol = D.DoctrinePolicy()
+
+    def pose(me: int, mate: int, foe: int, walked: bool = False) -> Any:
+        w = World(bus=Bus(), grid=Grid(40, 14), rng=Rng(1))
+        chargen.spawn(w, chargen.Character("fighter", 10, []), (foe, 6))
+        boss = loader.spawn(w, "m9000001", (me, 6), team=Team.ENEMY)
+        loader.spawn(w, "m9000002", (mate, 6), team=Team.ENEMY)
+        return begin(w, boss, "m9000001a5", walked)
+
+    def begin(w: Any, who: int, ref: str, walked: bool = False) -> Any:
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(4):
+            if w.turn == who:
+                break
+            enc.advance()
+        if walked:
+            w.need(who, Budget).move = 0
+        offered = legal(w, enc, who)
+        swap = next(a for a in offered if a.ref == ref)
+        end = next(a for a in offered if a.kind == "end")
+        return (pol.act(w, enc, who, offered), pol.weighed(w, enc, who, swap),
+                pol.score(w, enc, who, swap) - pol.score(w, enc, who, end))
+
+    chose, terms, _ = pose(3, 13, 16, walked=True)
+    out.that(chose.ref == "m9000001a5" and terms.get("reach_gained", 0) > 0,
+             "**out of range, it trades places with the helper in front**", f"{chose}")
+    _, terms, over = pose(13, 3, 16)
+    out.that(over < 0 and terms.get("reach_gained", 0) < 0,
+             "in range already, trading places with one far behind is worse than nothing",
+             f"{over:.1f}")
+    # -- a fighter in front, and its wizard behind: `p10279` is the same swap ---
+    w = World(bus=Bus(), grid=Grid(30, 14), rng=Rng(1))
+    hero = chargen.spawn(w, chargen.Character("fighter", 5, []), (14, 6))
+    w.need(hero, Powers).known.append("p10279")
+    mage = chargen.spawn(w, chargen.Character("wizard", 5, []), (10, 6))
+    mine = w.need(mage, Powers)
+    mine.known[:] = ["p1169"]
+    loader.spawn(w, "m1007", (15, 6), team=Team.ENEMY)
+    chose, terms, over = begin(w, hero, "p10279")
+    out.that(D.best_from(w, mage, (14, 6)) > D.best_from(w, mage, (10, 6)),
+             "premise: the wizard's one spell reaches from the front and not from behind")
+    out.that(not terms.get("threat_conceded"),
+             "**it walks past nobody**, so the enemy beside it gets no free swing",
+             f"{terms.get('threat_conceded')}")
+    own = D.best_from(w, hero, (10, 6)) - D.best_from(w, hero, (14, 6))
+    out.that(abs(terms.get("reach_gained", 0.0) - own) < 1e-6,
+             "**and the fighter is not paid for putting its wizard in front**",
+             f"paid {terms.get('reach_gained', 0.0):.1f}, its own part {own:.1f}")
+    out.that(over < 0 and chose.ref != "p10279", "so it does not", f"{over:.1f} {chose}")
+
+
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
     """The book, on both numbers a weapon prints: past the second a square "can't
     be targeted", and past the first the attack "takes a -2 penalty". For a thrown
@@ -183750,6 +183816,10 @@ DRIVERS = {
     "good_squares_are_kept": (
         a_good_square_is_kept_whichever_way_the_map_faces,
         "the AI keeps its best square wherever that is on the map, and a way out (#2060)",
+    ),
+    "a_swap_is_a_move": (
+        a_swap_is_priced_as_a_move_to_the_others_square,
+        "a power that trades places is worth the square it leads to (#2061)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,

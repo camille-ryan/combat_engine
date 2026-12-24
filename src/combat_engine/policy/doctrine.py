@@ -224,6 +224,7 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import dataclass, field
+from functools import cache
 from itertools import pairwise
 from typing import Any
 
@@ -1362,6 +1363,30 @@ def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
     return False
 
 
+@cache
+def _trades_places(ref: str) -> bool:
+    """Does this power only swap its user with the one it names? Read off its code."""
+    from types import CodeType
+
+    p = get(ref) if ref else None
+    if p is None or p.body is None or p.attack is not None or p.on is not None:
+        return False
+    todo: list[Any] = [c for c in [getattr(p.body, "__code__", None)] if c]
+    while todo:
+        code = todo.pop()
+        if "swap" in code.co_names:
+            return True
+        todo += [c for c in code.co_consts if isinstance(c, CodeType)]
+    return False
+
+
+def _swaps_to(world: Any, actor: int, action: Action) -> Any:
+    """The square a swap would put the actor in, or None if this is no swap. #2061."""
+    if len(action.targets) != 1 or action.targets[0] == actor or not _trades_places(action.ref):
+        return None
+    return _square_of(world, action.targets[0])
+
+
 def _uses_the_attack(world: Any, actor: int, action: Action) -> bool:
     """Is the standard action gone once this is done? A move costs it too, when the
     move action is already spent."""
@@ -1643,6 +1668,7 @@ def doctrine_features(
     if action.kind == "charge" and not fights_in_melee(world, actor):
         f["charge_without_melee"] = 1.0
 
+    swapped = _swaps_to(world, actor, action)
     # -- threat removal, in rounds: hit points and control in one currency ----
     removed = 0.0
     worse_off = 0.0
@@ -1715,7 +1741,7 @@ def doctrine_features(
             # **A shove is the one thing here that is signed by geometry, not side.**
             # See `shove_value`: the same push is good or bad depending on where the
             # creature it wants is standing, and `denial` scores both at zero.
-            shoved = T.row_push(world, actor, action.ref)
+            shoved = 0 if swapped else T.row_push(world, actor, action.ref)
             if shoved:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
@@ -1738,7 +1764,7 @@ def doctrine_features(
                 f["reserve_cost"] = held
 
     # -- position, at the square this action would leave us in ---------------
-    dest = action.dest if action.dest is not None else here
+    dest = swapped or (action.dest if action.dest is not None else here)
     if dest is not None and here is not None:
         near = foes(world, actor)
         if near and fights_in_melee(world, actor):
@@ -1807,12 +1833,20 @@ def doctrine_features(
             # **What the move costs and what it buys, in one currency.** Both are
             # shares of a side's health, so they are directly comparable and the
             # trade is arithmetic rather than a pair of hand-set constants.
-            giving = provokers(world, actor, dest, action.path)
+            # A swap walks past nobody.
+            giving = [] if swapped else provokers(world, actor, dest, action.path)
             if giving:
                 f["threat_conceded"] = conceded(world, actor, giving)
             # Only while the attack is still to come. A charge is the attack, and a
             # second move is paid for with it. #2084.
             gained = best_from(world, actor, dest) - best_from(world, actor, here)
+            if swapped:
+                # A friend is moved as well. What it loses counts and what it gains does
+                # not: a wizard hits harder from the front and should not be put there.
+                mate = action.targets[0]
+                if mate not in foes(world, actor):
+                    gained += min(0.0, best_from(world, mate, here)
+                                  - best_from(world, mate, dest))
             if gained and not _uses_the_attack(world, actor, action):
                 f["reach_gained"] = gained
 
@@ -2542,6 +2576,15 @@ class DoctrinePolicy:
             # this one predicate rather than a second copy of the approach rules.
             f["is_total_defence"] = 0.0
         f.update(doctrine_features(world, encounter, actor, action))
+        to = _swaps_to(world, actor, action)
+        near = foes(world, actor)
+        if to is not None and near and f.get("reach_gained", 0.0) > 0:
+            # A swap into a better square is a move, and paid like one. #2061.
+            from combat_engine.engine.grid import distance
+
+            f["inert_wastes_action"] = f["inert_costs_turn"] = f["allies_caught"] = 0.0
+            f["closes_distance"] = f.get("nearest_enemy", 0.0) - min(
+                distance(to, _square_of(world, e) or to) for e in near)
         if mindless(world, actor):
             # Last, so that nothing added above can slip past it. Flanking counts
             # for a blow struck now and never for a step.
