@@ -8958,7 +8958,7 @@ def feats_for(
             broke = cannot_pay(legal, held, taken, cls)
             legal = [f for f in legal if f not in broke]
         dealt = _one_feat(legal, cls, build, pick, held,
-                          learned_arms(race_ref, taken)) if legal else ""
+                          learned_arms(race_ref, taken), taken) if legal else ""
         took = choose(len(taken), dealt, held + taken) if choose else dealt
         if not took:
             break
@@ -8991,7 +8991,7 @@ def _feat_levels(level: int, race: str = "") -> list[int]:
 
 def _one_feat(
     legal: list[str], cls: str, build: Build | None, pick: Random,
-    known: Sequence[str] = (), owns: Sequence[Weapon] = (),
+    known: Sequence[str] = (), owns: Sequence[Weapon] = (), taken: Sequence[str] = (),
 ) -> str:
     """One feat from the legal pool -- scored and sampled, or uniform.
 
@@ -9005,7 +9005,7 @@ def _one_feat(
         return pick.choice(legal)
     from .choices import FEAT_TOP, feat_options, sample
 
-    drawn = sample(feat_options(legal, cls, build, known, owns), pick, top=FEAT_TOP)
+    drawn = sample(feat_options(legal, cls, build, known, owns, taken), pick, top=FEAT_TOP)
     return drawn.ref if drawn is not None else pick.choice(legal)
 
 

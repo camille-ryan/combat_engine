@@ -101528,6 +101528,78 @@ def a_dealt_feat_works_with_the_gear_the_hero_has(out: Result) -> None:
              f"{archer.index('f173') if 'f173' in archer else 'not offered'}")
 
 
+def a_dealt_feat_is_one_that_comes_up(out: Result) -> None:
+    """A +1 to every attack is worth more than a bonus on the first turn, or one to
+    aiding a friend. And two *feat* bonuses to one roll do not add up. #2125."""
+    import itertools
+
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.story import maker
+
+    def terms(cls: str, build: str, ref: str, *known: str, taken: tuple[str, ...] = ()) -> dict:
+        [found] = choices.feat_options(
+            [ref], cls, chargen.build_of(cls, build), known, (), taken)
+        return {**dict(found.terms), "score": found.score}
+
+    # Off the cards: every weapon attack, the first of a fight, a friend's when aided.
+    worth = [terms("fighter", "great-weapon", ref)["score"] for ref in ("f3145", "f3689", "f2444")]
+    out.that(worth[0] > 2 * worth[1] and worth[1] > worth[2],
+             "every attack beats the first, and the first beats aiding", f"{worth}")
+    alone, again = (terms("fighter", "great-weapon", "f3122", taken=held).get("how_often", 0)
+                    for held in ((), ("f3145",)))
+    out.that(alone > 0 and not again, "a second feat bonus to hit adds nothing",
+             f"{alone} alone, {again} after f3145")
+    # `f171`: 5 hit points, untouched by either.
+    out.that(terms("fighter", "great-weapon", "f171", taken=("f3145",)).get("how_often", 0) > 0,
+             "and one to something else still counts", "")
+    # `f2626`: cloth or none. `f3140`: heavy armour.
+    dressed = [(cls, ref, "wants_other_gear" in terms(cls, "", ref)) for cls, ref in (
+        ("wizard", "f2626"), ("paladin", "f3140"), ("paladin", "f2626"), ("wizard", "f3140"))]
+    out.that([no for *_, no in dressed] == [False, False, True, True],
+             "a feat for one kind of armour wants it worn", f"{dressed}")
+    # `f519`: hit with lightning, then thunder. `p917` is a plain weapon attack.
+    out.that("wants_other_powers" in terms("fighter", "", "f519", "p917"),
+             "a feat about energy wants a power that deals it", "")
+    # `f3146`: implement attacks. `f3145`: weapon attacks.
+    bolts = [p for p in chargen.dealt_hand(1, "wizard", 1, chargen.build_of("wizard"))]
+    out.that(terms("wizard", "", "f3146", *bolts).get("how_often", 0)
+             > terms("wizard", "", "f3145", *bolts).get("how_often", 0),
+             "a caster's feat is for what they attack with", "")
+
+    # Read by hand: each adds to all attacks with a weapon or an implement of a kind.
+    to_hit = {"f3145", "f3122", "f3123", "f3124", "f3126", "f3141", "f3144", "f3146", "f3150",
+              "f3565", "f3566", "f3603", "f3672", "f3736", "f734", "f1032", "f2785"}
+    cloth, heroes, bare = {"f2626", "f1078", "f3298", "f2016"}, {}, []
+    for cls in chargen.CLASSES:
+        for seed in range(4):
+            sheet = maker.dealt(cls, level=10, seed=seed)
+            heroes[cls, seed] = set(sheet.feats)
+            if cloth & heroes[cls, seed]:
+                world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+                gear = world.need(chargen.spawn(world, sheet.character, (3, 3)), Gear)
+                if gear.armour != "cloth":
+                    bare.append((cls, seed, gear.armour))
+    better = sum(bool(held & to_hit) for held in heroes.values())
+    out.that(better * 2 > len(heroes), "most dealt heroes hit better for a feat",
+             f"{better} of {len(heroes)}")
+    # The same +1 to weapon attacks, printed on each: a hero needs one.
+    swung = {"f3145", "f3122", "f3123", "f3124", "f3126", "f3141", "f3144", "f3150", "f3603",
+             "f3672", "f1032"}
+    twice = [who for who, held in heroes.items() if len(held & swung) > 1]
+    out.that(len(twice) <= len(heroes) // 20, "hardly anybody is dealt the same bonus twice",
+             f"{len(twice)} of {len(heroes)} {twice[:4]}")
+    out.that(not bare, "nobody in armour is dealt a feat for cloth", f"{bare}")
+    alike = [len(heroes[c, a] & heroes[c, b]) / len(heroes[c, a]) for c in chargen.CLASSES
+             for a, b in itertools.combinations(range(4), 2)]
+    kinds = len(set().union(*heroes.values()))
+    out.that(max(alike) < 1 and sum(alike) / len(alike) < 0.3 and kinds > 100,
+             "and two of a class still differ",
+             f"{sum(alike) / len(alike):.2f} shared, {max(alike):.2f} at most, {kinds} feats")
+
+
 def a_dealt_power_uses_what_the_build_is_good_at(out: Result) -> None:
     """`p7398` attacks with Strength and adds the *Charisma* modifier to a heal. A
     warlord of Strength and Intelligence is offered it, and is not dealt it while
@@ -185700,6 +185772,10 @@ DRIVERS = {
     "feat_choice": (
         a_choice_printed_on_a_feat_is_the_players,
         "a choice printed on a feat is asked, and drawn from what the hero can use (#2122)",
+    ),
+    "feat_often": (
+        a_dealt_feat_is_one_that_comes_up,
+        "a dealt feat is one that comes up in a fight (#2125)",
     ),
     "feat_gear": (
         a_dealt_feat_works_with_the_gear_the_hero_has,
