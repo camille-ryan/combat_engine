@@ -337,6 +337,8 @@ class Until:
     left: int = 0
     #: This many of somebody are dead: the page's name for them, and how many.
     fallen: tuple[tuple[str, int], ...] = ()
+    #: What it does then: a word of `STOPS`. #2067.
+    how: str = "runs"
 
 
 #: Where a line of foes starts. `beside` takes a name from the scene. #2056.
@@ -348,12 +350,15 @@ STOPS = ("runs", "yields")
 
 @dataclass(frozen=True)
 class Quits:
-    """When a foe stops fighting, by the page. Any one of `when` will do."""
+    """When a foe stops fighting, by the page. The first of `when` that is so."""
 
     when: tuple[Until, ...] = ()
-    how: str = "runs"
     #: The page's own words as it does, to the players.
     says: str = ""
+    #: Swing at one that gave up, even a miss, and all of this line that gave
+    #: up are back in the fight. Else it takes a wound, and wakes only that
+    #: one. #2067.
+    together: bool = False
 
 
 @dataclass(frozen=True)
@@ -2267,9 +2272,10 @@ def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
     """When this foe stops, or None for one that never does. #1873."""
     if raw is None:
         return None
-    if not isinstance(raw, dict) or set(raw) - {"when", "how", "says"}:
+    if not isinstance(raw, dict) or set(raw) - {
+            "when", "how", "says", "together"}:
         problems.append(
-            f"{where}: quits takes when, how and says, got {raw!r}")
+            f"{where}: quits takes when, how, says and together, got {raw!r}")
         return None
     how = raw.get("how", "runs")
     if how not in STOPS:
@@ -2289,21 +2295,32 @@ def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
     for one in said:
         fallen = one.get("fallen", {}) if isinstance(one, dict) else None
         if (not isinstance(one, dict) or not one
-                or set(one) - {"bloodied", "hp", "left", "fallen"}
+                or set(one) - {"bloodied", "hp", "left", "fallen", "how"}
+                or set(one) == {"how"}
+                or one.get("how", how) not in STOPS
                 or one.get("bloodied", True) is not True
                 or any(k in one and not count(one[k]) for k in ("hp", "left"))
                 or not isinstance(fallen, dict)
                 or ("fallen" in one and not fallen)
                 or not all(count(n) for n in fallen.values())):
             problems.append(
-                f"{where}: quits when takes bloodied (true), hp, left (counts) "
-                f"and fallen (a name and a count), got {one!r}")
+                f"{where}: quits when takes bloodied (true), hp, left (counts), "
+                "fallen (a name and a count) and its own how beside one of "
+                f"those, got {one!r}")
             continue
         whens.append(Until(
             bloodied="bloodied" in one, hp=one.get("hp", 0),
             left=one.get("left", 0),
-            fallen=tuple((str(k).strip(), n) for k, n in fallen.items())))
-    return Quits(tuple(whens), how, str(raw.get("says", "")).strip())
+            fallen=tuple((str(k).strip(), n) for k, n in fallen.items()),
+            how=one.get("how", how)))
+    together = raw.get("together", False)
+    if not isinstance(together, bool) or (
+            together and all(w.how != "yields" for w in whens)):
+        problems.append(
+            f"{where}: quits together is true or false, and only for one that "
+            "gives up")
+        return None
+    return Quits(tuple(whens), str(raw.get("says", "")).strip(), together)
 
 
 def _as_stands(

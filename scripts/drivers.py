@@ -104877,8 +104877,64 @@ def a_foe_stops_when_the_page_says_it_does(out: Result) -> None:
              "with only prisoners left, nobody is left to fight",
              f"{watch.ran}")
 
+    # -- all of them, or one and then the other. #2067 -------------------------
+    from combat_engine.engine.resolve import attack
+    from combat_engine.engine.types import Defense
+
+    def swing(world: World, by: int, at: int) -> None:
+        # So far off that only a 20 could hit; and a hit deals nothing here.
+        attack(world, by, at, -99, Defense.AC, power="drivers:quits")
+
+    woke = {}
+    for together in (True, False):
+        world, me, them, watch, _ = posed(
+            {"when": [{"bloodied": True}], "how": "yields",
+             "together": together})
+        for eid in them[:2]:
+            hurt(world, eid, 5)
+        tick(world, me)
+
+        def calm(world: World = world, them: list[int] = them) -> int:
+            return sum(is_(world, e, Condition.SURRENDERED) for e in them)
+
+        seen = [calm()]
+        swing(world, them[2], them[0])
+        swing(world, me, them[2])
+        seen.append(calm())
+        swing(world, me, them[0])
+        tick(world, me)
+        woke[together] = [*seen, calm()]
+    out.that(woke[True] == [2, 2, 0],
+             "where the page says so, a hero's swing at one that gave up wakes "
+             "them all, even a miss", f"{woke}")
+    out.that(woke[False] == [2, 2, 2], "and elsewhere a miss wakes nobody",
+             f"{woke}")
+
+    either = {"when": [{"left": 1, "how": "yields"}, {"fallen": {"b": 1}}],
+              "how": "runs"}
+    world, me, them, watch, _ = posed(either, names="ab")
+    hurt(world, them[1], -99)
+    tick(world, me)
+    last = world.need(them[0], Side).team is Team.NEUTRAL, set(watch.running)
+    out.that(last == (True, set()),
+             "one that runs when its friends are dead gives up instead if it "
+             "is the last", f"{last}")
+    world, me, them, watch, _ = posed(either)
+    hurt(world, them[2], -99)
+    tick(world, me)
+    before = set(watch.running)
+    hurt(world, them[1], -99)
+    tick(world, me)
+    out.that(before == set(them[:2]) and them[0] not in watch.running
+             and world.need(them[0], Side).team is Team.NEUTRAL,
+             "and one already set to run gives up if it is the last before it "
+             "goes", f"{before} {watch.running}")
+
     # -- what a page cannot say ------------------------------------------------
-    bad = [{"when": []}, {"when": [{}]}, {"when": [{"left": 0}]},
+    bad = [{"when": [{"how": "runs"}]}, {"when": [{"left": 1, "how": "sulks"}]},
+           {"when": [{"left": 1}], "together": True},
+           {"when": [{"left": 1}], "how": "yields", "together": 1},
+           {"when": []}, {"when": [{}]}, {"when": [{"left": 0}]},
            {"when": [{"bloodied": 1}]}, {"when": [{"scared": True}]},
            {"when": [{"bloodied": True}], "how": "sulks"},
            {"when": [{"fallen": {"nobody": 1}}]}]
