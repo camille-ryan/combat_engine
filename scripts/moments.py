@@ -339,6 +339,13 @@ def show(rows: list[dict]) -> None:
     for why, n in Counter(p["broke"].strip().splitlines()[-1] for p in plays
                           if "broke" in p).most_common(5):
         print(f"  BROKE: {n} play(s): {why}")
+    # A pair is left out if either play broke. If one AI's plays are the ones that
+    # break, what is left out is not a fair share.
+    for side, way in ((s, w) for s in SIDES for w in ("was", "now")):
+        n = [sum("broke" in p for p in m["plays"][way]) for m in moments if m["side"] == side]
+        if any(n):
+            print(f"  BROKE: {side}, after the `{way}` choice: {sum(n)} play(s)"
+                  f" in {sum(map(bool, n))} moment(s)")
     for r in broke:
         print(f"  BROKE: level {r['level']}, seed {r['seed']}:"
               f" {r['broke'].strip().splitlines()[-1]}")
@@ -398,7 +405,8 @@ def main() -> int:
     rows = []
     # A pool's workers may not have children of their own by `multiprocessing`,
     # but `os.fork` is allowed.
-    with path.open("w") as f, multiprocessing.get_context("spawn").Pool(args.jobs) as pool:
+    with path.open("w") as f, multiprocessing.get_context("spawn").Pool(
+            args.jobs, maxtasksperchild=50) as pool:
         f.write(json.dumps({"args": sys.argv[1:]}) + "\n")
         fights = []
         for row in pool.imap_unordered(find, where):
