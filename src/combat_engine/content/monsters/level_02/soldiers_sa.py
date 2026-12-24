@@ -35,6 +35,11 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.gear import armed_with
+from combat_engine.content.monsters.level_02.skirmishers_sa import (
+    _may_charge,
+    _run_down,
+    _swing_at,
+)
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -1032,36 +1037,30 @@ def m4197a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     keywords=[Keyword.WEAPON],
     charges=True,
-    attack=Attack(vs=AC, printed=10),
+    requires=_may_charge,
+    requires_text="it needs somebody to charge",
     damage=Damage("2d8", 5),
 )
 def m4197a1(c: Cast) -> None:
     """A row whose printed Effect *is* the charge.
 
-    `charges=True` is what makes `dsl.usable` measure the reach after the
-    run; without it the row is refused whenever the target is further off
-    than a sword, which is every situation a charge is for. `c.run_at`
-    rather than `c.charge_at(c.ref)`: that one would spend this very row
-    again to make the swing, and the in-flight guard refuses it. The cost is
-    that the attack is not flagged as a charge when the row is used directly
-    -- `c.as_basic(window="charge")` is filed so the engine's own charge
-    action offers it too, and that path does set the flag.
+    So the victim is picked here: a melee header offers only who is already
+    in reach. `_run_down` rather than `c.charge_at(c.ref)`: that one would
+    spend this very row again to make the swing, and the in-flight guard
+    refuses it. `c.as_basic(window="charge")` is filed so the engine's own
+    charge action offers it too.
     """
     if c.first:
         c.as_basic(c.ref, window="charge", until=When.ENCOUNTER)
-    victim = c.target
-    if victim is None:
-        return
     c.ignores_difficult(on=c.me, until=When.EOT)
-    if not c.adjacent(victim):
-        c.run_at(victim)
-    if c.strike():
-        c.hit()
-        c.mark(until=When.EONT)
+    victim = _run_down(c)
+    if victim is not None and _swing_at(c, victim, 10, AC):
+        c.hit(on=victim)
+        c.mark(until=When.EONT, on=victim)
 
 
 _M4197_FELLED = "it drops to 0 hit points"
@@ -1991,29 +1990,28 @@ def m6032a5(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     keywords=[Keyword.WEAPON],
     charges=True,
-    attack=Attack(vs=AC, printed=7),
+    requires=_may_charge,
+    requires_text="it needs somebody to charge",
     damage=Damage("2d8", 2),
 )
 def m6032a6(c: Cast) -> None:
-    """The same shape as m4197a1: `charges=True` so the row is offered at
-    charging range, `c.run_at` rather than `c.charge_at(c.ref)` -- which
+    """The same shape as m4197a1: the victim is picked here, `_run_down` and
+    not `c.charge_at(c.ref)` -- which
     would spend this row again to make its own swing -- and
     `c.as_basic(window="charge")` filed so the engine's own charge action
     offers it as the substitute the card describes."""
     if c.first:
         c.as_basic(c.ref, window="charge", until=When.ENCOUNTER)
-    victim = c.target
+    victim = _run_down(c)
     if victim is None:
         return
-    if not c.adjacent(victim):
-        c.run_at(victim)
-    if c.strike():
-        c.hit()
-    c.mark(until=When.EONT)
+    if _swing_at(c, victim, 7, AC):
+        c.hit(on=victim)
+    c.mark(until=When.EONT, on=victim)
 
 
 @power(
