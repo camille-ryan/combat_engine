@@ -173978,7 +173978,7 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
         return {world.need(who, Position).size.squares for who in creatures(world)}
 
     big = set()
-    for seed, level in ((302, 10), (323, 10)):
+    for seed, level in ((510, 10), (551, 10)):
         world = story.field_encounter(seed, level, scaling="full").world
         big |= sizes(world)
         out.that(not wrong(world),
