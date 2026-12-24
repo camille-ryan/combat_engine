@@ -181690,6 +181690,98 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
              f"{ {k: v for k, v in got.items() if v != 'ring the bell'} }")
 
 
+def a_success_is_not_rolled_again(out: Result) -> None:
+    """A row that rolls a disliked check again is not spent on a success. #2128.
+
+    The claim, from the cards: *"you make a skill check and dislike the
+    result"*, and the new roll stands even if it is lower. Nobody dislikes a
+    success. A person is still asked, since the card leaves it to them.
+    """
+    from dataclasses import replace
+
+    from combat_engine.content.monsters.level_12.artillery_sa import _M1091_STATUS
+    from combat_engine.engine import Cast, Condition, Team, When
+    from combat_engine.engine.components import Powers, Side
+    from combat_engine.engine.events import PowerUsed
+    from combat_engine.policy import install
+    from combat_engine.story import Party, table
+
+    def lay(seed: int, ref: str, slot: int = 0) -> table.Table:
+        sheets = Party.of(["fighter", "cleric"], seed=3).sheets
+        if ref:
+            sheets[slot] = replace(
+                sheets[slot], powers=[*sheets[slot].powers, ref])
+        return table.lay(Party(sheets=sheets), seed=seed)
+
+    def when_used(ref: str, slot: int = 0, dc: int = 12,
+                  ready: Any = None) -> dict[bool, set[bool]]:
+        """How the check comes out without the row, and whether it is used."""
+        got: dict[bool, set[bool]] = {True: set(), False: set()}
+        for seed in range(30):
+            first = lay(seed, "").check(0, "diplomacy", dc).success
+            laid = lay(seed, ref, slot)
+            if ready:
+                ready(laid)
+            fired: list[str] = []
+            laid.world.bus.on(
+                PowerUsed, lambda ev, fired=fired: fired.append(ev.power))
+            laid.check(0, "diplomacy", dc)
+            got[first].add(ref in fired)
+        return got
+
+    right = {True: {False}, False: {True}}
+    own = when_used("p14185")
+    out.that(own == right, "with nobody to ask, it is used on every failure "
+             "and on no success", f"{own}")
+    better = when_used("p12830")
+    out.that(better == right, "the same where the better roll is kept, so the "
+             "one use is saved for a check that needs it", f"{better}")
+    helped = when_used("f635b", slot=1)
+    out.that(helped == right, "and for a friend's check, asked before it is "
+             "settled", f"{helped}")
+    fought = when_used("p14185", ready=lambda laid: install(
+        laid.world, laid.encounter, {}))
+    out.that(fought == right, "and when the computer plays the hero", f"{fought}")
+    free = when_used("p14185", dc=0)
+    out.that(free == {True: {True}, False: set()},
+             "THE CONTROL: a check with no number to beat is still rolled "
+             "again, since a higher roll pays", f"{free}")
+
+    asked: list[tuple[bool, list[Any]]] = []
+    took = []
+    for seed in range(30):
+        first = lay(seed, "").check(0, "diplomacy", 12).success
+        laid = lay(seed, "p14185")
+
+        def person(_who: int, kind: str, options: list[Any], _said: str,
+                   first: bool = first) -> Any:
+            if kind == "trigger" and "p14185" in options:
+                asked.append((first, options))
+                return "p14185"
+            return options[0]
+        laid.world.decider = person
+        laid.check(0, "diplomacy", 12)
+        took.append(
+            "p14185" in laid.world.need(laid.who(0), Powers).used)
+    out.that(len(asked) == 30 and all(took)
+             and all(sorted(o) == ["", "p14185"] for _, o in asked)
+             and {(first, o[0]) for first, o in asked}
+             == {(True, ""), (False, "p14185")},
+             "a person is asked every time, may say yes to either, and is "
+             "offered No first after a success", f"{len(asked)} asked")
+
+    # A foe that spoils a hero's roll wants the successes.
+    def foe(laid: table.Table) -> None:
+        other = laid.who(1)
+        laid.world.need(other, Side).team = Team.ENEMY
+        Cast(world=laid.world, me=other, ref="m1091a5").condition(
+            Condition.SLOWED, on=laid.who(0), until=When.SAVE_ENDS,
+            label=_M1091_STATUS)
+    spoiled = when_used("m1091a5", slot=1, ready=foe)
+    out.that(True in spoiled[True],
+             "THE CONTROL: a foe still spoils a hero's success", f"{spoiled}")
+
+
 def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
     """A dealt hero has one theme that they may take and that does something.
 
@@ -185517,6 +185609,10 @@ DRIVERS = {
         "a campaign character's trained skills do not change per encounter"
         " -- they were re-rolled off the fight's seed, 4 of 4 classes"
         " (#793)",
+    ),
+    "disliked_rolls": (
+        a_success_is_not_rolled_again,
+        "a reroll of a disliked check is not spent on a success (#2128)",
     ),
     "dealt_themes": (
         every_hero_the_campaign_deals_has_a_theme,
