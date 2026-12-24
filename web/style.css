@@ -2067,6 +2067,7 @@ body.tabletop:not(.replay-page) .table-stage {
 #body { flex: 1; min-height: 0; display: flex; gap: 1.2rem; }
 #groups { flex: 1; min-width: 0; overflow: auto; padding: 0 0.3rem 2rem; }
 #detail { flex: 0 0 20rem; align-self: flex-start; max-height: calc(100% - 2.3rem); display: flex; flex-direction: column; margin: 1.3rem 0 1rem; background: var(--card); border-radius: 8px; overflow: hidden; }
+#detail[hidden] { display: none; }
 #detail-card { flex: 0 1 auto; min-height: 0; overflow: auto; }
 #detail-more { display: none; flex: none; margin: 0; padding: 0.2rem; font-size: 0.85rem; font-weight: 700; text-align: center; color: var(--card-ink); background: #dccfb4; }
 #detail-more.on { display: block; }
