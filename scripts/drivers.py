@@ -43793,11 +43793,13 @@ def a_book_ends_by_how_its_quests_went(out: Result) -> None:
     lived. One of the three is failed if a helper dies, in a fight the party
     may still win.
     """
+    import json
     from pathlib import Path
 
     from combat_engine.engine.components import Health
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
 
     FIGHT = {"id": "fight", "kind": "combat", "name": "F", "exits": ["end"],
              "foes": [{"count": 4, "role": "brute", "rank": "standard"}],
@@ -43903,6 +43905,43 @@ def a_book_ends_by_how_its_quests_went(out: Result) -> None:
         "and the DM is handed that ending and never the other")
     out.that(told({}, end={"read_if": []})[0] == ["It is over."],
              "a scene that says nothing about quests reads as it always did")
+
+    # -- the game stopped partway through the scene, and loaded again ------
+    class Stopped(Exception):
+        """The game shut down in the middle of the scene."""
+
+    def stop(line: object) -> None:
+        if "END." in str(line):
+            raise Stopped
+
+    odd = []
+    for after_stop in (False, True):
+        for states, want in (((D, D, F), "GOOD END."), ((D, F, F), "BAD END.")):
+            made_book = book(end={"affordances": [
+                {"id": "x", "what": "x", "if_done": "a"},
+                {"id": "y", "what": "y", "unless_done": "a"}]})
+            camp = run_mod.begin(made_book, seed=3)
+            camp.scene = "end"
+            camp.quests = dict(zip(("a", "b", "keep"), states, strict=True))
+            kept = json.dumps(save_mod.to_dict(camp))
+            stopped = False
+            try:
+                run_mod.step(camp, made_book, record=False, narrate=stop)
+            except Stopped:
+                stopped = True
+            if after_stop:
+                kept = json.dumps(save_mod.to_dict(camp))
+            back = save_mod.from_dict(json.loads(kept))
+            step = run_mod.step(back, made_book, record=False)
+            lines = [str(x) for x in step.lines if x.kind == "scene"]
+            tries = [a.id for a in step.played.scene.affordances]
+            if (not stopped or lines != ["It is over.", want]
+                    or tries != ["x"]
+                    or made_book.scenes["end"].sets != "It is over."):
+                odd.append((after_stop, want, stopped, lines, tries))
+    out.that(not odd, "a game stopped partway through that scene, saved and "
+             "loaded, reads the same ending and offers the same things, once",
+             f"{odd}")
 
     # -- what can be tried -------------------------------------------------
     CURE = [{"id": "cure", "what": "give the cure", "if_done": "keep"},
