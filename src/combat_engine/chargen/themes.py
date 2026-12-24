@@ -34,7 +34,8 @@ def starts_with(theme: str) -> list[str]:
     if not theme:  # and do not read the rows before they are all in
         return []
     return [r for r in _themes().get(theme, ())
-            if not REGISTRY[r].level and not REGISTRY[r].unfinished]
+            if not REGISTRY[r].level and not REGISTRY[r].unfinished
+            and not REGISTRY[r].declined]
 
 
 def later(theme: str) -> list[str]:
