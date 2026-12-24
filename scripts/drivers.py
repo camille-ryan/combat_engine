@@ -96607,14 +96607,14 @@ def a_borrowed_power_rolls_on_charisma(out: Result) -> None:
         ref for ref, row in REGISTRY.items()
         if getattr(getattr(row, "swap", None), "pool", "") == "multiclass"
     )
-    out.that(len(swaps) == 3 and FEAT in swaps,
-             "three feats draw their incoming card from the class a"
+    out.that(swaps == ["f2697", "f2698", "f2732", "f339", "f340", "f341"],
+             "six feats draw their incoming card from the class a"
              " character multiclassed into, found by asking the registry"
              " rather than by a list in the row",
              f"{swaps}")
     out.that(all(not REGISTRY[r].unfinished for r in swaps),
-             "and none of the three carries a marker -- the note that"
-             " kept this row marked said all three were blocked on"
+             "and none of the six carries a marker -- the note that"
+             " kept this row marked said three were blocked on"
              " `dsl.augmentable`, which landed",
              f"{[(r, REGISTRY[r].unfinished) for r in swaps]}")
 
