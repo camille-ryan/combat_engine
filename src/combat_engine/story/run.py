@@ -3254,8 +3254,10 @@ def _grow(campaign: Campaign, slot: int, level_up: LevelUp | None) -> chargen.Ch
 
     Only a hero a person plays is asked about.
     """
+    from . import maker
+
     sheet = campaign.party.sheets[slot]
-    up = chargen.advance(sheet.character, seed=campaign.seed)
+    up = maker.level_up(sheet, maker.take_default, seed=campaign.seed)
     if level_up is not None and campaign.controls(slot) == "human":
         up = level_up(campaign, slot) or up
     sheet.grow(up)

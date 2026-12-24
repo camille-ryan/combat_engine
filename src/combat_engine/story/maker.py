@@ -764,6 +764,10 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
         if take != NONE:
             who = chargen.replace(chargen.retrain(soon, drop, take), level=who.level)
             forget(drop)
+            # A feat that took a power gives it back.
+            for record in [r for r in records if r.startswith(f"traded:{drop}:")]:
+                records.discard(record)
+                who = chargen.replace(who, powers=[*who.powers, record.split(":", 2)[2]])
 
     def power(slot: chargen.PowerSlot) -> str:
         first = [r for r in slot.offers if r == slot.dealt]
@@ -784,7 +788,13 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
             key="feat", prompt="Which feat do you take?", options=[Option(ref=r) for r in refs],
             suits=frozenset([*onward, *ranked])))] if refs else ""
 
+    who = chargen.replace(who, choices_pinned=tuple(sorted(records)))
     up = chargen.advance(who, seed=seed, power=power, feat=feat)
+    # What the class lets a hero of this level choose: a stance, a school, two spells.
+    gained = chargen.forks_gained(up, who.powers, seed)
+    inside = ask_forks(answer, gained)
+    up = chargen.replace(up, powers=chargen.picks_instead(up.powers, gained, inside))
+    records = set(up.choices_pinned) | inside
     new = [f for f in up.feats if f not in sheet.feats]
     for ref in (f for f in new if f in ANY_WEAPON):
         offer = [Option(ref=w) for w in untrained(up.line, build, up.race)]

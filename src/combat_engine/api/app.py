@@ -877,8 +877,8 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
     if slot is not None:
         sheet = made.campaign.party.sheets[slot]
         # No body is a player who leaves it to the suggestions.
-        after = None if body is None else hero_mode.grown(
-            sheet, made.campaign.seed, body.answers)[0].character
+        after = hero_mode.grown(
+            sheet, made.campaign.seed, body.answers if body else {})[0].character
         made.gate.answer_free(after)
         return story_mode.state(made)
     made, level = _awaited(story_id)

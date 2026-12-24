@@ -901,7 +901,8 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
 
 LEVEL_STEPS = (
     ("rise", "Abilities", ("rise",)),
-    ("power", "Powers", ("power",)),
+    ("fork", "Class", ("fork",)),
+    ("power", "Powers", ("known", "power")),
     ("feat", "Feats", ("feat", "opens")),
     ("swap", "Trade", ("out", "in")),
 )
@@ -930,7 +931,7 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
     new = [f for f in after.feats if f not in sheet.feats]
     front = replace(after, feats=[*new, *(f for f in after.feats if f not in new)])
     fixer = hero_gear.Fixer(front, gear, questions, picked, answers, wire)
-    offered = dict.fromkeys(o.ref for q in questions.values() if q.key == "power"
+    offered = dict.fromkeys(o.ref for q in questions.values() if q.key in ("power", "known")
                             for o in q.options)
     locked = [p for p in [*offered, *after.powers] if not hero_gear.in_play(p, gear)]
     trained = {s.lower() for s in after.skills}
@@ -941,12 +942,12 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
         if q.key in ("out", "in"):
             for option in options:
                 option.fixes = []
-        made.setdefault(q.key, []).append(dto.HeroSlotDTO(
+        made.setdefault("known" if q.key == "ready" else q.key, []).append(dto.HeroSlotDTO(
             id=slot, prompt=q.prompt, picked=q.options[took].ref,
             suggested=q.options[first].ref, options=options))
     steps = []
     for key, title, keys in LEVEL_STEPS:
-        groups = [g for k in keys for g in _groups(k, made.get(k, []), questions)]
+        groups = [g for k in keys for g in _groups(k, made.get(k, []), questions, wire)]
         if groups:
             steps.append(dto.HeroStepDTO(key=key, title=title, groups=groups))
     out, into = picked.get("out:0", maker.NONE), next(
@@ -960,9 +961,16 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
                 step.groups[0].fold = "Trade a feat, a power or a skill for another?"
     gains = [dto.GainDTO(
         what={"rise": "Goes up by 1", "power": "You learn", "feat": "Your new feat",
-              "opens": "You learn to use"}[q.key],
+              "opens": "You learn to use", "fork": "Your class gives you",
+              "known": "You learn", "ready": "Ready for a fight"}[q.key],
         name=_said(slot, picked[slot], wire), yours=slot in standing)
         for slot, q, _, _ in asked.slots if q.key not in ("out", "in")]
+    # What the class gives with nothing to pick.
+    asked_of = {q.kind for q in questions.values()}
+    came = [p for p in after.powers if p not in sheet.powers]
+    gains += [dto.GainDTO(what="Your class gives you", name=wire.power(ref)) for ref in came
+              if ref.startswith("cf:") and ref not in asked_of
+              and not any(p.startswith(f"{ref}s") for p in came)]
     if into != maker.NONE:
         gains.append(dto.GainDTO(what=f"In place of {_said('out', out, wire)}",
                                  name=_said("in", into, wire), yours=True))

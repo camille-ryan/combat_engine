@@ -8641,6 +8641,42 @@ def class_forks(cls: str, level: int, build: Build, chassis: str, race: str,
     return sorted(out, key=when)
 
 
+def forks_gained(up: Character, before: Iterable[str], seed: int | str) -> list[Fork]:
+    """What a new level lets this character choose inside its class. #1951.
+
+    Only the new picks, out of what is not held yet. `dealt` is what `advance` gave.
+    `before` is the hand the level started with.
+    """
+    out = []
+    for fork in class_forks(up.cls, up.level, up.chosen, up.chassis, up.race, seed):
+        said = [o for o in fork.offers if f"option:{fork.ref}:{o}" in up.choices_pinned]
+        held = said or [o for o in fork.offers if o in before]
+        need = len(fork.dealt) - len(held)
+        if need <= 0:
+            continue
+        gave = _topped_up(fork.ref, held, [*up.powers, *before])[len(held):] if held else [
+            o for o in fork.offers if o in up.powers]
+        usual = [*gave, *(o for o in fork.dealt if o not in gave and o not in held)][:need]
+        out.append(Fork(fork.ref, tuple(o for o in fork.offers if o not in held),
+                        tuple(usual)))
+    return out
+
+
+def picks_instead(powers: list[str], forks: list[Fork], records: Iterable[str]) -> list[str]:
+    """The hand with what was picked in place of what was dealt."""
+    took = {option_value(r) for r in records}
+    out = list(powers)
+    for fork in forks:
+        for gone in (o for o in fork.dealt if o not in took):
+            lost = {gone, *CHOICE_POWERS.get(gone, ())}
+            out = [p for p in out if p not in lost]
+        for new in (o for o in fork.offers if o in took and o not in fork.dealt):
+            # A mage's spells and a knack are on no hand: the record brings them.
+            brings = [new] if any(o in powers for o in fork.dealt) else []
+            out += [p for p in (*brings, *CHOICE_POWERS.get(new, ())) if p not in out]
+    return out
+
+
 #: Which weapon each pact-weapon option manifests, by ref.
 #:
 #: The six are `cf:warlock-hexblade-f3s0`..`s5`, the sub-options of the
@@ -10259,7 +10295,8 @@ def advance(who: Character, *, seed: int | str = 0,
             broke = cannot_pay(legal, who.powers,
                                [f for f in feats if f not in who.feats], who.cls)
             legal = [f for f in legal if f not in broke]
-        usual = dealt.pop(0) if dealt else next(iter(legal), "")
+        usual = next((f for f in dealt if f in legal), next(iter(legal), ""))
+        dealt = [f for f in dealt if f != usual]
         said = feat(legal, usual) if feat is not None else usual
         took = said if said in legal else usual
         if took:
@@ -10558,6 +10595,8 @@ def _power_swaps(who: Character, seed: int | str) -> dict[str, list[str]]:
         return all((rows[a][k] or "").lower() == (rows[b][k] or "").lower()
                    for k in ("class", "kind", "usage"))
 
+    # A power a feat took is spent. It cannot come back this way.
+    found -= {c.split(":", 2)[2] for c in who.choices_pinned if c.startswith("traded:")}
     # The highest first: a swap down is allowed and seldom wanted.
     return {
         mine: sorted((r for r in found if r not in who.powers and like(r, mine)
@@ -10568,8 +10607,8 @@ def _power_swaps(who: Character, seed: int | str) -> dict[str, list[str]]:
 
 def droppable(who: Character, *, seed: int | str = 0) -> list[str]:
     """What this character picked and could trade: feats, powers, skills. #1951."""
-    given = {s.lower() for s in given_skills(who.cls, who.race)}
-    pool = {s.lower() for s in skill_pool(who.cls)[0]}
+    given = {s.lower() for s in given_skills(who.cls, who.race, who.chassis)}
+    pool = {s.lower() for s in skill_pool(who.cls, who.chassis)[0]}
     refs, words = _needed_by(who, _refs_named), _needed_by(who, _skills_named)
     return [
         *(f for f in who.feats if f not in refs),
@@ -10588,8 +10627,9 @@ def swaps_for(who: Character, drop: str, *, seed: int | str = 0) -> list[str]:
                                        taken=[*who.powers, *kept], like=who)
                 if f not in who.feats]
     if drop in who.skills:
-        given = set(given_skills(who.cls, who.race))
-        return [s for s in skill_pool(who.cls)[0] if s not in who.skills and s not in given]
+        given = set(given_skills(who.cls, who.race, who.chassis))
+        return [s for s in skill_pool(who.cls, who.chassis)[0]
+                if s not in who.skills and s not in given]
     return _power_swaps(who, seed).get(drop, [])
 
 
