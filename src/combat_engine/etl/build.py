@@ -158,7 +158,11 @@ CREATE TABLE monster (
   -- The printed `Saving Throws` line: `{"all": 2, "charm": 7}`. Each number
   -- is the whole bonus to that throw. `{}` where the card prints none. Read
   -- off the card and never off the rank. #2048.
-  saves TEXT
+  saves TEXT,
+  -- The printed `Action Points` number, NULL where the card has no such line.
+  -- It is not always what the rank gives: one elite prints 2 and four
+  -- ordinary creatures print 1. `loader` says what a NULL plays as. #2054.
+  action_points INTEGER
 );
 CREATE INDEX monster_book ON monster(book, level);
 CREATE INDEX monster_level ON monster(level, role);
@@ -1989,6 +1993,7 @@ def _book_creatures(
             "minion": int(rank == "minion"), "elite": int(rank == "elite"),
             "solo": int(rank == "solo"), "leader": 0, "regeneration": 0,
             "modes": {}, "resist": {}, "vulnerable": {}, "immune": [], "saves": {},
+            "action_points": None,
             "book": "", "dialect": "earlier", "score": 1.0, "conjuration": 0,
             "regen_unless_damaged_by": [], "regen_unless_struck_by": "",
         } | entry["row"] | {"ref": ref, "id": number}
@@ -2278,7 +2283,7 @@ def _write_monster(
         # `equipment` is NULL here and written by `_monster_equipment`
         # afterwards, because it needs the finished `weapon` table.
         "INSERT INTO monster VALUES "
-        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             m.ref_id, m.id, m.level, m.role,
             int(m.minion), int(m.leader), int(m.elite), int(m.solo),
@@ -2293,6 +2298,7 @@ def _write_monster(
             _malformed_attack(m),
             None,
             json.dumps(m.saves),
+            m.action_points,
         ),
     )
     names[m.ref_id] = {"name": m.name, "description": m.description}

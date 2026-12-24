@@ -46025,6 +46025,51 @@ def a_lent_swing_pays_only_when_it_lands(out: Result) -> None:
              f"{lent}, {c.landed}")
 
 
+def printed_action_points(out: Result) -> None:
+    """A creature starts with the action points its card prints. #2054.
+
+    The numbers below were read off the cards by hand. They used to come from
+    the rank, which is wrong for five creatures of level 13 or under.
+    """
+    import sqlite3
+
+    from combat_engine.content import loader
+    from combat_engine.engine.components import ActionPoints
+
+    def has(ref: str) -> int:
+        world, _, _ = _board()
+        held = world.get(loader.spawn(world, ref, (1, 1)), ActionPoints)
+        return held.available if held is not None else 0
+
+    for ref, points, why in (
+        ("m822", 2, "an elite whose card prints 2"),
+        ("m914", 1, "an ordinary creature whose card prints 1"),
+        ("m6628", 1, "another, in the later layout"),
+        ("m850", 1, "an elite whose card prints 1"),
+        ("m9000001", 1, "an elite only an adventure prints"),
+        ("m15", 0, "an ordinary creature that prints none"),
+        ("m761", 1, "an elite that prints no line keeps its rank's 1"),
+        ("m790", 2, "and a solo that prints none its rank's 2"),
+    ):
+        out.that(has(ref) == points, f"{ref}: {why}", f"{has(ref)}")
+
+    # The pool alone is not enough: the limit for the fight has to match it.
+    world, _, _ = _board()
+    pool = world.need(loader.spawn(world, "m822", (1, 1)), ActionPoints)
+    out.that(pool.limit == 2, "m822 may spend both in one fight", f"{pool}")
+
+    old = sqlite3.connect(":memory:")
+    old.row_factory = sqlite3.Row
+    row = old.execute("SELECT 1 AS elite, 0 AS solo").fetchone()
+    try:
+        loader._action_points("m850", dict(row))
+        said = ""
+    except RuntimeError as stop:
+        said = str(stop)
+    out.that("action_points" in said, "a database from before the column stops"
+             " the spawn and says why", f"{said!r}")
+
+
 def printed_saves(out: Result) -> None:
     """A creature rolls its saves with the number its card prints. #2048.
 
@@ -183655,6 +183700,9 @@ DRIVERS = {
     "a_lent_swing_pays_only_when_it_lands": (
         a_lent_swing_pays_only_when_it_lands,
         "a rider on another row's swing is paid on a hit and not on a miss"),
+    "printed_action_points": (printed_action_points,
+                              "creatures start with the action points their card"
+                              " prints, and by rank where it prints none"),
     "printed_saves": (printed_saves,
                       "elites, solos and everyone else save with the number"
                       " their card prints, and an old database says so"),

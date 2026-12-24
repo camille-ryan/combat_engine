@@ -138,6 +138,9 @@ class Monster:
     saves: dict[str, int] = field(default_factory=dict)
     #: Words of that line this could not read, for the build report.
     saves_unread: str = ""
+    #: The printed `Action Points` number, or None where it prints no line.
+    #: #2054.
+    action_points: int | None = None
     senses: str = ""
     #: The printed alignment word, or `""` for an entry that prints none.
     #:
@@ -682,6 +685,8 @@ def _suppression(flat: str) -> tuple[tuple[str, ...], str]:
 #: The line's own markup ends it, so no neighbour can leak in.
 _SAVES = re.compile(r"<b>\s*Saving Throws?\s*:?\s*</b>\s*([^<]*)")
 
+_ACTION_POINTS = re.compile(r"<b>\s*Action Points?\s*:?\s*</b>\s*(\d+)", re.I)
+
 #: What a narrower bonus may be against, and the word it is stored as.
 #: "Hinder movement" is one card's wording (m1003). Another card in the same
 #: book spells the list out as these three.
@@ -796,6 +801,8 @@ def _numbers(m: Monster, blob: str) -> None:
         )
     if not m.saves and (saves := _SAVES.search(blob)):
         m.saves, m.saves_unread = _save_bonuses(saves.group(1))
+    if m.action_points is None and (points := _ACTION_POINTS.search(blob)):
+        m.action_points = int(points.group(1))
     senses = re.search(r"\bSenses\b\s*(.+)", flat, re.I)
     if senses:
         m.senses = senses.group(1).split("\n")[0].strip()
