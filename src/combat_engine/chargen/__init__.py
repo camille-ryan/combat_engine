@@ -9291,6 +9291,11 @@ def outfit(
         # the hero's own cannot be made without it. A net took the hand from a
         # longsword for having cost a feat. #2022.
         own_arms = [w for w in carried if _role(w) == job]
+        # Nor one that fills the hand this hero keeps empty: a ward asks for it.
+        if (free_hand and "two-handed" in arm.properties and arm.ref not in wanted
+                and any("two-handed" not in w.properties for w in own_arms)):
+            belt.append(arm)
+            continue
         # Fists need no hand, so they put no weapon away. #1966.
         if own_arms and arm.natural and arm.ref not in wanted:
             belt.append(arm)
