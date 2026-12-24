@@ -66,10 +66,12 @@ from . import (
     bands_of,
     field_encounter,
     harvest,
+    hearsay,
     journey,
     line_up,
     loot,
     plain,
+    reached,
     tension,
     treasure,
 )
@@ -1465,6 +1467,28 @@ def _books(campaign: Campaign) -> tuple[str, ...]:
     return tuple(p.module for p in campaign.past)
 
 
+def _may_say(campaign: Campaign, module: Module) -> Callable[[Any], bool] | None:
+    """Which printed facts people may tell this party yet. #1915.
+
+    `None` holds nothing back, which is right only for a graph nobody has
+    sorted: with no fact marked as common knowledge, two thirds of the book
+    would be out of reach for good. `hearsay.warn` says so at load.
+    **A book the party has finished is open**, and its pages are marked with
+    its own name, so they are never mistaken for this one's.
+    """
+    canon = _canon(module, _books(campaign))
+    if canon is None or not hearsay.is_sorted(canon):
+        return None
+    been = reached.so_far(campaign, module)
+    return lambda fact: ":" in fact.where or reached.is_open(fact, been)
+
+
+def unsorted(module: Module) -> str:
+    """What to say at load when this book can hold nothing back. #1915."""
+    canon = _canon(module)
+    return hearsay.warn(canon) if canon is not None else ""
+
+
 def forget_canon(module_id: str = "") -> None:
     """Drop the cached graph for one module, or for all of them.
 
@@ -1639,6 +1663,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         speaks,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, asked=set(campaign.recalled),
+        may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)), told=campaign.told,
         carried=carried,
         may_end=may_end,
@@ -2169,6 +2194,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
         asked=set(campaign.recalled),
+        may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)),
         told=campaign.told, carried=carried,
         rests=_hears_rest(campaign, module, scene, step),
