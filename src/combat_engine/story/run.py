@@ -461,7 +461,8 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         past=[*campaign.past,
               Finished(module=campaign.module, visited=campaign.visited)],
         flags=dict(module.flags),
-        visited=[], recalled=[], fired=[], cleared={}, behind={}, quests={},
+        visited=[], recalled=[], fired=[], cleared={}, won=[], behind={},
+        quests={},
         without={}, encounters=0, rests=0, parcels=0, looted=[], denied=False,
         aftermath="",
     )
@@ -3239,6 +3240,9 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     warned-against failure, so the field stays unspent and this paragraph
     is why.
     """
+    if (scene.kind == "combat" and made.outcome == "won"
+            and scene.id not in campaign.won):
+        campaign.won.append(scene.id)
     level = scene.level or module.party_level
     earned: list[xp_mod.Award] = []
 
@@ -4567,7 +4571,8 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
         return here.no_rest
     if not night:
         return ""
-    if here is not None and here.no_night:
+    if here is not None and here.no_night and not (
+            here.night_after and set(here.night_after) <= set(campaign.won)):
         return here.no_night
     # **A night is once a day, as printed, and otherwise only the page refuses
     # one.** Nothing done since the last means it is still that day. #2028.

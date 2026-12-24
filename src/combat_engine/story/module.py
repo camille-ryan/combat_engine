@@ -1721,6 +1721,9 @@ class Scene:
     #: them. Empty is the printed default: nothing stops them. #1981.
     no_rest: str = ""
     no_night: str = ""
+    #: Fights that make it safe to sleep here once all are won, by scene id.
+    #: Empty is never. #2030.
+    night_after: tuple[str, ...] = ()
     #: What happens while they sleep here, where the page says so.
     asleep: str = ""
     #: The page's own ending, read out if nobody in the party lives through
@@ -3841,6 +3844,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         extended=bool(raw.get("extended", False)),
         no_rest=str(raw.get("no_rest", "")).strip(),
         no_night=str(raw.get("no_night", "")).strip(),
+        night_after=tuple(str(x).strip() for x in raw.get("night_after", ())),
         asleep=str(raw.get("asleep", "")).strip(),
         if_wiped=str(raw.get("if_wiped", "")).strip(),
     )
@@ -4053,6 +4057,17 @@ def parse(raw: dict, path: Path) -> Module:
                 )
             elif other == quest.id:
                 problems.append(f"{where}: fails itself")
+
+    for scene in scenes.values():
+        if scene.night_after and not scene.no_night:
+            problems.append(
+                f"scene {scene.id!r}: night_after says when a night is safe "
+                "again, and no_night does not refuse one")
+        if bad := [x for x in scene.night_after
+                   if x not in scenes or scenes[x].kind != "combat"]:
+            problems.append(
+                f"scene {scene.id!r}: night_after names {', '.join(bad)}, "
+                "which is not a fight here")
 
     size = int(raw.get("party_size", 4) or 4)
     for scene in scenes.values():

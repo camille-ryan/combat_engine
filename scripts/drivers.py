@@ -137720,6 +137720,56 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         f"{held}, then {five.outcome}",
     )
 
+    # -- safe once it is cleared ---------------------------------------------
+    # *"...without first having overcome every encounter in those locations,
+    # they probably won't be able to take an uninterrupted rest."* #2030.
+    held_place = {"no_night": "They will find you.",
+                  "night_after": ["f1", "f2"]}
+
+    def nights(first: str, second: str) -> list[int]:
+        """Is a night allowed after each of two fights that went like this?"""
+        m, c = start([fight(1, "f2", **held_place),
+                      fight(2, "f3", **held_place), fight(3, "")])
+        got = []
+        for n, how in (("f1", first), ("f2", second)):
+            if how:
+                here = m.scenes[n]
+                c.visited.append(n)
+                c.scene = here.exits[0]
+                run_mod.reward(c, m, here, run_mod.Step(
+                    scene=here, outcome=how))
+            c = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+            got.append(int(not run_mod.why_not_rest(c, m, night=True)))
+        return got
+    out.that(
+        (nights("won", "won"), nights("won", "lost"), nights("lost", "won"))
+        == ([0, 1], [0, 0], [0, 0]),
+        "a place whose fights are all won is safe to sleep in, saved game or "
+        "not; one still to win and it is not",
+        f"{nights('won', 'won')}, {nights('won', 'lost')}")
+    m, c = start([fight(1, "f2", no_night="They will find you.",
+                        night_after=["f1"]), fight(2, "")])
+    real_won = run_mod.step(c, m, record=False)
+    out.that(
+        c.won == ["f1"] and real_won.outcome == "won"
+        and run_mod.rest(c, m, night=True).outcome != "refused",
+        "and a fight really played and won counts", f"{c.won}")
+    c.ended = "module"
+    other = mod.parse({"id": "probe-two", "party_level": 2, "party_size": 4,
+                       "start": "f1", "scenes": [fight(1, "")]},
+                      Path("<driver>"))
+    out.that(run_mod.play_on(c, other).won == [],
+             "and it does not carry into the next adventure")
+    for bad, why in (({"night_after": ["f1"]}, "does not refuse one"),
+                     ({**held_place, "night_after": ["zz"]}, "not a fight"),
+                     ({**held_place, "night_after": ["t"]}, "not a fight")):
+        try:
+            start([fight(1, "t", **bad), talk("")])
+            said = "accepted"
+        except mod.ModuleError as exc:
+            said = str(exc)
+        out.that(why in said, f"night_after is refused: {why}", said[-160:])
+
     # -- what a lost scene cost ----------------------------------------------
     m, c = start([fight(1, "f2"), fight(2, "")])
     c.denied = True
