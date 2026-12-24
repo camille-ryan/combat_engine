@@ -378,7 +378,9 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--was", metavar="COMMIT", help="the AI that plays the fights")
     ap.add_argument("--now", metavar="COMMIT", help="the AI being tried")
-    ap.add_argument("--find", type=int, default=8, help="fights to look in, a level")
+    ap.add_argument("--find", type=int, nargs="+", default=[8], metavar="N",
+                    help="fights to look in: one number for every level, or one for each"
+                         " of 1, 5 and 10")
     ap.add_argument("--from-seed", type=int, default=61_000_000)
     ap.add_argument("--play", type=int, nargs=2, default=(0, 0), metavar=("HERO", "MONSTER"),
                     help="moments to play on from. 0 0 only finds them")
@@ -398,8 +400,11 @@ def main() -> int:
         heavy.take("cpu", "moments.py " + " ".join(sys.argv[1:]))
     # One load each here, so the workers find the files already made.
     frozen.load(args.was), frozen.load(args.now)
+    looks = args.find * len(LEVELS) if len(args.find) == 1 else args.find
+    if len(looks) != len(LEVELS):
+        raise SystemExit(f"--find takes 1 number or {len(LEVELS)}")
     where = [(args.was, args.now, level, args.from_seed + 100 * i)
-             for i in range(args.find) for level in LEVELS]
+             for i in range(max(looks)) for level, n in zip(LEVELS, looks, strict=True) if i < n]
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = []
