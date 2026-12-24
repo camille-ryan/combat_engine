@@ -9181,7 +9181,7 @@ def outfit(
     or not, and the page says which powers that costs. #2022.
 
     `settled` is a player who chose what to hold: a feat's weapon then goes on
-    the belt unless there is nothing for its job. #1950.
+    the belt unless there is nothing for its job, or it is `wanted`. #1950, #2113.
 
     `free_hand`: the other hand is no help with a versatile weapon. #2037.
 
@@ -9191,6 +9191,10 @@ def outfit(
     if settled or not SCORED_CHOICES:
         for arm in granted:
             if any(w.ref == arm.ref for w in carried):
+                continue
+            if settled and arm.ref in set(wanted):
+                belt += [w for w in carried if _role(w) == _role(arm)]
+                carried[:] = [arm, *(w for w in carried if _role(w) != _role(arm))]
                 continue
             if any(_role(w) == _role(arm) or (
                     w.as_implement and _role(arm) == "implement") for w in carried):
