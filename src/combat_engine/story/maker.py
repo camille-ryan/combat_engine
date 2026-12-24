@@ -789,6 +789,30 @@ def dealt(cls: str, *, level: int = 1, seed: int = 0, race: str = "",
                      themed=themed)
 
 
+def train(who: chargen.Character, answer: Answerer | None, *,
+          seed: int = 0) -> chargen.Character:
+    """The skills this hero's feats train and they have not got. #2130.
+
+    With nobody to answer, only what is known without asking. What each feat gave is
+    written down, so a feat traded away takes its skill along.
+    """
+    for ref in chargen.skills_due(who):
+        offered, choice = chargen.skills_offered(ref)
+        has = {s.lower() for s in who.skills}
+        new = [s for s in offered if s not in has]
+        if choice and new:
+            if answer is None:
+                continue
+            usual = Random(f"{seed}:{ref}:trains").choice(new)
+            new = [new[answer(Question(
+                key="skill", kind=ref, prompt="Which skill does your feat train?",
+                options=[Option(ref=s) for s in new], default=new.index(usual)))]]
+        who = chargen.replace(
+            who, skills=tuple(sorted({*who.skills, *new})),
+            choices_pinned=(*who.choices_pinned, *(f"trained:{ref}:{s}" for s in new or [""])))
+    return who
+
+
 def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Character:
     """One level, with a player choosing. #1951.
 
@@ -830,6 +854,10 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
         if take != NONE:
             who = chargen.replace(chargen.retrain(soon, drop, take), level=who.level)
             forget(drop)
+            for record in [r for r in records if r.startswith(f"trained:{drop}:")]:
+                records.discard(record)
+                who = chargen.replace(who, skills=tuple(
+                    s for s in who.skills if s != record.rpartition(":")[2]))
             # A feat that took a power gives it back.
             for record in [r for r in records if r.startswith(f"traded:{drop}:")]:
                 records.discard(record)
@@ -873,4 +901,5 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
     for ref, (took, _) in ask_feats(answer, new, drawn(records), up, build).items():
         records.add(f"option:{ref}:{took}")
     records |= drawn(records)
-    return chargen.replace(up, choices_pinned=tuple(sorted(records)))
+    up = train(chargen.replace(up, choices_pinned=tuple(records)), answer, seed=seed)
+    return chargen.replace(up, choices_pinned=tuple(sorted(up.choices_pinned)))

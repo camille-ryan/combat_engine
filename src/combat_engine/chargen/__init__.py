@@ -12242,6 +12242,52 @@ def skills_taught(feats: Iterable[str], rng: Random,
     return frozenset(from_feats)
 
 
+def skills_offered(feat: str) -> tuple[tuple[str, ...], bool]:
+    """The skills a feat trains, and whether it is a choice of one of them. #2130."""
+    from combat_engine.db import game
+
+    db = game()
+    got = db.execute("SELECT trains, trains_choice, trains_from FROM feat WHERE ref = ?",
+                     (feat,)).fetchone()
+    if got is None:
+        return (), False
+    if got["trains"]:
+        return tuple(sorted(s for s in got["trains"].split(",") if s)), False
+    pool = {s for s in (got["trains_choice"] or "").split(",") if s}
+    if got["trains_from"]:
+        pool |= _class_skill_pool(db, got["trains_from"])
+    return tuple(sorted(pool)), True
+
+
+def skills_due(who: Character) -> list[str]:
+    """The feats whose training this hero never got, the newest last. #2130.
+
+    For one that offers a choice there is no knowing which it gave, so it is
+    counted: what the class and ancestry give, and one more for each such feat.
+    `trained:<feat>:<skill>` in the records says a feat has paid.
+    """
+    if not who.skills:
+        return []
+    has = {s.lower() for s in who.skills}
+    paid = {c.split(":")[1] for c in who.choices_pinned if c.startswith("trained:")}
+    open_, fixed = [], set()
+    for ref in who.feats:
+        offered, choice = skills_offered(ref)
+        if choice and offered:
+            open_.append(ref)
+        else:
+            fixed |= set(offered)
+    start = (len(given_skills(who.cls, who.race, who.chassis))
+             + skill_pool(who.cls, who.chassis)[1]
+             + bool(race_skill_pool(who.cls, who.race, who.chassis)))
+    more = max(0, len(has) - len(fixed & has) - start)
+    waiting = [ref for ref in open_ if ref not in paid]
+    owed = max(0, len(open_) - more)
+    return [*(ref for ref in who.feats if ref not in paid and not skills_offered(ref)[1]
+              and set(skills_offered(ref)[0]) - has),
+            *(waiting[-owed:] if owed else [])]
+
+
 def _skill_rows(cls: str, chassis: str = "") -> list[sqlite3.Row]:
     """`skill, granted` off this kind's page, or off the class's own."""
     from combat_engine.db import game

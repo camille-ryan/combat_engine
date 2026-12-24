@@ -24,7 +24,7 @@ from combat_engine.engine.query import defence, speed
 from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.types import Ability, Defense
 from combat_engine.ratings import UNRATED, rating
-from combat_engine.story import Party, Sheet, maker
+from combat_engine.story import Party, Sheet, fielded, maker
 from combat_engine.story import save as saves
 
 from . import dto, hero_gear, hero_names
@@ -666,8 +666,7 @@ def _either(words: list[str]) -> str:
 
 def _hero(sheet: Sheet, wire: Wire) -> tuple[dto.HeroSheetDTO, Gear]:
     """The numbers of a hero as it stands on the board."""
-    world = hero_gear.blank_world(0)
-    eid = chargen.spawn(world, sheet.character, (3, 3))
+    world, eid = fielded(sheet.character)
     health, gear = world.need(eid, Health), world.need(eid, Gear)
     skills = world.get(eid, Skills)
     held = hero_gear.hands(gear)
@@ -734,6 +733,8 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Quest
             title = "Your feat"
         elif key == "rise":
             title = "Two abilities go up by 1"
+        elif key == "skill" and q.kind in hero_gear.feat_gates():
+            title = f"{wire.power(q.kind)}: a skill to be trained in"
         elif key == "skill" and not q.kind:
             title = "Skills you are trained in"
         out.append(dto.HeroGroupDTO(
@@ -961,7 +962,7 @@ LEVEL_STEPS = (
     ("rise", "Abilities", ("rise",)),
     ("fork", "Class", ("fork",)),
     ("power", "Powers", ("known", "power")),
-    ("feat", "Feats", ("feat", "opens")),
+    ("feat", "Feats", ("feat", "opens", "skill")),
     ("swap", "Trade", ("out", "in")),
 )
 
@@ -1017,7 +1018,8 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
                 group.suggested = []
     gains = [dto.GainDTO(
         what={"rise": "Goes up by 1", "power": "You learn", "feat": "Your new feat",
-              "opens": "Your feat gives you", "fork": "Your class gives you",
+              "opens": "Your feat gives you", "skill": "Your feat trains you in",
+              "fork": "Your class gives you",
               "known": "You learn", "ready": "Ready for a fight"}[q.key],
         name=_said(slot, picked[slot], wire), guess=slot not in standing)
         for slot, q, _, _ in asked.slots if q.key not in ("out", "in")]

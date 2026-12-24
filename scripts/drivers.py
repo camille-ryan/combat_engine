@@ -101667,8 +101667,10 @@ def a_player_picks_what_a_level_brings(out: Result) -> None:
     # -- nothing picked is the usual level ----------------------------------
     def plain(who: chargen.Character) -> tuple[Any, ...]:
         build = who.chosen
-        return (who.level, sorted(who.feats), sorted(who.powers), sorted(who.skills),
-                chargen.scores_at(who, who.line, build))
+        # `advance` deals and does not train: `level_trains` has that half. #2130.
+        feats = {c.rpartition(":")[2] for c in who.choices_pinned if c.startswith("trained:")}
+        return (who.level, sorted(who.feats), sorted(who.powers),
+                sorted(set(who.skills) - feats), chargen.scores_at(who, who.line, build))
 
     wrong, levels = [], 0
     for cls in chargen.CLASSES:
@@ -101794,6 +101796,124 @@ def a_player_picks_what_a_level_brings(out: Result) -> None:
              "only a hero a person plays is asked, and both go up", f"{owed}")
 
 
+def a_level_gives_all_that_its_feat_prints(out: Result) -> None:
+    """*"You gain training in Religion"*, and *"in one skill from the warlord's list"*.
+    A feat taken at a new level trains too, the player says which, and an old save gets
+    what it missed (#2130). The most hit points go up at once, and a wound stays the
+    same size (#2131). The page shows what a fight's board has, `f171`'s 5 as well
+    (#2132)."""
+    import dataclasses
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.query import defence, speed
+    from combat_engine.engine.types import Defense
+    from combat_engine.story import Sheet, maker, save
+
+    def takes(feat: str, skill: str = "", asked: list | None = None) -> Callable:
+        def answer(q: maker.Question) -> int:
+            refs = [o.ref for o in q.options]
+            if asked is not None and q.key == "skill":
+                asked.append((q.kind, refs))
+            want = feat if q.key == "feat" else skill if q.key == "skill" else ""
+            return refs.index(want) if want in refs else q.default
+        return answer
+
+    def fighter() -> Sheet:
+        """Level 3, so the next brings a feat. Trained by its class alone."""
+        sheet = maker.dealt("fighter", level=3, seed=2)
+        # `f171` and `f3143` train nothing.
+        return dataclasses.replace(
+            sheet, feats=["f3143"], choices=[],
+            skills=["athletics", "endurance", "intimidate"])
+
+    # `f333`: Religion, outright.
+    taught = fighter()
+    taught.grow(maker.level_up(taught, takes("f333"), seed=2))
+    out.that("f333" in taught.feats and "religion" in taught.skills
+             and {"athletics", "endurance", "intimidate"} < set(taught.skills),
+             "a feat taken at a level trains its skill, and the others stay", f"{taught.skills}")
+
+    # `f338`: "one skill from the warlord's class skill list".
+    asked: list[tuple[str, list[str]]] = []
+    chose = fighter()
+    chose.grow(maker.level_up(chose, takes("f338", "diplomacy", asked), seed=2))
+    out.that([kind for kind, _ in asked] == ["f338"] and "athletics" not in asked[0][1]
+             and "diplomacy" in chose.skills and len(chose.skills) == 4,
+             "where it gives a choice, the player is asked, among what is new to them",
+             f"{asked} {chose.skills}")
+    draft = page.level_draft(fighter(), "A", 2, {"feat:0": "f338"})
+    slots = [s for step in draft.steps if step.key == "feat" for g in step.groups for s in g.slots]
+    out.that(any(s.id.startswith("skill:f338") and len(s.options) > 1 for s in slots)
+             and any("trains" in g.what for g in draft.gains),
+             "and the page asks it beside the feat", f"{[s.id for s in slots]}")
+
+    # Given up again, `f338` takes diplomacy along and nothing else.
+    def trades(q: maker.Question) -> int:
+        refs = [o.ref for o in q.options]
+        return refs.index("f338") if q.key == "out" else 1 if q.key == "in" else q.default
+    gone = dataclasses.replace(chose)
+    gone.grow(maker.level_up(gone, trades, seed=2))
+    out.that("f338" not in gone.feats and "diplomacy" not in gone.skills
+             and {"athletics", "endurance", "intimidate"} <= set(gone.skills),
+             "a feat given up takes its skill along", f"{gone.feats} {gone.skills}")
+
+    # A save from before: both feats held, and neither ever trained.
+    old = dataclasses.replace(fighter(), level=4, feats=["f3143", "f333", "f338"])
+    read = save._sheet(dataclasses.asdict(old))
+    out.that("religion" in read.skills and len(read.skills) == 4,
+             "an old save gets what is known without asking, and only that", f"{read.skills}")
+    late: list[tuple[str, list[str]]] = []
+    read.grow(maker.level_up(read, takes("", "diplomacy", late), seed=2))
+    out.that([kind for kind, _ in late] == ["f338"] and "diplomacy" in read.skills,
+             "and is asked for the rest at the next level", f"{late} {read.skills}")
+    out.that(not chargen.skills_due(read.character), "once", "")
+
+    # -- hit points -----------------------------------------------------------
+    def board(sheet: Sheet) -> dict[str, int]:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(5))
+        eid = chargen.spawn(world, sheet.character, (5, 5))
+        Encounter(world).start()
+        health = world.need(eid, Health)
+        return {"Hit points": health.max_hp, "Healing surges": health.max_surges,
+                "Armor": defence(world, eid, Defense.AC),
+                "Fortitude": defence(world, eid, Defense.FORT),
+                "Reflex": defence(world, eid, Defense.REF),
+                "Will": defence(world, eid, Defense.WILL), "Speed": speed(world, eid)}
+
+    whole = fighter()
+    most = board(whole)["Hit points"]
+    whole.max_hp = whole.hp = most
+    hurt, dead = dataclasses.replace(whole, hp=most - 9), dataclasses.replace(whole, hp=-most)
+    for sheet in (whole, hurt, dead):
+        sheet.grow(maker.level_up(sheet, takes("f171"), seed=2))
+    now = board(whole)["Hit points"]
+    # A fighter's 6 a level, `f171`'s 5, and 1 as Constitution goes from 16 to 17.
+    out.that(now == most + 12 and whole.max_hp == whole.hp == now,
+             "an unhurt hero is unhurt at the new level", f"{most} then {whole.hp} of {now}")
+    out.that(hurt.hp == now - 9 and hurt.max_hp == now, "a hurt one is hurt by as much",
+             f"{hurt.hp} of {hurt.max_hp}")
+    out.that(dead.hp == -most and dead.down, "and the dead stay dead", f"{dead.hp}")
+    # At 2, and `f171` is given up for one with no hit points.
+    faint = dataclasses.replace(whole, hp=2)
+    faint.grow(dataclasses.replace(faint.character, feats=["f3143"]))
+    out.that(faint.hp == 1 and faint.max_hp == now - 5, "losing a feat's 5 fells nobody",
+             f"{faint.hp} of {faint.max_hp}")
+
+    wrong = []
+    for cls in chargen.CLASSES:
+        sheet = maker.dealt(cls, level=10, seed=1)
+        shown = dict(page._hero(sheet, page.Wire(show_names=False))[0].numbers)
+        if shown != board(sheet):
+            wrong.append((cls, {k: (v, shown[k]) for k, v in board(sheet).items()
+                                if shown[k] != v}))
+    out.that(not wrong and dict(page._hero(whole, page.Wire(show_names=False))[0].numbers)
+             ["Hit points"] == now, "the page shows the numbers a fight's board has",
+             f"{wrong[:3]}")
+
+
 def a_level_is_asked_for_once_the_scene_is_kept(out: Result) -> None:
     """A restart while a player chooses for a level asks again, and plays nothing
     twice. The hero has the dealer's picks until then. #2124."""
@@ -101858,15 +101978,17 @@ def a_level_is_asked_for_once_the_scene_is_kept(out: Result) -> None:
                         q.default) if q.key in ("feat", "power") else q.default
 
         up = maker.level_up(sheet.before, other, seed=camp.seed)
-        sheet.hp, sheet.surges, sheet.carried = 3, 1, {"i1": 2}
+        # A wound of 20, which is what stays: another feat may bring more hit points.
+        sheet.hp, sheet.surges, sheet.carried = sheet.max_hp - 20, 1, {"i1": 2}
         kit = copy.deepcopy(sheet.kit)
         again.gate.answer_free(up)
         out.that({*sheet.feats, *sheet.powers} == {*up.feats, *up.powers} != dealt
                  and not sheet.owed
-                 and (sheet.hp, sheet.surges, sheet.carried, sheet.kit)
-                 == (3, 1, {"i1": 2}, kit) and sheet.level == was + 1,
+                 and (sheet.max_hp - sheet.hp, sheet.surges, sheet.carried, sheet.kit)
+                 == (20, 1, {"i1": 2}, kit) and sheet.level == was + 1,
                  "their picks replace the dealer's, and wear and finds stay",
-                 f"new {({*up.feats, *up.powers} - dealt)}, {sheet.hp} {sheet.surges}")
+                 f"new {({*up.feats, *up.powers} - dealt)}, {sheet.hp} of {sheet.max_hp} "
+                 f"{sheet.surges}")
         kept = json.loads((Path(folder) / f"{story.id}.json").read_text())
         out.that(again.gate.question is None
                  and not any(s["owed"] for s in kept["campaign"]["party"]),
@@ -185784,6 +185906,10 @@ DRIVERS = {
     "power_fit": (
         a_dealt_power_uses_what_the_build_is_good_at,
         "a dealt power uses the abilities its build is good at (#1978)",
+    ),
+    "level_trains": (
+        a_level_gives_all_that_its_feat_prints,
+        "a level gives the training, hit points and numbers it prints (#2130, #2131, #2132)",
     ),
     "level_owed": (
         a_level_is_asked_for_once_the_scene_is_kept,

@@ -188,6 +188,17 @@ def _magic_from(item: dict) -> Magic:
 ADVENTURE = "the adventure"
 
 
+def fielded(who: chargen.Character) -> tuple[World, int]:
+    """This hero alone on a board where a fight has just begun: a feat or a feature
+    that adds hit points or armour does so then, and not when they are made. #2132."""
+    from combat_engine.engine import Encounter
+
+    world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(0))
+    eid = chargen.spawn(world, who, (3, 3))
+    Encounter(world).start()
+    return world, eid
+
+
 @dataclass
 class Sheet:
     """One character between fights.
@@ -609,11 +620,30 @@ class Sheet:
                 "choices": list(self.choices)}
 
     def grow(self, up: chargen.Character) -> None:
-        """Write down a new level: everything one can change. #1951."""
+        """Write down a new level: everything one can change. #1951.
+
+        The most hit points and surges go up at once, and what is left of each by as
+        much: who was unhurt stays so, and who was hurt is hurt by the same. #2131.
+        """
+        was = fielded(self.character) if self.max_hp and not self.down else None
         self.level = up.level
         self.feats, self.powers = list(up.feats), list(up.powers)
         self.skills, self.rises = list(up.skills), list(up.rises)
         self.choices = list(up.choices_pinned)
+        if was is None:
+            return
+        from combat_engine.engine.components import Health
+
+        old, new = (world.need(eid, Health) for world, eid in (was, fielded(self.character)))
+        more, surges = new.max_hp - old.max_hp, new.max_surges - old.max_surges
+        self.max_hp += more
+        if self.hp is not None:
+            # Losing a feat takes its hit points back, and fells nobody.
+            self.hp = max(1, self.hp + more) if self.hp > 0 else self.hp + more
+        if self.max_surges:
+            self.max_surges += surges
+            if self.surges is not None:
+                self.surges = max(0, self.surges + surges)
 
     @property
     def character(self) -> chargen.Character:

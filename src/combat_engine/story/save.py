@@ -547,7 +547,13 @@ def _sheet(raw: dict) -> Sheet:
     field existed should get.
     """
     known = {f for f in Sheet.__dataclass_fields__}
-    return Sheet(**{k: v for k, v in raw.items() if k in known})
+    sheet = Sheet(**{k: v for k, v in raw.items() if k in known})
+    # A feat taken at a level-up used to train nothing. #2130.
+    from .maker import train
+
+    who = train(sheet.character, None)
+    sheet.skills, sheet.choices = list(who.skills), list(who.choices_pinned)
+    return sheet
 
 
 def to_dict(campaign: Campaign) -> dict:
