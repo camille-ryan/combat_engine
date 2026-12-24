@@ -142713,6 +142713,7 @@ def _measured(monster: str) -> tuple[Any, int]:
 def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> None:
     """Set against really using each power on the same board. One swings twice
     where it stands, one swings, moves and swings again, two move and then swing.
+    Two leave ongoing damage by the power they swing with, one by its own body.
     """
     from combat_engine.engine import Rng
     from combat_engine.engine.cast import Cast
@@ -142721,7 +142722,8 @@ def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> No
     from combat_engine.policy import threat as T
 
     for monster, ref in (("m3472", "m3472a2"), ("m1173", "m1173a1"), ("m396", "m396a6"),
-                         ("m4305", "m4305a2"), ("m2097", "m2097a2")):
+                         ("m4305", "m4305a2"), ("m2097", "m2097a2"),
+                         ("m2093", "m2093a1"), ("m6655", "m6655a6")):
         w, eid = _measured(monster)
         row = get(ref)
         if row is None or row.body is None:
@@ -142738,11 +142740,13 @@ def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> No
         dealt: list[int] = []
         b.bus.on(DamageApplied, lambda ev, me=me, dealt=dealt: dealt.append(
             ev.amount if ev.source == me != ev.target else 0))
-        tries = 600
+        tries, burn = 600, 0
         for _ in range(tries):
             T.scrub(b, me, foe)
             row.body(Cast(world=b, me=me, ref=ref, target=foe, targets=[foe]))
-        real = sum(dealt) / tries
+            burn += sum(e.ongoing[0] for e in b.effects.of(foe) if e.ongoing)
+        # A save is 10 or more on the die, so a burn lasts 20/11 turns.
+        real = (sum(dealt) + burn * 20 / 11) / tries
         out.that(real > 0 and abs(said[0] - real) < 0.12 * real,
                  f"{ref} is worth what it does on average",
                  f"said {said[0]:.2f}, did {real:.2f}")

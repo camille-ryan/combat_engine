@@ -628,7 +628,11 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 body(c)
             except _Rolled as r:
                 return None, r
-            return worth(c.lines) + sum(foreign), None
+            # What this Ledger lays it only notes down. One left standing was laid by
+            # another power, or by a rider. #2041.
+            burns = sum(eff.ongoing[0] for eff in world.effects.of(target)
+                        if eff.ongoing and eff.id not in live)
+            return worth(c.lines) + sum(foreign) + ONGOING_TICKS * burns, None
         finally:
             world.bus.off(sub)
             world.rng = was
