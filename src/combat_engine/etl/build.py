@@ -127,15 +127,15 @@ CREATE TABLE monster (
   -- the reason `resist`/`vulnerable`/`immune` are: it is a property of the
   -- creature, not a thing a row does. Camille's call, #602.
   regen_unless_damaged_by TEXT, regen_unless_struck_by TEXT,
-  -- **Why this whole entry is unfit to field, or NULL.** Camille's call,
-  -- 2026-10-15: an attack line printing `+N vs` with no defence is malformed,
-  -- and #600 drops the entire entry for one defective part.
+  -- **Why this whole entry is unfit to field, or NULL.** A real attack that
+  -- lost its defence's name cannot be played, and #600 drops the entire entry
+  -- for one defective part. A roll the import pasted in is not that, and is
+  -- gone before this is asked: `etl.monster._drop_pasted_roll`. #612.
   --
-  -- Derived here rather than listed in `loader.UNUSABLE`, because 150 entries
-  -- carry one and 67 of them have no row written yet -- so there is nothing to
-  -- hang a `defect=` on, and a hand-kept list of that size is the staleness
-  -- `loader.defective`'s own docstring warns against. The page is read here
-  -- and nowhere else, so this is where the fact belongs.
+  -- Derived here rather than listed in `loader.UNUSABLE`, because an entry
+  -- may have no row written yet, and then there is nothing to hang a
+  -- `defect=` on. The page is read here and nowhere else, so this is where
+  -- the fact belongs.
   defect TEXT,
   -- **What the stat block's printed `Equipment :` line names**, as JSON:
   -- `[{"kind": "weapon", "slug": "short-sword"}, ...]`. `#1220`.
@@ -2188,11 +2188,16 @@ def _malformed_attack(m: monster_parser.Monster) -> str | None:
     """Why this stat block cannot be fielded, or None.
 
     One line of judgement, kept here because this is the only place the
-    compendium's text is read. 150 entries have an attack line whose defence
-    never made it onto the page; 83 have rows written today and 67 do not, so
-    deriving it beats `loader.UNUSABLE` -- there is nothing to hang a row
-    marker on for the 67, and `loader.defective`'s docstring is explicit that
-    a second hand-kept list is how the two go out of step.
+    compendium's text is read. Deriving it beats `loader.UNUSABLE`: an entry
+    may have no row to hang a marker on, and `loader.defective`'s docstring
+    is explicit that a second hand-kept list is how the two go out of step.
+
+    **By the time this runs, a roll the import made up is gone**
+    (`etl.monster._drop_pasted_roll`), so a blank defence still here is a
+    real attack that lost a word -- or one of the two rows named in
+    `_KEEPS_ITS_BLANK_ROLL`, which nobody can settle without a page. This
+    used to refuse the pasted ones too, 80 creatures that had nothing wrong
+    with them. #612.
 
     Reports the **first** offending ability by index, so the reason names
     something an author can look at rather than just asserting the entry is
