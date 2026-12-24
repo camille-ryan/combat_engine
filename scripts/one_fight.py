@@ -15,13 +15,16 @@ the fights. Whole adventures played with levelling up agreed on 29 of 31
 fights, and were one level off on the other two.
 
 `--against` plays a second copy with the same seeds. `--out` keeps every play,
-and a run started again carries on from it. Not a gate: needs `modules/`.
+and a run started again carries on from it. `--jobs` plays that many at once,
+two unless told otherwise, each in its own process. The results are the same
+either way. Not a gate: needs `modules/`.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -44,7 +47,8 @@ def levels(book: module.Module) -> dict[str, int]:
     return out
 
 
-def play(book: module.Module, scene: str, level: int, seed: int) -> dict:
+def play(path: Path, scene: str, level: int, seed: int) -> dict:
+    book = module.load(path)
     campaign = run.begin(book, seed=seed)
     campaign.party = Party.of(
         run.party_for(book.party_size), level=level, seed=seed)
@@ -66,38 +70,44 @@ def main() -> int:
     ap.add_argument("--against", type=Path, metavar="MODULE")
     ap.add_argument("--seeds", type=int, default=10)
     ap.add_argument("--level", type=int, default=0)
+    ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
     if bool(args.scene) == args.all:
         ap.error("name one scene, or say --all")
 
-    books = {"first": module.load(args.module)}
+    paths = {"first": args.module}
     if args.against:
-        books["against"] = module.load(args.against)
-    fights = [s.id for s in books["first"].scenes.values()
+        paths["against"] = args.against
+    first = module.load(args.module)
+    fights = [s.id for s in first.scenes.values()
               if s.kind == "combat" and (args.all or s.id == args.scene)]
     if not fights:
         ap.error(f"no fight called {args.scene!r} in {args.module}")
     # The first copy sets the level for both, or they are not one test.
-    due = levels(books["first"])
+    due = levels(first)
 
     kept: dict[tuple, dict] = {}
     if args.out and args.out.exists():
         for line in args.out.read_text().splitlines():
             row = json.loads(line)
             kept[row["copy"], row["scene"], row["level"], row["seed"]] = row
+    want = [(copy, scene, args.level or due[scene], seed) for scene in fights
+            for copy in paths for seed in range(1, args.seeds + 1)]
+    with ProcessPoolExecutor(max(1, args.jobs)) as pool:
+        going = {pool.submit(play, paths[key[0]], *key[1:]): key
+                 for key in want if key not in kept}
+        for done in as_completed(going):
+            key = going[done]
+            kept[key] = {"copy": key[0], **done.result()}
+            if args.out:
+                with args.out.open("a") as fh:
+                    fh.write(json.dumps(kept[key]) + "\n")
     for scene in fights:
         level = args.level or due[scene]
-        for copy, book in books.items():
-            rows = []
-            for seed in range(1, args.seeds + 1):
-                key = (copy, scene, level, seed)
-                if key not in kept:
-                    kept[key] = {"copy": copy, **play(book, scene, level, seed)}
-                    if args.out:
-                        with args.out.open("a") as fh:
-                            fh.write(json.dumps(kept[key]) + "\n")
-                rows.append(kept[key])
+        for copy in paths:
+            rows = [kept[copy, scene, level, seed]
+                    for seed in range(1, args.seeds + 1)]
             n = len(rows)
             print(f"{scene}  level {level}  {copy:8}"
                   f"won {sum(r['outcome'] == 'won' for r in rows)} of {n}"

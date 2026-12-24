@@ -5064,6 +5064,10 @@ def step(
     # relabelled by a later call, and a running one keeps the empty string.
     if not campaign.scene and not campaign.ended:
         campaign.ended = "wiped" if not campaign.party.sheets else "module"
+        if campaign.ended == "wiped":
+            for paragraph in scene.if_wiped.split("\n\n"):
+                if paragraph.strip():
+                    made.say(paragraph.strip(), "scene")
     _breather(campaign, module, made)
     if record:
         record_scene(campaign, made)

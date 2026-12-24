@@ -141144,6 +141144,93 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
              " above while fielding nobody at all")
 
 
+def a_page_has_its_own_ending_for_a_party_that_dies(out: Result) -> None:
+    """*"If the adventurers all perish, read:"* -- so it is read. #2027.
+
+    Only then. A fight can be lost with people still standing, and they go on
+    to the next scene. `play.py` used to stop on any lost fight, everybody
+    alive or not, while the page carried on.
+    """
+    import contextlib
+    import io
+    import json
+    import tempfile
+    from pathlib import Path
+
+    import play as play_mod
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    LAST = "The gate is down.\n\nNobody is left to shut it."
+
+    def book(foes: list[dict], **more: object) -> dict:
+        return {"id": "probe", "party_level": 1, "party_size": 5,
+                "start": "gate", "scenes": [
+                    {"id": "gate", "kind": "combat", "name": "Gate",
+                     "exits": ["after"], "foes": foes, **more},
+                    {"id": "after", "kind": "roleplay", "name": "The far side",
+                     "sets": "The road goes on.", "exits": []}]}
+
+    def step(raw: dict, *, dying: bool) -> tuple:
+        module = mod.parse(raw, Path("<driver>"))
+        campaign = run_mod.begin(module, seed=5)
+        if dying:
+            del campaign.party.sheets[1:]
+            campaign.party.sheets[0].hp = 1
+            campaign.party.sheets[0].surges = 0
+        made = run_mod.step(campaign, module, record=False)
+        return made, campaign, [line.shown for line in made.lines]
+
+    many = [{"count": 5, "role": "brute", "rank": "standard"}]
+    made, campaign, said = step(book(many, if_wiped=LAST), dying=True)
+    out.that(made.outcome == "lost" and campaign.ended == "wiped",
+             "the setup: one hurt hero against five does not live",
+             f"{made.outcome}, {campaign.ended}")
+    parts = LAST.split("\n\n")
+    out.that(said[-2:] == parts and
+             [line.kind for line in made.lines[-2:]] == ["scene", "scene"],
+             "the page's ending is the last thing the players read, a line "
+             "for each paragraph", f"{said[-3:]}")
+    _, campaign, said = step(book(many), dying=True)
+    out.that(campaign.ended == "wiped" and not set(parts) & set(said),
+             "a page with no such ending adds nothing, and it is over all the "
+             "same", f"{said[-2:]}")
+
+    # Lost, and everybody alive: the foe falls long before the work is done.
+    alive = book([{"count": 1, "role": "brute", "rank": "minion"}],
+                 complexity=1, if_wiped=LAST,
+                 primary=[{"skill": "arcana", "action": "standard"}])
+    made, campaign, said = step(alive, dying=False)
+    out.that(made.outcome == "lost" and len(campaign.party.sheets) == 5
+             and campaign.scene == "after" and not campaign.ended,
+             "a fight lost with the party alive goes on to the next scene",
+             f"{made.outcome}, {len(campaign.party.sheets)} left, "
+             f"{campaign.scene!r}")
+    out.that(not set(parts) & set(said),
+             "and does not read them the ending for the dead", f"{said[-3:]}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp) / "module.json"
+        where.write_text(json.dumps(alive))
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            play_mod.play(str(where), seed=5, save_as="", quiet=False,
+                          solo=True, no_llm=True)
+    text = shown.getvalue()
+    out.that("The road goes on." in text and "stops here" not in text,
+             "and so does the command line", text[-300:])
+
+    try:
+        mod.parse({**alive, "scenes": [
+            alive["scenes"][0],
+            {**alive["scenes"][1], "if_wiped": LAST}]}, Path("<driver>"))
+        refused = ""
+    except mod.ModuleError as exc:
+        refused = str(exc)
+    out.that("no fight" in refused,
+             "a scene with no fight in it cannot carry one", refused[-160:])
+
+
 def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
     """Some foes are not there until something happens. #2015.
 
@@ -181394,6 +181481,10 @@ DRIVERS = {
     "feat_in_prose": (
         a_feat_named_in_monster_prose_resolves_to_the_feat,
         "a feat named in a monster's Requirement resolves to the feat (#1056)",
+    ),
+    "last_words": (
+        a_page_has_its_own_ending_for_a_party_that_dies,
+        "a page's own ending is read to a party that dies, and only then (#2027)",
     ),
     "party_rests": (
         the_party_rests_when_nothing_stops_it,

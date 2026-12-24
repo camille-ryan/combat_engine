@@ -878,7 +878,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
             rounds += made.rounds
         print(f"   {run_mod.party_line(campaign)}")
         print()
-        if made.outcome == "lost" and made.scene.kind == "combat":
+        # Beaten is not dead: whoever is left goes on to the next scene. #2027.
+        if campaign.ended == "wiped":
             print("The party is beaten. The campaign stops here.")
             break
         if live and not campaign.finished:
