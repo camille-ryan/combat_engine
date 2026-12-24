@@ -47,10 +47,11 @@ the entry is written onto `Defences` under a hold this file labels, exactly
 as `brutes.py`'s `_take_resistances` reads one off -- `c.resist` builds its
 own anonymous hold and a second use could not find the first.
 
-**Two cards lost their defence in extraction.** m2085a1 prints "+12 vs ;"
-and m947a1 prints "+12 vs ;", and m2085a1 prints its damage expression twice
-over besides. Neither attack can be declared without inventing a defence, so
-each row plays the sentence that survived intact and names the gap.
+**One card lost its defence in extraction.** m2085a1 reads "+12 vs ;" and
+gives its damage expression twice over besides. The attack cannot be declared
+without inventing a defence, so the row plays the sentence that survived
+intact and names the gap. m947a1 reads the same way and is not the same case:
+the adventure's page prints no attack roll there, so nothing was lost. #1999.
 
 **A monster's gear is not modelled by name.** m3242a1's Requirement names the
 blade in its hand and m4510a5's Effect says the axe comes back; both are the
@@ -3828,13 +3829,11 @@ def m947a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m947a1(c: Cast) -> None:
-    """The card's declared attack comes out of extraction as "+12 vs ;" with
-    no defence at all, so that half cannot be declared without inventing a
-    number and is named instead. What plays is the sentence that survived
-    intact: two basic attacks, one each against two different targets.
+    """Two basic attacks, one each against two different targets, and that is
+    the whole card: the "+12 vs ;" the import puts in front of the sentence
+    is not on the adventure's page. #1999.
 
     Each swing names its victim, because `c.basic` without `on=` aims at the
     target being iterated, which on a two-target row is friendly-fire-shaped
