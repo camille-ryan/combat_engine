@@ -143798,6 +143798,55 @@ def an_effect_is_priced_by_the_save_that_ends_it(out: Result) -> None:
                  f"{tough:.2f} of {plain:.2f}")
 
 
+def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
+    """Every power is tried on one board, so whatever a try leaves there is in the
+    next answer. Each choice is scored forwards, backwards and with nothing asked
+    before it. A shift is asked before the blow that counts squares shifted.
+    """
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.actions import legal
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+    from combat_engine.policy import threat as T
+
+    w, eid = _measured("m5444")
+    alone = T.row_damage(w, eid, "m5444a0")
+    T.clear()
+    T.row_damage(w, eid, "m5444a1")
+    after = T.row_damage(w, eid, "m5444a0")
+    out.that(0 < alone == after, "steps taken trying one power are not in the next",
+             f"alone {alone}, after a shift {after}")
+
+    pol = D.DoctrinePolicy()
+    w = story.field_encounter(1, 1, party=story.Party.of(story.PARTY, 1, seed=1)).world
+    enc = Encounter(w)
+    install(w, enc, {}, default=pol)
+    enc.start()
+    asked, wrong = 0, []
+    for _ in range(2 * len(enc.order)):
+        me = w.turn
+        if me is None:
+            break
+        todo = [a for a in legal(w, enc, me)
+                if a.available and a.kind not in ("move", "run", "shift")]
+        T.clear()
+        D.forget()
+        there = [pol.score(w, enc, me, a) for a in todo]
+        T.clear()
+        D.forget()
+        back = [pol.score(w, enc, me, a) for a in todo[::-1]][::-1]
+        for a, x, y in zip(todo, there, back, strict=True):
+            T.clear()
+            D.forget()
+            asked += 1
+            if not x == y == pol.score(w, enc, me, a):
+                wrong.append(f"{a}: {x:.3f}, {y:.3f}")
+        enc.advance()
+    out.that(asked > 100 and not wrong, "a choice scores the same whatever was scored before",
+             f"{len(wrong)} of {asked}: {wrong[:3]}")
+
+
 def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
     from combat_engine.policy import threat as T
 
@@ -181419,6 +181468,10 @@ DRIVERS = {
     "a_save_ends_it_sooner": (
         an_effect_is_priced_by_the_save_that_ends_it,
         "the AI asks the target's own bonus to saves (#2051)",
+    ),
+    "asked_in_any_order": (
+        a_worth_does_not_depend_on_what_was_asked_first,
+        "trying one power leaves nothing in what the next is worth (#2059)",
     ),
     "one_name_inside_another": (
         one_refs_effect_is_not_anothers,
