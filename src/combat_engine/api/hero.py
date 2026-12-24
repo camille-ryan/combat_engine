@@ -117,6 +117,12 @@ def _group(name: str) -> tuple[Party, list[saves.Persona]]:
     return saves.load_party(name), saves.load_personas(name)
 
 
+def _arms(feat: str) -> bool:
+    """Whether a feat teaches a weapon."""
+    row = get(feat)
+    return row is not None and any(w.startswith("w") for w in row.proficiency)
+
+
 class _Asked:
     """Every question of one run, and what it was answered."""
 
@@ -139,6 +145,10 @@ class _Asked:
             first = refs.index(self.of)
         elif q.key == "chassis":
             first = refs.index(ordinary_kind(self.of))
+        elif q.key == "feat" and _arms(refs[first]):
+            # The game draws the weapon a feat teaches, so a guess here put a
+            # net in the hand of somebody who had picked a sword.
+            first = next((i for i, ref in enumerate(refs) if not _arms(ref)), first)
         said = self.answers.get(slot, "")
         took = refs.index(said) if said in refs else first
         q.meant = said in refs

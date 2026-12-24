@@ -1335,6 +1335,18 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     check.that(len(taught) > 10, "a feat that opens gear says which, in our words",
                str(taught[:2]))
 
+    # Nobody who asked for a sword is handed a net by a guess about a feat.
+    odd = []
+    for seed in range(1, 9):
+        guess = server.post("/api/hero/draft", {
+            "level": 1, "seed": seed, "answers": {"class:0": "fighter"}})
+        main = next(s for st in guess["steps"] for g in st["groups"] for s in g["slots"]
+                    if s["id"] == "arms:main:0")
+        word = next(o["label"] for o in main["options"] if o["ref"] == main["picked"]).lower()
+        if word not in guess["hero"]["holds"]:
+            odd.append((seed, word, guess["hero"]["holds"]))
+    check.that(not odd, "a guessed fighter holds the weapon the page suggests", str(odd[:3]))
+
     # A theme's later powers are on the Powers step, in a slot of their own kind.
     grown = server.post("/api/hero/draft", {"level": 3, "seed": 3, "answers": {
         "class:0": "fighter", "chassis:0": "weaponmaster", "theme:0": "x7_918"}})

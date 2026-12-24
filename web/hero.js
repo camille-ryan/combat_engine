@@ -528,12 +528,21 @@ function drawHero() {
     ? `Trained in: ${[hero.skills.join(", "), more].filter(Boolean).join(", and ")}` : "";
 }
 
+/** How many picks a step asks for, and how many of them are still a guess. */
+function toPick(step) {
+  const real = (step.groups ?? []).flatMap((g) => g.slots)
+    .filter((s) => s.id !== "learn" && s.options.length > 1);
+  return [real.length, real.filter((s) => !(s.id in state.answers)).length];
+}
+
 function draw() {
   const all = steps();
   const now = all[state.at];
   const nav = emptied($("steps"));
   all.forEach((s, i) => {
-    const b = button(s.title, i < state.at ? "done" : "", () => go(i));
+    const [asked, left] = toPick(s);
+    const b = button(s.title, !left && (asked || i < state.at) ? "done" : "", () => go(i));
+    if (left && i < state.at) b.append(div("left", `${left} to pick`));
     if (i === state.at) b.setAttribute("aria-current", "step");
     nav.append(b);
   });

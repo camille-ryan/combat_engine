@@ -780,7 +780,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         page.wait_for_function("!document.body.classList.contains('busy')")
 
     def step(title: str) -> None:
-        page.locator("#steps button", has_text=re.compile(f"^{title}$")).click()
+        page.locator("#steps button", has_text=re.compile(rf"^{title}(\d+ to pick)?$")).click()
 
     def pick(ref: str, title: str = "") -> None:
         where = page.locator(".hero-group", has_text=title) if title else page
@@ -911,6 +911,15 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that("undid" in lost and page.locator(".hero-group").count() == usual
                and page.locator("#step-link button").count() == 0,
                "the other trait takes it off again, and says so", lost)
+
+    # A tick is for a step the player settled, not one they walked past.
+    step("Powers")
+    skills = page.locator("#steps button", has_text="Skills")
+    check.that("to pick" in skills.inner_text()
+               and "done" not in (skills.get_attribute("class") or "")
+               and page.locator("#steps button.done", has_text="Class").count() == 1,
+               "a step passed by says what is left to pick, and one picked has a tick",
+               skills.inner_text())
 
     # A background, which skill it helps, and a theme or none.
     step("Background")

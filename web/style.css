@@ -1980,6 +1980,8 @@ body.tabletop:not(.replay-page) .table-stage {
 #steps button:hover { background: #3a2f26; }
 #steps .done { color: #a8c08a; }
 #steps .done::before { content: "✓ "; }
+#steps .left { font-size: 0.78rem; font-weight: 400; color: #d3c4a8; }
+#steps button[aria-current] .left { color: inherit; }
 #steps button[aria-current] { background: var(--gold); color: #241d17; font-weight: 700; }
 
 #step { padding: 1rem 1.5rem 2rem; overflow: auto; }
