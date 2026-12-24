@@ -489,23 +489,16 @@ def m4717a0(c: Cast) -> None:
     reach=Ranged(5),
     target=NO_TARGET,
     no_provoke=True,
-    defect="the printed attack line names no defence",
 )
 def m4717a1(c: Cast) -> None:
-    """The row's own printed attack line has **no defence** -- "+3 vs or
-    (whichever is lower)" -- which is a defect in the compendium rather than
-    anything to invent a defence for (#360). The content of the power is the
-    two rays below, and each of those prints its own defence, so the row plays
-    and only the garbled header line is missing.
-
-    Two branches with two defences, which is what `attack_alt` holds, except
+    """Two rays with two defences, which is what `attack_alt` holds, except
     that the choice is a die rather than the user's -- so it is rolled here.
     """
     bonus = c.world.scaling.trim(4, c.level)
     foes = [foe for foe in c.enemies() if c.distance(foe) <= 5 and c.can_see(foe)]
-    if not foes:
+    victim = c.choose(foes, "which enemy to aim the ray at")
+    if victim is None:
         return
-    victim = foes[0]
     if c.roll("1d2") == 1:
         if c.attack(bonus, REF, on=victim):
             c.damage("1d6", 3, dtype=DamageType.FIRE, on=victim)

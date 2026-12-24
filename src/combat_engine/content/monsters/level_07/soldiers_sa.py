@@ -36,8 +36,10 @@ from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES, _
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _reach_kind,
     _recharge_when_using,
+    _still_swinging,
     _triggering_enemy,
     _twice,
+    _twice_holding,
 )
 from combat_engine.content.monsters.level_02.soldiers_sa import (
     _armed,
@@ -49,7 +51,6 @@ from combat_engine.content.monsters.level_02.soldiers_sa import (
 )
 from combat_engine.content.monsters.level_03.soldiers_sa import (
     _adjacent_foe_looks_away,
-    _marked_shifts,
 )
 from combat_engine.content.monsters.level_07.soldiers import (
     _aura,
@@ -409,12 +410,10 @@ def m1078a0(c: Cast) -> None:
 @power(
     "m1078a1", level=7, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=UpTo(2), keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=12), damage=Damage("2d6", 5),
-    defect="the printed attack line names no defence",
 )
 def m1078a1(c: Cast) -> None:
-    if c.strike():
-        c.hit()
+    """"Each against a different target", so a lone enemy is swung at once."""
+    c.use_power("m1078a0", on=c.target)
 
 
 def _adjacent_enemy_bloodied(world: World, me: int, ev: Bloodied) -> bool:
@@ -821,16 +820,11 @@ def m1981a0(c: Cast) -> None:
         side="enemy", count=1, label="creature grabbed by it",
         relation=Relation.GRABBED_BY,
     ),
-    defect="the printed attack line names no defence",
+    damage=Damage("2d6", 4),
 )
 def m1981a1(c: Cast) -> None:
-    """The printed line is two damage fragments the extraction never
-    resolved; the clear half of it -- automatic damage, no attack roll --
-    is what is written. The other half extracted as "+12 vs" and no defence
-    at all, which is a defence to fix upstream rather than invent here -- the
-    same defect `m3525a2` names. It had no marker of its own while the target
-    line was carrying one."""
-    c.flat(c.roll("2d6") + 4)
+    """No attack roll: the card says none is required."""
+    c.hit()
 
 
 @power(
@@ -1077,18 +1071,26 @@ def m2050a0(c: Cast) -> None:
         c.mark()
 
 
+def _marked_and_beside_me_moves(world: World, me: int, ev: MoveStart) -> bool:
+    """"A target marked by it moves or shifts", while it can still be hit."""
+    return (
+        ev.actor != me
+        and world.relations.holds(Relation.MARKED_BY, me, ev.actor)
+        and distance_between(world, me, ev.actor) <= 1
+    )
+
+
 @power(
     "m2050a1", level=7, usage=AT_WILL, action=OPPORTUNITY, reach=Melee(1),
     target=NO_TARGET, keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=12), damage=Damage("2d6", 5),
     trigger="a creature marked by it moves or shifts",
-    on=Trigger(MoveStart, _marked_shifts, "a creature marked by it moves or shifts"),
-    defect="the printed attack line names no defence",
+    on=Trigger(MoveStart, _marked_and_beside_me_moves,
+               "a creature marked by it moves or shifts"),
 )
 def m2050a1(c: Cast) -> None:
     foe = _triggering_enemy(c)
-    if foe is not None and c.strike(on=foe):
-        c.hit(on=foe)
+    if foe is not None:
+        c.use_power("m2050a0", on=foe)
 
 
 @power(
@@ -3251,7 +3253,8 @@ def m961a4(c: Cast) -> None:
 def m992a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.push(1)
+        if not _still_swinging(c):
+            c.push(1)
 
 
 @power(
@@ -3261,24 +3264,16 @@ def m992a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m992a1(c: Cast) -> None:
-    """Two basic attacks: at one target twice, or at two targets once each --
-    `c.targets` says which, the same choice `UpTo(2)` offers elsewhere."""
-    if not c.first:
+    """One target twice, or two targets once each."""
+    victim = c.target
+    if victim is None:
         return
-    targets_ = c.targets
-    if not targets_:
-        return
-    if len(targets_) == 1:
-        victim = targets_[0]
-        hits = sum(1 for _ in range(2) if c.basic(on=victim))
-        if hits >= 2:
-            c.dazed(until=When.SAVE_ENDS, on=victim)
-    else:
-        for victim in targets_[:2]:
-            c.basic(on=victim)
+    if len(c.targets) > 1:
+        c.use_power("m992a0", on=victim)
+    elif _twice_holding(c, "m992a0", victim):
+        c.dazed(until=When.SAVE_ENDS, on=victim)
 
 
 @power(

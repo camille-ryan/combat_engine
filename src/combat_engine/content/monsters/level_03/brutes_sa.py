@@ -92,6 +92,7 @@ from combat_engine.engine import (
     Ident,
     Keyword,
     Melee,
+    PowerResolved,
     Powers,
     Ranged,
     Relation,
@@ -235,15 +236,14 @@ def _breath(c: Cast) -> None:
         )
 
 
-def _my_crit(world: World, me: int, ev: Hit) -> bool:
+def _my_crit(world: World, me: int, ev: PowerResolved) -> bool:
     """This creature scored a critical hit -- and not with the swing this very
-    row handed it, which would answer its own trigger forever."""
-    if getattr(ev, "attacker", None) != me:
+    row handed it, which would answer its own trigger forever.
+
+    Asked when the attack is over, so its damage lands before the free swing."""
+    if ev.actor != me or "m3547a2" in (ev.power, ev.granted_via):
         return False
-    if getattr(ev, "granted_via", "") in ("m3547a2",):
-        return False
-    result = getattr(ev, "result", None)
-    return result is not None and result.critical
+    return any(roll.critical for roll in ev.rolls)
 
 
 def _struck_me_from_within_two(world: World, me: int, ev: Hit) -> bool:
@@ -982,16 +982,14 @@ def m3547a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it scores a critical hit",
-    on=Trigger(Hit, _my_crit, "it scores a critical hit"),
-    defect="the printed attack line names no defence",
+    on=Trigger(PowerResolved, _my_crit, "it scores a critical hit"),
 )
 def m3547a2(c: Cast) -> None:
-    """The swing is the whole of what the card does. The attack line above it
-    extracted as a bonus against no defence at all -- a compendium defect, not
-    a defence to invent."""
-    near = _press(c)
-    if near:
-        c.basic(on=near[0])
+    """The crit is nearly always scored with m3547a0, and `reentrant` is what
+    lets that same row swing again while it is still being settled."""
+    victim = c.choose(_press(c), "which enemy to attack")
+    if victim is not None:
+        c.grant_attack(c.me, on=victim, reentrant=True)
 
 
 @power(

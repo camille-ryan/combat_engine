@@ -18,12 +18,7 @@ from it and from the level 1 sweep rather than copied:
   `_had_advantage`) rather than asked of the board afterwards, because
   `resolve.attack` clears `HIDDEN_FROM` the moment the attack is over.
 
-Three things this level made the author stop and think about.
-
-**"Whichever defence is lower" is a defect in the compendium, not a row.**
-One attack line here arrives with no defence and no damage at all -- the
-extraction lost both -- so that half is named rather than guessed (#360) and
-the movement the same row prints is written out in full.
+Two things this level made the author stop and think about.
 
 **A target line that narrows by a relation to the attacker has nowhere to
 live.** "One creature grabbed by it" and "every creature suffering from this
@@ -44,6 +39,7 @@ built on.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from combat_engine.content.monsters.gear import armed_with
@@ -99,15 +95,19 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Movement,
+    Position,
     Ranged,
     Relation,
     Size,
+    Square,
     Stats,
     Target,
     Usage,
     When,
     Window,
     World,
+    distance,
+    footprint,
     power,
     spread,
 )
@@ -122,6 +122,7 @@ from combat_engine.engine.events import (
     Dropped,
     Hit,
     Miss,
+    Moved,
     MoveStart,
     RelationCleared,
     TurnEnd,
@@ -130,10 +131,15 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
+from combat_engine.engine.movement import walk
 from combat_engine.engine.query import (
+    alive,
+    can_charge,
     distance_between,
+    enemies,
     flanked_by,
     has_combat_advantage,
+    speed,
     squares,
     team,
 )
@@ -307,6 +313,193 @@ def _shift_and_swing(c: Cast, total: int) -> None:
     rest = total - half
     if rest > 0:
         c.shift(rest)
+
+
+def _steps_to(c: Cast, foe: int, total: int, *, reach: int, kind: str) -> int | None:
+    """The fewest squares of movement that put `foe` in reach, or None."""
+    if c.distance(foe) <= reach:
+        return 0
+    pos = c.world.get(c.me, Position)
+    if pos is None:
+        return None
+    near = spread(squares(c.world, foe), reach)
+    for n in range(1, total + 1):
+        if any(
+            footprint(sq, pos.size) & near
+            for sq in c.world.reachable_paths(c.me, n, kind=kind)
+        ):
+            return n
+    return None
+
+
+def _in_and_out(
+    c: Cast, total: int, *, reach: int = 1, shifting: bool = False, at: str = "",
+) -> bool:
+    """Move, make one melee basic attack on the way, and move on. Up to
+    `total` squares in all, with no opening for the creature it swung at as it
+    leaves.
+
+    The first leg takes the **fewest** squares that bring somebody into reach,
+    so what is left is there to get away with. The waiver covers the second
+    leg only, and only against the creature that was attacked.
+
+    False when nobody can be reached. It has then closed in and not swung.
+    """
+    kind = "shift" if shifting else "walk"
+
+    def go(n: int, **where: int) -> None:
+        if shifting:
+            c.shift(n, **where)
+        else:
+            c.move(n, at=at, **where)
+
+    cost = {
+        foe: n for foe in c.enemies()
+        if (n := _steps_to(c, foe, total, reach=reach, kind=kind)) is not None
+    }
+    foe = c.choose(sorted(cost, key=lambda f: (cost[f], f)), "which enemy to attack")
+    if foe is None:
+        near = min(c.enemies(), key=lambda f: (c.distance(f), f), default=None)
+        if near is not None:
+            go(total, toward=near)
+        return False
+    if cost[foe]:
+        go(cost[foe], toward=foe)
+    c.basic(on=foe)
+    rest = total - cost[foe]
+    if rest > 0:
+        waiver = c.no_provoke(from_=foe, on=c.me, until=When.EOT)
+        try:
+            go(rest, away_from=foe)
+        finally:
+            if waiver is not None:
+                c.world.effects.end(waiver, "the move is over")
+    return True
+
+
+def _chargeable(world: World, eid: int) -> list[int]:
+    """Enemies this creature could charge from here, nearest first.
+
+    A charge covers 2 squares or more and ends beside its target, so somebody
+    nearer than 3 cannot be charged. The rows that use this pick their target
+    in the body: a melee header's own list stops at its reach, and
+    `charges=True` lengthens only the question of whether the row is offered.
+    """
+    if not can_charge(world, eid):
+        return []
+    far = [f for f in enemies(world, eid) if distance_between(world, eid, f) >= 3]
+    if not far:
+        return []
+    ends = set(world.reachable_paths(eid, speed(world, eid, {"charge": True}), kind="charge"))
+    return sorted(
+        (f for f in far if ends & spread(squares(world, f), 1)),
+        key=lambda f: (distance_between(world, eid, f), f),
+    )
+
+
+def _can_charge_somebody(world: World, eid: int) -> bool:
+    return bool(_chargeable(world, eid))
+
+
+def _charge_out_of(c: Cast, victim: int) -> bool:
+    """Charge, with no opening for anybody as it leaves the square it began in.
+
+    Later squares of the run provoke as usual. True when the attack was made,
+    which is not the same as when it hit.
+    """
+    start = c.here
+    waiver = c.no_provoke(
+        on=c.me, until=When.EOT,
+        when=lambda ctx: ctx.get("move_kind") == "charge" and c.here == start,
+    )
+    try:
+        return c.charge_at(victim)
+    finally:
+        if waiver is not None:
+            c.world.effects.end(waiver, "the charge is over")
+
+
+def _pass_route(
+    c: Cast, total: int, *, reach: int, most: int, again: bool = False,
+    shifting: bool = False,
+) -> list[Square]:
+    """A way through that brings as many enemies into reach as it can.
+
+    `again` is for a card that may swing at one creature more than once, where
+    every square beside it is worth another swing.
+    """
+    pos = c.world.get(c.me, Position)
+    if pos is None:
+        return []
+    near = {foe: spread(squares(c.world, foe), reach) for foe in c.enemies()}
+
+    def met(sq: Square) -> set[int]:
+        here = footprint(sq, pos.size)
+        return {foe for foe, zone in near.items() if here & zone}
+
+    def worth(path: list[Square]) -> int:
+        beside = [met(sq) for sq in path]
+        if again:
+            return min(most, sum(1 for foes in beside if foes))
+        return min(most, len(set().union(*beside)))
+
+    def gap(sq: Square) -> int:
+        return min(
+            (distance(sq, t) for foe in near for t in squares(c.world, foe)), default=0,
+        )
+
+    paths = c.world.reachable_paths(c.me, total, kind="shift" if shifting else "walk")
+    if not paths:
+        return []
+    ranked = sorted(
+        paths, key=lambda sq: (-worth(paths[sq]), len(paths[sq]) if worth(paths[sq])
+                               else gap(sq), sq),
+    )
+    dest = c.world.decide(
+        c.me, "shift" if shifting else "move", ranked, f"{c.ref}: which way through",
+    )
+    return paths[dest]
+
+
+def _swings_in_passing(
+    c: Cast, route: Callable[[], object], ref: str, *, reach: int, most: int = 99,
+    again: bool = False, after: Callable[[int], object] | None = None,
+) -> dict[int, int]:
+    """Run `route`, and swing `ref` at enemies as they come into reach.
+
+    One swing at each creature, unless `again`. The swings happen **during**
+    the movement, off the caster's own steps. `after` is handed each creature
+    that was hit. Returns how many swings each one took.
+    """
+    me = c.me
+    swung: dict[int, int] = {}
+
+    def stepped(ev: Moved) -> None:
+        if ev.actor != me or not alive(c.world, me):
+            return
+        for _ in range(most):
+            if sum(swung.values()) >= most:
+                return
+            # With `again`, one swing a square, so the two come at two points.
+            ready = [
+                foe for foe in c.enemies()
+                if c.distance(foe) <= reach and (again or foe not in swung)
+            ]
+            foe = c.choose(sorted(ready), "which enemy to attack")
+            if foe is None:
+                return
+            swung[foe] = swung.get(foe, 0) + 1
+            if c.use_power(ref, on=foe) and c.landed and after is not None:
+                after(foe)
+            if again:
+                return
+
+    steps = c.watch(Moved, stepped, until=When.EOT, on=me, label=f"{c.ref} in passing")
+    try:
+        route()
+    finally:
+        c.world.effects.end(steps, "the move is over")
+    return swung
 
 
 def _grabbing_something(world: World, eid: int) -> bool:
@@ -1576,38 +1769,29 @@ def m3520a0(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.FIRE],
-    defect="the printed attack line names no defence",
 )
 def m3520a1(c: Cast) -> None:
-    """The run plays; the attack line the card also prints cannot be declared.
+    """Half its speed, and the at-will slam at each creature it comes beside.
 
-    That line reads "+5 vs <one> or <other> (whichever is lower)" with both
-    defence names and the whole damage expression gone -- a defect in the
-    extraction (#360), not a row. Picking a defence would be an invented
-    number in a header the policy reads as printed, so it is named instead and
-    the slam is borrowed from the at-will, which is the attack the printed
-    sentence actually says it makes.
-
-    The toll on anybody who swings at it during the run is a watch that lives
-    for the turn and no longer: "during this movement" is the window, and a
-    `When.EOT` effect expires with the turn it was laid in.
+    The toll is a watch that ends with the run: "during this movement" is the
+    window, and only an attack on **this creature** pays it.
     """
     me = c.me
 
     def scald(ev: AttackDeclared) -> None:
-        foe = getattr(ev, "attacker", None)
-        if foe is not None and foe != me:
-            c.flat(5, dtype=DamageType.FIRE, on=foe)
+        if ev.target == me and ev.attacker != me:
+            c.flat(5, dtype=DamageType.FIRE, on=ev.attacker)
 
+    route = _pass_route(c, max(1, c.speed_of() // 2), reach=1, most=99)
+    if not route:
+        return
     watch = c.watch(
         AttackDeclared, scald, until=When.EOT, on=me, label=f"{c.ref} wake",
     )
-    struck: set[int] = set()
-    for foe in c.overrun():
-        if foe not in struck:
-            struck.add(foe)
-            c.use_power("m3520a0", on=foe, spend=False)
-    c.world.effects.end(watch, "the run ended")
+    try:
+        _swings_in_passing(c, lambda: walk(c.world, me, route), "m3520a0", reach=1)
+    finally:
+        c.world.effects.end(watch, "the run ended")
 
 
 # --------------------------------------------------------------------------

@@ -42,6 +42,7 @@ from combat_engine.content.monsters.level_02.skirmishers_sa import _melee_only
 from combat_engine.content.monsters.level_02.soldiers_sa import _ref_of
 from combat_engine.content.monsters.level_03.skirmishers import _vanish_until_it_swings
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
+from combat_engine.content.monsters.level_09.brutes import _volley
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -70,6 +71,7 @@ from combat_engine.engine import (
     Movement,
     Position,
     Ranged,
+    Target,
     UpTo,
     Usage,
     When,
@@ -381,24 +383,17 @@ def _has_an_opening(world: World, eid: int) -> bool:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 2, label="one or two creatures it has combat advantage against",
+        grants_ca=True,
+    ),
     keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=10),
-    damage=Damage("2d6", 5),
     requires=_has_an_opening,
     requires_text="it must have combat advantage against a target",
-    defect="the printed attack line names no defence",
 )
 def m1496a1(c: Cast) -> None:
     victim = c.target
-    if victim is None:
-        return
-    landed = 0
-    for _ in range(2):
-        if c.strike(on=victim):
-            c.hit(on=victim)
-            landed += 1
-    if landed == 2:
+    if victim is not None and _volley(c, "m1496a0", victim):
         c.ongoing(5, on=victim)
 
 

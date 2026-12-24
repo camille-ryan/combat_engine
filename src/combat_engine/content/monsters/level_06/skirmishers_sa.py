@@ -50,7 +50,12 @@ from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_01.skirmishers_sa import _by_hand
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
-from combat_engine.content.monsters.level_02.skirmishers_sa import _blinding_cloud
+from combat_engine.content.monsters.level_02.skirmishers_sa import (
+    _blinding_cloud,
+    _in_and_out,
+    _pass_route,
+    _swings_in_passing,
+)
 from combat_engine.content.monsters.level_03.artillery_sa import _death_throe
 from combat_engine.content.monsters.level_03.brutes import _taking_ongoing
 from combat_engine.content.monsters.level_03.skirmishers import _is_bloodied
@@ -130,6 +135,7 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
+from combat_engine.engine.movement import shift
 from combat_engine.engine.query import (
     alive,
     distance_between,
@@ -867,51 +873,10 @@ def m1807a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m1807a1(c: Cast) -> None:
-    """A shift, the block's own melee attack, and a shift out again --
-    **refused, because the printed attack line names no defence.**
-
-    Camille's ruling on `#1290`, asked which of the two readings of this
-    card is right:
-
-    > *"It looks like it's a defect for both the creature and
-    > subsequently the item that summons it."*
-
-    So the fragment is a **missing defence** and not import debris, and
-    the ruling chains to `i1179p1` by her earlier one on `#1059`:
-    *"if the conjuraiton is defective, the thing that summons it is also
-    defective and should be removed as a defect."*
-
-    ## What the record held before, and why it looked settled
-
-    The same printed card is imported under two compendium ids -- this
-    one and `m1179c0`, identical in level, hit points, AC and every
-    defence. Both print the line identically, byte for byte including the
-    doubled full stop, and neither has a defence word:
-
-        +9 vs ; 1d10+4 damage.. <the creature> shifts 1 square,
-        makes a talon attack, then shifts 1 square.
-
-    The reading this file carried was that the sentence is a complete
-    ability, that *makes a talon attack* means the Swoop reuses the
-    block's own attack line, and that `+9 vs ;` is therefore debris. It
-    is a coherent reading and `#360`'s measurement supports it in
-    general -- blank attack defences run 5-11x the corpus rate in these
-    imports. It is not what the page is being read as now.
-
-    **And `resources/` cannot settle it either way.** Searched all 18
-    PDFs for the body text of this stat block: no hit, so the printing is
-    not in the tree and the compendium entry is the only source. That is
-    the definition of `defect=` rather than `dropped=` -- no symbol will
-    ever close it.
-
-    The old header also declared `Attack(vs=AC, printed=9)` *beside* a
-    `defect=` saying the page names no defence -- a guess and a refusal
-    in one decorator. Neither survives: `defect=` refuses the row, and
-    the `vs=AC` was never printed.
-    """
+    """A shift, the block's own melee attack, and a shift out again. The same
+    card as `m1179c0a1`, imported under a second id."""
     foes = [f for f in c.enemies() if alive(c.world, f)]
     if foes:
         c.shift(1, toward=min(foes, key=lambda f: (c.distance(f), f)))
@@ -1131,25 +1096,17 @@ def m2504a0(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.NECROTIC, Keyword.WEAPON],
-    defect="the printed attack line names no defence",
 )
 def m2504a1(c: Cast) -> None:
-    """Three basic swings spent across a 6-square shift, no foe struck twice."""
-    struck: set[int] = set()
-    remaining = 6
-    for _ in range(3):
-        step = max(1, remaining // 3) if remaining else 0
-        if step:
-            c.shift(min(step, remaining))
-            remaining -= step
-        foe = next((f for f in _adjacent_foes(c) if f not in struck), None)
-        if foe is None:
-            continue
-        struck.add(foe)
-        if c.basic(on=foe):
-            c.flat(c.roll("1d6"), dtype=DamageType.NECROTIC, on=foe)
-    if remaining > 0:
-        c.shift(remaining)
+    """Three swings of `m2504a0`, reach 2, at three different enemies during a
+    6-square shift. The necrotic is paid only on a hit."""
+    route = _pass_route(c, 6, reach=2, most=3, shifting=True)
+    if route:
+        _swings_in_passing(
+            c, lambda: shift(c.world, c.me, route[-1], path=route), "m2504a0",
+            reach=2, most=3,
+            after=lambda foe: c.damage("1d6", dtype=DamageType.NECROTIC, on=foe),
+        )
 
 
 @power(
@@ -1587,38 +1544,9 @@ def m3642a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m3642a1(c: Cast) -> None:
-    """Move half its speed and make **one basic attack** at any point during
-    the movement, which is what the card says.
-
-    **The whole attack this used to roll was invented, defence and dice
-    both.** It read `c.attack(9, weaker, on=foe)` for `1d6+5`, picking
-    whichever of AC and Reflex was lower -- and the printed run it came from
-    is `+9 vs  or  (whichever is lower); .` with **both defence names
-    absent and no damage at all after the semicolon**. So the `+9` was the
-    only real number in it; the two defences were guessed out of the
-    leftover conjunction and the dice were copied off the sibling. That
-    blanked *pair* is the form #612's ruling calls out by name.
-
-    `c.basic` rolls whichever row the creature's basic attack is --
-    `m3642a0`, `+11 vs AC` for `1d6+5` plus `1d6` fire, and +1 against a
-    bloodied target -- so the fire half and the bloodied bonus come along
-    rather than being dropped by a hand-rolled copy. #767.
-
-    **The marker stays**, and that is #612 rather than a verdict on this
-    body: a line naming no defence is malformed and the whole entry drops.
-    """
-    half = max(1, c.speed_of() // 2)
-    c.move(half)
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.no_provoke(from_=foe, on=c.me, until=When.EOT)
-        c.basic(on=foe)
-    remaining = c.speed_of() - half
-    if remaining > 0:
-        c.move(remaining)
+    _in_and_out(c, max(1, c.speed_of() // 2))
 
 
 @power(

@@ -47,12 +47,6 @@ the entry is written onto `Defences` under a hold this file labels, exactly
 as `brutes.py`'s `_take_resistances` reads one off -- `c.resist` builds its
 own anonymous hold and a second use could not find the first.
 
-**One card lost its defence in extraction.** m2085a1 reads "+12 vs ;" and
-gives its damage expression twice over besides. The attack cannot be declared
-without inventing a defence, so the row plays the sentence that survived
-intact and names the gap. m947a1 reads the same way and is not the same case:
-the adventure's page prints no attack roll there, so nothing was lost. #1999.
-
 **A monster's gear is not modelled by name.** m3242a1's Requirement names the
 blade in its hand and m4510a5's Effect says the axe comes back; both are the
 line the creature swings with every turn, so there is nothing to gate and
@@ -1184,21 +1178,15 @@ def m2085a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=NO_TARGET,
-    damage=Damage("2d6", 5),
+    damage=Damage("1d8", 5),
     requires=_has_hold,
     requires_text="the m2085 must be grabbing a creature",
-    defect="the printed attack line names no defence",
 )
 def m2085a1(c: Cast) -> None:
-    """The card's attack line comes out of extraction as "+12 vs ;" with no
-    defence at all, and its damage printed twice over in two different
-    expressions. Neither can be declared without inventing a number, so the
-    roll is named rather than guessed and what plays is the sentence that
-    survived: it crushes whatever it already has hold of.
+    """No attack roll: it crushes whatever it already has hold of.
 
-    "A grabbed target only" is narrower than any `Target` can say, so the
-    Requirement carries the caster's half and the body picks.
-    """
+    "A grabbed target only" is the caster's half of the Requirement, and the
+    body picks which."""
     held = sorted(_holding(c.world, c.me))
     victim = c.choose(held, "m2085a1: which of them it crushes") if held else None
     if victim is not None:

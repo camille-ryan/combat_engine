@@ -710,15 +710,11 @@ def m1499a0(c: Cast) -> None:
     target=ONE_CREATURE,
 )
 def m1499a1(c: Cast) -> None:
-    """The row's own attack line did not survive extraction -- "+6 vs ;" with no
-    defence -- but nothing is lost by it: the printed content is "it makes a
-    <m1499a0> attack; on a hit the target is also pushed 1 square and knocked
-    prone", so the named row rolls and this one hangs the riders on it."""
+    """`m1499a0` rolls, and this row hangs its two riders on the hit."""
     victim = c.target
     if victim is None:
         return
-    c.use_power("m1499a0", on=victim)
-    if c.landed:
+    if c.use_power("m1499a0", on=victim) and c.landed:
         c.push(1, on=victim)
         c.prone(on=victim)
 
@@ -1151,15 +1147,13 @@ def m3639a0(c: Cast) -> None:
     target=NO_TARGET,
     trigger="it drops to 0 hit points",
     on=Trigger(Dropped, about_me, "it drops"),
-    defect="the printed attack line names no defence",
 )
 def m3639a1(c: Cast) -> None:
-    """Half of this card did not survive extraction: the attack line lost its
-    defence and the damage expression was overwritten by a monster ref, so
-    there is no number left to pay and none is invented. The sentence that came
-    through whole is the swing on the way down, and `_death_throe` is the one
-    route that carries the exemption from the "can it act?" gate -- `c.basic`
-    drops the triggering event and the swing is refused every time."""
+    """`m3639a3` is an aura 1 for 2 damage, so that is 2 to every enemy beside
+    it, and then the swing. `_death_throe` is the one route that carries the
+    exemption from the "can it act?" gate."""
+    for foe in _press(c, 1):
+        c.flat(2, on=foe)
     _death_throe(c)
 
 
@@ -2600,20 +2594,20 @@ def m917a0(c: Cast) -> None:
     target=NO_TARGET,
     trigger="it is first bloodied",
     on=Trigger(Bloodied, about_me, "it is first bloodied"),
-    defect="the printed attack line names no defence",
 )
 def m917a1(c: Cast) -> None:
-    """The card's own attack line did not survive extraction -- "+6 vs ;" with
-    no defence -- and nothing is lost by it, because the sentence that came
-    through is "it makes a melee basic attack with a +5 bonus to the attack roll
-    and deals an extra 1d6 damage on a hit". Both riders are one-shot and laid
-    before the swing: a bonus laid afterwards is read by the *next* attack."""
-    foe = next(iter(_press(c, 1)), None)
+    """Both riders are laid before the swing and taken back after it, so a
+    miss does not leave the extra damage for the next attack."""
+    foe = c.choose(_press(c, 1), "which enemy to attack")
     if foe is None:
         return
-    c.bonus("attack", 5, on=c.me, until=When.EOT, once=True)
-    c.bonus("damage", 0, dice="1d6", on=c.me, until=When.EOT, once=True)
-    c.basic(on=foe)
+    boost = c.bonus("attack", 5, on=c.me, until=When.EOT)
+    extra = c.bonus("damage", 0, dice="1d6", on=c.me, until=When.EOT)
+    try:
+        c.basic(on=foe)
+    finally:
+        c.end_effect(boost, why="the swing is over")
+        c.end_effect(extra, why="the swing is over")
 
 
 @power(

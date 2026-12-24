@@ -1066,19 +1066,8 @@ def m2091a0(c: Cast) -> None:
         Keyword.LIGHTNING,
         Keyword.THUNDER,
     ],
-    attack=Attack(vs=AC, printed=16),
-    damage=Damage("4d8", 5, kind=LIMITED),
-    defect="the printed attack line names no defence",
 )
 def m2091a1(c: Cast) -> None:
-    """The printed Effect is two at-will blows, so that is what the body does
-    and the header's own line is never rolled.
-
-    The extract this was written from prints an attack with no defence
-    beside a damage expression and then a sentence that makes two other
-    attacks instead; the numbers are kept in the header because they are
-    what the card shows, and the sentence is what resolves. See the report.
-    """
     if not c.first:
         return
     for victim in c.targets[:2]:
