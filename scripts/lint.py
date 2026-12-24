@@ -3989,7 +3989,7 @@ def _refs_compared_to_power(when: object) -> set[str]:
     narrowing lost:
 
     * `ev.power == "<ref>"` -- the ordinary one;
-    * `getattr(ev, "power", "") == "<ref>"` -- `m1996a2`, which an
+    * `getattr(ev, "power", "") == "<ref>"` -- `m1798a2`, which an
       `ast.Attribute` test alone does not see;
     * a **lambda** declared inside `@power(...)` -- `f203`. Its
       `inspect.getsource` is the decorator call, which does not parse

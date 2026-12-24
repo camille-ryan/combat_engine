@@ -56,7 +56,10 @@ from combat_engine.content.monsters.level_02.skirmishers import (
     _had_advantage,
 )
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
-    _shift_and_swing,
+    _can_charge_somebody,
+    _charge_out_of,
+    _chargeable,
+    _in_and_out,
     _until_escape,
 )
 from combat_engine.content.monsters.level_03.skirmishers import (
@@ -101,6 +104,7 @@ from combat_engine.engine import (
     DamageType,
     Keyword,
     Melee,
+    Movement,
     Ranged,
     Relation,
     Size,
@@ -1683,14 +1687,24 @@ def m3548a1(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=SELF,
-    defect="the printed attack line names no defence",
 )
 def m3548a2(c: Cast) -> None:
-    """The movement and the swing are the whole of what this does and both
-    work. The attack line the extraction left behind reads "+7 vs <one> or
-    <other> (whichever is lower)" with both names gone, so there is no defence
-    to declare and none is invented."""
-    _shift_and_swing(c, 3)
+    """"One basic attack" is either of the two it has: `m3548a0` beside
+    somebody, or `m3548a1` thrown. The waiver covers the whole use, because a
+    thrown attack beside an enemy opens a window of its own."""
+    waiver = c.no_provoke(on=c.me, until=When.EOT)
+    try:
+        if _in_and_out(c, 3, shifting=True):
+            return
+        victim = c.choose(
+            [f for f in c.enemies() if c.distance(f) <= 6 and c.can_see(f)],
+            "which enemy to throw at",
+        )
+        if victim is not None:
+            c.use_power("m3548a1", on=victim)
+    finally:
+        if waiver is not None:
+            c.world.effects.end(waiver, "the attack is over")
 
 
 @power(
@@ -1903,13 +1917,9 @@ def m3560a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=SELF,
-    defect="the printed attack line names no defence",
 )
 def m3560a1(c: Cast) -> None:
-    """Both defences this attack names were lost in extraction, so there is no
-    pair to compare and none is guessed. The move and the basic attack it
-    carries are the printed Effect and they work."""
-    _mobile_attack(c, max(1, c.speed_of() // 2))
+    _in_and_out(c, max(1, c.speed_of() // 2))
 
 
 @power(
@@ -1920,14 +1930,9 @@ def m3560a1(c: Cast) -> None:
     reach=CloseBurst(1),
     target=EACH_ENEMY,
     keywords=[Keyword.WEAPON],
-    defect="the printed attack line names no defence",
 )
 def m3560a2(c: Cast) -> None:
-    """A burst that swings the creature's own basic attack at everything
-    inside it, which rolls its own attack -- so the mangled defence on this
-    row's line never has to be read.
-
-    **The printed Requirement needs no gate, and this is settled
+    """**The printed Requirement needs no gate, and this is settled
     rather than pending.** It names the creature's own kit, and a
     monster holds no `Gear.weapons` *deliberately* -- Camille's call on
     #516, recorded in #518: "we are not giving monsters equipment". An
@@ -1993,18 +1998,15 @@ def m3562a0(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=5,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     keywords=[Keyword.WEAPON],
     charges=True,
-    defect="the printed attack line names no defence",
+    requires=_can_charge_somebody,
+    requires_text="it needs somebody to charge",
 )
 def m3562a1(c: Cast) -> None:
-    """`charges=True` or the engine measures a sword's reach before the run
-    and refuses the row for every distance a charge is for. The waiver is
-    narrowed to the square it leaves, which is the window `kind` names.
-
-    **The printed Requirement needs no gate, and this is settled
+    """**The printed Requirement needs no gate, and this is settled
     rather than pending.** It names the creature's own kit, and a
     monster holds no `Gear.weapons` *deliberately* -- Camille's call on
     #516, recorded in #518: "we are not giving monsters equipment". An
@@ -2014,15 +2016,10 @@ def m3562a1(c: Cast) -> None:
     symbol that will never arrive -- nothing is missing from the spec,
     which prints the weapon plainly.
     """
-    foe = c.target
-    if foe is None:
-        return
-    c.no_provoke(
-        from_=foe, on=c.me, until=When.EOT,
-        when=lambda ctx: ctx.get("move_kind") == "charge",
-    )
-    c.charge_at(foe)
-    c.shift(1)
+    victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
+    if victim is not None:
+        _charge_out_of(c, victim)
+        c.shift(1)
 
 
 @power(
@@ -3598,14 +3595,13 @@ def m977a0(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     keywords=[Keyword.NECROTIC],
-    defect="the printed attack line names no defence",
 )
 def m977a1(c: Cast) -> None:
-    """The extraction lost the defence this attack rolls against, so the
-    row's own swing cannot be made and none is invented. What is left is the
-    printed Effect -- fly half its speed, swing the basic attack on the way,
-    and give the victim no opening on the way out -- and that works."""
-    _mobile_attack(c, max(1, c.speed_of() // 2))
+    """"While flying" is how it travels, so half of its **fly** speed is the
+    distance and the move is made in the air."""
+    legs = c.world.get(c.me, Movement)
+    fly = legs.modes.get("fly", 0) if legs is not None else 0
+    _in_and_out(c, max(1, (fly or c.speed_of()) // 2), at="fly")
 
 
 @power(

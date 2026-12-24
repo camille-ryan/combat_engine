@@ -1060,6 +1060,9 @@ class Trap:
     #: guessed one, and a non-empty string that was never printed is the
     #: kind of thing this repo keeps paying for. #981.
     damage: str = ""
+    #: What kinds of damage that is, as printed: `("fire",)`, or two for one
+    #: roll of both at once. Empty where the page names none. #2005.
+    damage_types: tuple[str, ...] = ()
 
     #: The skill the printed countermeasure names, and what it has to beat.
     #: `trap.disable_skill` / `disable_dc` in `game.db` (#989): **130** rows

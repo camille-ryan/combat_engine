@@ -81,8 +81,10 @@ issue, or the next session never hears of it.
 
 ## Getting onto master
 
-`control` owns merging, rebuilds, wide sweeps, baselines and pushes. **A push
-is only ever on Camille's word**, and so is merging a change to a rule.
+`control` owns merging, rebuilds, wide sweeps, baselines and pushes. **Control
+pushes on its own once every check has passed**, then tells Camille what went
+out. Camille, 2026-12-23: *"push on your own."* A choice that changes how the
+game plays, or a change to a rule, still waits for Camille's word.
 
 1. **You**: commit on your branch, `git merge master` into it, settle any
    conflict there, and run your component's gate **after** the merge.

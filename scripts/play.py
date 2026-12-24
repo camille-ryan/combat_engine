@@ -93,6 +93,8 @@ def validate(path: str) -> int:
         print("  flags       " + ", ".join(f"{k}={v}" for k, v in module.flags.items()))
     if lost := reached.report(module):
         print(f"  pages       {lost}")
+    if loose := run_mod.unsorted(module):
+        print(f"  graph       {loose}")
     return 0
 
 
@@ -200,12 +202,61 @@ def cast(path: str) -> int:
               f"time rather than fielded out of its depth")
         for sid, name, ref in out_of_tier:
             print(f"                {sid:<38} {name} -> {ref}")
+    _against_the_page(module)
     if not lines:
         print("  no combat scene states a roster, so there is nothing to ask")
     # **Exit 0 even with misses.** They are the designed fallthrough, not a
     # defect, and a gate that reddened on them would be a gate on every
     # cross-edition module. The number is the product here.
     return 0
+
+
+def _against_the_page(module: module_mod.Module) -> None:
+    """Each fight's creatures, priced, against the XP the page prints. #1993.
+
+    A fight that is short has usually lost somebody, and it is usually the
+    leader. Two printed numbers, so nothing here is a guess. A trap the page
+    lists counts when the scene names it and it can be armed.
+    """
+    from combat_engine.content.terrain import named_trap
+    from combat_engine.story import cast_list, xp
+
+    agree, unpriced, unknown, off = 0, 0, [], []
+    for scene in module.scenes.values():
+        if not scene.foes:
+            continue
+        if not scene.xp:
+            unpriced += 1
+            continue
+        total, blind = 0.0, []
+        for foe in scene.foes:
+            ref = cast_list.find_by_name(foe.name)
+            if not ref:
+                blind.append(foe.name or foe.rank)
+            elif foe.worth:
+                times = 1 + ((foe.until - foe.at) // foe.every
+                             if foe.every else 0)
+                total += foe.count * times * float(cast_list._facts(ref)[0])
+        for trap in scene.traps:
+            ref = cast_list.find_trap(trap.name)
+            if ref and named_trap(ref):
+                total += xp.for_traps([ref] * trap.count)
+            else:
+                blind.append(trap.name)
+        if blind:
+            unknown.append((scene.id, scene.xp, total, blind))
+        elif abs(total - scene.xp) <= scene.xp * 0.05:
+            agree += 1
+        else:
+            off.append((scene.id, scene.xp, total))
+    print(f"  against the page's XP: {agree} agree, {len(off)} do not, "
+          f"{len(unknown)} hold a creature or trap we cannot field, "
+          f"{unpriced} print none")
+    for sid, says, ours in off:
+        print(f"                {sid:<38} page {says}, ours {ours:.0f}")
+    for sid, says, ours, blind in unknown:
+        print(f"                {sid:<38} page {says}, ours {ours:.0f} "
+              f"and {', '.join(blind)}")
 
 
 def choose_exit(scene: module_mod.Scene, module: module_mod.Module) -> str:
@@ -609,6 +660,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
         print(f"=== {module.id}, seed {seed}, party level {module.party_level} ===")
         if lost := reached.report(module):
             print(f"   pages: {lost}")
+        if loose := run_mod.unsorted(module):
+            print(f"   graph: {loose}")
 
     director = None
     if solo or everyone or all_ai:

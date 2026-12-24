@@ -49,6 +49,7 @@ from combat_engine.content.monsters.forms import _not_in, _shapechange, _shapes
 from combat_engine.content.monsters.level_01.artillery_sa import (
     _recharge_when_bloodied,
 )
+from combat_engine.content.monsters.level_02.lurkers_sa import _twice
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
 from combat_engine.content.monsters.level_06.skirmishers import _in_heavy_armour
 from combat_engine.content.monsters.level_07.brutes_sa import _ridden_by_seventh_level
@@ -101,11 +102,13 @@ from combat_engine.engine import (
     Size,
     Stats,
     Target,
+    UpTo,
     Usage,
     When,
     World,
     get,
     power,
+    use,
 )
 from combat_engine.engine.components import Budget, Initiative
 from combat_engine.engine.events import (
@@ -815,15 +818,11 @@ def m1453a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Melee(1),
+    reach=Melee(2),
     target=Target(side="enemy", count=2, label="two different targets"),
-    attack=Attack(vs=AC, printed=9),
-    damage=Damage("2d6", 5),
-    defect="the printed attack line names no defence",
 )
 def m1453a1(c: Cast) -> None:
-    if c.strike():
-        c.hit()
+    c.use_power("m1453a0", on=c.target)
 
 
 @power(
@@ -901,23 +900,21 @@ def m1521a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=9),
-    damage=Damage("3d10", 5),
     recharge_when=Trigger(Bloodied, about_me,
         "when first bloodied"),
-    defect="the printed attack line names no defence",
 )
 def m1521a1(c: Cast) -> None:
-    """Two bites at one target, each at the -2 the card prints -- read as
-    two separate rolls rather than the engine's own "two attacks" helper,
-    since only one of the two carries this block's own damage line."""
+    """Two of `m1521a0` at one target, each at the -2 the card prints."""
     _recharge_when_bloodied(c)
     victim = c.target
     if victim is None:
         return
-    for _ in range(2):
-        if c.strike(plus=-2):
-            c.hit()
+    hobble = c.penalty("attack", 2, on=c.me, until=When.EOT)
+    try:
+        for _ in range(2):
+            c.use_power("m1521a0", on=victim)
+    finally:
+        c.end_effect(hobble, why="the attacks are over")
 
 
 @power(
@@ -3286,7 +3283,8 @@ def m6619a4(c: Cast) -> None:
     damage=Damage("1d10", 5),
 )
 def m876a0(c: Cast) -> None:
-    if c.strike():
+    # `m876a1` is this attack with two dice for the roll.
+    if c.strike(keep="best" if c.granted_via == "m876a1" else ""):
         c.hit()
 
 
@@ -3296,14 +3294,14 @@ def m876a0(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=6,
     action=STANDARD,
-    reach=Melee(1),
+    reach=Melee(2),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=9),
-    damage=Damage("3d10", 5, kind=LIMITED),
 )
 def m876a1(c: Cast) -> None:
-    if c.strike(keep="best"):
-        c.hit()
+    """`m876a0` with two dice for one attack. `granted_via` tells it so."""
+    if c.target is not None:
+        use(c.world, c.me, "m876a0", targets=[c.target], spend=False,
+            granted_by=c.me, granted_via=c.ref)
 
 
 # ==========================================================================
@@ -3332,14 +3330,10 @@ def m920a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(2),
-    target=ONE_CREATURE,
-    defect="the printed attack line names no defence",
+    target=UpTo(2),
 )
 def m920a1(c: Cast) -> None:
-    victim = c.target
-    if victim is not None:
-        c.use_power("m920a0", on=victim)
-        c.use_power("m920a0", on=victim)
+    _twice(c, "m920a0")
 
 
 _M920_ATTACKED = "it is attacked by an adjacent enemy while bloodied"

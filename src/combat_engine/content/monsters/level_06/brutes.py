@@ -23,6 +23,7 @@ from collections.abc import Callable
 from typing import Any
 
 from combat_engine.content.monsters.level_01 import aquatic_edge
+from combat_engine.content.monsters.level_07.soldiers import _tolls
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1142,6 +1143,29 @@ def m114a2(c: Cast) -> None:
         return who is not None and c.is_(Condition.IMMOBILIZED, on=who)
 
     c.bonus("damage", 5, until=When.ENCOUNTER, on=me, when=held)
+
+
+@power(
+    "m114a3",
+    level=6,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.COLD],
+)
+def m114a3(c: Cast) -> None:
+    """"Any creature", so its own side pays too -- everybody but itself, as
+    the general rule for an aura has it.
+
+    "Multiple auras deal cumulative damage" needs nothing written: each
+    creature lays its own ring and each ring takes its own 5."""
+    _tolls(
+        c,
+        c.aura(2, until=When.ENCOUNTER),
+        lambda who: alive(c.world, who),
+        lambda who: c.flat(5, dtype=DamageType.COLD, on=who),
+    )
 
 
 # -- m3084 ------------------------------------------------------------------

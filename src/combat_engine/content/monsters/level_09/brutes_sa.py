@@ -45,7 +45,7 @@ from combat_engine.content.monsters.forms import _shapes, _strictly
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES, _saves_off_prone
-from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
+from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy, _twice
 from combat_engine.content.monsters.level_02.skirmishers_sa import _aura_holds, _melee_only
 from combat_engine.content.monsters.level_02.soldiers_sa import _missed_me_in_melee, _ref_of
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
@@ -1166,15 +1166,10 @@ def m2613a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(2),
-    target=ONE_CREATURE,
-    defect="the printed attack line names no defence",
+    target=UpTo(2),
 )
 def m2613a1(c: Cast) -> None:
-    victim = c.target
-    if victim is None:
-        return
-    c.use_power("m2613a0", on=victim)
-    c.use_power("m2613a0", on=victim)
+    _twice(c, "m2613a0")
 
 
 _M2613_BLOODIED = "its attack bloodies an enemy"

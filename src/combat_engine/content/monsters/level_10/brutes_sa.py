@@ -36,7 +36,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
+from combat_engine.content.monsters.level_02.lurkers_sa import (
+    _still_swinging,
+    _triggering_enemy,
+    _twice_holding,
+)
 from combat_engine.content.monsters.level_07.brutes_sa import _ridden_by_seventh_level
 from combat_engine.content.monsters.level_09.brutes_sa import _revives_once
 from combat_engine.content.monsters.level_10.soldiers_sa import _double_turn
@@ -969,7 +973,7 @@ def m2326a0(c: Cast) -> None:
         if c.strike(on=victim):
             c.hit(on=victim)
             hits += 1
-    if hits == 2:
+    if hits == 2 and not _still_swinging(c):
         c.push(2, on=victim)
 
 
@@ -979,19 +983,22 @@ def m2326a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=UpTo(2),
     keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=11),
-    damage=Damage("2d6", 5),
-    defect="the printed attack line names no defence",
 )
 def m2326a1(c: Cast) -> None:
-    """A second head's own pair of swings -- no defence word printed, read
-    as the common default (`AC`)."""
+    """`m2326a0` twice, and each of those is two swings at one target.
+
+    At a lone target the first use does not shove it, or the second would have
+    nobody to hit.
+    """
     victim = c.target
-    for _ in range(2):
-        if c.strike(on=victim):
-            c.hit(on=victim)
+    if victim is None:
+        return
+    if len(c.targets) > 1:
+        c.use_power("m2326a0", on=victim)
+    else:
+        _twice_holding(c, "m2326a0", victim)
 
 
 @power(

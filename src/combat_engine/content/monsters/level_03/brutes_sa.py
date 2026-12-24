@@ -32,7 +32,10 @@ from combat_engine.content.monsters.level_01.artillery_sa import (
     _recharge_when_bloodied,
 )
 from combat_engine.content.monsters.level_01.minions_sa import _MISSED_ME_MELEE
-from combat_engine.content.monsters.level_01.skirmishers_sa import _elemental_hurt
+from combat_engine.content.monsters.level_01.skirmishers_sa import (
+    _elemental_hurt,
+    _squares_moved,
+)
 from combat_engine.content.monsters.level_02.controllers_sa import (
     _let_it_swing_without_moving,
 )
@@ -78,6 +81,7 @@ from combat_engine.engine import (
     ActionType,
     AreaBurst,
     Attack,
+    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -88,6 +92,7 @@ from combat_engine.engine import (
     Ident,
     Keyword,
     Melee,
+    PowerResolved,
     Powers,
     Ranged,
     Relation,
@@ -231,15 +236,14 @@ def _breath(c: Cast) -> None:
         )
 
 
-def _my_crit(world: World, me: int, ev: Hit) -> bool:
+def _my_crit(world: World, me: int, ev: PowerResolved) -> bool:
     """This creature scored a critical hit -- and not with the swing this very
-    row handed it, which would answer its own trigger forever."""
-    if getattr(ev, "attacker", None) != me:
+    row handed it, which would answer its own trigger forever.
+
+    Asked when the attack is over, so its damage lands before the free swing."""
+    if ev.actor != me or "m3547a2" in (ev.power, ev.granted_via):
         return False
-    if getattr(ev, "granted_via", "") in ("m3547a2",):
-        return False
-    result = getattr(ev, "result", None)
-    return result is not None and result.critical
+    return any(roll.critical for roll in ev.rolls)
 
 
 def _struck_me_from_within_two(world: World, me: int, ev: Hit) -> bool:
@@ -978,16 +982,14 @@ def m3547a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it scores a critical hit",
-    on=Trigger(Hit, _my_crit, "it scores a critical hit"),
-    defect="the printed attack line names no defence",
+    on=Trigger(PowerResolved, _my_crit, "it scores a critical hit"),
 )
 def m3547a2(c: Cast) -> None:
-    """The swing is the whole of what the card does. The attack line above it
-    extracted as a bonus against no defence at all -- a compendium defect, not
-    a defence to invent."""
-    near = _press(c)
-    if near:
-        c.basic(on=near[0])
+    """The crit is nearly always scored with m3547a0, and `reentrant` is what
+    lets that same row swing again while it is still being settled."""
+    victim = c.choose(_press(c), "which enemy to attack")
+    if victim is not None:
+        c.grant_attack(c.me, on=victim, reentrant=True)
 
 
 @power(
@@ -2524,6 +2526,10 @@ def m6631a3(c: Cast) -> None:
 # --------------------------------------------------------------------------
 
 
+def _has_not_moved(world: World, eid: int) -> bool:
+    return _squares_moved(world, eid) == 0
+
+
 @power(
     "m784a0",
     level=3,
@@ -2547,15 +2553,22 @@ def m784a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
+    requires=_has_not_moved,
+    requires_text="it must not move on its turn",
 )
 def m784a1(c: Cast) -> None:
-    """Two basic attacks against two adjacent creatures, which plays. The
-    Requirement -- that it did not move this turn -- cannot be asked: nothing
-    records what a creature has already done with its turn. The attack line
-    above it extracted against no defence at all, which is a compendium defect
-    and not a defence to invent."""
+    """Two basic attacks against two adjacent creatures.
+
+    **No attack roll of its own.** The import pastes one in front of the
+    sentence, naming no defence; the adventure's page prints none. #1999.
+
+    "Doesn't move on its turn" binds the rest of the turn as well, so the
+    move action goes with the swing."""
     c.basic(on=c.target)
+    if c.last:
+        budget = c.world.get(c.me, Budget)
+        if budget is not None:
+            budget.move = 0
 
 
 @power(
@@ -2729,12 +2742,12 @@ def m817a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m817a1(c: Cast) -> None:
-    """Two basic attacks, spread or doubled up as the chooser likes. The attack
-    line above them extracted against no defence, which is a compendium defect
-    rather than a number to guess."""
+    """Two basic attacks, spread or doubled up as the chooser likes.
+
+    The attack roll the import puts in front of them, naming no defence, is
+    not on the adventure's page. #1999."""
     c.basic(on=c.target)
     if c.last and len(c.targets) < 2:
         c.basic(on=c.target)

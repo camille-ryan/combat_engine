@@ -344,17 +344,10 @@ def m1194a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m1194a1(c: Cast) -> None:
     """Two swings against two different targets, each through the row that
-    prints its own numbers.
-
-    The spec's own attack line for this row is malformed -- a defence that
-    is blank and a damage expression belonging to no printed attack here --
-    so nothing is declared in the header and m1194a0 carries the numbers,
-    which is what "it makes two of its attacks" means.
-    """
+    prints its own numbers."""
     if not c.first:
         return
     for victim in c.targets[:2]:
@@ -1431,16 +1424,10 @@ def m2531a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m2531a1(c: Cast) -> None:
-    """Two swings through the row that prints the numbers; the spec's own
-    attack line for this row has a blank defence and a damage expression
-    belonging to no printed attack here, so the header declares neither.
-
-    "The target *can* be grabbed" rather than "is": the grab is offered
-    rather than taken, which is what `c.may` is for.
-    """
+    """"The target *can* be grabbed" rather than "is": the grab is offered
+    rather than taken, which is what `c.may` is for."""
     victim = c.target
     if victim is None:
         return

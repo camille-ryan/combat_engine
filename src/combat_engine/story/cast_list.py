@@ -51,6 +51,7 @@ worth and the clamp should not fire at all.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from functools import lru_cache
 from random import Random
@@ -83,6 +84,8 @@ def _by_name() -> dict[str, str]:
     First writer wins on a collision, which is deliberate rather than lazy: the
     alternative is dropping both, and a module that names a creature printed
     twice should field one of them rather than fall through to the theme tier.
+    Unless the first cannot be fielded and a later one can: twelve foes lost
+    the creature they had when a second of that name arrived unwritten. #1997.
     Collisions are reported by `--validate`, not swallowed here.
     """
     names = localisation()
@@ -90,7 +93,8 @@ def _by_name() -> dict[str, str]:
     for row in game().execute("SELECT ref FROM monster"):
         entry = names.get(row[0]) or {}
         word = (entry.get("name") or "").strip().lower()
-        if word and word not in out:
+        if word and (word not in out
+                     or (not usable(out[word]) and usable(row[0]))):
             out[word] = row[0]
     return out
 
@@ -117,6 +121,34 @@ def _singulars(word: str) -> list[str]:
     if word.endswith("s") and len(word) > 3:
         out.append(word[:-1])
     return out
+
+
+@lru_cache(maxsize=1)
+def _traps_by_name() -> dict[str, str]:
+    """Printed name -> trap ref. Its own table: a trap is not a creature."""
+    names = localisation()
+    out: dict[str, str] = {}
+    for (ref,) in game().execute("SELECT ref FROM trap ORDER BY id"):
+        word = ((names.get(ref) or {}).get("name") or "").strip().lower()
+        if word:
+            out.setdefault(word, ref)
+    return out
+
+
+def find_trap(name: str) -> str:
+    """The ref a page's word for a trap means, or `""`. A `t:` ref is itself."""
+    raw = name.strip().lower()
+    if raw.startswith("t:"):
+        known = game().execute("SELECT 1 FROM trap WHERE ref = ?", (raw,))
+        return raw if known.fetchone() else ""
+    table = _traps_by_name()
+    # A page's list says "falling sack trap" where the row says "Falling Sacks".
+    bare = re.sub(r"\s+(?:traps?|hazards?)$", "", raw)
+    for word in (raw, raw.removeprefix("the "), raw.removeprefix("a "), bare):
+        for candidate in (*_singulars(word), word + "s"):
+            if candidate in table:
+                return table[candidate]
+    return ""
 
 
 def find_by_name(name: str) -> str:
@@ -776,11 +808,16 @@ def resolve(
     # Spent in list order, a horde written above its leader took the whole
     # budget and the leader never came. A roster inside its budget is
     # untouched by this: it only decides who goes short.
+    # **A page that prints a price and names its creatures is fielded whole.**
+    # The two figures disagree now and then, and a stand-in costs what it
+    # costs: neither is a reason to lose somebody the page put there. #1993.
+    whole = bool(scene.xp) and not scene.in_combat_challenge
     taken = [0] * len(board)
     for line in sorted(range(len(board)), key=lambda n: (
             -WORTH.get(board[n][0].rank, 1.0), board[n][0].count)):
         cost = cost_of(line, 0)
-        if not any(taken) or spent + cost <= want * OVER:
+        if (not any(taken) or spent + cost <= want * OVER
+                or (whole and board[line][0].name)):
             taken[line] = 1
             spent += cost
     for line, (spec, pool, flavour) in enumerate(board):
@@ -790,7 +827,7 @@ def resolve(
         asked += sum(cost_of(line, i) for i in range(spec.count))
         while 0 < taken[line] < spec.count:
             cost = cost_of(line, taken[line])
-            if spent + cost > want * OVER:
+            if spent + cost > want * OVER and not (whole and spec.name):
                 break
             taken[line] += 1
             spent += cost
@@ -840,6 +877,12 @@ def resolve(
                    if spec.every else "")
             )
 
+    if whole and not cut and asked > want * OVER:
+        out.notes.append(
+            f"{scene.id}: the creatures the page names price "
+            f"{asked / want - 1:.0%} above the {want:.0f} XP it prints, and "
+            f"are fielded whole all the same")
+
     # **Why the clamp above fired, which the per-line notes cannot say.**
     # Each of those reads as though the budget ran out by chance -- *"the
     # budget pays for 0 (1000 of 1100 XP spent)"*. Measured over every
@@ -885,8 +928,29 @@ def resolve(
             )
 
     _for_party_size(out, scene, party_level, party_size, stated_size)
-    out.traps = _trap_allowance(out, party_level, want, spent)
+    if scene.traps:
+        out.traps, out.armed = 0, _named_traps(out, scene)
+    else:
+        out.traps = _trap_allowance(out, party_level, want, spent)
     return out
+
+
+def _named_traps(out: Dressed, scene: Scene) -> list[str]:
+    """The traps the page lists that can be armed, and a note for the rest."""
+    from combat_engine.content.terrain import named_trap
+
+    refs: list[str] = []
+    for spec in scene.traps:
+        ref = find_trap(spec.name)
+        if ref and named_trap(ref):
+            refs += [ref] * spec.count
+        else:
+            out.notes.append(
+                f"{scene.id}: the page lists {spec.count}x {spec.name}, and "
+                + ("its row has no attack or no damage to arm it with"
+                   if ref else "no trap of that name is in the database")
+                + ", so it is not on the board and pays nothing")
+    return refs
 
 
 #: A board never gets more than this many traps however much budget is

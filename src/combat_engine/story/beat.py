@@ -46,16 +46,19 @@ differ, which is the part no instrument can judge anyway.
 
 from __future__ import annotations
 
+import collections
 import json
+import math
 import re
+import zlib
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from combat_engine.dc import dc as dc_for
 from combat_engine.engine.skills import CheckResult
 
-from . import llm
+from . import llm, tabletalk
 from .graph import Fact
 from .module import MAX_BEATS, SETS_OFF, START_FIGHT, Affordance, Scene
 from .table import Table
@@ -228,6 +231,26 @@ class Intent:
     #: the driver that holds a live model to 3 of 3. Nothing went red;
     #: `ty` named it.
     played: bool = False
+    #: What a player's line asks, in the third person. A question
+    #: that names nobody reads as typed. Empty when it asks nothing. #1917.
+    asks: str = ""
+    #: The note that answers it, from `Director.answering`. Empty when nobody
+    #: here knows, and then the DM is told that.
+    answer: str = ""
+    #: Why there is no `answer`: `later`, `unknown` or `invent`. See
+    #: `Director.settle`. Never the held-back text itself.
+    unsaid: str = ""
+    #: Who or what the question was about, for a put-off.
+    about: str = ""
+    #: The question as `asks` first had it. `settle` clears `asks` when nobody
+    #: here can answer, and the reply still has to be found again later.
+    wondered: str = ""
+    #: The note `answer` was built on, before what was said about it earlier.
+    note: str = ""
+    #: What the person asked said back, and who that was. Written first, and
+    #: shown word for word.
+    says: str = ""
+    answered_by: str = ""
 
     def __str__(self) -> str:
         said = f'"{self.speech}"' if self.speech else ""
@@ -269,9 +292,9 @@ CLOSE = 3
 #: thing"* has written a sentence; one that prints `[barely]` has leaked a
 #: field.
 MARGIN_SAID = {
-    "barely": "and it was a close thing",
-    "clearly": "and it was never in doubt",
-    "nowhere near": "and it was not close",
+    "barely": "Show how nearly it went the other way",
+    "clearly": "Show how easily it came",
+    "nowhere near": "Show how far off it was",
 }
 
 
@@ -436,6 +459,9 @@ class Playing:
     #: What the adventure's pages say, built by `scripts/ingest.py`. Read
     #: only: the DM may invent past it and must not contradict it.
     canon: Any = None
+    #: Whether the party has got far enough for somebody to say a fact.
+    #: `None` holds nothing back, which is a graph nobody has sorted. #1915.
+    may_say: Callable[[Any], bool] | None = None
     #: What this table has established, including what the DM made up.
     #: Written to during play and saved with the campaign.
     told: Any = None
@@ -776,6 +802,451 @@ Do not spread turns around to be fair. You are not taking turns.\
 """
 
 
+#: An order to be told something is a question too.
+_TELL = re.compile(
+    r"(?:tell (?:me|us)|say(?: plainly)?|explain)\s+"
+    r"(?=(?:who|what|which|where|when|why|how|about|everything)\b)",
+    re.I)
+#: "Oda, who ..." -- who the question is put to.
+_TO = re.compile(r"([A-Z][\w'\u2019-]*(?: [A-Z][\w'\u2019-]*)*),\s+(?=\w)")
+_PARTY = "the party"
+_THIRD = {
+    "you": "they", "your": "their", "yours": "theirs", "yourself": "themself",
+    "i": _PARTY, "we": _PARTY, "me": _PARTY, "us": _PARTY,
+    "my": "the party's", "our": "the party's", "am": "is",
+}
+
+
+#: How many earlier questions a new one is compared with.
+RECALLED = 6
+
+#: What the DM is handed when the same thing is asked again.
+SAID_BEFORE = """\
+{note}
+  They have already answered this once, and they keep to what they said: {said}"""
+
+
+#: How many lines of the book a made-up answer is checked against.
+NEAREST = 10
+_COMMON = frozenset((
+    "the", "and", "are", "was", "were", "his", "her", "him", "she", "they",
+    "them", "their", "for", "with", "that", "this", "you", "your", "our",
+    "does", "did", "how", "what", "who", "where", "when", "why", "which",
+    "will", "would", "could", "can", "have", "has", "had", "been", "there",
+    "here", "from", "not", "but", "one", "into", "about"))
+
+
+def nearest(text: str, record: list[str]) -> list[str]:
+    """The lines of a record that share the rarest words with `text`."""
+    def words(s: str) -> set[str]:
+        return {w[:6] for w in re.findall(r"[a-z]{3,}", s.lower())
+                if w not in _COMMON}
+    lines = list(dict.fromkeys(record))
+    held = [words(x) for x in lines]
+    seen = collections.Counter(w for h in held for w in h)
+    want = words(text)
+    scored = [(sum(math.log((1 + len(lines)) / seen[w]) for w in want & h), -n)
+              for n, h in enumerate(held)]
+    return [lines[-n] for s, n in sorted(scored, reverse=True)[:NEAREST] if s]
+
+
+def _sentence(text: str) -> str:
+    text = text.strip()
+    return text[:1].upper() + text[1:] + ("" if text[-1:] in ".!?" else ".")
+
+
+def _besides(playing: Playing, beat: Beat) -> list[str]:
+    """What was tried and known in an exchange somebody answered in."""
+    typed = {i.slot for i in beat.intents if not i.played}
+    out = []
+    for r in beat.rulings:
+        if not r.fact or r.exit:
+            continue
+        chosen = playing.affordance(r.affordance)
+        tried = chosen.what.split(";")[0].strip() if chosen else ""
+        if tried and r.slot not in typed:
+            out.append(f"{r.name} tries to {tried}.")
+        out.append(_sentence(r.fact))
+    return out
+
+
+def _unspoken(text: str) -> str:
+    """Without stage directions between asterisks."""
+    return " ".join(re.sub(r"\*[^*]*\*", " ", text).split())
+
+
+#: A person the page says will not speak.
+_MUTE = re.compile(r"\bhe says nothing\b|\b(?:she|it) says nothing\b"
+                   r"|\bthey say nothing\b|\bwill not (?:speak|be drawn)\b"
+                   r"|\bcannot speak\b", re.I)
+SILENT = "{who} does not answer."
+#: Said by the code when the model twice would not say what the note says.
+TELLS = "{who} tells you this: {note}"
+
+
+def _from_page(who: str, note: str, asks: str) -> str:
+    """The note's own words, no more of it than answers.
+
+    A page's note can be a paragraph with stage directions. What somebody says
+    aloud in it, or tells in the first person, is said; the rest is told.
+    """
+    note = _LABEL.sub("", note)
+    aloud = " ".join(re.findall(r'["\u201c]([^"\u201d]{20,})["\u201d]?', note))
+    lines = [x.strip() for x in re.findall(r"[^.!?]+[.!?]*", aloud or note)
+             if len(x.split()) > 2] or [note]
+    best = nearest(asks, lines)[:2] or lines[:2]
+    said = " ".join(x for x in lines if x in best)
+    mine = aloud or re.search(r"\b(?:I|my|me)\b", said)
+    return said if mine else TELLS.format(who=who, note=said)
+
+
+_HE_OR_SHE = re.compile(r"\b(?:he|she|him|his|her|hers|himself|herself)\b", re.I)
+#: Asks whether they did it, which `Director.own` files under what happened.
+_DID_THEY = re.compile(r"\byour (?:own )?(?:doing|idea|work|plan|fault)\b"
+                       r"|\b(?:did|was it|were) you\b", re.I)
+_BE = {"is": "am", "was": "was", "has": "have", "does": "do"}
+
+
+def _as_me(says: str) -> str:
+    """A note about the speaker, "the attack was his", in their own mouth.
+
+    `""` where a verb would have to be guessed at.
+    """
+    out = re.sub(r"\b(?:he|she) (is|has|does)\b", lambda m: f"I {_BE[m[1]]}",
+                 says, flags=re.I)
+    if re.search(r"\b(?:he|she) (?:\w+ly )?(?!was\b|always\b)\w+s\b", out, re.I):
+        return ""
+    out = re.sub(r"\b(?:his|hers)\b(?=\s*(?:[,.;:!?]|$|and\b|but\b))", "mine", out,
+                 flags=re.I)
+    for old, new in ((r"he|she", "I"), (r"himself|herself", "myself"),
+                     (r"his", "my"), (r"him", "me"),
+                     (r"her(?=\s+[a-z])", "my"), (r"her", "me")):
+        out = re.sub(rf"\b(?:{old})\b", new, out, flags=re.I)
+    return out[:1].upper() + out[1:]
+
+
+def _gives_away(note: str, hides: list[str]) -> bool:
+    """Does a note say most of what somebody here is hiding?"""
+    def words(s: str) -> set[str]:
+        return {w[:6] for w in re.findall(r"[a-z]{3,}", s.lower())
+                if w not in _COMMON}
+    held = words(note)
+    return any(len(words(h) & held) >= max(3, 0.6 * len(words(h)))
+               for h in hides)
+
+
+def printed(playing: Playing) -> tuple[list[str], list[str]]:
+    """The book's lines: what may be said by now, and what may not."""
+    open_: list[str] = []
+    shut: list[str] = []
+    for e in playing.canon.entities.values() if playing.canon else ():
+        for f in e.facts:
+            line = " ".join(f"{e.name}: {f.text}".split())
+            said = tabletalk.told(f.text)
+            ok = said and (playing.may_say is None or playing.may_say(f))
+            (open_ if ok else shut).append(line)
+    return open_, shut
+
+
+def _bare(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def _same(one: str, two: str) -> bool:
+    """The same question, give or take a word?"""
+    a, b = set(_bare(one)), set(_bare(two))
+    return bool(a) and len(a & b) / len(a | b) >= 0.8
+
+
+def _reads_out(says: str, voice: str) -> bool:
+    """Four words running of how somebody speaks, said aloud."""
+    words = _bare(voice)
+    said = " ".join(_bare(says))
+    return any(" ".join(words[n:n + 4]) in said for n in range(len(words) - 3))
+
+
+def _new_names(says: str, known: str) -> list[str]:
+    """Names in an answer that nothing on record has."""
+    # "Yes, Master" names nobody.
+    # "The King's Road" on the page has the King in it.
+    seen = {w.removesuffix("'s") for w in _bare(known.replace("\u2019", "'"))}
+    seen |= {*_bare(known), "master", "mistress", "sir", "madam", "lord",
+            "lady", "father", "sister", "brother", "friend", "friends"}
+    return [w for w in re.findall(r"(?<=[a-z,;] )[A-Z][a-z]{2,}", says)
+            if w.lower() not in seen]
+
+
+#: "Enjoy the night" and "in the days of old" give no length.
+_TIME = re.compile(
+    r"\b(?<!the )(?:minute|hour|day|night|week|fortnight|month|moon|season|year|decade|"
+    r"centur(?:y|ie)|generation)s?\b", re.I)
+
+
+def _times(says: str, known: str) -> list[str]:
+    """Lengths of time in an answer that nothing on record gives."""
+    seen = {w.lower().rstrip("s") for w in _TIME.findall(known)}
+    return [w for w in _TIME.findall(says) if w.lower().rstrip("s") not in seen]
+
+
+_WHOLE = re.compile(r"\b(?:every|everyone|everybody|all|none|never|always|"
+                    r"nobody|no one)\b", re.I)
+
+
+def _stretched(says: str, known: str) -> bool:
+    """"Every last one", where the note says "most"."""
+    # "As always", "that is all" and "there is none" claim nothing about all.
+    says = re.sub(r"\bas always\b|\bthat(?: i|')s all\b|\bthere(?: i|')s none\b",
+                  "", says, flags=re.I)
+    # "Every errand" on the page is "all of it" in the answer.
+    none = {"none", "never", "nobody", "no one"}
+
+    def sides(text: str) -> set[bool]:
+        return {w.lower() in none for w in _WHOLE.findall(text)}
+    return bool(sides(says) - sides(known))
+
+
+#: A sentence about whoever says it or whoever hears it.
+_OWN_LINE = re.compile(r"\b(?:I|my|me|you|your|we|our|us|let's)\b", re.I)
+
+#: A note written about the speaker or the party, so it cannot be said as it
+#: stands.
+_ABOUT_THEM = re.compile(r"\b(?:he|she|his|her|they|them|their|theirs|the party)\b", re.I)
+
+
+def spoken(reply: str) -> str:
+    """The words said aloud in a reply, or `""`."""
+    return " ".join(" ".join(re.findall(
+        r'["\u201c]([^"\u201d]+)["\u201d]?', reply)).split())
+
+
+def not_the_players(reply: str, names: list[str]) -> str:
+    """The DM's reply without lines it wrote for a player's character.
+
+    Whole sentences go, and only ones that **open** with the character
+    speaking or acting: "Sten nods." and "Sten: ..." but not "Sten, sit
+    down", which is somebody talking to them. Nothing is reworded. If that
+    would leave nothing, the reply is kept.
+    """
+    # Speech that ends its own sentence ends the part: `"Go." Sten nods.`
+    parts = re.findall(
+        r'["\u201c][^"\u201d]*[.!?]["\u201d]\s+(?=[A-Z])'
+        r'|(?:[^.!?"\u201c\n]'
+        r'|["\u201c][^"\u201d]*["\u201d](?<![.!?]["\u201d](?=\s+[A-Z])))+[.!?]*\s*'
+        r'|\s+|.', reply)
+    who = "|".join(re.escape(n) for n in names if n)
+    if not who:
+        return reply
+    acts = re.compile(rf"\s*(?:{who})(?:\s*:|\s+[a-z]"
+                      rf"|,[^,.!?\"]*,\s+[a-z]+(?:s|ed)\b)")
+    # A line straight after belongs to them too, unless it says who spoke.
+    line = re.compile(r'\s*["\u201c][^"\u201d]*["\u201d]'
+                      r"\s*(?:(?:he|she|they)\b.*)?[.!?]*\s*$", re.S)
+    kept: list[str] = []
+    cut = False
+    for part in parts:
+        if not part.strip():
+            kept.append(part)
+            continue
+        cut = bool(acts.match(part) or (cut and (
+            line.match(part) or re.match(r"(?:He|She|They)\s+[a-z]", part))))
+        if not cut:
+            kept.append(part)
+    return "".join(kept).strip() or reply
+
+
+def reported(speech: str) -> str:
+    """What a player's line asks, turned round to the third person. #1917.
+
+    `""` when it asks nothing. **By rule, and a model was tried**: a 7B
+    handed the line straight back, and made questions out of plain
+    statements.
+    """
+    said: list[str] = []
+    to = ""
+    for part in re.findall(r"[^.?!]+[.?!]*", speech):
+        line = part.strip()
+        if named := _TO.match(line):
+            to, line = named[1], line[named.end():]
+        told = _TELL.match(line)
+        if told:
+            line = line[told.end():]
+        elif not line.endswith("?"):
+            continue
+        line = re.sub(
+            r"\b(?:you|your|yours|yourself|I|we|me|us|my|our|am)\b",
+            lambda m: _THIRD[m[0].lower()], line.rstrip(" .?!,"), flags=re.I)
+        first, _, rest = line.partition(" ")
+        said.append(" ".join(x for x in (first.lower(), rest) if x)
+                    if first.lower() in _OPENERS else line)
+    if not said:
+        return ""
+    return "; ".join(said) + (f" (put to {to})" if to else "")
+
+
+#: A player's own line asking to stop. Read by rule, so it works with no model.
+_ASKS_NIGHT = re.compile(
+    r"\b(?:make|set up|pitch|strike up) camp\b|\b(?:long|extended) rest\b"
+    r"|\b(?:rest|sleep|camp|bed down|stop)\b[^.?!]{0,20}\b(?:for the night(?! \w)|"
+    r"until (?:morning|dawn|tomorrow))\b|\bspend the night\b"
+    r"|\b(?:we|let's|let us)(?: \w+){0,3} sleep\b", re.I)
+_ASKS_REST = re.compile(
+    r"\bshort rest\b|\b(?:we|let's|let us|party|I|I'd)(?: \w+){0,4}(?<! the) (?:rest|take "
+    r"(?:a|five|ten) (?:breather|minutes)|catch (?:our|my) breath)\b"
+    r"|\btake (?:a|some) rest\b", re.I)
+#: What makes a clause something other than asking: a refusal, a condition, or
+#: talk of somebody else's rest.
+_NOT_ASKED = re.compile(
+    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you|if|when|"
+    r"before|after|while|until we)\b", re.I)
+_CLAUSE = re.compile(r"[,.?!;:]+|\s-+\s|\b(?:but|so|then)\b", re.I)
+
+
+def asks_to_rest(line: str) -> str:
+    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop.
+
+    Judged a clause at a time: "we can't go on like this, let's rest" refuses
+    one thing and asks for another.
+    """
+    asks = [part for part in _CLAUSE.split(line.replace("\u2019", "'"))
+            if not _NOT_ASKED.search(part)]
+    return ("night" if any(map(_ASKS_NIGHT.search, asks))
+            else "short" if any(map(_ASKS_REST.search, asks)) else "")
+
+
+def _not_resting(speech: str) -> str:
+    """What else they said. Asking to rest is answered by the DM, not looked up."""
+    return "".join(part for part in re.findall(r"[^.?!]+[.?!]*", speech)
+                   if not asks_to_rest(part))
+
+
+_OPENERS = frozenset((
+    "who", "whose", "what", "which", "where", "when", "why", "how", "is",
+    "are", "was", "were", "has", "have", "had", "do", "does", "did", "can",
+    "could", "will", "would", "should", "may", "might", "the", "their",
+    "anything", "anyone", "any", "about", "everything"))
+
+#: What the DM is told to do with a question it holds the answer to. #1917.
+#:
+#: **Asking it not to invent did not work**: told to say "I do not know" when
+#: the notes were silent, a 7B said so and then invented a leader anyway. So
+#: `Director.answering` settles which it is first, and the DM is handed one.
+KNOWN = """\
+  {name} wants to know: {asks}.
+  Whoever here would know tells them this, in their own voice, and stops
+  there: {note}"""
+
+#: The book answers it on a page the party has not reached. **The DM is not
+#: told the question**, only what it was about: told the question and told not
+#: to answer, a 7B answered it anyway, and described a man the book describes
+#: otherwise. It is not the person not knowing, either -- told that, people
+#: denied knowing the way to their own hall.
+LATER = """\
+  {name} has asked a question about {about}, and the person asked will not
+  answer it yet. They {dodge}. They say nothing else
+  about {about}."""
+
+#: Said whenever somebody asked something. It used to reach the DM only with
+#: `[ATTEMPTED ONLY]`, which a question does not carry, and without it the
+#: DM wrote the player's question out as a line for their character.
+NOT_YOURS = """\
+For THE PLAYER, do not write what their character does or says at all, and do
+not repeat the question: they typed it and it is on their screen. Start with
+the person who answers."""
+
+#: How somebody puts a question off. Picked in code, one a beat, because a
+#: list of them in the prompt comes back as the answer.
+DODGES = (
+    "ask {name} why they want to know that, and wait for a reason",
+    "say they will not talk about it here, and what would change their mind",
+    "say what they want from {name} first, before they answer",
+    "admit there is an answer, and that it worries them to give it",
+)
+
+_PICK = """\
+Somebody asked a question. You are given numbered notes. Which note says the
+answer?
+
+Pick a note only if a person who read nothing but that note could answer the
+question. A note that only mentions the same name does not answer it. If no
+note answers it, pick none."""
+
+_ANSWER = """\
+You are a person in a story, and somebody has just asked you a question. Say
+your answer out loud.
+
+Answer the question itself, first. One or two short sentences, in your own
+voice. Say only what comes out of your mouth: no actions, no names of speakers.
+
+If you are given THE ANSWER, tell them that. If you are not, answer from who
+you are and what you know. A small thing about your own life or habits you may
+make up. If it is a fact about somebody else, or a place, or what happened, and
+nothing you know says it, say plainly that you do not know."""
+
+_RETELL = """\
+You are a person in a story. Tell somebody THE FACT out loud, in your own
+voice, in one short sentence. If it is about you, say "I". If it calls the
+people you are talking to "they", say "you". Add nothing to it and leave out
+nothing that matters. Say only what comes out of your mouth: no
+actions, no names of speakers."""
+
+_UNSURE = """\
+You are a person in a story, and somebody has asked you something you do not
+know. Tell them you do not know, in your own voice, in one or two short
+sentences. Do not guess and do not tell them anything about it. Say only what
+comes out of your mouth: no actions, no names of speakers."""
+
+_PARTLY = """\
+You are a person in a story, and somebody has asked you something. You do not
+know the answer, but you know something near it. In your own voice, say that
+you are not sure, then tell them WHAT YOU CAN TELL THEM. One or two short
+sentences. If it is about you, say "I". Do not guess and add nothing. Say only
+what comes out of your mouth: no actions, no names of speakers."""
+
+_OWN = """\
+Somebody asked a person a question. In the question, "they" and "their" mean
+the person asked. What is it about?
+- "the person asked": their own life, habits, feelings, plans or belongings
+- "something else": another person (who leads them, who hired them), a place, a
+  thing, or what happened"""
+_OWNS = ("the person asked", "something else")
+
+PUT_OFFS = (
+    "Why do you want to know that?",
+    "I will not talk about that here.",
+    "That is worth something to me. What would you do for it?",
+    "I would rather not talk about that. It worries me.",
+)
+
+#: For what the book answers further on and this person is not hiding. Asked
+#: who leads the raiders, a friendly man said "that is worth something to me".
+#: None of these says there is no answer, so none goes against the page.
+NOT_YET = (
+    "I could not tell you.",
+    "I am not the one to ask about that.",
+    "That I cannot say. You may find out for yourselves.",
+)
+
+_FITS = """\
+Somebody asked a question. You are given one note. First write what the
+question wants to be told: a person, a place, a reason, a price, a number, a
+way to do something, what a thing is, or yes or no. Then write what the note
+tells about that, in the note's own words, or "nothing". Then say how much of
+an answer the note is. It need not say everything. A note about the
+same person or place that does not touch the question is no answer."""
+_FIT = ("it answers", "it does not answer")
+_HOW_MUCH = re.compile(r"\b(?:how (?:many|much|long|far|old|often)|when)\b", re.I)
+_NOT_SURE = re.compile(r"\b(?:not (?:sure|certain|know)|do(?:es)?n't know"
+                       r"|(?:cannot|can't|could not) say)\b", re.I)
+#: "Oda knows: he watches" and "I know: he watches": a note, not speech.
+_LABEL = re.compile(r"^(?:[\w' -]{1,40}? (?:knows|notices?)|[^:.!?\"]{2,40}):\s*")
+
+
+#: What the DM hears once the question has been answered.
+ANSWERED = """\
+  {name} asked {who} a question, and {who} has answered it, just above:
+  "{says}"
+  That is done. Do not answer it again, repeat it or add to it."""
+
 _DM = """\
 You write the replies of the people the party is talking to. Nobody else.
 
@@ -1028,6 +1499,10 @@ class Standing:
     #: graph had 99 entities and 0 links, so this was always empty and
     #: nothing read it.
     near: tuple[str, ...] = ()
+    #: What the book says about it that the party has not reached. **Never
+    #: rendered**: `Director.settle` compares a question with it, and a new
+    #: detail is checked against it before it is kept. #1915.
+    held: tuple[str, ...] = ()
     #: This standing is about **two** things and how they connect. The
     #: message is different in kind: a speaker can know both perfectly
     #: well and there still be nothing on record tying them together,
@@ -1156,6 +1631,25 @@ def _on_record(fact: Fact) -> str:
     return f"Only {' and '.join(fact.told_by)} noticed this: {fact.text}"
 
 
+def _sort_out(playing: Playing, found: Iterable[Any], facts: list[str],
+              held: list[str]) -> None:
+    """Put each fact with what may be said, or with what is held back.
+
+    A printed fact loses what is only for the person running the game, and
+    one that was nothing else is held: the book does have an answer there.
+    """
+    for fact in found:
+        text = _on_record(fact)
+        if fact.source != "page":
+            facts.append(text)
+            continue
+        said = tabletalk.told(text)
+        if said and (playing.may_say is None or playing.may_say(fact)):
+            facts.append(said)
+        else:
+            held.append(text)
+
+
 def standing(playing: Playing, mention: str, *, speaker: str,
              director: Director, looks: str = "",
              wants: str = "") -> Standing:
@@ -1168,20 +1662,25 @@ def standing(playing: Playing, mention: str, *, speaker: str,
     """
 
     facts: list[str] = []
+    held: list[str] = []
     near: list[str] = []
     for layer in (playing.canon, playing.told):
         if layer is None:
             continue
         found = layer.find(mention)
         if found is not None:
-            facts += [_on_record(f) for f in found.facts]
+            _sort_out(playing, found.facts, facts, held)
             # **One hop out, which is what the edges are for.** `around`
             # returned nothing at all until #934, so this is the first
             # thing in the tree that reads an edge.
             near += [other.name for other in layer.around(found)]
-    if facts:
+    if playing.may_say is not None:
+        # A tie to somebody not met yet is a secret of its own.
+        said = " ".join([playing.scene.seen, *facts])
+        near = [n for n in near if n in said]
+    if facts or held:
         return Standing(about=mention, facts=tuple(dict.fromkeys(facts)),
-                        knows="well",
+                        knows="well", held=tuple(dict.fromkeys(held)),
                         near=tuple(dict.fromkeys(near))[:NEAR])
     return Standing(about=mention,
                     near=tuple(dict.fromkeys(near))[:NEAR],
@@ -1208,15 +1707,17 @@ def linking(playing: Playing, one: str, two: str) -> Standing:
     nothing connects them, which is an answer.
     """
     facts: list[str] = []
+    held: list[str] = []
     for layer in (playing.canon, playing.told):
         if layer is None:
             continue
         first, second = layer.find(one), layer.find(two)
         if first is None or second is None:
             continue
-        facts += [f.text for f in layer.between(first, second)]
+        _sort_out(playing, layer.between(first, second), facts, held)
     return Standing(about=f"{one} and {two}", pair=True,
                     facts=tuple(dict.fromkeys(facts)),
+                    held=tuple(dict.fromkeys(held)),
                     knows="well" if facts else "vaguely")
 
 
@@ -1492,7 +1993,7 @@ class Director:
         return answer if answer in KNOWING else "not at all"
 
     def adds(self, about: str, facts: tuple[str, ...],
-             reply: str) -> list[str]:
+             reply: str, *, speaking: bool = False) -> list[str]:
         """The spoken lines of a reply that tell something new. #1919.
 
         **Copying the nearest line first is what makes it work.** Asked
@@ -1504,7 +2005,7 @@ class Director:
             return []
         shown = "\n".join(f"- {f[:300]}" for f in facts)
         out: list[str] = []
-        for line in lines_about(about, reply):
+        for line in lines_about(about, reply, speaking=speaking):
             got = llm.structured(self.roles["match"], [
                 {"role": "system", "content": _RECORD},
                 {"role": "user", "content":
@@ -1699,6 +2200,361 @@ class Director:
 
     # -- reacting ----------------------------------------------------------
 
+    def settle(self, playing: Playing, intent: Intent,
+               standing: list[Standing], held: tuple[str, ...] = ()) -> Intent:
+        """Decide what a question gets: a note, a put-off, or nothing said.
+
+        **`held` is what the party has not reached yet, and it goes to this
+        call and never to the DM.** A held fact that answers the question
+        means the book has an answer, so inventing one would contradict it
+        later: the person puts the question off. #1915, #1917.
+
+        Nothing here is `Npc.hides`. The caller keeps `held` out of the DM's
+        `standing` as well, whatever this returns.
+        """
+        if self.scripted or not intent.asks:
+            return intent
+        scene = playing.scene
+        notes: list[str] = re.findall(r"[^.!?]+[.!?]+",
+                                      tabletalk.told(scene.seen))
+        for npc in scene.npcs:
+            # **Not who is here and what they want.** Offered as a note it was
+            # picked as the answer to "who is your leader?", and an answer
+            # with a note is not checked against the book: a leader was made
+            # up where the book names one.
+            notes += [f"{npc.name} knows: {k}" for k in npc.knows]
+            # What they have already told somebody about themself.
+            mine = playing.told.find(npc.name) if playing.told else None
+            notes += [f"{npc.name} has said: {f.text}"
+                      for f in (mine.facts if mine else ())]
+        # **A page says what somebody hides in the words that hide it**: "he
+        # keeps hidden that he is the only one" was offered as his answer.
+        # Only the book's lines: what is in `knows` may be said.
+        hides = [h for npc in scene.npcs for h in npc.hides]
+        facts = [f for s in standing for f in s.facts]
+        notes += [f for f in facts if not _gives_away(f, hides)]
+        held = (*held, *(f for f in facts if _gives_away(f, hides)))
+        # **The book's nearest lines, whoever they are about.** A question
+        # rarely names what answers it: "who leads them" names nobody.
+        open_, shut = printed(playing)
+        shut += [n for n in open_ if _gives_away(n, hides)]
+        open_ = [n for n in open_ if n not in shut]
+        near = nearest(intent.asks, [*open_, *shut])
+        notes += [n for n in near if n in open_]
+        held = (*held, *(n for n in near if n not in open_))
+        notes = [" ".join(n.split()) for n in dict.fromkeys(notes)]
+        about = standing[0].about if standing else ""
+        # **What was said to an earlier question answers it again.** A note
+        # was picked that did not hold the answer, the DM filled the gap, and
+        # asked again it filled it differently. #1917.
+        before = [(i, spoken(b.reaction)) for b in playing.beats
+                  for i in b.intents
+                  if i.wondered and i.unsaid != "later" and spoken(b.reaction)]
+        earlier = [f"Asked {i.wondered}, they answered: {said}"
+                   for i, said in before[-RECALLED:]]
+        every = (notes + earlier + [" ".join(h.split()) for h in held])
+        got = self._which(every, intent.asks)
+        if got > len(notes) + len(earlier):
+            # **Looked at again, as a note is.** Taken on one pick, half the
+            # questions put off had nothing to hide: "have you rooms?" #1917.
+            if self._fits(every[got - 1], intent.asks):
+                return replace(intent, unsaid="later", about=about)
+            got = self._which(every[:len(notes) + len(earlier)], intent.asks)
+        if got:
+            if got > len(notes):
+                was, said = before[-RECALLED:][got - len(notes) - 1]
+                note = was.note
+            else:
+                note = notes[got - 1]
+            again = [said for i, said in before if note and i.note == note]
+            if got > len(notes) and said not in again:
+                again.append(said)
+            if again:
+                return replace(intent, note=note, answer=SAID_BEFORE.format(
+                    note=note, said=" ".join(dict.fromkeys(again)))
+                    .strip())
+            return replace(intent, note=note, answer=note)
+        # Nobody wrote an answer. The DM is **not** told there was a question:
+        # asked to make one up, 10 in 35 went against the book, and neither a
+        # 7B nor a 14B could tell which. So it reacts as it always has.
+        return replace(intent, asks="")
+
+    def answer(self, playing: Playing, intent: Intent,
+               standing: list[Standing], held: tuple[str, ...]) -> Intent:
+        """What the person asked says back, written before the DM writes. #1917.
+
+        One job for one call. Folded into the DM's paragraph the answer was
+        lost among the companions, or never came.
+        """
+        scene = playing.scene
+        if self.scripted or not intent.wondered or not scene.npcs:
+            return intent
+        # **The same question gets the same words**, from here and not from
+        # the model: asked twice it answered twice, and not alike.
+        for b in reversed(playing.beats):
+            for i in b.intents:
+                if i.says and _same(i.wondered, intent.wondered):
+                    return replace(intent, says=i.says,
+                                   answered_by=i.answered_by)
+        npc = self._asked(playing, intent)
+        if any(_MUTE.search(k) for k in npc.knows):
+            return replace(intent, says=SILENT, answered_by=npc.name)
+        # "Name: the keep's lord" does not read as saying who the lord is.
+        intent = replace(intent, note=re.sub(
+            r"^(?![^:]* knows:)([^:.!?\"]{2,40}): (?=(?:the|an?)\b)", r"\1 is ",
+            intent.note))
+        # **Picked once and then looked at again.** The pick is made from a long
+        # list, and 14 of 51 notes it chose did not answer: asked who a man
+        # was, it was given a line about a place, and made the rest up.
+        if intent.note and not self._fits(intent.note, intent.speech):
+            intent = replace(intent, note="")
+        if not intent.note and intent.unsaid != "later" and (
+                got := self._which(list(npc.knows), intent.speech)) and \
+                self._fits(npc.knows[got - 1], intent.speech):
+            # Picked from their own short list, where the long one had none.
+            intent = replace(intent, note=npc.knows[got - 1])
+        if not intent.note and intent.unsaid != "later" and any(
+                self._fits(h, intent.speech) for h in npc.hides):
+            # What they hide is the answer. The writer is not shown it, and
+            # guessed it: a sage said how little he could do. #1917.
+            intent = replace(intent, unsaid="later")
+        if intent.unsaid == "later":
+            # Written here and not by the model, which wandered off instead.
+            lines = PUT_OFFS if any(self._fits(h, intent.speech)
+                                    for h in npc.hides) else NOT_YET
+            return replace(intent, answered_by=npc.name, says=lines[
+                zlib.crc32(intent.wondered.encode()) % len(lines)])
+        notes = [" ".join(n.split()) for n in re.findall(
+            r"[^.!?]+[.!?]+", tabletalk.told(scene.seen))]
+        hides = [h for n in scene.npcs for h in n.hides]
+        notes += list(npc.knows) + [f for s in standing for f in s.facts
+                                    if not _gives_away(f, hides)]
+        before = [f'- asked "{i.speech}", you said: {i.says}'
+                  for b in playing.beats for i in b.intents if i.says]
+        voice = f" You speak like this: {npc.voice}." if npc.voice else ""
+        who = f"YOU ARE {npc.name}. {npc.looks}. You want {npc.wants}." + voice
+        told = [who]
+        system = _ANSWER
+        bare = intent.note.removeprefix(f"{npc.name} knows: ")
+        told.append("WHAT YOU KNOW:\n" + "\n".join(
+            f"- {n}" for n in dict.fromkeys(notes)))
+        if before:
+            told.append("WHAT YOU HAVE ALREADY SAID. Keep to it:\n"
+                        + "\n".join(before[-RECALLED:]))
+        told.append(f'THEY ASK YOU: "{intent.speech}"')
+        if intent.note:
+            told.append(f"THE ANSWER: {bare}")
+        # What is made up is checked against the whole book, pages not
+        # reached included, and only `clash` reads those. What came from a
+        # note is checked against what this person knows: against the book, 4
+        # good answers in 16 were thrown out.
+        open_, shut = printed(playing)
+        record = [" ".join(x.split()) for x in (
+            notes if intent.note else (*notes, *held, *open_, *shut))]
+        mine = not intent.note and intent.unsaid != "later" and self.own(
+            npc.name, intent.wondered)
+        near = nearest(intent.speech.replace(npc.name.split()[0], ""),
+                       list(npc.knows))[:1]
+        if not intent.note and intent.unsaid != "later" and not mine:
+            told = [who, f'THEY ASK YOU: "{intent.speech}"']
+            system = _UNSURE
+            if near:
+                told.append(f"WHAT YOU CAN TELL THEM: {near[0]}")
+                system = _PARTLY
+        for again in range(2):
+            got = llm.chat(self.roles["dm"], [
+                {"role": "system", "content": system},
+                {"role": "user", "content": "\n\n".join(told)}], tag="answer")
+            says = " ".join(got.replace('"', " ").replace("\u201c", " ")
+                            .replace("\u201d", " ").split())
+            says = tabletalk.said(_unspoken(says))
+            if system == _PARTLY:
+                # It was told to add nothing and it added a ritual.
+                kept = []
+                for x in re.findall(r"[^.!?]+[.!?]*", says):
+                    tail = re.split(r",? but ", x, maxsplit=1)
+                    if (_NOT_SURE.search(tail[0]) and len(tail) == 1) or \
+                            self._compare(tail[-1], near) == _COMPARED[0]:
+                        kept.append(x.strip())
+                says = " ".join(kept) or "I do not know."
+                if near and not self._any_same(says, near):
+                    says = f"I am not sure. {self._retell(who, replace(intent, note=near[0]))}"
+            elif intent.note:
+                # The first sentence answers. A later one about the world has
+                # to be on record; one about themselves may be their own.
+                one, *rest = re.findall(r"[^.!?]+[.!?]*", says) or [""]
+                says = " ".join([one.strip(), *(
+                    x.strip() for x in rest
+                    if _OWN_LINE.search(x)
+                    or self._compare(x, [bare, *nearest(x, record)])
+                    == _COMPARED[0])]).strip()
+            else:
+                # Made up, which is allowed about themselves and not about
+                # the world.
+                says = " ".join(
+                    x.strip() for x in re.findall(r"[^.!?]+[.!?]*", says)
+                    if _OWN_LINE.search(x)
+                    or len(x.split()) < 4
+                    or self._compare(x, nearest(x, record)) == _COMPARED[0]
+                ) or "I do not know."
+            says = " ".join(x.strip() for x in re.findall(r"[^.!?]+[.!?]*", says)
+                            if not re.search(r"\b(?:I said|my voice)\b", x))
+            if says and self._tells(says, npc.hides, list(npc.knows)):
+                # The writer never sees what is hidden. This reader does.
+                says = PUT_OFFS[3]
+                break
+            if not again and _reads_out(says, npc.voice):
+                # Some are written as stage directions, and it read them out.
+                told[0] = who.removesuffix(voice)
+                continue
+            # Who and how long are what it makes up, and `clash` passes them:
+            # a mayor, a clan's leader, "more seasons than I can count".
+            known = " ".join((who, intent.speech, *(
+                notes if intent.note else record), intent.note))
+            if _new_names(says, known) or (not mine and _times(says, known)):
+                says = ("I could not tell you exactly."
+                        if _HOW_MUCH.search(intent.speech) else "I do not know.")
+                if again:
+                    break
+                continue
+            if not says or (not (
+                    intent.note and _stretched(says, known)) and not self.clash(
+                    says, nearest(f"{intent.wondered} {says}", record))):
+                break
+            if again:
+                says = self._retell(who, intent)
+        if intent.note and (_LABEL.match(says) or (_same(says, bare) and (
+                _ABOUT_THEM.search(bare) or npc.name.split()[0] in bare))):
+            told_ = _LABEL.sub("", self._retell(who, replace(intent, note=bare)))
+            # About the speaker in the third person is worse than read out.
+            # So is telling the players that they are the lord of the keep.
+            says = _LABEL.sub("", says) if re.match(
+                r"(?:he|she|his|her|they|their)\b", told_, re.I) or (
+                re.match(r"you\b", told_, re.I)
+                and not _ABOUT_THEM.search(bare)) else told_
+        if intent.note and _HE_OR_SHE.search(says) and not _OWN_LINE.search(says) \
+                and not re.search(r"(?<!^)\b[A-Z][a-z]", bare) \
+                and (_DID_THEY.search(intent.speech)
+                     or self.own(npc.name, intent.speech)):
+            says = _as_me(says) or TELLS.format(who=npc.name, note=says)
+        if intent.note and not _NOT_SURE.search(bare) and all(
+                _NOT_SURE.search(x) or "could not tell you" in x
+                for x in re.findall(r"[^.!?]+[.!?]*", says) or [""]):
+            # They hold the answer. "I do not know" over it is a lie, and
+            # three in 40 were. #1917.
+            says = _from_page(npc.name, bare, intent.speech)
+        return replace(intent, says=_sentence(says), answered_by=npc.name)
+
+    def _retell(self, who: str, intent: Intent) -> str:
+        """The note itself, said aloud, when both answers were refused.
+
+        "I do not know" was said over a note that held the answer: an
+        innkeeper asked where to sleep did not know. #1917.
+        """
+        if not intent.note:
+            return "I do not know."
+        got: str = llm.chat(self.roles["dm"], [
+            {"role": "system", "content": _RETELL},
+            {"role": "user", "content": f"{who}\n\nTHE FACT: {intent.note}"},
+        ], tag="answer")
+        says = tabletalk.said(" ".join(re.sub(r'["\u201c\u201d]', " ", got).split()))
+        known = f"{who} {intent.note}"
+        says = _unspoken(says)
+        if not says or _new_names(says, known) or _times(says, known) \
+                or self.clash(says, [intent.note]):
+            return "I do not know."
+        return says
+
+    def own(self, name: str, asks: str) -> bool:
+        """Is it about the person asked? Then they may make a little up."""
+        got = llm.structured(self.roles["match"], [
+            {"role": "system", "content": _OWN},
+            {"role": "user", "content":
+             f"THE PERSON ASKED: {name}\nTHE QUESTION: {asks}"},
+        ], {"type": "object", "properties": {"about": {
+            "type": "string", "enum": list(_OWNS)}}, "required": ["about"]})
+        return got.get("about") == _OWNS[0]
+
+    def _asked(self, playing: Playing, intent: Intent) -> Any:
+        """Who a question is for: whoever it names, or whose note it is."""
+        npcs = playing.scene.npcs
+        named = [n for n in npcs if re.search(
+            rf"(?:^|,\s*){re.escape(n.name.split()[0])}(?=\s*[,.?!]|$)",
+            intent.speech)]
+        if named:
+            return named[0]
+        for text in (intent.wondered.rpartition("(put to ")[2]
+                     if "(put to " in intent.wondered else "", intent.note):
+            for n in npcs:
+                if text and text.startswith(n.name.split()[0]):
+                    return n
+        last = next((i.answered_by for b in reversed(playing.beats)
+                     for i in b.intents if i.answered_by), "")
+        return next((n for n in npcs if n.name == last), npcs[0])
+
+    def _tells(self, says: str, hides: list[str], knows: list[str]) -> bool:
+        """Does it let out something this person is hiding?
+
+        What the author lets them say is not let out, however near it is.
+        """
+        return any(self._compare(line, [h]) == _COMPARED[0]
+                   and not (knows and self._compare(line, knows) == _COMPARED[0])
+                   for h in hides
+                   for line in re.findall(r"[^.!?]+[.!?]*", says))
+
+    def _compare(self, line: str, record: list[str]) -> str:
+        shown = "\n".join(f"- {f[:300]}" for f in dict.fromkeys(record))
+        return str(llm.structured(self.roles["match"], [
+            {"role": "system", "content": _RECORD},
+            {"role": "user", "content":
+             f"THE RECORD:\n{shown}\n\nTHE NEW LINE: {line.strip()}"},
+        ], {"type": "object", "properties": {
+            "record_line": {"type": "string"},
+            "verdict": {"type": "string", "enum": list(_COMPARED)}},
+            "required": ["record_line", "verdict"]}, tag="keep").get("verdict"))
+
+    def _any_same(self, says: str, record: list[str]) -> bool:
+        return any(self._compare(re.split(r",? but ", x, maxsplit=1)[-1], record)
+                   == _COMPARED[0] for x in re.findall(r"[^.!?]+[.!?]*", says))
+
+    def clash(self, says: str, record: list[str]) -> bool:
+        """Does any of this go against what is on record?"""
+        return any(self._compare(line, record) == _COMPARED[1]
+                   for line in re.findall(r"[^.!?]+[.!?]*", says))
+
+    def _fits(self, note: str, asks: str) -> bool:
+        """Does this note answer the question at all? 0 of 14 that do not got
+        through, and 4 of 25 that do were turned away. #1917.
+        """
+        got = llm.structured(self.roles["match"], [
+            {"role": "system", "content": _FITS},
+            {"role": "user", "content":
+             f"THE QUESTION: {asks}\n\nTHE NOTE: {note[:400]}"},
+        ], {"type": "object", "properties": {
+            "wants": {"type": "string"}, "told": {"type": "string"},
+            "verdict": {"type": "string", "enum": list(_FIT)}},
+            "required": ["wants", "told", "verdict"]})
+        return got.get("verdict") == _FIT[0]
+
+    def _which(self, notes: list[str], asks: str) -> int:
+        """The number of the note that answers, from 1. 0 for none."""
+        if not notes:
+            return 0
+        listed = "\n".join(f"{n}. {x[:400]}" for n, x in enumerate(notes, 1))
+        got = llm.structured(self.roles["match"], [
+            {"role": "system", "content": _PICK},
+            {"role": "user",
+             "content": f"NOTES:\n{listed}\n\nTHE QUESTION: {asks}"},
+        ], {
+            "type": "object",
+            "properties": {"note": {
+                "type": "string",
+                "enum": [str(n) for n in range(1, len(notes) + 1)] + ["none"],
+            }},
+            "required": ["note"],
+        }).get("note", "none")
+        return int(got) if str(got).isdigit() else 0
+
     def react(self, playing: Playing, intents: list[Intent],
               rulings: list[Ruling],
               recalled: list[Recalled] | None = None,
@@ -1858,6 +2714,9 @@ class Director:
              if not any(r.slot == i.slot for r in rulings)}
         # It has an answer, above. "It did not work" beside "it will" is two.
         nothing -= set(playing.resting)
+        # A question is not an attempt that failed. Marked as one, it was
+        # met with a refusal.
+        nothing -= {i.slot for i in intents if i.asks or i.says}
         mine = [i for i in intents if not i.played]
         theirs = [i for i in intents if i.played]
         def mark(i: Intent) -> str:
@@ -1895,6 +2754,16 @@ class Director:
             and pretending it matched something would invent a ruling.
             """
             aid = getattr(ruled.get(i.slot), "affordance", "none")
+            asked = ANSWERED.format(
+                name=i.name, who=i.answered_by, says=i.says) if i.says else (
+                KNOWN if i.answer else LATER
+                     ).format(
+                name=i.name, asks=i.asks, note=i.answer,
+                about=i.about or "something",
+                dodge=DODGES[zlib.crc32(i.asks.encode()) % len(DODGES)]
+                .format(name=i.name)) if i.asks or i.says else ""
+            if asked and aid == "none":
+                return asked
             tail = "   [ATTEMPTED ONLY]" if i.slot in nothing else ""
             if aid == "none" and i.slot in playing.resting:
                 return f"  {i.name}: asked to rest, which is answered above"
@@ -1912,7 +2781,8 @@ class Director:
             got = ruled.get(i.slot)
             fact = (getattr(got, "fact", "") or "").strip() if got else ""
             line = f"  {i.name}: tried to {what}"
-            return f"{line} -- {fact}{tail}" if fact else f"{line}{tail}"
+            line = f"{line} -- {fact}{tail}" if fact else f"{line}{tail}"
+            return f"{line}\n{asked}" if asked else line
 
         # **The player's own sentence is not handed over at all**, and
         # that reverses what this block used to do. It supplied the typed
@@ -1948,6 +2818,8 @@ class Director:
                 "scene's own words -- their sentence is on their screen "
                 "and is not yours to write:\n"
                 + "\n".join(gist(i) for i in mine))
+            if any(i.asks for i in mine):
+                told.append(NOT_YOURS)
         if theirs:
             told.append(
                 "THE COMPANIONS -- not shown to anybody, write these into "
@@ -2057,8 +2929,8 @@ class Director:
         # margin is not a truth claim, a d20 is not either, and handing
         # over "total=25 vs 12" invites the model to quote it back. #943.
         facts = [
-            f"{r.fact.rstrip('.')}, "
-            f"{MARGIN_SAID[margin(r.roll.total, r.dc)]}"
+            f"{r.fact.rstrip('.')}. "
+            f"{MARGIN_SAID[margin(r.roll.total, r.dc)]}."
             if r.rolled and r.roll is not None and r.dc
             else r.fact
             for r in rulings if r.fact and not r.exit
@@ -2074,6 +2946,7 @@ class Director:
             "guard who nearly did not look up:\n"
             + "\n".join(f"- {f}" for f in facts)
             if facts else
+            "NOTHING NEW IS TRUE." if any(i.asks for i in intents) else
             "NOTHING NEW IS TRUE. Nobody learnt anything; react only."
         )
         # **One prompt, two transports.** #931. The messages are built
@@ -2192,7 +3065,44 @@ _STILL = re.compile(
     r"(?:he|she|it|they|his|her|its|their)\b", re.I)
 
 
-def lines_about(about: str, reply: str) -> list[str]:
+#: The speaker does not know. Theirs only: "he does not know his brother is
+#: dead" is news about him.
+_I_KNOW_NOT = re.compile(
+    r"\bI(?:'m| am| was)? (?:\w+ly )?"
+    r"(?:not (?:sure|certain)|have no idea"
+    r"|(?:do not|don't|did not|didn't|can not|cannot|can't|could not|couldn't)"
+    r" (?:\w+ly )?(?:know|say|tell|recall|remember))\b", re.I)
+_CLAUSES = re.compile(r"[,;]? but |; ")
+
+
+def no_news(line: str) -> bool:
+    """Is all this says that the speaker does not know? #1919.
+
+    By rule: the model called "I don't know where he is right now" new, and
+    it went on record about him. "I don't know, but he drinks at the mill"
+    has news in its second half, so it goes on to be judged.
+    """
+    said = line.replace("\u2019", "'")
+    return bool(_I_KNOW_NOT.search(said)) and all(
+        _I_KNOW_NOT.search(x) or len(x.split()) < 3
+        for x in _CLAUSES.split(said))
+
+
+def _with_news(reply: str) -> str:
+    """The reply less what `no_news` drops. Empty if that was all of it."""
+    left: list[bool] = []
+
+    def spoken(m: re.Match[str]) -> str:
+        kept = [x.strip() for x in re.findall(r"[^.!?]+[.!?]*", m[1])
+                if x.strip() and not no_news(x)]
+        left.append(bool(kept))
+        return f'"{" ".join(kept)}"'
+    text = re.sub(r'["\u201c]([^"\u201d]+)["\u201d]', spoken, reply)
+    return text.strip() if any(left) or not left else ""
+
+
+def lines_about(about: str, reply: str, *, speaking: bool = False,
+                ) -> list[str]:
     """The spoken sentences of a reply that are about `about`.
 
     By rule, because a 7B asked whether a line is about somebody says yes to
@@ -2200,6 +3110,8 @@ def lines_about(about: str, reply: str) -> list[str]:
     the like straight after one that did. The first line answers the
     question, so it may open that way too. A pronoun anywhere was tried and
     kept "The rain won't stop, and we can't go on without it." #1919.
+
+    `speaking` is for somebody asked about themself, who says "I".
     """
     names = {w.lower() for w in re.findall(r"\w+", about)}
     names -= {"the", "of", "a", "an", "and", "old"}
@@ -2211,36 +3123,56 @@ def lines_about(about: str, reply: str) -> list[str]:
             words = {w.lower() for w in re.findall(r"\w+", line)}
             if len(words) < 3:
                 continue
-            named = bool(words & names)
+            named = bool(words & names) or (
+                speaking and bool(words & {"i", "my", "me", "mine", "i'm"}))
             carries = still and bool(_STILL.match(line))
             # "You will find him there" is not kept, but does not end it.
             still = named or (still and bool(words & _THEM))
-            if (named or carries) and not line.endswith(("?", "...", "\u2026")):
+            if (named or carries) and not no_news(line) \
+                    and not line.endswith(("?", "...", "\u2026")):
                 out.append(line)
     return out
 
 
-def keep_made_up(playing: Playing, director: Director, beat: Beat) -> None:
+def keep_made_up(playing: Playing, director: Director, beat: Beat,
+                 held: tuple[str, ...] = ()) -> None:
     """Start working out what this reply made up. `collect_kept` stores it.
 
     **Behind the player's typing**, which is time nobody is waiting through.
     With nothing on record the whole reply is kept, as it always was. With
     something on record only the lines that add to it are: a repeat is noise
     and a line that clashes would be a mistake made permanent. #1919.
+
+    A put-off adds nothing and is not kept, and nor is "I do not know". An
+    answer read off a note is
+    compared with that note, because the note may not have held the answer and
+    then the DM made one up. Everything is compared with `held` too, what the
+    party has not reached: this call sees that and the DM never does.
     """
     if playing.told is None or not beat.reaction:
         return
     asked = [st for st in beat.standing
              if not st.pair and st.knows != "not at all"]
+    if any(i.unsaid for i in beat.intents):
+        return
+    notes = tuple(i.answer for i in beat.intents if i.answer)
+    speaker = playing.scene.npcs[0].name if playing.scene.npcs else ""
+    about_them = not asked and notes and speaker
+    if about_them:
+        asked = [Standing(about=speaker)]
     if not asked:
         return
 
     def sort() -> list[tuple[str, str]]:
         made: list[tuple[str, str]] = []
         for st in asked:
+            record = st.facts + notes + held
             try:
-                lines = (director.adds(st.about, st.facts, beat.reaction)
-                         if st.facts else [beat.reaction.strip()])
+                lines = (director.adds(st.about, record, beat.reaction,
+                                       **({"speaking": True} if about_them
+                                          else {}))
+                         if record else
+                         [x for x in [_with_news(beat.reaction)] if x])
             except Exception:  # a dead model must not end the session
                 playing.unsorted.append(st.about)
                 continue
@@ -2476,6 +3408,22 @@ def one_beat(
                     looks=speaker.looks if speaker else "",
                     wants=speaker.wants if speaker else ""))
 
+    # **What is held back leaves here and goes only to `settle`.** Something
+    # the party has reached nothing about is not mentioned to the DM at all.
+    held = tuple(dict.fromkeys(h for st in beat.standing for h in st.held))
+    beat.standing = [replace(st, held=()) for st in beat.standing
+                     if st.facts or not st.held]
+    for n, intent in enumerate(beat.intents):
+        said = (_not_resting(intent.speech) if intent.slot in playing.resting
+                else intent.speech)
+        asks = "" if intent.played else reported(said)
+        if asks:
+            beat.intents[n] = director.settle(
+                playing, replace(intent, asks=asks, wondered=asks),
+                beat.standing, held)
+            beat.intents[n] = director.answer(
+                playing, beat.intents[n], beat.standing, held)
+
     playing.learnt += [r.fact for r in beat.rulings if r.won and r.fact]
     # Won, not merely attempted: a failed Perception reveals nobody.
     playing.found |= {r.affordance for r in beat.rulings if r.won}
@@ -2490,10 +3438,27 @@ def one_beat(
     playing.learnt += [r.fact for r in opened if r.knew]
 
     # -- react
-    beat.reaction = director.react(playing, beat.intents, beat.rulings,
-                                   beat.recalled, beat.standing)
+    answers = [SILENT.format(who=i.answered_by) if i.says == SILENT
+               else i.says if i.says.startswith(
+                   TELLS.format(who=i.answered_by, note=""))
+               else f'{i.answered_by} says, "{i.says}"'
+               for i in beat.intents if i.says]
+    # **An answer is not followed by a paragraph from the DM.** Half the faults
+    # were in it: people went on answering, and it acted for the player's own
+    # hero. What the companions tried and knew is said by code. #1917.
+    # Resting is the exception: only the DM is told what came of asking.
+    if answers and not playing.resting:
+        beat.reaction = " ".join(_besides(playing, beat))
+    else:
+        beat.reaction = director.react(
+            playing, beat.intents, beat.rulings, beat.recalled, beat.standing)
+        if not director.scripted and beat.reaction:
+            beat.reaction = tabletalk.said(not_the_players(
+                beat.reaction, [i.name for i in beat.intents if not i.played])
+            ) or "The moment passes."
+    beat.reaction = "\n\n".join(x for x in (*answers, beat.reaction) if x)
     playing.beats.append(beat)
-    keep_made_up(playing, director, beat)
+    keep_made_up(playing, director, beat, held)
     if beat.leads_to:
         playing.leads_to = beat.leads_to
     return beat
@@ -2580,6 +3545,7 @@ def play_scene(
     asked: set[str] | None = None,
     canon: Any = None,
     told: Any = None,
+    may_say: Callable[[Any], bool] | None = None,
     carried: str = "",
     options: tuple[Affordance, ...] = (),
     resolve: Resolver | None = None,
@@ -2597,7 +3563,8 @@ def play_scene(
     conversation that has not visibly started.
     """
     playing = Playing(scene=scene, asked=set(asked or ()), carried=carried,
-                      canon=canon, told=told, options=options, rests=rests)
+                      canon=canon, told=told, options=options, rests=rests,
+                      may_say=may_say)
     while not playing.over:
         made = one_beat(playing, table, actors, director,
                         ask_human=ask_human, party_level=party_level,
@@ -2665,7 +3632,9 @@ def as_json(playing: Playing) -> list[dict]:
             "situation": b.situation,
             "intents": [
                 {"who": i.name, "slot": i.slot, "played": i.played,
-                 "speech": i.speech, "doing": i.doing}
+                 "speech": i.speech, "doing": i.doing,
+                 **({"asks": i.wondered, "note": i.note, "unsaid": i.unsaid}
+                    if i.wondered else {})}
                 for i in b.intents
             ],
             # Who the DM turned to, and what the party already knew. Both

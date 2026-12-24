@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.level_07.soldiers import _aura, _living
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -146,6 +147,23 @@ def m119a2(c: Cast) -> None:
     centre is already dead and `EACH_CREATURE` would catch it."""
     if c.strike():
         c.hit()
+
+
+@power(
+    "m119a3",
+    level=4,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def m119a3(c: Cast) -> None:
+    _aura(
+        c,
+        1,
+        lambda who: who in c.enemies() and _living(c, who),
+        lambda who: c.penalty("attack", 5, on=who, until=When.ENCOUNTER),
+    )
 
 
 # --------------------------------------------------------------------------

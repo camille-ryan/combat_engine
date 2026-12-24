@@ -57,6 +57,16 @@ GAME = ROOT / "data" / "game.db"
 NAMES = ROOT / "localization" / "names.json"
 
 
+#: A creature an adventure prints and the compendium lacks is numbered from
+#: here. Its numbers are in `etl/book_creatures.json`, its name in that
+#: adventure's own git-ignored `names.json`. **Nothing that draws a creature
+#: may draw one**: it is for the page that names it. #2001.
+FROM_A_BOOK = 9_000_000
+
+#: Where an adventure keeps those names.
+BOOK_NAMES = ROOT / "modules"
+
+
 #: One connection per **thread**, not per process.
 #:
 #: This was `@lru_cache(maxsize=1)` plus `check_same_thread=False`, with a
@@ -202,4 +212,12 @@ def localisation() -> dict[str, dict[str, str]]:
     """
     if not NAMES.exists():
         return {}
-    return json.loads(NAMES.read_text())
+    return json.loads(NAMES.read_text()) | book_names()
+
+
+def book_names() -> dict[str, dict[str, str]]:
+    """The names of creatures that only an adventure prints. #2001."""
+    out: dict[str, dict[str, str]] = {}
+    for path in sorted(BOOK_NAMES.glob("*/names.json")):
+        out |= json.loads(path.read_text())
+    return out

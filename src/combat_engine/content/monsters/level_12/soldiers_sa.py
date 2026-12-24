@@ -605,17 +605,11 @@ _M1147_BLOODIED = "the m1147 is first bloodied"
     keywords=[Keyword.HEALING, Keyword.NECROTIC],
     trigger=_M1147_BLOODIED,
     on=Trigger(Bloodied, when=about_me, text=_M1147_BLOODIED),
-    defect="the printed attack line names no defence",
 )
 def m1147a1(c: Cast) -> None:
-    """The two sentences that survived intact, and the one that did not.
-
-    The card's attack line reads "+17 vs ; 4d8+5" -- the defence is gone, so
-    that half cannot be declared and is named rather than guessed. What
-    plays is the rest, which rolls nothing: ten necrotic to every enemy in
-    the burst and ten hit points back to its undead allies. The healing is a
-    flat ten and not a surge; nothing printed spends one.
-    """
+    """Ten necrotic to every enemy in the burst and ten hit points back to its
+    undead allies. Nothing is rolled, and the healing is a flat ten and not a
+    surge."""
     victim = c.target
     if victim is not None:
         c.flat(10, dtype=DamageType.NECROTIC, on=victim)
@@ -2179,16 +2173,11 @@ def m2338a0(c: Cast) -> None:
     reach=Melee(1),
     target=UpTo(2),
     keywords=[Keyword.POISON],
-    defect="the printed attack line names no defence",
 )
 def m2338a1(c: Cast) -> None:
-    """Two claws, and the sting if both land on one creature.
-
-    The card also carries a stray attack line whose defence the extraction
-    lost; the sentence that matters survived beside it intact, so nothing is
-    named. `_volley` counts the hits off the bus, because `use` reports
-    whether a row could be used and not whether it landed.
-    """
+    """Two claws, and the sting if both land on one creature. `_volley` counts
+    the hits off the bus, because `use` reports whether a row could be used
+    and not whether it landed."""
     victim = c.target
     if victim is None or not _volley(c, "m2338a0", victim):
         return
@@ -2329,10 +2318,9 @@ def m2351a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Melee(1),
+    reach=Melee(2),
     target=UpTo(2),
     keywords=[Keyword.POISON],
-    defect="the printed attack line names no defence",
 )
 def m2351a1(c: Cast) -> None:
     """The claws are this creature's own, whatever ref the brief's prose
@@ -2413,8 +2401,12 @@ def _grab_that_binds(
     damage=Damage("2d6", 8),
 )
 def m2530a0(c: Cast) -> None:
-    if c.strike():
-        c.hit()
+    """While it holds somebody this is the only melee attack it has, and only
+    against the one it holds. That clause is on `m2530a1`'s card."""
+    held = c.grabbing()
+    victim = _restricted_to(c, 2, lambda foe: not held or foe in held)
+    if victim is not None and c.strike(on=victim):
+        c.hit(on=victim)
 
 
 @power(
@@ -2424,14 +2416,17 @@ def m2530a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m2530a1(c: Cast) -> None:
-    """"The only melee attack it can make is a single claw against the
-    grabbed target" is read as the double claw going away: the single one
-    stays, which is what the sentence leaves it."""
+    """While it holds somebody the double claw goes away and `m2530a0` is left,
+    aimed at the one it holds. "Can be grabbed" is a choice, because of that."""
     victim = c.target
-    if victim is not None and _volley(c, "m2530a0", victim):
+    if (
+        victim is not None
+        and _volley(c, "m2530a0", victim)
+        and alive(c.world, victim)
+        and c.may("take hold of it", who=c.me)
+    ):
         _grab_that_binds(c, victim, 10, "m2530a1")
 
 

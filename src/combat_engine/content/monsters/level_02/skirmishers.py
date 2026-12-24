@@ -22,6 +22,7 @@ creature shoots inside the band where it has no penalty.
 from __future__ import annotations
 
 from combat_engine.content.monsters.level_01 import aquatic_edge
+from combat_engine.content.monsters.level_07.soldiers import _tolls
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1070,6 +1071,23 @@ def m386a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.ongoing(3)
+
+
+@power(
+    "m386a1",
+    level=2,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def m386a1(c: Cast) -> None:
+    """`c.basic` swings whatever this creature's basic attack is, so what
+    `m386a0` does on a hit comes with it."""
+    ring = c.aura(1, until=When.ENCOUNTER)
+    _tolls(
+        c, ring, lambda who: who in c.enemies(), lambda who: c.basic(on=who), on_entry=False
+    )
 
 
 # --------------------------------------------------------------------------

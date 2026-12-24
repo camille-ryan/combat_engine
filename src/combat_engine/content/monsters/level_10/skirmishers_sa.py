@@ -58,7 +58,11 @@ from combat_engine.content.monsters.level_01.skirmishers_sa import _moved_far
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
-from combat_engine.content.monsters.level_02.skirmishers_sa import _melee_only
+from combat_engine.content.monsters.level_02.skirmishers_sa import (
+    _melee_only,
+    _pass_route,
+    _swings_in_passing,
+)
 from combat_engine.content.monsters.level_02.soldiers_sa import _missed_me_in_melee
 from combat_engine.content.monsters.level_03.skirmishers import (
     _free_square_beside,
@@ -109,13 +113,18 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     Size,
+    Square,
     Stats,
     Target,
     UpTo,
     Usage,
     When,
     World,
+    distance,
+    footprint,
     power,
+    spread,
+    use,
 )
 from combat_engine.engine.events import (
     AdjacencyGained,
@@ -138,6 +147,7 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED
+from combat_engine.engine.movement import _line, overrun, walk
 from combat_engine.engine.query import (
     alive,
     combatants,
@@ -145,6 +155,7 @@ from combat_engine.engine.query import (
     enemies,
     has_combat_advantage,
     is_,
+    squares,
     team,
 )
 from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
@@ -584,25 +595,21 @@ def m1172a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Melee(1),
+    reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=13),
-    damage=Damage("2d6", 5),
     requires=_free_to_run,
     requires_text="the m1172 must not be immobilized or slowed",
-    defect="the printed attack line names no defence",
 )
 def m1172a1(c: Cast) -> None:
-    """Two swings with a run between, the shape `m380a1` settled nine levels
-    down. Declared with no target: the run can put a different creature in
-    reach for the second swing."""
-    for step in (0, 1):
-        if step:
-            c.move(c.speed_of())
-        victim = _adjacent_foe(c, c.ref)
-        if victim is not None and c.strike(on=victim):
-            c.hit(on=victim)
+    """One move, and `m1172a0` at two points along it -- at one creature twice
+    or at two. The move provokes as any other does."""
+    route = _pass_route(c, c.speed_of(), reach=1, most=2, again=True)
+    if route:
+        _swings_in_passing(
+            c, lambda: walk(c.world, c.me, route), "m1172a0",
+            reach=1, most=2, again=True,
+        )
 
 
 @power(
@@ -1255,13 +1262,48 @@ def m1796a3(c: Cast) -> None:
     damage=Damage("2d8", 4),
 )
 def m1996a0(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        c.push(1)
-        c.prone()
+    """`m1996a2` turns a hit from the trample into a grab "instead", and it
+    answers the `Hit` inside `c.strike`, so its answer is here to be read."""
+    if not c.strike():
+        return
+    if c.target in _M1996_GRABBED:
+        _M1996_GRABBED.discard(c.target)
+        return
+    c.hit()
+    c.push(1)
+    c.prone()
 
 
 _M1996_GRABBED: set[int] = set()
+
+
+def _shift_through(c: Cast, far: int) -> Square | None:
+    """Where a shift straight through other creatures ends: within `far`, in a
+    free space, over as many enemies as it can and as few friends."""
+    size = c.size_of(on=c.me)
+    foes = set(c.enemies())
+
+    def crossed(dest: Square) -> int:
+        under = {
+            who
+            for step in _line(c.here, dest)[1:]
+            for sq in footprint(step, size)
+            for who in c.world.grid.bodies(sq)
+            if who != c.me
+        }
+        return sum(1 if who in foes else -1 for who in under)
+
+    ends = [
+        dest for dest in spread({c.here}, far)
+        if dest != c.here and all(
+            c.world.grid.passable(sq) and not set(c.world.grid.bodies(sq)) - {c.me}
+            for sq in footprint(dest, size)
+        )
+    ]
+    if not ends:
+        return None
+    ranked = sorted(ends, key=lambda d: (-crossed(d), distance(c.here, d), d))
+    return c.world.decide(c.me, "overrun", ranked, f"{c.ref}: straight through")
 
 
 @power(
@@ -1272,81 +1314,41 @@ _M1996_GRABBED: set[int] = set()
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m1996a1(c: Cast) -> None:
-    """A **basic attack against each creature whose space it enters**, which
-    is what the card says, and no attack line of its own.
+    """A 6-square shift through other creatures, and one basic attack at each
+    whose space it enters.
 
-    `c.overrun` walks the line and reports whose square was entered, in
-    order -- the only way a trample can be written. `m1996a2` may convert
-    one of these hits to a grab instead of damage; the flag it leaves is
-    read here before the damage is paid.
-
-    **The `attack=` and `damage=` this used to declare were invented.** It
-    carried `Attack(vs=AC, printed=13)` and `Damage("4d8", 5)`, lifted from
-    the stray run ahead of the effect text -- `+13 vs ; 4d8+5 damage..` --
-    with the `AC` supplied because the run names no defence. The card's
-    attack is the basic one, `m1996a0` at `+15 vs AC` for `2d8+4` with a
-    push and a prone, and `c.basic` rolls that row rather than a copy of
-    it -- which is also what keeps the grab conversion honest, since
-    `m1996a2` speaks about the attack this row makes. #767.
-
-    **One clause is lost in the swap and it is worth stating.** `m1996a2`
-    prints "the attack deals no damage; instead the target is grabbed", and
-    the old body could honour it because `c.strike` and `c.hit` are two
-    calls -- roll, then decline to pay. `c.basic` is one call and pays its
-    own damage, so there is no way to make it miss the damage and keep the
-    hit. The flag is still consumed so it cannot leak into the next use,
-    and the grab itself is `m1996a2`'s to lay.
-
-    That is a clause dropped, which would ordinarily take a `dropped=`
-    marker -- and `defect=` *cannot be combined with another marker*
-    (`content/CLAUDE.md`), nor should it be: the entry drops whole under
-    #612, so there is nothing for a second marker to make ready. Recorded
-    here instead. **#612 is closed and the ruling was upheld** -- 82 rows
-    carry that `defect=` and its close says the remainder *"is not pending
-    work"* -- so this clause is not owed, and writing it would need a new
-    ruling rather than a resumption.
-
-    **The marker stays**, and that is #612: `+N vs <blank>` is malformed
-    and the whole entry drops. Taking an invented roll out does not make
-    the card writable.
+    Each attack is made as it enters, before `m1996a0`'s push or `m1996a2`'s
+    grab has moved the last one. `granted_via` is what `m1996a2` asks for.
     """
-    for who in c.overrun():
-        c.basic(on=who)
-        _M1996_GRABBED.discard(who)
+    dest = _shift_through(c, 6)
+    if dest is None:
+        return
+    me = c.me
+    size = c.size_of(on=me)
+    struck: set[int] = set()
+
+    def entered(ev: Moved) -> None:
+        if ev.actor != me:
+            return
+        here = footprint(c.here, size)
+        for foe in c.enemies():
+            if foe not in struck and here & squares(c.world, foe):
+                struck.add(foe)
+                use(c.world, me, "m1996a0", targets=[foe], spend=False,
+                    granted_by=me, granted_via=c.ref)
+
+    steps = c.watch(Moved, entered, until=When.EOT, on=me, label=f"{c.ref} in passing")
+    try:
+        overrun(c.world, me, dest, kind="shift")
+    finally:
+        c.world.effects.end(steps, "the shift is over")
 
 
 def _hit_with_m1996a1(world: World, me: int, ev: Hit) -> bool:
-    """**This can never be true, and it is the defect above showing
-    through rather than a fault of its own.**
-
-    `#1409`'s gate names it: a `Hit` carries the ref of the row that
-    called `resolve.attack`, and `m1996a1` has no attack line -- *"the
-    card's attack is the basic one"*, which `c.basic` rolls, so the
-    `Hit` the trample produces carries `basic.MELEE` (`"mba"`) and not
-    this ref.
-
-    It is **deliberately left dead** rather than re-pointed at the basic
-    attack. `m1996a1` carries `defect=` and `dsl.entry_defect` drops the
-    whole stat block, so this creature is never offered and the clause
-    this trigger guards is the one `m1996a1`'s own note records as lost
-    in the `c.basic` swap. Re-pointing it would make an unfieldable row
-    look finished and would have to guess at an attack line the page
-    does not print.
-
-    **`#612` is closed and its ruling was upheld**, which settles this
-    rather than deferring it. The close measured 82 rows carrying
-    `defect=` for *"the printed attack line names no defence"* and 3 for
-    the blanked pair, with `drivers.blank_defence_is_defective` holding 8
-    of 8 -- and said in terms that *"the undeclared remainder is not
-    pending work"*. So this predicate is permanently dead by design, and
-    `dead_triggers.json`'s one entry records that rather than a debt.
-    `#1409` closed on this measurement. A revisit would be a new ruling,
-    not a resumption.
-    """
-    return ev.attacker == me and getattr(ev, "power", "") == "m1996a1"
+    """The attack is `m1996a0`'s, so the row it came through is what is asked."""
+    return ev.attacker == me and ev.granted_via == "m1996a1"
 
 
 @power(
@@ -1361,7 +1363,7 @@ def _hit_with_m1996a1(world: World, me: int, ev: Hit) -> bool:
 )
 def m1996a2(c: Cast) -> None:
     """"The attack deals no damage. Instead, the target is grabbed" --
-    offered on the hit itself and read by `m1996a1` before it pays out, so
+    offered on the hit itself and read by `m1996a0` before it pays out, so
     the two never both land on the same creature. "Slides along" is the
     drag-the-grabbed-creature step `m5824a1` already settled on, rearmed
     for the rest of the fight."""

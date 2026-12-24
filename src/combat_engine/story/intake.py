@@ -600,9 +600,72 @@ def read_aloud_for(module_id: str, lo: int, hi: int) -> str:
     return "\n\n".join(out)
 
 
+#: Where a page starts listing who is in the fight.
+LISTS = re.compile(r"^\s*setup\s*$|\bcreatures?\s*[.:]\s*$", re.I)
+#: One line of that list. The count is missing when there is one of them, which
+#: is how a book prints its leader. `#1993`.
+LISTED = re.compile(
+    r"^\s*(?:(\d{1,2})\+?\s+)?([A-Za-z][^.:;!?()]{2,55}?)\s*(\([^()]{1,14}\))?\s*$")
+#: A thing on the list that is a trap, by what kind of thing it is.
+_A_TRAP = re.compile(r"\b(?:traps?|hazards?|sets of|statues?|"
+                     r"turrets?|vortex|pillars?|sheets|mushrooms?)\b", re.I)
+#: A line that ends by saying so is on the list with no count and no letter.
+_SAYS_TRAP = re.compile(r"\b(?:traps?|hazards?)$", re.I)
+#: On the list and neither.
+_NOT_A_FOE = re.compile(r"\b(?:prisoners?|captives?)\b", re.I)
+
+
+def traps_in(text: str) -> list[dict]:
+    """The traps on the page's own list of who is in the fight. #2002."""
+    return [{"count": row["count"], "name": re.sub(r"^sets of ", "", row["name"],
+                                                   flags=re.I)}
+            for row in _listed(text, traps=True)]
+
+
+def _listed(text: str, *, traps: bool = False) -> list[dict]:
+    """The page's own list of who is in the fight, read as a block of lines."""
+    lines = text.splitlines()
+    for at, line in enumerate(lines):
+        if not LISTS.search(line):
+            continue
+        # A sentence that ends in "creatures:" can be split over two lines.
+        rows: list[tuple[str, str, bool]] = []
+        for row in lines[at + 1:at + 16]:
+            if not row.strip():
+                continue
+            hit = LISTED.match(row)
+            if hit is None or not (hit[1] or hit[3] or not rows
+                                   or _SAYS_TRAP.search(hit[2])):
+                break
+            rows.append((hit[1] or "", " ".join(hit[2].split()), bool(hit[3])))
+        # **A line with no count and no letter is only believed as the first
+        # of several**, or any short line of prose is a creature.
+        if not any(n for n, _, _ in rows) and not all(k for *_, k in rows):
+            continue
+        if len(rows) == 1 and not (rows[0][0] or rows[0][2]):
+            continue
+        out = []
+        for n, name, _ in rows:
+            name = re.sub(r"^or more ", "", name)
+            if _NOT_A_FOE.search(name) or bool(_A_TRAP.search(name)) != traps:
+                continue
+            count = int(n or 1)
+            who, comma, what = name.partition(",")
+            if not n and comma and " and " in who:
+                # Two people named on one line, and what they both are.
+                count, name = 1 + who.count(" and "), what.strip()
+            if 1 <= count <= 40:
+                out.append({"count": count, "name": name})
+        if out:
+            return out
+    return []
+
+
 def roster_in(text: str) -> list[dict]:
     """Foe lines the text states. Empty when the page states none."""
-    out: list[dict] = []
+    out: list[dict] = _listed(text)
+    if out:
+        return out
     for count, words, _code in ROSTER.findall(text):
         name = " ".join(words.split())
         if not name or len(name) < 3:
@@ -715,6 +778,8 @@ def enrich_scene(module_id: str, scene: dict, *,
                 foes = roster(body)
             if foes:
                 out["foes"] = [_ranked(f, body) for f in foes]
+                if traps := traps_in(body):
+                    out["traps"] = traps
             else:
                 blocked = NEEDS["combat"]
         else:

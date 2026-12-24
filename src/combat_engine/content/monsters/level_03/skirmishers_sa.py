@@ -37,6 +37,7 @@ from combat_engine.content.monsters.level_02.skirmishers import (
     _conceal,
     _hides_with_cover,
 )
+from combat_engine.content.monsters.level_02.skirmishers_sa import _in_and_out
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -1506,18 +1507,9 @@ def m2022a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m2022a1(c: Cast) -> None:
-    """A mobile attack, written as the movement it is printed as.
-
-    The card also carries "+6 vs ; 1d10+3" -- an attack line whose defence
-    the extraction lost -- so that half cannot be declared at all and is
-    named rather than guessed. What plays is the sentence that survived
-    intact: half a move, one melee basic attack on the way, and no opening
-    for the creature it swung at.
-    """
-    _mobile_attack(c, max(1, c.speed_of(c.me) // 2))
+    _in_and_out(c, max(1, c.speed_of(c.me) // 2))
 
 
 @power(

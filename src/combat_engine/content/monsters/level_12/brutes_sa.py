@@ -87,12 +87,9 @@ everything and names the gap. The second thing it lays is a marker effect
 with a label, which is what m4307a1's printed recharge sentence reads to ask
 whether anybody carrying it has walked more than two squares off.
 
-**Two of these cards come out of extraction damaged.** m1952a1's attack line
-is "+13 vs ;" with no defence at all and its damage printed twice over, so
-the roll is named rather than guessed and what plays is the sentence that
-survived. m1938a0 and m1938a1 spell a *different* stat block's id for the
-creature doing the healing; the creature is this one, and `c.me` is who
-regains the hit points. See the report.
+**One of these cards comes out of extraction damaged.** m1938a0 and m1938a1
+spell a *different* stat block's id for the creature doing the healing; the
+creature is this one, and `c.me` is who regains the hit points.
 
 **A clause about what a creature counts as to somebody else.** m2343a1 and
 m1152a3 have no combat content at all -- one is a statement about another
@@ -1189,14 +1186,8 @@ def m1952a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m1952a1(c: Cast) -> None:
-    """The card's own attack line comes out of extraction as "+13 vs ;" with
-    no defence at all, and a damage expression beside it that belongs to no
-    sentence. Neither can be declared without inventing a number, so the
-    roll is named rather than guessed and what plays is the sentence that
-    survived: two of its own slams."""
     _twice(c, "m1952a0")
 
 
