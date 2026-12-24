@@ -102211,6 +102211,42 @@ def a_power_that_throws_needs_a_thing_to_throw(out: Result) -> None:
              "p10614 takes one to throw, and no sword")
 
 
+def a_row_that_answers_a_bow_is_used_when_one_is_shot(out: Result) -> None:
+    """Three answer a hit and one a miss. The audit's hero used to set them off by
+    throwing a weapon he could not throw, and has no bow, so they are in `never_refs`.
+    #2102."""
+    from combat_engine.engine import Rng
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Weapon
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import Hit, Miss, PowerUsed
+
+    def shot(ref: str, ends: type) -> bool | None:
+        """Was it used on the first shot that ends so? `None`: no shot did."""
+        for seed in range(1, 60):
+            world, me, _ = _board(ref, 1)
+            world.need(me, Gear).weapons = [Weapon(
+                ref="w3631", group="bow", ranged=(20, 40), enhancement=2,
+                item=ref.partition("p")[0])]
+            world.rng = Rng(seed)
+            landed: list[str] = []
+            used: list[str] = []
+            world.bus.on(ends, lambda ev, into=landed: into.append(ev.power))
+            world.bus.on(PowerUsed, lambda ev, into=used: into.append(ev.power))
+            foe = sorted(Cast(world=world, me=me, ref=ref).enemies())[0]
+            use(world, me, "rba", targets=[foe], spend=False)
+            if "rba" in landed:
+                return ref in used
+        return None
+
+    for ref, answers in (("i1075p1", Miss), ("i2114p1", Hit), ("i2729p1", Hit),
+                         ("p15923", Hit)):
+        other = Hit if answers is Miss else Miss
+        got = shot(ref, answers), shot(ref, other)
+        out.that(got == (True, False),
+                 f"{ref} is used on a {answers.__name__.lower()} and only then", f"{got}")
+
+
 def a_hero_starts_with_the_weapons_their_powers_need(out: Result) -> None:
     """What a card asks for by name -- *"must be wielding a bow or a crossbow"*, *"with a
     garrote"*, *"Ranged weapon"* -- a dealt hero who knows it owns, and an archer has the
@@ -111601,14 +111637,29 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
     that goes red because nobody started ollama is an instrument people route
     around, and `scripts/CLAUDE.md` is explicit that the skip has to be said
     out loud and counted.
+
+    **It asks the desktop's model and never this Mac's.** The model is 5 GB, and
+    loading it here took the memory other programs were using. #2143.
     """
+    import contextlib
+    import dataclasses
+    import json
+    import urllib.request
+
+    import heavy
+    import remote
     from combat_engine.story import llm
 
     roles = llm.roles_for()
-    why = llm.reachable(roles["match"])
+    role = dataclasses.replace(roles["match"], base_url=remote.models())
+    if not role.local:
+        out.skip("no model to ask: ssh does not know where the desktop is")
+        return
+    why = llm.reachable(role)
     if why:
         out.skip(f"no model to ask: {why.splitlines()[0]}")
         return
+    roles = {**roles, "match": role}
 
     from pathlib import Path
 
@@ -111642,6 +111693,13 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
     ]
     wanted = {0: "none", 1: "read-friar", 2: "ask-around"}
     try:
+        heavy.card(role.base_url, "drivers.py affordance_match")
+    except SystemExit:
+        # Its own message, with who has the card, is on stderr.
+        out.skip("no model to ask: somebody else has the desktop's card")
+        return
+    was_there = llm.loaded(role)
+    try:
         got = bt.Director(roles=roles).match(playing, intents)
     except llm.NoModel as exc:
         # **A cold-load timeout is a skip; a warm one stays red.** `#1817`:
@@ -111661,6 +111719,15 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
         out.skip(f"the host never finished loading the model: "
                  f"{str(exc).splitlines()[0]}")
         return
+    finally:
+        # Ollama would keep it on the card for minutes, in the next job's way.
+        if not was_there:
+            with contextlib.suppress(OSError):
+                urllib.request.urlopen(urllib.request.Request(
+                    f"{role.base_url}/api/generate", json.dumps(
+                        {"model": role.model, "keep_alive": 0}).encode()),
+                    timeout=10).close()
+        heavy.give("gpu")
     for slot, should in wanted.items():
         name = intents[slot].name
         out.that(
@@ -186537,6 +186604,10 @@ DRIVERS = {
     "to_throw": (
         a_power_that_throws_needs_a_thing_to_throw,
         "a power that throws a weapon needs a thrown weapon in hand (#2102)",
+    ),
+    "bow_answers": (
+        a_row_that_answers_a_bow_is_used_when_one_is_shot,
+        "a power that answers a shot from a bow is used when one is shot (#2102)",
     ),
     "own_gear": (
         a_hero_starts_with_the_weapons_their_powers_need,
