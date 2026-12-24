@@ -1150,6 +1150,41 @@ class Party:
             sheet.stabilise()
 
 
+def _always_on(ref: str) -> bool:
+    """A trait: no action, and nothing to wait for. `turns.arm_traits`' test."""
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import ActionType, Usage
+
+    row = get(ref)
+    return (row is not None and row.action is ActionType.NONE
+            and not row.triggers and row.usage is not Usage.DAILY)
+
+
+def _as_they_came(world: World, eid: int, sheet: Sheet) -> None:
+    """Take back what laying the traits handed out a second time. #2134.
+
+    A feat that raises a pool fills what it adds, which is right on the first
+    board and a gift on every later one: five hit points or a surge a fight.
+    So the lower number stands, and a trait that costs something still does.
+    """
+    from combat_engine.engine.components import Health, Powers
+
+    health = world.get(eid, Health)
+    if health is not None:
+        if sheet.hp is not None:
+            health.hp = min(health.hp, sheet.hp)
+        if sheet.surges is not None:
+            health.surges = min(health.surges, sheet.surges)
+    powers = world.get(eid, Powers)
+    if powers is not None:
+        for ref, uses in powers.granted_uses.items():
+            if (gone := sheet.spent.get(ref, 0)) > 0:
+                powers.granted_spent[ref] = gone
+                if gone >= uses:
+                    powers.forbidden.add(ref)
+                    powers.spent_out.add(ref)
+
+
 def _wear(world: World, eid: int, sheet: Sheet) -> str:
     """Put a sheet's wear on a freshly built character.
 
@@ -1202,6 +1237,7 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
     between a fight at four and a fight at three and a body.
     """
     from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.events import RoundStart
 
     said = ""
     health = world.get(eid, Health)
@@ -1278,9 +1314,13 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
             # And what a feat or a feature hands over once the fight begins.
             there, who = fielded(sheet.character)
             has |= set(there.need(who, Powers).known)
+        # A trait is laid on every board, so having been laid on the last one is
+        # no spend. #2134.
         for ref, round_ in sheet.spent.items():
-            if ref in has:
+            if ref in has and not _always_on(ref):
                 powers.used[ref] = round_
+        world.bus.on(RoundStart, lambda _: _as_they_came(world, eid, sheet),
+                     once=True)
         # The remnant history, unfiltered. `#1046`: unlike `spent` above it
         # is **not** keyed on a row the character holds -- a remnant is a
         # thing bargained with, not a power in the hand -- so filtering it
@@ -1394,6 +1434,8 @@ def harvest(world: World, party: Party) -> None:
         if powers is not None:
             # Something in the fight may have given a power back. #1948.
             sheet.spent = dict.fromkeys(sheet.kept_back, 0) | powers.used
+            # A handed-over power with its own count is not in `used`. #2134.
+            sheet.spent |= {r: n for r, n in powers.granted_spent.items() if n}
             sheet.per_day = dict(powers.per_day)
             # **Only what is left.** The row pops a face as it is spent, so
             # an emptied list is three results used and the effect over --

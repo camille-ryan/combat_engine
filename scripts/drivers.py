@@ -140112,6 +140112,95 @@ def the_scene_s_text_is_read_once_and_details_are_spent(out: Result) -> None:
     )
 
 
+def a_trait_is_laid_in_every_fight_and_gives_nothing_twice(out: Result) -> None:
+    """A second fight with no rest is not a worse hero, nor a better one. #2134.
+
+    A trait counted as spent by being laid, so it was missing until the party
+    rested. Laying it again must not refill what it fills: a surge or five hit
+    points a fight, or a borrowed power good once an encounter.
+    """
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.skills import modifier
+    from combat_engine.story import Party, harvest, table
+
+    def fights(cls: str, read, wear=None, rest: str = "", **sheet) -> list:  # noqa: ANN001, ANN003
+        """The same hero on three boards; `wear` is what the first does to them."""
+        party = Party.of([cls], level=5, seed=7)
+        for name, value in sheet.items():
+            setattr(party.sheets[0], name, value)
+        seen = []
+        for n in range(3):
+            board = table.lay(party, seed=n)
+            world, eid = board.world, board.eids[0]
+            if n == 0 and wear:
+                wear(world, eid)
+            seen.append(read(world, eid))
+            harvest(world, party)
+            if rest:
+                party.rest(extended=rest == "night")
+        return seen
+
+    # -- laid on every board -------------------------------------------------
+    def skill(world, eid) -> int:  # noqa: ANN001
+        return modifier(world, eid, "intimidate")
+
+    plain, with_it = fights("fighter", skill, feats=[]), fights("fighter", skill, feats=["f3103"])
+    out.that(with_it == [plain[0] + 4] * 3 and len(set(plain)) == 1,
+             "a feat that adds 4 to a skill adds it in a second and a third "
+             "fight with no rest between", f"{plain} without, {with_it} with")
+
+    # -- and nothing filled twice --------------------------------------------
+    def pools(world, eid) -> tuple:  # noqa: ANN001
+        health = world.need(eid, Health)
+        return health.hp, health.max_hp, health.surges, health.max_surges
+
+    def hurt(world, eid) -> None:  # noqa: ANN001
+        health = world.need(eid, Health)
+        health.hp, health.surges = 20, health.surges - 4
+
+    for ref, what in (("f1031", "a surge"), ("f3624", "two surges"),
+                      ("f171", "five hit points")):
+        got = fights("fighter", pools, hurt, feats=[ref])
+        out.that(len(set(got)) == 1 and got[0][0] == 20,
+                 f"a feat worth {what} is worth it once, not again every fight",
+                 f"{ref}: {got}")
+    whole = fights("fighter", pools, feats=["f1031"])
+    out.that(len(set(whole)) == 1 and whole[0][2] == whole[0][3],
+             "THE CONTROL: a hero who spent nothing keeps the feat's surge",
+             f"{whole}")
+    short = fights("fighter", lambda w, e: pools(w, e)[2:], hurt, "short", feats=["f1031"])
+    healed = [n for n, _ in short]
+    out.that(healed == sorted(healed, reverse=True) and healed[1] <= healed[0],
+             "nor is a surge found over a short rest, which only spends them",
+             f"{short}")
+    slept = fights("fighter", pools, hurt, "night", feats=["f1031"])
+    out.that(slept[1][2] == slept[1][3] == slept[0][3] and slept[1][0] == slept[1][1],
+             "THE CONTROL: after a night they are full, with the feat's surge",
+             f"{slept}")
+
+    # -- what a trait hands over stays used ----------------------------------
+    lent: list[str] = []
+
+    def use_it(world, eid) -> None:  # noqa: ANN001
+        known = world.need(eid, Powers)
+        lent[:] = list(known.granted_uses)
+        for ref in lent:
+            known.granted_spent[ref] = known.granted_uses[ref]
+            known.forbidden.add(ref)
+
+    def left(world, eid) -> list[bool]:  # noqa: ANN001
+        known = world.need(eid, Powers)
+        return [r in known.known and r not in known.forbidden for r in lent]
+
+    used = fights("fighter", left, use_it, feats=["f2628"])
+    out.that(bool(lent) and used == [[False] * len(lent)] * 3,
+             "a power a feat lends once an encounter is not ready again "
+             "without a rest", f"{lent}: {used}")
+    rested = fights("fighter", left, use_it, "short", feats=["f2628"])
+    out.that(rested[0] == [False] * len(lent) and all(rested[1]),
+             "THE CONTROL: and is, after a short one", f"{lent}: {rested}")
+
+
 def a_lasting_cost_outlives_every_rest(out: Result) -> None:
     """A loss can take surges and powers until the adventure is over. #1948.
 
@@ -186487,6 +186576,10 @@ DRIVERS = {
     "scene_once": (
         the_scene_s_text_is_read_once_and_details_are_spent,
         "the scene's text is read once and details are spent (#936)",
+    ),
+    "worn_traits": (
+        a_trait_is_laid_in_every_fight_and_gives_nothing_twice,
+        "a trait is laid in every fight, rested or not, and gives nothing twice (#2134)",
     ),
     "lasting_costs": (
         a_lasting_cost_outlives_every_rest,
