@@ -5153,11 +5153,12 @@ def _theme_feature(name: str, text: str, at: str) -> str:
     """The feature a theme's page prints for a level, `"1st"`, or `""`.
 
     It may run over lines. Asked by level and not by label: one page has two of its
-    labels swapped.
+    labels swapped, and one leaves the theme's name out of a label.
     """
     found = re.search(
         rf"(?ms)^[^\n]*Features? \({at} level\) ?: ?(.+?)"
-        rf"(?=^{re.escape(name)} (?:Starting|Level|Utility|Attack|Feature)\b|\Z)", text)
+        rf"(?=^{re.escape(name)} (?:Starting|Level|Utility|Attack|Feature)\b"
+        r"|^[^\n]*Features? \(\d+\w\w level\) ?:|\Z)", text)
     return found[1].strip() if found else ""
 
 
