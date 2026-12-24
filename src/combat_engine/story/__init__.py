@@ -581,12 +581,19 @@ class Sheet:
         """The lowest-level power of this kind still to lose, or `""`. #1948.
 
         The page says a hero loses one and not which, so this is our reading:
-        the one worth least. A class feature is not a power anybody picked.
+        the one worth least. A class feature is not a power anybody picked. For one
+        that a feat has swapped, it is what came in its place.
         """
+        from combat_engine.engine.components import Build, Powers
         from combat_engine.engine.dsl import get
         from combat_engine.engine.types import ActionType
 
-        mine = [(row.level, ref) for ref in self.powers
+        world, eid = fielded(self.character)
+        known, built = world.need(eid, Powers).known, world.get(eid, Build)
+        swapped = dict(c.rpartition(":")[2].split("+") for c in (built.choices if built else ())
+                       if c.startswith("swapped:"))
+        held = [ref if ref in known else swapped.get(ref, ref) for ref in self.powers]
+        mine = [(row.level, ref) for ref in held
                 if (row := get(ref)) is not None and row.level > 0
                 and row.usage.name == usage and ref not in self.kept_back
                 and row.action is not ActionType.NONE]
@@ -1266,8 +1273,13 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
         # Only what the character actually has. A sheet written at one level and
         # fielded at another, or a build whose rows moved under it, must not
         # carry a spend for a row it no longer holds.
+        has = set(powers.known)
+        if not has >= set(sheet.spent):
+            # And what a feat or a feature hands over once the fight begins.
+            there, who = fielded(sheet.character)
+            has |= set(there.need(who, Powers).known)
         for ref, round_ in sheet.spent.items():
-            if ref in powers.known:
+            if ref in has:
                 powers.used[ref] = round_
         # The remnant history, unfiltered. `#1046`: unlike `spent` above it
         # is **not** keyed on a row the character holds -- a remnant is a

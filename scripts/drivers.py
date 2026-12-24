@@ -23917,7 +23917,8 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
     def damage_on(level: int, power: str) -> int:
         world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
         eid = chargen.spawn(
-            world, chargen.Character(cls="vampire", level=level), (3, 3))
+            # A feat that adds to all damage would be counted here: `f171` adds none.
+            world, chargen.Character(cls="vampire", level=level, feats=["f171"]), (3, 3))
         turns.arm_traits(world, eid)
         return must(world.get(eid, Mods), "the vampire's modifiers").total(
             "damage", {"power": power, "attacker": eid, "target": eid})
@@ -106473,7 +106474,8 @@ def a_foe_stops_when_the_page_says_it_does(out: Result) -> None:
 
     # -- a whole fight -------------------------------------------------------
     run = {"when": [{"bloodied": True}], "how": "runs", "says": "Off it goes."}
-    ends = [fight([foe("zz one", 4, quits=run)], seed) for seed in range(1, 6)]
+    # A strong hit kills one before it can be only bloodied, so not every fight has one.
+    ends = [fight([foe("zz one", 4, quits=run)], seed) for seed in range(1, 11)]
     won = [e for e in ends if e[0].outcome == "won" and e[0].quit]
     out.that(len(won) >= 3, "a foe that runs when bloodied runs, and the "
              "fight is won without killing it",
@@ -137130,7 +137132,7 @@ def every_other_roll_shows_a_player_words_too(out: Result) -> None:
                 {"count": 2, "name": "x", "rank": "standard"}],
             "obstacles": [{"what": "the gate", "skill": "thievery",
                            "dc": 18, "needs": 2, "action": "minor"}]},
-            range(1, 4)),
+            range(1, 13)),
     }
     for what, lines in boards.items():
         shown = [ln.shown for ln in lines]
@@ -140121,9 +140123,11 @@ def a_lasting_cost_outlives_every_rest(out: Result) -> None:
     """
     from pathlib import Path
 
-    from combat_engine.engine.components import Ident, Powers
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Build, Ident, Powers
     from combat_engine.engine.dsl import get
-    from combat_engine.story import field_encounter
+    from combat_engine.story import Party, field_encounter, harvest
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -140163,8 +140167,18 @@ def a_lasting_cost_outlives_every_rest(out: Result) -> None:
                  "can be charged")
         return
     party = camp.party
-    could = [{u: sum(1 for r in s.powers if (row := get(r)) and row.level > 0
-                     and row.usage.name == u)
+    def picked(s) -> list[str]:  # noqa: ANN001
+        """The powers picked for a hero, as a fight finds them: a feat may put another
+        in the place of one on the sheet, and of another kind."""
+        world = World(bus=Bus(), grid=Grid(9, 9), rng=Rng(1))
+        eid = chargen.spawn(world, s.character, (4, 4))
+        Encounter(world).start()
+        came = {c.rpartition(":")[2] for c in world.need(eid, Build).choices
+                if c.startswith("option:f")}
+        return [r for r in world.need(eid, Powers).known if r in {*s.powers, *came}
+                and (row := get(r)) and row.level > 0]
+
+    could = [{u: sum(kinds([r]) == [u] for r in picked(s))
               for u in ("ENCOUNTER", "DAILY")} for s in party.sheets]
     owed = [sorted(u for u, n in c.items() if n) for c in could]
     took = [list(s.kept_back) for s in party.sheets]
@@ -140186,8 +140200,7 @@ def a_lasting_cost_outlives_every_rest(out: Result) -> None:
         f"{[str(x) for x in made.lines if 'to lose' in x]}")
     lowest = all(
         get(r).level == min(
-            get(x).level for x in s.powers
-            if get(x) and get(x).level > 0 and get(x).usage is get(r).usage)
+            get(x).level for x in picked(s) if kinds([x]) == kinds([r]))
         for s, t in zip(party.sheets, took, strict=True) for r in t)
     out.that(lowest, "it is the lowest-level power of its kind that goes",
              f"{[[(r, get(r).level) for r in t] for t in took]}")
@@ -140235,6 +140248,24 @@ def a_lasting_cost_outlives_every_rest(out: Result) -> None:
             on_board, took, strict=True)),
         "in the next fight they are already spent",
         f"{[sorted(p.used) for p in on_board]}")
+    # A daily that a feat or a feature hands over once the fight begins is spent for
+    # the day as well.
+    again, days = [], 0
+    for cls in ("cleric", "paladin", "wizard"):
+        one = Party.of([cls], level=8, seed=1)
+        there, [has] = hands(one)
+        early = set(has.known)
+        Encounter(there).start()
+        for ref in [r for r in has.known if r not in early and get(r)
+                    and kinds([r]) == ["DAILY"]]:
+            days += 1
+            has.used[ref] = 1
+        spent = set(has.used)
+        harvest(there, one)
+        _, [then] = hands(one)
+        again += [(cls, r) for r in spent if kinds([r]) == ["DAILY"] and r not in then.used]
+    out.that(days > 2 and not again, "and so is a daily that a feat brings, once used",
+             f"{days} used, back again {again[:4]}")
     for p in on_board:
         p.used.clear()                      # a row that gives powers back
     from combat_engine.story import harvest
