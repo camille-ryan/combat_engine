@@ -105162,7 +105162,6 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
              "died", f"{visits}")
 
     # -- or they come in later, with a group that does --------------------------
-    late = book({**told, "join": 3})
     tally = []
     came_in: list[tuple[int, int]] = []
     walked = run_mod.reinforce
@@ -105174,7 +105173,8 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
                        for e, _ in world.each(Side) if e not in before)
         return came
 
-    for seed in range(1, 11):
+    for at, seed in ((a, n) for a in (2, 3) for n in range(1, 9)):
+        late = book({**told, "join": at})
         mine = run_mod.begin(late, seed=seed)
         mine.scene, mine.fled = "b", {"a": {"zz one": [30, 31]}}
         run_mod.reinforce = reinforce  # ty: ignore[invalid-assignment]
@@ -105185,15 +105185,15 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
         turned_up = [r for r in made.arrived if r == made.joined[0]]
         rounds = [str(x) for x in made.lines if "walk on in round" in x]
         out_there = sorted(mine.fled["a"]["zz one"])
-        tally.append((made.rounds, len(made.enemies), len(turned_up),
+        tally.append((made.rounds >= at, len(made.enemies), len(turned_up),
                       len(made.arrived_worth), out_there, made.outcome,
-                      all("round 3" in x for x in rounds)))
+                      all(f"round {at}." in x for x in rounds)))
     out.that(bool(came_in) and all(hp in (30, 31) and hp < most
                                    for hp, most in came_in),
              "and they walk on as hurt as they ran", f"{came_in}")
     out.that(all(foes == 2 and not worth for _, foes, _, worth, *_ in tally)
-             and all(came == (2 if rounds >= 3 else 0)
-                     for rounds, _, came, *_ in tally)
+             and all(came == (2 if lasted else 0)
+                     for lasted, _, came, *_ in tally)
              and any(came for _, _, came, *_ in tally)
              and all(on_time for *_, on_time in tally),
              "a page can say which round they come in, still for no XP",
