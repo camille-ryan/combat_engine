@@ -193,6 +193,7 @@ function whole(b, group, option) {
   b.append(head);
   const tags = option.usage ? b : head;
   if (group.suggested.includes(option.ref)) tags.append(div("pick-tag", "Suggested"));
+  if (option.both) tags.append(div("pick-tag both-tag", "Raises both"));
   if (option.follows) tags.append(div("pick-tag", `Builds on ${option.follows}`));
   if (option.facts) b.append(div("pick-facts", option.facts));
   if (option.why) b.append(div("pick-why", option.why));
@@ -248,6 +249,10 @@ function small(b, group, option) {
   if (option.usage) b.append(band(option.label, option.usage));
   else words.append(div("small-name", option.label));
   if (group.suggested.includes(option.ref)) words.append(div("pick-tag", "Suggested"));
+  if (option.both) {
+    b.classList.add("both");
+    words.append(div("pick-tag both-tag", "Raises both"));
+  }
   if (option.follows) words.append(div("pick-tag", `Builds on ${option.follows}`));
   words.append(div("small-line", option.brief || option.facts));
   if (option.why) words.append(div("small-why", option.why));
@@ -343,7 +348,7 @@ function choicesOf(group) {
   else if (!group.ranked)
     all.sort((a, b) => (b.ref === "none") - (a.ref === "none") || shelfOf(a) - shelfOf(b) || a.label.localeCompare(b.label));
   const list = div(group.browse ? "picks browse" : "picks");
-  // Every class, people and power is on the page, never behind a button.
+  // Every class, ancestry and power is on the page, never behind a button.
   const short = id.startsWith("class:") || all.length <= FIRST;
   const whole = short || id.startsWith("power:") || id.startsWith("race:");
   // Once one is picked, what it asks next should be in sight, not under the rest.
@@ -371,7 +376,12 @@ function choicesOf(group) {
       : found.filter((o, i) => i < FIRST || group.slots.some((s) => s.picked === o.ref));
     if (sum) sum.textContent = shown.length < all.length ? `Showing ${shown.length} of ${all.length}.` : `All ${all.length} are showing.`;
     let part = 0;
+    let heading = "";
     for (const o of shown) {
+      if (!abc && o.heading !== heading) {
+        heading = o.heading;
+        list.append(div("picks-rest", heading));
+      }
       if (!abc && shelfOf(o) > part && !group.suggested.includes(o.ref)) {
         part = shelfOf(o);
         list.append(div("picks-rest", group.ranked ? PARTS[part] : "These ask for something this hero is not:"));

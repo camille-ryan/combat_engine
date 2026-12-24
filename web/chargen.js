@@ -93,7 +93,7 @@ function mark() {
     row.classList.toggle("taken", taken);
   }
   $("picked").textContent =
-    `race ${state.chosen.race || "—"} · feats ` +
+    `ancestry ${state.chosen.race || "—"} · feats ` +
     (state.chosen.feats.join(", ") || "—");
 }
 

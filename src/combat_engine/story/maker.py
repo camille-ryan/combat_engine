@@ -233,11 +233,11 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
         return took if question.meant else ""
 
     if len(line.raises) > 1:
-        up = ask("boost", "Which ability gets your people's +2?",
+        up = ask("boost", "Which ability gets your ancestry's +2?",
                  [a.value for a in line.raises], line.taken(build)[-1].value)
     if line.fork:
         dealt = next(iter(chargen.deal_fork(race, (), key))).split(":", 2)[2]
-        leg = ask("trait", "Which of these do your people give you?", list(line.fork),
+        leg = ask("trait", "Which of these does your ancestry give you?", list(line.fork),
                   dealt) or dealt
         if leg in BORROWS:
             own = ask("borrow", f"Which power from {BORROWS[leg]}?", borrowable(leg, cls))
@@ -377,7 +377,7 @@ def interview(
             options.insert(0, Option(ref=dealt, why="what you would be dealt"))
         question = Question(
             key="race",
-            prompt="Which race?",
+            prompt="Which ancestry?",
             options=options,
             default=_index_of(options, dealt),
         )
@@ -633,7 +633,7 @@ def interview(
     if owed and more != pool:
         offer = [Option(ref=s) for s in more if s not in {*picked, *granted, *extra}]
         question = Question(
-            key="skill", kind="people", prompt="One more skill, from your people",
+            key="skill", kind="people", prompt="One more skill, from your ancestry",
             options=offer, default=_index_of(offer, owed))
         picked.append(offer[answer(question)].ref)
     trained = sorted(granted | set(picked) | extra)

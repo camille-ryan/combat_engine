@@ -1367,7 +1367,59 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
                "every class but the one that has none offers powers with Build skipped",
                str(none))
 
-    # What a people leaves open is asked, once somebody is picked.
+    # A suggestion is the best for the hero, not a dealt one. #2024.
+    # Powers are left out: which are offered still hangs on a draw, #2026.
+    poor = []
+    abilities = {"str": "Strength", "con": "Constitution", "dex": "Dexterity",
+                 "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
+    for cls, build in ((c, b) for c in chargen.CLASSES for b in chargen.BUILDS.get(c, ())):
+        kind = next((k for k in chargen.declared_chassis(cls)
+                     if build.name in {leg.name for leg in chargen.legs_for(cls, k)}), "")
+        told = {"class:0": cls, "chassis:0": kind, "build:0": build.name}
+        drawn = [server.post("/api/hero/draft", {"level": 1, "seed": seed, "answers": told})
+                 for seed in (3, 4)]
+        groups = [{g["slots"][0]["id"]: g for s in d["steps"] for g in s["groups"]}
+                  for d in drawn]
+        race = groups[0]["race:0"]
+        line = chargen.RACES[race["suggested"][0]]
+        heads = [o["heading"] for o in race["slots"][0]["options"]]
+        both = [o for o in race["slots"][0]["options"] if o["both"]]
+        main, second = abilities[build.primary.value], abilities[build.secondary.value]
+        said = {0: f"Raises {main} and {second}", 1: f"Raises {main}, not {second}",
+                2: f"Raises {second}, not {main}"}
+        ranks = []
+        for o in race["slots"][0]["options"]:
+            up = chargen.RACES[o["ref"]].taken(build)
+            rank = 2 * (build.primary not in up) + (build.secondary not in up)
+            ranks.append(rank)
+            if o["heading"] != said.get(rank, f"Raises neither {main} nor {second}"):
+                poor.append((cls, build.name, o["ref"], o["heading"]))
+        if (build.primary not in line.taken(build) or ranks != sorted(ranks)
+                or len(both) != ranks.count(0) or not heads[0]
+                or (both and race["suggested"][0] != both[0]["ref"])
+                or any(groups[0][k]["suggested"] != groups[1][k]["suggested"]
+                       for k in groups[0].keys() & groups[1].keys()
+                       if k.split(":")[0] in ("race", "background", "skill", "feat"))):
+            poor.append((cls, build.name, race["suggested"], ranks[:5]))
+    check.that(not poor, "every build is suggested an ancestry that raises its main ability,"
+               " from the top of a list in four parts, and no suggestion is a draw", str(poor[:3]))
+    differs = []
+    for cls in ("fighter", "wizard", "warlord"):
+        for seed in range(4):
+            told = {"level": 1, "seed": seed, "answers": {"class:0": cls, "race:0": "r1"}}
+            shown = server.post("/api/hero/draft", told)
+            at = {g["slots"][0]["id"]: g["slots"][0]["picked"]
+                  for s in shown["steps"] for g in s["groups"]}
+            server.post("/api/hero", {**told, "group": HERO_GROUP, "name": f"Ash {cls} {seed}"})
+            kept = save.load_party(HERO_GROUP).sheets[-1]
+            if (kept.build, kept.background, kept.feats[0]) != (
+                    at["build:0"], at["background:0"], at["feat:0"]):
+                differs.append((cls, seed, kept.build, at["build:0"]))
+            save.party_path(HERO_GROUP).unlink(missing_ok=True)
+    check.that(not differs, "a hero made with steps skipped is the one the page showed",
+               str(differs))
+
+    # What an ancestry leaves open is asked, once one is picked.
     human = {"class:0": "fighter", "chassis:0": "weaponmaster", "race:0": "r7",
              "boost:0": "cha", "trait:0": "rt:r7-t4", "feat:0": "f178",
              "opens:f178:0": "w3622"}
@@ -1385,7 +1437,7 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     check.that(not {"boost:0", "trait:0"} & before and not then["undone"]
                and got["hero"]["title"] == "Fighter, level 1"
                and ("Human" in then["hero"]["title"]) == names,
-               "people are asked about once picked, and not named before",
+               "an ancestry is asked about once picked, and not named before",
                f"{got['hero']['title']} {then['hero']['title']}")
     check.that(len(slots["skill:0"]["slots"]) == len(slots["skill:0"]["suggested"]) == 4
                and then["hero"]["unpicked"] == 4,

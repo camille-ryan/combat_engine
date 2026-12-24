@@ -594,6 +594,10 @@ class HeroOptionDTO(BaseModel):
     follows: str = ""
     #: Which shelf of a long list it goes on.
     shelf: str = ""
+    #: What to write above it and those like it, where the list is in parts.
+    heading: str = ""
+    #: It raises both abilities this build leans on.
+    both: bool = False
     #: The shelves it goes on, where that can be several.
     shelves: list[str] = Field(default_factory=list)
     #: On a power only: `at-will`, `encounter` or `daily`.
