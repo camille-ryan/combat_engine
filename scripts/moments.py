@@ -262,7 +262,8 @@ class Fight:
         child = self.child
         assert child is not None
         whole = self.count(world)
-        self.send({"short": child["short"] or whole, "long": whole})
+        # Without `--long` only the short fights would get this far.
+        self.send({"short": child["short"] or whole, **({"long": whole} if self.long else {})})
 
     def send(self, what: dict) -> None:
         """Hand the count to the parent. The child ends here."""
@@ -338,6 +339,13 @@ def show(rows: list[dict]) -> None:
     for why, n in Counter(p["broke"].strip().splitlines()[-1] for p in plays
                           if "broke" in p).most_common(5):
         print(f"  BROKE: {n} play(s): {why}")
+    # A pair is left out if either play broke. If one AI's plays are the ones that
+    # break, what is left out is not a fair share.
+    for side, way in ((s, w) for s in SIDES for w in ("was", "now")):
+        n = [sum("broke" in p for p in m["plays"][way]) for m in moments if m["side"] == side]
+        if any(n):
+            print(f"  BROKE: {side}, after the `{way}` choice: {sum(n)} play(s)"
+                  f" in {sum(map(bool, n))} moment(s)")
     for r in broke:
         print(f"  BROKE: level {r['level']}, seed {r['seed']}:"
               f" {r['broke'].strip().splitlines()[-1]}")
@@ -370,7 +378,9 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--was", metavar="COMMIT", help="the AI that plays the fights")
     ap.add_argument("--now", metavar="COMMIT", help="the AI being tried")
-    ap.add_argument("--find", type=int, default=8, help="fights to look in, a level")
+    ap.add_argument("--find", type=int, nargs="+", default=[8], metavar="N",
+                    help="fights to look in: one number for every level, or one for each"
+                         " of 1, 5 and 10")
     ap.add_argument("--from-seed", type=int, default=61_000_000)
     ap.add_argument("--play", type=int, nargs=2, default=(0, 0), metavar=("HERO", "MONSTER"),
                     help="moments to play on from. 0 0 only finds them")
@@ -390,14 +400,18 @@ def main() -> int:
         heavy.take("cpu", "moments.py " + " ".join(sys.argv[1:]))
     # One load each here, so the workers find the files already made.
     frozen.load(args.was), frozen.load(args.now)
+    looks = args.find * len(LEVELS) if len(args.find) == 1 else args.find
+    if len(looks) != len(LEVELS):
+        raise SystemExit(f"--find takes 1 number or {len(LEVELS)}")
     where = [(args.was, args.now, level, args.from_seed + 100 * i)
-             for i in range(args.find) for level in LEVELS]
+             for i in range(max(looks)) for level, n in zip(LEVELS, looks, strict=True) if i < n]
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     # A pool's workers may not have children of their own by `multiprocessing`,
     # but `os.fork` is allowed.
-    with path.open("w") as f, multiprocessing.get_context("spawn").Pool(args.jobs) as pool:
+    with path.open("w") as f, multiprocessing.get_context("spawn").Pool(
+            args.jobs, maxtasksperchild=50) as pool:
         f.write(json.dumps({"args": sys.argv[1:]}) + "\n")
         fights = []
         for row in pool.imap_unordered(find, where):
