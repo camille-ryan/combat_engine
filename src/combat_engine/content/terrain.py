@@ -24,6 +24,7 @@ area, were asking about a thing no board had.
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from random import Random
 
 from combat_engine.engine import AC, FORT, REF, WILL, World, traps
@@ -217,7 +218,7 @@ def _flood(world: World, pick: Random, spare: set[Square]) -> None:
 
 def dress(
     world: World, seed: int, *, density: float = 0.06, level: int = 1,
-    traps: int | None = None,
+    traps: int | None = None, solid: Collection[Square] | None = None,
 ) -> None:
     """Put pillars, rough ground and the odd trap on an empty floor.
 
@@ -230,8 +231,12 @@ def dress(
     which is the only thing that knows there is an **encounter budget**.
     Left `None` -- arcade mode, where there is no budget -- the draw below
     stands exactly as it did. #958.
+
+    `solid` is where this room's own pillars go, in place of the drawn ones;
+    `None` keeps those. #2057.
     """
     pick = Random(seed ^ 0x7E44A1)
+    walls = set(world.grid.blocking)
     width, height = world.grid.width, world.grid.height
     # The two starting bands are left clear. A pillar dropped on top of a
     # creature at setup leaves it Position-present and index-absent --
@@ -246,6 +251,11 @@ def dress(
             world.grid.blocking.add(sq)
         else:
             world.grid.difficult[sq] = pick.choice(_ROUGH)
+
+    if solid is not None:
+        world.grid.blocking = walls | set(solid)
+        for sq in solid:
+            world.grid.difficult.pop(sq, None)
 
     # **Deep water, on an aquatic board only.** `Grid.liquid` is a surface
     # you would go *through*, which `_ROUGH`'s `"shallow water"` is not --

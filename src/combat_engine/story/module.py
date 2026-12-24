@@ -97,6 +97,9 @@ ROOM_KINDS = ("rectangle", "octagon", "irregular", "divided")
 #: a way through for the biggest creatures.
 DIVIDED_MIN = (12, 9)
 
+#: The most pillars, trees and stones a page can put in a room. #2057.
+SOLID_MAX = 24
+
 #: The smallest room worth fighting in, and the largest the engine will
 #: build. The printed table runs 6x8 to 10x16; the floor in use is 16x12,
 #: so the ceiling is set by what exists rather than by the table.
@@ -1728,6 +1731,10 @@ class Scene:
     #: read them. #1017.
     room: tuple[int, int, str] | None = None
 
+    #: What stands in the room to hide behind, in the page's words, and how
+    #: many of each. Empty leaves the board its random pillars. #2057.
+    solid: tuple[tuple[str, int], ...] = ()
+
     #: Creatures fighting **on the party's side**. #961.
     #:
     #: The imported adventure's encounter chapter is built on these: it
@@ -2244,6 +2251,23 @@ def _as_room(
             f"{DIVIDED_MIN[1]} high, got {size[0]}x{size[1]}")
         return None
     return (size[0], size[1], kind)
+
+
+def _as_solid(
+    raw: Any, where: str, problems: list[str],
+) -> tuple[tuple[str, int], ...]:
+    """The pillars, trees or stones a page puts in the room. #2057."""
+    if raw is None:
+        return ()
+    if (not isinstance(raw, dict) or not raw
+            or not all(str(name).strip() and type(many) is int and many > 0
+                       for name, many in raw.items())
+            or sum(raw.values()) > SOLID_MAX):
+        problems.append(
+            f"{where}: solid is what stands in the room and how many, like "
+            f"{{'pillar': 4}}, {SOLID_MAX} at most, got {raw!r}")
+        return ()
+    return tuple((str(name).strip(), many) for name, many in raw.items())
 
 
 def _as_when(
@@ -3507,6 +3531,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{where}: a {kind} scene lists traps, but only a combat scene "
             "has a board to put one on")
     room = _as_room(raw.get("room"), where, problems)
+    solid = _as_solid(raw.get("solid"), where, problems)
+    if solid and kind != "combat":
+        problems.append(
+            f"{where}: a {kind} scene lists solid things, but only a combat "
+            "scene has a board to stand them on")
     if room and kind != "combat":
         problems.append(
             f"{where}: a {kind} scene states a room, but only a combat "
@@ -4008,6 +4037,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         traps=armed,
         allies=allies,
         room=room,
+        solid=solid,
         tactics=str(raw.get("tactics", "")),
         readiness=readiness,
         objective=objective,

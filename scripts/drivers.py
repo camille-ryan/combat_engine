@@ -150978,6 +150978,155 @@ def a_wall_across_a_room_cuts_nobody_off(out: Result) -> None:
                  said)
 
 
+def a_page_can_put_its_own_pillars_in_a_room(out: Result) -> None:
+    """A page's trees and stones stand there, and no made-up ones. #2057.
+
+    Read off the board of a real scene as its first turn is about to start.
+    """
+    import copy
+    from pathlib import Path
+
+    from combat_engine.db import game, localisation
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import standing_at
+    from combat_engine.story import cast_list, run
+    from combat_engine.story import module as mod
+
+    def raw(solid=None, big="", room=None):  # noqa: ANN001, ANN202
+        scene = {"id": "f", "kind": "combat", "name": "F", "exits": [],
+                 "sets": "A hall.", "xp": 1200,
+                 "foes": [{"count": 2, "name": big or "zz chief", "level": 3}]}
+        if solid is not None:
+            scene["solid"] = solid
+        if room:
+            scene["room"] = dict(zip(("width", "height", "kind"), room,
+                                     strict=False))
+        return {"id": "p", "party_level": 3, "party_size": 5, "start": "f",
+                "scenes": [scene]}
+
+    class Stop(Exception):
+        pass
+
+    def board(said: dict, seed: int):  # noqa: ANN202
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        held: list = []
+
+        def look(self, *_a, **_k):  # noqa: ANN001, ANN002, ANN003, ANN202
+            held.append(self.world)
+            raise Stop
+
+        was = Encounter.start
+        Encounter.start = look
+        try:
+            run.step(run.begin(book, seed=seed), book, record=False)
+        except Stop:
+            pass
+        finally:
+            Encounter.start = was
+        return held[0]
+
+    def stood(world) -> list:  # noqa: ANN001
+        return [(e, world.need(e, Position).squares)
+                for e, _ in sorted(world.each(Side))
+                if world.get(e, Position) is not None]
+
+    grove = {"tree": 3, "standing stone": 2}
+    pairs = [(board(raw(), n), board(raw(grove), n)) for n in range(1, 13)]
+    was = [len(a.grid.blocking) for a, _ in pairs]
+    out.that(all(len(b.grid.blocking) == 5 for _, b in pairs)
+             and set(was) != {5},
+             "the room has the five the page lists and no others",
+             f"{was} {[len(b.grid.blocking) for _, b in pairs]}")
+    out.that(all(4 <= x < 12 for _, b in pairs for x, _ in b.grid.blocking),
+             "none of them where a side starts")
+    out.that(len({frozenset(b.grid.blocking) for _, b in pairs}) == 12,
+             "and not in the same places every time")
+    out.that(all(stood(a) == stood(b) and b.grid.difficult == {
+                     q: w for q, w in a.grid.difficult.items()
+                     if q not in b.grid.blocking}
+                 for a, b in pairs),
+             "nothing else about the board moves")
+
+    huge = ""
+    for (ref,) in game().execute(
+            "SELECT ref FROM monster WHERE size = 'huge' AND level BETWEEN 2"
+            " AND 8 ORDER BY ref"):
+        word = (localisation().get(ref) or {}).get("name", "")
+        if cast_list.usable(ref) and cast_list.find_by_name(word) == ref:
+            huge = word
+            break
+    if not huge:
+        out.skip("no localisation, so no big creature can be asked for")
+    else:
+        stuck, tight = [], []
+        for seed in range(1, 9):
+            world = board(raw({"tree": 12}, huge), seed)
+            trees = sorted(world.grid.blocking)
+            if min(distance(a, b) for i, a in enumerate(trees)
+                   for b in trees[:i]) < 4:
+                tight.append(seed)
+            foe = next(e for e, side in sorted(world.each(Side))
+                       if side.team is Team.ENEMY)
+            pos = world.need(foe, Position)
+            seen, todo = {pos.square}, [pos.square]
+            while todo:
+                at = todo.pop()
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        to = (at[0] + dx, at[1] + dy)
+                        if to not in seen and all(
+                                world.grid.passable(q)
+                                for q in standing_at(pos, to)):
+                            seen.add(to)
+                            todo.append(to)
+            if min(x for x, _ in seen) > 3:
+                stuck.append(seed)
+        out.that(not tight and not stuck,
+                 "a creature three squares across can walk between them and"
+                 " over to the party", f"{tight} {stuck}")
+
+    book = mod.parse(raw({"tree": 12}, room=(12, 8)), Path("<driver>"))
+    made = run.step(run.begin(book, seed=1), book, record=False)
+    fit = len(made.pillars)
+    out.that(0 < fit < 12 and any(
+                 f"{fit} of the page's 12" in n and "squares are ours" in n
+                 for n in made.notes),
+             "where they don't all fit the notes say how many do",
+             f"{made.notes}")
+    walled = raw({"tree": 12}, room=(24, 12, "divided"))
+    column = {x for x, _ in board(walled, 1).grid.blocking}
+    book = mod.parse(walled, Path("<driver>"))
+    said = {x for x, _ in run.step(
+        run.begin(book, seed=1), book, record=False).pillars}
+    out.that(11 in column and not column & {8, 9, 10, 12, 13, 14}
+             and said and said == column - {11},
+             "and none is by a wall that crosses the room, nor counted there",
+             f"{column} {said}")
+
+    passed = []
+    for bad in ({}, {"tree": 0}, {"tree": 25}, {"tree": True}, {"": 2}, ["x"], 4):
+        try:
+            mod.parse(raw(bad), Path("<driver>"))
+            passed.append(bad)
+        except mod.ModuleError as no:
+            if "solid" not in str(no):
+                passed.append(bad)
+    talk = raw(grove)
+    talk["scenes"][0] |= {"kind": "roleplay"}
+    for key in ("foes", "xp"):
+        talk["scenes"][0].pop(key)
+    try:
+        mod.parse(talk, Path("<driver>"))
+        passed.append("talk")
+    except mod.ModuleError as no:
+        if "solid" not in str(no):
+            passed.append("talk")
+    out.that(not passed, "a list that makes no sense is refused, and so is one"
+             " outside a fight", f"{passed}")
+
+
 #: Backticked words in the importer brief that sit in a closed vocabulary's
 #: own paragraph and are **not** values of it. Each is allowed for a stated
 #: reason, the same shape as `cards.KNOWN` and `leaks.DEFERRED`.
@@ -183888,6 +184037,10 @@ DRIVERS = {
     "creep_up": (
         a_party_can_creep_up_on_a_room,
         "a page can say its foes can be surprised (#2099)",
+    ),
+    "own_pillars": (
+        a_page_can_put_its_own_pillars_in_a_room,
+        "a page can say what stands in its room (#2057)",
     ),
     "got_away": (
         one_that_got_away_warns_the_next_room,

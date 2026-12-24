@@ -73,6 +73,7 @@ from . import (
     journey,
     line_up,
     loot,
+    pillars_of,
     plain,
     reached,
     tension,
@@ -236,6 +237,8 @@ class Step:
     #: legal squares, because every square of a 6x8 chamber is also a
     #: square of a 16x12 one. #974.
     room: tuple[int, int] = (0, 0)
+    #: Where the page's own pillars, trees or stones were put. #2057.
+    pillars: list[tuple[int, int]] = field(default_factory=list)
     #: How many traps were actually armed on this board, counted after
     #: `start()` rather than taken from the allowance handed in.
     #:
@@ -698,6 +701,15 @@ def _fight(
         step.notes.append(
             f"{scene.id}: somebody here is too big for a way through a wall, "
             "so this room has none")
+    pillars = None
+    if scene.solid:
+        asked = sum(many for _, many in scene.solid)
+        pillars = pillars_of(room, asked, board_seed, biggest(everybody))
+        step.pillars = pillars
+        step.notes.append(
+            f"{scene.id}: {len(pillars)} of the page's {asked} solid things "
+            f"stand here ({', '.join(f'{n} {what}' for what, n in scene.solid)}"
+            "); the squares are ours, not the page's")
     corner, _ = bands_of(room)
     wanted = formation_mod.squares(
         len(campaign.party.sheets), corner,
@@ -745,6 +757,7 @@ def _fight(
         # was 16x12 whatever the page described, so a corridor and a
         # great hall were the same floor. #974.
         room=room,
+        solid=pillars,
     )
     world = fielded.world
     # **Anybody the floor stood up, said out loud.** Empty on an ordinary
