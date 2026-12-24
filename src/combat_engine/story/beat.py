@@ -3065,6 +3065,42 @@ _STILL = re.compile(
     r"(?:he|she|it|they|his|her|its|their)\b", re.I)
 
 
+#: The speaker does not know. Theirs only: "he does not know his brother is
+#: dead" is news about him.
+_I_KNOW_NOT = re.compile(
+    r"\bI(?:'m| am| was)? (?:\w+ly )?"
+    r"(?:not (?:sure|certain)|have no idea"
+    r"|(?:do not|don't|did not|didn't|can not|cannot|can't|could not|couldn't)"
+    r" (?:\w+ly )?(?:know|say|tell|recall|remember))\b", re.I)
+_CLAUSES = re.compile(r"[,;]? but |; ")
+
+
+def no_news(line: str) -> bool:
+    """Is all this says that the speaker does not know? #1919.
+
+    By rule: the model called "I don't know where he is right now" new, and
+    it went on record about him. "I don't know, but he drinks at the mill"
+    has news in its second half, so it goes on to be judged.
+    """
+    said = line.replace("\u2019", "'")
+    return bool(_I_KNOW_NOT.search(said)) and all(
+        _I_KNOW_NOT.search(x) or len(x.split()) < 3
+        for x in _CLAUSES.split(said))
+
+
+def _with_news(reply: str) -> str:
+    """The reply less what `no_news` drops. Empty if that was all of it."""
+    left: list[bool] = []
+
+    def spoken(m: re.Match[str]) -> str:
+        kept = [x.strip() for x in re.findall(r"[^.!?]+[.!?]*", m[1])
+                if x.strip() and not no_news(x)]
+        left.append(bool(kept))
+        return f'"{" ".join(kept)}"'
+    text = re.sub(r'["\u201c]([^"\u201d]+)["\u201d]', spoken, reply)
+    return text.strip() if any(left) or not left else ""
+
+
 def lines_about(about: str, reply: str, *, speaking: bool = False,
                 ) -> list[str]:
     """The spoken sentences of a reply that are about `about`.
@@ -3092,7 +3128,8 @@ def lines_about(about: str, reply: str, *, speaking: bool = False,
             carries = still and bool(_STILL.match(line))
             # "You will find him there" is not kept, but does not end it.
             still = named or (still and bool(words & _THEM))
-            if (named or carries) and not line.endswith(("?", "...", "\u2026")):
+            if (named or carries) and not no_news(line) \
+                    and not line.endswith(("?", "...", "\u2026")):
                 out.append(line)
     return out
 
@@ -3106,7 +3143,8 @@ def keep_made_up(playing: Playing, director: Director, beat: Beat,
     something on record only the lines that add to it are: a repeat is noise
     and a line that clashes would be a mistake made permanent. #1919.
 
-    A put-off adds nothing and is not kept. An answer read off a note is
+    A put-off adds nothing and is not kept, and nor is "I do not know". An
+    answer read off a note is
     compared with that note, because the note may not have held the answer and
     then the DM made one up. Everything is compared with `held` too, what the
     party has not reached: this call sees that and the DM never does.
@@ -3133,7 +3171,8 @@ def keep_made_up(playing: Playing, director: Director, beat: Beat,
                 lines = (director.adds(st.about, record, beat.reaction,
                                        **({"speaking": True} if about_them
                                           else {}))
-                         if record else [beat.reaction.strip()])
+                         if record else
+                         [x for x in [_with_news(beat.reaction)] if x])
             except Exception:  # a dead model must not end the session
                 playing.unsorted.append(st.about)
                 continue
