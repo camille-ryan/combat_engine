@@ -22970,7 +22970,9 @@ def a_chosen_weapon_proficiency_opens_the_weapon(out: Result) -> None:
         for seed in range(8):
             world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
             eid = chargen.spawn(world, chargen.Character(
-                cls="wizard", level=5, feats=list(feats)), (3, 3))
+                # Some races open a weapon of their own, and no feats at all
+                # means dealt ones: so a human, and a feat that opens none.
+                cls="wizard", level=5, race="r7", feats=list(feats)), (3, 3))
             kit = must(world.get(eid, Gear), "the character's gear")
             refs = {getattr(x, "ref", "") for x in
                     [*(kit.weapons or []), *(getattr(kit, "carried", ()) or [])]}
@@ -22983,7 +22985,7 @@ def a_chosen_weapon_proficiency_opens_the_weapon(out: Result) -> None:
              " and a different one on different seeds -- so the choice is"
              " drawn rather than fixed",
              f"{len(with_feat)} distinct: {sorted(with_feat)[:4]}")
-    out.that(not carried([]),
+    out.that(not carried(["f738"]),
              "and a wizard WITHOUT the feat gets none -- the control, since"
              " a wizard is not military-proficient by its class line",
              f"{sorted(carried([]))[:4]}")
@@ -99714,7 +99716,8 @@ def a_hero_is_the_same_in_every_fight(out: Result) -> None:
     the card they bring, and took a second when the hero stood on the board.
     """
     from combat_engine import chargen
-    from combat_engine.engine import World
+    from combat_engine.engine import Build as BuildState
+    from combat_engine.engine import Encounter, World
     from combat_engine.engine.components import Powers
     from combat_engine.engine.events import Bus
     from combat_engine.engine.grid import Grid
@@ -99755,18 +99758,32 @@ def a_hero_is_the_same_in_every_fight(out: Result) -> None:
              "both dealers record the same choices for the same hero",
              f"{forked} with a race's choice; apart {apart[:1]}")
 
+    # Looked for and not named: which heroes trade moves with every new feat.
     short, traded = [], 0
-    for cls, seed in (("ardent", 0), ("avenger", 0), ("druid", 7),
-                      ("invoker", 2), ("monk", 1)):
+    for cls, seed in ((c, s) for s in range(6) for c in chargen.CLASSES):
+        if traded >= 8:
+            break
         sheet = maker.dealt(cls, level=10, seed=seed)
-        traded += sum(c.startswith("traded:") for c in sheet.choices)
+        trades = sum(c.startswith("traded:") for c in sheet.choices)
+        if not trades:
+            continue
+        traded += trades
         party = Party.of([cls], level=10, seed=seed).sheets[0]
         if party.choices != sheet.choices:
             apart.append((cls, seed, party.choices, sheet.choices))
-        lost = [p for p in sheet.powers if p not in stood(sheet.character, 1)]
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        # Another sort of feat trades one power for one of the player's choosing, once
+        # the fight starts: gone is right if the other one came.
+        Encounter(world).start()
+        known = world.need(eid, Powers).known
+        fair = {gone for c in world.need(eid, BuildState).choices
+                if c.startswith("swapped:")
+                for gone, _, came in [c.split(":", 2)[2].partition("+")] if came in known}
+        lost = [p for p in sheet.powers if p not in known and p not in fair]
         if lost:
             short.append((cls, lost))
-    out.that(traded == 5 and not short,
+    out.that(traded >= 8 and not short,
              "a hero whose feat took a power has all the rest on the board",
              f"{traded} traded, short {short}")
     out.that(not apart, "and both dealers write down what it took", str(apart[:1]))
@@ -101821,7 +101838,9 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                     # one a blow away from dead, so it is the better target.
                     reach = {e: distance_between(w, me, e) for a in options
                              if a.available and (a.kind == "charge" or D._is_attack(a.ref))
-                             for e in a.targets if e in enemies(w, me)}
+                             for e in a.targets if e in enemies(w, me)
+                             # One already down is not the nearest to attack.
+                             and (up := w.get(e, Health)) is not None and up.hp > 0}
                     if len(set(reach.values())) > 1:
                         far = max(reach, key=lambda e: (reach[e], e))
                         soft = w.get(far, Health)
@@ -103622,6 +103641,7 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
     """
     from dataclasses import asdict
 
+    from combat_engine import chargen
     from combat_engine.story import Party
     from combat_engine.story import maker as mk
 
@@ -103638,6 +103658,21 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
                 for k in asdict(sheet) if asdict(sheet)[k] != asdict(made)[k]
             ),
         )
+
+    # **Every class, and not one party.** The two dealers gave one hero in five
+    # different feats while the four above agreed.
+    apart, asked = [], 0
+    for cls in chargen.CLASSES:
+        for level, seed in ((1, 0), (2, 7), (4, 8), (10, 2), (10, 5)):
+            dealt = Party.of([cls], level=level, seed=seed).sheets[0]
+            made = mk.dealt(cls, level=level, seed=seed)
+            asked += 1
+            if asdict(made) != asdict(dealt):
+                apart.append((cls, level, seed, [
+                    k for k, v in asdict(dealt).items() if asdict(made)[k] != v]))
+    out.that(not apart and asked >= 100,
+             "**and so do both dealers for every class**, at four levels",
+             f"{len(apart)} of {asked} differ: {apart[:3]}")
 
     # **A character the swap actually moves.** The four above do not exercise
     # `power_swap` at all -- a feat that hands over a card takes one back, and
@@ -169899,11 +169934,15 @@ def a_dealt_hero_can_make_its_powers(out: Result) -> None:
                  f"a feat's weapon goes on the belt when it would cost a power"
                  f" -- {why}",
                  f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
-    arms = [replace(P["w3610"])]
-    belt = chargen.outfit(arms, [replace(P["w3623"])], [], spent={"w3623"})
-    out.that([w.ref for w in arms] == ["w3623"],
-             "and in the hand when it costs none and is the better weapon",
-             f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
+    for extra, held, why in (
+            ("w3650", "w3650", "and in the hand when it costs none and is the better"
+                               " weapon"),
+            ("w3623", "w3610", "but not over a longsword, which does as much held in"
+                               " two hands and hits as often")):
+        arms = [replace(P["w3610"])]
+        belt = chargen.outfit(arms, [replace(P[extra])], [], spent={extra})
+        out.that([w.ref for w in arms] == [held], why,
+                 f"held {[w.ref for w in arms]}, belt {[w.ref for w in belt]}")
 
     arms = [replace(P["w3678"]), replace(chargen.KI_FOCUS)]
     belt = chargen.outfit(arms, [replace(P["w3661"])], [], spent={"w3661"})
@@ -178375,8 +178414,10 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     board wrong and reads as a broken engine.
     """
     from pathlib import Path
+    from unittest.mock import patch
 
     from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
     from combat_engine.story import Party
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
@@ -178396,9 +178437,9 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     EAST = {"what": "the east door", "skill": "thievery", "dc": 12,
             "action": "minor"}
 
-    def played(obstacles: list[dict]) -> tuple[set[str], int, list[str]]:
+    def played(obstacles: list[dict], seed: int = 7) -> tuple[set[str], int, list[str]]:
         module = mod.parse(fight(obstacles), Path("<driver>"))
-        campaign = run_mod.begin(module, seed=7)
+        campaign = run_mod.begin(module, seed=seed)
         step = run_mod.step(campaign, module, record=False)
         worked = {what for _who, what, _skill, _ok in step.obstacle_rolls}
         return (worked, step.obstacle_unreachable,
@@ -178414,14 +178455,34 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     )
 
     # -- and now located at opposite ends ---------------------------------
-    worked, refused, said = played([
-        {**WEST, "position": "west"}, {**EAST, "position": "east"}])
+    # A fight can end with both doors worked, by somebody beside each. So ask where
+    # each one stood when they tried, by measuring and not by the code's own test.
+    tries: list[tuple[str, int]] = []
+    real = run_mod._obstacle_try
+
+    def watched(encounter, scene, floor, actor, step, *rest) -> None:  # noqa: ANN001, ANN002
+        before = len(step.obstacle_rolls)
+        at = encounter.world.get(actor, Position)
+        real(encounter, scene, floor, actor, step, *rest)
+        for _who, what, _skill, _ok in step.obstacle_rolls[before:]:
+            band = area(encounter.world, "west" if "west" in what else "east")
+            tries.append((what, min(distance(at.square, sq) for sq in band)))
+
+    located = [{**WEST, "position": "west"}, {**EAST, "position": "east"}]
+    alone = 0
+    with patch.object(run_mod, "_obstacle_try", watched):
+        for seed in range(1, 9):
+            alone += len(played(located, seed)[0]) == 1
+    near = mod.parse(fight(located), Path("<driver>")).scene("hall").obstacles[0].reach
     out.that(
-        len(worked) == 1,
-        "located at opposite ends, a turn works ONE of the two doors -- the "
+        len({what for what, _far in tries}) == 2 and all(far <= near for _what, far in tries),
+        "located at opposite ends, **nobody works a door they are not beside** -- the "
         "finding as filed: two doors in one room are told apart",
-        f"worked {sorted(worked)}",
+        f"reach {near}, tries {tries}",
     )
+    out.that(alone > 0, "so there are fights where only one of the two is worked",
+             f"{alone} of 8")
+    worked, refused, said = played(located)
     out.that(
         refused > 0,
         "and the other is refused and counted, not silently skipped",

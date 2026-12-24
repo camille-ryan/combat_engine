@@ -475,27 +475,22 @@ def interview(
                              scores=chose, race_up=race_up)
 
     # -- feats -------------------------------------------------------------
-    dealt_feats = chargen.feats_for(
-        cls, level, build,
-        Random(f"{seed}:{cls}:{build.name}:feats"), list(hand), race,
-    )
-    taken: list[str] = []
     meant_feats: list[str] = []
-    for slot in range(chargen.feat_slots(level, race)):
-        legal = ranking.legal_feats(cls, level, build, race, taken, like=like)
+
+    def pick_the_feat(slot: int, want: str, held: list[str]) -> str:
+        """A player may take any feat the hero can have by now, dealt or not."""
+        legal = ranking.legal_feats(cls, level, build, race, held, like=like)
         found = ranking.feat_options(legal, cls, build, list(hand))
-        ranked = [o for o in _ranked(found, limit=show) if o.ref not in taken]
+        ranked = _ranked(found, limit=show)
         fitting = frozenset(o.ref for o in ranked)
         if show is None:
             # The ranker leaves out what pays off through a weak ability. A
             # player is shown those as well, last.
-            ranked += [Option(ref=r) for r in legal
-                       if r not in fitting and r not in taken]
-        want = dealt_feats[slot] if slot < len(dealt_feats) else ""
-        if want in legal and want not in [o.ref for o in ranked]:
+            ranked += [Option(ref=r) for r in legal if r not in fitting]
+        if want and want not in [o.ref for o in ranked]:
             ranked.insert(0, Option(ref=want, why="what you would be dealt"))
         if not ranked:
-            break
+            return ""
         question = Question(
             key="feat",
             prompt=f"Feat {slot + 1} of {chargen.feat_slots(level, race)}?",
@@ -504,9 +499,15 @@ def interview(
             many=True,
             suits=fitting,
         )
-        taken.append(ranked[answer(question)].ref)
+        took = ranked[answer(question)].ref
         if question.meant:
-            meant_feats.append(taken[-1])
+            meant_feats.append(took)
+        return took
+
+    taken = chargen.feats_for(
+        cls, level, build, Random(f"{seed}:{cls}:{build.name}:feats"), list(hand),
+        race, like=like, choose=pick_the_feat,
+    )
 
     # **The same swap `spawn` and `Party.of` both make.** A feat that hands
     # over a card takes one back, so a hand pinned before the swap is a hand

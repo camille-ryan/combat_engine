@@ -8704,9 +8704,14 @@ def feats_for(
     cls: str, level: int = 1, build: Build | None = None,
     rng: Random | None = None, powers: list[str] | None = None,
     race: str = "", skills: Sequence[str] = (), worships: str = "",
-    options: Sequence[str] = (),
+    options: Sequence[str] = (), like: Character | None = None,
+    choose: Callable[[int, str, list[str]], str] | None = None,
 ) -> list[str]:
     """The feats this character has taken, drawn like its powers are.
+
+    `choose` is a person taking the slot instead: it is told which slot, what would
+    be dealt, and everything held so far, and answers with a feat or nothing. So the
+    dealer and the hero maker ask one function. `like` is `legal_feats`'s.
 
     Only feats that are **written**, that are not a card some other feat hands
     over, and whose prerequisite this character **meets** -- so the draw cannot
@@ -8751,10 +8756,12 @@ def feats_for(
         # character so far"*, and the options are part of "so far".
         legal = legal_feats(cls, at, build, race_ref, taken=held + taken,
                             skills=skills, worships=worships,
-                            options=options)
-        if not legal:
+                            options=options, like=like)
+        dealt = _one_feat(legal, cls, build, pick, held) if legal else ""
+        took = choose(len(taken), dealt, held + taken) if choose else dealt
+        if not took:
             break
-        taken.append(_one_feat(legal, cls, build, pick, held))
+        taken.append(took)
     return sorted(taken)
 
 
