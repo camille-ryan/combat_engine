@@ -35,39 +35,66 @@ So it is mostly a fix for heroes. 24 fights is few, so these are rough.
 
 ## So: the same moment, played both ways
 
-There is no set of saved situations in the repo yet, so this makes one.
+`scripts/moments.py` does it, for any two AIs. The old AI plays both sides of a fight. The
+new one is asked at every choice too. Where they differ is a moment.
 
-1. Play fights with the AI as it is. Stop where the two answers differ. That moment is a
-   situation. At most two from one fight, so no fight counts too much.
-2. From there play on both ways: one takes the first answer, one the second. After that
-   choice, each side of the pair uses its own rule for that creature's team. The other team
-   uses the AI as it is.
-3. Do it 20 times each way with new dice, the same 20 for both ways.
-4. Stop at the end of the creature's next turn, or when the fight ends. Its next turn is
-   counted because the old AI's extra pay was for exactly that turn.
+1. Pick at most one hero moment and one monster moment from a fight, by chance. So no two
+   moments of a side share a fight.
+2. Play on from there both ways. The new way, the side whose turn it was uses the new AI
+   from that choice on. The other side uses the old AI both ways.
+3. 20 plays each way, on the same 20 sets of dice.
+4. **Short count**: stop where that creature's next turn ends, or when the fight does. The
+   old AI's extra pay was for exactly that turn.
 
-**What decides:** hit points taken off the other team, less those lost by its own, as a share
-of an ordinary creature's hit points at that level. Averaged over the 20, then over the
-situations. The likely range is worked out over situations, not over plays.
+**The score**: hit points taken off the other team, less those lost by its own. 100 is an
+ordinary creature of that level. A minion counts as 25. The range is worked out over
+moments, not plays.
 
-**Also shown, deciding nothing:** creatures dropped on each team, by role, and by what the
-charge became.
+**Shown apart, never mixed in**: anybody dropped, encounter and daily powers spent, and
+conditions laid, for each team. Then the score by level and by role.
 
 | | |
 |---|---|
-| Heroes | 200 situations, spread evenly over levels 1, 5 and 10 |
-| Monsters | 100. They change less often, so they are dearer to find |
+| Heroes | 200 moments, spread evenly over levels 1, 5 and 10 |
+| Monsters | 100, the same way |
 | Seeds | 33,000,000 up, by 100. None are added afterwards |
 | Where | the desktop, on the copy frozen after the next batch |
 
-**Can this see it?** Not known yet. The first 20 hero situations say how much they vary. They
-are used only for that, are not in the result, and come from seeds 34,000,000 up. If a gap of
-a quarter of a turn's work can't be seen with 200, that is said before the rest is played.
+## First, 20 trial moments
 
-**What it can't say:** whether days are won more often, or anything that pays off later than
-the next turn.
+20 hero and 20 monster moments, from seeds 34,000,000 up. They are not in the result.
 
-* Better than its range: the fix goes in.
-* Worse than its range: it does not, and the changed choices are read one by one.
-* Inside it: "too few to tell". Then it is Control's call, with the four wizard charges on
-  #2084 as the reason to want it.
+* They say how much moments vary, so how small a gap 200 and 100 can show. That is written
+  here before the rest is played.
+* They are also played to the end of the fight. If the short count and the long one point
+  opposite ways, Control hears before the 200 are played.
+
+## What counts as better, written before the run
+
+Heroes and monsters are judged apart, on the short count's score.
+
+| | |
+|---|---|
+| Better | above 0 by more than its range |
+| Worse | below 0 by more than its range |
+| Can't tell | anything else |
+
+* **Worse for either side: it does not go in**, and the changed choices are read one by one.
+* **Anything else: it goes in.** Control's rule for this one: if it isn't worse it goes in,
+  because charging when a plain attack is better is a fault by itself. "Can't tell" is still
+  reported as "can't tell", with the smallest loss the run could have missed.
+* The other lines decide nothing. If one is clearly worse, that is said beside the result.
+
+**What it can't say:** whether days are won more often, or anything that pays off after the
+short count ends.
+
+## Is the tool telling the truth?
+
+Tried on `1978bf6e`, seeds 61,000,000 up, before any trial moment was played.
+
+* Asking the second AI does not change the fight: 2 of 2 fights the same as without it.
+* Two commits with the same AI never differ: 0 of 250 choices.
+* The same choice played twice on the same dice comes out the same, 3 of 3. New dice do not.
+* An AI that picks its worst choice scores far worse: heroes -70, give or take 54, over 5
+  moments. Monsters -40, give or take 42, over 6. 3 of its 48 plays ran past their time. In
+  the one read, it could delay for ever. They are counted out loud.
