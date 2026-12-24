@@ -19,10 +19,10 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -32,7 +32,7 @@ from combat_engine.story.module import ModuleError
 from combat_engine.story.save import SaveError
 
 from . import day as day_mode
-from . import dto, render, replay
+from . import dto, render, replay, restart
 from . import hero as hero_mode
 from . import story as story_mode
 from .session import SESSIONS, Session
@@ -42,6 +42,7 @@ from .wire import names_enabled
 WEB = Path(__file__).resolve().parents[3] / "web"
 
 app = FastAPI(title="combat-engine")
+app.include_router(restart.router)
 
 
 class NewRecording(BaseModel):
@@ -750,7 +751,10 @@ class Said(BaseModel):
 def _story(story_id: str) -> story_mode.Story:
     found = STORIES.get(story_id)
     if found is None:
-        raise HTTPException(404, f"no story {story_id}")
+        try:
+            found = story_mode.reopen(story_id, director=_director)
+        except (OSError, ModuleError, SaveError, ValueError) as exc:
+            raise HTTPException(404, f"no story {story_id}") from exc
     return found
 
 
@@ -879,9 +883,19 @@ def save_hero(body: NewHero) -> dict[str, object]:
     return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name)
 
 
+class Pages(StaticFiles):
+    """The page's own files, asked for again each time. A browser may otherwise
+    keep an old one, and a restart would leave half a page behind. #2025."""
+
+    def file_response(self, *args: Any, **kw: Any) -> Response:
+        sent = super().file_response(*args, **kw)
+        sent.headers["cache-control"] = "no-cache"
+        return sent
+
+
 if WEB.exists():
     # Mounted at the root, with `html=True` so `/` serves index.html. The
     # page asks for `./app.js` and `./style.css` relative to itself, so a
     # prefix here would break both. Registered last: the API routes above
     # are matched first.
-    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+    app.mount("/", Pages(directory=WEB, html=True), name="web")

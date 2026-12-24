@@ -42,6 +42,7 @@ import {
   withNames,
 } from "./board.js";
 import { clear, div, refusal } from "./dom.js";
+import { kept, onRestart, putBack } from "./restart.js";
 import { createStage } from "./stage.js";
 
 // Tells index.html this module resolved and ran. Without it, a module that
@@ -1672,7 +1673,8 @@ async function openEncounter(encounterId) {
   connect();
 }
 
-async function start() {
+/** `again` is the fight a restart ended: the same one, from its first turn. */
+async function start(again = null) {
   if (stream) {
     stream.close();
     stream = null;
@@ -1697,7 +1699,7 @@ async function start() {
   renderDay();
   say("Starting encounter…");
   try {
-    state = await postJSON("/api/encounter", encounterBody());
+    state = await postJSON("/api/encounter", { ...encounterBody(), ...again });
   } catch (e) {
     say(`Could not start an encounter: ${e.message}`, "bad");
     return;
@@ -1909,4 +1911,20 @@ cfg.form.addEventListener("submit", (ev) => {
   start();
 });
 
-start();
+onRestart({
+  loses: () => {
+    if (day && !day.finished) return "You are in a day of fights. It would start over from the first one.";
+    return state?.status === "active" ? "You are in a fight. It would start over from its first turn." : "";
+  },
+  keeps: () => ({
+    fight: day || !state ? null : { seed: state.seed },
+    scales: [...cfg.dayScales.querySelectorAll(".leg-scale")].map((i) => i.value),
+  }),
+});
+const typed = ["level", "party", "enemies", "seed", "scale", "day-on"];
+putBack(typed).then(() => {
+  cfg.dayScales.querySelectorAll(".leg-scale").forEach((box, i) => {
+    box.value = kept?.page.scales[i] ?? box.value;
+  });
+  start(kept?.page.fight);
+});

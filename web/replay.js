@@ -14,6 +14,7 @@ import * as anim from "./anim.js";
 import { renderBoard, renderOrder, withNames } from "./board.js";
 import { choiceCard, hideCard, moveCard, showCard } from "./card.js";
 import { clear, div, refusal } from "./dom.js";
+import { putBack } from "./restart.js";
 import { createStage } from "./stage.js";
 
 const el = {
@@ -337,4 +338,5 @@ createStage({
 
 refreshList()
   .then((all) => (all.length ? open(all[0].name) : say("nothing recorded yet")))
+  .then(() => putBack(["pick"]))
   .catch((err) => say(String(err.message || err), "bad"));

@@ -340,6 +340,7 @@ sizes where a win rate is still noise.
 | `replay.py` | the regression net over `fixtures/`; `record`, `verify` |
 | `api_smoke.py` | play an encounter over HTTP |
 | `browser.py` | drive the real page in headless Chromium |
+| `restart.py` | restarts the running game by asking first: every open page counts down and can say not now. `--why`, `--port`. Use it for any restart of a game somebody may be playing |
 | `spec.py` | the sanitised brief handed to an author |
 | `shapes.py` | what each monster looks like and how that is known; `--find` searches your books for the weak ones. Not in `check.py`: run it when books are added |
 | `vocab.py` | the generated `Cast` surface — the authority on what exists; `--find` searches docstrings |
