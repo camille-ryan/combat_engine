@@ -147841,6 +147841,53 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
              "**and so is one that applies to that attack and no other**",
              f"{before}, kept {after}, fresh {fresh}")
 
+    # There and back again, with nothing cleared: each state keeps its own worth. #2047.
+    T.clear()
+    named[0] = False
+    body.hp = body.max_hp
+    kept()
+    apart = T.row_damage(w, me, "mba")
+    named[0] = True
+    out.that(not kept() and T.row_damage(w, me, "mba") == after != apart,
+             "changed, it is not handed the worth of the state before", f"{apart} {after}")
+    named[0] = False
+    out.that(kept() and T.memo(w, T.ROWS)[me, "mba"] == apart,
+             "**changed back, it has its old worth without asking again**", f"{apart}")
+    named[0] = True
+    out.that(kept() and T.memo(w, T.ROWS)[me, "mba"] == after,
+             "and so does the other state, the second time", f"{after}")
+    out.that(len(T.memo(w, T.STATES)[me]) == 1, "and each state is put by only once",
+             f"{len(T.memo(w, T.STATES)[me])}")
+
+    # The old worths come back without the board they were tried on, so what has not
+    # been asked yet has to build one. It read a stance as worth nothing.
+    def gone_and_back() -> None:
+        named[0] = False
+        kept()
+        for ref in T.swings(w, me):
+            T.row_damage(w, me, ref)
+        named[0] = True
+        kept()
+        named[0] = False
+        kept()
+
+    gone_and_back()
+    out.that(kept() and me not in T.memo(w, T.BOARDS),
+             "premise: the worth is back and the board is not")
+    late = T.stance_gain(w, me, "p12662")
+    gone_and_back()
+    try:
+        far: float | str = T.lands_from(w, me, "mba", 3)
+    except KeyError as why:
+        far = f"KeyError {why}"
+    T.clear()
+    kept()
+    now = T.stance_gain(w, me, "p12662"), T.lands_from(w, me, "mba", 3)
+    out.that(late == now[0] > 0,
+             "**a stance first asked about then is worth what it is worth afresh**",
+             f"{late}, fresh {now[0]}")
+    out.that(far == now[1], "and so is a blow at somebody farther off", f"{far}, fresh {now[1]}")
+
 
 def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
     """Asked in one round, with a hero walking up to the target in between.
@@ -147966,6 +148013,91 @@ def the_ai_prices_a_round_by_the_powers_still_unspent(out: Result) -> None:
     T.keep_up(w)
     out.that(bool(kept) and T.memo(w, T.ROUND_OF) == kept,
              "with nothing spent, what was worked out is kept", f"{len(kept)} kept")
+
+
+def a_round_is_priced_the_same_with_hopeless_attacks_skipped(out: Result) -> None:
+    """The best attack is found without the exact chance to hit of every one. #2047.
+
+    An attack that would not be the best even if it never missed is skipped. Asked
+    of everybody in two real fights, held back in different ways, against the same
+    question with nothing skipped.
+    """
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.query import creatures
+    from combat_engine.policy import install, take_turn, threat
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    T: Any = threat
+    pins = (None, T.Pinned(weakened=True), T.Pinned(attack=-5), T.Pinned(no_standard=True),
+            T.Pinned(cannot_move=True))
+    asked, posed, wrong, over = [0], 0, [], []
+    pairs = 0
+    exact, most = T.expected_vs, T._at_most
+
+    def counted(*a: Any, **k: Any) -> float:
+        asked[0] += 1
+        return exact(*a, **k)
+
+    def compare(w: Any) -> int:
+        nonlocal posed, pairs
+        full = 0
+        for eid in creatures(w):
+            for pin in pins:
+                for anywhere in (False, True):
+                    quick = T._per_round(w, eid, pin, anywhere=anywhere)
+                    was = asked[0]
+                    T._at_most = lambda *_: float("inf")
+                    try:
+                        slow = T._per_round(w, eid, pin, anywhere=anywhere)
+                    finally:
+                        T._at_most = most
+                    full += asked[0] - was
+                    asked[0] = was
+                    posed += slow > 0
+                    if quick != slow:
+                        wrong.append((eid, pin, anywhere, quick, slow))
+            for ref in T.swings(w, eid):
+                for foe in creatures(w):
+                    if foe != eid:
+                        pairs += 1
+                        got, top = exact(w, eid, ref, foe), most(w, eid, ref, foe)
+                        if got > top + 1e-9:
+                            over.append((ref, foe, got, top))
+        return full
+
+    full = 0
+    T.expected_vs = counted
+    try:
+        for seed, level in ((21, 5), (22, 10)):
+            fielded = story.field_encounter(seed, level)
+            w = fielded.world
+            w.paradigm = fielded.paradigm
+            enc, pol = Encounter(w), DoctrinePolicy()
+            install(w, enc, {}, default=pol)
+            enc.start()
+            while not enc.finished and w.round <= 3:
+                me = w.turn
+                if me is None:
+                    break
+                # Only the comparison is counted, not the turn.
+                T.expected_vs = exact
+                take_turn(w, enc, me, pol)
+                enc.advance()
+                T.expected_vs = counted
+                T.keep_up(w)
+                if enc.index % 3 == 0:
+                    full += compare(w)
+    finally:
+        T.expected_vs, T._at_most = exact, most
+    out.that(posed >= 200, "rounds were priced, in two fights", f"{posed}")
+    out.that(not wrong, "**skipping never changes what a round is worth**",
+             f"{len(wrong)} of {posed}, first {wrong[:1]}")
+    out.that(pairs >= 200 and not over,
+             "no attack is ever worth more than it would be if it never missed",
+             f"{len(over)} of {pairs}, first {over[:1]}")
+    out.that(asked[0] * 4 < full * 3, "and it asks for at least a quarter fewer",
+             f"{asked[0]} against {full}")
 
 
 def a_row_is_asked_about_every_event_its_trigger_names(out: Result) -> None:
@@ -186780,6 +186912,10 @@ DRIVERS = {
     "prices_follow_spent_powers": (
         the_ai_prices_a_round_by_the_powers_still_unspent,
         "a creature that has used up its best power is priced without it at once (#2088)",
+    ),
+    "hopeless_attacks_are_skipped": (
+        a_round_is_priced_the_same_with_hopeless_attacks_skipped,
+        "an attack that could not be the best is skipped, and the price is the same (#2047)",
     ),
     "only_who_could_answer": (
         a_row_is_asked_about_every_event_its_trigger_names,

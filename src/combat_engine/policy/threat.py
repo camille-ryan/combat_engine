@@ -201,6 +201,8 @@ STANCES = "stances"
 #: Above any id a fight reaches.
 STRANGER = 1_000_000
 PUSH = "push"
+#: What a creature was worth in each state it has left.
+STATES = "states"
 SEEN = "seen"
 VS = "vs"
 ROUND_OF = "round_of"
@@ -276,6 +278,27 @@ def _condition(world: Any, eid: int) -> tuple:
     )
 
 
+def _put_by(world: Any, eid: int, was: tuple, now: tuple) -> None:
+    """Swap what a creature's rows were worth for what they were worth the last time it
+    was as it is now, or for nothing. Two in five changes only undo one: down and up
+    again, a stance and back. #2047.
+    """
+    states = memo(world, STATES).setdefault(eid, [])
+    mine: dict[str, dict] = {}
+    for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
+        store = memo(world, which)
+        mine[which] = {k: store.pop(k) for k in [k for k in store if k[0] == eid]}
+    # Not the board it was tried on: that is big, and only wanted for a new price.
+    memo(world, BOARDS).pop(eid, None)
+    states.append((was, mine))
+    for i, (then, theirs) in enumerate(states):
+        if then == now:
+            for which, kept in theirs.items():
+                memo(world, which).update(kept)
+            del states[i]
+            break
+
+
 def keep_up(world: Any) -> None:
     """Forget what has gone old: what a creature's rows are worth once it has changed,
     and what depends on where everybody is once somebody has moved.
@@ -306,11 +329,7 @@ def keep_up(world: Any) -> None:
     for eid in creatures(world):
         now = _condition(world, eid)
         if seen.get(eid, now) != now:
-            for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
-                store = memo(world, which)
-                for key in [k for k in store if k[0] == eid]:
-                    del store[key]
-            memo(world, BOARDS).pop(eid, None)
+            _put_by(world, eid, seen[eid], now)
             moved = True
         seen[eid] = now
     if moved:
@@ -480,6 +499,18 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         # instrument counts these separately rather than letting them hide.
         return None
     return w, me, foe
+
+
+def _bench(world: Any, eid: int) -> tuple[Any, int, int] | None:
+    """The creature's measuring board, built if there is none. Its prices can be there
+    without it: they come back with an old state and the board does not. #2047."""
+    boards = memo(world, BOARDS)
+    made = boards.get(eid)
+    if made is None:
+        made = board(world, eid)
+        if made is not None:
+            boards[eid] = made
+    return made
 
 
 def unarmed(world: Any, eid: int) -> bool:
@@ -723,14 +754,10 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
     if not _runnable(ref):
         store[key] = 0.0
         return 0.0
-    boards = memo(world, BOARDS)
-    made = boards.get(eid)
+    made = _bench(world, eid)
     if made is None:
-        made = board(world, eid)
-        if made is None:
-            store[key] = 0.0
-            return 0.0
-        boards[eid] = made
+        store[key] = 0.0
+        return 0.0
     w, me, foe = made
     scrub(w, me, foe)
     # After `scrub`, which puts the board back and does not sweep zones.
@@ -766,10 +793,11 @@ def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
     key = (eid, ref, gap)
     got = store.get(key)
     if got is None:
-        w, me, foe = memo(world, BOARDS)[eid]
+        made = _bench(world, eid)
         x, y = HOME[0]
         got = 0.0
-        if x + gap < w.grid.width:
+        if made is not None and x + gap < made[0].grid.width:
+            w, me, foe = made
             scrub(w, me, foe)
             _pose_the_feature(w, me, ref)
             place(w, foe, (x + gap, y))
@@ -797,8 +825,8 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
     if got is not None:
         return got
     rows = [r for r in swings(world, eid) if row_damage(world, eid, r) > 0]
-    made = memo(world, BOARDS).get(eid)
-    if not rows or made is None or not _runnable(ref):
+    made = _bench(world, eid) if rows else None
+    if made is None or not _runnable(ref):
         store[key] = 0.0
         return 0.0
     w, me, foe = made
@@ -936,12 +964,9 @@ def row_verdict(world: Any, eid: int, ref: str) -> str:
         # running anything, which is what "the header is data" is for.
         if getattr(row, "on", None) is not None:
             return NEEDS_TRIGGER
-        made = memo(world, BOARDS).get(eid)
+        made = _bench(world, eid)
         if made is None:
-            made = board(world, eid)
-            if made is None:
-                return UNEVALUABLE
-            memo(world, BOARDS)[eid] = made
+            return UNEVALUABLE
         w, me, foe = made
         scrub(w, me, foe)
         before = len(w.bus._subs)
@@ -1061,14 +1086,10 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
     if not _runnable(ref):
         store[key] = ()
         return ()
-    boards = memo(world, BOARDS)
-    made = boards.get(eid)
+    made = _bench(world, eid)
     if made is None:
-        made = board(world, eid)
-        if made is None:
-            store[key] = ()
-            return ()
-        boards[eid] = made
+        store[key] = ()
+        return ()
     w, me, foe = made
     scrub(w, me, foe)
     try:
@@ -1136,13 +1157,9 @@ def _baseline_hit(world: Any, eid: int, ref: str) -> float | None:
     key = (eid, ref, "to hit")
     if key in store:
         return store[key]
-    boards = memo(world, BOARDS)
-    made = boards.get(eid)
+    made = _bench(world, eid)
     if made is None:
-        made = board(world, eid)
-        if made is None:
-            return None
-        boards[eid] = made
+        return None
     w, me, foe = made
     # Whatever was tried last may have left something that helps or hinders.
     scrub(w, me, foe)
@@ -1339,6 +1356,33 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     """`expected_vs` without the memo. Split so the cache has one entry point."""
     from combat_engine.engine.dsl import get
 
+    dmg = _against(world, eid, ref, target)
+    if dmg <= 0:
+        return 0.0
+    p = get(ref)
+    live = p.hit_chance(world, eid, target) if p is not None else None
+    base = _baseline_hit(world, eid, ref)
+    if live is None or base is None or base <= 0:
+        return dmg
+    if attack:
+        live = min(0.95, max(0.05, live + attack / 20))
+    return dmg * live / base
+
+
+def _at_most(world: Any, eid: int, ref: str, target: int) -> float:
+    """What `expected_vs` could not beat: the same row if it never missed. It skips the
+    chance to hit, which is most of the cost. #2047."""
+    dmg = _against(world, eid, ref, target)
+    if dmg <= 0:
+        return 0.0
+    base = _baseline_hit(world, eid, ref)
+    return dmg if base is None or base <= 0 else max(dmg, dmg / base)
+
+
+def _against(world: Any, eid: int, ref: str, target: int) -> float:
+    """What the row deals to this target's defences, before its chance to hit."""
+    from combat_engine.engine.dsl import get
+
     dmg = row_damage(world, eid, ref)
     if dmg <= 0:
         return 0.0
@@ -1351,17 +1395,7 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
             now = _at_once(world, eid, ref)
             dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
-    dmg = after_defences(world, target, row_types(ref), dmg)
-    if dmg <= 0:
-        return 0.0
-    p = get(ref)
-    live = p.hit_chance(world, eid, target) if p is not None else None
-    base = _baseline_hit(world, eid, ref)
-    if live is None or base is None or base <= 0:
-        return dmg
-    if attack:
-        live = min(0.95, max(0.05, live + attack / 20))
-    return dmg * live / base
+    return after_defences(world, target, row_types(ref), dmg)
 
 
 @dataclass(frozen=True)
@@ -1573,7 +1607,7 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
     if not foes:
         return 0.0
     speed = _speed_under(world, eid, pin)
-    best = 0.0
+    tries: list[tuple[float, float, str, int]] = []
     for ref in swings(world, eid):
         p = get(ref)
         if p is None or p.reach is None or p.reach.kind == "personal":
@@ -1590,14 +1624,18 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
                 continue
             if not anywhere and distance(stand, them.square) > span:
                 continue
-            got = expected_vs(world, eid, ref, target,
-                              attack=pin.attack if pin else 0)
-            if area:
-                got *= min(area_bodies(p.reach.kind, p.reach.size), len(foes))
-            if pin is not None and pin.weakened:
-                got /= 2        # `Rules.weakened`: the damage it deals is halved
-            best = max(best, got)
-    return best
+            times = min(area_bodies(p.reach.kind, p.reach.size), len(foes)) if area else 1
+            tries.append((_at_most(world, eid, ref, target) * times, times, ref, target))
+    # Likeliest first, and stop once nothing left could be better.
+    tries.sort(key=lambda t: -t[0])
+    best = 0.0
+    for top, times, ref, target in tries:
+        if top <= best:
+            break
+        got = expected_vs(world, eid, ref, target, attack=pin.attack if pin else 0) * times
+        best = max(best, got)
+    # `Rules.weakened`: the damage it deals is halved
+    return best / 2 if pin is not None and pin.weakened else best
 
 
 def potential(world: Any, eid: int) -> float:
