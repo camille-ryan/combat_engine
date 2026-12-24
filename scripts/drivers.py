@@ -23556,6 +23556,303 @@ def themes_start_with_a_feature(out: Result) -> None:
                  "x7_915: it leaves when the hero dies")
 
 
+def themes_give_more_at_levels_five_and_ten(out: Result) -> None:
+    """What a theme gives at levels 5 and 10 comes at that level and no sooner,
+    however the hero got there, and does what the page says. #2011."""
+    import json
+    from dataclasses import asdict, replace
+
+    from combat_engine import chargen
+    from combat_engine.chargen import themes
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Grid, Rng, World
+    from combat_engine.engine.components import Defences, Health, Initiative, Powers
+    from combat_engine.engine.dsl import REGISTRY, usable, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import SavingThrow
+    from combat_engine.engine.query import defence, squares
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, DamageType, Defense, Team
+    from combat_engine.story import Party, harvest, maker, save, table
+
+    # -- each comes at its level ---------------------------------------------
+    # The seven power cards a page hands over with a later feature.
+    cards = {"x7_866": (5, "p14185"), "x7_868": (10, "p14193"), "x7_876": (5, "p14221"),
+             "x7_877": (5, "p14227"), "x7_982": (5, "p16407"), "x7_1000": (5, "p16570"),
+             "x7_1019": (5, "p16679")}
+
+    def hand(theme: str, level: int) -> set[str]:
+        return set(chargen.loadout("fighter", level, theme=theme, who_chassis="weaponmaster"))
+
+    late = {t: [n for n in range(1, 11) if card in hand(t, n)] for t, (_, card) in cards.items()}
+    out.that(all(late[t] == list(range(at, 11)) for t, (at, _) in cards.items()),
+             "a card the page gives at level 5 or 10 is in no hand before it", str(late))
+    prose = sorted(r for r in REGISTRY if re.fullmatch(r"x7_\d+f(5|10)", r))
+    wrong = []
+    for ref in prose:
+        theme, _, at = ref.partition("f")
+        if (ref in hand(theme, int(at) - 1)) or (
+                (ref in hand(theme, int(at))) == bool(REGISTRY[ref].unfinished)):
+            wrong.append(ref)
+    out.that(len(prose) >= 60 and not wrong,
+             "and so is a feature printed as prose", f"{len(prose)} rows, wrong {wrong[:5]}")
+
+    # -- levelling up, and a save from before ----------------------------------
+    asked: list[str] = []
+
+    def usual(q: maker.Question) -> int:
+        asked.append(q.key)
+        return q.default
+
+    def climb(theme: str, answer: Callable[[maker.Question], int]) -> dict[int, list[str]]:
+        sheet = replace(maker.dealt("fighter", level=4, seed=3), theme=theme)
+        sheet.powers = [*sheet.powers, *themes.gives(theme, 4)]
+        seen = {4: list(sheet.powers)}
+        while sheet.level < 10:
+            sheet.grow(maker.level_up(sheet, answer, seed=3))
+            seen[sheet.level] = list(sheet.powers)
+        return seen
+
+    seen = climb("x7_990", usual)
+    with_theme, asked[:] = list(asked), []
+    climb("", usual)
+    out.that([n for n in seen if "x7_990f5" in seen[n]] == [5, 6, 7, 8, 9, 10]
+             and [n for n in seen if "x7_990f10" in seen[n]] == [10]
+             and with_theme == asked,
+             "a hero who levels up gets both, once each, and is asked nothing more for it",
+             f"{len(with_theme)} questions against {len(asked)}")
+    out.that(all(len(set(p)) == len(p) for p in seen.values()), "and holds nothing twice")
+
+    old = replace(maker.dealt("fighter", level=10, seed=3), theme="x7_1019")
+    old.powers = [p for p in old.powers if not p.startswith("x7_")] + ["p16679"]
+    young = replace(maker.dealt("fighter", level=2, seed=3), theme="x7_1019")
+    young.powers = [*young.powers, "p16679"]
+    bare = maker.dealt("fighter", level=10, seed=3)
+    empty = replace(bare, theme="x7_1019", powers=[])
+    party = Party(sheets=[old, young, bare, empty])
+    raw = json.loads(json.dumps([asdict(s) for s in party.sheets]))
+    back = [save._sheet(s) for s in raw]
+    again = [save._sheet(json.loads(json.dumps(asdict(s)))) for s in back]
+    out.that(back[0].powers == [*old.powers, "x7_1019f0", "x7_1019f10"],
+             "a saved hero past the level gets the feature and keeps the rest",
+             str(back[0].powers[-3:]))
+    out.that(back[1].powers == [*young.powers, "x7_1019f0"],
+             "one saved too early keeps the card it was given too soon, and gets nothing later")
+    out.that(back[2].powers == bare.powers and back[3].powers == []
+             and [s.powers for s in again] == [s.powers for s in back],
+             "one with no theme or no hand yet is left alone, and a second load adds nothing")
+
+    # -- what each does --------------------------------------------------------
+    def board(ref: str, *, have: bool = True, race: str = "r7", level: int = 0,
+              pin: str = "", spent: int | None = None) -> tuple[Any, int, int]:
+        theme, _, at = ref.partition("f")
+        world = World(Grid(24, 24), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character(
+            "fighter", level or max(int(at), 1), race=race, theme=theme,
+            choices_pinned=(f"option:{ref}:{pin}",) if pin else ()), (6, 6))
+        known = world.need(me, Powers).known
+        if ref not in known:
+            raise AssertionError(f"{ref} is not in the hand")
+        if not have:
+            known.remove(ref)
+        if spent is not None:
+            world.need(me, Health).surges = spent
+        foe = loader.spawn(world, "m75", (14, 6), team=Team.ENEMY)
+        Encounter(world).start()
+        return world, me, foe
+
+    # Read off each page, not off the rows.
+    skills: dict[str, tuple[int, str]] = {
+        "x7_851f10": (4, "arcana"),
+        "x7_852f10": (3, "arcana"),
+        "x7_853f5": (2, "insight religion"),
+        "x7_855f5": (2, "bluff insight"),
+        "x7_856f5": (2, "diplomacy intimidate"),
+        "x7_857f5": (2, "insight perception"),
+        "x7_860f10": (2, "diplomacy insight"),
+        "x7_862f10": (5, "streetwise"),
+        "x7_863f5": (2, "intimidate streetwise"),
+        "x7_864f10": (2, "intimidate streetwise"),
+        "x7_868f5": (2, "bluff stealth"),
+        "x7_869f5": (2, "history nature"),
+        "x7_870f10": (3, "intimidate"),
+        "x7_871f10": (2, "athletics intimidate"),
+        "x7_874f10": (2, "bluff stealth"),
+        "x7_885f5": (2, "nature perception"),
+        "x7_887f5": (2, "diplomacy streetwise"),
+        "x7_897f5": (2, "stealth thievery"),
+        "x7_898f5": (2, "perception"),
+        "x7_921f5": (2, "insight perception"),
+        "x7_924f5": (2, "bluff streetwise"),
+        "x7_935f5": (2, "diplomacy intimidate"),
+        "x7_938f5": (2, "bluff intimidate"),
+        "x7_940f5": (2, "diplomacy intimidate"),
+        "x7_943f5": (2, "intimidate"),
+        "x7_974f5": (2, "history religion"),
+        "x7_977f5": (2, "insight perception"),
+        "x7_979f5": (2, "arcana endurance"),
+        "x7_985f10": (2, "intimidate"),
+        "x7_987f5": (2, "dungeoneering"),
+        "x7_988f5": (2, "perception thievery"),
+        "x7_990f5": (2, "bluff diplomacy"),
+        "x7_990f10": (2, "streetwise"),
+        "x7_991f5": (2, "dungeoneering endurance"),
+        "x7_998f5": (2, "diplomacy intimidate"),
+        "x7_1005f5": (2, "bluff stealth"),
+        "x7_1006f5": (2, "acrobatics stealth"),
+        "x7_1008f5": (2, "endurance perception"),
+        "x7_1009f5": (2, "acrobatics athletics"),
+        "x7_1010f5": (2, "arcana bluff"),
+        "x7_1012f5": (2, "acrobatics athletics"),
+        "x7_1014f5": (2, "arcana stealth"),
+        "x7_1015f5": (2, "arcana religion"),
+        "x7_1018f5": (2, "bluff perception"),
+    }
+    names = sorted({w for _, words in skills.values() for w in words.split()}
+                   | {"heal"})
+    off = []
+    for ref, (amount, words) in skills.items():
+        (on, me, _), (no, him, _) = board(ref), board(ref, have=False)
+        gain = {n: modifier(on, me, n) - modifier(no, him, n) for n in names}
+        if gain != {n: amount if n in words.split() else 0 for n in names}:
+            off.append((ref, {n: v for n, v in gain.items() if v}))
+    out.that(len(skills) == 44 and not off,
+             "each skill bonus is the printed size, on the printed skills and no other",
+             f"{len(skills)} rows, wrong {off[:4]}")
+
+    four = (Defense.AC, Defense.FORT, Defense.REF, Defense.WILL)
+
+    def guard(ref: str, hurt: bool) -> list[int]:
+        found = []
+        for have in (True, False):
+            world, me, _ = board(ref, have=have)
+            health = world.need(me, Health)
+            health.hp = health.max_hp // 2 if hurt else health.max_hp
+            found.append([defence(world, me, d) for d in four])
+        return [a - b for a, b in zip(*found, strict=True)]
+
+    got = {ref: (guard(ref, False), guard(ref, True)) for ref in (
+        "x7_851f10", "x7_861f10", "x7_863f10", "x7_923f5", "x7_925f5", "x7_939f10",
+        "x7_945f10", "x7_987f10", "x7_1019f10")}
+    fort, will = [0, 1, 0, 0], [0, 0, 0, 1]
+    out.that(got == {
+        "x7_851f10": ([0, 0, 0, 2], [0, 0, 0, 2]), "x7_861f10": (fort, fort),
+        "x7_863f10": ([0] * 4, [1] * 4), "x7_923f5": ([0] * 4, [0, 1, 0, 1]),
+        "x7_925f5": ([0, 1, 1, 1], [0, -1, -1, -1]), "x7_939f10": (fort, fort),
+        "x7_945f10": (will, will), "x7_987f10": (will, will), "x7_1019f10": (will, will)},
+        "each defence bonus is the printed one, hurt and unhurt",
+        str({k: v for k, v in got.items()}))
+
+    # -- a saving throw really rolled, against a hold a foe really laid --------
+    def thrown(pair: list[tuple[Any, int, int]], what: str) -> int:
+        found = []
+        for world, me, foe in pair:
+            theirs = Cast(world=world, me=foe, ref="m75a0")
+            if what in ("poison", "fire"):
+                held = theirs.ongoing(5, DamageType(what), on=me, until=When.SAVE_ENDS)
+            elif what in ("charm", "fear", "neither"):
+                # Rows that print the keyword, so the hold carries it.
+                by = {"charm": "p10277", "fear": "p11061", "neither": "p14226"}[what]
+                held = world.effects.apply(me, foe, When.SAVE_ENDS, label=by, by=by)
+            else:
+                held = theirs.condition(Condition(what), on=me, until=When.SAVE_ENDS)
+            heard: list[int] = []
+            world.bus.on(SavingThrow, lambda ev, heard=heard: heard.append(ev.bonus))
+            world.effects.save(held)
+            theirs.end_effect(held, on=me)
+            found.append(heard[0])
+        return found[0] - found[1]
+
+    kinds = ("poison", "fire", "charm", "fear", "neither", "dazed", "stunned", "dominated",
+             "slowed", "immobilized", "restrained", "prone")
+    printed = {
+        "x7_856f10": dict.fromkeys(kinds, 1),
+        "x7_861f10": {"poison": 2},
+        "x7_1001f5": {"poison": 2},
+        "x7_921f10": dict.fromkeys(("fear", "dazed", "stunned", "dominated"), 1),
+        "x7_937f10": dict.fromkeys(("slowed", "immobilized", "restrained"), 2),
+        "x7_948f10": dict.fromkeys(("charm", "fear"), 2),
+    }
+    bad = []
+    for ref, want in printed.items():
+        pair = [board(ref, have=have) for have in (True, False)]
+        got_ = {k: n for k in kinds if (n := thrown(pair, k))}
+        if got_ != want:
+            bad.append((ref, got_))
+    out.that(not bad, "each saving throw bonus counts against what is printed only", str(bad))
+
+    # -- initiative, resistance, a surge ---------------------------------------
+    def first(ref: str) -> int:
+        a, b = (board(ref, have=h) for h in (True, False))
+        return a[0].need(a[1], Initiative).rolled - b[0].need(b[1], Initiative).rolled
+
+    out.that((first("x7_982f10"), first("x7_985f10"), first("x7_987f10")) == (4, 2, 0),
+             "x7_982 and x7_985 go sooner by 4 and by 2")
+
+    def resists(ref: str, kind: DamageType, **k: Any) -> int:
+        world, me, _ = board(ref, **k)
+        held = world.get(me, Defences)
+        return held.resist.get(kind, 0) if held is not None else 0
+
+    fire, poison = DamageType.FIRE, DamageType.POISON
+    out.that([resists("x7_875f10", fire), resists("x7_875f10", fire, race="r8"),
+              resists("x7_875f10", fire, race="r8", have=False)] == [10, 15, 10],
+             "x7_875 resists 10 fire, or 5 more than its race does")
+    out.that([resists("x7_1001f5", poison, race="r16", level=n) for n in (5, 10)] == [7, 10],
+             "x7_1001 resists 5 poison and half its level")
+
+    def surges(**k: Any) -> tuple[int, int]:
+        world, me, _ = board("x7_872f5", race="r2", **k)
+        health = world.need(me, Health)
+        return health.surges, health.max_surges
+
+    most = surges(have=False)[1]
+    out.that(surges() == (most + 1, most + 1) and surges(spent=3) == (3, most + 1),
+             "x7_872 has one surge more, and a tired hero is not handed a fresh one", str(most))
+    hero = replace(maker.dealt("fighter", level=5, seed=3, race="r2"), theme="x7_872")
+    hero.powers = [*hero.powers, "x7_872f5"]
+    group = Party(sheets=[hero])
+    counts = []
+    for n in range(4):
+        laid = table.lay(group, seed=n)
+        world, [me] = laid.world, laid.eids
+        health = world.need(me, Health)
+        if n == 0:
+            health.surges -= 4
+        harvest(world, group)
+        counts.append(hero.surges)
+    out.that(len(set(counts)) == 1, "nor does one who fights again and again", str(counts))
+
+    # -- the first features whose place a later card had taken ------------------
+    held = {}
+    for pick in "abc":
+        world, me, foe = board("x7_876f0", pin=f"x7_876f0{pick}")
+        held[pick] = [r for r in "abc" if f"x7_876f0{r}" in world.need(me, Powers).known]
+    out.that(held == {"a": ["a"], "b": ["b"], "c": ["c"]},
+             "x7_876 has the one it picked, of three", str(held))
+    world, me, foe = board("x7_876f0", pin="x7_876f0a")
+    was = squares(world, me)
+    fresh = usable(world, me, REGISTRY["x7_876f0a"])[0]
+    use(world, me, "x7_876f0a")
+    now = squares(world, me)
+    out.that(now != was and fresh and not usable(world, me, REGISTRY["x7_876f0a"])[0],
+             "the first is a short jump, once", f"{was} {now}")
+    world, me, foe = board("x7_876f0", pin="x7_876f0c")
+    use(world, me, "x7_876f0c", spend=False)
+    out.that(Cast(world=world, me=me, ref="x").is_hidden(from_=foe), "the last hides the hero")
+    world, me, foe = board("x7_876f0", pin="x7_876f0b")
+    tries = []
+    for _ in range(2):
+        burn = Cast(world=world, me=foe, ref="m75a0").ongoing(5, on=me, until=When.SAVE_ENDS)
+        before = len(world.rng.rolls)
+        world.rng.loaded = 2
+        world.effects.save(burn)
+        world.rng.loaded = None
+        tries.append(len([r for r in world.rng.rolls[before:] if r.expr == "1d20"]))
+    out.that(tries == [2, 1], "the second rolls a failed save again, once a fight", str(tries))
+
+
 def a_heros_past_is_the_players_to_choose(out: Result) -> None:
     """A background's +2 goes to the skill picked, and a theme stays taken.
 
@@ -188309,6 +188606,11 @@ DRIVERS = {
         themes_start_with_a_feature,
         "every theme has a first-level row, and those that print it as"
         " prose do on a dealt hero what the page says",
+    ),
+    "themes_later": (
+        themes_give_more_at_levels_five_and_ten,
+        "a theme's level 5 and 10 features come at their level, dealt, levelled or"
+        " loaded from a save, and do what the page says (#2011)",
     ),
     "forgo_the_boon": (
         forgoing_a_pact_boon_ends_its_payout,
