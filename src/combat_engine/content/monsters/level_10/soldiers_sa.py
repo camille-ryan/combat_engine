@@ -5293,6 +5293,23 @@ def m948a3(c: Cast) -> None:
         c.ongoing(5, DamageType.NECROTIC)
 
 
+@power(
+    "m948a4",
+    level=10,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def m948a4(c: Cast) -> None:
+    _aura(
+        c,
+        1,
+        lambda who: who in c.enemies(),
+        lambda who: c.penalty("attack", 2, on=who, until=When.ENCOUNTER),
+    )
+
+
 # ==========================================================================
 # m953
 # ==========================================================================

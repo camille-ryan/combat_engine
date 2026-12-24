@@ -776,11 +776,16 @@ def resolve(
     # Spent in list order, a horde written above its leader took the whole
     # budget and the leader never came. A roster inside its budget is
     # untouched by this: it only decides who goes short.
+    # **A page that prints a price and names its creatures is fielded whole.**
+    # The two figures disagree now and then, and a stand-in costs what it
+    # costs: neither is a reason to lose somebody the page put there. #1993.
+    whole = bool(scene.xp) and not scene.in_combat_challenge
     taken = [0] * len(board)
     for line in sorted(range(len(board)), key=lambda n: (
             -WORTH.get(board[n][0].rank, 1.0), board[n][0].count)):
         cost = cost_of(line, 0)
-        if not any(taken) or spent + cost <= want * OVER:
+        if (not any(taken) or spent + cost <= want * OVER
+                or (whole and board[line][0].name)):
             taken[line] = 1
             spent += cost
     for line, (spec, pool, flavour) in enumerate(board):
@@ -790,7 +795,7 @@ def resolve(
         asked += sum(cost_of(line, i) for i in range(spec.count))
         while 0 < taken[line] < spec.count:
             cost = cost_of(line, taken[line])
-            if spent + cost > want * OVER:
+            if spent + cost > want * OVER and not (whole and spec.name):
                 break
             taken[line] += 1
             spent += cost
@@ -839,6 +844,12 @@ def resolve(
                 + (f" and every {spec.every} round(s) to {spec.until}"
                    if spec.every else "")
             )
+
+    if whole and not cut and asked > want * OVER:
+        out.notes.append(
+            f"{scene.id}: the creatures the page names price "
+            f"{asked / want - 1:.0%} above the {want:.0f} XP it prints, and "
+            f"are fielded whole all the same")
 
     # **Why the clamp above fired, which the per-line notes cannot say.**
     # Each of those reads as though the budget ran out by chance -- *"the

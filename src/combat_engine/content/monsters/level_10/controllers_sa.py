@@ -66,7 +66,7 @@ from typing import Any
 from combat_engine.content.monsters.level_01.artillery_sa import _prone_save
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
-from combat_engine.content.monsters.level_07.soldiers import _recharge_on
+from combat_engine.content.monsters.level_07.soldiers import _recharge_on, _tolls
 from combat_engine.content.monsters.level_09.brutes import _put_beside
 from combat_engine.content.monsters.level_10.controllers import (
     EVERY_DEFENCE,
@@ -80,6 +80,7 @@ from combat_engine.engine import (
     EACH_CREATURE,
     EACH_ENEMY,
     EACH_OTHER,
+    ENCOUNTER,
     FORT,
     FREE,
     MINOR,
@@ -5369,6 +5370,24 @@ def m945a2(c: Cast) -> None:
     c.hit(on=victim)
     c.condition(Condition.DAZED, on=victim, until=When.SAVE_ENDS,
                 ongoing=(5, DamageType.POISON))
+
+
+@power(
+    "m945a3",
+    level=10,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.POISON],
+)
+def m945a3(c: Cast) -> None:
+    _tolls(
+        c,
+        c.aura(5, until=When.ENCOUNTER),
+        lambda who: who in c.enemies(),
+        lambda who: c.flat(5, dtype=DamageType.POISON, on=who),
+    )
 
 
 # ==========================================================================

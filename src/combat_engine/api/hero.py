@@ -31,11 +31,11 @@ from .wire import Wire, names_enabled
 STEPS = (
     ("class", "Class", ("class",)),
     ("build", "Build", ("chassis", "build")),
-    ("race", "People", ("race", "boost", "trait", "borrow")),
+    ("race", "People", ("race", "boost", "trait")),
     ("ability", "Ability scores", ("ability",)),
     ("skill", "Skills", ("skill",)),
     ("arms", "Weapons", ("arms",)),
-    ("power", "Powers", ("power",)),
+    ("power", "Powers", ("borrow", "power")),
     ("feat", "Feats", ("feat",)),
     ("item", "Magic items", ("item",)),
 )
@@ -79,6 +79,30 @@ def suggested_class(party: Party) -> tuple[str, str]:
     return cls, f"Your group has every job filled. A second {want} helps most."
 
 
+@cache
+def ordinary_kind(cls: str) -> str:
+    """The kind of a class to suggest: one that picks its powers.
+
+    The dealer draws any kind, and some have none to pick. Guessed for a player
+    who skipped the step, that left the Powers step empty. #1950.
+    """
+    def picks(kind: str) -> int:
+        slots: list[str] = []
+
+        def count(slot: chargen.PowerSlot) -> str:
+            slots.append(slot.kind)
+            return slot.dealt
+
+        chargen.dealt_hand(0, cls, 1, chargen.legs_for(cls, kind)[0],
+                           who_chassis=kind, choose=count)
+        return len(slots)
+
+    kinds = chargen.declared_chassis(cls)
+    if chargen.ORIGINAL in kinds and picks(chargen.ORIGINAL):
+        return chargen.ORIGINAL
+    return max(kinds, key=picks)
+
+
 def _group(name: str) -> tuple[Party, list[saves.Persona]]:
     """A saved group, or an empty one nobody has saved yet."""
     if not name.strip() or not saves.party_path(name).exists():
@@ -92,6 +116,8 @@ class _Asked:
     def __init__(self, answers: dict[str, str], cls: str) -> None:
         self.answers = answers
         self.cls = cls
+        #: The class of this run, once it is answered.
+        self.of = cls
         self.seen: Counter[str] = Counter()
         self.slots: list[tuple[str, maker.Question, int, int]] = []
 
@@ -100,10 +126,17 @@ class _Asked:
         slot = f"{kind}:{self.seen[kind]}"
         self.seen[kind] += 1
         refs = [o.ref for o in q.options]
-        first = refs.index(self.cls) if q.key == "class" and self.cls in refs else q.default
+        first = q.default
+        if q.key == "class":
+            self.of = self.cls if self.cls in refs else refs[first]
+            first = refs.index(self.of)
+        elif q.key == "chassis":
+            first = refs.index(ordinary_kind(self.of))
         said = self.answers.get(slot, "")
         took = refs.index(said) if said in refs else first
         q.meant = said in refs
+        if q.key == "class":
+            self.of = refs[took]
         self.slots.append((slot, q, took, first))
         return took
 
@@ -340,7 +373,7 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO],
     last = None
     for slot in slots:
         q = asked[slot.id]
-        same = ((q.kind, q.level) if key == "power" else
+        same = ((q.kind, q.level) if q.key == "power" else
                 (key, q.kind) if key == "skill" else slot.id)
         if out and same == last:
             out[-1].slots.append(slot)
@@ -348,7 +381,10 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO],
         last = same
         note = ""
         title = slot.prompt
-        if key == "power":
+        if q.key == "borrow":
+            title = "One more power from your people"
+            note = "Your people's trait gives it. Change the trait on the People step."
+        elif key == "power":
             when, note = OFTEN[q.kind]
             title = f"A power to use {when}" if q.kind != "utility" else "A power to help"
             title += f" (level {q.level})"
@@ -419,6 +455,24 @@ def _note(key: str, party: Party, sheet: Sheet, hero: dto.HeroSheetDTO, empty: b
     return ""
 
 
+def _link(key: str, sheet: Sheet, settled: dict[str, str], slots: list[dto.HeroSlotDTO],
+          wire: Wire) -> dto.HeroLinkDTO | None:
+    """Where to go when an earlier step decides what this one asks."""
+    if key != "power":
+        return None
+    if not slots and len(chargen.declared_chassis(sheet.cls)) > 1:
+        kind = (_title(wire.build(sheet.cls, sheet.chassis)) if wire.show_names
+                else sheet.chassis)
+        return dto.HeroLinkDTO(
+            step="build", label=f"Change the kind of {sheet.cls} (now {kind})")
+    line = chargen.RACES.get(sheet.race)
+    asks = line is not None and any(leg in maker.BORROWS for leg in line.fork)
+    if asks and "race:0" in settled and not any(s.startswith("trait") for s in settled):
+        return dto.HeroLinkDTO(
+            step="race", label="Your people may give one more power. Choose their trait")
+    return None
+
+
 def draft(level: int, seed: int, group: str, answers: dict[str, str],
           party: Party | None = None, taken: tuple[str, ...] = ()) -> dto.HeroDraftDTO:
     """`party` is who the hero would join, where that is not a saved group."""
@@ -468,6 +522,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             note=("Nobody is picked yet. The picture is only a guess."
                   if key == "race" and not chosen
                   else _note(key, party, sheet, hero, not slots)),
+            link=_link(key, sheet, settled, slots, wire),
             groups=_groups(key, slots, questions)))
         if key == "arms":
             steps[-1].groups += _untrained(fixer, sheet, wire, picked)

@@ -46,6 +46,7 @@ from combat_engine import chargen
 from combat_engine.engine import Ident, Side, Team
 from combat_engine.engine.components import Condition, Conditions, Position, Trap
 from combat_engine.engine.ecs import World
+from combat_engine.engine.events import TurnEnd
 from combat_engine.engine.query import alive
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
@@ -106,7 +107,7 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .reflavour import Dressed
+from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .save import Campaign, Finished, Persona
 
@@ -908,8 +909,47 @@ def _fight(
     # Driven off `world.round` changing rather than a `RoundEnd`
     # subscription, because round 1's arrivals have to be on the board
     # *before* the first turn and there is no round boundary before it.
-    walked_on = 0
     arrived_in: int | None = None
+    #: The `(wave, round)` arrivals already made ahead of their round.
+    early: set[tuple[int, int]] = set()
+
+    def walk_on(waves: list[Wave], round_now: int) -> None:
+        owed = sum(len(wave.refs) for wave in waves if wave.due(round_now))
+        came = reinforce(world, encounter, waves, round_now)
+        if len(came) < owed:
+            step.say(f"Only {len(came)} of {owed} reinforcements found room"
+                     " to walk on.", "note")
+        for ref, worth in came:
+            step.arrived.append(ref)
+            if worth:
+                step.arrived_worth.append(ref)
+
+    def no_pause(_ev: TurnEnd) -> None:
+        """The board is clear and more are coming, so they come now. #1994.
+
+        The fight used to end here, and the leader a page sends in third was
+        never met. Asked as a turn ends because `Encounter.advance` closes a
+        fight for good straight after. A wave that earns nothing does not
+        hold a fight open.
+        """
+        if encounter.winner is not Team.PC:
+            return
+        left = [(r, i) for i, wave in enumerate(dressed.waves) if wave.worth
+                for r in range(world.round + 1,
+                               max(wave.at, wave.until) + 1)
+                if wave.due(r) and (i, r) not in early]
+        if not left:
+            return
+        soonest = min(left)[0]
+        now = [i for r, i in left if r == soonest]
+        early.update((i, soonest) for i in now)
+        step.say(f"The board is clear, so the wave due in round {soonest} "
+                 "arrives now.", "note",
+                 "There is no time to catch a breath. More of them are here.")
+        walk_on([dressed.waves[i] for i in now], soonest)
+
+    if dressed.waves:
+        world.bus.on(TurnEnd, no_pause, late=True)
     # **The in-combat challenge, on the fight's own board.** DMG2:
     # *"When a skill challenge occurs in a combat setting, it effectively
     # replaces one or more monsters in the encounter."* -- so it is not a
@@ -964,17 +1004,8 @@ def _fight(
     while not encounter.finished and world.round <= MAX_ROUNDS:
         if dressed.waves and arrived_in != world.round:
             arrived_in = world.round
-            owed = sum(len(wave.refs) for wave in dressed.waves
-                       if wave.due(world.round))
-            came = reinforce(world, encounter, dressed.waves, world.round)
-            if len(came) < owed:
-                step.say(f"Only {len(came)} of {owed} reinforcements found room"
-                         " to walk on.", "note")
-            for ref, worth in came:
-                step.arrived.append(ref)
-                if worth:
-                    step.arrived_worth.append(ref)
-                walked_on += 1
+            walk_on([wave for i, wave in enumerate(dressed.waves)
+                     if (i, world.round) not in early], world.round)
         if watch is not None and watch.resolved:
             # **The third exit from the loop.** A fight has always ended when
             # a side was wiped or the round cap ran out; an objective with a
@@ -4229,16 +4260,24 @@ _ASKS_REST = re.compile(
     r"\bshort rest\b|\b(?:we|let's|let us|party|I|I'd)(?: \w+){0,4}(?<! the) (?:rest|take "
     r"(?:a|five|ten) (?:breather|minutes)|catch (?:our|my) breath)\b"
     r"|\btake (?:a|some) rest\b", re.I)
+#: What makes a clause something other than asking: a refusal, a condition, or
+#: talk of somebody else's rest.
 _NOT_ASKED = re.compile(
-    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you)\b", re.I)
+    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you|if|when|"
+    r"before|after|while|until we)\b", re.I)
+_CLAUSE = re.compile(r"[,.?!;:]+|\s-+\s|\b(?:but|so|then)\b", re.I)
 
 
 def asks_to_rest(line: str) -> str:
-    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop."""
-    if _NOT_ASKED.search(line):
-        return ""
-    return ("night" if _ASKS_NIGHT.search(line)
-            else "short" if _ASKS_REST.search(line) else "")
+    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop.
+
+    Judged a clause at a time: "we can't go on like this, let's rest" refuses
+    one thing and asks for another.
+    """
+    asks = [part for part in _CLAUSE.split(line.replace("\u2019", "'"))
+            if not _NOT_ASKED.search(part)]
+    return ("night" if any(map(_ASKS_NIGHT.search, asks))
+            else "short" if any(map(_ASKS_REST.search, asks)) else "")
 
 
 #: What the DM is told when a player asks to stop. **Settled before it writes**,

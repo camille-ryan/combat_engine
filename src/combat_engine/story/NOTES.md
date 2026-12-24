@@ -2746,6 +2746,26 @@ written against that.
 **The opening board is the same size with and without a wave**, which is the
 assertion the whole issue comes down to.
 
+### A clear board does not cancel who is still coming (#1994)
+
+`Encounter.advance` ends a fight for good when one side is gone. A page that
+sends its leader in third lost the leader to any party quick enough to beat
+the first group, and the leader's XP with it. So the next wave that pays comes
+on as the turn ends. One that earns nothing does not: a page with ten rounds of
+stragglers would have to be sat through.
+
+Six breaks tried. The one that let a wave walk on to a beaten party stayed
+green until the rule had a party that loses, which took a printed budget well
+over its level: at one hit point and no surges it still won an ordinary fight.
+
+### A page's own list is fielded whole (#1993)
+
+A page that prints a price and names its creatures used to lose some of them
+when the two disagreed, and a stand-in that cost more than the creature it
+stood for did the same. The page put them there. Our curve still cuts a fight
+with no printed price, and a printed price over a bare shape. Three breaks
+tried, three red.
+
 ### Three things or an arrival is scenery
 
 Each has its own assertion, and each was proven by a plant:

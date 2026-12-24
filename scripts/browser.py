@@ -795,8 +795,36 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     ready()
     check.that(page.locator(".pick canvas").count() == page.locator(".pick").count() > 20,
                "the hero page shows every class with its paper mini")
-    pick("fighter")
+    # The answer is held back, to see the page while it waits.
+    held: list = []
+    page.route("**/api/hero/draft", lambda route: held.append(route))
+    card = page.locator(".pick[data-ref=fighter]")
+    card.click()
+    page.wait_for_timeout(100)
+    soon = (card.get_attribute("aria-pressed"), page.locator("#thinking").is_visible())
+    faded = page.evaluate("[...document.querySelectorAll('main, main *')].filter(e =>"
+                          " !e.closest('button') && getComputedStyle(e).opacity < 1).length")
+    page.wait_for_timeout(700)
+    late = page.locator("#thinking").is_visible()
+    for route in held:
+        route.continue_()
+    ready()
+    page.unroute("**/api/hero/draft")
+    check.that(soon == ("true", False) and faded == 0,
+               "a pick shows at once, and the page does not fade", f"{soon} {faded}")
+    check.that(late and not page.locator("#thinking").is_visible(),
+               "a slow answer says so by the hero, until it comes")
+    step("Powers")
+    check.that(page.locator(".pick").count() > 10
+               and page.locator("#step-link button").count() == 0,
+               "with Build skipped there are still powers to pick")
     step("Build")
+    pick("knight")
+    step("Powers")
+    there = page.locator(".pick").count()
+    page.locator("#step-link button").click()
+    check.that(there == 0 and page.locator("#step-title").inner_text() == "Build",
+               "a kind with no powers to pick has a button to change it", str(there))
     pick("weaponmaster")
 
     # Nobody's people are named until the player picks some.
@@ -819,12 +847,26 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     pick("con", "+2")
     check.that(page.locator("#hero-numbers tr").first.inner_text() != life,
                "the +2 goes where the player put it", life)
+    step("Powers")
+    asks = page.locator("#step-link button").count()
+    usual = page.locator(".hero-group").count()
+    page.locator("#step-link button").click()
     pick("rt:r7-t4", "do your people give")
-    borrow = page.locator(".hero-group").nth(3)
+    here = page.locator(".hero-group").count()
+    step("Powers")
+    borrow = page.locator(".hero-group", has_text="One more power from your people")
     more = borrow.locator(".pick:not(.grey)").nth(1).get_attribute("data-ref")
-    pick(more, "Which power from")
-    check.that(borrow.locator(".pick[aria-pressed=true]").get_attribute("data-ref") == more,
-               "and a trait that gives one more power asks which")
+    pick(more, "One more power from your people")
+    check.that(asks == 1 and here == 3 and page.locator(".hero-group").count() == usual + 1
+               and borrow.locator(".pick[aria-pressed=true]").get_attribute("data-ref") == more,
+               "a trait that gives one more power asks which with the powers")
+    step("People")
+    pick("p13213", "do your people give")
+    lost = page.locator("#undone").inner_text()
+    step("Powers")
+    check.that("undid" in lost and page.locator(".hero-group").count() == usual
+               and page.locator("#step-link button").count() == 0,
+               "the other trait takes it off again, and says so", lost)
 
     # Several picks from one list: counted, never swapped behind the player's back.
     step("Skills")

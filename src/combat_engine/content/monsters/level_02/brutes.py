@@ -10,6 +10,7 @@ another edition's maths. See `engine/scaling.py` and
 
 from __future__ import annotations
 
+from combat_engine.content.monsters.level_07.soldiers import _aura, _tolls
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -629,6 +630,28 @@ def m3029a2(c: Cast) -> None:
         c.ongoing(5, DamageType.POISON)
 
 
+@power(
+    "m3029a3",
+    level=2,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def m3029a3(c: Cast) -> None:
+    """Only the throw against an ongoing poison burn is worse, so the penalty
+    is gated on what is being saved against."""
+    _aura(
+        c,
+        1,
+        lambda who: who in c.enemies(),
+        lambda who: c.penalty(
+            "save", 2, on=who, until=When.ENCOUNTER,
+            when=lambda ctx: DamageType.POISON in (ctx.get("dtypes") or ()),
+        ),
+    )
+
+
 # -- m308 -------------------------------------------------------------------
 
 
@@ -1183,3 +1206,20 @@ def m77a1(c: Cast) -> None:
     """Knocks down and does nothing else, which is what sets up m77a0."""
     if c.strike():
         c.prone()
+
+
+@power(
+    "m77a2",
+    level=2,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def m77a2(c: Cast) -> None:
+    """`c.basic` swings whatever this creature's basic attack is, so what
+    `m77a0` does on a hit comes with it."""
+    ring = c.aura(1, until=When.ENCOUNTER)
+    _tolls(
+        c, ring, lambda who: who in c.enemies(), lambda who: c.basic(on=who), on_entry=False
+    )

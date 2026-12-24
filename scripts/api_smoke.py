@@ -1335,6 +1335,16 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     check.that(len(taught) > 10, "a feat that opens gear says which, in our words",
                str(taught[:2]))
 
+    # A step the player skips is guessed, and the guess has powers to pick.
+    none = []
+    for cls in chargen.CLASSES:
+        there = {s["key"]: s for s in ask(class__0=cls)["steps"]}["power"]
+        if not there["groups"]:
+            none.append((cls, there["link"]))
+    check.that(none == [("vampire", None)],
+               "every class but the one that has none offers powers with Build skipped",
+               str(none))
+
     # What a people leaves open is asked, once somebody is picked.
     human = {"class:0": "fighter", "chassis:0": "weaponmaster", "race:0": "r7",
              "boost:0": "cha", "trait:0": "rt:r7-t4", "feat:0": "f178",

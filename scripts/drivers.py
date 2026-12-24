@@ -102073,7 +102073,7 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
         Position,
         Powers,
     )
-    from combat_engine.engine.dsl import get
+    from combat_engine.engine.dsl import REGISTRY, get
     from combat_engine.engine.types import ActionType, Defense
     from combat_engine.policy import doctrine
 
@@ -102181,9 +102181,8 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
     # The cards that print something else.
     def carded(row: str, held: list, belt: list) -> tuple:
         b = posed(held, belt, row=row)
-        p = get(row)
-        if p is not None and p.body and not (b[3].swaps_minor or b[3].draw_cost):
-            p.body(Cast(world=b[0], me=b[2], ref=row))
+        if not (b[3].swaps_minor or b[3].draw_cost):
+            REGISTRY[row].body(Cast(world=b[0], me=b[2], ref=row))
         return b
 
     b = carded("f3145", [GREATAXE], [LONGBOW])
@@ -131950,11 +131949,15 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
     )
 
     # -- through a whole fight ---------------------------------------------
-    def play(foes: list[dict], seed: int = 7) -> tuple:
+    def play(foes: list[dict], seed: int = 7, hp: int = 0) -> tuple:
         built = mod.parse(
             {"id": "probe", "party_level": 2, "party_size": 4,
-             "start": "wave", "scenes": [scene_of(foes)]}, Path("<driver>"))
+             "start": "wave",
+             "scenes": [{**scene_of(foes), "xp": 3000} if hp
+                        else scene_of(foes)]}, Path("<driver>"))
         campaign = run_mod.begin(built, seed=seed)
+        for sheet in campaign.party.sheets if hp else ():
+            sheet.hp, sheet.surges = hp, 0
         made = run_mod.step(campaign, built, record=False)
         return campaign, made
 
@@ -132020,6 +132023,41 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
         "size the budget paid for",
         f"board {len(many.enemies)} vs {len(plain.enemies)}, "
         f"arrived {len(many.arrived)}",
+    )
+
+    # **A board cleared early does not cancel who is still to come.** The
+    # fight ended there, so a leader sent in third was never met. #1994.
+    LONE = {"count": 1, "role": "skirmisher", "rank": "minion"}
+    LATER = {"count": 1, "role": "brute", "rank": "standard", "at": 12}
+    _, early = play([LONE, LATER])
+    out.that(
+        len(early.arrived) == 1 and early.arrived_worth == early.arrived
+        and early.rounds < 12 and early.outcome == "won",
+        "a party that clears the board before a wave is due meets it anyway, "
+        "at once, and has to beat it to win",
+        f"arrived {early.arrived}, {early.outcome} in {early.rounds} rounds",
+    )
+    _, alone = play([LONE])
+    _, loose = play([LONE, {**LATER, "worth": False}])
+    out.that(
+        loose.arrived == [] and loose.rounds == alone.rounds,
+        "but a wave worth nothing does not hold the fight open, or a page's "
+        "ten rounds of stragglers would all have to be waited for",
+        f"arrived {loose.arrived}, {loose.rounds} rounds vs {alone.rounds}",
+    )
+    _, drip = play([LONE, {**LATER, "rank": "minion", "at": 3, "every": 1,
+                           "until": 6}])
+    out.that(
+        len(drip.arrived) == 4 and drip.outcome == "won",
+        "and a repeating one that pays comes exactly as often as printed, "
+        "never twice for a round it was early for",
+        f"{len(drip.arrived)} arrived over {drip.rounds} rounds",
+    )
+    _, beaten = play([{**LATER, "count": 12, "at": 1}, LATER], hp=1)
+    out.that(
+        beaten.outcome == "lost" and beaten.arrived == [],
+        "and nobody walks on to a party that has already lost",
+        f"{beaten.outcome}, arrived {beaten.arrived}",
     )
 
 
@@ -136805,6 +136843,16 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "Where did you sleep last night?": "",
         "Is it safe to camp here?": "",
         "We should stop them for the night watch.": "",
+        # A refusal of something else, in the same breath as the asking.
+        "We can't go on like this, let's rest.": "short",
+        "I don't like it here but we should sleep for the night.": "night",
+        "Are you all all right? Let's take a short rest.": "short",
+        "We can\u2019t go on. Let\u2019s rest.": "short",
+        "No, we should not rest here.": "",
+        "If we rest, will the guards come back?": "",
+        "Before we rest for the night, I search the room.": "",
+        "You said it is safe, so where did they sleep?": "",
+        "We won't make camp here, so I open the door.": "",
     }
     got = {x: run_mod.asks_to_rest(x) for x in lines}
     out.that(
@@ -139999,6 +140047,25 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
              "per-line note reads as the budget running short by chance, and "
              "it is two printed figures disagreeing",
              f"{[n for n in over if 'prices' in n][:1]}")
+    # The page's own list, by name, comes whole: only a shape is cut. #1993.
+    def named(stated: int, level: int = 4) -> cl.Dressed:
+        scene = mod.Scene(
+            id="named", kind="combat", name="named", xp=stated, foes=(
+                FoeSpec(count=6, name="mill hand", rank="standard"),
+                FoeSpec(count=1, name="mill boss", rank="elite")))
+        return cl.resolve(scene, party_level=level, draw=_Rng(7),
+                          party_size=4, stated_size=4)
+
+    whole = named(stated=200)
+    out.that(len(whole.refs) == 7,
+             "a page that prints a price and names its creatures gets every "
+             "one of them, though they price above it",
+             f"{len(whole.refs)} of 7")
+    out.that(any("fielded whole" in n for n in whole.notes),
+             "and the overspend is said out loud", f"{whole.notes}")
+    out.that(0 < len(named(stated=0, level=1).refs) < 7,
+             "THE CONTROL: with no price printed the budget is ours, and it "
+             "still cuts", f"{len(named(stated=0, level=1).refs)} of 7")
     fits = priced(stated=4000, count=2)
     out.that(not any("prices" in n and "above the" in n for n in fits),
              "THE CONTROL: a roster that fits says nothing about pricing. A "
@@ -141579,6 +141646,62 @@ def a_feat_named_in_monster_prose_resolves_to_the_feat(out: Result) -> None:
         " bare-name key rewrote the ability's own sentence to the feat on a"
         " posed page",
         f"{[r[0] for r in other]}",
+    )
+
+
+def a_page_s_list_of_foes_is_read_whole(out: Result) -> None:
+    """The importer lost every creature a page printed with no number. #1993.
+
+    A book writes "3 cave rats" and then the name of the one who leads them,
+    with no count, because there is one of him. Only counted lines were read,
+    so a fight arrived without its leader. The same page carries each
+    creature's numbers under a counted heading, and those were read as more
+    creatures.
+    """
+    from combat_engine.story import intake
+
+    def read(text: str) -> list[tuple[int, str]]:
+        return [(f["count"], f["name"]) for f in intake.roster_in(text)]
+
+    got = read("The Mill\nSetup\nOld Brannick, mill boss (B)\n"
+               "3 mill hands  (H)\n2 yard dogs (see below)\n"
+               "Falling sack trap (T)\nThe hands are asleep until\nnoon.\n"
+               "3 Mill Hands (H)\nLevel 2 Brute\n")
+    out.that(
+        (1, "Old Brannick, mill boss") in got,
+        "somebody the page lists with no number is one of them, and is read",
+        f"{got}",
+    )
+    out.that(
+        [n for n, name in got if name.lower() == "mill hands"] == [3],
+        "a creature's own numbers further down do not make more of it",
+        f"{got}",
+    )
+    out.that(
+        (2, "yard dogs") in got and len(got) == 3,
+        "a line that says to see below is still a creature; a trap and the "
+        "sentence after the list are not",
+        f"{got}",
+    )
+    got = read("Setup\nThe party comes in by the yard. This encounter "
+               "includes the following\ncreatures.\nBrannick (B)\n"
+               "14 mill hands (H)\nWhen the party enters, read:\n")
+    out.that(
+        got == [(1, "Brannick"), (14, "mill hands")],
+        "a list that starts after some talk is found",
+        f"{got}",
+    )
+    got = read("Setup\nTam and Wat, mill hands (H)\n1 yard dog (D)\n")
+    out.that(
+        got == [(2, "mill hands"), (1, "yard dog")],
+        "two people named on one line are two",
+        f"{got}",
+    )
+    out.that(
+        read("Setup\nNobody is here. The wheel turns.\nIt is loud (very).\n")
+        == [],
+        "a page that lists nobody gives nobody",
+        "something was read",
     )
 
 
@@ -179663,6 +179786,10 @@ DRIVERS = {
     "party_rests": (
         the_party_rests_when_nothing_stops_it,
         "a short rest after a fight, and a night when asked for (#1981)",
+    ),
+    "roster_read": (
+        a_page_s_list_of_foes_is_read_whole,
+        "the importer reads a page's whole list of foes, leader too (#1993)",
     ),
     "rest_lockout": (
         an_extended_rest_is_once_per_day_and_a_refusal_is_printed,

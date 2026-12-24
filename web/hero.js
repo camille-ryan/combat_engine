@@ -52,10 +52,25 @@ async function call(path, body, method = body ? "POST" : "GET") {
 
 const picks = () => ({ level: state.level, seed: state.seed, group: state.group, story: state.story, answers: state.answers });
 
+/** Draw again where the player is: same place on the page, same button in focus. */
+function redraw() {
+  const top = $("step").scrollTop;
+  const on = document.activeElement?.dataset?.ref;
+  draw();
+  $("step").scrollTop = top;
+  if (on) document.querySelector(`#groups [data-ref="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
+}
+
 let asking = 0;
+/** Show the pick at once, then ask the server what it changes. */
 async function refresh() {
   const mine = ++asking;
+  if (state.draft) {
+    state.draft.undone = [];
+    redraw();
+  }
   document.body.classList.add("busy");
+  const slow = setTimeout(() => ($("thinking").hidden = false), 500);
   try {
     const draft = await call("/api/hero/draft", picks());
     if (mine !== asking) return; // a later pick is already on its way
@@ -64,16 +79,15 @@ async function refresh() {
     state.level = draft.level;
     $("level").value = draft.level;
     state.answers = draft.answers;
-    // The cards are drawn afresh: stay where the player was, on the button they pressed.
-    const top = $("step").scrollTop;
-    const on = document.activeElement?.dataset?.ref;
-    draw();
-    $("step").scrollTop = top;
-    if (on) document.querySelector(`#groups [data-ref="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
+    redraw();
   } catch (err) {
     say(`That did not work: ${err.message}`);
   } finally {
-    if (mine === asking) document.body.classList.remove("busy");
+    clearTimeout(slow);
+    if (mine === asking) {
+      document.body.classList.remove("busy");
+      $("thinking").hidden = true;
+    }
   }
 }
 
@@ -311,7 +325,7 @@ function abilities(groups) {
     for (const o of slot.options) {
       const b = button(o.label, "chip", () => place(group, slot, o.ref));
       b.dataset.ref = o.ref;
-      b.setAttribute("aria-pressed", String(slot.picked === o.ref));
+      b.setAttribute("aria-pressed", String((state.answers[slot.id] || slot.picked) === o.ref));
       row.append(b);
     }
     box.append(row);
@@ -396,8 +410,11 @@ function draw() {
   });
   $("step-title").textContent = now.title;
   $("step-note").textContent = now.note;
+  const link = emptied($("step-link"));
+  if (now.link)
+    link.append(button(now.link.label, "more", () => go(all.findIndex((s) => s.key === now.link.step))));
   const undone = state.draft.undone;
-  say(undone.length ? `That change undid these picks: ${undone.join(", ")}. A new one is suggested for each.` : "");
+  say(undone.length ? `That change undid these picks: ${undone.join(", ")}. Pick again, or keep what is suggested.` : "");
   const box = emptied($("groups"));
   if (now === all.at(-1)) box.append(naming());
   else if (now.key === "ability") box.append(abilities(now.groups));

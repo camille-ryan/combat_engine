@@ -612,10 +612,18 @@ class HeroGroupDTO(BaseModel):
     slots: list[HeroSlotDTO] = Field(default_factory=list)
 
 
+class HeroLinkDTO(BaseModel):
+    """A button to the step that decides what this one holds."""
+
+    label: str
+    step: str
+
+
 class HeroStepDTO(BaseModel):
     key: str
     title: str
     note: str = ""
+    link: HeroLinkDTO | None = None
     groups: list[HeroGroupDTO] = Field(default_factory=list)
 
 
