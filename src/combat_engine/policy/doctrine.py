@@ -1362,6 +1362,15 @@ def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
     return False
 
 
+def _uses_the_attack(world: Any, actor: int, action: Action) -> bool:
+    """Is the standard action gone once this is done? A move costs it too, when the
+    move action is already spent."""
+    if action.cost is not ActionType.MOVE:
+        return action.cost is ActionType.STANDARD
+    budget = world.get(actor, Budget)
+    return budget is not None and budget.move <= 0
+
+
 def _is_attack(ref: str) -> bool:
     """Does this row roll an attack a flank could help?
 
@@ -1801,8 +1810,10 @@ def doctrine_features(
             giving = provokers(world, actor, dest, action.path)
             if giving:
                 f["threat_conceded"] = conceded(world, actor, giving)
+            # Only while the attack is still to come. A charge is the attack, and a
+            # second move is paid for with it. #2084.
             gained = best_from(world, actor, dest) - best_from(world, actor, here)
-            if gained:
+            if gained and not _uses_the_attack(world, actor, action):
                 f["reach_gained"] = gained
 
     # **Running hands every enemy combat advantage, and -3.0 could not say how
