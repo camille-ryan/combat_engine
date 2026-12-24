@@ -132,6 +132,12 @@ class Monster:
     resist: dict[str, int] = field(default_factory=dict)
     vulnerable: dict[str, int] = field(default_factory=dict)
     immune: tuple[str, ...] = ()
+    #: What the block prints as `Saving Throws`: `{"all": 2, "charm": 7}` for
+    #: "+2 (+7 against charm effects)". Each number is the whole bonus to that
+    #: throw, not an extra. Empty where it prints no line. #2048.
+    saves: dict[str, int] = field(default_factory=dict)
+    #: Words of that line this could not read, for the build report.
+    saves_unread: str = ""
     senses: str = ""
     #: The printed alignment word, or `""` for an entry that prints none.
     #:
@@ -673,6 +679,48 @@ def _suppression(flat: str) -> tuple[tuple[str, ...], str]:
     return tuple(sorted(types)), ""
 
 
+#: The line's own markup ends it, so no neighbour can leak in.
+_SAVES = re.compile(r"<b>\s*Saving Throws?\s*:?\s*</b>\s*([^<]*)")
+
+#: What a narrower bonus may be against, and the word it is stored as.
+#: "Hinder movement" is one card's wording (m1003). Another card in the same
+#: book spells the list out as these three.
+_SAVES_AGAINST: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (r"conditions that hinder movement",
+     ("immobilized", "restrained", "slowed")),
+    (r"ongoing damage", ("ongoing",)),
+    (r"charm", ("charm",)),
+    (r"fear", ("fear",)),
+    (r"poison", ("poison",)),
+    (r"immobiliz(?:ed|e|ing)", ("immobilized",)),
+    (r"restrain(?:ed|ing)?", ("restrained",)),
+    (r"slow(?:ed|ing)?", ("slowed",)),
+    (r"weakened", ("weakened",)),
+    (r"dismounted", ("dismounted",)),
+)
+_SAVES_FILLER = re.compile(
+    r"\b(?:against|vs|effects?|that|with|the|keywords?|being|and|or)\b")
+
+
+def _save_bonuses(clause: str) -> tuple[dict[str, int], str]:
+    """A `Saving Throws` line as numbers, and whatever of it was not read."""
+    clause = text(clause).lower()
+    out: dict[str, int] = {}
+    unread: list[str] = []
+    # Two cards drop the plus sign. Each number owns the words up to the next.
+    head, *rest = re.split(r"([+-]?\d+)", clause)
+    for number, words in zip(rest[::2], rest[1::2], strict=True):
+        if not re.match(r"\s*(?:against|vs)\b", words):
+            out.setdefault("all", int(number))
+        for pattern, names in _SAVES_AGAINST:
+            words, found = re.subn(rf"\b{pattern}\b", " ", words)
+            if found:
+                out |= dict.fromkeys(names, int(number))
+        unread.append(words)
+    left = _SAVES_FILLER.sub(" ", " ".join([head, *unread]))
+    return out, " ".join(re.findall(r"\w+", left))
+
+
 def _numbers(m: Monster, blob: str) -> None:
     """Pull the defences and speeds out of a run of `<b>Label</b> value` text."""
     flat = text(blob)
@@ -746,6 +794,8 @@ def _numbers(m: Monster, blob: str) -> None:
             and not _is_a_clause(low)
             and (head := _immune_head(low))
         )
+    if not m.saves and (saves := _SAVES.search(blob)):
+        m.saves, m.saves_unread = _save_bonuses(saves.group(1))
     senses = re.search(r"\bSenses\b\s*(.+)", flat, re.I)
     if senses:
         m.senses = senses.group(1).split("\n")[0].strip()
