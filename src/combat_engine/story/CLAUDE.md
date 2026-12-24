@@ -263,8 +263,8 @@ design.
   deadline is useless as pacing if it is a secret.
 * **The party rests by itself after a fight, and sleeps when a player asks**
   (`run.rest`). A page that forbids either says why in `no_rest` or
-  `no_night`, **in words to the players**. A night is once per day, one
-  refused in a rest scene is a short rest, and a refusal prints no benefit.
+  `no_night`, **in words to the players**. **Only the page refuses a night**;
+  one refused in a rest scene is a short rest, and no refusal prints a benefit.
 * **Beats run BEFORE the rest, and the ordering is load-bearing.**
   `Table.strike` harvests the board's counts back over every sheet, so beats
   after the restoration write a board's resource state on top of it.
