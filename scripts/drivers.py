@@ -136131,7 +136131,9 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
         "what dividing by the number present means",
         f"4 -> {xp.share(worth, 4)}, 6 -> {xp.share(worth, 6)}",
     )
-    six, _, steps6 = play([FIGHT, CHAL, TALK], size=6)
+    # The fight alone: a party that goes on to win the challenge is paid for
+    # that too, and this compares with the fight's share. #2077.
+    six, _, steps6 = play([{**FIGHT, "exits": []}], size=6)
     out.that(
         len(six.party.sheets) == 6 and steps6[0].enemies
         and gained(six)
@@ -136142,6 +136144,48 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
         f"6 heads got {gained(six)}, "
         f"share={xp.share(xp.for_creatures(steps6[0].enemies), 6)}",
     )
+
+    # **The dead were present.** The most dangerous fight that is still won,
+    # through the runner, so that a hero really dies in it. #2077.
+    found = None
+    for hard, foes in ((h, n) for n in (4, 5, 6, 8) for h in range(1, 13)):
+        deadly = {**FIGHT, "exits": [], "difficulty": "hard",
+                  "foes": [{"count": foes, "role": "brute",
+                            "rank": "standard"}],
+                  "xp": 150 * foes}
+        camp, _, (only,) = play([deadly], seed=hard)
+        left = len(camp.party.sheets)
+        if only.outcome == "won" and 0 < left < 4:
+            found = camp, only, left, deadly, hard
+            break
+    if found is None:
+        out.skip("no fight was both won and paid for with a life, so what "
+                 "the survivors get could not be posed")
+    else:
+        camp, only, left, deadly, hard = found
+        worth = xp.for_creatures(only.enemies)
+        out.that(
+            {s.xp - xp.at(2) for s in camp.party.sheets}
+            == {xp.share(worth, 4)} != {xp.share(worth, left)},
+            "a hero who died in the fight still counts when it is divided, "
+            "so nobody is paid a dead friend's share",
+            f"{left} of 4 lived, {worth} XP, each got "
+            f"{[s.xp - xp.at(2) for s in camp.party.sheets]}")
+
+        def also(kind: str) -> set[int]:
+            """What the same fight pays more, for a quest it finishes."""
+            who, _, _ = play([deadly], [{
+                "id": "q", "kind": kind, "done_when": "fight", "xp": 240}],
+                seed=hard)
+            return {s.xp - xp.at(2) - xp.share(worth, 4)
+                    for s in who.party.sheets}
+
+        small, big = also("minor"), also("major")
+        out.that(
+            small == {60} and big == {60},
+            "nor their share of a small quest that fight finishes, and a "
+            "big one pays each hero the same whoever lived",
+            f"240 XP between 4: small {small}, big {big}, {left} lived")
 
     # **A fight the party did not overcome.** A plant dropping the
     # `outcome == "won"` test stayed green, because the probe's party wins
