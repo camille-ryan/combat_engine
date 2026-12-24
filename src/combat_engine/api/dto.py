@@ -590,6 +590,8 @@ class HeroOptionDTO(BaseModel):
     fixes: list[HeroFixDTO] = Field(default_factory=list)
     #: It cannot be picked at all; `why` says why not.
     closed: bool = False
+    #: What it costs beside the pick, for a tag on its border. Its first fix pays that.
+    asks: str = ""
     #: What picking it opens up later.
     leads: list[str] = Field(default_factory=list)
     #: The pick already made that this one builds on.
@@ -620,6 +622,9 @@ class HeroSlotDTO(BaseModel):
     prompt: str
     picked: str
     suggested: str
+    #: A weapon one of the player's feats teaches, which fills this pick. Its first
+    #: fix gives the feat back. #2113.
+    learnt: str = ""
     options: list[HeroOptionDTO] = Field(default_factory=list)
 
 

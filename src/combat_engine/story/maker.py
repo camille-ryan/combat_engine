@@ -151,12 +151,19 @@ def _best_weapon(arm: chargen.Weapon) -> tuple:
     return (-(hurts + arm.proficiency), arm.slug)
 
 
+def job_of(ref: str) -> str:
+    """Which weapon question this one answers. An implement answers up close."""
+    arm = chargen.PRINTED.get(ref)
+    return "far" if arm is not None and arm.ranged else "main"
+
+
 def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
-             race: str) -> list[str]:
+             race: str, said: set[str]) -> list[str]:
     """Which weapons to start with, or `[]` for what the build starts with. #1950.
 
     Three questions: one to swing, one for the other hand, one for far away.
     A player who answers any of them has settled it, even on what was suggested.
+    `said` is told which they answered: `main`, `off` or `far`.
     """
     meant = False
     own = [w for w in chargen.starting_arms(line, build, race) if w.group != "implement"]
@@ -177,6 +184,8 @@ def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
                             default=_index_of(options, dealt or NONE))
         took = options[answer(question)].ref
         meant = meant or question.meant
+        if question.meant:
+            said.add(kind)
         return "" if took == NONE else took
 
     main = ask("main", "Which weapon do you fight with up close?",
@@ -498,7 +507,8 @@ def interview(
     # the pre-feat trained set, and `drivers.chargen_defaults` asserts this
     # dealer and that one produce the identical `Sheet`. #1162.
     line = chargen.Character(cls=cls, level=level, build=build.name).line
-    arms = ask_arms(answer, line, build, race)
+    said: set[str] = set()
+    arms = ask_arms(answer, line, build, race, said)
 
     def _pick_the_power(slot: chargen.PowerSlot) -> str:
         # All of them, best first, with what suits this build ahead of the rest.
@@ -692,8 +702,14 @@ def interview(
             [*taken, *kept], None, build.name,
             key=f"{seed}:{cls}:build-option", pinned=pinned)
 
-    # A weapon a player took a feat for is held, unless they said to hold another. #2022.
-    records.update(f"hold:{arm.ref}" for arm in chargen.proficiency(meant_feats))
+    # A weapon a player took a feat for is held, unless they said to hold another for
+    # the same job: a bow for far away says nothing about up close. #2022, #2113.
+    def hold(ref: str) -> None:
+        if job_of(ref) not in said:
+            records.add(f"hold:{ref}")
+
+    for arm in chargen.proficiency(meant_feats):
+        hold(arm.ref)
     dealt_forks = forks()
     # A feat that opens any one weapon: which? #1950.
     for ref in (f for f in taken if f in ANY_WEAPON):
@@ -706,7 +722,7 @@ def interview(
         took = offer[answer(question)].ref
         if question.meant:
             records.add(f"option:{ref}:{took}")
-            records.add(f"hold:{took}")
+            hold(took)
     picked = sorted(forks(tuple(records)) | records
                     | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg))
     return Sheet(

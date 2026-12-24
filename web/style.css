@@ -2042,6 +2042,11 @@ body.tabletop:not(.replay-page) .table-stage {
   #steps { display: flex; padding: 0; }
   #steps button { width: auto; white-space: nowrap; }
 }
+/* A weapon that costs a feat. The tag sits on the border. #2114. */
+.picks:has(.asks) { row-gap: 1.1rem; padding-top: 0.8rem; }
+.pick.asks { position: relative; border-color: #2b7f86; }
+.pick.asks[aria-pressed="true"] { border-color: var(--gold); }
+.ask-tag { position: absolute; top: -0.75rem; right: 0.6rem; padding: 0.05rem 0.5rem; font-size: 0.75rem; font-weight: 700; color: #fff; background: #1f6b72; border-radius: 9px; }
 .pick.grey { background: #cfc6b8; color: #55493d; }
 .pick-why { padding: 0.3rem 0.5rem; font-size: 0.9rem; font-weight: 700; color: #6e2f1c; background: #e9dcc8; border-radius: 4px; }
 .pick-leads { font-size: 0.85rem; font-style: italic; }

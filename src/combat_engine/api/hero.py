@@ -47,6 +47,10 @@ STEPS = (
 )
 
 #: Lists too long to read a whole card at a time.
+#: The tag on a weapon that costs a feat, and the button that shows only those.
+NEEDS_FEAT = "Requires feat"
+#: A hero trained with this many weapons or fewer sees all of those first.
+FEW = 12
 BROWSED = ("race", "background", "theme", "fork", "power", "known", "borrow", "feat")
 
 #: Which jobs a group wants filled first.
@@ -720,42 +724,89 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Quest
     return out
 
 
-def _untrained(fixer: hero_gear.Fixer, sheet: Sheet, wire: Wire,
-               picked: dict[str, str]) -> list[dto.HeroGroupDTO]:
-    """Every weapon this hero has no training with, and the feat that gives it."""
-    if not fixer.feat_slot:
-        return []
-    who = sheet.character
+def _feat_arms(steps: dict[str, list[dto.HeroSlotDTO]], fixer: hero_gear.Fixer, sheet: Sheet,
+               gear: Gear, wire: Wire, questions: dict[str, maker.Question],
+               standing: dict[str, str]) -> None:
+    """Put each weapon that needs a feat on the list it belongs to. #2114.
+
+    Camille: *"It should instead be in the two main sections with a different colored
+    border, and a little "requires feat" attached to the border."*
+
+    Picking one takes the feat. It is then the list's pick, and the feat goes back
+    when it is unpicked or another weapon takes its place.
+    """
+    slots = {s.id: s for s in steps.get("arms", ())}
     leg = chargen.build_of(sheet.cls, sheet.build, sheet.chassis)
-    refs = maker.untrained(who.line, leg, sheet.race)
-    learnt = {picked[s] for s in picked if s.startswith("opens:")}
-    for feat in sheet.feats:
+    unknown = maker.untrained(sheet.character.line, leg, sheet.race)
+    feats = {s: q for s, q in questions.items() if s.startswith("feat:")}
+
+    def opens(feat: str) -> set[str]:
         row = get(feat)
-        learnt |= set(row.proficiency) if row is not None else set()
-    options = []
-    for ref in refs:
-        arm = chargen.PRINTED[ref]
-        fixes = [dto.HeroFixDTO(
-            label=f"Learn it: {wire.power(feat)}",
-            answers={fixer.feat_slot: feat} | (
-                {f"opens:{feat}:0": ref} if feat in maker.ANY_WEAPON else {}))
-            for feat in fixer.feats if feat in maker.ANY_WEAPON
-            or ((row := get(feat)) is not None and ref in row.proficiency)]
-        fixes += [dto.HeroFixDTO(label="Learn this one instead",
-                                 answers={f"opens:{feat}:0": ref})
-                  for feat in sheet.feats if feat in maker.ANY_WEAPON]
-        if fixes or ref in learnt:
-            options.append(dto.HeroOptionDTO(
+        return set(row.proficiency) if row is not None else set()
+
+    # What the player's own feats teach, and which pick each came with.
+    known: dict[str, str] = {}
+    for slot in feats:
+        feat = standing.get(slot, "")
+        mine = {standing.get(f"opens:{feat}:0", "")} if feat in maker.ANY_WEAPON else opens(feat)
+        known |= dict.fromkeys(mine & set(unknown), slot)
+    free = [s for s in feats if s not in standing]
+    held = [w.ref for w in gear.held]
+
+    def back(slot: str) -> dict[str, str]:
+        return {slot: "", f"opens:{standing[slot]}:0": ""}
+
+    for slot_id, far in (("arms:main:0", False), ("arms:far:0", True)):
+        slot = slots.get(slot_id)
+        if slot is None:
+            continue
+        refs = [r for r in unknown if bool(chargen.PRINTED[r].ranged) == far]
+        if slot_id not in standing:
+            slot.learnt = next(iter(sorted((r for r in refs if r in known),
+                                           key=lambda r: r not in held)), "")
+        # One weapon in place of another costs no second feat.
+        open_ = [known[slot.learnt]] if slot.learnt else free
+        gone = back(open_[0]) if slot.learnt else {}
+        # A feat two picks offer goes in the first of them.
+        offered = {o.ref: s for s in reversed(open_) for o in feats[s].options}
+        few = len(slot.options) <= FEW
+        for ref in refs:
+            arm = chargen.PRINTED[ref]
+            # A feat made for the weapon first: a chain may start there.
+            ways = sorted((f for f in offered if f in maker.ANY_WEAPON or ref in opens(f)),
+                          key=lambda f: f in maker.ANY_WEAPON)
+            why, fixes = "", []
+            if ref == slot.learnt:
+                feat = standing[known[ref]]
+                fixes = [dto.HeroFixDTO(label=f"Give back the feat: {wire.power(feat)}",
+                                        answers=gone)]
+            elif ref in known:
+                feat = standing[known[ref]]
+                fixes = [dto.HeroFixDTO(label="Hold this one", answers={slot_id: ""})]
+            elif ways:
+                feat = ways[0]
+                fixes = [dto.HeroFixDTO(
+                    label=f"Take the feat: {wire.power(f)}",
+                    answers=gone | {offered[f]: f, slot_id: ""} | (
+                        {f"opens:{f}:0": ref} if f in maker.ANY_WEAPON else {}))
+                    for f in ways]
+            elif open_:
+                continue
+            else:
+                feat, why = "", "You have no feat left for it."
+            slot.options.append(dto.HeroOptionDTO(
                 ref=ref, label=_title(arm.slug), facts=hero_gear.facts(arm),
-                shelf=arm.group.capitalize(), fixes=[] if ref in learnt else fixes))
-    if not options:
-        return []
-    took = next((o.ref for o in options if not o.fixes), "")
-    return [dto.HeroGroupDTO(
-        title="Weapons you are not trained with",
-        fold="Want a weapon you aren't trained with? It costs a feat.",
-        slots=[dto.HeroSlotDTO(id="learn", prompt="", picked=took, suggested="",
-                               options=options)])]
+                shelf=arm.group.capitalize(), shelves=[NEEDS_FEAT], asks=NEEDS_FEAT,
+                leads=[f"Takes the feat: {wire.power(feat)}."] if feat else [],
+                closed=bool(why), why=why, fixes=fixes))
+        # Best first, all in one list. Somebody trained with few sees those first.
+        slot.options.sort(key=lambda o: (
+            o.ref in chargen.PRINTED, few and bool(o.asks),
+            maker._best_weapon(chargen.PRINTED[o.ref]) if o.ref in chargen.PRINTED else ()))
+    main = slots.get("arms:main:0")
+    if main is not None and main.learnt and chargen.PRINTED[main.learnt].hands != "one-handed":
+        # Both hands are full, so there is no other hand to ask about. #2113.
+        steps["arms"] = [s for s in steps["arms"] if s.id != "arms:off:0"]
 
 
 def _note(key: str, party: Party, sheet: Sheet, hero: dto.HeroSheetDTO, empty: bool) -> str:
@@ -851,6 +902,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
                             "closed": True, "why": "You have no power to trade for this."})
                 for ref in q.refused],
         ))
+    _feat_arms(made, fixer, sheet, gear, wire, questions, settled)
     steps = []
     for key, title, keys in STEPS:
         slots = [s for k in keys for s in made.get(k, ())]
@@ -860,8 +912,6 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
                   if key == "race" else _note(key, party, sheet, hero, not slots)),
             link=_link(key, sheet, settled, slots, wire),
             groups=_groups(key, slots, questions, wire)))
-        if key == "arms":
-            steps[-1].groups += _untrained(fixer, sheet, wire, picked)
         if key == "feat":
             steps[-1].groups += _groups("opens", made.get("opens", []), questions, wire)
 

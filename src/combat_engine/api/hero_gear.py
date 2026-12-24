@@ -120,7 +120,7 @@ class Fixer:
 
     def __init__(self, sheet: Sheet, gear: Gear, slots: dict[str, maker.Question],
                  picked: dict[str, str], answers: dict[str, str], wire: Wire) -> None:
-        self.sheet, self.gear, self.wire = sheet, gear, wire
+        self.sheet, self.gear, self.wire, self.answers = sheet, gear, wire, answers
         self._gear: dict[str, Gear] = {}
         # The build before any hand was kept free, or no fix could bring a shield.
         who = sheet.character
@@ -212,12 +212,13 @@ class Fixer:
         gone = {f"hold:{w.ref}" for w in chargen.proficiency(who.feats[at:at + 1])}
         gone |= {f"hold:{p.rsplit(':', 1)[1]}" for p in who.choices_pinned
                  for f in who.feats[at:at + 1] if p.startswith(f"option:{f}:")}
-        holds = {f"hold:{w.ref}" for w in chargen.proficiency([feat])}
+        new = [w.ref for w in chargen.proficiency([feat])] + ([weapon] if weapon else [])
+        holds = {f"hold:{r}" for r in new if f"arms:{maker.job_of(r)}:0" not in self.answers}
         pins = {p for p in who.choices_pinned if p not in gone} | holds
         if weapon:
             mine = f"option:{feat}:"
             pins = {p for p in pins if not p.startswith(mine)}
-            pins |= {mine + weapon, f"hold:{weapon}"}
+            pins.add(mine + weapon)
         world = blank_world(0)
         eid = chargen.spawn(world, replace(
             who, feats=feats, powers=[*who.powers, *more],

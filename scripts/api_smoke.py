@@ -1449,10 +1449,11 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
                and then["hero"]["unpicked"] == 4,
                "a human picks one more skill, and none is taken as picked", str(
                    slots["skill:0"]["suggested"]))
-    learn = {o["ref"]: o for o in slots["learn"]["slots"][0]["options"]}
-    check.that(len(learn) > 30 and slots["learn"]["fold"]
-               and slots["learn"]["slots"][0]["picked"] == "w3622",
-               "every weapon a feat could teach is listed", str(len(learn)))
+    near, far = (slots[f"arms:{k}:0"]["slots"][0] for k in ("main", "far"))
+    learn = [o["ref"] for s in (near, far) for o in s["options"] if o["asks"]]
+    check.that("learn" not in slots and len(learn) == len(set(learn)) > 30
+               and near["learnt"] == "w3622" and not far["learnt"],
+               "every weapon a feat could teach is on one of the two lists", str(len(learn)))
     server.post("/api/hero", {"level": 1, "seed": 3, "group": HERO_GROUP, "name": "Elm",
                               "answers": human | {"borrow:0": borrowed}})
     sheet = save.load_party(HERO_GROUP).sheets[0]

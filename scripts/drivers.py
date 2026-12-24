@@ -172293,6 +172293,36 @@ def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
     out.that(held("w3610", "w3660", [], wanted=("w3660",)) == ["w3660"],
              "and by a player who took the feat to hold it")
 
+    # -- a player on the hero page: up close and far away are two questions ----
+    def page_hero(cls: str = "fighter", feat: str = "f178",
+                  **more: str) -> tuple[list[str], dict[str, str], str]:
+        from combat_engine.api import hero as page
+
+        said = {"class:0": cls, "race:0": "r1", "feat:0": feat, f"opens:{feat}:0": "w3650",
+                **{f"arms:{kind}:0": ref for kind, ref in more.items()}}
+        sheet, _ = page._run(1, 3, page._group("none")[0], said)
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        gear = world.need(chargen.spawn(world, sheet.character, (3, 3)), Gear)
+        slots = {s.id: s.learnt for step in page.draft(1, 3, "none", said).steps
+                 for g in step.groups for s in g.slots}
+        return [w.ref for w in gear.held], slots, sheet.arms[0] if sheet.arms else ""
+
+    bow = next(r for r, w in P.items() if w.slug == "longbow")
+    plain, slots, _ = page_hero()
+    out.that(plain == ["w3650"] == [slots["arms:main:0"]],
+             "a weapon learned with a feat answers which one is for up close",
+             f"{plain} {slots}")
+    before, after = page_hero("warlord", feat="f1016")[1], page_hero("warlord")[1]
+    out.that("arms:off:0" in before and "arms:off:0" not in after,
+             "and one that takes both hands leaves no other hand to ask about",
+             f"{before} {after}")
+    shoots, slots, _ = page_hero(far=bow)
+    out.that(shoots == ["w3650"] == [slots["arms:main:0"]],
+             "and still does once a bow is picked for far away (#2113)", f"{shoots}")
+    picks, slots, first = page_hero(main="w3610")
+    out.that("w3650" not in picks and first in picks and not slots["arms:main:0"],
+             "but not when the player picks another for up close", f"{picks}")
+
     # -- what the dealer pays for such a feat -----------------------------
     def price(feat: str, known: list[str]) -> dict[str, float]:
         found = choices.feat_options(
@@ -183584,7 +183614,7 @@ DRIVERS = {
     "feat_weapon": (
         a_feats_weapon_is_held_only_when_it_is_better,
         "a feat's weapon is held when it is better, or when a player says so"
-        " (#2022, #2024)",
+        " (#2022, #2024, #2113)",
     ),
     "hero_past": (
         a_heros_past_is_the_players_to_choose,
