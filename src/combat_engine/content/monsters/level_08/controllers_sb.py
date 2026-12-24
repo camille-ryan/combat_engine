@@ -64,6 +64,7 @@ from combat_engine.content.monsters.level_07.controllers_sa import (
 )
 from combat_engine.content.monsters.level_07.minions_sa import _has_bell
 from combat_engine.content.monsters.level_07.skirmishers_sa import _grabbed_tries_to_escape
+from combat_engine.content.monsters.level_07.soldiers import _aura, _tolls
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -2979,6 +2980,32 @@ def m952a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.dazed(until=When.SAVE_ENDS)
+
+
+@power(
+    "m952a4",
+    level=8,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.PSYCHIC],
+)
+def m952a4(c: Cast) -> None:
+    """The penalty prints no end, so it lasts as long as the creature is in
+    the aura, which is how a bare "in the aura takes a -2 penalty" reads."""
+    ring = _aura(
+        c,
+        3,
+        lambda who: who in c.enemies(),
+        lambda who: c.penalty(WILL, 2, on=who, until=When.ENCOUNTER),
+    )
+    _tolls(
+        c,
+        ring,
+        lambda who: who in c.enemies(),
+        lambda who: c.flat(5, dtype=DamageType.PSYCHIC, on=who),
+    )
 
 
 # ==========================================================================

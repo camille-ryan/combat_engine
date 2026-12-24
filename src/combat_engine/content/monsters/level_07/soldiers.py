@@ -195,6 +195,44 @@ def _aura(
     return ring
 
 
+def _tolls(
+    c: Cast,
+    ring: int,
+    owed: Callable[[int], bool],
+    pay: Callable[[int], Any],
+    *,
+    on_entry: bool = True,
+) -> None:
+    """What an aura takes from whoever starts a turn in it, or enters it.
+
+    `c.burns` is the packaged form and has no side: it bites everybody in the
+    ring. These cards say *enemies*, or bite at the turn's start only, or pay
+    in something other than damage. The cap is `c.burns`'s own, one bite per
+    turn -- not per round, so a creature shoved back in on somebody else's
+    turn pays again.
+    """
+    struck: dict[int, object] = {}
+
+    def bite(who: int) -> None:
+        now = c.payment_window(per_turn=True)
+        if who == c.me or struck.get(who) == now or not owed(who):
+            return
+        struck[who] = now
+        pay(who)
+
+    def began(ev: TurnStart) -> None:
+        if not ev.ghost and ev.actor in c.world.zones.occupants(ring):
+            bite(ev.actor)
+
+    def entered(ev: ZoneEntered) -> None:
+        if ev.zone == ring:
+            bite(ev.actor)
+
+    c.watch(TurnStart, began, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} turn")
+    if on_entry:
+        c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} edge")
+
+
 def _recharge_on(c: Cast, event: type[Event], test: Callable[[Any], bool]) -> None:
     """Put this row back up when its printed line says so, not only on a die.
 

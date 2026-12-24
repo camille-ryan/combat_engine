@@ -32,6 +32,7 @@ from __future__ import annotations
 from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_06.minions_sa import _ref_of
+from combat_engine.content.monsters.level_07.soldiers import _tolls
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -759,6 +760,21 @@ def m6444a1(c: Cast) -> None:
 def m949a0(c: Cast) -> None:
     if c.strike():
         c.hit()
+
+
+@power(
+    "m949a1",
+    level=7,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def m949a1(c: Cast) -> None:
+    """Each one in the pack takes its own 2: the card counts the creature it
+    is adjacent to, and only a penalty is held to the worst of several."""
+    ring = c.aura(1, until=When.ENCOUNTER)
+    _tolls(c, ring, lambda who: who in c.enemies(), lambda who: c.flat(2, on=who), on_entry=False)
 
 
 # ==========================================================================

@@ -100,6 +100,7 @@ from combat_engine.engine import (
     DamageType,
     Keyword,
     Melee,
+    Powers,
     Ranged,
     Target,
     UpTo,
@@ -110,6 +111,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.components import Health
+from combat_engine.engine.dsl import candidates
 from combat_engine.engine.events import (
     AdjacencyLost,
     AttackDeclared,
@@ -3138,13 +3140,25 @@ def m821a2(c: Cast) -> None:
     on=Trigger(Dropped, about_me, "it drops"),
 )
 def m821a3(c: Cast) -> None:
-    near = [f for f in c.enemies() if c.adjacent(to=f)]
-    if near:
-        c.basic(on=near[0])
-    else:
-        foe = next(iter(c.enemies()), None)
-        if foe is not None:
-            c.basic(on=foe, ranged=True)
+    """Melee if anybody is in reach of it, ranged if not.
+
+    Asked of whoever is using it, because `m821a5` lends this to allies: a
+    creature that prints no ranged attack has none to make, where a bare
+    `c.basic(ranged=True)` would hand it a bow.
+    """
+    known = c.world.get(c.me, Powers)
+    if known is None:
+        return
+    for ref, ranged in ((known.basic, False), (known.ranged, True)):
+        row = get(ref) if ref else None
+        near = [
+            foe
+            for foe in (candidates(c.world, c.me, row) if row is not None else ())
+            if foe in c.enemies()
+        ]
+        if near:
+            c.basic(on=near[0], ranged=ranged)
+            return
 
 
 @power(
@@ -3164,6 +3178,50 @@ def m821a4(c: Cast) -> None:
         "damage", 3, on=c.me, until=When.ENCOUNTER,
         when=lambda ctx: _melee_only(ctx) and c.bloodied(on=c.me),
     )
+
+
+@power(
+    "m821a5",
+    level=5,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def m821a5(c: Cast) -> None:
+    """What allies gain is printed "see below", and the only thing below it is
+    `m821a3`: a last basic attack on the way down. So that is the row each
+    falling ally uses, in its own hands.
+
+    Several of these creatures give one blow between them, not one each. The
+    lowest id pays.
+    """
+    me = c.me
+    ring = c.aura(10, until=When.ENCOUNTER)
+
+    def falls(ev: Dropped) -> None:
+        who = ev.actor
+        zones = c.world.zones
+        if ev.silent or who not in c.allies() or who not in zones.occupants(ring):
+            return
+        known = c.world.get(who, Powers)
+        if known is None or "m821a3" in known.all:
+            return
+        if any(
+            zone.label == c.ref
+            and zone.owner < me
+            and zone.owner in c.allies()
+            and who in zones.occupants(zid)
+            for zid, zone in zones.all()
+        ):
+            return
+        was, c.trigger = c.trigger, ev
+        try:
+            c.use_power("m821a3", who=who)
+        finally:
+            c.trigger = was
+
+    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 # ==========================================================================

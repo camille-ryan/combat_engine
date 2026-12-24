@@ -43,6 +43,7 @@ from __future__ import annotations
 
 from combat_engine.content.monsters.level_03.controllers import _nonminion
 from combat_engine.content.monsters.level_04.controllers import _level_of
+from combat_engine.content.monsters.level_07.soldiers import _aura
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -64,10 +65,12 @@ from combat_engine.engine import (
     Damage,
     DamageType,
     Dropped,
+    Effect,
     Health,
     Keyword,
     Melee,
     Position,
+    Powers,
     Ranged,
     TurnEnd,
     TurnStart,
@@ -193,6 +196,9 @@ def m417a3(c: Cast) -> None:
 
 _M417_FELL = "the m417 drops to 0 hit points"
 
+#: The three skulls, each of them the row it is named for.
+_SKULLS = ("m417a1", "m417a2", "m417a3")
+
 
 @power(
     "m417a4",
@@ -218,12 +224,44 @@ def m417a4(c: Cast) -> None:
     hit points **again** after that window closes and returns when they are
     positive, so the fall is undone before unconscious, prone and dying are
     ever applied -- which is what "instantly heals to full" means.
+
+    **Which skull goes is random and takes its power with it**, as the
+    adventure's page says outright. Losing `m417a2` ends `m417a5` as well.
     """
     health = c.world.get(c.me, Health)
-    if health is None:
+    known = c.world.get(c.me, Powers)
+    if health is None or known is None:
         return
+    whole = [ref for ref in _SKULLS if ref not in known.forbidden]
+    lost = c.world.rng.choice(whole or list(_SKULLS))
+    c.forbid(lost, on=c.me, until=When.ENCOUNTER)
     c.heal(health.max_hp, on=c.me)
-    c.note("m417a4: one of its skulls is destroyed")
+    c.note(f"m417a4: {lost} is destroyed")
+    if lost == "m417a2":
+        ring = c.my_aura("m417a5")
+        if ring:
+            c.world.zones.end(ring, "m417a2 is destroyed")
+
+
+@power(
+    "m417a5",
+    level=10,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.HEALING],
+)
+def m417a5(c: Cast) -> None:
+    """One hold carries both halves, so they arrive and leave together.
+    `m417a4` is what ends the aura when `m417a2` is destroyed."""
+
+    def kept(who: int) -> Effect | None:
+        hold = c.regeneration(5, on=who, until=When.ENCOUNTER)
+        c.bonus("save", 2, on=who, onto=hold)
+        return hold
+
+    _aura(c, 2, lambda who: who in c.allies() and c.is_kind("undead", on=who), kept)
 
 
 # ==========================================================================
