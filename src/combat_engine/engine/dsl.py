@@ -3011,6 +3011,11 @@ class _Rows(dict[str, Power]):
         self.changed += 1
         super().clear()
 
+    def _uncounted(self, *_: Any) -> Any:
+        raise TypeError("set, pop or update a row instead: this would not be counted")
+
+    setdefault = popitem = __ior__ = _uncounted
+
 
 REGISTRY: _Rows = _Rows()
 
