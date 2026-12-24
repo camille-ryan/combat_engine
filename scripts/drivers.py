@@ -23556,6 +23556,37 @@ def themes_start_with_a_feature(out: Result) -> None:
                  "x7_915: it leaves when the hero dies")
 
 
+def _theme_board(ref: str, *, have: bool = True, race: str = "r7", level: int = 0,
+                 pin: str = "", spent: int | None = None, foe: str = "m75",
+                 at: tuple[int, int] = (14, 6), seed: int = 3) -> tuple[Any, int, int]:
+    """A hero of the theme `ref` belongs to, old enough to hold it, and one foe.
+
+    `have=False` takes the row out of the hand before the fight starts, which is
+    the same hero without it."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+
+    theme, _, late = ref.partition("f")
+    world = World(Grid(24, 24), Rng(seed), Bus())
+    me = chargen.spawn(world, chargen.Character(
+        "fighter", level or max(int(late), 1), race=race, theme=theme,
+        choices_pinned=(f"option:{ref}:{pin}",) if pin else ()), (6, 6))
+    known = world.need(me, Powers).known
+    if ref not in known:
+        raise AssertionError(f"{ref} is not in the hand")
+    if not have:
+        known.remove(ref)
+    if spent is not None:
+        world.need(me, Health).surges = spent
+    them = loader.spawn(world, foe, at, team=Team.ENEMY)
+    Encounter(world).start()
+    return world, me, them
+
+
 def themes_give_more_at_levels_five_and_ten(out: Result) -> None:
     """What a theme gives at levels 5 and 10 comes at that level and no sooner,
     however the hero got there, and does what the page says. #2011."""
@@ -23564,16 +23595,14 @@ def themes_give_more_at_levels_five_and_ten(out: Result) -> None:
 
     from combat_engine import chargen
     from combat_engine.chargen import themes
-    from combat_engine.content import loader
-    from combat_engine.engine import Bus, Cast, Grid, Rng, World
+    from combat_engine.engine import Cast
     from combat_engine.engine.components import Defences, Health, Initiative, Powers
     from combat_engine.engine.dsl import REGISTRY, usable, use
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import SavingThrow
     from combat_engine.engine.query import defence, squares
     from combat_engine.engine.skills import modifier
-    from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import Condition, DamageType, Defense, Team
+    from combat_engine.engine.types import Condition, DamageType, Defense
     from combat_engine.story import Party, harvest, maker, save, table
 
     # -- each comes at its level ---------------------------------------------
@@ -23644,23 +23673,7 @@ def themes_give_more_at_levels_five_and_ten(out: Result) -> None:
              "one with no theme or no hand yet is left alone, and a second load adds nothing")
 
     # -- what each does --------------------------------------------------------
-    def board(ref: str, *, have: bool = True, race: str = "r7", level: int = 0,
-              pin: str = "", spent: int | None = None) -> tuple[Any, int, int]:
-        theme, _, at = ref.partition("f")
-        world = World(Grid(24, 24), Rng(3), Bus())
-        me = chargen.spawn(world, chargen.Character(
-            "fighter", level or max(int(at), 1), race=race, theme=theme,
-            choices_pinned=(f"option:{ref}:{pin}",) if pin else ()), (6, 6))
-        known = world.need(me, Powers).known
-        if ref not in known:
-            raise AssertionError(f"{ref} is not in the hand")
-        if not have:
-            known.remove(ref)
-        if spent is not None:
-            world.need(me, Health).surges = spent
-        foe = loader.spawn(world, "m75", (14, 6), team=Team.ENEMY)
-        Encounter(world).start()
-        return world, me, foe
+    board = _theme_board
 
     # Read off each page, not off the rows.
     skills: dict[str, tuple[int, str]] = {
@@ -23856,6 +23869,218 @@ def themes_give_more_at_levels_five_and_ten(out: Result) -> None:
         world.rng.loaded = None
         tries.append(len([r for r in world.rng.rolls[before:] if r.expr == "1d20"]))
     out.that(tries == [2, 1], "the second rolls a failed save again, once a fight", str(tries))
+
+
+def what_a_theme_gives_later_minds_whom_and_when(out: Result) -> None:
+    """The level 5 and 10 features that hold only against some creatures, or only at
+    some moments: each is posed where it counts and where it does not. #2011."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Cast
+    from combat_engine.engine.actions import SPOT_PURPOSE
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.skills import check, modifier, passive
+    from combat_engine.engine.types import Ability, Team
+
+    board = _theme_board
+
+    # -- skills, by whom the check is made at ----------------------------------
+    # One of each kind, and a hero of the race that is also a kind.
+    beings = {"fey": "m75", "beast": "m104", "fey beast": "m200", "flame": "m709",
+              "dwarf": "m880", "dark dwarf": "m5962", "devil": "m81", "dead": "m80"}
+    talk = ("bluff", "diplomacy", "insight", "intimidate")
+    whom: dict[str, tuple[int, tuple[str, ...], tuple[str, ...]]] = {
+        "x7_850f10": (2, talk, ("beast",)),
+        "x7_870f5": (4, ("insight",), ("beast", "fey beast")),
+        "x7_872f10": (4, ("bluff", "diplomacy", "intimidate"), ("dwarf", "hero")),
+        "x7_875f5": (4, ("diplomacy",), ("dark dwarf", "devil")),
+        "x7_948f5": (2, ("bluff", "diplomacy", "insight"), ("flame",)),
+        "x7_950f5": (2, talk, ("flame",)),
+    }
+    off = []
+    for ref, (amount, which, only) in whom.items():
+        numbers = []
+        for have in (True, False):
+            world, me, _ = board(ref, have=have)
+            there: dict[str, int | None] = {"nobody": None, "hero": chargen.spawn(
+                world, chargen.Character("fighter", 5, race="r2"), (2, 2))}
+            for n, (name, stat) in enumerate(beings.items()):
+                there[name] = loader.spawn(world, stat, (2 + 2 * n, 20), team=Team.ENEMY)
+            numbers.append({(b, k): modifier(world, me, k, eid)
+                            for b, eid in there.items() for k in (*talk, "heal")})
+        gain = {k: n - numbers[1][k] for k, n in numbers[0].items() if n != numbers[1][k]}
+        if gain != {(b, k): amount for b in only for k in which}:
+            off.append((ref, gain))
+    out.that(not off, "a bonus against one kind of creature counts against that kind only",
+             str(off[:2]))
+
+    def gains(ref: str, skills: tuple[str, ...], pose: Callable[[Any, int, int], dict[str, Any]],
+              **k: Any) -> list[int]:
+        found = []
+        for have in (True, False):
+            world, me, foe = board(ref, have=have, **k)
+            asked = pose(world, me, foe)
+            found.append([modifier(world, me, s, asked.get("target"),
+                                   purpose=asked.get("purpose", "")) for s in skills])
+        return [a - b for a, b in zip(*found, strict=True)]
+
+    five = ("arcana", "dungeoneering", "history", "nature", "religion")
+    got: dict[str, Any] = {
+        "x7_861f5": gains("x7_861f5", ("endurance", "heal"), lambda *_: {}),
+        "x7_939f5": gains("x7_939f5", ("nature", "heal"), lambda *_: {}),
+        "x7_920f5": gains("x7_920f5", ("nature", "arcana"), lambda *_: {}),
+        "x7_942f5": gains("x7_942f5", ("bluff", "diplomacy", "insight"), lambda *_: {}),
+        "x7_866f10": [gains("x7_866f10", ("perception",), lambda *_, p=p: {"purpose": p})[0]
+                      for p in (SPOT_PURPOSE, "")],
+        # A fey is asked about with Arcana, and the undead with Religion.
+        "x7_927f5": [gains("x7_927f5", five, lambda w, m, f: {"target": f}, foe=stat)
+                     for stat in ("m75", "m80")],
+        "x7_927f5 of nobody": gains("x7_927f5", five, lambda *_: {}),
+    }
+
+    def bolstered(amount: int) -> Callable[[Any, int, int], dict[str, Any]]:
+        def pose(world: Any, me: int, _foe: int) -> dict[str, Any]:
+            world.need(me, Health).temp = amount
+            return {}
+        return pose
+
+    got["x7_1008f10"] = [gains("x7_1008f10", ("heal", "arcana"), bolstered(n)) for n in (0, 4)]
+    out.that(got == {
+        "x7_861f5": [2, 0], "x7_939f5": [2, 0], "x7_920f5": [2, 0], "x7_942f5": [2, 2, 0],
+        "x7_866f10": [4, 0], "x7_927f5": [[2, 0, 0, 0, 0], [0, 0, 0, 0, 2]],
+        "x7_927f5 of nobody": [0] * 5, "x7_1008f10": [[0, 0], [3, 3]]},
+        "and one for a purpose, a question or a moment counts then only", str(got))
+
+    def quiet(have: bool) -> list[int]:
+        world, me, foe = board("x7_927f5", have=have)
+        world.despawn(foe)
+        return [modifier(world, me, s) for s in five]
+
+    out.that([a - b for a, b in zip(quiet(True), quiet(False), strict=True)] == [2] * 5,
+             "x7_927 counts for what a story asks a hero to know")
+
+    def smart(better: str) -> int:
+        found = []
+        for have in (True, False):
+            world, me, _ = board("x7_1003f10", have=False)
+            stats = Cast(world=world, me=me, ref="x").stats
+            for name in ("intelligence", "wisdom"):
+                stats.scores[Ability(name[:3])] = 16 if name == better else 12
+            if have:
+                world.need(me, Powers).known.append("x7_1003f10")
+                use(world, me, "x7_1003f10")
+            found.append(modifier(world, me, "dungeoneering"))
+        return found[0] - found[1]
+
+    out.that((smart("intelligence"), smart("wisdom")) == (2, 0),
+             "x7_1003 uses the better of two abilities")
+
+    # -- rolls, counted ---------------------------------------------------------
+    def rolled(world: Any, me: int, skill: str, *faces: int, dc: int = 30,
+               target: int | None = None) -> tuple[int, Any]:
+        """How many d20s one check took, and how it came out, with the dice set."""
+        given = iter(faces)
+        real = world.rng.d20
+        thrown = []
+
+        def d20(*a: Any, **k: Any) -> Any:
+            world.rng.loaded = next(given, 1)
+            try:
+                got = real(*a, **k)
+            finally:
+                world.rng.loaded = None
+            thrown.append(got)
+            return got
+
+        world.rng.d20 = d20
+        try:
+            result = check(world, me, skill, dc, target=target)
+        finally:
+            world.rng.d20 = real
+        return len(thrown), result
+
+    twice = {"x7_855f10": "perception", "x7_918f10": "intimidate", "x7_1004f5": "dungeoneering",
+             "x7_1013f5": "intimidate", "x7_1016f5": "insight", "x7_1016f10": "perception"}
+    wrong = []
+    for ref, skill in twice.items():
+        world, me, _ = board(ref)
+        faces = [rolled(world, me, skill, *f)[1].natural for f in ((3, 17), (17, 3))]
+        other = rolled(world, me, "heal", 3, 17)
+        if faces != [17, 17] or other[1].natural != 3:
+            wrong.append((ref, faces, other))
+    out.that(not wrong, "a check rolled twice keeps the better one, on that skill only",
+             str(wrong))
+
+    def tries(ref: str, stat: str, *checks: tuple[str, int]) -> list[int]:
+        """The face each check ended on, when a second die would show 12."""
+        world, me, foe = board(ref, foe=stat)
+        return [rolled(world, me, s, first, 12, dc=60, target=foe)[1].natural
+                for s, first in checks]
+
+    again = {
+        # Once a fight, on a 5 or lower, against a natural humanoid.
+        "x7_942": [tries("x7_942f5", "m102", ("bluff", 6), ("insight", 2), ("bluff", 5),
+                         ("diplomacy", 2)), tries("x7_942f5", "m75", ("bluff", 2))],
+        # Once a fight, on any face, against an elemental.
+        "x7_978": [tries("x7_978f5", "m709", ("diplomacy", 2), ("bluff", 14), ("bluff", 2)),
+                   tries("x7_978f5", "m75", ("bluff", 2))],
+        # Once a day, whoever it is.
+        "x7_887": [tries("x7_887f10", "m75", ("insight", 2), ("intimidate", 14), ("bluff", 2))],
+    }
+    out.that(again == {"x7_942": [[6, 2, 12, 2], [2]], "x7_978": [[2, 12, 2], [2]],
+                       "x7_887": [[2, 12, 2]]},
+             "a check rolled again keeps the second result, as often as is printed", str(again))
+    world, me, _ = board("x7_887f10")
+    rolled(world, me, "bluff", 2, 12, dc=60)
+    out.that(world.need(me, Powers).per_day.get("x7_887f10") == 1,
+             "x7_887 is counted for the day and not the fight")
+
+    # -- one skill for another ---------------------------------------------------
+    def swaps(ref: str, asked: str, good: str, stat: str = "m75", by: int = 10) -> tuple[str, int]:
+        """What the check was rolled with, and its bonus less that skill's own."""
+        world, me, foe = board(ref, foe=stat)
+        Cast(world=world, me=me, ref="x").bonus(f"skill:{good}", by, on=me,
+                                                until=When.ENCOUNTER)
+        _, result = rolled(world, me, asked, 10, target=foe)
+        return result.skill, result.bonus - modifier(world, me, result.skill, foe)
+
+    got = {
+        "x7_920": [swaps("x7_920f5", "arcana", "nature"),
+                   swaps("x7_920f5", "arcana", "nature", "m102")],
+        "x7_941": [swaps("x7_941f5", "diplomacy", "bluff"),
+                   swaps("x7_941f5", "intimidate", "bluff"),
+                   swaps("x7_941f5", "insight", "bluff"),
+                   swaps("x7_941f5", "bluff", "bluff"),
+                   swaps("x7_941f5", "diplomacy", "bluff", by=-9)],
+        "x7_1015": [swaps("x7_1015f10", "diplomacy", "religion"),
+                    swaps("x7_1015f10", "intimidate", "arcana"),
+                    swaps("x7_1015f10", "diplomacy", "religion", "m102")],
+        "x7_1017": [swaps("x7_1017f5", "bluff", "diplomacy"),
+                    swaps("x7_1017f10", "streetwise", "diplomacy")],
+        "x7_1018": [swaps("x7_1018f10", "diplomacy", "bluff"),
+                    swaps("x7_1018f10", "arcana", "bluff")],
+    }
+    out.that(got == {
+        "x7_920": [("nature", 0), ("arcana", 0)],
+        "x7_941": [("bluff", -2), ("bluff", -2), ("insight", 0), ("bluff", 0),
+                   ("diplomacy", 0)],
+        "x7_1015": [("religion", 0), ("arcana", 0), ("diplomacy", 0)],
+        "x7_1017": [("diplomacy", 0), ("diplomacy", 0)],
+        "x7_1018": [("bluff", 0), ("arcana", 0)]},
+        "a skill stands in for the printed ones, when it is the better number", str(got))
+    world, me, _ = board("x7_941f5")
+    Cast(world=world, me=me, ref="x").bonus("skill:bluff", 10, on=me, until=When.ENCOUNTER)
+    was = passive(world, me, "bluff")
+    rolled(world, me, "diplomacy", 10)
+    out.that(passive(world, me, "bluff") == was, "x7_941 pays its penalty on that check only")
+
+    idle = {r for r in REGISTRY if re.fullmatch(r"x7_\d+f(5|10)", r)
+            and REGISTRY[r].out_of_combat}
+    out.that(idle == {"x7_854f10", "x7_859f5", "x7_865f10", "x7_886f5", "x7_915f10",
+                      "x7_916f5", "x7_918f5", "x7_937f5", "x7_949f5", "x7_983f5"},
+             "the ones only a story can use say so", str(sorted(idle)))
 
 
 def a_heros_past_is_the_players_to_choose(out: Result) -> None:
@@ -188616,6 +188841,11 @@ DRIVERS = {
         themes_give_more_at_levels_five_and_ten,
         "a theme's level 5 and 10 features come at their level, dealt, levelled or"
         " loaded from a save, and do what the page says (#2011)",
+    ),
+    "themes_later_moments": (
+        what_a_theme_gives_later_minds_whom_and_when,
+        "a theme's level 5 and 10 features that hold only against some creatures or at"
+        " some moments count then and not otherwise (#2011)",
     ),
     "forgo_the_boon": (
         forgoing_a_pact_boon_ends_its_payout,
