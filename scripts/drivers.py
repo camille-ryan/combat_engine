@@ -144015,6 +144015,10 @@ def a_page_has_its_own_ending_for_a_party_that_dies(out: Result) -> None:
     from pathlib import Path
 
     import play as play_mod
+    from combat_engine.engine import Cast
+    from combat_engine.engine.components import Ident
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.query import enemies
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
 
@@ -144031,17 +144035,33 @@ def a_page_has_its_own_ending_for_a_party_that_dies(out: Result) -> None:
     def step(raw: dict, *, dying: bool) -> tuple:
         module = mod.parse(raw, Path("<driver>"))
         campaign = run_mod.begin(module, seed=5)
+        installed = run_mod.install
+
+        def doomed(world, *args, **more):  # noqa: ANN001, ANN002, ANN003, ANN202
+            """The first blow of the fight kills the hero. One hurt hero used
+            to be left to the dice, and won it on most seeds."""
+            def blow(_ev: TurnStart) -> None:
+                world.bus.off(held)
+                hero = next(e for e, who in world.each(Ident)
+                            if who.ref.startswith("c:"))
+                foe = next(iter(enemies(world, hero)))
+                Cast(world=world, me=foe, ref="m0").flat(500, on=hero)
+            held = world.bus.on(TurnStart, blow)
+            return installed(world, *args, **more)
+
         if dying:
             del campaign.party.sheets[1:]
-            campaign.party.sheets[0].hp = 1
-            campaign.party.sheets[0].surges = 0
-        made = run_mod.step(campaign, module, record=False)
+            run_mod.install = doomed  # ty: ignore[invalid-assignment]
+        try:
+            made = run_mod.step(campaign, module, record=False)
+        finally:
+            run_mod.install = installed
         return made, campaign, [line.shown for line in made.lines]
 
     many = [{"count": 5, "role": "brute", "rank": "standard"}]
     made, campaign, said = step(book(many, if_wiped=LAST), dying=True)
     out.that(made.outcome == "lost" and campaign.ended == "wiped",
-             "the setup: one hurt hero against five does not live",
+             "the setup: a lone hero struck dead is a party that died",
              f"{made.outcome}, {campaign.ended}")
     parts = LAST.split("\n\n")
     out.that(said[-2:] == parts and
@@ -144278,7 +144298,10 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         "less its dead", f"{left}, {dead}")
 
     # a power that hits
-    from combat_engine.engine.events import Hit
+    from combat_engine.engine import Cast, When, distance
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import Hit, TurnEnd
+    from combat_engine.engine.query import squares
     if not {"m4609", "m298"} <= names.keys():
         out.skip("hit_by needs a named creature, and there are no names here")
         return
@@ -144295,6 +144318,22 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
             if ev.power == "m4609a2" and not ev.cancelled:
                 struck[-1] += 1
         world.bus.on(Hit, note, late=True)
+        aim, posed = (60 if len(struck) % 2 else -60), []
+
+        def swing(_ev: TurnEnd) -> None:
+            """It uses the power as the first turn ends, aimed to hit in every
+            other fight. Left to itself it hits in 3 fights of 60."""
+            if posed:
+                return
+            posed.append(1)
+            me = next(e for e, who in world.each(Ident) if who.ref == "m4609")
+            c = Cast(world=world, me=me, ref="driver")
+            hero = c.enemies()[0]
+            at = min(squares(world, hero))
+            c.teleport(40, into=lambda sq: distance(sq, at) == 1)
+            c.bonus("attack", aim, on=me, until=When.ENCOUNTER, kind="untyped")
+            use(world, me, "m4609a2", targets=[hero])
+        world.bus.on(TurnEnd, swing)
         return installed(world, *args, **more)
 
     run_mod.install = watched  # ty: ignore[invalid-assignment]
