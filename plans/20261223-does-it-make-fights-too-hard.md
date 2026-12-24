@@ -95,3 +95,48 @@ by role. Neither sees most of a rogue's extra damage (#2033).
 
 A gap inside its likely range is called "too few days to tell", not a gain and not "no
 change". Each level is shown, but has a third of the days: only about 10 in 100 would show.
+
+## Result of the four runs, 2026-12-24
+
+**600 days cannot tell the new AI from the old one, on either side.** That is not the same
+as "no change": a real gap smaller than about 6 days lost in 100 could be missed.
+
+All 2,400 days finished, none broke, and heroes and monsters matched at the start on 600 of
+600. New is `1978bf6e`, old is `a25d69ba`.
+
+| heroes' AI | monsters' AI | days lost of 600 | surges' worth a day | rounds a fight | dropped a day | days stopped early |
+|---|---|---|---|---|---|---|
+| old | old | 182 | 82.15 | 6.14 | 6.42 | 8 |
+| old | new | 184 | 84.30 | 6.09 | 6.61 | 4 |
+| new | old | 174 | 80.57 | 6.04 | 6.54 | 8 |
+| new | new | 175 | 82.40 | 6.05 | 6.70 | 6 |
+
+| what changed | days lost, of 100 | surges' worth a day |
+|---|---|---|
+| new heroes, against old monsters | -1.3, give or take 3.8 | -1.58, give or take 3.54 |
+| new heroes, against new monsters | -1.5, give or take 3.8 | -1.91, give or take 3.58 |
+| new monsters, against old heroes | +0.3, give or take 3.7 | +2.16, give or take 3.54 |
+| new monsters, against new heroes | +0.2, give or take 3.5 | +1.83, give or take 3.22 |
+
+Every surges' worth leans the way we want, and every one is inside its likely range. The
+pairs share days, so they are not separate proof.
+
+By level, one line of 24 is outside its range: at level 1, new monsters against old heroes
+cost 6.65 more surges' worth, give or take 5.59. About one in 24 does that by luck. Against
+new heroes the same line is +3.76, give or take 4.77. So it is not counted as a gain.
+
+**The new AI thinks longer.** Seconds a turn:
+
+| whose turn | old AI | new AI | |
+|---|---|---|---|
+| heroes | 0.25 | 0.33 | about 30% more |
+| monsters | 0.16 | 0.23 | about 42% more |
+
+Ten days ran at once, and another job shared the machine for the first few minutes. So the
+seconds are high. The four runs were mixed together, so old against new is a fairer reading.
+
+**Charges a fight**: heroes' defenders 1.52 to 1.59, monsters' skirmishers 1.52 to 1.58,
+in all four runs. Both AIs pay twice for a charge (#2084), so this cannot show that fault's cost.
+
+**What it does not say**: which fix did what, or how either side does once #2084 and #2033 are
+fixed. The heroes dealt will change with later work, so these counts are not a baseline for it.
