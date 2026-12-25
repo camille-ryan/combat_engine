@@ -889,18 +889,22 @@ def _check_restart(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     _open_story(page, base)
     lines = "[...document.querySelectorAll('.line')].map((e) => e.textContent)"
     before: list[str] = []
+    asked_for = page.locator("#asking:visible, #choices button:enabled")
     for _ in range(40):
+        if before and asked_for.count():
+            break
         if page.locator("#asking").is_visible():
-            if before:
-                break
-            page.fill("#speech", "We go on.")
-            page.click("#send")
+            if page.locator("#end-scene").is_visible():
+                page.click("#end-scene")
+            else:
+                page.fill("#speech", "We go on.")
+                page.click("#send")
         elif page.locator("#advance").is_visible():
             before = page.evaluate(lines)
             page.click("#advance")
         page.wait_for_timeout(1000)
     where = page.url
-    check.that(page.locator("#asking").is_visible(), "a scene is waiting for the player")
+    check.that(asked_for.count() > 0, "a scene is waiting for the player")
     with page.expect_navigation(timeout=120000):
         asked = ask("x", 60)
         bar.wait_for(state="visible", timeout=30000)
