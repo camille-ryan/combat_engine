@@ -354,7 +354,7 @@ def features(
         # a free attack. Without this a wizard happily stands in melee and
         # fires across the room all fight.
         f["provokes_now"] = float(
-            (p.provokes_on(action.branch) if action.weapon else p.provokes)
+            p.provokes_on(action.branch)
             and any(_adjacent(world, actor, e) for e in enemies(world, actor))
         )
         # **Avoidably**, which is the distinction a flat penalty cannot draw.
@@ -405,11 +405,12 @@ def features(
         # is 6.0, and it scores on its own kind rather than on these two
         # terms. So the body can still be finished on purpose; it just
         # stops being the most attractive thing to swing at.
+        from .threat import chance
+
+        arm = (action.weapon, action.branch) if action.weapon or action.branch else None
         chances = [c for t in action.targets
                    if not _is_down(world, t)
-                   and (c := p.hit_chance(
-                       world, actor, t, action.branch if action.weapon else 0,
-                       weapon=action.weapon)) is not None]
+                   and (c := chance(world, actor, t, p, arm)) is not None]
         if chances:
             f["hit_chance"] = sum(chances) / len(chances)
             f["expected_hits"] = sum(chances)
@@ -421,7 +422,7 @@ def features(
             # creature's chance to hit, and the owner's is usually the better
             # one, so the policy would have over-valued every command.
             theirs = [c for t in action.targets
-                      if (c := p.hit_chance(world, action.subject, t)) is not None]
+                      if (c := chance(world, action.subject, t, p)) is not None]
             if theirs:
                 f["hit_chance"] = sum(theirs) / len(theirs)
                 f["expected_hits"] = sum(theirs)

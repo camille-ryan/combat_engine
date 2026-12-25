@@ -2970,21 +2970,15 @@ class Power:
         if gear is not None and gear.aiming != weapon:
             with gear.taking(weapon):
                 return self.hit_chance(world, actor, target, branch, augment, weapon)
-        from .query import cover_between, defence, has_combat_advantage
+        from .query import defence
+        from .resolve import forecast_ctx, situational_attack
 
-        bonus = line.bonus_for(world, actor, self.ref, branch)
-        if has_combat_advantage(world, actor, target):
-            bonus += 2
-        reach = self.reach_of(branch, augment).kind
-        ranged = reach == "ranged"
-        # The estimator is a *forecast*, so it hands the cover read the
-        # shape it knows -- otherwise a target carrying "cover against
-        # ranged attacks" is priced as having none, and the policy picks
-        # the shot the rules will penalise. Two keys, not the full attack
-        # context: this runs before any attack exists. #644.
-        bonus -= int(cover_between(world, actor, target, ranged=ranged,
-                                   ctx={"ranged": ranged, "reach": reach}))
-        need = defence(world, target, line.vs) - bonus
+        # The roll adds up the situation with the same call, so a mark, a prone
+        # attacker and "+1 while you hold a staff" are in both. #2173.
+        ctx = forecast_ctx(world, actor, target, self, line.vs, branch, augment)
+        bonus = line.bonus_for(world, actor, self.ref, branch) + situational_attack(
+            world, actor, target, self.ref, ctx, ca=ctx["advantage"], branch=branch)
+        need = defence(world, target, line.vs, ctx) - bonus
         return min(0.95, max(0.05, (21 - need) / 20))
 
     def __str__(self) -> str:

@@ -157340,6 +157340,142 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
              f" difficult={DOCTRINE['into_difficult']}")
 
 
+def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
+    """The forecast knew flanking and cover and nothing else of the situation. #2173."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine import resolve as R
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.types import Team
+
+    def both(pose: Any, ref: str = "mba") -> tuple[int, int]:
+        """The face the forecast says is needed, and the one the roll asks for."""
+        world = World(Grid(40, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+        other = loader.spawn(world, "m1000", (5, 8), team=Team.ENEMY)
+        pose(Cast(world=world, me=me, ref="drv:pose", target=foe), world, foe, other)
+        asked: list[int] = []
+        roll = world.rng.to_hit
+        world.rng.to_hit = lambda need: (asked.append(need()[0]), roll(need))[1]
+        p = get(ref)
+        said = p.hit_chance(world, me, foe)
+        R.attack(world, me, foe, p.attack.bonus_for(world, me, ref), p.attack.vs, ref,
+                 weapon=Cast(world=world, me=me, ref=ref)._swung_weapon())
+        return round(21 - 20 * said), asked[0]
+
+    plain = both(lambda c, w, foe, other: None)
+    out.that(plain[0] == plain[1] and 3 < plain[1] < 17,
+             "THE CONTROL: with nothing going on, the two agree", f"{plain}")
+    poses = {
+        "a bonus to attack rolls": lambda c, w, foe, other: c.bonus(
+            "attack", 1, on=c.me, until=When.ENCOUNTER),
+        "one only for swings with this weapon": lambda c, w, foe, other: c.bonus(
+            "attack", 1, on=c.me, until=When.ENCOUNTER,
+            when=lambda ctx: bool(ctx.get("weapon")) and not ctx.get("ranged")),
+        "one only for basic attacks": lambda c, w, foe, other: c.bonus(
+            "attack", 3, on=c.me, until=When.ENCOUNTER, when=lambda ctx: ctx["basic"]),
+        "being prone": lambda c, w, foe, other: c.prone(on=c.me),
+        "another enemy's mark": lambda c, w, foe, other: Cast(
+            world=w, me=other, ref="drv:mark").mark(on=c.me, until=When.ENCOUNTER),
+        "a defence raised against this kind of attack": lambda c, w, foe, other: c.bonus(
+            "ac", 2, on=foe, until=When.ENCOUNTER,
+            when=lambda ctx: ctx.get("reach") == "melee"),
+    }
+    for what, pose in poses.items():
+        said, asked = both(pose)
+        out.that(said == asked != plain[1], f"**{what} is in the forecast**",
+                 f"said {said}, asked {asked}, plain {plain[1]}")
+
+    def one_for_charges(c: Any, w: Any, foe: int, other: int) -> None:
+        c.bonus("attack", 1, on=c.me, until=When.ENCOUNTER, when=lambda ctx: ctx["charge"])
+
+    out.that(both(one_for_charges) == plain,
+             "THE CONTROL: a bonus for charging is not in an ordinary swing")
+
+
+def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
+    """Every attack that could finish an enemy was worth the same to the AI. #2168."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine import query as Q
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.expect import expected
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import threat as T
+
+    world = World(Grid(30, 12), Rng(3), Bus())
+    me = chargen.spawn(world, chargen.Character("ranger", 5, [], race="r7"), (5, 5))
+    foe = loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+
+    def odds(ref: str) -> float:
+        return get(ref).hit_chance(world, me, foe)
+
+    def off(ref: str, left: int) -> float:
+        world.need(foe, Health).hp = left
+        return T.takes_off(world, me, ref, foe)
+
+    def near(a: float, b: float) -> bool:
+        return abs(a - b) < 0.02
+
+    one, two, half = "mba", "p87", "p4378"
+    out.that(0.05 < odds(one) < 0.95, "THE CONTROL: the plain swing can hit and miss",
+             f"{odds(one)}")
+    out.that(near(off(one, 2), 2 * odds(one)),
+             "**an enemy with 2 left loses 2 as often as the swing hits**",
+             f"{off(one, 2)} at {odds(one)}")
+    out.that(near(off(two, 1), 1 - (1 - odds(two)) ** 2),
+             "two swings finish it if either one lands", f"{off(two, 1)} at {odds(two)}")
+    out.that(near(off(half, 1), 1.0),
+             "**half damage on a miss is a sure kill**, since the miss kills too",
+             f"{off(half, 1)} at {odds(half)}")
+    out.that(T.expected_vs(world, me, two, foe) > 1.0 > off(two, 1),
+             "THE CONTROL: two swings average more than it has left")
+    real = Q.is_minion
+    try:
+        Q.is_minion = lambda w, e: e == foe
+        out.that(near(off(half, 1), odds(half)),
+                 "but not on a minion, which a miss never hurts", f"{off(half, 1)}")
+    finally:
+        Q.is_minion = real
+    full = world.need(foe, Health).max_hp
+    out.that(all(off(ref, full) == min(T.expected_vs(world, me, ref, foe), full)
+                 for ref in (one, two, half)) and full > 40,
+             "THE CONTROL: on an enemy at full health nothing changes", f"{full}")
+    made = T._bench(world, me)
+    missed: list[Any] = []
+    T._afresh(*made)
+    expected(made[0], made[1], half, made[2], paths=missed)
+    miss = next(dealt for _, hits, _, dealt in missed if not hits)
+    out.that(odds(half) < 0.3 and T.expected_vs(world, me, half, foe) > miss * 0.9,
+             "**a power that hurts on a miss still does against somebody hard to hit** (#2170)",
+             f"{T.expected_vs(world, me, half, foe)}, {miss} on a miss")
+    out.that(T._at_most(world, me, half, foe) >= T.expected_vs(world, me, half, foe)
+             and T._at_most(world, me, two, foe) >= T.expected_vs(world, me, two, foe),
+             "and the quick look at what it could do at most is no lower")
+    whole, against = T.expected_vs(world, me, two, foe), T._against
+    try:
+        T._against = lambda *a, **k: against(*a, **k) / 2
+        T.memo(world, T.VS).clear()
+        out.that(near(T.expected_vs(world, me, two, foe), whole / 2),
+                 "an enemy that shrugs off half of it takes half", f"{whole}")
+    finally:
+        T._against = against
+        T.memo(world, T.VS).clear()
+    world.need(foe, Health).hp = 2
+    out.that(T.taken_from(world, me, one, foe)
+             < T.output(world, foe) * (odds(one) + 0.05),
+             "**and the worth of the attack follows the odds**",
+             f"{T.taken_from(world, me, one, foe)} of {T.output(world, foe)}")
+
+
 def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     """A hero with a crossbow and a dagger could only ever shoot. #2160."""
     from dataclasses import replace
@@ -157500,6 +157636,16 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     gear.stowed = {knife.ref}
     out.that([a.weapon for a in shots("rba")] == [""],
              "nor with the dagger on the belt: one weapon is the one entry it was")
+    gear.stowed = {bow.ref}
+    world.need(me, Budget).standard = 1
+    lone = slot(1, "")
+    out.that(mind.weighed(world, enc, me, lone).get("hit_chance")
+             == get("p971").hit_chance(world, me, foe, 1),
+             "**one that can only be thrown is still a throw to the AI** (#2162)")
+    place(world, foe, (6, 5))
+    out.that([bool(mind.weighed(world, enc, me, slot(half, "")).get("provokes_now"))
+              for half in (0, 1)] == [False, True],
+             "and thrown beside a foe it gives a free swing, where a stab does not")
 
 
 def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
@@ -195942,6 +196088,14 @@ DRIVERS = {
     "round_a_fire": (
         a_route_goes_round_a_fire_when_that_is_as_short,
         "of two ways as short as each other, the one without a fire is taken (#2157)",
+    ),
+    "forecast_is_the_roll": (
+        the_chance_to_hit_is_what_the_roll_needs,
+        "the chance to hit that is shown and weighed is the one that is rolled (#2173)",
+    ),
+    "finish_by_the_odds": (
+        a_nearly_dead_enemy_is_priced_by_the_odds,
+        "an attack on a nearly dead enemy is worth its chance to finish it (#2168)",
     ),
     "picks_the_weapon": (
         a_hero_picks_which_weapon_to_shoot,

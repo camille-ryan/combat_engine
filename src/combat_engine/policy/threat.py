@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -207,6 +208,7 @@ PUSH = "push"
 STATES = "states"
 SEEN = "seen"
 VS = "vs"
+CHANCE = "chance"
 ROUND_OF = "round_of"
 DENIED = "denied"
 INCOMING = "incoming"
@@ -214,7 +216,7 @@ BEST_HIT = "best_hit"
 VERDICT = "verdict"
 #: What depends on where everybody is, so it is forgotten when somebody moves, comes
 #: or drops. `doctrine` adds its own. #1988.
-PLACED = {VS, ROUND_OF, BEST_CASE, DENIED, INCOMING, BEST_HIT}
+PLACED = {VS, CHANCE, ROUND_OF, BEST_CASE, DENIED, INCOMING, BEST_HIT}
 
 
 #: The modifiers a row's estimate reads. The last two say whether its owner has combat
@@ -749,7 +751,8 @@ def _pose_the_feature(w: Any, me: int, ref: str) -> None:
 
 
 #: A held weapon by ref, and which half of a "Melee or Ranged" line it is used for.
-#: `None` is what the creature would shoot with anyway. #2160.
+#: `""` is what the creature would use anyway, and `None` that for the first half. A
+#: shot priced as a swing had the wrong weapon's dice and reach. #2160, #2162.
 Arm = tuple[str, int] | None
 
 
@@ -808,20 +811,24 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
     # After `scrub`, which puts the board back and does not sweep zones.
     _pose_the_feature(w, me, ref)
     kinds: set[DamageType] = set()
+    paths: list[tuple[float, int, int, float]] = []
     if arm is not None:
         kw["branch"] = arm[1]
     try:
         with _taking(w, me, arm):
-            out = float(expected(w, me, ref, foe, burns=kinds, **kw))
+            out = float(expected(w, me, ref, foe, burns=kinds, paths=paths, **kw))
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
             _afresh(w, me, foe)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
-            out = float(expected(w, me, ref, foe, burns=kinds, **kw))
+            out = float(expected(w, me, ref, foe, burns=kinds, paths=paths, **kw))
     except Exception:
-        out = 0.0
+        out, paths = 0.0, []
     store[key] = out
     store[eid, _with(ref, arm), "burns"] = frozenset(kinds)
+    # One roll that does nothing on a miss is what most rows are, and needs no paths.
+    store[*key, "paths"] = tuple(paths)
+    store[*key, "plain"] = all((h, m) == (1, 0) for _, h, m, _ in paths)
     return out
 
 
@@ -1203,6 +1210,17 @@ def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm) -> float | None
     return p.hit_chance(world, eid, target, branch, weapon=weapon)
 
 
+def chance(world: Any, eid: int, target: int, p: Any, arm: Arm = None) -> float | None:
+    """`_chance` in the fight itself, asked once until something changes. #2173."""
+    if p is None:
+        return None
+    store = memo(world, CHANCE)
+    key = (getattr(world, "round", 0), eid, target, _with(p.ref, arm))
+    if key not in store:
+        store[key] = _chance(world, eid, target, p, arm)
+    return store[key]
+
+
 def _baseline_hit(world: Any, eid: int, ref: str, arm: Arm = None) -> float | None:
     """What this row's chance to hit the baseline opponent is.
 
@@ -1388,7 +1406,8 @@ def expected_vs(world: Any, eid: int, ref: str, target: int,
     `row_damage` prices a row against the baseline, which is what makes two rows
     comparable and is not what the target in front of you is. Rescaling by the
     ratio of live to baseline hit chance gives the live figure without a second
-    Ledger run, because expected damage is proportional to the chance of landing.
+    Ledger run. Each way the attack can go is rescaled by itself, since a better
+    chance to land is a worse one of doing what the row does on a miss. #2170.
 
     `attack` shifts the attacker's roll, which is how a penalty is priced -- a
     point is a twentieth of the die. Clamped, because a hit chance does not go on
@@ -1418,23 +1437,73 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     if dmg <= 0:
         return 0.0
     p = get(ref)
-    live = _chance(world, eid, target, p, arm)
+    live = chance(world, eid, target, p, arm)
     base = _baseline_hit(world, eid, ref, arm)
     if live is None or base is None or base <= 0:
         return dmg
     if attack:
         live = min(0.95, max(0.05, live + attack / 20))
-    return dmg * live / base
+    return _over_the_ways(world, eid, ref, target, arm, dmg, live, base)
+
+
+def _over_the_ways(world: Any, eid: int, ref: str, target: int, arm: Arm, dmg: float,
+                   live: float, base: float, left: float = math.inf) -> float:
+    """The row's average at `live` to hit, each way it can go cut at `left`.
+
+    `dmg` is that average at `base`, on the measuring board but against this target's
+    defences.
+    """
+    from combat_engine.engine.query import is_minion
+
+    store, key = memo(world, ROWS), (eid, _with(ref, arm))
+    paths = store.get((*key, "paths"), ())
+    if (left == math.inf and store.get((*key, "plain"), True)) or not 0 < base < 1:
+        return min(dmg * live / base, left)
+    scale = dmg / row_damage(world, eid, ref, arm)
+    # A miss does nothing to a minion, whatever the row prints for one.
+    spared = any(not hits and misses for _, hits, misses, _ in paths
+                 ) and is_minion(world, target)
+    return sum(
+        odds * (live / base) ** hits * ((1 - live) / (1 - base)) ** misses
+        * min(dealt * scale, left)
+        for odds, hits, misses, dealt in paths if hits or not (misses and spared))
+
+
+def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> float:
+    """The hit points `ref` is expected to take off `target`, which has only so many.
+
+    `expected_vs`, until a hit does more than is left. The cap belongs on each way the
+    attack can go and not on their average: on an enemy with 2 left, a shot that hits
+    more often is worth more, though both average over 2. #2168.
+    """
+    from combat_engine.engine.dsl import get
+
+    left = float(effective_hp(world, target))
+    whole = expected_vs(world, eid, ref, target, arm=arm)
+    paths = memo(world, ROWS).get((eid, _with(ref, arm), "paths"), ())
+    if whole <= 0 or left <= 0 or not paths:
+        return max(0.0, min(whole, left))
+    dmg = _against(world, eid, ref, target, arm)
+    if max(dealt for *_, dealt in paths) * dmg <= left * row_damage(world, eid, ref, arm):
+        return min(whole, left)
+    live = chance(world, eid, target, get(ref), arm)
+    base = _baseline_hit(world, eid, ref, arm)
+    if live is None or base is None:
+        live = base = 0.5
+    return min(left, _over_the_ways(world, eid, ref, target, arm, dmg, live, base, left))
 
 
 def _at_most(world: Any, eid: int, ref: str, target: int) -> float:
-    """What `expected_vs` could not beat: the same row if it never missed. It skips the
-    chance to hit, which is most of the cost. #2047."""
+    """What `expected_vs` could not beat: the same row if it hit, or missed, as often as
+    a die allows. It skips the chance to hit, which is most of the cost. #2047."""
     dmg = _against(world, eid, ref, target)
     if dmg <= 0:
         return 0.0
     base = _baseline_hit(world, eid, ref)
-    return dmg if base is None or base <= 0 else max(dmg, dmg / base)
+    if base is None or base <= 0:
+        return dmg
+    return max(_over_the_ways(world, eid, ref, target, None, dmg, live, base)
+               for live in (0.05, 0.95))
 
 
 def _against(world: Any, eid: int, ref: str, target: int,
@@ -1889,7 +1958,7 @@ def _best_hit(world: Any, eid: int, target: int) -> float | None:
         p = get(ref)
         if p is None or not known.available(ref):
             continue
-        got = p.hit_chance(world, eid, target)
+        got = chance(world, eid, target, p)
         if got is not None and (best is None or got > best):
             best = got
     store[key] = best
@@ -2023,7 +2092,7 @@ def taken_from(world: Any, eid: int, ref: str, target: int,
     friend = mine is not None and theirs is not None and mine.team is theirs.team
     if budget <= 0 or (friend and _for_friends(ref)):
         return 0.0
-    hurt = risked(world, target, expected_vs(world, eid, ref, target, arm=arm))
+    hurt = risked(world, target, takes_off(world, eid, ref, target, arm))
     rounds = denial(world, target, row_effects(world, eid, ref, arm),
                    pushed=row_push(world, eid, ref, arm))
     held = budget * min(rounds, float(ROUNDS)) / ROUNDS

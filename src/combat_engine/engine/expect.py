@@ -578,12 +578,14 @@ def expected(world: Any, me: int, ref: str, target: int, *,
              cap: int = 6, crits: bool = True,
              ticks: Fraction = ONGOING_TICKS,
              burns: set[DamageType] | None = None,
-             branch: int = 0) -> Fraction:
+             branch: int = 0,
+             paths: list[tuple[float, int, int, float]] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
     `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
     filled with the kinds of ongoing damage any path leaves. `branch` is which half of
-    a "Melee or Ranged" line is used.
+    a "Melee or Ranged" line is used. `paths` is filled with each way it can go: how
+    likely, how many rolls hit and missed, and the damage.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -659,7 +661,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     uses = [deepcopy(had) for kind in (Powers, Budget)
             if (had := world.get(me, kind)) is not None]
 
-    def walk(prefix: list[tuple[bool, bool, int]]) -> Fraction:
+    def walk(prefix: list[tuple[bool, bool, int]],
+             odds: Fraction = Fraction(1)) -> Fraction:
         # Every path starts from the same board, or one that moved swings at nobody.
         # Not after the last: `threat.stance_gain` wants the stance left standing.
         if prefix:
@@ -675,11 +678,14 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                     world.add(me, deepcopy(had))
         value, rolled = once(prefix)
         if rolled is None:
+            if paths is not None and value:
+                hits = sum(hit for hit, _, _ in prefix)
+                paths.append((float(odds), hits, len(prefix) - hits, float(value)))
             return value if value is not None else Fraction(0)
         if len(prefix) >= cap:
             return Fraction(0)
         return sum(
-            (p * walk([*prefix, (hit, crit, nat)])
+            (p * walk([*prefix, (hit, crit, nat)], odds * p)
              for p, hit, crit, nat in faces(
                  rolled.need, rolled.crit_range, crits)),
             Fraction(0),
