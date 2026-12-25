@@ -51,7 +51,6 @@ from combat_engine.db import ROOT
 from combat_engine.story import Party, llm, maker, tavern
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
-from combat_engine.story import doors as doors_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
@@ -193,8 +192,9 @@ def reopen(story_id: str, *,
             if raw["making"] and asked is not None and asked.kind == "choose":
                 story.gate.answer_free(
                     next(i for i, o in enumerate(asked.options) if o["ref"] == "make"))
-        elif run_mod.owing(story.campaign) is not None:
-            story.gate.run(lambda: _levels(story))
+        elif (run_mod.owing(story.campaign) is not None
+              or run_mod.ways_on(story.campaign, story.module)):
+            story.gate.run(lambda: _between(story))
         STORIES[story_id] = story
         return story
 
@@ -352,27 +352,29 @@ def _chooser(story: Story) -> challenge_mod.Chooser | None:
     return choose
 
 
-def _whither(story: Story, scene: str) -> doors_mod.Ask:
-    """Ask the player which way to go. #1795.
+def _between(story: Story) -> None:
+    """What the player settles once a scene is written down: each level, then which way
+    to go. A restart asks again and plays nothing twice. #1795, #2180.
 
     The page is sent what is seen of each door and never the room it leads to.
     """
+    _levels(story)
     campaign = story.campaign
-
-    def whither(ways: tuple[doors_mod.Door, ...]) -> str:
+    while ways := run_mod.ways_on(campaign, story.module):
         mine = [i for i, who in enumerate(campaign.control)
                 if who == "human" and not campaign.party.sheets[i].down]
-        if not mine:
-            return ""  # the book's own way
-        story.phase, story.moment = "", []
-        shown = [{"says": d.says, "back": d.back} for d in ways]
-        while True:
+        to = ""  # the book's own way, with nobody to ask
+        if mine:
+            shown = [{"says": d.says, "back": d.back} for d in ways]
             at = story.gate.ask_free(mine[0], "door", "Where do you go?", shown)
-            if isinstance(at, int) and 0 <= at < len(ways):
-                story.seen(run_mod.Line(f"Your way: {ways[at].says}", "note"), scene)
-                return ways[at].to
-
-    return whither
+            if not isinstance(at, int) or not 0 <= at < len(ways):
+                continue
+            story.seen(run_mod.Line(f"Your way: {ways[at].says}", "note"), campaign.scene or "")
+            to = ways[at].to
+        for line in run_mod.take(campaign, story.module, to, owe=True).lines:
+            story.seen(line, campaign.scene or "")
+        keep(story)
+        _levels(story)
 
 
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
@@ -474,7 +476,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             director=director,
             ask_human=ask,
             choose=_chooser(story),
-            whither=_whither(story, scene),
+            later=True,
             may_end=may_end,
             watch=watch,
             narrate=narrate,
@@ -496,7 +498,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         story.over = (False if made.outcome == "held"
                       else story.campaign.finished or not made.next_id)
         keep(story)
-        _levels(story)
+        _between(story)
 
     story.gate.run(body)
 

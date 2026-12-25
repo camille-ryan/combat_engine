@@ -104423,9 +104423,41 @@ def going_on_twice_plays_one_scene(out: Result) -> None:
              "and no rest is offered in the middle of it", f"{during['rests']}")
 
 
+def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
+    """Before a player turns a thing in the room on somebody, the page names everybody
+    it would strike, friends first. #2165."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Question, Session
+    from combat_engine.engine.components import Side, Team
+    from combat_engine.story.seat import Way
+
+    fight = Session.create(seed=3, level=1, pcs=["fighter", "cleric", "rogue", "wizard"])
+    while fight.gate.busy:
+        fight.answer(0)
+    sides: dict[bool, list[int]] = {True: [], False: []}
+    for eid in fight.encounter.order:
+        sides[fight.world.need(eid, Side).team is Team.PC].append(eid)
+    friend, foes = sides[True][1], sides[False][:2]
+    names = {e: fight.wire.label(e) for e in (friend, *foes)}
+
+    def said(hits: tuple[int, ...]) -> str:
+        fight.gate.question = Question(
+            "way", sides[True][0], "", [Way("tip the brazier", "standard", hits=hits)])
+        asked = render.pending(fight)
+        fight.gate.question = None
+        return asked.answers[0].label if asked is not None else ""
+
+    both, none = said((*foes, friend)), said(())
+    out.that(both.endswith(f"It strikes your friends: {names[friend]}; "
+                           f"foes: {names[foes[0]]}, {names[foes[1]]}"),
+             "the page names whom it would strike, friends first", both)
+    out.that("your friends" not in said(tuple(foes)) and "strikes" not in none,
+             "and names no friend when none is in the way", f"{said(tuple(foes))} / {none}")
+
+
 def the_page_asks_which_door(out: Result) -> None:
     """A player is asked which way to go once a room is over, by what is seen of each
-    door. The room it leads to is not told. #1795."""
+    door. The room it leads to is not told, and a restart asks again. #1795, #2180."""
     import json
     import tempfile
     from pathlib import Path
@@ -104488,6 +104520,40 @@ def the_page_asks_which_door(out: Result) -> None:
     then = asked[1][1]["options"] if len(asked) > 1 else []
     out.that([o["back"] for o in then] == [False, True, True],
              "a door passed by is still offered, as one in a room further back", f"{then}")
+    # The server stops while the question waits. What is on disk is opened again.
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "room-a", "scenes": rooms}))
+
+        def to_a_door(story: Any) -> dict[str, Any] | None:
+            for _ in range(30):
+                now = wire.state(story)["asking"]
+                if story.over or (now is not None and now["kind"] == "door"):
+                    return now
+                if now is None:
+                    wire.advance(story)
+                else:
+                    wire.say(story, "I look around.", "")
+            return None
+
+        before = wire.start(str(path), seed=5, god=True)
+        question = to_a_door(before)
+        del wire.STORIES[before.id]
+        after = wire.reopen(before.id, director=lambda _story: None)
+        same = wire.state(after)["asking"]
+        out.that(question is not None and same == question
+                 and after.campaign.visited == before.campaign.visited == ["room-a"]
+                 and [x["text"] for x in after.lines] == [x["text"] for x in before.lines],
+                 "after a restart the same question waits, and no room is played again",
+                 f"{question} {same} {after.campaign.visited}")
+        if same is not None:
+            wire.say(after, "", "", 2)
+            to_a_door(after)
+        out.that(after.campaign.visited[:2] == ["room-a", "room-d"],
+                 "and the party goes through the door picked", f"{after.campaign.visited}")
+
     alone, theirs = played([], mine=False)
     out.that(not alone and theirs.campaign.visited == [r["id"] for r in rooms],
              "with nobody to ask, the party goes the book's way",
@@ -191985,6 +192051,10 @@ DRIVERS = {
     "going_on": (
         going_on_twice_plays_one_scene,
         "Continue pressed while a scene is played does nothing (#2163)",
+    ),
+    "strikes_whom": (
+        a_thrown_thing_says_whom_it_strikes,
+        "a thing turned on the foes says who else it would strike (#2165)",
     ),
     "which_door": (
         the_page_asks_which_door,

@@ -1176,6 +1176,17 @@ def _asks(session: Session, q: Any) -> str:
     return session.wire.in_text(q.prompt)
 
 
+def _strikes(session: Session, hits: tuple[int, ...]) -> str:
+    """Whom a thing in the room would strike, friends first. #2165."""
+    sides: dict[bool, list[str]] = {True: [], False: []}
+    for eid in hits:
+        side = session.world.get(eid, Side)
+        sides[side is not None and side.team is Team.PC].append(_name(session, eid))
+    said = [f"{who}: {', '.join(names)}" for who, names in (
+        ("your friends", sides[True]), ("foes", sides[False])) if names]
+    return f". It strikes {'; '.join(said)}" if said else ""
+
+
 def _answer(session: Session, option: object) -> str:
     """An answer in words. A blank one is how the engine writes no to a reaction."""
     if option == "":
@@ -1186,7 +1197,7 @@ def _answer(session: Session, option: object) -> str:
         roll = f", {option.skill.capitalize()}" if option.skill else ""
         odds = f", works {round(option.odds * 100)} times in 100" if option.skill else ""
         what = option.what[:1].upper() + option.what[1:]
-        return f"{what} ({option.action} action{roll}{odds})"
+        return f"{what} ({option.action} action{roll}{odds}){_strikes(session, option.hits)}"
     said = str(option)
     # `p1#2` is `p1` as a feat of the hero's has changed it.
     ref, _, changed = said.partition("#")
