@@ -1773,8 +1773,8 @@ def doctrine_features(
                 # floor under any target: killing something is worth at least the
                 # something. Still small, so a familiar does not outrank an enemy -- it
                 # just stops being worth nothing.
-                got = min(T.expected_vs(world, actor, action.ref, t, arm=arm),
-                          float(T.effective_hp(world, t))) if health.hp > 0 else 0.0
+                got = (T.takes_off(world, actor, action.ref, t, arm)
+                       if health.hp > 0 else 0.0)
             # **An undying creature, and the blow that would drop it.** #318.
             # Damage above 0 sticks normally, so an ordinary swing at a healthy
             # troll wears it down and is priced as such. The blow that *reduces it

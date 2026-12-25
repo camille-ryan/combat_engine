@@ -154803,6 +154803,63 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
              f" difficult={DOCTRINE['into_difficult']}")
 
 
+def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
+    """Every attack that could finish an enemy was worth the same to the AI. #2168."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine import query as Q
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import threat as T
+
+    world = World(Grid(30, 12), Rng(3), Bus())
+    me = chargen.spawn(world, chargen.Character("ranger", 5, [], race="r7"), (5, 5))
+    foe = loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+
+    def odds(ref: str) -> float:
+        return get(ref).hit_chance(world, me, foe)
+
+    def off(ref: str, left: int) -> float:
+        world.need(foe, Health).hp = left
+        return T.takes_off(world, me, ref, foe)
+
+    def near(a: float, b: float) -> bool:
+        return abs(a - b) < 0.02
+
+    one, two, half = "mba", "p87", "p4378"
+    out.that(0.05 < odds(one) < 0.95, "THE CONTROL: the plain swing can hit and miss",
+             f"{odds(one)}")
+    out.that(near(off(one, 2), 2 * odds(one)),
+             "**an enemy with 2 left loses 2 as often as the swing hits**",
+             f"{off(one, 2)} at {odds(one)}")
+    out.that(near(off(two, 1), 1 - (1 - odds(two)) ** 2),
+             "two swings finish it if either one lands", f"{off(two, 1)} at {odds(two)}")
+    out.that(near(off(half, 1), 1.0),
+             "**half damage on a miss is a sure kill**, since the miss kills too",
+             f"{off(half, 1)} at {odds(half)}")
+    out.that(T.expected_vs(world, me, two, foe) > 1.0 > off(two, 1),
+             "THE CONTROL: two swings average more than it has left")
+    real = Q.is_minion
+    try:
+        Q.is_minion = lambda w, e: e == foe
+        out.that(near(off(half, 1), odds(half)),
+                 "but not on a minion, which a miss never hurts", f"{off(half, 1)}")
+    finally:
+        Q.is_minion = real
+    full = world.need(foe, Health).max_hp
+    out.that(all(off(ref, full) == min(T.expected_vs(world, me, ref, foe), full)
+                 for ref in (one, two, half)) and full > 40,
+             "THE CONTROL: on an enemy at full health nothing changes", f"{full}")
+    world.need(foe, Health).hp = 2
+    out.that(T.taken_from(world, me, one, foe)
+             < T.output(world, foe) * (odds(one) + 0.05),
+             "**and the worth of the attack follows the odds**",
+             f"{T.taken_from(world, me, one, foe)} of {T.output(world, foe)}")
+
+
 def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     """A hero with a crossbow and a dagger could only ever shoot. #2160."""
     from dataclasses import replace
@@ -192928,6 +192985,10 @@ DRIVERS = {
     "round_a_fire": (
         a_route_goes_round_a_fire_when_that_is_as_short,
         "of two ways as short as each other, the one without a fire is taken (#2157)",
+    ),
+    "finish_by_the_odds": (
+        a_nearly_dead_enemy_is_priced_by_the_odds,
+        "an attack on a nearly dead enemy is worth its chance to finish it (#2168)",
     ),
     "picks_the_weapon": (
         a_hero_picks_which_weapon_to_shoot,
