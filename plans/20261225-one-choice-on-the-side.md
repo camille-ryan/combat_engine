@@ -92,6 +92,8 @@ often a fight was lost, and how many heroes died.
   numbers stay. If even 4 hours can't see a difference I'd think likely, I say so first.
 * **Checked on the Mac already**, on 6 moments from other seeds: the same dice give the same
   day twice, B ends the turn on its square, C does nothing, and a restart plays nothing twice.
+  A few raw results of those 6, with 2 or 3 plays each, were seen while building. Their
+  seeds, 38,900,000 and 38,900,100, are not used again.
 * **Time:** I guess 2 to 3 hours on the desktop with 10 processes. The trial will say. If it
   comes out over 4 hours, I ask Control first and change nothing by myself.
 * **It can carry on.** Each moment is one line in the file, written when its plays are done.
