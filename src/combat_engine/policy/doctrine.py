@@ -223,13 +223,13 @@ and is what `SHARE` below is.
 from __future__ import annotations
 
 import inspect
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import Any
 
 from combat_engine.engine.actions import Action
-from combat_engine.engine.components import Budget, Health, Movement, Position, Side
-from combat_engine.engine.dsl import get, keywords_of
+from combat_engine.engine.components import Barrier, Budget, Health, Movement, Position, Side
+from combat_engine.engine.dsl import candidates, get, keywords_of, pick_targets
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.query import (
@@ -251,6 +251,7 @@ from . import (
     WEIGHTS,
     Memory,
     _allies_of,
+    _is_down,
     _is_square,
     _opportunity_options,
     _square,
@@ -731,14 +732,73 @@ def _round(world: Any) -> int:
 
 
 def foes(world: Any, actor: int) -> tuple[int, ...]:
-    """Living enemies of `actor`, memoised for the round."""
+    """Enemies of `actor` still standing, memoised for the round.
+
+    Somebody down is nobody to walk to or to aim at (#2205), unless it gets up by
+    itself. With nobody standing at all, the fallen count again, or a side that has
+    won would stand about until the round limit.
+    """
     store = T.memo(world, FOES)
     key = (_round(world), actor)
     got = store.get(key)
     if got is None:
-        got = store[key] = tuple(
-            e for e in enemies(world, actor) if alive(world, e))
+        living = tuple(e for e in enemies(world, actor) if alive(world, e))
+        up = tuple(e for e in living if not _is_down(world, e) or _undying(world, e))
+        got = store[key] = up or living
     return got
+
+
+def only_the_fallen(world: Any, actor: int, action: Action) -> bool:
+    """Is this an attack on nobody but enemies who are down already? #2205."""
+    if action.kind not in ("power", "charge", "coup_de_grace"):
+        return False
+    hit = set(enemies(world, actor)).intersection(action.targets)
+    if not hit or not hit.isdisjoint(foes(world, actor)):
+        return False
+    # Some rows swing inside their body and declare no attack, so the damage is asked.
+    return (action.kind != "power" or _is_attack(action.ref)
+            or T.row_damage(world, actor, action.ref) > 0)
+
+
+def aimed_at_the_standing(world: Any, actor: int, action: Action) -> Action:
+    """The same attack on "up to N" enemies, without the fallen among them.
+
+    The menu offers such a row once, with whoever comes first in the list. #2205; which
+    of the standing is #2226.
+    """
+    if action.kind != "power" or len(action.targets) < 2:
+        return action
+    p = get(action.ref)
+    if p is None or p.target.everyone or not (
+            _is_attack(action.ref) or T.row_damage(world, actor, action.ref) > 0):
+        return action
+    up = foes(world, actor)
+    if not set(enemies(world, actor)).intersection(action.targets).difference(up):
+        return action
+    pool = [e for e in candidates(world, actor, p, action.origin, action.branch,
+                                  action.augment) if e in up]
+    n = len(action.targets)
+    got = pick_targets(world, pool, replace(p.target, count=max(n, p.target.count)))[:n]
+    return replace(action, targets=tuple(got)) if got else action
+
+
+def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
+    """An attack on nothing but a gate or a wall that is not worth making. #2221.
+
+    That is any attack on one that stands on the actor's own side, and a daily attack on
+    any: a gate gives way to at-will blows as well, and the daily is gone until tomorrow.
+    """
+    if action.kind not in ("power", "charge") or not action.targets:
+        return False
+    if any(world.get(t, Barrier) is None for t in action.targets):
+        return False
+    if action.kind == "power" and not (
+            _is_attack(action.ref) or T.row_damage(world, actor, action.ref) > 0):
+        return False
+    if set(enemies(world, actor)).isdisjoint(action.targets):
+        return True
+    p = get(action.ref) if action.ref else None
+    return p is not None and p.usage is Usage.DAILY
 
 
 def inert(world: Any, actor: int, ref: str) -> bool:
@@ -2084,7 +2144,7 @@ def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
     is standing. Which attack it uses is still scored, and so is
     which of two equally near, where `act`'s own tie-break keeps a seed the same.
     """
-    prey = set(foes(world, actor))
+    prey = {e for e in enemies(world, actor) if alive(world, e)}
     aimed = {id(a): got for a in options
              if (a.kind == "charge" or _is_attack(a.ref))
              and (got := prey.intersection(a.targets))}
@@ -2563,6 +2623,10 @@ class DoctrinePolicy:
                 # where its logic belongs instead of where the report can reach.
                 # Verified by the move: `offered` is unchanged at 1,115.
                 f["inert_costs_turn"] = 1.0
+        if only_the_fallen(world, actor, action):
+            # Camille, #328: *"Entities should generally not attack downed entities
+            # directly."* The damage was already worth nothing; the flat was not.
+            f["is_power"] = f["is_charge"] = f["is_coup_de_grace"] = 0.0
         if action.kind in ("move", "run") and action.dest is not None:
             # **Camille's rule: one move, then total defence -- not two moves.** A
             # second move is one the creature can only pay for with its *standard*,
@@ -2621,7 +2685,8 @@ class DoctrinePolicy:
             keep = set(map(id, worth_standing(world, actor, moves)))
             options = [a for a in options
                        if a.kind not in _STEPS or a.dest is None or id(a) in keep]
-        usable = [a for a in options if a.available] or options
+        usable = [aimed_at_the_standing(world, actor, a)
+                  for a in options if a.available] or options
         # Emptying a hand is worth something only as half of a swap, so it is not
         # weighed by itself: near enough to ending the turn, a training run that
         # tries second-best choices would throw its sword away. #1961.
@@ -2648,6 +2713,7 @@ class DoctrinePolicy:
         spared = [a for a in usable
                   if not _hits_a_downed_ally(world, encounter, actor, a)]
         usable = spared or usable
+        usable = [a for a in usable if not wasted_on_a_gate(world, actor, a)] or usable
         if mindless(world, actor):
             usable = nearest_only(world, actor, usable)
         # **An exact tie goes to the option that advances the turn.** #796.
@@ -2835,7 +2901,7 @@ class DoctrinePolicy:
     def react(
         self, world: Any, encounter: Encounter, actor: int, window: Event
     ) -> Action | None:
-        """Take an opportunity attack whenever one is on offer.
+        """Take an opportunity attack whenever one is on offer, but not on the fallen.
 
         Deliberately blunt. Declining is occasionally right and a fitted
         policy can learn when; always taking it is the right default because
@@ -2851,7 +2917,7 @@ class DoctrinePolicy:
         options = [
             a
             for a in _opportunity_options(world, encounter, actor, window.provoker)
-            if a.available
+            if a.available and not only_the_fallen(world, actor, a)
         ]
         if not options:
             return None

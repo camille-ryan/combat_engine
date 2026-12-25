@@ -160620,6 +160620,179 @@ def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
              "THE CONTROL: a bonus for charging is not in an ordinary swing")
 
 
+def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
+    """A foe stood by a fallen hero and hit the body, with others to walk to. #2205."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import Action, legal
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+
+    pol = D.DoctrinePolicy()
+    world = World(Grid(30, 12), Rng(3), Bus())
+    near = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (6, 5))
+    far = chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), (28, 5))
+    foe = loader.spawn(world, "m1000", (5, 5), team=Team.ENEMY)
+    enc = Encounter(world)
+    install(world, enc, {}, default=pol)
+    enc.start()
+    for _ in range(4):
+        if world.turn == foe:
+            break
+        enc.end_turn()
+    out.that(world.turn == foe, "THE CONTROL: it is the monster's turn")
+
+    def pick() -> Any:
+        return pol.act(world, enc, foe, legal(world, enc, foe))
+
+    def at(who: int) -> list[Any]:
+        return [a for a in legal(world, enc, foe) if a.available and who in a.targets
+                and (a.kind in ("charge", "coup_de_grace") or D._is_attack(a.ref))]
+
+    def swing() -> Any:
+        """Its opportunity attack on the hero beside it, on that hero's turn."""
+        world.turn = near
+        got = pol.react(world, enc, foe,
+                        OpportunityWindow(actor=foe, provoker=near, why="shoots"))
+        world.turn = foe
+        return got
+
+    swung = swing()
+    out.that(swung is not None, "THE CONTROL: it swings at a hero who gives it an opening",
+             str(swung))
+    first = pick()
+    out.that(near in first.targets, "THE CONTROL: it hits the hero beside it who stands",
+             str(first))
+    hp = world.need(near, Health)
+    deal_damage(world, foe, near, hp.hp + 3, DamageType.UNTYPED, from_attack=False)
+    out.that(hp.dying_at < hp.hp <= 0, "THE CONTROL: that hero is down and not dead",
+             f"{hp.hp}")
+    body = at(near)
+    out.that(bool(body), "THE CONTROL: hitting the body is still offered")
+    out.that(any(a.kind == "coup_de_grace" for a in body),
+             "THE CONTROL: and so is finishing the hero off")
+    then = pick()
+    out.that(near not in then.targets, "**it does not hit the body**", str(then))
+    out.that(D.foes(world, foe) == (far,), "**only the hero who stands is a foe to walk to**",
+             str(D.foes(world, foe)))
+    out.that(not at(far), "THE CONTROL: nothing it has reaches the one who stands")
+    out.that(then.dest is not None and then.dest[0] > 5,
+             "**it walks to the one who stands**", str(then))
+    end = next(a for a in legal(world, enc, foe) if a.kind == "end")
+    out.that(all(pol.score(world, enc, foe, a) <= pol.score(world, enc, foe, end)
+                 for a in body),
+             "no blow at the body is worth more than ending the turn",
+             str([(str(a), pol.score(world, enc, foe, a)) for a in body][:4]))
+    big = loader.spawn(world, "m78", (6, 7), team=Team.ENEMY)
+    row = get("m78a1")
+    flat = {who: pol.weighed(world, enc, big, Action(
+        kind="power", cost=ActionType.STANDARD, ref="m78a1", targets=(who,)))["is_power"]
+        for who in (near, far)}
+    out.that(row is not None and row.attack is None and flat[far] == 1,
+             "THE CONTROL: a row that swings twice in its body, and declares no attack,"
+             " is paid for somebody who stands", str(flat))
+    out.that(flat[near] == 0, "**and not for the body**", str(flat))
+    mid = chargen.spawn(world, chargen.Character("cleric", 5, [], race="r7"), (8, 8))
+    world.bus.log.append(world.bus.log[-1])     # `keep_up` looks when something happened
+    pair = Action(kind="power", cost=ActionType.STANDARD, ref="m78a1", targets=(near, mid))
+    went = pol.act(world, enc, big, [pair])
+    out.that(went.targets == (mid,),
+             "**an attack on up to two takes the one who stands, and not the body as well**",
+             f"{went}")
+    swung = swing()
+    out.that(swung is None, "**and does not once that hero is down**", str(swung))
+    world.despawn(mid)
+    hp.hp = 5
+    world.bus.log.append(world.bus.log[-1])     # `keep_up` looks when something happened
+    D.T.keep_up(world)
+    out.that(near in D.foes(world, foe),
+             "back on its feet, the hero counts again")
+    hp.hp = -3
+    other = world.need(far, Health)
+    deal_damage(world, foe, far, other.hp + 1, DamageType.UNTYPED, from_attack=False)
+    D.T.keep_up(world)
+    out.that(set(D.foes(world, foe)) == {near, far},
+             "with nobody standing the fallen count again, so the fight can end",
+             str(D.foes(world, foe)))
+
+
+def nobody_wastes_an_attack_on_a_gate(out: Result) -> None:
+    """A hero threw a daily bomb at the party's own gate, with no foe in the burst. #2221."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team, Usage
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+    from combat_engine.story import bars as B
+
+    def at_the_gate(holds: str) -> tuple[Any, ...]:
+        """A wizard three squares from a gate, and one foe far behind it."""
+        pol = D.DoctrinePolicy()
+        world = World(Grid(40, 5), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character(
+            "wizard", 5, ["p13974", "p464"], race="r7"), (5, 2))
+        loader.spawn(world, "m1000", (38, 2), team=Team.ENEMY)
+        shut = B.lay(world, B.Bars("the bars", holds, 50, 12, 10, 10, "shut", "open"),
+                     [(8, y) for y in range(5)], lambda: None, lambda eid: "")
+        enc = Encounter(world)
+        install(world, enc, {}, default=pol)
+        enc.start()
+        for _ in range(4):
+            if world.turn == me:
+                break
+            enc.end_turn()
+            enc.advance()
+        return pol, world, enc, me, shut
+
+    def only(menu: list[Any], shut: int, *usage: Usage) -> list[Any]:
+        return [a for a in menu if a.available and a.kind == "power" and a.targets == (shut,)
+                and (p := get(a.ref)) is not None and p.usage in usage]
+
+    pol, world, enc, me, shut = at_the_gate("foes")
+    menu = legal(world, enc, me)
+    end = next(a for a in menu if a.kind == "end")
+    own = only(menu, shut, *Usage)
+    out.that(world.turn == me and bool(own),
+             "THE CONTROL: a burst that hits nothing but the party's own gate is offered",
+             str(own[:3]))
+    out.that(pol.act(world, enc, me, [*own, end]) == end,
+             "**the hero ends the turn sooner than throw it**")
+
+    pol, world, enc, me, shut = at_the_gate("party")
+    menu = legal(world, enc, me)
+    end = next(a for a in menu if a.kind == "end")
+    daily, will = only(menu, shut, Usage.DAILY), only(menu, shut, Usage.AT_WILL)
+    out.that(bool(daily) and bool(will),
+             "THE CONTROL: on a gate that holds the party back, both a daily and an at-will"
+             " attack are offered", f"{daily[:2]} {will[:2]}")
+    out.that(max(pol.score(world, enc, me, a) for a in daily)
+             > pol.score(world, enc, me, end),
+             "THE CONTROL: the daily attack scores more than ending the turn")
+    out.that(pol.act(world, enc, me, [*daily, end]) == end,
+             "**no daily attack is spent on it**")
+    out.that(pol.act(world, enc, me, [*daily, *will, end]) in will,
+             "**but it is still attacked, with something that comes back**")
+    foe = next(e for e in D.enemies(world, me) if e != shut)
+    world.need(foe, Health).hp = 1
+    both = [a for a in menu if a.available and a.kind == "power" and foe in a.targets]
+    out.that(not any(D.wasted_on_a_gate(world, me, a) for a in both),
+             "an attack on a foe is left alone", str(both[:2]))
+
+
 def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     """Every attack that could finish an enemy was worth the same to the AI. #2168."""
     from combat_engine import chargen
@@ -199458,6 +199631,14 @@ DRIVERS = {
     "forecast_is_the_roll": (
         the_chance_to_hit_is_what_the_roll_needs,
         "the chance to hit that is shown and weighed is the one that is rolled (#2173)",
+    ),
+    "leaves_the_fallen": (
+        a_monster_leaves_the_fallen_for_somebody_standing,
+        "a monster beside a fallen hero goes for one still standing (#2205)",
+    ),
+    "wastes_nothing_on_a_gate": (
+        nobody_wastes_an_attack_on_a_gate,
+        "nobody attacks their own gate, or spends a daily attack on any",
     ),
     "finish_by_the_odds": (
         a_nearly_dead_enemy_is_priced_by_the_odds,
