@@ -1,5 +1,26 @@
 # Which of the AI's mistakes cost the most? (#1883)
 
+**Not run, because it would have found almost nothing.** `plans/20261225-nudge-the-settings.md`
+takes its place.
+
+Nights were made up from the real plays of the small test's 68 moments: 140 of each. Something
+better was hidden in some of the choices, so that a kind cost 3, 10 or 20 points a day. This
+is how often part B would have passed that kind, for four designs:
+
+| choices a day | true cost a day | 4 options, 8 plays | 4, 16 | 3, 64 | 4, 64 |
+|---|---|---|---|---|---|
+| 19 | 3 | 1 in 100 | 1 | 2 | 3 |
+| 19 | 20 | 4 | 4 | 15 | 17 |
+| 49 | 3 | 1 | 1 | 3 | 2 |
+| 49 | 20 | 2 | 2 | 6 | 7 |
+| 111 | 3 | 1 | 1 | 2 | 2 |
+| 111 | 20 | 1 | 2 | 3 | 4 |
+
+With the one big moment let in, the best of these is 18. **Why:** a better option was worth 1.1
+points on average, and one play swings by 9, 18 or 29. The odds of 1 in 2 further down were a guess
+made before this, and were wrong. The limit: all 68 moments are about the wizard's place. Other
+kinds may have bigger mistakes.
+
 Written 2026-12-25. It takes the place of `plans/20261225-learn-where-to-stand.md`. Camille
 agreed to the outline (*"yeah sounds good."*) and wants to see this plan and its pass marks
 before anything runs. **Nothing is built or run yet.**
