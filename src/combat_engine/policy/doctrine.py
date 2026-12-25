@@ -2144,6 +2144,8 @@ def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
     is standing. Which attack it uses is still scored, and so is
     which of two equally near, where `act`'s own tie-break keeps a seed the same.
     """
+    # The fallen are in it on purpose, unlike in `foes`: an attack on one has to be seen
+    # here to be dropped below. #2205.
     prey = {e for e in enemies(world, actor) if alive(world, e)}
     aimed = {id(a): got for a in options
              if (a.kind == "charge" or _is_attack(a.ref))

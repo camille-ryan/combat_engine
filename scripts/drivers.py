@@ -158846,13 +158846,13 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine.actions import Action, legal
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Stats
     from combat_engine.engine.dsl import get
     from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import ActionType, DamageType, Team
+    from combat_engine.engine.types import Ability, ActionType, DamageType, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install
 
@@ -158906,6 +158906,12 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     out.that(not at(far), "THE CONTROL: nothing it has reaches the one who stands")
     out.that(then.dest is not None and then.dest[0] > 5,
              "**it walks to the one who stands**", str(then))
+    mind = world.need(foe, Stats)
+    clever, mind.scores = mind.scores, {**mind.scores, Ability.INT: 1}
+    dull = pick()
+    out.that(D.mindless(world, foe) and near not in dull.targets,
+             "**and a mindless one leaves the body too**", str(dull))
+    mind.scores = clever
     end = next(a for a in legal(world, enc, foe) if a.kind == "end")
     out.that(all(pol.score(world, enc, foe, a) <= pol.score(world, enc, foe, end)
                  for a in body),
