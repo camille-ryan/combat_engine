@@ -61,11 +61,12 @@ from combat_engine.engine.events import AdjacencyGained
 from combat_engine.engine.query import has_combat_advantage, hidden_from
 from combat_engine.engine.query import squares as squares_of
 
+from .level_1_b import _rogue_missile
+
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
 
 ROGUE_GROUPS = frozenset({"light blade", "crossbow", "sling"})
-MISSILE_GROUPS = frozenset({"crossbow", "sling"})
 
 
 def _light_blade(world: World, eid: int) -> bool:
@@ -76,18 +77,6 @@ def _light_blade(world: World, eid: int) -> bool:
 def _rogue_weapon(world: World, eid: int) -> bool:
     gear = world.get(eid, Gear)
     return bool(gear and any(gear.main_is(g) for g in ROGUE_GROUPS))
-
-
-def _rogue_missile(world: World, eid: int) -> bool:
-    """"A crossbow, a light thrown weapon, or a sling" -- the reading
-    `level_7.py` settled, since no weapon carries a thrown flag."""
-    gear = world.get(eid, Gear)
-    weapon = gear.main if gear else None
-    if weapon is None:
-        return False
-    return weapon.group in MISSILE_GROUPS or (
-        weapon.is_light_blade and weapon.ranged is not None
-    )
 
 
 def _is_hidden(world: World, eid: int) -> bool:
