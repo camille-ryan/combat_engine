@@ -83,6 +83,9 @@ from .table import Table
 #: one through untouched, which is the behaviour wanted both times. #1792.
 PRINTED = "printed"
 
+#: Picked in place of a skill, and the id the matcher is given: the talk is off. #2237.
+ATTACK = "attack"
+
 
 def standing(run: Running, stake: str = "",
              since: int | None = None) -> str:
@@ -344,10 +347,13 @@ class Running:
     #: Rerolls banked by a secondary's `reroll` effect, each spent on the
     #: next primary check that would otherwise fail.
     rerolls: int = 0
+    #: The player stopped talking and drew a weapon. #2237.
+    attacked: bool = False
 
     @property
     def over(self) -> bool:
-        return self.successes >= self.needs or self.failures >= self.limit
+        return (self.attacked or self.successes >= self.needs
+                or self.failures >= self.limit)
 
     @property
     def won(self) -> bool:
@@ -804,7 +810,8 @@ class Offer:
     #: reroll counted in. For helping, how likely the help is to help.
     odds: float
     #: `lead`, `assist` (makes the next check easier, scores nothing),
-    #: `together` (the whole party rolls) or `help`.
+    #: `together` (the whole party rolls), `help`, or `attack` (no more talk: no
+    #: die, and `Scene.attack` says what they do).
     kind: str
 
 
@@ -834,6 +841,8 @@ def offers(run: Running, table: Table, slot: int) -> list[Offer]:
         faces, dc = _aid_odds(table, slot, skill)
         made.append(Offer(Pick(lead, skill, (slot,)), skill,
                           table.modifier(slot, skill), dc, faces / 20, "help"))
+    if made and run.scene.attack:
+        made.append(Offer(Pick(slot, ATTACK), ATTACK, 0, 0, 1.0, ATTACK))
     return made
 
 
@@ -991,6 +1000,9 @@ def play(
         if run.over:
             break
         pick = Pick(*picker(run, table))
+        if pick.skill == ATTACK and scene.attack:
+            run.attacked = True
+            break
         if pick.slot < 0 or not pick.skill:
             break
         resolve(run, table, *pick[:2], busy=pick.busy, asked=pick.asked)

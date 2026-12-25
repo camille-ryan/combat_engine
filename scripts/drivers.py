@@ -144579,6 +144579,113 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
              and 0 < paid[True, True] <= worth and paid[False, False] == 0,
              "a lost challenge pays only where the page says it does, and "
              "then in full", f"{paid} of {worth}")
+    # A page where four good answers mean there is no fight, and four bad ones
+    # start it. The sword is only for a party that talked him round. #2237.
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import challenge as ch
+
+    class Rash(beat_mod.Director):
+        """Each does what `does` says for them, `attack` or a skill. No model."""
+
+        does: dict[int, str] = {}  # noqa: RUF012
+        offered: list[str] = []  # noqa: RUF012
+
+        def joins(self, playing: Any, actors: Any) -> list[int]:
+            return [a.slot for a in actors]
+
+        def declare(self, actor: Any, playing: Any, situation: str) -> Any:
+            return beat_mod.Intent(slot=actor.slot, name=actor.name,
+                                   played=actor.played, doing="I act.")
+
+        def match(self, playing: Any, intents: list) -> dict[int, str]:
+            Rash.offered = [a.what for a in playing.open_affordances()]
+            return {n.slot: self.does.get(n.slot, "none") for n in intents}
+
+        def react(self, *_a: Any, **_k: Any) -> str:
+            return "He waits."
+
+    def asked(wins: int, does: dict[int, str] | None = None,
+              strike: int = -1, own: int = 0, ahead: int = 0) -> tuple[Any, ...]:
+        talk = mod.parse({
+            "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "skill_challenge", "complexity": 1, "failures": 4,
+                 "level": 4, "xp": 876, "on_failure": "b", "exits": ["c"],
+                 "attack": "draw your swords", "ahead": ahead,
+                 "treasure": {"coins": 40},
+                 "primary": [
+                     {"skill": "arcana", "dc": 1, "what": "speak of the seal"},
+                     {"skill": "bluff", "dc": 90, "what": "tell him a tale"}]},
+                {"id": "b", "kind": "combat", "exits": ["c"], "foes": [
+                    {"name": "zz", "role": "brute"}]},
+                {"id": "c", "kind": "roleplay", "exits": []}]}, Path("<driver>"))
+        campaign = run_mod.begin(talk, seed=3)
+        had = campaign.found
+        campaign.control = ["ai"] * 4
+        campaign.control[own] = "human"
+        open_: list[Any] = []
+
+        def choose(run: Any, table: Any) -> Any:
+            open_[:] = ch.offers(run, table, 0)
+            if run.successes == strike:
+                return open_[-1].pick
+            return (0, "arcana" if run.successes < wins else "bluff")
+
+        rash = None
+        if does is not None:
+            rash = Rash()
+            Rash.does = does
+        step = run_mod.step(campaign, talk, record=False, choose=choose, director=rash,
+                            ask_human=lambda *_a: ("", "I act."))
+        warned[:] = [ln.shown for ln in step.lines]
+        kinds[:] = [o.kind for o in open_]
+        return (step.challenge, step.next_id, campaign.found - had,
+                sum(s.xp - xp_mod.at(4) for s in campaign.party.sheets))
+    warned: list[str] = []
+    kinds: list[str] = []
+    talks = [asked(4), asked(3)]
+    out.that(talks == [((4, 0, True), "c", 40, 876), ((3, 4, False), "b", 0, 0)],
+             "talking a foe round pays the fight's own XP and what he gives, and goes past "
+             "the fight; failing pays nothing and starts it", f"{talks}")
+    drew = asked(4, strike=2)
+    out.that(drew == ((2, 0, False), "b", 0, 0) and kinds[-1] == "attack"
+             and kinds.count("attack") == 1,
+             "a player may stop talking and attack: the fight starts, and it pays as a "
+             "talk that failed", f"{drew} {kinds}")
+    at = [next((i for i, ln in enumerate(warned) if word in ln), -1)
+          for word in ("comes to a fight", "The party attacks")]
+    out.that(0 <= at[0] < at[1], "the player is told at the start that it can come to a "
+             "fight, and at the end that it has", f"{warned}")
+    typed = asked(4, does={0: "attack", 1: "arcana"})
+    out.that(typed == ((0, 0, False), "b", 0, 0) and "draw your swords" in Rash.offered,
+             "typing it does the same, and nobody is talked round once a sword is out",
+             f"{typed} {Rash.offered}")
+    mate = asked(4, does={0: "arcana", 1: "attack"})
+    out.that(mate[0][2] and mate[1] == "c",
+             "a computer's hero never starts the fight", f"{mate}")
+    late_ = asked(4, does={0: "arcana", 1: "arcana", 2: "arcana", 3: "attack"}, own=3)
+    out.that(late_[0][0] and late_[1] == "b", "and a player's can after the others spoke",
+             f"{late_}")
+    done = asked(4, does={0: "arcana", 1: "arcana", 2: "arcana", 3: "attack"}, own=3,
+                 ahead=1)
+    out.that(done[0] == (4, 0, True) and done[1] == "c"
+             and not any("attacks" in ln for ln in warned),
+             "but not once he is talked round", f"{done} {warned}")
+
+    def attack(**more: Any) -> str:
+        try:
+            mod.parse({"id": "probe", "party_level": 2, "start": "a", "scenes": [
+                {"id": "a", "kind": "skill_challenge", "complexity": 1, "exits": ["c"],
+                 "primary": ["arcana"], "attack": "swords", **more},
+                {"id": "b", "kind": "combat", "exits": ["c"],
+                 "foes": [{"name": "zz", "role": "brute"}]},
+                {"id": "c", "kind": "roleplay", "exits": []}]}, Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+    said_ = [attack(on_failure="b"), attack(), attack(on_failure="c"),
+             attack(on_failure="b", attack=True)]
+    out.that(not said_[0] and all("attack" in x for x in said_[1:]),
+             "attack needs words, and a fight for it to start", f"{said_}")
     told = [ln.shown for ln in played(0, xp_if_lost=True)[1].lines
             if "XP" in ln.shown]
     out.that(len(told) == 1 and told[0].endswith("for trying."),
@@ -146846,6 +146953,31 @@ def a_quest_is_offered_completed_and_can_be_ruled_out(out: Result) -> None:
         "and it is done when its `done_when` scene plays",
         f"{states[1]}",
     )
+
+    # -- and what the page pays for it, in gold. #2237 ---------------------
+    from combat_engine.story import treasure as treasure_mod
+
+    PAID = [{**ONE[0], "coins": 1002}]
+    rich, _, told_ = walk(PAID)
+    never, _, _ = walk([{**PAID[0], "offered_by": "burn"}])
+    base = done.party.sheets[0].coins
+    out.that(
+        [s.coins - base for s in rich.party.sheets] == [250] * 4
+        and round(rich.change - done.change, 2) == 2
+        and round(rich.found - done.found, 2) == 1002
+        and sum("1002" in n for n in told_) == 1
+        and never.party.sheets[0].coins == base,
+        "a finished quest pays its gold once, split evenly, and one never "
+        "finished pays none", f"{[s.coins - base for s in rich.party.sheets]} "
+        f"{rich.change} {rich.found} {never.party.sheets[0].coins - base}")
+    held = mod.parse({"id": "probe", "party_level": 2, "party_size": 4, "start": "brief",
+                      "scenes": THREE, "quests": PAID}, Path("<driver>"))
+    ahead = [treasure_mod.ahead(held, held.scenes[at], been) for at, been in
+             (("brief", ["brief"]), ("save", ["brief", "save"]))]
+    out.that(ahead == [1002, 0], "and until then it counts as gold still to come, so the "
+             "party is not given extra for being behind", f"{ahead}")
+    out.that(all("coins" in refused([{**ONE[0], "coins": bad}]) for bad in (-1, "10", True)),
+             "gold that is no number is refused")
 
     # -- the XP is paid and still not spent -------------------------------
     # **This assertion used to pin the absence of the award**: it read
