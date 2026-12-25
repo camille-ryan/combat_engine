@@ -258,9 +258,11 @@ class Seat:
         if self.fight is None:
             return None
         self.show()
+        free = [way.action == "free" for way in ways]
+        ask = ("It costs no action. Will you?" if all(free) else "Will you?" if any(free)
+               else "Spend an action on it?")
         said = self.fight.ask(Question(
-            "way", actor, "There is something else to do here. Spend an action on it?",
-            [*ways, LEAVE]))
+            "way", actor, f"There is something else to do here. {ask}", [*ways, LEAVE]))
         return ways.index(said) if isinstance(said, Way) else None
 
     def show(self) -> None:

@@ -104521,7 +104521,10 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
 def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     """Before a player turns a thing in the room on somebody, the page names everybody
     it would strike, friends first. #2165."""
+    from types import SimpleNamespace
+
     from combat_engine.api import render
+    from combat_engine.api.seat import Seat
     from combat_engine.api.session import Question, Session
     from combat_engine.engine.components import Side, Team
     from combat_engine.story.seat import Way
@@ -104548,6 +104551,24 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
              "the page names whom it would strike, friends first", both)
     out.that("your friends" not in said(tuple(foes)) and "strikes" not in none,
              "and names no friend when none is in the way", f"{said(tuple(foes))} / {none}")
+
+    # What it costs is on each button. The question above them must not say otherwise.
+    asked: list[Any] = []
+    nowhere: Any = SimpleNamespace()
+    seat: Any = Seat(nowhere)
+    seat._shown = True
+    seat.fight = SimpleNamespace(ask=asked.append)
+    free, paid = Way("speak up", "free"), Way("tip the brazier", "standard")
+    for ways in ([free], [free, paid], [paid]):
+        seat.offer(sides[True][0], ways)
+    says = [q.prompt.removeprefix("There is something else to do here. ") for q in asked]
+    out.that(says == ["It costs no action. Will you?", "Will you?", "Spend an action on it?"],
+             "what costs no action is not said to spend one", str(says))
+    fight.gate.question = asked[0]
+    shown = render.pending(fight)
+    fight.gate.question = None
+    out.that(shown is not None and shown.answers[0].label == "Speak up (free action)",
+             "and its button says it is free", str(shown and shown.answers[0].label))
 
 
 def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
@@ -193608,7 +193629,7 @@ DRIVERS = {
     ),
     "strikes_whom": (
         a_thrown_thing_says_whom_it_strikes,
-        "a thing turned on the foes says who else it would strike (#2165)",
+        "what else a hero may do says whom it strikes and what it costs (#2165, #2017)",
     ),
     "which_door": (
         the_page_asks_which_door,

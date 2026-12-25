@@ -3904,6 +3904,7 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     _check_weapons(page, check, served)
     _check_second_move(page, check, served)
     _check_two_prices(page, check, served)
+    _check_changes_sides(page, check, served)
     _check_plain_words(page, check, served)
     _check_bar_waits(page, check, served)
     page.locator("#show-list").check()
@@ -4058,6 +4059,36 @@ def _check_second_move(page, check: Checks, served: list[dict]) -> None:  # noqa
     check.that(go() and _became(page, lambda: {"move", "standard"} <= set(
                    served[-1]["economy"]["spent"])),
                "and then both are spent", f"{served[-1]['economy']}")
+
+
+def _check_changes_sides(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """An ally who turns on the party is drawn as a foe, and as the same person. #2017."""
+    _restart(page, START_SEED, served)
+    s = served[-1]
+    turned = next(a for a in s["actors"] if a["side"] == "pc" and a["id"] != s["current"])
+    look = """async (a) => JSON.stringify((await import("./minis.js")).recipeFor(a))"""
+    before, looked = _table(page).get("foes", "").split(), page.evaluate(look, turned)
+    acts = re.compile(r"/api/encounter/[0-9a-f]+/act$")
+
+    def turns(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        for a in now["actors"]:
+            if a["id"] == turned["id"]:
+                a["side"] = "npc"
+        route.fulfill(response=answer, json=now)
+
+    page.route(acts, turns)
+    page.locator("#bar .bar-end").click()
+    chip = page.locator(f'#order .unit[data-actor="{turned["id"]}"]')
+    check.that(_became(page, lambda: turned["id"] in _table(page).get("foes", "").split(), 20000)
+               and bool(before) and turned["id"] not in before
+               and "side-npc" in (chip.get_attribute("class") or ""),
+               "one who changes sides is drawn as a foe from then on",
+               f"{turned['id']} {before} {_table(page).get('foes')}")
+    check.that(page.evaluate(look, turned | {"side": "npc"}) == looked,
+               "and looks like the same person", looked[:200])
+    page.unroute(acts)
 
 
 def _check_two_prices(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001

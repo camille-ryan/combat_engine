@@ -942,6 +942,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
   function report() {
     host.dataset.stands = String([...stands.values()].filter((s) => !s.still).length);
+    host.dataset.foes = [...stands.values()].filter((s) => `#${s.health.material.color.getHexString()}` === SIDE.npc).map((s) => s.id).join(" ");
     host.dataset.doorways = String(doorways);
     host.dataset.barriers = [...stands.values()].filter((s) => s.still && !s.down).map((s) => s.id).join(" ");
     host.dataset.down = String([...stands.values()].filter((s) => s.down).length);
@@ -985,6 +986,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       s.root.position.set(at.x, 0, at.z);
       s.full = actor.hp_max || 1;
       dress(s, actor);
+      s.health.material.color.set(SIDE[actor.side] || SIDE.npc);
       setHealth(s, actor.hp);
       lay(s, countersFor(actor));
       const out = actor.dead || actor.hp <= 0;
