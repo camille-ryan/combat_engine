@@ -17,7 +17,9 @@ Plan only. No code yet. Camille, 2026-12-25, on #2198:
 | roll | none | the card |
 | who can learn it | a hero with `f159`, of the ritual's level or higher. Seven class features give it: cleric, wizard, druid, bard, invoker, psion, artificer | our database |
 | others | some feats do for its kind of ritual; `f3710` counts the hero as two levels higher | our database |
-| a scroll | anybody may use it, at any level; half the time; used up; the 500 gp is still paid | **forum posts quoting the rulebook, pages 298-299. We don't hold the book** |
+| learning it | own a book with it (680 gp), study it for 8 hours, and keep the book at hand | compendium, table Glossary, "Rituals" and "Ritual Book" |
+| a scroll | anybody may use it, whatever the ritual's level; half the time; the 500 gp is still paid; used up once done, and nobody can learn from it | the same, "Ritual Scroll" |
+| broken off | nothing is spent but the time, and the scroll is not used up | the same |
 
 So a party below level 8 has two ways, and our adventures print both:
 
@@ -50,7 +52,8 @@ level 2, before spending.
 4. **The -1.** A count on the sheet, 3 to 0, one off at each milestone. It has
    to be its own count, since the party's starts again at each long rest.
 5. **Getting it.** The scroll goes back in the pyramid's library. A shop that
-   sells to the party sells the ritual to a hero who can learn it, and the scroll.
+   sells to the party sells the book to a hero who can learn it, and the scroll,
+   at the same price.
 6. **Somebody in town**, as something a scene offers with a price. Last, since
    it needs the party to go back there with the body.
 
@@ -67,12 +70,11 @@ make it likely.
 - Never done unasked with a player's hero in the party: they are offered it.
 - Everybody dead is still the end. Somebody living has to do it.
 
-## For Camille
+## Does a scroll count?
 
-**Does a scroll count as having the ritual?** The plan says yes, or nobody below
-level 8 can be brought back. A person in town is not in the party, so by
-Camille's words the story would end before they could help. The plan keeps to
-the words: only a hero's ritual or a scroll stops the ending.
+Yes, by the page: anybody can use one. Camille can overrule it. Somebody in town
+is not in the party, so by Camille's words the story ends before they could
+help: only a hero's ritual or a scroll stops the ending.
 
 ## How it is checked
 
