@@ -100,6 +100,7 @@ from . import deadline as deadline_mod
 from . import doors as doors_mod
 from . import formation as formation_mod
 from . import grip as grip_mod
+from . import quake as quake_mod
 from . import table as table_mod
 from . import thrown as thrown_mod
 from . import unquiet as unquiet_mod
@@ -998,6 +999,10 @@ def _fight(
                 step.notes.append(
                     f"{scene.id}: {danger.name}: room for {stands} of "
                     f"{danger.count}")
+    if scene.quake is not None:
+        shakes = scene.quake
+        quake_mod.lay(world, shakes, board_seed, lambda n: step.say(
+            f"The ground shakes, in round {n}.", "scene", shakes.says))
     watch = watcher(world, scene.objective, len(campaign.party.sheets),
                     named=named)
     # **How many milestones the party brings in.** A fact about the day, so
@@ -3860,7 +3865,8 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
         # its earliest waves toward the reward, and that is what keeps a
         # ten-round wave fight from being worth an arbitrary amount. #962.
         fought = made.enemies + made.arrived_worth + made.prevented
-        total = xp_mod.for_creatures(fought) + xp_mod.for_traps(made.armed)
+        shook = scene.quake.xp if scene.quake is not None else 0
+        total = xp_mod.for_creatures(fought) + xp_mod.for_traps(made.armed) + shook
         earned.append(xp_mod.Award(
             "encounter", each=0, total=total,
             why=f"{len(fought)} creatures overcome"
@@ -3868,7 +3874,8 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
                    if made.arrived_worth else "")
                 + (f", {len(made.prevented)} of them kept from coming"
                    if made.prevented else "")
-                + (f", and {len(made.armed)} trap(s)" if made.armed else ""),
+                + (f", and {len(made.armed)} trap(s)" if made.armed else "")
+                + (", and an earthquake" if shook else ""),
         ))
     elif scene.kind == "puzzle" and made.outcome == "solved" and (
             scene.puzzle is None or scene.puzzle.worth):

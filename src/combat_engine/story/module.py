@@ -76,6 +76,8 @@ from .objective import KINDS as OBJECTIVES
 from .objective import POSITIONS, THING_KINDS, Objective
 from .objective import ROUNDS as OBJECTIVE_ROUNDS
 from .objective import SHARE as OBJECTIVE_SHARE
+from .quake import Quake
+from .quake import read as read_quake
 from .rite import Rite
 from .rite import read as read_rite
 from .sway import Sway
@@ -1850,6 +1852,8 @@ class Scene:
     sway: Sway | None = None
     #: Who helps a hero to a second wind and does not fight. `aid.py`.
     aid: Aid | None = None
+    #: The ground that shakes under everybody, for a while. `quake.py`.
+    quake: Quake | None = None
     #: Things in this fight a character can work on with a skill --
     #: a lock, a wall, a pit. **Combat only**, and refused on every
     #: other kind: nothing outside a fight spends the action they
@@ -4197,6 +4201,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     rite = read_rite(raw["rite"], where, tuple(f.name for f in foes), problems
                      ) if raw.get("rite") else None
     aid = read_aid(raw["aid"], where, problems) if raw.get("aid") else None
+    quake = read_quake(raw["quake"], where, problems) if raw.get("quake") else None
     sway = read_sway(raw["sway"], where, tuple(f.name for f in foes),
                      tuple(a.name for a in allies), SKILLS.__contains__, problems
                      ) if raw.get("sway") else None
@@ -4245,7 +4250,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         "roleplay": ("foes", "terrain", "complexity", "primary", "secondary",
                      "objective", "readiness", "features", "obstacles", "notices",
                      "ambush", "dangers", "rite", "bars", "sway",
-                     "aid"),
+                     "aid", "quake"),
         # `details` belongs to the kinds that run beats to spend them, which
         # is roleplay **and rest** since #937 -- not roleplay alone, as this
         # comment said while a rest scene had no beats to run.
@@ -4255,7 +4260,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         "skill_challenge": ("foes", "terrain", "affordances", "objective",
                             "readiness", "details", "features", "obstacles", "lore",
                             "notices", "ambush", "dangers", "rite", "bars", "sway",
-                     "aid"),
+                     "aid", "quake"),
         # **`complexity`, `primary` and `secondary` are no longer refused
         # here, and that is `#922`.** A combat scene carrying them is
         # DMG2's in-combat challenge: *"When a skill challenge occurs in a
@@ -4288,7 +4293,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         "rest": ("foes", "terrain", "complexity", "primary", "secondary",
                  "objective", "readiness", "features", "obstacles", "notices",
                  "ambush", "dangers", "rite", "bars", "sway",
-                     "aid"),
+                     "aid", "quake"),
         # **A puzzle tests the player, not the character**, which is the
         # printed design constraint and decides this list: no foes, no
         # objective, no complexity, and none of the beat-loop fields. The
@@ -4299,7 +4304,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                    "objective", "readiness", "affordances", "npcs", "lore",
                    "details", "features", "obstacles", "notices", "ambush", "dangers",
                    "rite", "bars", "sway",
-                     "aid"),
+                     "aid", "quake"),
         # **A vignette keeps every beat-loop field and loses every fight
         # field.** It is a conversation with stakes, so `affordances`,
         # `npcs`, `lore` and `details` all do their usual work -- an
@@ -4312,7 +4317,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         "vignette": ("foes", "terrain", "complexity", "primary",
                      "secondary", "objective", "readiness", "features",
                      "obstacles", "notices", "ambush", "dangers", "rite", "bars", "sway",
-                     "aid"),
+                     "aid", "quake"),
     }[kind]
     # **And `puzzle` belongs to the one kind that runs one.** A block on any
     # other scene is written and never read, which is the fault the whole
@@ -4354,7 +4359,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         learns=learns,
         features=tuple(features),
         dangers=dangers,
-        rite=rite, bars=bars, sway=sway, aid=aid,
+        rite=rite, bars=bars, sway=sway, aid=aid, quake=quake,
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,

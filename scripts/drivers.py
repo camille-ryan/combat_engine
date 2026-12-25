@@ -142118,6 +142118,114 @@ def an_ally_is_asked_to_change_sides(out: Result) -> None:
              "a half-written one is refused, and so is one outside a fight")
 
 
+def the_ground_shakes_by_the_pages_dice(out: Result) -> None:
+    """`Scene.quake`: a trap on one square stood for it, and hit nobody. #2075.
+
+    From one printed page: every creature in the area, +6 against Reflex, damage,
+    prone and a slide of 2. It goes on for another round on 10 or more on a d20,
+    and after it stops it is back for a round on a 5 or 6. Fliers are left alone;
+    the prone take no damage and slide 1.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, Team, World
+    from combat_engine.engine.components import Condition, Health, Movement, Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import RoundStart
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.query import is_
+    from combat_engine.story import module as mod
+    from combat_engine.story import quake as quake_mod
+    from combat_engine.story import run as run_mod
+
+    PAGE: dict[str, Any] = {"says": "The tunnel shakes.", "attack": 90, "against": "reflex",
+            "damage": "7", "slides": 2, "lasts": 10, "again": 5, "xp": 200}
+
+    def shaken(**over: Any) -> tuple[list[int], dict[str, tuple]]:
+        """The rounds it shook in, and each creature's hurt, fall and slide."""
+        told: list[int] = []
+        seed = over.pop("seed", 1)
+        rounds = over.pop("rounds", 1)
+        w = World(Grid(30, 30), Rng(seed), Bus())
+        who = {n: loader.spawn(w, "m145", at, team=team) for n, team, at in (
+            ("hero", Team.PC, (5, 5)), ("foe", Team.ENEMY, (15, 5)),
+            ("flat", Team.PC, (5, 15)), ("bird", Team.ENEMY, (15, 15)))}
+        for eid in who.values():
+            w.need(eid, Health).hp = w.need(eid, Health).max_hp = 500
+        w.need(who["bird"], Movement).modes["fly"] = 6
+        w.effects.apply(who["flat"], who["flat"], When.ENCOUNTER,
+                        conditions=[Condition.PRONE], label="test")
+        at = {n: w.need(e, Position).square for n, e in who.items()}
+        quake_mod.lay(w, quake_mod.Quake(**{**PAGE, **over}), seed, told.append)
+        for n in range(1, rounds + 1):
+            w.bus.emit(RoundStart(round=n))
+        return told, {n: (500 - w.need(e, Health).hp, is_(w, e, Condition.PRONE),
+                          distance(at[n], w.need(e, Position).square))
+                      for n, e in who.items()}
+
+    _, got = shaken()
+    out.that(got["hero"] == got["foe"] == (7, True, 2),
+             "it hurts, fells and moves both sides", f"{got}")
+    out.that(got["flat"] == (0, True, 1), "whoever is flat already is moved "
+             "one square and not hurt", f"{got}")
+    out.that(got["bird"] == (0, False, 0), "whoever flies feels nothing", f"{got}")
+    _, miss = shaken(attack=-90)
+    out.that(all(v[0] == 0 and v[2] == 0 for v in miss.values())
+             and not miss["hero"][1], "a miss does nothing", f"{miss}")
+
+    # Many quakes, so the page's own chances show.
+    runs = [set(shaken(seed=n, rounds=12, slides=0, damage="0")[0]) for n in range(400)]
+    second = sum(2 in r for r in runs) / 400
+    alone = [set(shaken(seed=n, rounds=12, lasts=0, slides=0, damage="0")[0])
+             for n in range(400)]
+    later = sum(len(r) - 1 for r in alone) / (400 * 11)
+    # 11 of 20 go on; of those that stop, 1 in 3 is back the round after.
+    out.that(all(1 in r for r in runs) and abs(second - (.55 + .45 / 3)) < .07
+             and abs(later - 1 / 3) < .03,
+             "it goes on by the d20, and comes back by the d6",
+             f"{second:.2f} {later:.2f}")
+    out.that(all(shaken(seed=n, rounds=9, lasts=0, again=0)[0] == [1] for n in range(9))
+             and all(min(shaken(seed=n, rounds=9, starts=3)[0]) == 3 for n in range(9)),
+             "without them it shakes once, and never before its round")
+
+    def book(quake: Any = PAGE, **over: Any) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 5, "party_size": 5, "start": "f", "scenes": [
+                {"id": "f", "kind": "combat", "sets": "A tunnel.", "exits": [], "xp": 200,
+                 "foes": [{"count": 1, "role": "brute"}], "quake": quake, **over}]},
+            Path("p"))
+
+    paid = []
+    for one in (PAGE | {"xp": 0}, PAGE):
+        module = book(one)
+        camp = run_mod.begin(module, seed=2)
+        had = camp.party.sheets[0].xp
+        made = run_mod.step(camp, module, record=False)
+        paid.append(camp.party.sheets[0].xp - had)
+        said = [ln.shown for ln in made.lines]
+    out.that(made.outcome == "won" and paid[1] - paid[0] == 40
+             and "The tunnel shakes." in said,
+             "a real fight has it, tells it, and pays the page's XP for it", f"{paid} {said}")
+
+    def refused(quake: Any = PAGE, **over: Any) -> str:
+        try:
+            book(quake, **over)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    bad = {"is an object": refused(["x"]), "does not know": refused(PAGE | {"dc": 3}),
+           "whole numbers": refused(PAGE | {"attack": "6"}),
+           "players are told": refused(PAGE | {"says": " "}),
+           "is not one of": refused(PAGE | {"against": "luck"}),
+           "not dice": refused(PAGE | {"damage": "lots"}),
+           "1 or later": refused(PAGE | {"starts": 0}),
+           "on a d6": refused(PAGE | {"again": 7}),
+           "must not carry 'quake'": refused(kind="roleplay", foes=[], xp=0)}
+    out.that(all(k in v for k, v in bad.items()),
+             "one that could not be played is refused, and so is one outside a fight",
+             f"{[k for k, v in bad.items() if k not in v]}")
+
+
 def a_friend_who_helps_and_does_not_fight(out: Result) -> None:
     """`Scene.aid`. #2017.
 
@@ -196404,6 +196512,10 @@ DRIVERS = {
     "sway": (
         an_ally_is_asked_to_change_sides,
         "a foe asks an ally to change sides, and a hero can talk him out of it (#2017)",
+    ),
+    "quake": (
+        the_ground_shakes_by_the_pages_dice,
+        "an earthquake strikes everybody, for as long as its dice say (#2075)",
     ),
     "aid": (
         a_friend_who_helps_and_does_not_fight,
