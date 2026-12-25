@@ -751,6 +751,8 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
         return None
     world = session.world
     actor = session.current
+    if actor is None:
+        return None
     chances = [c for t in action.targets
                if (c := p.hit_chance(world, actor, t, action.branch, action.augment,
                                      weapon=action.weapon)) is not None]
