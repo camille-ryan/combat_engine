@@ -149,7 +149,10 @@ def buy(campaign: Campaign, module: Module, slot: int, ref: str, level: int) -> 
 
 def sell(campaign: Campaign, module: Module, slot: int, ref: str) -> str:
     """A player sells one thing out of the pack. `""`, or why not. Nothing is saved."""
-    if why := _shut(campaign, module, slot):
+    from . import sale
+
+    if ((why := _shut(campaign, module, slot))
+            and (slot, ref) not in sale.spare(campaign, module)):
         return why
     sheet = campaign.party.sheets[slot]
     one = next((o for o in offers(sheet) if o[0] == ref), None)

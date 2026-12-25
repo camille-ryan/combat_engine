@@ -102360,6 +102360,116 @@ def a_dealer_buys_a_rare_thing_or_sells_it_for_the_party(out: Result) -> None:
              "a dealer who could not be right is refused", f"{passed}")
 
 
+def an_auction_brings_more_or_less_than_the_book(out: Result) -> None:
+    """The third way to sell what is not common: after a long rest, to the best bid.
+
+    #2244. From 70 to 130 hundredths of the book's sale price, less a tenth. The
+    player may name the least they want, and gets the thing back if it isn't bid.
+    """
+    from copy import deepcopy
+    from pathlib import Path
+
+    from combat_engine.db import game
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import sale, shop, wear
+    from combat_engine.story import save as save_mod
+
+    town = {"says": "A stall.", "dealers": [
+        {"name": "Ada", "place": "at the mill", "ways": ["auction"]}]}
+    built = mod.parse({
+        "id": "probe", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+            {"id": "a", "kind": "roleplay", "sets": "A road.", "exits": ["b"]},
+            {"id": "b", "kind": "roleplay", "sets": "A town.", "exits": ["c"],
+             "shop": town},
+            {"id": "c", "kind": "roleplay", "sets": "A hill.", "exits": []}]},
+        Path("probe"))
+    row = game().execute(
+        "SELECT i.ref, s.level, s.cost FROM item i JOIN item_step s ON s.ref = i.ref "
+        "WHERE i.rarity = 'Rare' AND i.slot = 'neck' AND s.cost > 0 "
+        "ORDER BY s.level, i.ref").fetchone()
+    ref, book = row["ref"], int(row["cost"])
+
+    fresh = save_mod.to_dict(run_mod.begin(built, seed=2))
+
+    def handed(seed: int, least: int = 0) -> tuple[save_mod.Campaign, str]:
+        camp = save_mod.from_dict(deepcopy(fresh))
+        camp.scene, camp.control, camp.seed = "b", ["human", "ai", "ai", "ai"], seed
+        me = camp.party.sheets[0]
+        me.coins, me.carried, me.packed = 0, {}, {}
+        wear.pack(me, ref, row["level"])
+        said = sale.sell_rare(camp, built, 0, ref, "Ada", "auction", least)
+        return save_mod.from_dict(save_mod.to_dict(camp)), said
+
+    def held(camp: save_mod.Campaign) -> tuple[int, dict[str, int], str]:
+        said: list[str] = []
+        camp.rests += 1
+        sale.settle(camp, built, lambda _log, shown: said.append(shown))
+        me = camp.party.sheets[0]
+        return me.coins, dict(me.carried), " ".join(said)
+
+    camp, said = handed(1)
+    before = sale.out_for_sale(camp)[0]
+    early: list[str] = []
+    sale.settle(camp, built, lambda _log, shown: early.append(shown))
+    camp.rests += 1
+    after = sale.out_for_sale(camp)[0]
+    out.that(said == "" and not early and before["gold"] == 0 and before["bids"] == []
+             and not before["sold"] and after["sold"] and len(after["bids"]) == 3
+             and after["gold"] == max(after["bids"]) > 0,
+             "it is held after the next long rest, and what was bid is not shown before",
+             f"{before} {after}")
+
+    low, high = sale.auction(book)
+    got = [held(handed(seed)[0])[0] for seed in range(1, 201)]
+    out.that((low, high) == (book * 63 // 100, book * 117 // 100)
+             and min(got) == low and max(got) == high
+             and abs(sum(got) / len(got) - book * 0.9) < book * 0.04,
+             "the best bid is from 70 to 130 hundredths of the book's price, less a "
+             "tenth, and the book's price on the whole", f"{min(got)} to {max(got)}, "
+             f"{sum(got) / len(got):.0f} on the whole, book {book}")
+
+    floor = book * 90 // 100
+    ends = [held(handed(seed, floor)[0]) for seed in range(1, 41)]
+    sold = [e for e in ends if e[0]]
+    back = [e for e in ends if not e[0]]
+    out.that(bool(sold) and bool(back) and all(e[0] >= floor and not e[1] for e in sold)
+             and all(e[1] == {ref: 1} and "too little" in e[2] for e in back),
+             "with a least price it is sold for that or more, or comes back and the "
+             "player is told", f"{len(sold)} sold, {len(back)} back")
+    seed = next(n for n in range(1, 41) if not held(handed(n, floor)[0])[0])
+    camp, _said = handed(seed, floor)
+    camp.rests += 1
+    unsold = sale.out_for_sale(camp)[0]
+    out.that(unsold["unsold"] and not unsold["sold"]
+             and sale.ask_back(camp, built, unsold["id"]) == ""
+             and camp.party.sheets[0].carried == {ref: 1},
+             "and the page can show that, and fetch it", f"{unsold}")
+    camp, said = handed(1, high + 1)
+    out.that("more than" in said and not camp.consigned
+             and camp.party.sheets[0].carried == {ref: 1},
+             "a least price that no auction could bring is refused at once", said)
+
+    # A common thing in the pack of a hero the computer plays.
+    camp = run_mod.begin(built, seed=2)
+    camp.scene, camp.control = "b", ["human", "ai", "ai", "ai"]
+    sheets = camp.party.sheets
+    gear = [wear._bare(s) for s in sheets]
+    sheets[1].carried = {}
+    fits: dict[bool, str] = {}
+    for r in game().execute("SELECT i.ref FROM item i WHERE i.rarity = 'Common' AND i.slot "
+                            "= 'weapon' ORDER BY i.ref"):
+        fits.setdefault(any(not wear.refusal(s, r["ref"], g)
+                            for s, g in zip(sheets, gear, strict=True)), r["ref"])
+    for one in fits.values():
+        wear.pack(sheets[1], one, 1)
+    out.that(shop.sell(camp, built, 1, fits[True]) != ""
+             and shop.sell(camp, built, 1, fits[False]) == ""
+             and set(sheets[1].carried) == {fits[True]},
+             "a player can sell for a computer's hero what nobody could use, to a shop "
+             "too", f"{sheets[1].carried}, {fits}")
+
+
 def a_challenge_can_run_inside_a_fight(out: Result) -> None:
     """DMG2's in-combat challenge: a combat scene that also rolls. `#922`.
 
@@ -196625,6 +196735,10 @@ DRIVERS = {
     "dealer": (
         a_dealer_buys_a_rare_thing_or_sells_it_for_the_party,
         "a dealer buys what is not common, or sells it for the party (#2244)",
+    ),
+    "auction": (
+        an_auction_brings_more_or_less_than_the_book,
+        "an auction sells what is not common to the best bid (#2244)",
     ),
     "ritual_table": (
         a_ritual_carries_its_level_cost_and_key_skills,

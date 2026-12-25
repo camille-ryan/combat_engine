@@ -25,12 +25,16 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .module import Module
     from .save import Campaign
 
-#: What a dealer may do: buy it now, or sell it for you.
-WAYS = ("now", "for you")
+#: What a dealer may do: buy it now, sell it for you, or hold an auction.
+WAYS = ("now", "for you", "auction")
 #: The book's sale price, as a share of the item's own.
 SHARE = {"Uncommon": 0.5, "Rare": 1.0}
 #: What a dealer keeps for selling it for you, in hundredths.
 KEEPS = 10
+#: The least and the most an auction brings, in hundredths of the book's price.
+LOW, HIGH = 70, 130
+#: How many bid at one. The best bid takes it.
+BIDDERS = 3
 #: The most long rests that takes. It is rolled.
 LONGEST = 3
 
@@ -42,12 +46,13 @@ class Dealer:
     name: str
     #: Where they are, to read after "Ask for it back": "at the inn".
     place: str
-    ways: tuple[str, ...] = WAYS
+    ways: tuple[str, ...] = WAYS[:2]
     #: What the player is told of them.
     says: str = ""
 
     def pays(self, worth: int, way: str) -> int:
-        """What the hero ends up with, of the book's sale price."""
+        """What the hero ends up with, of the book's sale price. From an auction it is
+        what one brings on the whole: `auction` has the least and the most."""
         return worth if way == "now" else worth * (100 - KEEPS) // 100
 
 
@@ -55,7 +60,7 @@ def read(raw: Any, where: str, problems: list[str]) -> tuple[Dealer, ...]:
     """The dealers off a page's shop."""
     out = []
     for one in raw if isinstance(raw, list) else [raw]:
-        ways = one.get("ways", list(WAYS)) if isinstance(one, dict) else None
+        ways = one.get("ways", list(WAYS[:2])) if isinstance(one, dict) else None
         if (not isinstance(one, dict) or set(one) - {"name", "place", "ways", "says"}
                 or not all(str(one.get(k, "")).strip() for k in ("name", "place"))
                 or not isinstance(ways, list) or not ways or set(ways) - set(WAYS)):
@@ -100,6 +105,19 @@ def bids(campaign: Campaign, module: Module,
             for one in dealers(campaign, module) for way in one.ways]
 
 
+def auction(worth: int) -> tuple[int, ...]:
+    """The least and the most a hero ends up with from an auction."""
+    return tuple(worth * n * (100 - KEEPS) // 10_000 for n in (LOW, HIGH))
+
+
+def _hammer(worth: int, dice: Random) -> list[int]:
+    """What each bidder offers, the best first, as what the hero ends up with."""
+    best = dice.randint(LOW // 10, HIGH // 10) * 10
+    rest = sorted((dice.randint(LOW - 20, best - 1) for _ in range(BIDDERS - 1)),
+                  reverse=True)
+    return [worth * n * (100 - KEEPS) // 10_000 for n in (best, *rest)]
+
+
 def spare(campaign: Campaign, module: Module) -> list[tuple[int, str]]:
     """What the computer's heroes carry that nobody in the party could wear, and that
     can be sold here: slot and ref. A player is asked before any of it goes."""
@@ -140,8 +158,12 @@ def _name(campaign: Campaign, slot: int) -> str:
 
 
 def sell_rare(campaign: Campaign, module: Module, slot: int, ref: str, dealer: str,
-              way: str) -> str:
-    """Sell it to them now, or hand it over to be sold. `""`, or why not."""
+              way: str, least: int = 0) -> str:
+    """Sell it to them now, or hand it over to be sold. `""`, or why not.
+
+    `least` is for an auction: if nobody bids enough for the hero to end up with it,
+    they get the thing back.
+    """
     one = next((b for b in bids(campaign, module, slot)
                 if (b[0], b[2], b[3]) == (ref, dealer, way)), None)
     if one is None:
@@ -149,30 +171,57 @@ def sell_rare(campaign: Campaign, module: Module, slot: int, ref: str, dealer: s
     if one[5] and (slot, ref) not in spare(campaign, module):
         return one[5]
     sheet, gold = campaign.party.sheets[slot], one[4]
+    full = worth(sheet, ref)
+    if least < 0 or least > auction(full)[1]:
+        return f"No auction here would bring more than {auction(full)[1]:,} gold for it."
     held = _take(sheet, ref)
     if way == "now":
         sheet.coins += gold
         return ""
     ident = 1 + max((c["id"] for c in campaign.consigned), default=0)
     roll = Random(f"{campaign.seed}:{ref}:{campaign.rests}:{ident}")
+    offers = _hammer(full, roll) if way == "auction" else []
     campaign.consigned.append({
+        "way": way, "bids": offers, "least": least,
         "id": ident, "ref": ref, "who": _name(campaign, slot), "dealer": dealer,
         "place": next(d.place for d in dealers(campaign, module) if d.name == dealer),
-        "gold": gold, "held": held, "since": campaign.rests,
-        "night": campaign.rests + roll.randint(1, LONGEST)})
+        "gold": offers[0] if offers else gold, "held": held, "since": campaign.rests,
+        "night": campaign.rests + (1 if offers else roll.randint(1, LONGEST))})
     return ""
 
 
 def out_for_sale(campaign: Campaign) -> list[dict]:
     """What is with a dealer, for a page. `id` is for `ask_back`, `slot` is `None` if
-    its hero is gone, `rests` is how many long rests ago they took it, and with `sold`
-    the gold waits there."""
-    return [{"id": one["id"], "ref": one["ref"], "slot": _slot(campaign, one["who"]),
-             "who": one["who"], "plus": one["held"].get("plus", 0),
-             "dealer": one["dealer"], "place": one["place"], "gold": one["gold"],
-             "rests": campaign.rests - one["since"],
-             "sold": campaign.rests >= one["night"]}
-            for one in campaign.consigned]
+    its hero is gone, `rests` is how many long rests ago they took it.
+
+    With `sold` the gold waits there, and with `unsold` the thing does: nobody bid
+    enough. `gold` and `bids` of an auction are 0 and empty until it has been held.
+    """
+    out = []
+    for one in campaign.consigned:
+        held = campaign.rests >= one["night"]
+        hidden = one["way"] == "auction" and not held
+        out.append({
+            "id": one["id"], "ref": one["ref"], "slot": _slot(campaign, one["who"]),
+            "who": one["who"], "plus": one["held"].get("plus", 0), "way": one["way"],
+            "dealer": one["dealer"], "place": one["place"], "least": one["least"],
+            "gold": 0 if hidden else one["gold"], "bids": [] if hidden else one["bids"],
+            "rests": campaign.rests - one["since"],
+            "sold": held and not _short(one), "unsold": held and _short(one)})
+    return out
+
+
+def _short(one: dict) -> bool:
+    return one["gold"] < one["least"]
+
+
+def _back(campaign: Campaign, one: dict) -> None:
+    """It goes back in its hero's pack, or in the first one's if they are gone."""
+    sheet = campaign.party.sheets[_slot(campaign, one["who"]) or 0]
+    if one["ref"] not in sheet.carried:
+        sheet.packed[one["ref"]] = one["held"]
+    sheet.carried[one["ref"]] = sheet.carried.get(one["ref"], 0) + 1
+    campaign.consigned.remove(one)
 
 
 def ask_back(campaign: Campaign, module: Module, ident: int) -> str:
@@ -180,15 +229,11 @@ def ask_back(campaign: Campaign, module: Module, ident: int) -> str:
     one = next((c for c in campaign.consigned if c["id"] == ident), None)
     if one is None:
         return "Nobody has that."
-    if campaign.rests >= one["night"]:
+    if campaign.rests >= one["night"] and not _short(one):
         return "It is sold already."
     if one["dealer"] not in [d.name for d in dealers(campaign, module)]:
         return f"{one['dealer']} has it, {one['place']}. Go there to ask for it back."
-    sheet = campaign.party.sheets[_slot(campaign, one["who"]) or 0]
-    if one["ref"] not in sheet.carried:
-        sheet.packed[one["ref"]] = one["held"]
-    sheet.carried[one["ref"]] = sheet.carried.get(one["ref"], 0) + 1
-    campaign.consigned.remove(one)
+    _back(campaign, one)
     return ""
 
 
@@ -207,6 +252,13 @@ def settle(campaign: Campaign, module: Module, say: Callable[[str, str], None]) 
     for one in list(campaign.consigned):
         if campaign.rests < one["night"] and not over:
             continue
+        if _short(one):
+            _back(campaign, one)
+            say(f"Not sold: {one['ref']}, best bid {one['gold']} of {one['least']}.",
+                f"The best bid at the auction would have left {one['who']} "
+                f"{one['gold']:,} gold, and that is too little. {one['dealer']} gives "
+                "back what was left there.")
+            continue
         campaign.consigned.remove(one)
         slot = _slot(campaign, one["who"])
         for n, sheet in enumerate(sheets if slot is None else [sheets[slot]]):
@@ -214,7 +266,8 @@ def settle(campaign: Campaign, module: Module, say: Callable[[str, str], None]) 
             sheet.coins += one["gold"] // among + (n < one["gold"] % among)
         whose = one["who"] if slot is not None else "the party"
         say(f"Sold: {one['ref']} for {one['gold']} to {whose}.",
-            f"{one['dealer']} has sold what {one['who']} left there, and "
+            f"{one['dealer']} has sold{' at auction' if one['bids'] else ''} "
+            f"what {one['who']} left there, and "
             f"{whose} gets {one['gold']:,} gold.")
 
 
