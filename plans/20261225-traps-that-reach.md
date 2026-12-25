@@ -119,11 +119,21 @@ a trigger. Ours acted from round one. So now:
   whether only heroes set it off. A hero has no kind, so one of a spared kind is still hit.
 * **A scene can say otherwise**: `traps.wake` and `traps.spare_foes`. #2250.
 
-**The first mark no longer fits**, because a trap nobody wakes can't attack. The new one, written
-before any of the fights was played: *of the traps with their own turn that woke, at least half
-attack.* How many never woke is reported beside it.
+**The marks, written before any of the fights was played.** Control asked for both, so that a trap
+that wrongly never wakes still shows:
 
-**One adventure fight is played as well**, the one with t:131, t:135 and t:137, 60 seeds, three
-ways: before; with the general rule; with those three awake from the start and sparing the
-monsters, which is how its page has it. No mark: harder because the page says so is fine. Our one
-board has no separate rooms, so the last way may be harder than the page.
+1. *Of the traps with their own turn that woke, at least half attack.* This is the one that decides.
+2. *Of all traps with their own turn, how many attack*, beside the 2 of 64 from before. No mark:
+   a trap whose plate nobody steps on is right to do nothing.
+
+**One adventure fight is played as well: W9, the one that lists t:131, t:135 and t:137.** 60 seeds,
+the same in all three ways:
+
+1. as on master today, with the trap table of today;
+2. this branch, with the general rule: they wait for a step on their own square;
+3. this branch, with all of them awake from the first round and sparing the scene's monsters. That is
+   how its page has it.
+
+t:131 prints no damage, so it is never laid, and the fight has two of the three. No mark: harder
+because the page says so is fine. Our one board has no separate rooms, so way 3 may be harder than
+the page.
