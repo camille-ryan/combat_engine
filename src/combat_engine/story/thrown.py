@@ -97,6 +97,7 @@ def let_go(world: World, thrown: Thrown, aim: Aim) -> list[int]:
         for _, held in list(world.each(Zone)):
             if held.hindering_type == thrown.puts_out:
                 held.squares = held.squares - aim.area
+        world.zones.refresh()       # whoever stood there is out of it now
     return struck
 
 
