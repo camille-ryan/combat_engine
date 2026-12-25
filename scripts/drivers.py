@@ -76952,7 +76952,7 @@ def a_conjuration_a_creature_can_attack(out: Result) -> None:
     held, builder, _ = _board()
     raises = Cast(world=held, me=builder, ref="drivers:wall")
     stands = raises.barrier(raises.wall(3, hp=10))
-    shut = set(held.grid.blocking)
+    walled = held.need(stands, _Barrier).squares
     foe = next(e for e, _ in held.each(_Side) if e not in (builder, stands))
     fault = ""
     try:
@@ -76962,11 +76962,11 @@ def a_conjuration_a_creature_can_attack(out: Result) -> None:
     except KeyError as exc:
         chipped, fault = -1, str(exc)
     out.that(chipped == 6 and not fault and held.get(stands, _Barrier) is None
-             and len(shut - held.grid.blocking) == 3,
+             and walled and not walled & held.grid.blocking,
              "a wall with hit points holds until they are gone, and then its"
              " squares are open and the fight goes on",
              f"{chipped} left after the first blow, {fault or 'no fault'},"
-             f" {len(shut - held.grid.blocking)} squares opened")
+             f" still shut: {sorted(walled & held.grid.blocking)}")
 
     # ---- the SECOND printed shape: a destruction THRESHOLD -------------
     # **`destroyed_at=` is not `hp=`, and that is the whole arm.** `#1396`:
