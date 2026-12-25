@@ -101,6 +101,7 @@ from . import table as table_mod
 from . import thrown as thrown_mod
 from . import unquiet as unquiet_mod
 from . import xp as xp_mod
+from .aid import Aiding
 from .beat import asks_to_rest
 from .cast_list import biggest, resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
@@ -120,6 +121,7 @@ from .module import (
     OVER,
     SHELTERED,
     Cost,
+    FoeSpec,
     Haul,
     Module,
     Obstacle,
@@ -143,6 +145,7 @@ from .rite import Working
 from .save import Campaign, Finished, Persona
 from .seat import Seat, Way
 from .standing import stand
+from .sway import Swaying
 
 #: A fight that has not finished by here is a grind, not a fight. The charter's
 #: target is 7-8 rounds; this is the backstop, not the goal.
@@ -636,7 +639,8 @@ def _fight(
     # dropped next.
     living = [s.level for s in campaign.party.sheets] or [module.party_level]
     dressed = resolve(
-        scene, party_level=min(living), draw=draw,
+        replace(scene, allies=still_beside(campaign, scene)),
+        party_level=min(living), draw=draw,
         party_size=len(campaign.party.sheets),
         stated_size=module.party_size,
         pitch=pitch,
@@ -1293,11 +1297,18 @@ def _fight(
     obstacle_open: set[int] = set()
     #: How many of a skill's `throws` are used up.
     loose: dict[str, int] = {}
-    if scene.in_combat_challenge or scene.obstacles:
+    if scene.in_combat_challenge or scene.obstacles or scene.sway or scene.aid:
         # **One table for both mechanisms.** `borrow` maps the party's
         # sheets onto board eids and both need that mapping; borrowing
         # twice would be two tables disagreeing about one board.
         floor = table_mod.borrow(world, encounter, campaign.party)
+    swaying = Swaying(
+        scene.sway, floor, lambda line, shown: step.say(line, "scene", shown),
+        who=lambda i: _who(campaign, i), seat=seat) if scene.sway and floor else None
+    aiding = Aiding(
+        scene.aid, floor.eids, lambda line, shown: step.say(line, "scene", shown),
+        name=lambda eid: _who(campaign, floor.eids.index(eid)),
+        seat=seat) if scene.aid and floor else None
     if scene.in_combat_challenge:
         fighting = open_challenge(scene, party_level=module.party_level,
                                   **_owed(campaign, scene, step))
@@ -1355,6 +1366,10 @@ def _fight(
                           still=bool(to_come()), nobody_else=nobody_else,
                           all_stop=quitting.all_stop,
                           seat=seat, working=working, shut=shut)
+        if swaying is not None:
+            swaying.go(world, actor)
+        if aiding is not None:
+            aiding.go(world, actor)
         if not quitting.go(actor):
             part = world.get(actor, Part)
             if working is not None and part is not None:
@@ -1422,19 +1437,25 @@ def _fight(
     #
     # Counted per ref and accumulated, because a scene fielding four of the
     # same creature that lost three must field one next time. #970.
+    swayed = set(swaying.turned if swaying is not None else ())
     step.lost_allies = [name for eid, name in helpers.items()
-                        if not alive(world, eid)]
+                        if not alive(world, eid) or eid in swayed]
+    if scene.allies:
+        campaign.beside[scene.id] = dict(Counter(
+            name for eid, name in helpers.items()
+            if alive(world, eid) and eid not in swayed))
     fallen: dict[str, int] = {}
     for eid in _enemy_eids(world):
         who = world.get(eid, Ident)
-        if who is not None and eid not in guests and not alive(world, eid):
+        if who is not None and eid not in guests and eid not in swayed \
+                and not alive(world, eid):
             fallen[who.ref] = fallen.get(who.ref, 0) + 1
     # Gone is gone: one that ran or gave up is not here on a second visit.
     step.quit = list(quitting.ran)
     if working is not None:
         step.rite, step.rite_broken = working.done, working.broken
     for eid, ref in quitting.left.items():
-        if eid not in guests:
+        if eid not in guests and eid not in swayed:
             fallen[ref] = fallen.get(ref, 0) + 1
     # Those who only turned up here are not this place's own: one still
     # standing goes back on the list, and is here if the party comes back.
@@ -1445,6 +1466,8 @@ def _fight(
             Counter(whence) - Counter(guests.values())).elements():
         campaign.fled[one][name].append(hp)
     for name, hps in quitting.fled.items():
+        if swayed and scene.sway and name == scene.sway.whom:
+            continue  # nobody's foe before today, and gone for good
         campaign.fled.setdefault(scene.id, {}).setdefault(name, []).extend(hps)
     record_fallen(campaign.cleared, scene.where, fallen)
     # **The round the fight stopped in, and for an objective that is not the
@@ -3349,6 +3372,18 @@ def place_features(world: World, scene: Scene) -> list[str]:
     return laid
 
 
+def still_beside(campaign: Campaign, scene: Scene) -> tuple[FoeSpec, ...]:
+    """Its allies, less those who died in the fight they come from. #2017."""
+    out = []
+    for one in scene.allies:
+        if one.lived:
+            left = campaign.beside.get(one.lived, {}).get(one.name, 0)
+            one = replace(one, count=min(one.count, left))
+        if one.count:
+            out.append(one)
+    return tuple(out)
+
+
 def field_allies(world: World, dressed: Dressed,
                  names: dict[int, str] | None = None) -> list[str]:
     """Put the module's own allies on the party's side. #961.
@@ -3687,6 +3722,7 @@ def _grow(campaign: Campaign, slot: int, owe: bool) -> chargen.Character:
     if owe and campaign.controls(slot) == "human" and not sheet.owed:
         sheet.owed = sheet.choosable()
     sheet.grow(up)
+    sheet.fit_out(campaign.seed)
     return up
 
 

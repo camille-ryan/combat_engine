@@ -657,6 +657,20 @@ class Sheet:
             if self.surges is not None:
                 self.surges = max(0, self.surges + surges)
 
+    def fit_out(self, seed: int) -> None:
+        """Deal the magic items a hero who has none should have, and keep them. #2213.
+
+        At level 1 there are none to deal. A hero who left it with an empty kit
+        was dealt a new one by every fight.
+        """
+        if self.kit:
+            return
+        from dataclasses import asdict
+        from random import Random
+
+        self.kit = [asdict(one) for one in chargen.treasure(
+            self.character, Random(f"{seed}:{self.cls}:gear"))]
+
     @property
     def character(self) -> chargen.Character:
         """The build request this sheet is a record of."""
