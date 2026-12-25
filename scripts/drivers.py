@@ -157507,12 +157507,13 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
     used until a night's rest, and only one thing is worn in one place.
     """
     import json
+    from copy import deepcopy
 
     from combat_engine.chargen import _blocks_of
     from combat_engine.db import game
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import get as row_of
-    from combat_engine.story import Party, field_encounter, wear
+    from combat_engine.story import Party, field_encounter, market, wear
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
 
@@ -157611,6 +157612,74 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
              "what a scene hands over is worn too, and the rest goes round in turn",
              f"{lines[0].shown}")
 
+    arm = next(r["ref"] for r in items("slot = 'weapon' AND base LIKE '%any%'")
+               if {1, 2} <= {wear.plus_at(r["ref"], lv) for lv, _ in market.rungs(r["ref"])})
+    rung = next(lv for lv, _ in market.rungs(arm) if wear.plus_at(arm, lv) == 2)
+    held = []
+    for n, on in ((1, "wondrous"), (3, "implement")):
+        one = camp()
+        hero = one.party.sheets[n]
+        one.control = ["human"] * 4
+        hero.kit = [{**k, "slot": on} if k["enh_to"] == "attack_damage" else k
+                    for k in hero.kit if n == 3 or k["slot"] != "implement"]
+        none = wear.gain(hero, arm, 1)
+        wear.pack(hero, arm, rung)
+        comes_off = wear.page(one, n)["pack"][0]["goes"][0]["off"]
+        seen = {p["id"]: p["ref"] for p in wear.page(one, n)["places"]}
+        shown = comes_off[0] in seen.values() and (on == "implement" or (
+            not wear.swap_out(deepcopy(one), n, "weapon")))
+        wear.swap_in(one, n, arm, "weapon")
+        held.append(shown and (none, len(comes_off), set(comes_off) == set(hero.carried),
+                     [k["slot"] for k in hero.kit if k["enh_to"] == "attack_damage"]))
+    out.that(held == [(0, 1, True, ["weapon"])] * 2, "a weapon holds one item, also a "
+             "wondrous one, and also a blade that is cast through", f"{held}")
+
+    # -- the page says a kind and a level -----------------------------------
+    from random import Random
+
+    from combat_engine.story import module as module_mod
+
+    def page(**find: Any) -> Any:
+        return module_mod.parse({
+            "id": "p", "title": "p", "party_level": 4, "start": "a", "scenes": [{
+                "id": "a", "title": "a", "kind": "combat", "brief": "b", "exits": [],
+                "foes": [{"refs": ["m194"], "count": 1}],
+                "treasure": {"finds": [find]}}]}, Path("p"))
+    good = 0
+    for seed in range(1, 9):
+        chosen = save_mod.Campaign(module="p", seed=seed, scene="a",
+                                   party=Party.of(names, 4, seed=seed))
+        chosen.control = ["ai"] * 4
+        run_mod.step(chosen, page(level=7, of=["weapon", "implement"], count=4),
+                     god=True, record=False)
+        good += all(s.finds == 1 and any(
+            k["plus"] == 2 and k["slot"] in ("weapon", "implement") for k in s.kit)
+            for s in chosen.party.sheets)
+    out.that(good == 8, "of four weapons or implements left to the players, each hero gets "
+             "one that fits, and is better", f"{good} of 8")
+    party = Party.of(names, 4, seed=3)
+    party.sheets[0].finds = 1
+    party.sheets[1].kit = [k for k in party.sheets[1].kit if k["slot"] != "neck"]
+    neck = module_mod.Find(level=9, of=("neck",), rarity="Common")
+    got = [wear.choose(party, neck, Random(n)) for n in range(6)]
+    kinds = {tuple(game().execute("SELECT slot, rarity FROM item WHERE ref = ?",
+                                  (g[0],)).fetchone()) for g in got if g}
+    out.that(kinds == {("neck", "Common")} and {wear.who_for(party, *g, 0) for g in got if g} == {1}
+             and all(g and wear.plus_at(*g) == 2 and g[1] <= 9 for g in got),
+             "it is of the kind and the rarity the page says, up to its level, and goes to "
+             "who has the weakest", f"{got[:2]}")
+    out.that(wear.choose(party, module_mod.Find(level=1, of=("weapon",)), Random(1)) is None,
+             "and nothing is chosen that is no better for anybody", "")
+    wrong = 0
+    for bad in ({"of": ["sword"], "level": 3}, {"of": ["neck"]}, {"rarity": "Odd", "level": 3},
+                {"of": ["neck"], "level": 3, "what": "x"}):
+        try:
+            page(**bad)
+        except module_mod.ModuleError:
+            wrong += 1
+    out.that(wrong == 4, "a kind nobody knows, or one with no level or with a name, is "
+             "refused", f"{wrong} of 4")
+
     # -- a player's page ----------------------------------------------------
     kept = json.dumps(save_mod.to_dict(mine), default=str)
     seen = wear.page(mine, 1)
@@ -157663,7 +157732,6 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
              "taking a thing off and on does not make its spent daily power fresh, "
              "also after saving; a night does", f"{daily} {spent} {used}")
 
-    from combat_engine.story import market
     rich = camp(human=1)
     buyer = rich.party.sheets[1]
     buyer.coins = 10 ** 6

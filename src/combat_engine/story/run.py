@@ -4065,7 +4065,9 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
             continue
         for _ in range(f.count):
             ref = treasure.item_named(f.what)
-            swapped = f.what and not ref
+            swapped, rung = f.what and not ref, f.level
+            if not f.what and (got := wear.choose(campaign.party, f, draw)):
+                ref, rung = got
             if not ref and f.level:
                 ref = treasure.item_for(f.level, draw)
             if not ref:
@@ -4075,7 +4077,7 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
                     "The party is offered this, but the game has no such "
                     f"item, so nobody carries it: {f.what}.")
                 continue
-            level, cost = treasure.price(ref, f.level)
+            level, cost = treasure.price(ref, rung)
             campaign.found += cost
             slot, use = _find(campaign, ref, level or f.level, min(
                 range(len(sheets)),

@@ -14,15 +14,18 @@ from typing import TYPE_CHECKING
 from combat_engine import chargen
 from combat_engine.db import game
 
+from .module import WORN
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from random import Random
+
     from combat_engine.engine.components import Gear, Magic
 
     from . import Party, Sheet
+    from .module import Find
     from .save import Campaign
 
-#: Every place a thing can be worn, as `item.slot` spells it.
-PLACES = ("weapon", "implement", "armor", "neck", "arms", "head", "hands",
-          "feet", "waist", "ring")
+PLACES = WORN
 
 
 def wearable(ref: str) -> bool:
@@ -46,6 +49,15 @@ def _bare(sheet: Sheet) -> Gear:
 
     world, eid = fielded(replace(sheet, kit=[]).character)
     return world.need(eid, Gear)
+
+
+def _taken(place: str, gear: Gear) -> tuple[str, ...]:
+    """The places a thing there fills. A weapon holds one item: a few wondrous ones
+    go on it too, and a sword that is cast through is one thing in the hand."""
+    one = gear.main is gear.implement
+    if place == "weapon" or (place == "implement" and one):
+        return ("weapon", "wondrous", *(["implement"] if one else []))
+    return (place,)
 
 
 def refusal(sheet: Sheet, ref: str, gear: Gear | None = None) -> str:
@@ -104,7 +116,8 @@ def put_on(sheet: Sheet, ref: str) -> str:
     """Wear something out of the pack. `""`, or why not, for a player to read."""
     if sheet.carried.get(ref, 0) < 1:
         return "This is not in the pack."
-    if why := refusal(sheet, ref):
+    gear = _bare(sheet)
+    if why := refusal(sheet, ref, gear):
         return why
     magic = _made(sheet, ref)
     assert magic is not None
@@ -113,7 +126,8 @@ def put_on(sheet: Sheet, ref: str) -> str:
     if not sheet.carried[ref]:
         del sheet.carried[ref]
         sheet.packed.pop(ref, None)
-    take_off(sheet, magic.slot)
+    for place in _taken(magic.slot, gear):
+        take_off(sheet, place)
     sheet.kit = [*sheet.kit, asdict(magic)]
     sheet.spent |= before.get("used", {})
     return ""
@@ -125,7 +139,9 @@ def gain(sheet: Sheet, ref: str, plus: int, gear: Gear | None = None) -> int:
     row = game().execute("SELECT slot, enh_to FROM item WHERE ref = ?", (ref,)).fetchone()
     if row is None or row["slot"] not in PLACES:
         return 0
-    worn = next((k["plus"] for k in sheet.kit if k["slot"] == row["slot"]), None)
+    gear = gear or _bare(sheet)
+    places = _taken(row["slot"], gear)
+    worn = max((k["plus"] for k in sheet.kit if k["slot"] in places), default=None)
     if row["enh_to"]:
         up = plus - (worn or 0)
     else:
@@ -140,6 +156,41 @@ def who_for(party: Party, ref: str, level: int, otherwise: int) -> int:
     helped = [(s.finds + len(s.rewards), -up, n) for n, s in enumerate(party.sheets)
               if (up := gain(s, ref, plus))]
     return min(helped)[2] if helped else otherwise
+
+
+def choose(party: Party, find: Find, draw: Random) -> tuple[str, int] | None:
+    """An item where the page leaves the choice open, as `(ref, level)`. #2216.
+
+    A page that leaves it open says who gets it when the players can't agree: one
+    who has none yet, or else the one whose best is the least.
+
+    So the hero comes first: who was given the least, and then who has the weakest.
+    It is the best of its kind, up to its level, that fits them. `None` if there is
+    nothing for anybody.
+    """
+    kinds = find.of or PLACES
+    rows = game().execute(
+        "SELECT i.ref, i.slot, i.enh_to, MAX(s.level) AS level, s.plus FROM item i "
+        "JOIN item_step s ON s.ref = i.ref WHERE s.level <= ? AND s.cost > 0 "
+        f"AND i.slot IN ({', '.join('?' * len(kinds))}) "
+        "AND (? = '' OR i.rarity = ?) GROUP BY i.ref ORDER BY i.ref",
+        (find.level, *kinds, find.rarity, find.rarity)).fetchall()
+
+    def weakest(sheet: Sheet) -> int:
+        worn = {k["slot"]: k["plus"] for k in sheet.kit}
+        return min(worn.get(k, 0) for k in kinds)
+
+    for n in sorted(range(len(party.sheets)), key=lambda n: (
+            party.sheets[n].finds + len(party.sheets[n].rewards),
+            weakest(party.sheets[n]), n)):
+        sheet = party.sheets[n]
+        gear = _bare(sheet)
+        gains = [(gain(sheet, r["ref"], r["plus"] or 0, gear), r) for r in rows]
+        top = max((g for g, _ in gains), default=0)
+        if top:
+            got = chargen._pick_item([r for g, r in gains if g == top], sheet.cls, draw)
+            return got["ref"], got["level"]
+    return None
 
 
 def numbers(sheet: Sheet) -> dict[str, int]:
@@ -171,7 +222,7 @@ def page(campaign: Campaign, slot: int) -> dict:
     old and new. Refs only. There is one place for a ring: the board has one.
     """
     sheet = campaign.party.sheets[slot]
-    worn = {k["slot"]: k for k in sheet.kit}
+    worn = {"weapon" if k["slot"] == "wondrous" else k["slot"]: k for k in sheet.kit}
     gear, now, pack = _bare(sheet), numbers(sheet), []
     for ref, count in sheet.carried.items():
         row = game().execute("SELECT slot FROM item WHERE ref = ?", (ref,)).fetchone()
@@ -180,9 +231,10 @@ def page(campaign: Campaign, slot: int) -> dict:
             continue
         why, goes, place = refusal(sheet, ref, gear), [], row["slot"]
         if not why:
+            fills = _taken(place, gear)
             then = numbers(replace(sheet, kit=[
-                *(k for k in sheet.kit if k["slot"] != place), asdict(magic)]))
-            goes = [{"id": place, "off": [worn[place]["ref"]] if place in worn else [],
+                *(k for k in sheet.kit if k["slot"] not in fills), asdict(magic)]))
+            goes = [{"id": place, "off": [worn[p]["ref"] for p in fills if p in worn],
                      "changes": {n: (now[n], then[n]) for n in now
                                  if n in then and now[n] != then[n]}}]
         pack.append({"ref": ref, "count": count, "goes": goes, "why_not": why,
@@ -210,4 +262,6 @@ def swap_out(campaign: Campaign, slot: int, place: str) -> str:
     """A player takes something off. `""`, or why not. Nothing is saved here."""
     if why := _theirs(campaign, slot):
         return why
-    return "" if take_off(campaign.party.sheets[slot], place) else "Nothing is worn there."
+    sheet = campaign.party.sheets[slot]
+    off = take_off(sheet, place) or (place == "weapon" and take_off(sheet, "wondrous"))
+    return "" if off else "Nothing is worn there."

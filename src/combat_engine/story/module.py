@@ -824,6 +824,11 @@ class Grant:
     count: int = 1
 
 
+#: Every place a thing can be worn, as `item.slot` spells it.
+WORN = ("weapon", "implement", "armor", "neck", "arms", "head", "hands",
+        "feet", "waist", "ring")
+
+
 @dataclass(frozen=True)
 class Find:
     """One thing in a scene's printed treasure. #1930.
@@ -840,6 +845,10 @@ class Find:
     #: give instead when no item by that name is written.
     level: int = 0
     count: int = 1
+    #: Where the page leaves the choice open: the kinds of item it may be, as
+    #: `item.slot` spells them, up to that level, and how rare. #2216.
+    of: tuple[str, ...] = ()
+    rarity: str = ""
 
 
 @dataclass(frozen=True)
@@ -2870,9 +2879,17 @@ def _as_haul(raw: Any, where: str, problems: list[str]) -> Haul | None:
     finds: list[Find] = []
     for item in raw.get("finds", ()) or ():
         if not isinstance(item, dict) or set(item) - {
-                "what", "gp", "level", "count"}:
-            problems.append(f"{where}: a find has a 'what', a 'gp', a 'level' "
-                            f"and a 'count', not {item!r}")
+                "what", "gp", "level", "count", "of", "rarity"}:
+            problems.append(f"{where}: a find has a 'what', a 'gp', a 'level', "
+                            f"a 'count', an 'of' and a 'rarity', not {item!r}")
+            continue
+        of, rarity = item.get("of", []), item.get("rarity", "")
+        if (not isinstance(of, list) or not set(of) <= set(WORN)
+                or rarity not in ("", "Common", "Uncommon", "Rare")
+                or ((of or rarity) and (item.get("what") or not item.get("level")))):
+            problems.append(f"{where}: 'of' and 'rarity' go with a level and no 'what': "
+                            f"a list out of {', '.join(WORN)}, and Common, Uncommon or "
+                            f"Rare, not {item!r}")
             continue
         what = str(item.get("what", "")).strip()
         gp = number(item.get("gp", 0), f"{what!r} gp")
@@ -2887,7 +2904,8 @@ def _as_haul(raw: Any, where: str, problems: list[str]) -> Haul | None:
                             "no 'level', which is a magic item's")
         if not what and not level:
             problems.append(f"{where}: a find needs a 'what' or a 'level'")
-        finds.append(Find(what=what, gp=gp, level=level, count=count))
+        finds.append(Find(what=what, gp=gp, level=level, count=count,
+                          of=tuple(of), rarity=rarity))
     if not coins and not finds:
         problems.append(f"{where}: treasure holds nothing")
     if len(problems) > before:
