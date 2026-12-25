@@ -104541,7 +104541,8 @@ def the_page_asks_which_door(out: Result) -> None:
         before = wire.start(str(path), seed=5, god=True)
         question = to_a_door(before)
         del wire.STORIES[before.id]
-        after = wire.reopen(before.id, director=lambda _story: None)
+        nobody: Any = lambda _story: None  # noqa: E731
+        after = wire.reopen(before.id, director=nobody)
         same = wire.state(after)["asking"]
         out.that(question is not None and same == question
                  and after.campaign.visited == before.campaign.visited == ["room-a"]
