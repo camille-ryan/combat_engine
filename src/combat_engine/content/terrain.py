@@ -950,7 +950,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             range=(printed or {}).get("range") or 0,
             aims=(printed or {}).get("aims") or "",
             spares=tuple(json.loads((printed or {}).get("spares") or "[]")),
-            ongoing=bool(printed and printed.get("initiative") is not None),
+            initiative=(printed or {}).get("initiative"),
             wakes=(printed or {}).get("wakes") or 0,
             woken_by=(printed or {}).get("woken_by") or "",
             # **The condition half, off the hand-checked table above**
@@ -1016,12 +1016,6 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     #
     # **Once it is set off.** A card that names a trigger rolls initiative then, and
     # one that names none, or the start of the fight, is awake from the start. #2075.
-    def wake() -> None:
-        world.add(eid, Initiative(bonus=ticks))
-        enc = getattr(world, "encounter", None)
-        if enc is not None and getattr(enc, "started", False):
-            enc.join(eid)
-
     # **And it has to `join`, or the slot never exists.** `dress` lays its
     # traps from a `RoundStart` watcher -- deliberately, so the floor can be
     # asked whether a square is free -- and `start` rolls initiative
@@ -1035,7 +1029,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     # component laid above. Guarded on a *started* encounter because `arm`
     # is also called directly, before one exists.
     if printed.get("wakes") is None:
-        wake()
+        traps.wake(world, eid)
     else:
         from combat_engine.engine.query import squares
 
@@ -1046,7 +1040,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             where = {ev.square} if isinstance(ev, EnterSquare) else squares(world, ev.actor)
             if traps.sets_off(world, eid, ev.actor) \
                     and not traps.plate(world, eid).isdisjoint(where):
-                wake()
+                traps.wake(world, eid)
 
         world.bus.on(EnterSquare, come_near, owner=eid)
         world.bus.on(TurnStart, come_near, owner=eid)

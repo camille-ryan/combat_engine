@@ -41894,6 +41894,14 @@ def a_trap_hits_what_its_card_reaches(out: Result) -> None:
     comes(world, eid, far, (17, 18))
     out.that(quiet and hit == [far], "**and so does one that goes off once**", f"{hit}")
 
+    # -- what a scene may say about it ----------------------------------
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2, wakes=0)
+    traps.spare_foes(world, eid)
+    out.that(traps.wake(world, eid) and world.get(eid, Initiative) is not None,
+             "a scene can wake one that waits")
+    out.that(ticks(world, eid, hit) == {on, near} and not traps.sets_off(world, eid, foe),
+             "**and tell it to leave the monsters alone**")
+
     # -- what the AI makes of it ----------------------------------------
     world, eid, (on, near, far, foe), hit = room(shape="burst", size=2)
     out.that(D._hazard_at(world, far, (10, 12)) == 0, "THE CONTROL: not found, not feared")

@@ -1027,8 +1027,11 @@ class Trap:
     #: How near somebody has to come to set it off, and `heroes` if only they do.
     wakes: int = 0
     woken_by: str = ""
-    #: It attacks turn after turn once it is set off, so going off never spends it.
-    ongoing: bool = False
+    #: The printed initiative of one that attacks turn after turn once it is set off,
+    #: or `None` for one that goes off once and is spent.
+    initiative: int | None = None
+    #: A scene's word that its own monsters neither suffer this trap nor set it off.
+    spares_foes: bool = False
 
     #: **The save-ends CONDITION the same clause imposes**, as `Condition`
     #: members, or empty.

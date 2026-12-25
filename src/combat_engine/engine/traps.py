@@ -227,7 +227,26 @@ def sets_off(world: World, eid: int, who: int) -> bool:
     # Health is what tells a creature from the scenery and the zones.
     if trap is None or world.get(who, Health) is None or not alive(world, who):
         return False
-    return trap.woken_by != "heroes" or side is None or side.team is Team.PC
+    if trap.woken_by != "heroes" and not trap.spares_foes:
+        return True
+    return side is None or side.team is Team.PC
+
+
+def wake(world: World, eid: int) -> bool:
+    """It is set off: from now on it has a turn. False if it has none to take. #2075."""
+    trap = world.get(eid, Trap)
+    if trap is None or trap.initiative is None or world.get(eid, Initiative) is not None:
+        return False
+    world.add(eid, Initiative(bonus=trap.initiative))
+    enc = getattr(world, "encounter", None)
+    if enc is not None and getattr(enc, "started", False):
+        enc.join(eid)
+    return True
+
+
+def spare_foes(world: World, eid: int) -> None:
+    """The scene says this trap leaves its monsters alone. #2250."""
+    world.need(eid, Trap).spares_foes = True
 
 
 def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
@@ -245,7 +264,7 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
         return []
     if victim is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"):
         return [victim]
-    spared = trap.aims == "enemies"
+    spared = trap.aims == "enemies" or trap.spares_foes
 
     def among(area: frozenset[Square]) -> list[int]:
         return [e for e in sorted(creatures(world)) if alive(world, e)
@@ -377,7 +396,7 @@ def fire(
     # signal `arm` does: a trap in the initiative order has an
     # `Initiative` component, which is exactly what `query.turn_takers`
     # tests for.
-    if world.get(eid, Initiative) is None and not trap.ongoing:
+    if world.get(eid, Initiative) is None and trap.initiative is None:
         trap.sprung = True
     world.bus.emit(TrapSprung(trap=eid, victim=victim, by=by, why=why))
     # Through `resolve.attack` with the trap itself as the attacker, so
