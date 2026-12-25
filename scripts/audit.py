@@ -9091,7 +9091,12 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
         # you" is a printed trigger, and the caster bloodying itself would
         # make `source` itself and read false.
         killer = foes[0] if victim != foes[0] else caster
-        world.damage(killer, victim, health.max_hp // 2 + 1)
+        # Again if it held: one printed insubstantial takes half of a blow, and
+        # three rows on "first bloodied" were never asked. #2202.
+        for _ in range(4):
+            world.damage(killer, victim, health.max_hp // 2 + 1)
+            if health.hp <= health.max_hp // 2:
+                break
         if probe():
             return True
 
