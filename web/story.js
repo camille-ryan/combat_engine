@@ -105,7 +105,8 @@ function drawChoices(asked) {
   const level = asked && asked.kind === "level";
   const check = asked && asked.kind === "try";
   const fight = asked && asked.kind === "fight";
-  const on = Boolean(asked) && (hero || level || check || fight || asked.kind === "choose");
+  const door = asked && asked.kind === "door";
+  const on = Boolean(asked) && (hero || level || check || fight || door || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
   const now = on ? JSON.stringify([asked, state.fight]) : "";
@@ -143,6 +144,18 @@ function drawChoices(asked) {
         button("Look at the board", "See how it ended.", board)]
       : [button("Play the fight", "Move your heroes on the board.", board),
         button("Play it for me", "The computer fights the rest of it.", () => answer({ pick: 1 }))]));
+    return;
+  }
+  if (door) {
+    const ways = (back) => asked.options.map((o, i) => [o, i]).filter(([o]) => o.back === back)
+      .map(([o, i]) => button(o.says[0].toUpperCase() + o.says.slice(1), "", () => answer({ pick: i })));
+    const behind = ways(true);
+    if (behind.length) {
+      const head = document.createElement("h3");
+      head.textContent = "Go back to";
+      behind.unshift(head);
+    }
+    $("choices").replaceChildren(...ways(false), ...behind);
     return;
   }
   if (check) {

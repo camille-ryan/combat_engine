@@ -20,11 +20,13 @@ from __future__ import annotations
 import argparse
 import contextlib
 import itertools
+import json
 import os
 import re
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -616,6 +618,52 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.evaluate("localStorage.removeItem('dnd4e.fights')")
 
 
+def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
+    """The player picks which door to take once a room is over. #1795."""
+    base = page.url.split("/story.html")[0]
+    joins = {"a": "bc", "c": "a"}
+    rooms = [{"id": r, "kind": "roleplay", "name": f"Secret {r}", "exits": [n] if n else [],
+              "doors": [{"to": to, "says": f"the {'red' if to == 'b' else 'blue'} door"}
+                        for to in joins.get(r, "")]}
+             for r, n in zip("abcd", ("b", "c", "d", ""), strict=True)]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "a", "scenes": rooms}))
+        story = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={story}")
+        doors = page.locator("#choices button:visible")
+
+        def on_to_a_door() -> bool:
+            for _ in range(80):
+                if doors.count():
+                    return True
+                for each in ("#end-scene", "#listen", "#advance"):
+                    if page.locator(each).is_visible():
+                        page.click(each)
+                        break
+                page.wait_for_timeout(250)
+            return False
+
+        came = on_to_a_door()
+        said = doors.all_inner_texts()
+        check.that(came and said == ["The red door", "The blue door"]
+                   and page.locator("#choices h3").count() == 0
+                   and page.locator("#advance").is_hidden(),
+                   "a room with two doors asks which one", f"{said}")
+        if not came:
+            return
+        doors.nth(1).click()
+        way = page.locator(".line", has_text="Your way: the blue door")
+        check.that(_became(page, lambda: way.count() == 1),
+                   "the door picked is the one taken, and the page says so")
+        came = on_to_a_door()
+        shown = page.locator("#choices > *:visible").all_inner_texts()
+        check.that(came and shown == ["Go on.", "Go back to", "The red door"],
+                   "a door left behind is offered under its own heading", f"{shown}")
+
+
 def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
     """Between two scenes the party may rest, or sleep once a day. #1983."""
     button = lambda says: page.locator("#rests button", has_text=says)  # noqa: E731
@@ -836,6 +884,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
                "there is no going on while a scene is being played")
     page.unroute(working)
     _check_own_fight(page, check)
+    _check_doors(page, check)
     for look in (_check_ending, _check_tries):
         _open_story(page, page.url.split("/story.html")[0])
         look(page, check)
