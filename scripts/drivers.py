@@ -106808,7 +106808,9 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     opened = run_mod.Encounter.start
 
     def start(enc: object, *args: object, **kw: object) -> object:
-        begun.append([board[-1].need(e, Health).hp for e, _ in wounds[-1]])
+        # Dressing a hero in a found item starts a board of its own.
+        if board and getattr(enc, "world", None) is board[-1]:
+            begun.append([board[-1].need(e, Health).hp for e, _ in wounds[-1]])
         return opened(enc, *args, **kw)  # ty: ignore[invalid-argument-type]
 
     run_mod.Encounter.start = start  # ty: ignore[invalid-assignment]
@@ -145372,7 +145374,8 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
     hit, brought = 0, []
     for seed in range(1, 9):
         made, seen = play(
-            [{**START, "count": 4},
+            # Three levels up: a fair fight bloodies nobody.
+            [{**START, "count": 4, "level": 5},
              {**late, "when": {"bloodied_heroes": 2}}], seed=seed)
         brought += seen
         hit += bool(seen)
@@ -183996,12 +183999,12 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
 
     # -- `needs` is consecutive, not cumulative
     # **Across several seeds, not one.** One seed can miss every hatch roll,
-    # and then a plant removing the reset could not bite. 8, 13, 17 and 27
-    # land two or three that are never consecutive and must not open it; 1
-    # lands two in a row and must; 16 lands one, slips, then two in a row.
+    # and then a plant removing the reset could not bite. 3, 23, 28 and 43
+    # land two to four that are never consecutive and must not open it; 2, 11
+    # and 14 land two in a row and must.
     # Which seeds do what moves with the heroes and how the fight is played,
     # so pick new ones when an arm goes red.
-    SEEDS = (1, 8, 13, 16, 17, 27)
+    SEEDS = (2, 3, 11, 14, 23, 28, 43)
     runs_at: dict[int, tuple[list[bool], bool, bool]] = {}
     for seed in SEEDS:
         c = run_mod.begin(module, seed=seed)
