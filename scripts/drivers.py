@@ -154803,6 +154803,64 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
              f" difficult={DOCTRINE['into_difficult']}")
 
 
+def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
+    """The forecast knew flanking and cover and nothing else of the situation. #2173."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine import resolve as R
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.types import Team
+
+    def both(pose: Any, ref: str = "mba") -> tuple[int, int]:
+        """The face the forecast says is needed, and the one the roll asks for."""
+        world = World(Grid(40, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+        other = loader.spawn(world, "m1000", (5, 8), team=Team.ENEMY)
+        pose(Cast(world=world, me=me, ref="drv:pose", target=foe), world, foe, other)
+        asked: list[int] = []
+        roll = world.rng.to_hit
+        world.rng.to_hit = lambda need: (asked.append(need()[0]), roll(need))[1]
+        p = get(ref)
+        said = p.hit_chance(world, me, foe)
+        R.attack(world, me, foe, p.attack.bonus_for(world, me, ref), p.attack.vs, ref,
+                 weapon=Cast(world=world, me=me, ref=ref)._swung_weapon())
+        return round(21 - 20 * said), asked[0]
+
+    plain = both(lambda c, w, foe, other: None)
+    out.that(plain[0] == plain[1] and 3 < plain[1] < 17,
+             "THE CONTROL: with nothing going on, the two agree", f"{plain}")
+    poses = {
+        "a bonus to attack rolls": lambda c, w, foe, other: c.bonus(
+            "attack", 1, on=c.me, until=When.ENCOUNTER),
+        "one only for swings with this weapon": lambda c, w, foe, other: c.bonus(
+            "attack", 1, on=c.me, until=When.ENCOUNTER,
+            when=lambda ctx: bool(ctx.get("weapon")) and not ctx.get("ranged")),
+        "one only for basic attacks": lambda c, w, foe, other: c.bonus(
+            "attack", 3, on=c.me, until=When.ENCOUNTER, when=lambda ctx: ctx["basic"]),
+        "being prone": lambda c, w, foe, other: c.prone(on=c.me),
+        "another enemy's mark": lambda c, w, foe, other: Cast(
+            world=w, me=other, ref="drv:mark").mark(on=c.me, until=When.ENCOUNTER),
+        "a defence raised against this kind of attack": lambda c, w, foe, other: c.bonus(
+            "ac", 2, on=foe, until=When.ENCOUNTER,
+            when=lambda ctx: ctx.get("reach") == "melee"),
+    }
+    for what, pose in poses.items():
+        said, asked = both(pose)
+        out.that(said == asked != plain[1], f"**{what} is in the forecast**",
+                 f"said {said}, asked {asked}, plain {plain[1]}")
+
+    def one_for_charges(c: Any, w: Any, foe: int, other: int) -> None:
+        c.bonus("attack", 1, on=c.me, until=When.ENCOUNTER, when=lambda ctx: ctx["charge"])
+
+    out.that(both(one_for_charges) == plain,
+             "THE CONTROL: a bonus for charging is not in an ordinary swing")
+
+
 def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     """Every attack that could finish an enemy was worth the same to the AI. #2168."""
     from combat_engine import chargen
@@ -193006,6 +193064,10 @@ DRIVERS = {
     "round_a_fire": (
         a_route_goes_round_a_fire_when_that_is_as_short,
         "of two ways as short as each other, the one without a fire is taken (#2157)",
+    ),
+    "forecast_is_the_roll": (
+        the_chance_to_hit_is_what_the_roll_needs,
+        "the chance to hit that is shown and weighed is the one that is rolled (#2173)",
     ),
     "finish_by_the_odds": (
         a_nearly_dead_enemy_is_priced_by_the_odds,

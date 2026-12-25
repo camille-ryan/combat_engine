@@ -58,7 +58,7 @@ from .query import (
     takes_half,
 )
 from .rng import Roll
-from .types import Condition, DamageType, Defense, Relation
+from .types import Condition, DamageType, Defense, Keyword, Relation
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -193,6 +193,36 @@ class AttackResult:
 
     def __bool__(self) -> bool:
         return self.hit
+
+
+def forecast_ctx(world: World, attacker: int, target: int, row: Any, vs: Defense,
+                 branch: int = 0, augment: int = 0) -> dict[str, Any]:
+    """What `attack` would tell the modifiers about an attack nobody has made yet.
+
+    For `Power.hit_chance`. An ordinary use on its own turn: not a charge, not an
+    opportunity, granted by nobody.
+    """
+    from .components import Gear
+
+    reach = _reach_kind(row.ref, branch, world, attacker)
+    weapon = ""
+    if Keyword.WEAPON in row.keywords and (gear := world.get(attacker, Gear)):
+        held = gear.aimed if reach == "ranged" else gear.main
+        weapon = getattr(held, "ref", "")
+    return {
+        "attacker": attacker, "target": target, "power": row.ref, "defence": vs.value,
+        "advantage": has_combat_advantage(
+            world, attacker, target, row.ref, "main", reach, weapon),
+        "opportunity": False, "charge": False, "instinctive": False,
+        "granted_by": -1, "granted_via": "", "action_point": False,
+        "ranged": _is_ranged(row.ref, branch, world, attacker), "reach": reach,
+        "branch": branch, "hand": "main", "weapon": weapon,
+        "implement": _implement_for(world, attacker, row.ref),
+        "group": _group_of(world, attacker, weapon),
+        "arena_alt": _arena_alts(world, attacker, weapon),
+        "basic": _is_basic(world, attacker, row.ref, augment),
+        "among": (target,), "conditions": power_conditions(row.ref),
+    }
 
 
 def situational_attack(
