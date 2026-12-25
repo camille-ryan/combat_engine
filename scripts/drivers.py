@@ -102169,6 +102169,32 @@ def the_page_says_whose_moment_it_is(out: Result) -> None:
              "and nobody when they all join in", f"{asks}")
 
 
+def a_zone_nobody_owns_has_its_name(out: Result) -> None:
+    """A danger in the room itself reaches the page under its own words, on the map and
+    in the log. #2154, for #2052."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.query import combatants
+    from combat_engine.engine.resolve import attack
+    from combat_engine.engine.types import Defense
+
+    session = Session.create(seed=3)
+    world, says = session.world, "a fire pit"
+    zone = world.zones.create(0, says, frozenset({(4, 4), (4, 5)}), When.ENCOUNTER)
+    sent = [z for z in render.board(session).zones if z.label == says]
+    out.that(len(sent) == 1 and sent[0].owner is None and len(sent[0].squares) == 2,
+             "the map is sent its words and squares, and no owner", f"{sent}")
+    lines = []
+    world.bus.on(AttackRolled, lambda ev: lines.append(render.narrate(session, ev)))
+    who = next(iter(combatants(world)))
+    attack(world, zone, who, 30, Defense.REF, power=says, advantage=False,
+           ignore_cover=True, dying=True)
+    out.that(len(lines) == 1 and lines[0].startswith(f"{says} rolls"),
+             "and the log says what attacked", f"{lines}")
+
+
 def a_level_is_asked_for_once_the_scene_is_kept(out: Result) -> None:
     """A restart while a player chooses for a level asks again, and plays nothing
     twice. The hero has the dealer's picks until then. #2124."""
@@ -187095,6 +187121,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "zone_named": (
+        a_zone_nobody_owns_has_its_name,
+        "a zone nobody owns is called by its own words, on the map and in the log (#2154)",
     ),
     "level_owed": (
         a_level_is_asked_for_once_the_scene_is_kept,
