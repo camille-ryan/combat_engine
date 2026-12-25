@@ -60,6 +60,7 @@ from . import (
     ADVENTURE,
     FLOOR,
     PARTY,
+    POOR_SLEEP,
     WAY,
     Party,
     Shape,
@@ -4341,6 +4342,8 @@ def _out_of_the_cold(campaign: Campaign, scene: Scene, made: Step) -> None:
     # surges lost to starvation, thirst, or suffocation until he eats a
     # meal, drinks, or gains access to air again"*.
     here = set(scene.exposure) | set(scene.without)
+    if poor_night(campaign, scene):
+        here.add(POOR_SLEEP)
     for slot, sheet in enumerate(campaign.party.sheets):
         gone = [d for d in sheet.withheld if d not in here and d != ADVENTURE]
         for danger in gone:
@@ -4854,6 +4857,10 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
         if why:
             step.say(f"No {asked} rest: {why}", "note", why)
             return REST_NO + why
+        if asked == "night" and (why := _warning(campaign, scene)):
+            offered = asked
+            step.say("Asked about a night rest: warned.", "note", why)
+            return REST_MAY[asked]
         if not took and all(
                 part.rstrip(" \"'\u201d\u2019").endswith("?")
                 for part in re.findall(r"[^.?!]+[.?!]*[\"'\u201d\u2019]*", line)
@@ -4867,6 +4874,25 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
                  REST_SAYS["yes", asked])
         return REST_YES[asked]
     return heard
+
+
+def _cleared(campaign: Campaign, here: Scene) -> bool:
+    """Are the fights won that make it safe to sleep here?"""
+    return bool(here.night_after) and set(here.night_after) <= set(campaign.won)
+
+
+def poor_night(campaign: Campaign, here: Scene) -> int:
+    """Surges a night here costs the day after, where the page says so. #2029."""
+    return 0 if _cleared(campaign, here) else here.night_costs
+
+
+def _warning(campaign: Campaign, here: Scene) -> str:
+    """The warning due before a bad night, and it is then given. Once a place."""
+    if not poor_night(campaign, here) or campaign.uneasy == here.id:
+        return ""
+    campaign.uneasy = here.id
+    return (f"{here.no_night} You could sleep here all the same, but you would "
+            "wake up worn. Ask again if you want to.")
 
 
 def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
@@ -4884,8 +4910,8 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
         return here.no_rest
     if not night:
         return ""
-    if here is not None and here.no_night and not (
-            here.night_after and set(here.night_after) <= set(campaign.won)):
+    if here is not None and here.no_night and not here.night_costs \
+            and not _cleared(campaign, here):
         return here.no_night
     # **A night is once a day, as printed, and otherwise only the page refuses
     # one.** Nothing done since the last means it is still that day. #2028.
@@ -4909,7 +4935,8 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
                  if s in module.scenes), module.scenes[module.start])
     if made is None:
         made = Step(scene=here)
-    if why := why_not_rest(campaign, module, night=night):
+    if why := (why_not_rest(campaign, module, night=night)
+               or (_warning(campaign, here) if night else "")):
         made.outcome = "refused"
         made.say(f"No {'night' if night else 'short'} rest: {why}", "note", why)
         return made
@@ -4923,8 +4950,12 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
         return made
     if night and here.asleep:
         made.say(here.asleep, "scene")
+    cost = poor_night(campaign, here) if night else 0
     if night:
         _out_of_the_cold(campaign, here, made)
+    if cost:
+        for sheet in campaign.party.sheets:
+            sheet.withheld[POOR_SLEEP] = cost
     campaign.party.rest(extended=night)
     if night:
         they_sleep_too(campaign)
@@ -4935,9 +4966,13 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
                 campaign.party, seed_for(campaign, here, "disease")):
             made.say(line, "note")
         # One an adventure is what to expect, and nothing holds them to it.
-        made.say("Extended rest: everything back. Night "
+        less = f", {plain.some(cost, 'healing surge')} short" if cost else ""
+        made.say(f"Extended rest: everything back{less}. Night "
                  f"{campaign.rests} of this adventure.", "note",
-                 "The party takes a long rest, and gets everything back.")
+                 "The party takes a long rest, and gets everything back."
+                 if not cost else
+                 "The party sleeps badly. Everything else comes back, but "
+                 f"each of you starts the day{less}.")
     else:
         made.say("Short rest: encounter powers back, surges spent to heal.",
                  "note",
@@ -4972,7 +5007,8 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     worn = worn_out(campaign)
     if worn and not before and made.scene.kind == "combat" \
             and not campaign.told_worn \
-            and not why_not_rest(campaign, module, night=True):
+            and not why_not_rest(campaign, module, night=True) \
+            and not poor_night(campaign, made.scene):
         campaign.told_worn = True
         made.say(f"{worn} at {WORN_AT} surges or fewer.", "note",
                  ("One of you is" if worn == 1 else "Some of you are")

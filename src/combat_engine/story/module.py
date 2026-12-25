@@ -1821,6 +1821,9 @@ class Scene:
     #: Fights that make it safe to sleep here once all are won, by scene id.
     #: Empty is never. #2030.
     night_after: tuple[str, ...] = ()
+    #: They can sleep here after all, and start the next day this many healing
+    #: surges short. `no_night` is then the warning, given once. #2029.
+    night_costs: int = 0
     #: What happens while they sleep here, where the page says so.
     asleep: str = ""
     #: The page's own ending, read out if nobody in the party lives through
@@ -3909,6 +3912,13 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         )
         readiness = "ready"
     ambush = _as_ambush(raw.get("ambush"), where, problems)
+    night_costs = raw.get("night_costs", 0)
+    if not isinstance(night_costs, int) or isinstance(night_costs, bool) \
+            or night_costs < 0:
+        problems.append(f"{where}: night_costs is how many healing surges")
+        night_costs = 0
+    elif night_costs and not raw.get("no_night"):
+        problems.append(f"{where}: night_costs needs no_night, which warns them")
     dangers = tuple(
         d for i, r in enumerate(raw.get("dangers", ()) or ())
         if (d := read_danger(r, f"{where} danger {i + 1}", problems)))
@@ -4086,6 +4096,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         extended=bool(raw.get("extended", False)),
         no_rest=str(raw.get("no_rest", "")).strip(),
         no_night=str(raw.get("no_night", "")).strip(),
+        night_costs=night_costs,
         night_after=tuple(str(x).strip() for x in raw.get("night_after", ())),
         warned=_as_warned(raw.get("warned"), where, problems),
         asleep=str(raw.get("asleep", "")).strip(),

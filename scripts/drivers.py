@@ -142343,6 +142343,73 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
             said = str(exc)
         out.that(why in said, f"night_after is refused: {why}", said[-160:])
 
+    # -- a night that is allowed and does no good ---------------------------
+    # *"Give the characters fair warning ... If the adventurers persist and try
+    # to rest here anyway, they start the next day of adventuring with two
+    # fewer healing surges than normal."* #2029.
+    uneasy = {"no_night": "Nobody feels easy here.", "night_costs": 2}
+
+    def drained(campaign: Any) -> list[int]:
+        return [s.max_surges - (s.max_surges if s.surges is None else s.surges)
+                for s in campaign.party.sheets]
+
+    m, c = start([fight(1, "f2", **uneasy), fight(2, "f3", **uneasy),
+                  fight(3, "f4"), fight(4, "")])
+    run_mod.step(c, m, record=False)
+    tire(c)
+    first = run_mod.rest(c, m, night=True)
+    spent_, nights = worn(c), c.rests
+    c = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+    second_ = run_mod.rest(c, m, night=True)
+    out.that(
+        first.outcome == "refused" and heard(first, "Nobody feels easy here. You"
+                                             " could sleep here all the same") == 1
+        and nights == 0 and all(row[1] == 3 for row in spent_)
+        and run_mod.why_not_rest(c, m, night=True) != "Nobody feels easy here."
+        and c.rests == 1 and drained(c) == [2] * 4
+        and all(s.max_surges > 2 for s in c.party.sheets)
+        and all(s.hp in (None, s.max_hp) for s in c.party.sheets)
+        and heard(second_, "2 healing surges short") == 1,
+        "where a page says sleep does no good, the players are warned and "
+        "nobody sleeps; asked again, they do, two surges short the day after",
+        f"{first.outcome}, then short {drained(c)}",
+    )
+    run_mod.step(c, m, record=False)
+    warned_ = run_mod.rest(c, m, night=True)
+    again_ = run_mod.rest(c, m, night=True)
+    twice = drained(c)
+    run_mod.step(c, m, record=False)
+    tire(c)
+    better = run_mod.rest(c, m, night=True)
+    out.that(
+        warned_.outcome == "refused" and twice == [2] * 4 and c.rests == 3
+        and better.outcome != "refused" and drained(c) == [0] * 4
+        and not heard(again_, "gets back the strength")
+        and heard(better, "gets back the strength") == 4,
+        "each such place warns for itself, two bad nights cost no more than "
+        "one, and a night somewhere better puts it right",
+        f"{twice}, then {drained(c)}",
+    )
+    m, c = start([fight(1, "f2", **uneasy, night_after=["f1"]), fight(2, "")])
+    run_mod.step(c, m, record=False)
+    c.won = ["f1"]
+    fine_ = run_mod.rest(c, m, night=True)
+    out.that(
+        fine_.outcome != "refused" and drained(c) == [0] * 4
+        and wear(2, **uneasy)[0] == 0,
+        "where winning a fight ends it, the night is a good one; and nobody is "
+        "advised to sleep in a bad place", f"{fine_.outcome} {drained(c)}",
+    )
+    for bad, why in (({"night_costs": 2}, "needs no_night"),
+                     ({"no_night": "x", "night_costs": -1}, "how many"),
+                     ({"no_night": "x", "night_costs": True}, "how many")):
+        try:
+            start([fight(1, "", **bad)])
+            said = "accepted"
+        except mod.ModuleError as exc:
+            said = str(exc)
+        out.that(why in said, f"a night's cost is refused: {why}", said[-160:])
+
     # -- what a lost scene cost ----------------------------------------------
     m, c = start([fight(1, "f2"), fight(2, "")])
     c.denied = True
@@ -142418,6 +142485,18 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "ATTEMPTED ONLY" not in yes and "asked to rest" in yes,
         "and is not told in the same breath that asking came to nothing",
         f"{[x for x in yes.splitlines() if 'Fighter' in x]}",
+    )
+    once_p, told_, once_c = handed("We make camp for the night.", **uneasy)
+    both_p, _m, both_c = handed("We make camp for the night.", "Yes.",
+                                **{**uneasy, "max_beats": 3})
+    out.that(
+        run_mod.REST_MAY["night"] in once_p and once_c.rests == 0
+        and run_mod.REST_YES["night"] not in once_p
+        and heard(told_, "Nobody feels easy here.") == 1
+        and run_mod.REST_YES["night"] in both_p and both_c.rests == 1
+        and drained(both_c) == [2] * len(both_c.party.sheets),
+        "said aloud in a bad place, the first time brings the warning and a yes "
+        "brings the night", f"{once_c.rests}, {both_c.rests} {drained(both_c)}",
     )
     # **Asking whether they may is not lying down.** It is told yes or no from
     # the page, and not by somebody in the scene: "I do not know." #1917.
