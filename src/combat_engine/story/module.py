@@ -80,6 +80,8 @@ from .quake import Quake
 from .quake import read as read_quake
 from .rite import Rite
 from .rite import read as read_rite
+from .shop import Shop
+from .shop import read as read_shop
 from .sway import Sway
 from .sway import read as read_sway
 from .thrown import Thrown
@@ -1856,6 +1858,8 @@ class Scene:
     aid: Aid | None = None
     #: The ground that shakes under everybody, for a while. `quake.py`.
     quake: Quake | None = None
+    #: Where the party can buy and sell, just before this scene and just after.
+    shop: Shop | None = None
     #: Things in this fight a character can work on with a skill --
     #: a lock, a wall, a pit. **Combat only**, and refused on every
     #: other kind: nothing outside a fight spends the action they
@@ -4204,6 +4208,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                      ) if raw.get("rite") else None
     aid = read_aid(raw["aid"], where, problems) if raw.get("aid") else None
     quake = read_quake(raw["quake"], where, problems) if raw.get("quake") else None
+    shop = read_shop(raw["shop"], where, problems) if raw.get("shop") else None
+    if shop and kind not in ("roleplay", "rest"):
+        problems.append(f"{where}: a shop goes on a roleplay or a rest scene, "
+                        f"not a {kind}")
     sway = read_sway(raw["sway"], where, tuple(f.name for f in foes),
                      tuple(a.name for a in allies), SKILLS.__contains__, problems
                      ) if raw.get("sway") else None
@@ -4361,7 +4369,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         learns=learns,
         features=tuple(features),
         dangers=dangers,
-        rite=rite, bars=bars, sway=sway, aid=aid, quake=quake,
+        rite=rite, bars=bars, sway=sway, aid=aid, quake=quake, shop=shop,
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,
@@ -4674,7 +4682,7 @@ def parse(raw: dict, path: Path) -> Module:
                           for q in (a.if_done, a.unless_done) if q} - set(by_id)):
             problems.append(f"scene {scene.id!r}: an affordance waits on {bad}, "
                             "not a quest in this module")
-        if scene.ambush and scene.ambush.told and not scene.warned:
+        if scene.ambush and scene.ambush.told and scene.warned is None:
             problems.append(f"scene {scene.id!r}: its ambush waits to be told, "
                             "and it has no warned to say by whom")
         if scene.warned and (scene.kind != "combat" or scene.id in scene.warned.by):
@@ -4690,7 +4698,7 @@ def parse(raw: dict, path: Path) -> Module:
             if one in scenes and scenes[one].kind == "skill_challenge":
                 continue
             if one not in scenes or not any(
-                    w.how == "runs" and warned.brings(f.name)
+                    w.how == "runs" and warned and warned.brings(f.name)
                     for f in scenes[one].foes if f.quits
                     for w in f.quits.when):
                 problems.append(f"scene {scene.id!r}: warned by {one!r}, where "

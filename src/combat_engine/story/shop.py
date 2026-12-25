@@ -1,0 +1,154 @@
+"""A place to buy and sell magic items between two scenes. #2215.
+
+By the later printed rules: common items are for sale at their price, and are
+bought back for a fifth. Nobody has an uncommon or rare one, and how to sell one
+is not settled (#2244). `market.py` has the prices.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from combat_engine.db import game
+
+from . import market
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from combat_engine.engine.components import Gear
+
+    from . import Sheet
+    from .module import Module
+    from .save import Campaign
+
+
+@dataclass(frozen=True)
+class Shop:
+    """What the page says of it. It is open just before its scene and just after."""
+
+    says: str
+    #: The highest level of item it has. 30 where the page gives none.
+    top: int = 30
+    #: Refs it has besides, each at its lowest level.
+    also: tuple[str, ...] = ()
+
+    @property
+    def stock(self) -> tuple[tuple[str, int, int], ...]:
+        """What is for sale: ref, level, price. Only what a hero can wear or use up."""
+        from .module import WORN as kinds  # module.py reads this file
+
+        return tuple((r["ref"], r["level"], r["cost"]) for r in game().execute(
+            "SELECT i.ref, s.level, s.cost FROM item i JOIN item_step s ON s.ref = i.ref "
+            "WHERE i.rarity = 'Common' AND s.cost > 0 "
+            f"AND (s.level <= ? OR (i.ref IN ({', '.join('?' * len(self.also))}) "
+            "AND s.level = (SELECT MIN(level) FROM item_step WHERE ref = i.ref))) "
+            f"AND (i.slot IN ({', '.join('?' * len(kinds))}) "
+            "OR i.category IN ('Consumable', 'Alchemical Item')) "
+            "ORDER BY s.level, i.ref", (self.top, *self.also, *kinds)))
+
+
+def read(raw: Any, where: str, problems: list[str]) -> Shop | None:
+    """A shop off the page, or `None` with the reason in `problems`."""
+    if (not isinstance(raw, dict) or set(raw) - {"says", "top", "also"}
+            or not str(raw.get("says", "")).strip()
+            or type(raw.get("top", 30)) is not int or not 1 <= raw.get("top", 30) <= 30
+            or not isinstance(raw.get("also", []), list)):
+        problems.append(
+            f"{where}: a shop is 'says', and maybe 'top' (a level, 1 to 30) and "
+            f"'also' (a list of refs); got {raw!r}")
+        return None
+    also = tuple(raw.get("also", ()))
+    if bad := [ref for ref in also if _rarity(ref) != "Common"]:
+        problems.append(f"{where}: a shop has common items only, and not {bad}")
+        return None
+    return Shop(str(raw["says"]).strip(), raw.get("top", 30), also)
+
+
+def _rarity(ref: Any) -> str:
+    row = game().execute("SELECT rarity FROM item WHERE ref = ?", (str(ref),)).fetchone()
+    return row["rarity"] if row else ""
+
+
+def here(campaign: Campaign, module: Module) -> Shop | None:
+    """The shop where the party stands between two scenes, if there is one."""
+    if campaign.finished:
+        return None
+    for ident in (*campaign.visited[-1:], campaign.scene):
+        scene = module.scenes.get(ident)
+        if scene is not None and scene.shop:
+            return scene.shop
+    return None
+
+
+def why_not(sheet: Sheet, ref: str, level: int, gear: Gear | None = None) -> str:
+    """Why this hero can't buy it, for a player to read. `""` if they can.
+
+    `gear` saves working out what the hero holds, for a page that asks of many.
+    """
+    from . import wear
+
+    cost = market.price(ref, level)
+    if not cost:
+        return "This has no price."
+    if wear.wearable(ref) and (why := wear.refusal(sheet, ref, gear)):
+        return why
+    if cost > sheet.coins:
+        return f"This costs {cost:,} gold, and this hero has {sheet.coins:,}."
+    return ""
+
+
+def _held_at(sheet: Sheet, ref: str) -> int:
+    """The level it is sold at: the lowest with the bonus it has. 0 for no price."""
+    plus = sheet.packed.get(ref, {}).get("plus", 0)
+    steps = game().execute("SELECT level, plus FROM item_step WHERE ref = ? AND cost > 0 "
+                           "ORDER BY level", (ref,)).fetchall()
+    return next((s["level"] for s in steps if (s["plus"] or 0) >= plus), 0)
+
+
+def offers(sheet: Sheet) -> list[tuple[str, int, int, str]]:
+    """What is in this hero's pack: ref, level, what a shop pays for one, why not."""
+    out = []
+    for ref, count in sheet.carried.items():
+        if count < 1:
+            continue
+        level = _held_at(sheet, ref)
+        if not level:
+            out.append((ref, 0, 0, "No shop buys this."))
+        elif _rarity(ref) != "Common":
+            out.append((ref, level, 0, "This is too rare for a shop to buy."))
+        else:
+            out.append((ref, level, market.sale_price(ref, level), ""))
+    return out
+
+
+def _shut(campaign: Campaign, module: Module, slot: int) -> str:
+    if here(campaign, module) is None:
+        return "There is no shop here."
+    if campaign.controls(slot) != "human":
+        return "This hero looks after their own gold."
+    return ""
+
+
+def buy(campaign: Campaign, module: Module, slot: int, ref: str, level: int) -> str:
+    """A player buys one thing. `""`, or why not. Nothing is saved here."""
+    if why := _shut(campaign, module, slot):
+        return why
+    shop, sheet = here(campaign, module), campaign.party.sheets[slot]
+    if shop is None or not any((r, at) == (ref, level) for r, at, _cost in shop.stock):
+        return "This shop does not have that."
+    if why := why_not(sheet, ref, level):
+        return why
+    return "" if market.buy(sheet, ref, level) else "This can't be bought."
+
+
+def sell(campaign: Campaign, module: Module, slot: int, ref: str) -> str:
+    """A player sells one thing out of the pack. `""`, or why not. Nothing is saved."""
+    if why := _shut(campaign, module, slot):
+        return why
+    sheet = campaign.party.sheets[slot]
+    one = next((o for o in offers(sheet) if o[0] == ref), None)
+    if one is None:
+        return "This is not in the pack."
+    if one[3]:
+        return one[3]
+    return "" if market.sell(sheet, ref, one[1]) else "This can't be sold."
