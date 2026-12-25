@@ -17,6 +17,7 @@ from combat_engine.db import game
 from .module import WORN
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Sequence
     from random import Random
 
     from combat_engine.engine.components import Gear, Magic
@@ -158,6 +159,69 @@ def who_for(party: Party, ref: str, level: int, otherwise: int) -> int:
     return min(helped)[2] if helped else otherwise
 
 
+def _of_kind(level: int, of: Sequence[str], rarity: str) -> list:
+    """Every item a find may be, each at the highest level it may have."""
+    kinds = of or PLACES
+    return game().execute(
+        "SELECT i.ref, i.slot, MAX(s.level) AS level, s.plus FROM item i "
+        "JOIN item_step s ON s.ref = i.ref WHERE s.level <= ? AND s.cost > 0 "
+        f"AND i.slot IN ({', '.join('?' * len(kinds))}) "
+        "AND (? = '' OR i.rarity = ?) GROUP BY i.ref ORDER BY i.ref",
+        (level, *kinds, rarity, rarity)).fetchall()
+
+
+#: A place, as the kind of thing a player picks for it.
+_KINDS = {"weapon": "weapon", "implement": "tool for casting spells",
+          "armor": "suit of armor"}
+
+
+def picker(campaign: Campaign, one: dict) -> int | None:
+    """Whose pick an open find is: a slot, or `None` if no player holds them now."""
+    return next((i for i in range(len(campaign.party.sheets))
+                 if campaign.controls(i) == "human"
+                 and campaign.persona(i).name == one["name"]), None)
+
+
+def waiting(campaign: Campaign) -> list[dict]:
+    """The finds a player has still to pick, for a page. #2216.
+
+    `at` is the number `pick_list` and `run.pick` take, `slot` whose pick it is, and
+    `says` what the book allows, in words.
+    """
+    out = []
+    for at, one in enumerate(campaign.picks):
+        slot = picker(campaign, one)
+        if slot is None:
+            continue
+        kinds = [_KINDS.get(k, f"thing for the {k}") for k in one["of"]]
+        says = " or ".join(kinds) or "thing to wear or wield"
+        how = f"{one['rarity'].lower()} " if one["rarity"] else ""
+        out.append({"at": at, "slot": slot, "name": one["name"],
+                    "says": f"Any {how}magic {says}, up to level {one['level']}."})
+    return out
+
+
+def pick_list(campaign: Campaign, at: int) -> list[dict]:
+    """All it may be, the best for whoever picks first. `helps` has the slot of every
+    hero who would be better off with it, and `why_not` is why the picker can't."""
+    from combat_engine.ratings import rating
+
+    one = campaign.picks[at]
+    slot, sheets = picker(campaign, one), campaign.party.sheets
+    if slot is None:
+        return []
+    gears, out = [_bare(s) for s in sheets], []
+    for row in _of_kind(one["level"], one["of"], one["rarity"]):
+        ref, plus = row["ref"], row["plus"] or 0
+        gains = [gain(s, ref, plus, g) for s, g in zip(sheets, gears, strict=True)]
+        why = refusal(sheets[slot], ref, gears[slot])
+        out.append(((-gains[slot], bool(why), -plus,
+                     -(rating(ref, sheets[slot].cls) or 0), -row["level"], ref), {
+            "ref": ref, "place": row["slot"], "level": row["level"], "plus": plus,
+            "helps": [i for i, up in enumerate(gains) if up], "why_not": why}))
+    return [entry for _, entry in sorted(out, key=lambda pair: pair[0])]
+
+
 def choose(party: Party, find: Find, draw: Random) -> tuple[str, int] | None:
     """An item where the page leaves the choice open, as `(ref, level)`. #2216.
 
@@ -168,13 +232,7 @@ def choose(party: Party, find: Find, draw: Random) -> tuple[str, int] | None:
     It is the best of its kind, up to its level, that fits them. `None` if there is
     nothing for anybody.
     """
-    kinds = find.of or PLACES
-    rows = game().execute(
-        "SELECT i.ref, i.slot, i.enh_to, MAX(s.level) AS level, s.plus FROM item i "
-        "JOIN item_step s ON s.ref = i.ref WHERE s.level <= ? AND s.cost > 0 "
-        f"AND i.slot IN ({', '.join('?' * len(kinds))}) "
-        "AND (? = '' OR i.rarity = ?) GROUP BY i.ref ORDER BY i.ref",
-        (find.level, *kinds, find.rarity, find.rarity)).fetchall()
+    kinds, rows = find.of or PLACES, _of_kind(find.level, find.of, find.rarity)
 
     def weakest(sheet: Sheet) -> int:
         worn = {k["slot"]: k["plus"] for k in sheet.kit}
