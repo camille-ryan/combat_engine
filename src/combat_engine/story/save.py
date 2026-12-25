@@ -301,9 +301,9 @@ class Campaign:
     #: "did everybody die" from a party that no longer has sheets.
     #:
     #: A string rather than an enum deliberately: the vocabulary is not
-    #: settled, and the words it holds today (`"module"`, `"wiped"` and
-    #: `"late"`, #2206) are the states that exist. An enum would invite a third before
-    #: anybody has decided what it means.
+    #: settled, and the words it holds today (`"module"`, `"wiped"`,
+    #: `"late"`, #2206, and `"hero"`, #2198) are the states that exist. An
+    #: enum would invite one more before anybody has decided what it means.
     ended: str = ""
     #: Adventures this party finished and then played on from, oldest first,
     #: each with the scenes it saw there. **Being in here is what opens an
@@ -397,6 +397,9 @@ class Campaign:
     #: rebuilt every time a scene is entered, so anything tracked there is
     #: re-decided by walking back into the room. #970.
     cleared: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: Who fought beside the party and lived, by fight: the page's name, and
+    #: how many. The last time it was fought is the one that counts. #2017.
+    beside: dict[str, dict[str, int]] = field(default_factory=dict)
     #: Who ran from which fight, by scene id: the page's name, and the hit
     #: points of each who has not been met again, 0 for one that has had a
     #: night to heal. **A name stays listed with
@@ -629,6 +632,7 @@ def to_dict(campaign: Campaign) -> dict:
         "without": dict(campaign.without),
         "fired": list(campaign.fired),
         "cleared": {k: dict(v) for k, v in campaign.cleared.items()},
+        "beside": {k: dict(v) for k, v in campaign.beside.items()},
         "fled": {k: {n: list(hp) for n, hp in v.items()}
                  for k, v in campaign.fled.items()},
         "denied": campaign.denied,
@@ -721,6 +725,10 @@ def from_dict(raw: dict) -> Campaign:
         cleared={
             str(k): {str(r): int(n) for r, n in (v or {}).items()}
             for k, v in (raw.get("cleared") or {}).items()
+        },
+        beside={
+            str(k): {str(n): int(c) for n, c in (v or {}).items()}
+            for k, v in (raw.get("beside") or {}).items()
         },
         fled={
             str(k): {str(n): [int(x) for x in hp] for n, hp in (v or {}).items()}
