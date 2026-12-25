@@ -797,9 +797,9 @@ def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
 def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
     """Between two scenes a player changes what their hero wears. #2156."""
     base = page.url.split("/story.html")[0]
-    # Handed round, so the first hero has the first and the sixth: one for the neck, and a
-    # weapon that is none of theirs.
-    given = ["i1052", "i1077", "i1201", "i1225", "i1083", "i1308"]
+    # A better thing for the neck for each of four heroes and a belt for the last. Then one
+    # that helps nobody here, which goes by turn and so to the first.
+    given = ["i1052", "i1077", "i1201", "i1225", "i1083", "i1029"]
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({
@@ -832,7 +832,7 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
             f"{base}/api/story/{story}/heroes/{slot}/gear").json()
         before = read(0)
         box = page.locator("#gear")
-        neck, other = (box.locator(f'.gear-item[data-ref="{r}"]') for r in ("i1052", "i1308"))
+        neck, other = (box.locator(f'.gear-item[data-ref="{r}"]') for r in ("i1052", "i1029"))
         worn = box.locator('.gear-place[data-place="neck"]')
         old = next(p for p in before["places"] if p["id"] == "neck")
         item = next(i for i in before["pack"] if i["ref"] == "i1052")

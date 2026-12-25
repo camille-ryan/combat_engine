@@ -104780,7 +104780,7 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
                  - goes["changes"].get("Will", (0, 0))[0] == 1
                  and not pack[neck]["why_not"],
                  "an item says what it takes off and which numbers it changes", str(goes))
-        out.that(pack[leather]["goes"] == [] and "armour" in pack[leather]["why_not"],
+        out.that(pack[leather]["goes"] == [] and "armor" in pack[leather]["why_not"],
                  "one that cannot go on is there with the reason", str(pack[leather])[:200])
         out.that(not names_enabled() or (
                      pack[neck]["name"] not in ("", neck) and bool(pack[neck]["does"][0])),
