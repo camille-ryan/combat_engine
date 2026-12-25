@@ -98,7 +98,7 @@ from dataclasses import dataclass, field
 
 from combat_engine.content import loader
 from combat_engine.engine.cast import Cast
-from combat_engine.engine.components import Defences, Health, Ident, Stats
+from combat_engine.engine.components import Defences, Health, Ident, Powers, Stats
 from combat_engine.engine.durations import When
 from combat_engine.engine.ecs import World
 from combat_engine.engine.types import DamageType
@@ -207,6 +207,8 @@ class Reflavour:
     #: Hit points the page prints for this one, and what it comes in with.
     hp: int = 0
     hurt: int = 0
+    #: Powers it has used already, by ref.
+    spent: tuple[str, ...] = ()
     #: Powers this creature also has, by ref. #985.
     #:
     #: **DMG2 defines a theme as exactly this and `Reflavour` could not do
@@ -321,9 +323,12 @@ def _dtype(word: str) -> DamageType | None:
 
 
 def _wounds(world: World, eid: int, flavour: Reflavour) -> int:
-    """The page's hit points, after its level has moved them."""
-    if not (flavour.hp or flavour.hurt):
+    """The page's hit points, after its level has moved them, and what it has
+    used up."""
+    if not (flavour.hp or flavour.hurt or flavour.spent):
         return 0
+    for ref in flavour.spent:
+        world.need(eid, Powers).used[ref] = 1
     health = world.need(eid, Health)
     if flavour.hp:
         health.max_hp = health.hp = flavour.hp
@@ -373,7 +378,6 @@ def apply(world: World, eid: int, flavour: Reflavour) -> int:
     # what landed is what makes `apply`'s return value honest, and it is
     # the same reason `adjust_level`'s refusal is recorded as 0 above.
     if flavour.powers:
-        from combat_engine.engine.components import Powers
         from combat_engine.engine.dsl import get as get_row
 
         known = world.get(eid, Powers)

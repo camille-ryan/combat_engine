@@ -112606,7 +112606,7 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
 
     from combat_engine.db import localisation
     from combat_engine.engine import Encounter, Ident, Side, Team
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.query import combatants, defence, is_
     from combat_engine.engine.types import Condition, Defense
     from combat_engine.story import PARTY, Party
@@ -112646,7 +112646,8 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
                        if world.need(e, Side).team is Team.ENEMY)
             health = world.need(foe, Health)
             seen.update(ref=world.need(foe, Ident).ref, hp=health.hp, most=health.max_hp,
-                        ac=defence(world, foe, Defense.AC), world=world, foe=foe)
+                        ac=defence(world, foe, Defense.AC), world=world, foe=foe,
+                        down=[r for r, n in world.need(foe, Powers).used.items() if n])
             if wound:
                 health.hp = wound
             for e in combatants(world):
@@ -112676,6 +112677,10 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
     out.that(seen["ref"] == KIND and (seen["hp"], seen["most"]) == (104, kind["most"]),
              "one that comes in hurt is the same creature, though it is priced as less",
              f"{seen['ref']} {seen['hp']} of {seen['most']}")
+    out.that(seen["down"] == [], "with all its powers", f"{seen['down']}")
+    fight(book(level=0, hp=0, hurt=104, rank="elite", spent=[f"{KIND}a7"]))
+    out.that(seen["down"] == [f"{KIND}a7"], "but for what the page says it has used",
+             f"{seen['down']}")
     fight(book(rank="standard"))
     out.that(seen["ref"] != KIND, "a kind of another rank is not what the page has")
     out.that(cl.find_by_name(f"Zazz, {word}") == "" and plain.outcome in ("won", "lost"),
@@ -112728,8 +112733,9 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
         return ""
     bad = [refused(quits=quits | {"talk": t}) for t in (
         "nicely", talk | {"skills": []}, talk | {"skills": ["shouting"]}, talk | {"dc": 0},
-        talk | {"what": ""})] + [refused(quits=quits | {"how": "runs"}), refused(hp=-1)]
-    out.that(all("talk" in w for w in bad[:6]) and "hp" in bad[6],
+        talk | {"what": ""})] + [refused(quits=quits | {"how": "runs"}), refused(hp=-1),
+             refused(spent=["the gloom"])]
+    out.that(all("talk" in w for w in bad[:6]) and "hp" in bad[6] and "spent" in bad[7],
              "one that could not be played is refused", f"{bad}")
 
 

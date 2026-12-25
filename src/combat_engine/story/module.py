@@ -474,6 +474,8 @@ class FoeSpec:
     hp: int = 0
     #: What it has left as it comes in, where the page has it hurt already.
     hurt: int = 0
+    #: Powers it has used already, by ref, where the page says so.
+    spent: tuple[str, ...] = ()
     quits: Quits | None = None
     #: Where it starts, in the page's sense: a word, and a name for `beside`.
     #: None keeps the row everybody is dealt into. #2056.
@@ -2575,21 +2577,24 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
     # told rather than silently fielding a creature with nothing added --
     # `reflavour.apply` would drop an unresolvable ref in silence, which is
     # the right behaviour there and the wrong place to find out.
-    powers: tuple[str, ...] = ()
-    said = raw.get("powers", ())
-    if said:
+    def cards(key: str) -> tuple[str, ...]:
+        said, got = raw.get(key, ()), ()
+        if not said:
+            return ()
         if isinstance(said, str) or not isinstance(said, (list, tuple)):
             problems.append(
-                f"{where}: `powers` is a list of refs, not {type(said).__name__}")
-        else:
-            for one in said:
-                ref = str(one).strip()
-                if not _REF_SHAPED.match(ref):
-                    problems.append(
-                        f"{where}: `powers` takes a ref like `m1234a5`,"
-                        f" not {ref!r} -- a card has no name fallback")
-                    continue
-                powers += (ref,)
+                f"{where}: `{key}` is a list of refs, not {type(said).__name__}")
+            return ()
+        for one in said:
+            ref = str(one).strip()
+            if not _REF_SHAPED.match(ref):
+                problems.append(
+                    f"{where}: `{key}` takes a ref like `m1234a5`,"
+                    f" not {ref!r} -- a card has no name fallback")
+                continue
+            got += (ref,)
+        return got
+
     return FoeSpec(
         count=count, name=str(raw.get("name", "")).strip(),
         words=words, role=role, rank=rank, level=whole("level"),
@@ -2598,7 +2603,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         worth=bool(raw.get("worth", True)),
         per_hero=bool(raw.get("per_hero", False)),
         lived=str(raw.get("lived", "")).strip(),
-        powers=powers,
+        powers=cards("powers"), spent=cards("spent"),
         when=_as_when(raw, where, problems),
         needs=_as_needs(raw.get("needs"), where, problems),
         quits=_as_quits(raw.get("quits"), where, problems),

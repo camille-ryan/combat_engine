@@ -690,8 +690,8 @@ def _draw_for(
         flavour = replace(flavour, powers=spec.powers)
     if moved and tier == BY_NAME:
         flavour = replace(flavour, levels=moved)
-    if spec.hp or spec.hurt:
-        flavour = replace(flavour, hp=spec.hp, hurt=spec.hurt)
+    if spec.hp or spec.hurt or spec.spent:
+        flavour = replace(flavour, hp=spec.hp, hurt=spec.hurt, spent=spec.spent)
     if spec.quits:
         flavour = replace(flavour, quits=spec.quits)
     if spec.stands:
