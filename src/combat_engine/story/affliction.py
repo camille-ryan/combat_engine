@@ -208,6 +208,21 @@ _WENT = {"improves": "is getting better", "worsens": "is getting worse",
          "holds": "is no better and no worse"}
 
 
+#: The three ways a night can go, the worst first.
+_BETTER = ("worsens", "holds", "improves")
+
+
+def _way(total: int, got: Printed) -> str:
+    if total >= got.improve_dc:
+        return "improves"
+    # The page prints "N or lower".
+    return "worsens" if total <= got.worsen_dc else "holds"
+
+
+def _cared(by: str) -> str:
+    return f", thanks to the {by}'s care" if by else ""
+
+
 def tick(party: Party, seed: int) -> list[str]:
     """Roll each afflicted character's check at an extended rest. #948.
 
@@ -221,8 +236,8 @@ def tick(party: Party, seed: int) -> list[str]:
     exist. Still worth saying plainly, for the original reason: an empty
     list is otherwise indistinguishable from a broken tick.
 
-    Beat the improve DC and the stage falls by one; fail the worsen DC and
-    it rises by one; between the two and it holds, which is the printed
+    Reach the improve DC and the stage falls by one; roll the worsen DC or
+    lower and it rises by one; between the two and it holds, which is the printed
     three-way outcome rather than a pass/fail. A stage reaching `CURED` is
     dropped from the sheet -- a cured disease is not a disease at stage
     zero, and leaving it would make `afflictions` a history rather than a
@@ -255,26 +270,28 @@ def tick(party: Party, seed: int) -> list[str]:
             # worsen DC on the other, which is two outcomes at once and
             # twice the dice. `CheckResult.total` is what makes the
             # three-way comparison possible off a single throw.
-            rolled = board.check(slot, got.skill, got.improve_dc)
-            if rolled.total >= got.improve_dc:
-                now = stage - 1
-                went = "improves"
-            elif rolled.total < got.worsen_dc:
-                now = min(stage + 1, worst(got))
-                went = "worsens"
-            else:
-                now, went = stage, "holds"
+            went, by = _way(board.check(slot, got.skill, got.improve_dc).total, got), ""
+            # An ally who stays by them through the rest rolls Heal, and the
+            # better of the two counts. Only ever for an Endurance check. #1389.
+            nurse = (board.best("heal", exclude={slot})
+                     if got.skill == "endurance" else -1)
+            if nurse >= 0:
+                care = _way(board.check(nurse, "heal", got.improve_dc).total, got)
+                if _BETTER.index(care) > _BETTER.index(went):
+                    went, by = care, sheets[nurse].cls.replace("-", " ")
+            now = {"improves": stage - 1, "holds": stage,
+                   "worsens": min(stage + 1, worst(got))}[went]
             if now <= CURED:
                 del sheet.afflictions[ref]
                 said.append(Line(
                     f"{sheet.cls} shakes off {ref}", "note",
-                    f"The {who} shakes off {_ILL}.", (Thing(ref, _ILL),)))
+                    f"The {who} shakes off {_ILL}{_cared(by)}.", (Thing(ref, _ILL),)))
                 continue
             sheet.afflictions[ref] = now
             said.append(Line(
                 f"{sheet.cls}'s {ref} {went} -- stage {now} of {worst(got)}",
                 "note",
-                f"The {who} is still ill with {_ILL}, and {_WENT[went]}.",
+                f"The {who} is still ill with {_ILL}, and {_WENT[went]}{_cared(by)}.",
                 (Thing(ref, _ILL),),
             ))
     return said
