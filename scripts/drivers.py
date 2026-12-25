@@ -106802,6 +106802,7 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
             self.asked: list[tuple] = []
             self.chose: list[int] = []
             self.left: list[tuple] = []
+            self.names: dict[int, tuple] = {}
             self.rose: Any = None
             self.first = -1
 
@@ -106823,6 +106824,10 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
                     return getattr(policy, name)
 
             return Both()
+
+        def called(self, eid: int, name: str) -> None:
+            self.names[eid] = (self.world.round, name,
+                               eid in self.encounter.order)
 
         def holds(self, actor: int) -> bool:
             return actor in self.held
@@ -106860,6 +106865,20 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
              and watching.rose == [s.hp for s in campaign.party.sheets][:4],
              "and is told when it is over, with the wounds on the sheets",
              f"{watching.rose}")
+
+    party = Mine(who=lambda _h: [])
+    play(scene(foes=[{"count": 2, "role": "brute", "name": "The Cook's Boys"},
+                     {"count": 1, "role": "brute"}, MORE],
+               allies=[{"count": 1, "name": "Old Tam", "role": "soldier"}]), party)
+    got = sorted((r > 1, name) for r, name, _in in party.names.values())
+    out.that(got[:3] == [(False, "Old Tam"), (False, "The Cook's Boys"),
+                         (False, "The Cook's Boys")]
+             and len(got) > 3 and set(got[3:]) == {(True, "a raider")}
+             and not any(_in for r, _n, _in in party.names.values() if r > 1)
+             and not set(party.names) & set(party.heroes),
+             "and hears what the adventure calls each foe and helper, an "
+             "arrival before it joins the order; one with no name is not named",
+             f"{got}")
 
     # -- the room's own business --------------------------------------------
     no = Mine()
