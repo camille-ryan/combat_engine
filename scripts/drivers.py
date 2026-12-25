@@ -104070,6 +104070,185 @@ def the_party_can_shut_the_way_in(out: Result) -> None:
              f"let through: {let}")
 
 
+def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
+    """`run.step(seat=)`: a fight with somebody at the table. #2161.
+
+    The claims: every choice of a hero a person holds is theirs, in and out of
+    turn, and nobody else's is; what else there is to do in the room is offered
+    to that hero with its true price and odds, and costs nothing unless taken;
+    and with no seat a fight is what it always was.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine import skills
+    from combat_engine.engine.types import ActionType
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
+    from combat_engine.story.save import Campaign
+
+    LEVER = {"what": "the lever", "action": "standard", "stops": True, "needs": 2}
+    LOCK = {"what": "a rusted gate", "action": "minor", "skill": "athletics", "dc": 13}
+    MORE = {"count": 1, "name": "a raider", "role": "brute", "rank": "minion",
+            "at": 2, "every": 1, "until": 10, "worth": False}
+
+    def scene(**over: Any) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "f",
+            "scenes": [{"id": "f", "kind": "combat", "sets": "A room.",
+                        "exits": [], "foes": [{"count": 5, "role": "brute"}, MORE],
+                        **over}]}, Path("<driver>"))
+
+    CHALLENGE = {"complexity": 1, "level": 1, "primary": [
+        {"skill": s, "dc": 11, "action": a, "what": f"quiet it with {s}"}
+        for s, a in (("arcana", "standard"), ("athletics", "standard"),
+                     ("thievery", "minor"))]}
+
+    class Mine:
+        """Holds the first hero, or `who`, and answers `say`."""
+
+        def __init__(self, say: Any = None,
+                     who: Any = lambda heroes: heroes[:1]) -> None:
+            self.say, self.who = say, who
+            self.asked: list[tuple] = []
+            self.chose: list[int] = []
+            self.left: list[tuple] = []
+            self.rose: Any = None
+            self.first = -1
+
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            self.world, self.encounter, self.first = world, encounter, world.round
+            self.heroes = table_mod.characters(world)
+            self.held = self.who(self.heroes)
+            seat = self
+
+            class Both:
+                def act(self, w: Any, e: Any, actor: int, options: list) -> Any:
+                    seat.chose.append(actor)
+                    if actor in seat.held:
+                        seat.left.append((w.round, e.can_spend(
+                            actor, ActionType.STANDARD)))
+                    return policy.act(w, e, actor, options)
+
+                def __getattr__(self, name: str) -> Any:
+                    return getattr(policy, name)
+
+            return Both()
+
+        def holds(self, actor: int) -> bool:
+            return actor in self.held
+
+        def offer(self, actor: int, ways: list) -> int | None:
+            self.asked.append((self.world.round, actor, tuple(ways)))
+            return self.say(ways) if self.say else None
+
+        def rise(self) -> None:
+            self.rose = [s.hp for s in campaign.party.sheets]
+
+    campaign: Any = None
+
+    def play(module: Any, seat: Any = None) -> Any:
+        nonlocal campaign
+        campaign = Campaign(module="p", seed=7, party=Party.of(PARTY, 3, seed=7),
+                            scene="f")
+        return run_mod.step(campaign, module, record=False, seat=seat)
+
+    def told(made: Any) -> list[str]:
+        return [str(ln) for ln in made.lines]
+
+    # -- the seat -----------------------------------------------------------
+    alone, watching = play(scene()), Mine(who=lambda _h: [])
+    hurt = [(s.hp, s.surges, sorted(s.spent)) for s in campaign.party.sheets]
+    seen = play(scene(), watching)
+    out.that(told(alone) == told(seen) and hurt == [
+        (s.hp, s.surges, sorted(s.spent)) for s in campaign.party.sheets] and not watching.asked
+             and set(watching.heroes) < set(watching.chose)
+             and watching.first <= 1 and len(watching.heroes) == 4,
+             "whoever sits down is there before the first turn and answers for "
+             "everybody; holding nobody, the fight is the same line for line",
+             f"{len(told(seen))} lines, {len(set(watching.chose))} creatures")
+    out.that(watching.rose is not None and any(watching.rose)
+             and watching.rose == [s.hp for s in campaign.party.sheets][:4],
+             "and is told when it is over, with the wounds on the sheets",
+             f"{watching.rose}")
+
+    # -- the room's own business --------------------------------------------
+    no = Mine()
+    left = play(scene(obstacles=[LEVER, LOCK]), no)
+    me = no.held[0]
+    ways = {w.what: w for _r, _a, given in no.asked for w in given}
+    out.that({a for _r, a, _w in no.asked} == {me} and set(ways) == {"the lever",
+                                                                    "a rusted gate"}
+             and me not in {who for _r, who in left.standard_spenders}
+             and me not in {r[0] for r in left.obstacle_rolls}
+             and left.standard_spenders and all(ok for _r, ok in no.left[:1]),
+             "only the held hero is asked, and a no costs nothing: the others "
+             "still see to it", f"{len(no.asked)} asked, {left.standard_spenders}")
+    lock, lever = ways["a rusted gate"], ways["the lever"]
+    adds = skills.modifier(no.world, me, "athletics")
+    out.that((lock.action, lock.skill, lock.dc, lock.bonus) == (
+        "minor", "athletics", 13, adds) and adds > 0 and lock.odds == (21 - 13 + adds) / 20
+        and (lever.action, lever.skill, lever.odds) == ("standard", "", 1.0),
+             "each is offered with the page's price and number, and true odds",
+             f"{lock} {lock.odds}")
+    yes = Mine(lambda ways: 0 if ways[0].what == "the lever" else None)
+    pulled = play(scene(obstacles=[LEVER, LOCK]), yes)
+    rounds = [r for r, who in pulled.standard_spenders if who == yes.held[0]]
+    # The first thing asked of them each round: an action point comes later.
+    first = dict(reversed(yes.left))
+    out.that(bool(rounds) and not any(first.get(r, False) for r in rounds),
+             "a yes is paid for out of that turn", f"rounds {rounds}, {yes.left[:4]}")
+
+    # -- a challenge in the fight -------------------------------------------
+    quiet = Mine(who=lambda heroes: heroes)
+    none = play(scene(**CHALLENGE), quiet)
+    given = quiet.asked[0][2] if quiet.asked else ()
+    out.that(none.challenge == (0, 0, False) and not none.challenge_spent
+             and {(w.what, w.action) for w in given} == {
+                 (f"quiet it with {s}", a) for s, a in (
+                     ("arcana", "standard"), ("athletics", "standard"),
+                     ("thievery", "minor"))}
+             and all(w.dc == 11 for w in given),
+             "in a challenge too: a party that is asked and says no spends "
+             "nothing on it", f"{none.challenge} {given[:1]}")
+    eager = Mine(lambda ways: next((i for i, w in enumerate(ways)
+                                    if w.skill == "athletics"), None),
+                 who=lambda heroes: heroes)
+    went = play(scene(**CHALLENGE), eager)
+    by: dict[int, int] = {}
+    for r, _who in went.standard_spenders:
+        by[r] = by.get(r, 0) + 1
+    out.that(max(by.values(), default=0) > 1
+             and set(went.challenge_spent) == {"standard"}
+             and any("athletics" in ln and " vs " in ln for ln in told(went))
+             and not any("arcana" in ln and " vs " in ln for ln in told(went)),
+             "they roll the skill they named, and as many of them in a round as "
+             "want to: the limit of one is for heroes the computer plays",
+             f"{by} {went.challenge_spent}")
+    one = Mine()
+    rest = play(scene(**CHALLENGE), one)
+    out.that({a for _r, a, _w in one.asked} == set(one.held)
+             and rest.challenge[0] + rest.challenge[1] > 0
+             and not {who for _r, who in rest.standard_spenders} & set(one.held),
+             "and the heroes nobody holds go on working at it unasked",
+             f"{rest.challenge} {rest.standard_spenders}")
+
+    class Tired(Mine):
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            can = encounter.can_spend
+            encounter.can_spend = lambda who, cost, *a, **k: (
+                cost is not ActionType.STANDARD and can(who, cost, *a, **k))
+            return super().sit(world, encounter, policy)
+
+    spent = Tired()
+    play(scene(**CHALLENGE), spent)
+    out.that(bool(spent.asked) and {w.action for _r, _a, given in spent.asked
+                                    for w in given} == {"minor"},
+             "what a hero cannot pay for is not offered",
+             f"{spent.asked[:1]}")
+
+
 def a_scene_places_a_terrain_power_on_its_floor(out: Result) -> None:
     """An author puts a usable feature in a room. `#1107`.
 
@@ -187474,6 +187653,11 @@ DRIVERS = {
     "shut_the_way_in": (
         the_party_can_shut_the_way_in,
         "a hero can stop a line of arrivals the way the page says (#2018)",
+    ),
+    "seat_in_a_fight": (
+        a_person_plays_their_hero_in_a_storys_fight,
+        "a person plays their own hero in a story's fight, and is asked before"
+        " anything is spent for them (#2161)",
     ),
     "spreading_fire": (
         a_fire_spreads_and_a_challenge_puts_it_out,

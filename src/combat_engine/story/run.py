@@ -53,7 +53,7 @@ from combat_engine.engine.query import alive, bloodied
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType
-from combat_engine.policy import install, take_turn
+from combat_engine.policy import Policy, install, take_turn
 from combat_engine.policy.doctrine import DoctrinePolicy
 
 from . import (
@@ -123,6 +123,7 @@ from .quits import Guest, Quitting
 from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .save import Campaign, Finished, Persona
+from .seat import Seat, Way
 from .standing import stand
 
 #: A fight that has not finished by here is a grind, not a fight. The charter's
@@ -578,7 +579,7 @@ def _win(scene: Scene, step: Step) -> None:
 
 def _fight(
     campaign: Campaign, module: Module, scene: Scene, step: Step,
-    *, record: bool = True,
+    *, record: bool = True, seat: Seat | None = None,
 ) -> None:
     """Field a combat scene, dress it, play it out, and harvest the wear.
 
@@ -890,7 +891,9 @@ def _fight(
         lay_named(world, dressed.armed, board_seed)
 
     encounter = Encounter(world)
-    policy = DoctrinePolicy()
+    policy: Policy = DoctrinePolicy()
+    if seat is not None:
+        policy = seat.sit(world, encounter, policy)
     install(world, encounter, {}, default=policy)
     # Attached before `start()`, which is the same reason the transcript is:
     # the watcher counts the opposition at the first round boundary and a
@@ -1282,7 +1285,7 @@ def _fight(
             break
         if fighting is not None and floor is not None and not fighting.over:
             _in_combat_try(encounter, fighting, floor, actor, step,
-                           standards, challenge_said, campaign)
+                           standards, challenge_said, campaign, seat)
             if fighting.won:
                 for one in quench:
                     if (held := world.get(one, Ident)) is None:
@@ -1296,7 +1299,8 @@ def _fight(
             # shared standard-action bound should go to it first.
             _obstacle_try(encounter, scene, floor, actor, step,
                           standards, obstacle_run, obstacle_open,
-                          still=bool(to_come()), nobody_else=nobody_else)
+                          still=bool(to_come()), nobody_else=nobody_else,
+                          seat=seat)
         if not quitting.go(actor):
             take_turn(world, encounter, actor, policy)
         encounter.advance()
@@ -1338,6 +1342,8 @@ def _fight(
     # one exit that did reach it pays nothing. #1097.
     encounter.finish()
     harvest(world, campaign.party)
+    if seat is not None:
+        seat.rise()
     # **The party's own dead leave it, here and not at the rest.** Camille's
     # ruling, 2026-10-30: a character past the death floor is out of the
     # campaign, and the party plays on short-handed. It has to happen before
@@ -2722,6 +2728,7 @@ def _in_combat_try(
     standards: dict[int, int],
     said: set[str],
     campaign: Campaign,
+    seat: Seat | None = None,
 ) -> None:
     """One character's challenge check on its own turn, paid in actions. `#922`.
 
@@ -2791,11 +2798,17 @@ def _in_combat_try(
     # minor* check it has instead of returning nothing, which is the
     # difference between a character helping cheaply and a character
     # standing idle because somebody else took the standard this round.
-    if standards.get(encounter.world.round, 0) >= 1:
+    #
+    # **Not for a hero somebody plays**: the bound is ours and stands in for
+    # choosing, and they choose. #2161.
+    held = seat is not None and seat.holds(actor)
+    if not held and standards.get(encounter.world.round, 0) >= 1:
         affordable = affordable - {"standard"}
         if not affordable:
             return
-    skill = in_combat_pick(run, floor, slot, affordable)
+    skill = (_asked(seat, actor, run, floor, slot, affordable)
+             if seat is not None and held
+             else in_combat_pick(run, floor, slot, affordable))
     if not skill:
         return
     cost = run.scene.action_for(skill)
@@ -2827,6 +2840,23 @@ def _in_combat_try(
         if meant and meant not in said:
             said.add(meant)
             step.say(f"    {meant}", "scene")
+
+
+def _asked(seat: Seat, actor: int, run: challenge_mod.Running,
+           floor: table_mod.Table, slot: int, affordable: frozenset[str]) -> str:
+    """Which skill the person playing this hero wants to try, or `""`. #2161."""
+    open_ = [o for o in challenge_mod.offers(run, floor, slot)
+             if o.kind in ("lead", "assist")
+             and run.scene.action_for(o.skill) in affordable]
+    if not open_:
+        return ""
+    chosen = seat.offer(actor, [
+        Way(next((t.what for t in run.scene.tries if t.skill == o.skill), "")
+            or o.skill,
+            run.scene.action_for(o.skill), o.skill, o.bonus,
+            o.dc - (run.pending_bonus if o.kind == "lead" else 0))
+        for o in open_])
+    return "" if chosen is None else open_[chosen].skill
 
 
 def _happened(campaign: Campaign, what: str) -> bool:
@@ -2971,6 +3001,7 @@ def _obstacle_try(
     opened: set[int],
     still: bool,
     nobody_else: Callable[[], None],
+    seat: Seat | None = None,
 ) -> None:
     """One character's go at an obstacle, paid in actions. `#1837`.
 
@@ -3043,6 +3074,13 @@ def _obstacle_try(
         if (obstacle.action == "standard"
                 and standards.get(encounter.world.round, 0) >= 1):
             continue
+        want = obstacle.dc or printed_dc(
+            scene.level or encounter.world.round)
+        if seat is not None and seat.holds(actor) and seat.offer(actor, [Way(
+                obstacle.what, obstacle.action, obstacle.skill,
+                skills.modifier(encounter.world, actor, obstacle.skill)
+                if obstacle.skill else 0, want if obstacle.skill else 0)]) is None:
+            continue
         if not encounter.spend(actor, cost,
                                purpose=f"obstacle:{obstacle.skill or obstacle.what}"):
             step.obstacle_unaffordable += 1
@@ -3067,8 +3105,6 @@ def _obstacle_try(
             if done:
                 _gives(obstacle, i, step, opened, nobody_else)
             return
-        want = obstacle.dc or printed_dc(
-            scene.level or encounter.world.round)
         got = skills.check(encounter.world, actor, obstacle.skill, want,
                            purpose=f"obstacle: {obstacle.what}")
         step.obstacle_rolls.append(
@@ -5144,8 +5180,12 @@ def step(
     may_end: Callable[[beat_mod.Playing], bool] | None = None,
     owe: bool = False,
     watch: Callable[[challenge_mod.Running], None] = lambda _run: None,
+    seat: Seat | None = None,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
+
+    `seat` plays the heroes a person holds in a fight. None is the computer
+    for everybody.
 
     `owe` leaves a level's choices to whoever plays the hero: `owing`, `settle`.
 
@@ -5228,7 +5268,7 @@ def step(
         if god:
             _win(scene, made)
         else:
-            _fight(campaign, module, scene, made, record=record)
+            _fight(campaign, module, scene, made, record=record, seat=seat)
     elif scene.kind == "skill_challenge":
         _challenge(campaign, module, scene, made, choose,
                    director, ask_human)
