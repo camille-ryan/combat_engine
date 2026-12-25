@@ -68,7 +68,7 @@ from combat_engine.engine.components import (
 )
 from combat_engine.engine.durations import When, keywords_of
 from combat_engine.engine.events import Note
-from combat_engine.engine.query import alive, creatures
+from combat_engine.engine.query import alive, creatures, kinds_of
 from combat_engine.engine.types import (
     ActionType,
     Condition,
@@ -706,6 +706,57 @@ def _is_terrain_power(ref: str) -> bool:
     return got is not None
 
 
+#: How `query.kinds_of` finds a word laid on a creature.
+POSED = "measured origin:"
+
+
+@cache
+def _asks_the_sort(ref: str) -> bool:
+    """Does this row ask what sort of creature it is aimed at? Read off its code,
+    and off any helper of its own that it calls."""
+    from types import CodeType
+
+    from combat_engine.engine.dsl import get
+
+    def asks(fn: Any, deep: bool) -> bool:
+        todo, home = [getattr(fn, "__code__", None)], getattr(fn, "__globals__", {})
+        while todo:
+            code = todo.pop()
+            if code is None:
+                continue
+            if {"is_kind", "kinds_of"} & set(code.co_names):
+                return True
+            todo += [c for c in code.co_consts if isinstance(c, CodeType)]
+            if deep and any(
+                    getattr(home.get(n), "__module__", "") == fn.__module__
+                    and asks(home[n], False) for n in code.co_names):
+                return True
+        return False
+
+    p = get(ref) if ref else None
+    return p is not None and p.body is not None and asks(p.body, True)
+
+
+def sort_of(world: Any, ref: str, target: int) -> frozenset[str]:
+    """The target's type words, if this row asks for them. Empty for any other row,
+    so that it is measured once and not once for each sort of creature. #2089."""
+    return kinds_of(world, target) if _asks_the_sort(ref) else frozenset()
+
+
+def spares(world: Any, eid: int, ref: str, target: int) -> bool:
+    """Does this row do nothing to a creature of that sort, though it would to another?
+    An attack on the undead aimed at the living, say. #2089."""
+    sort = sort_of(world, ref, target)
+    return bool(sort) and not row_damage(world, eid, ref, sort) and not row_effects(
+        world, eid, ref, sort)
+
+
+def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
+    """Make the baseline opponent count as this sort. `scrub` takes it off again."""
+    for word in sorted(sort):
+        w.effects.apply(foe, me, When.ENCOUNTER, label=f"{POSED}{word}", by="measured")
+
+
 def _pose_the_feature(w: Any, me: int, ref: str) -> None:
     """Put the thing a terrain power comes out of on the measuring board.
 
@@ -745,28 +796,39 @@ def _pose_the_feature(w: Any, me: int, ref: str) -> None:
                    power=ref, power_uses=0, power_reach=2)
 
 
-def row_damage(world: Any, eid: int, ref: str) -> float:
+def _key(eid: int, ref: str, sort: frozenset[str], *more: str) -> tuple:
+    """Where a price is kept. The sort is in it only for a row that asks."""
+    return (eid, ref, *((sort,) if sort else ()), *more)
+
+
+def row_damage(world: Any, eid: int, ref: str,
+               sort: frozenset[str] = frozenset()) -> float:
     """What one row of `eid`'s would deal to the baseline opponent, in hp.
 
     How hard the row hits, not whether it lands against any particular creature:
     `expected_vs` is what scales it to a real target. Against the baseline so that
     two rows, and two creatures, are comparable.
+
+    `sort` makes the baseline an undead, a demon and so on. Get it from `sort_of`.
     """
-    return _tried(world, eid, ref, (eid, ref))
+    return _tried(world, eid, ref, _key(eid, ref, sort), sort)
 
 
-def _burns(world: Any, eid: int, ref: str) -> frozenset[DamageType]:
+def _burns(world: Any, eid: int, ref: str,
+           sort: frozenset[str] = frozenset()) -> frozenset[DamageType]:
     """The kinds of ongoing damage the row leaves. Noted when it is tried."""
-    row_damage(world, eid, ref)
-    return memo(world, ROWS).get((eid, ref, "burns"), frozenset())
+    row_damage(world, eid, ref, sort)
+    return memo(world, ROWS).get(_key(eid, ref, sort, "burns"), frozenset())
 
 
-def _at_once(world: Any, eid: int, ref: str) -> float:
+def _at_once(world: Any, eid: int, ref: str,
+             sort: frozenset[str] = frozenset()) -> float:
     """`row_damage` without the ongoing damage it leaves."""
-    return _tried(world, eid, ref, (eid, ref, "at once"), ticks=Fraction(0))
+    return _tried(world, eid, ref, _key(eid, ref, sort, "at once"), sort, ticks=Fraction(0))
 
 
-def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
+def _tried(world: Any, eid: int, ref: str, key: tuple,
+           sort: frozenset[str] = frozenset(), **kw: Any) -> float:
     """What the row does on the measuring board, kept under `key`."""
     from combat_engine.engine.dsl import get
     from combat_engine.engine.expect import expected
@@ -787,18 +849,20 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
     _afresh(w, me, foe)
     # After `scrub`, which puts the board back and does not sweep zones.
     _pose_the_feature(w, me, ref)
+    _pose_the_sort(w, me, foe, sort)
     kinds: set[DamageType] = set()
     try:
         out = float(expected(w, me, ref, foe, burns=kinds, **kw))
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
             _afresh(w, me, foe)
+            _pose_the_sort(w, me, foe, sort)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
             out = float(expected(w, me, ref, foe, burns=kinds, **kw))
     except Exception:
         out = 0.0
     store[key] = out
-    store[eid, ref, "burns"] = frozenset(kinds)
+    store[_key(eid, ref, sort, "burns")] = frozenset(kinds)
     return out
 
 
@@ -1076,7 +1140,8 @@ class Laid:
 #: has already moved the creature.
 
 
-def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
+def row_effects(world: Any, eid: int, ref: str,
+                sort: frozenset[str] = frozenset()) -> tuple[Laid, ...]:
     """What this row would put on its target: conditions, durations, modifiers.
 
     **No `Power` header declares any of this.** The header carries `attack`,
@@ -1106,7 +1171,7 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
     # have to be written in the same pass and cannot share a binding. #1095.
     store = memo(world, EFFECTS)
     shoves = memo(world, PUSH)
-    key = (eid, ref)
+    key = _key(eid, ref, sort)
     got = store.get(key)
     if got is not None:
         return got
@@ -1119,6 +1184,7 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
         return ()
     w, me, foe = made
     _afresh(w, me, foe)
+    _pose_the_sort(w, me, foe, sort)
     try:
         expected(w, me, ref, foe)
     except Exception:
@@ -1134,6 +1200,8 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
                    if landed is not None else 0)
     out: dict[tuple, Laid] = {}
     for eff in w.effects.of(foe):
+        if eff.label.startswith(POSED):
+            continue
         conds = tuple(eff.conditions)
         mods = tuple(m for who, m in eff.mods if who == foe)
         ca = False
@@ -1163,12 +1231,13 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
     return store[key]
 
 
-def row_push(world: Any, eid: int, ref: str) -> int:
+def row_push(world: Any, eid: int, ref: str,
+             sort: frozenset[str] = frozenset()) -> int:
     """How many squares this row shoves its target. Zero for most rows."""
     store = memo(world, PUSH)
-    key = (eid, ref)
+    key = _key(eid, ref, sort)
     if key not in store:
-        row_effects(world, eid, ref)
+        row_effects(world, eid, ref, sort)
     return store.get(key, 0)
 
 
@@ -1410,16 +1479,17 @@ def _against(world: Any, eid: int, ref: str, target: int) -> float:
     """What the row deals to this target's defences, before its chance to hit."""
     from combat_engine.engine.dsl import get
 
-    dmg = row_damage(world, eid, ref)
+    sort = sort_of(world, ref, target)
+    dmg = row_damage(world, eid, ref, sort)
     if dmg <= 0:
         return 0.0
-    kinds = _burns(world, eid, ref)
+    kinds = _burns(world, eid, ref, sort)
     if kinds:
         p = get(ref)
         chance = save_chance(world, target, burns=kinds,
                              keywords=frozenset(p.keywords) if p is not None else frozenset())
         if chance != SAVE_CHANCE:
-            now = _at_once(world, eid, ref)
+            now = _at_once(world, eid, ref, sort)
             dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
     return after_defences(world, target, row_types(ref), dmg)
@@ -1991,8 +2061,9 @@ def taken_from(world: Any, eid: int, ref: str, target: int) -> float:
     if budget <= 0 or (friend and _for_friends(ref)):
         return 0.0
     hurt = risked(world, target, expected_vs(world, eid, ref, target))
-    rounds = denial(world, target, row_effects(world, eid, ref),
-                   pushed=row_push(world, eid, ref))
+    sort = sort_of(world, ref, target)
+    rounds = denial(world, target, row_effects(world, eid, ref, sort),
+                   pushed=row_push(world, eid, ref, sort))
     held = budget * min(rounds, float(ROUNDS)) / ROUNDS
     return min(hurt + held, budget)
 
