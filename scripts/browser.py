@@ -4346,6 +4346,8 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
                                  "duration": "end of the fight"}])
         now["actors"] += [{**foes[1], "id": f"npc_{90 + n}", "label": f"Tall Guard {n}"}
                           for n in range(1, 15)]
+        now["actors"].append(
+            {**foes[1], "id": "npc_99", "label": "Odd Beast (Night Kind) 3"})
         now["board"]["zones"] = [{"id": "zone_90", "owner": None, "squares": [[0, 0]],
                                   "label": "the pit", "does": "Whoever comes in here falls."}]
         now["board"]["water"] = "Deep water, all of it."
@@ -4378,7 +4380,7 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
                "a room that is all water says so")
     faces = page.locator("#order .unit-face").all_inner_texts()
     row = page.locator("#order").evaluate("(e) => [e.scrollWidth, e.clientWidth]")
-    check.that(len(faces) > 18 and {"TG1", "TG11", "TG12"} <= set(faces) and row[0] <= row[1],
+    check.that(len(faces) > 18 and {"TG1", "TG11", "TG12", "OB3"} <= set(faces) and row[0] <= row[1],
                "in a big fight everybody is in the row, and has a name of their own",
                f"{row} {faces}")
     down = [c for c in chips if "Bodyguard" in c[1]]

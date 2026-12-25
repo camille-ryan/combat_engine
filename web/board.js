@@ -71,7 +71,9 @@ export function hpFraction(actor) {
 }
 
 export function shortLabel(label) {
-  const words = String(label).trim().split(/\s+/);
+  // What stands in brackets is a second name, and no part of a short one.
+  const bare = String(label).replace(/\s*\([^)]*\)/g, "").trim();
+  const words = (bare || String(label).trim()).split(/\s+/);
   if (words.length === 1) return words[0].length > 8 ? words[0].slice(0, 6) : words[0];
   // Which one of several it is stays whole: 1, 11 and 12 are not one creature.
   const number = /^\d+$/.test(words.at(-1)) ? words.pop() : "";
