@@ -76942,6 +76942,32 @@ def a_conjuration_a_creature_can_attack(out: Result) -> None:
              " first reproduced on",
              f"{raised or built_wall}")
 
+    # -- and a wall that breaks is gone, without taking the fight with it.
+    # It leaves the board as it drops, and the death that follows asked for
+    # hit points it no longer had. #2193.
+    from combat_engine.engine.components import Barrier as _Barrier
+    from combat_engine.engine.resolve import deal_damage as _hurt
+    from combat_engine.engine.types import DamageType
+
+    held, builder, _ = _board()
+    raises = Cast(world=held, me=builder, ref="drivers:wall")
+    stands = raises.barrier(raises.wall(3, hp=10))
+    shut = set(held.grid.blocking)
+    foe = next(e for e, _ in held.each(_Side) if e not in (builder, stands))
+    fault = ""
+    try:
+        _hurt(held, foe, stands, 4, DamageType.UNTYPED, "drivers:blow")
+        chipped = held.get(stands, _Health).hp
+        _hurt(held, foe, stands, 40, DamageType.UNTYPED, "drivers:blow")
+    except KeyError as exc:
+        chipped, fault = -1, str(exc)
+    out.that(chipped == 6 and not fault and held.get(stands, _Barrier) is None
+             and len(shut - held.grid.blocking) == 3,
+             "a wall with hit points holds until they are gone, and then its"
+             " squares are open and the fight goes on",
+             f"{chipped} left after the first blow, {fault or 'no fault'},"
+             f" {len(shut - held.grid.blocking)} squares opened")
+
     # ---- the SECOND printed shape: a destruction THRESHOLD -------------
     # **`destroyed_at=` is not `hp=`, and that is the whole arm.** `#1396`:
     #
