@@ -299,6 +299,9 @@ class Encounter:
             )
         self._surprise = bool(surprised)
         self.world.bus.emit(RoundStart(round=1))
+        # Whoever joined just now and goes first moved the cursor on, as though a turn
+        # were under way, and the creature it moved to then lost its first turn. #2251.
+        self.index = 0
         self._begin(self.order[0])
 
     def _end_surprise(self) -> None:
