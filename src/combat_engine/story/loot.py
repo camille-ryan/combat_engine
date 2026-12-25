@@ -111,7 +111,7 @@ def find(word: str) -> str:
 
 
 def hand_over(sheets: list, grants: tuple,
-              give: Callable[[str, int], str]) -> list[str]:
+              give: Callable[[str, int], str]) -> list[Line]:
     """Put a scene's grants on the sheets. Returns what to print.
 
     **Round-robin from the first sheet, and the rule is printed rather than
@@ -129,7 +129,7 @@ def hand_over(sheets: list, grants: tuple,
     filed about, so swallowing it here would be the same bug one layer
     down.
     """
-    notes: list[str] = []
+    notes: list[Line] = []
     if not sheets:
         return notes
     at = 0

@@ -141166,7 +141166,7 @@ def an_ally_is_asked_to_change_sides(out: Result) -> None:
             "id": "p", "party_level": 4, "party_size": 4, "start": "f",
             "scenes": [{"id": "f", "kind": "combat", "sets": "A hall.", "exits": [],
                         "foes": [PRIEST], "allies": [CAPTAIN], "sway": sway,
-                        **over}]}, "p")
+                        **over}]}, Path("p"))
 
     class Mine:
         """Watches the board, and answers for one hero where told to."""
@@ -141361,7 +141361,7 @@ def a_friend_who_helps_and_does_not_fight(out: Result) -> None:
         return mod.parse({
             "id": "p", "party_level": 3, "party_size": 4, "start": "f", "scenes": [
                 {"id": "f", "kind": "combat", "sets": "A hill.", "exits": [], "xp": 700,
-                 "foes": [{"count": 5, "role": "brute"}], "aid": aid, **over}]}, "p")
+                 "foes": [{"count": 5, "role": "brute"}], "aid": aid, **over}]}, Path("p"))
 
     class Mine:
         def __init__(self, say: Any = None) -> None:
@@ -157573,7 +157573,8 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
     board = field_encounter(1, 4, party=ours.party, enemies=["m194"]).world
     from combat_engine.engine.components import Gear, Ident
     holder = next(e for e, i in board.each(Ident) if i.ref == "c:cleric")
-    out.that(board.need(holder, Gear).implement.enhancement == 2,
+    out.that((held := board.need(holder, Gear).implement) is not None
+             and held.enhancement == 2,
              "and the next fight has it", "")
     low = [{**k} for k in got.kit]
     slot, told = run_mod._find(ours, next(r["ref"] for r in symbols
@@ -157643,7 +157644,7 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
     hero = mine.party.sheets[1]
     wear.pack(hero, daily, 4)
     first = wear.swap_in(mine, 1, daily, "neck")
-    power = next(b for b in _blocks_of(daily) if row_of(b).usage.name == "DAILY")
+    power = next(b for b in _blocks_of(daily) if (d := row_of(b)) and d.usage.name == "DAILY")
     hero.spent[power] = 0
     off = wear.swap_out(mine, 1, "neck")
     bare = power not in hero.spent and not any(k["slot"] == "neck" for k in hero.kit)
@@ -157778,7 +157779,7 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
         return sorted(r for r in known if r.startswith("i"))
     out.that(before == [[]] * 4 and first[0] and first[1:] == [[]] * 3
              and young.party.sheets[0].kit == first[0]
-             and all(Magic(**{**k, "powers": (), "base": ()}).plus for k in first[0])
+             and all(k["plus"] for k in first[0])
              and worn(1) and worn(1) == worn(2) == worn(3),
              "one who leaves level 1 is dealt magic items once, and has the same "
              "ones in every fight and at the next level",
