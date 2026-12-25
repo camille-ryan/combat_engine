@@ -41765,12 +41765,16 @@ def a_zero_damage_row_says_why(out: Result) -> None:
 
 def a_trap_hits_what_its_card_reaches(out: Result) -> None:
     """A trap with a burst or a shot attacked only who stood on its own square. #2075."""
+    import json
+
     from combat_engine import chargen
     from combat_engine.content import loader, terrain
     from combat_engine.engine import Bus, Rng, World, traps
     from combat_engine.engine.components import Health, Initiative, Trap
-    from combat_engine.engine.events import AttackDeclared, TurnStart
+    from combat_engine.engine.events import AttackDeclared, EnterSquare, TurnStart
     from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import kinds_of
+    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Team
     from combat_engine.policy import doctrine as D
 
@@ -41789,7 +41793,8 @@ def a_trap_hits_what_its_card_reaches(out: Result) -> None:
                "initiative": turn, "disable_skill": None, "disable_dc": None,
                "rider": None, "secondary_attack": None, "secondary_defence": None,
                "secondary_rider": None, "shape": None, "size": None, "range": None,
-               "aims": None, **card}
+               "aims": None, "spares": None, "wakes": None, "woken_by": None,
+               **card}
         eid = terrain.arm(world, at, level=5, printed=row)
         hit: list[int] = []
         world.bus.on(AttackDeclared, lambda ev: hit.append(ev.target))
@@ -41854,6 +41859,41 @@ def a_trap_hits_what_its_card_reaches(out: Result) -> None:
     traps.go_off(world, eid, near)
     out.that(hit == [near], "**a burst at whoever set it off takes only that one**", f"{hit}")
 
+    # -- what sets it off -----------------------------------------------
+    # A word the monster has and no hero does.
+    only = kinds_of(world, foe) - {w for e in (on, near, far) for w in kinds_of(world, e)}
+    world, eid, (on, near, far, foe), hit = room(
+        shape="burst", size=2, spares=json.dumps(sorted(only)[:1]))
+    out.that(ticks(world, eid, hit) == {on, near}, "**a kind its card leaves out is spared**")
+
+    def comes(world: Any, eid: int, who: int, sq: tuple[int, int]) -> bool:
+        world.bus.emit(EnterSquare(actor=who, square=sq))
+        return world.get(eid, Initiative) is not None
+
+    world, eid, (on, near, far, foe), hit = room((18, 18), wakes=2, shape="burst", size=5)
+    out.that(world.get(eid, Initiative) is None, "**one that waits for somebody has no turn yet**")
+    out.that(not comes(world, eid, far, (15, 18)), "three squares off does not wake it")
+    out.that(comes(world, eid, far, (16, 18)),
+             "**and two squares off does, for a card that says 2**")
+    world, eid, (on, near, far, foe), hit = room((18, 18), wakes=2)
+    traps.fire(world, eid, far, why="probe")
+    out.that(not world.need(eid, Trap).sprung,
+             "and a fumble that sets it off in its sleep does not spend it")
+    enc = Encounter(world)
+    enc.start()
+    slept = eid not in enc.order
+    out.that(slept and comes(world, eid, far, (17, 18)) and eid in enc.order,
+             "**woken in a fight, it gets its place in the order**")
+    world, eid, (on, near, far, foe), hit = room((18, 18), wakes=2, woken_by="heroes")
+    out.that(not comes(world, eid, foe, (17, 18)) and comes(world, eid, far, (17, 18)),
+             "**one that waits for the heroes lets a monster walk by**")
+    world, eid, (on, near, far, foe), hit = room((18, 18), turn=None, wakes=1,
+                                                 woken_by="heroes")
+    comes(world, eid, foe, (17, 18))
+    quiet = not hit
+    comes(world, eid, far, (17, 18))
+    out.that(quiet and hit == [far], "**and so does one that goes off once**", f"{hit}")
+
     # -- what the AI makes of it ----------------------------------------
     world, eid, (on, near, far, foe), hit = room(shape="burst", size=2)
     out.that(D._hazard_at(world, far, (10, 12)) == 0, "THE CONTROL: not found, not feared")
@@ -41910,6 +41950,8 @@ def an_ongoing_trap_takes_a_turn(out: Result) -> None:
     printed = game().execute(
         "SELECT * FROM trap WHERE initiative IS NOT NULL "
         "AND attack IS NOT NULL AND level IS NOT NULL AND damage IS NOT NULL "
+        # One that is awake from the start. `trap_reach` has the ones that wait. #2075.
+        "AND wakes IS NULL "
         "AND level <= 5 ORDER BY level DESC, ref LIMIT 1"
     ).fetchone()
     out.that(printed is not None,
@@ -41922,6 +41964,7 @@ def an_ongoing_trap_takes_a_turn(out: Result) -> None:
     def armed(*, ongoing: bool, on_top: bool):  # noqa: ANN202
         """A board with one trap, its kind chosen, and maybe somebody on it."""
         row = dict(printed)
+        row["shape"] = None    # its own square only; `trap_reach` has the rest. #2075.
         if not ongoing:
             # The single-shot case is **the same printed row with the
             # modifier taken away**, so the two branches differ by the one
@@ -184023,6 +184066,8 @@ def firing_a_trap_records_that_it_sprang(out: Result) -> None:
         row = printed_trap(3, random.Random(seed))
         if not row:
             continue
+        if row.get("initiative") and row.get("wakes") is not None:
+            continue        # asleep until somebody comes near. #2075
         picks.setdefault("ongoing" if row.get("initiative") else "single",
                          seed)
     out.that({"ongoing", "single"} <= set(picks),

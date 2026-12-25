@@ -1092,7 +1092,13 @@ CREATE TABLE trap (
   -- or a melee's reach; `range` is how far a shot goes, or how far off an area can be.
   -- `aims` is `enemies`, or `trigger` for whoever set it off and nobody else. NULL
   -- where the line says none of it: a bare `Melee` has no size.
-  shape TEXT, size INTEGER, range INTEGER, aims TEXT);
+  shape TEXT, size INTEGER, range INTEGER, aims TEXT,
+  -- `spares` is the kinds of creature the target line leaves out, as JSON.
+  spares TEXT,
+  -- **What sets it off.** `wakes` is how near somebody has to come, 0 for its own
+  -- square. NULL on a trap with an initiative is one that acts from the start.
+  -- `woken_by` is `heroes` where the card says a character or an enemy.
+  wakes INTEGER, woken_by TEXT);
 CREATE INDEX trap_level ON trap(level);
 
 -- **Every (skill, DC) a trap block prints**, which is what a countermeasure
@@ -5372,6 +5378,55 @@ def _trap_reach(spec: str) -> tuple[str | None, int | None, int | None, str | No
     return ("blast" if "blast" in word else "burst"), n, None, aims
 
 
+_TRAP_TRIGGER = re.compile(
+    r"\bTrigger\b\s*:?\s*(.*?)(?=\bAttack\b|\bCountermeasures\b|$)", re.S)
+#: On from the first round: the fight starts, or the party walks in.
+_TRAP_ON = re.compile(
+    r"start of the encounter|encounter begins|begins the encounter|combat starts"
+    r"|enters? the (?:encounter area|chamber|room)\b|characters enter the area", re.I)
+_TRAP_HEROES = re.compile(
+    r"\bcharacters?\b|\bPCs?\b|\benem(?:y|ies)\b|\bintruder|\badventurers\b"
+    r"|\bother than\b|\bnon-?[a-z]+ creature|\bexcept\b|\bexcluding\b"
+    r"|\bnot (?:previously|given|aberrant)", re.I)
+_TRAP_SPARES = re.compile(
+    r"isn.t an? (\w+)(?: or an? (\w+))?|\bnon-?(?!living)([a-z]+) (?:creature|enem)", re.I)
+
+
+def _trap_wakes(spec: str, reach: int | None) -> tuple[int | None, str | None]:
+    """`(wakes, woken_by)` off the Trigger line. #2075.
+
+    A trigger nobody at our table can bring about, such as a door or a lever, reads
+    as 0: somebody on its own square. That errs on the late side and never early.
+    """
+    found = _TRAP_TRIGGER.search(spec)
+    said = found.group(1).strip()[:300] if found else ""
+    # In the newer layout a Trigger below the standard actions is another attack's.
+    if not said or "Standard Actions" in spec[:found.start()]:
+        return None, None
+    first = said.split(". ")[0]
+    by = "heroes" if _TRAP_HEROES.search(first) else None
+    if _TRAP_ON.search(first):
+        return None, by
+    if near := re.search(r"within (\d+) squares?\b", first, re.I):
+        return int(near.group(1)), by
+    if re.search(r"\badjacent\b|\bsurrounding\b", first, re.I):
+        return 1, by
+    if re.search(r"\b(?:blast|protected|trap.s) area\b|\breach\b", first, re.I):
+        return reach or 0, by
+    return 0, by
+
+
+def _trap_spares(spec: str) -> str | None:
+    """The kinds the first attack's target line leaves out, as JSON. #2075."""
+    hit = _TRAP_ATTACK.search(spec)
+    if hit is None:
+        return None
+    line = spec[max(0, hit.start() - 160):hit.start()]
+    line = line[line.rfind("Target"):] if "Target" in line else line[line.rfind("("):]
+    kinds = [w.lower() for m in _TRAP_SPARES.finditer(line) for w in m.groups() if w]
+    return json.dumps(kinds) if kinds else None
+
+
 def _trap_damage(spec: str) -> tuple[str | None, str | None]:
     """`(dice, kinds)` off a trap's Hit line; `kinds` is JSON or `None`. #2005.
 
@@ -5489,8 +5544,9 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
             "INSERT OR REPLACE INTO trap "
             "(ref, id, level, rank, role, kind, perception_dc, attack, "
             " defence, damage, spec, initiative, disable_skill, disable_dc, "
-            " dialect, damage_types, shape, size, range, aims) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " dialect, damage_types, shape, size, range, aims,"
+            " spares, wakes, woken_by) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 ref,
                 tid,
@@ -5525,7 +5581,9 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
                 off[1],
                 dialect,
                 kinds,
-                *_trap_reach(spec),
+                *(far := _trap_reach(spec)),
+                _trap_spares(spec),
+                *_trap_wakes(spec, far[1] or far[2]),
             ),
         )
         # `spec` here is the text *before* the scrub two lines up, which is

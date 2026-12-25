@@ -206,6 +206,30 @@ def covers(world: World, eid: int) -> frozenset[Square]:
         and world.grid.line_of_effect(at.square, s))
 
 
+def plate(world: World, eid: int) -> frozenset[Square]:
+    """The squares that set it off: its own, or as far as its card says. #2075."""
+    trap, at = world.get(eid, Trap), world.get(eid, Position)
+    if trap is None or at is None:
+        return frozenset()
+    own = frozenset(at.squares)
+    if trap.wakes <= 0:
+        return own
+    return own | frozenset(
+        s for s in spread(own, trap.wakes) if world.grid.inside(s)
+        and world.grid.line_of_effect(at.square, s))
+
+
+def sets_off(world: World, eid: int, who: int) -> bool:
+    """Would this creature set it off by being on its plate? #2075."""
+    from .query import alive
+
+    trap, side = world.get(eid, Trap), world.get(who, Side)
+    # Health is what tells a creature from the scenery and the zones.
+    if trap is None or world.get(who, Health) is None or not alive(world, who):
+        return False
+    return trap.woken_by != "heroes" or side is None or side.team is Team.PC
+
+
 def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     """Who this trap attacks when it goes off now. #2075.
 
@@ -214,7 +238,7 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     trap's own turn take one creature in reach **by chance, because a trap has no mind**,
     and a blast faces it. Somebody standing before somebody down, as for everybody. #328.
     """
-    from .query import alive, creatures, line_of_sight, squares
+    from .query import alive, creatures, kinds_of, line_of_sight, squares
 
     trap, at = world.get(eid, Trap), world.get(eid, Position)
     if trap is None or at is None:
@@ -226,6 +250,7 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     def among(area: frozenset[Square]) -> list[int]:
         return [e for e in sorted(creatures(world)) if alive(world, e)
                 and not area.isdisjoint(squares(world, e))
+                and not (trap.spares and kinds_of(world, e) & set(trap.spares))
                 and not (spared and (side := world.get(e, Side)) is not None
                          and side.team is not Team.PC)]
 
@@ -352,7 +377,7 @@ def fire(
     # signal `arm` does: a trap in the initiative order has an
     # `Initiative` component, which is exactly what `query.turn_takers`
     # tests for.
-    if world.get(eid, Initiative) is None:
+    if world.get(eid, Initiative) is None and not trap.ongoing:
         trap.sprung = True
     world.bus.emit(TrapSprung(trap=eid, victim=victim, by=by, why=why))
     # Through `resolve.attack` with the trap itself as the attacker, so

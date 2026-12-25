@@ -77,7 +77,7 @@ _TRAP_COLUMNS = (
     "ref, level, perception_dc, attack, defence, damage, damage_types, "
     "initiative, disable_skill, disable_dc, rider, "
     "secondary_attack, secondary_defence, secondary_rider, "
-    "shape, size, range, aims")
+    "shape, size, range, aims, spares, wakes, woken_by")
 
 
 def named_trap(ref: str) -> dict | None:
@@ -949,6 +949,10 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             size=(printed or {}).get("size") or 0,
             range=(printed or {}).get("range") or 0,
             aims=(printed or {}).get("aims") or "",
+            spares=tuple(json.loads((printed or {}).get("spares") or "[]")),
+            ongoing=bool(printed and printed.get("initiative") is not None),
+            wakes=(printed or {}).get("wakes") or 0,
+            woken_by=(printed or {}).get("woken_by") or "",
             # **The condition half, off the hand-checked table above**
             # rather than off a column, for the reason its own note
             # gives: which clause a `(save ends)` governs is a reading,
@@ -989,7 +993,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     ticks = printed.get("initiative") if printed else None
     if ticks is None:
         def stepped(ev: EnterSquare) -> None:
-            if trap.sprung or ev.square != square:
+            if trap.sprung or ev.square not in traps.plate(world, eid):
                 return
             # **A delayed or disabled trap effectively isn't there** -- DMG
             # p84's own words -- so the plate does not go off and `sprung`
@@ -997,9 +1001,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # delay lapses. #955.
             if suppressed(world, eid):
                 return
-            # Health is what tells a creature from the scenery and the
-            # zones, which also walk through squares.
-            if world.get(ev.actor, Health) is None:
+            if not traps.sets_off(world, eid, ev.actor):
                 return
             trap.sprung = True
             strike(ev.actor)
@@ -1011,7 +1013,15 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     # `query.turn_takers` tests for exactly that -- and the modifier is
     # stored as printed so `level_term` takes the level back out of it the
     # way it does for a monster.
-    world.add(eid, Initiative(bonus=ticks))
+    #
+    # **Once it is set off.** A card that names a trigger rolls initiative then, and
+    # one that names none, or the start of the fight, is awake from the start. #2075.
+    def wake() -> None:
+        world.add(eid, Initiative(bonus=ticks))
+        enc = getattr(world, "encounter", None)
+        if enc is not None and getattr(enc, "started", False):
+            enc.join(eid)
+
     # **And it has to `join`, or the slot never exists.** `dress` lays its
     # traps from a `RoundStart` watcher -- deliberately, so the floor can be
     # asked whether a square is free -- and `start` rolls initiative
@@ -1024,9 +1034,22 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     # never got a turn at all"), and it rolls the initiative off the
     # component laid above. Guarded on a *started* encounter because `arm`
     # is also called directly, before one exists.
-    enc = getattr(world, "encounter", None)
-    if enc is not None and getattr(enc, "started", False):
-        enc.join(eid)
+    if printed.get("wakes") is None:
+        wake()
+    else:
+        from combat_engine.engine.query import squares
+
+        def come_near(ev: EnterSquare | TurnStart) -> None:
+            # `TurnStart` as well: somebody may have been standing there all along.
+            if world.get(eid, Initiative) is not None or suppressed(world, eid):
+                return
+            where = {ev.square} if isinstance(ev, EnterSquare) else squares(world, ev.actor)
+            if traps.sets_off(world, eid, ev.actor) \
+                    and not traps.plate(world, eid).isdisjoint(where):
+                wake()
+
+        world.bus.on(EnterSquare, come_near, owner=eid)
+        world.bus.on(TurnStart, come_near, owner=eid)
 
     def each_turn(ev: TurnStart) -> None:
         if ev.actor != eid or ev.ghost:

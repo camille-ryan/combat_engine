@@ -1022,6 +1022,13 @@ class Trap:
     #: `enemies` for a card that spares the trap's own side, `trigger` for one that
     #: takes only whoever set it off; else any creature.
     aims: str = ""
+    #: Kinds of creature its card leaves out, such as the one that built it.
+    spares: tuple[str, ...] = ()
+    #: How near somebody has to come to set it off, and `heroes` if only they do.
+    wakes: int = 0
+    woken_by: str = ""
+    #: It attacks turn after turn once it is set off, so going off never spends it.
+    ongoing: bool = False
 
     #: **The save-ends CONDITION the same clause imposes**, as `Condition`
     #: members, or empty.

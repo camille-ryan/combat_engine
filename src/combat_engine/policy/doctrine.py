@@ -1481,7 +1481,7 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
     """
     from combat_engine.engine.components import Initiative, Position, Trap
     from combat_engine.engine.rng import average, dice_or_flat
-    from combat_engine.engine.traps import covers
+    from combat_engine.engine.traps import covers, plate
 
     here = _square_of(world, actor)
     worst = there = now = 0.0
@@ -1493,7 +1493,7 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
         spot = world.get(eid, Position)
         if spot is None:
             continue
-        reach = spot.squares
+        reach = plate(world, eid)
         ticks = world.get(eid, Initiative) is not None
         if ticks:
             store = T.memo(world, TRAPS)
