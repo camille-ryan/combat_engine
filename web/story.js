@@ -19,7 +19,7 @@
 // existed: who wrote a line governs how much a reader should trust it, and
 // the page is where that has to be visible.
 
-import { openFind, openGear } from "./gear.js";
+import { openFind, openGear, openShop } from "./gear.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onRestart } from "./restart.js";
 
@@ -335,6 +335,22 @@ function drawRests(rests, raisable) {
   }));
 }
 
+/** A shop, between scenes, where the book has one. #2215. */
+function drawShop(says, slot) {
+  $("shop").hidden = !says;
+  const now = JSON.stringify([state.id, says, slot]);
+  if (now === state.shop) return;
+  state.shop = now;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = "Go to the shop";
+  b.addEventListener("click", () => openShop(state.id, slot));
+  const line = document.createElement("span");
+  line.className = "rest-gives";
+  line.textContent = says;
+  $("shop").replaceChildren(...(says ? [b, line] : []));
+}
+
 function draw(st) {
   $("module-name").textContent = st.module || "Story";
   // Between scenes the server is on the next one already, and its name gives it away. The
@@ -359,6 +375,7 @@ function draw(st) {
   drawChoices(st.asking);
   drawFinds(st.finds || []);
   drawRests(st.rests, st.raisable || []);
+  drawShop(st.shop || "", st.shopper || 0);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);
   const mayEnd = typing && st.asking.options.length > 0;

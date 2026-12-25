@@ -970,6 +970,76 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: not box.is_visible()), "and Escape shuts it")
 
 
+def _check_shop(page, check: Checks) -> None:  # noqa: ANN001
+    """Between two scenes a player buys and sells, where the book has a shop. #2215."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "s", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}], "treasure": {"coins": 4000}},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": [],
+                 "shop": {"says": "A stall by the road.", "top": 5}}]}))
+        story = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={story}")
+        go = page.locator("#shop button")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        none = go.count()
+        page.click("#advance")
+        there = _became(page, lambda: go.count() == 1 and go.is_visible(), 15000)
+        check.that(none == 0 and there and "A stall by the road." in page.locator(
+                       "#shop").inner_text(),
+                   "a shop is there where the book has one, and not before", str(none))
+        if not there:
+            return
+        read = lambda: page.request.get(  # noqa: E731
+            f"{base}/api/story/{story}/heroes/0/shop").json()
+        full = read()
+        box = page.locator("#gear")
+        cards = box.locator(".shop-stock .gear-item")
+        head = box.locator("h2")
+        go.click()
+        _became(page, lambda: cards.count() > 0)
+        can = [i for i in full["stock"] if not i["why_not"]]
+        first = cards.first.inner_text()
+        check.that(cards.count() == min(60, len(can)) and can[0]["name"] in first
+                   and f"{can[0]['price']:,} gold" in first
+                   and f"Leaves {can[0]['left']:,} gold" in first
+                   and f"{full['gold']:,} gold" in head.inner_text(),
+                   "it lists what the hero can buy, with the price and what is left", first)
+        every = box.locator(".gear-bar input[type=checkbox]")
+        seek = box.locator(".gear-bar input[type=search]")
+        dear = next(i for i in full["stock"] if i["why_not"] and all(
+            i["name"] not in c["name"] for c in can))
+        seek.fill(dear["name"])
+        hidden = box.locator(f'.shop-stock [data-ref="{dear["ref"]}"]').count()
+        every.check()
+        shown = box.locator(f'.shop-stock [data-ref="{dear["ref"]}"]').first
+        check.that(hidden == 0 and shown.count() == 1 and dear["why_not"] in shown.inner_text()
+                   and shown.locator(".gear-act").count() == 0,
+                   "what they can't buy is there for the asking, with the reason", dear["ref"])
+        every.uncheck()
+        seek.fill(can[0]["name"])
+        cards.first.locator(".gear-act").click()
+        sells = box.locator(".gear-pack .gear-act")
+        bought = _became(page, lambda: sells.count() == 1)
+        check.that(bought and f"{can[0]['left']:,} gold" in head.inner_text()
+                   and seek.input_value() == can[0]["name"],
+                   "bought, it is in the pack, the gold is less and the search stays",
+                   head.inner_text())
+        if bought:
+            pays = read()["pack"][0]["pays"]
+            says = sells.first.inner_text()
+            sells.first.click()
+            check.that(_became(page, lambda: sells.count() == 0)
+                       and says == f"Sell one for {pays:,} gold"
+                       and f"{can[0]['left'] + pays:,} gold" in head.inner_text(),
+                       "and it is sold for the price on the button", says)
+        page.keyboard.press("Escape")
+
+
 def _check_find(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks what a find is, where the book leaves it open. #2216."""
     base = page.url.split("/story.html")[0]
@@ -1440,6 +1510,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_gate(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)
+    _check_shop(page, check)
     _check_find(page, check)
     _check_doors(page, check)
     _check_attack(page, check)

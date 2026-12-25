@@ -52,7 +52,7 @@ from combat_engine import chargen
 from combat_engine.db import ROOT, game
 from combat_engine.engine.components import Gear
 from combat_engine.engine.dsl import get
-from combat_engine.story import Party, _one_use, fielded, llm, maker, raising, tavern, wear
+from combat_engine.story import Party, _one_use, fielded, llm, maker, raising, shop, tavern, wear
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import run as run_mod
@@ -865,6 +865,88 @@ def change_gear(story: Story, slot: int, ref: str, place: str) -> None:
         raise ValueError(why[0])
 
 
+def shopping(story: Story) -> str:
+    """What the page says of the shop here, between two scenes. `""` for none, and where
+    the player has no hero of their own to buy for. #2215."""
+    open_now = shop.here(story.campaign, story.module) if dressing(story) else None
+    return open_now.says if open_now is not None and _shoppers(story) else ""
+
+
+def _shoppers(story: Story) -> list[int]:
+    """The living heroes the player plays. The others look after their own gold."""
+    return [i for i, sheet in enumerate(story.campaign.party.sheets)
+            if story.campaign.controls(i) == "human" and not sheet.down]
+
+
+_ONCE = "Works once"
+
+
+def _slot_of(ref: str) -> str:
+    row = game().execute("SELECT slot FROM item WHERE ref = ?", (ref,)).fetchone()
+    return row["slot"] if row else ""
+
+
+def shop_page(story: Story, slot: int) -> dict[str, Any]:
+    """What is for sale and what this hero could sell, with names and printed rules. What
+    they can buy comes first, and of that what is better than what they wear."""
+    says, at = shopping(story), shop.here(story.campaign, story.module)
+    if not says or at is None:
+        raise ValueError("There is no shop here now.")
+    if slot not in _shoppers(story):
+        raise ValueError("This hero looks after their own gold.")
+    campaign, sheet = story.campaign, story.campaign.party.sheets[slot]
+    bare = wear._bare(sheet)
+    worn = {k["slot"] for k in sheet.kit}
+    stock = []
+    for ref, level, price in at.stock:
+        plus = wear.plus_at(ref, level)
+        why = shop.why_not(sheet, ref, level, bare)
+        # One in the pack already is no reason to buy another.
+        gain = 0 if why or sheet.carried.get(ref) else wear.gain(sheet, ref, plus, bare)
+        place = _slot_of(ref)
+        stock.append({
+            "ref": ref, "level": level, "price": price, "plus": plus, "why_not": why,
+            "left": sheet.coins - price, "label": _WORN.get(place, _ONCE),
+            "better": gain > 0,
+            "helps": "" if gain < 1 else "Better than what is worn now" if place in worn
+                     else "Nothing magic is worn there now",
+            **_told(ref, plus, level)})
+    # What beats something worn goes before what fills an empty place.
+    stock.sort(key=lambda i: (bool(i["why_not"]), not i["better"],
+                              i["helps"].startswith("Nothing"), i["level"], i["name"]))
+    once = _one_use(sheet.carried)
+    return {
+        "says": says, "slot": slot, "gold": sheet.coins, "stock": stock,
+        "heroes": [{"slot": i, "name": who[:1].upper() + who[1:]} for i in _shoppers(story)
+                   if (who := campaign.persona(i).name)],
+        "pack": [{"ref": ref, "pays": pays, "why_not": why,
+                  "label": _WORN.get(_slot_of(ref), _ONCE if ref in once else "Not worn"),
+                  "count": sheet.carried[ref],
+                  "plus": (plus := sheet.packed.get(ref, {}).get("plus", 0)),
+                  **_told(ref, plus, level)}
+                 for ref, level, pays, why in shop.offers(sheet)]}
+
+
+def trade(story: Story, slot: int, ref: str, level: int, sells: bool) -> None:
+    """Buy one thing, or sell one out of the pack. Refused, the `ValueError` says why."""
+    if not shopping(story):
+        raise ValueError("There is no shop here now.")
+    why: list[str] = []
+
+    def body() -> None:
+        why.append(shop.sell(story.campaign, story.module, slot, ref) if sells
+                   else shop.buy(story.campaign, story.module, slot, ref, level))
+        if not why[0]:
+            keep(story)
+
+    try:
+        story.gate.run(body)  # one at a time, and never while a scene is played
+    except RuntimeError as exc:
+        raise ValueError("There is no shop here now.") from exc
+    if why[0]:
+        raise ValueError(why[0])
+
+
 def finds(story: Story) -> list[dict[str, Any]]:
     """What the player may still pick, between scenes. It can wait: the save keeps it."""
     return wear.waiting(story.campaign) if dressing(story) else []
@@ -1058,6 +1140,8 @@ def state(story: Story) -> dict[str, Any]:
         "rests": rests(story),
         "dressing": dressing(story),
         "raisable": raisable(story),
+        "shop": shopping(story),
+        "shopper": next(iter(_shoppers(story)), 0),
         "finds": finds(story),
         "challenge": story.challenge,
         "moment": story.moment,

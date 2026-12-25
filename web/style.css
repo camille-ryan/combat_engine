@@ -1654,13 +1654,14 @@ body.tabletop:not(.replay-page) main {
 
 .asking { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
 .asking label { flex: 1 0 100%; }
-.asking input, .settings-panel select, .settings-panel input[type="number"], .next-adventure select,
+.rests button, .asking input, .settings-panel select, .settings-panel input[type="number"], .next-adventure select,
 .asking button, .advance, .settings-buttons button, .next-adventure button {
   padding: .4rem .8rem; font: inherit; color: var(--ink); background: var(--panel-2);
   border: 1px solid var(--line); border-radius: 5px;
 }
-.asking button, .advance, .settings-buttons button, .next-adventure button { cursor: pointer; }
-.asking button:hover, .advance:hover, .settings-buttons button:hover,
+.rests button:enabled, .asking button, .advance, .settings-buttons button, .next-adventure button { cursor: pointer; }
+.rests button:disabled { opacity: .5; }
+.rests button:enabled:hover, .asking button:hover, .advance:hover, .settings-buttons button:hover,
 .next-adventure button:hover { border-color: var(--pc); }
 #send, .advance, #start, #play-on { background: #2f5d3f; border-color: #4f8f63; }
 .moment { flex: 1 0 100%; margin: 0; font-style: italic; }

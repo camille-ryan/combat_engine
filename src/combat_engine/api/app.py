@@ -833,6 +833,14 @@ class Wearing(BaseModel):
     place: str
 
 
+class Trading(BaseModel):
+    """Buy one `ref` of that `level`, or sell one out of the pack."""
+
+    ref: str
+    level: int = 0
+    sells: bool = False
+
+
 class Raise(BaseModel):
     """Which of the dead, as `raisable` numbers them."""
 
@@ -976,6 +984,25 @@ def change_gear(story_id: str, slot: int, body: Wearing) -> dict:
     try:
         story_mode.change_gear(made, slot, body.ref, body.place)
         return story_mode.gear(made, slot)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/story/{story_id}/heroes/{slot}/shop")
+def read_shop(story_id: str, slot: int) -> dict:
+    """What the shop here has, and what this hero could sell it. #2215."""
+    try:
+        return story_mode.shop_page(_hero_of(story_id, slot), slot)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/story/{story_id}/heroes/{slot}/shop")
+def trade(story_id: str, slot: int, body: Trading) -> dict:
+    made = _hero_of(story_id, slot)
+    try:
+        story_mode.trade(made, slot, body.ref, body.level, body.sells)
+        return story_mode.shop_page(made, slot)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 

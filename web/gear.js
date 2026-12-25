@@ -18,6 +18,8 @@ box.addEventListener("click", (ev) => { if (ev.target === box) box.close(); });
 let at = "";
 let show = draw;
 let busy = false;
+/** What the shop's list is held to. It stays as it is when something is bought. */
+let sifted = { word: "", all: false };
 
 /** Open the panel for one hero of a story. */
 export async function openGear(story, slot) {
@@ -37,9 +39,17 @@ export async function openFind(story, find, picked) {
   await opened();
 }
 
-async function opened() {
+/** Open the shop for one hero of a story. */
+export async function openShop(story, slot) {
+  at = `/api/story/${story}/heroes/${slot}/shop`;
+  show = (page) => drawShop(page, story);
+  sifted = { word: "", all: false };
+  await opened("Going to the shop\u2026");
+}
+
+async function opened(wait = "Opening the pack\u2026") {
   clear(box);
-  box.append(div("gear-wait", "Opening the pack\u2026"));
+  box.append(div("gear-wait", wait));
   if (!box.open) box.showModal();
   await ask();
 }
@@ -158,6 +168,101 @@ function drawFind(page) {
   box.append(top, div("gear-note", `${page.says} ${best}`), bar, ...cards, none);
   shut.focus({ preventScroll: true });
 }
+
+const gold = (n) => `${n.toLocaleString("en-US")} gold`;
+
+function forSale(item) {
+  const card = div(`gear-item${item.why_not ? " gear-not" : ""}`);
+  card.dataset.ref = item.ref;
+  card.dataset.level = item.level;
+  card.append(
+    div("gear-name", `${called(item)}: ${gold(item.price)}`),
+    div("gear-where", `${item.label}, level ${item.level}`), ...rules(item),
+  );
+  if (item.helps) card.append(div("gear-change up", item.helps));
+  if (item.why_not) card.append(div("gear-why", item.why_not));
+  else {
+    card.append(button("Buy", item.name, () => ask({ ref: item.ref, level: item.level })));
+    card.append(div("gear-off", `Leaves ${gold(item.left)}.`));
+  }
+  return card;
+}
+
+function toSell(item) {
+  const card = div(`gear-item${item.why_not ? " gear-not" : ""}`);
+  card.dataset.ref = item.ref;
+  card.append(
+    div("gear-name", called(item) + (item.count > 1 ? `, ${item.count} of them` : "")),
+    div("gear-where", item.label), ...rules(item),
+  );
+  if (item.why_not) card.append(div("gear-why", item.why_not));
+  else card.append(button(`Sell one for ${gold(item.pays)}`, item.name, () => ask({ ref: item.ref, sells: true })));
+  return card;
+}
+
+/** The shop. Only what this hero can buy is listed at first: it may have a thousand things. */
+function drawShop(page, story) {
+  const from = box.scrollTop;
+  clear(box);
+  const me = page.heroes.find((h) => h.slot === page.slot);
+  const [top, shut] = heading(`The shop: ${me.name} has ${gold(page.gold)}`);
+  const bar = div("gear-bar");
+  const seek = document.createElement("input");
+  seek.type = "search";
+  seek.placeholder = "Look for a word";
+  seek.setAttribute("aria-label", "Look for a word");
+  seek.value = sifted.word;
+  const all = document.createElement("input");
+  all.type = "checkbox";
+  all.checked = sifted.all;
+  const every = document.createElement("label");
+  every.append(all, ` Show also what ${me.name} can't buy`);
+  bar.append(seek, every);
+  if (page.heroes.length > 1) {
+    const who = document.createElement("select");
+    who.append(...page.heroes.map((h) => new Option(h.name, h.slot)));
+    who.value = page.slot;
+    who.addEventListener("change", () => openShop(story, Number(who.value)));
+    const label = document.createElement("label");
+    label.append("Buy for ", who);
+    bar.append(label);
+  }
+  const stock = div("gear-worn");
+  const list = div("shop-stock");
+  const none = div("gear-none");
+  const sift = () => {
+    sifted = { word: seek.value, all: all.checked };
+    const word = seek.value.trim().toLowerCase();
+    const buys = page.stock.filter((i) => all.checked || !i.why_not);
+    const found = buys.filter((i) => `${called(i)} ${i.label} ${i.does.join(" ")}`.toLowerCase().includes(word));
+    // A long list is drawn in part. The search finds the rest.
+    list.replaceChildren(...found.slice(0, MOST).map(forSale));
+    if (found.length > MOST) list.append(div("gear-none", `And ${found.length - MOST} more. Look for a word to find them.`));
+    none.textContent = found.length ? "" : buys.length ? "Nothing here has that word."
+      : `${me.name} can't buy anything here${page.gold ? "" : " without gold"}. Gold comes from adventures.`;
+  };
+  seek.addEventListener("input", sift);
+  all.addEventListener("change", sift);
+  const title = document.createElement("h3");
+  title.textContent = "For sale";
+  stock.append(title, bar, list, none);
+  const pack = div("gear-pack");
+  const mine = document.createElement("h3");
+  mine.textContent = "In the pack";
+  pack.append(mine);
+  if (page.pack.length) pack.append(div("gear-note", "To put something on, close the shop and press Gear."));
+  pack.append(...page.pack.map(toSell));
+  if (!page.pack.length) pack.append(div("gear-none", "Nothing to sell. To sell something worn, take it off first, under Gear."));
+  const both = div("gear-both");
+  both.append(stock, pack);
+  box.append(top, div("gear-note", page.says), both);
+  sift();
+  shut.focus({ preventScroll: true });
+  box.scrollTop = from;
+}
+
+/** How many things for sale are drawn at once. */
+const MOST = 60;
 
 function heading(words) {
   const head = document.createElement("h2");

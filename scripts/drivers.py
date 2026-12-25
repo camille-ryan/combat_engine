@@ -105254,6 +105254,110 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
                      f"{now['over']} {now['ended']}")
 
 
+def the_shop_page_says_what_a_hero_can_buy(out: Result) -> None:
+    """The page of a shop: for the player's own hero, what they can buy first, each with
+    its price and what is left after, and why not for the rest. #2215."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.db import game
+    from combat_engine.story import market, wear
+
+    def refused(call: Any) -> str:
+        try:
+            call()
+        except app.HTTPException as exc:
+            return f"{exc.status_code} {exc.detail}"
+        return ""
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "x", "party_level": 3, "party_size": 3, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "sets": "A town.", "exits": ["b"],
+                 "shop": {"says": "A stall.", "top": 6}},
+                {"id": "b", "kind": "roleplay", "name": "B", "sets": "A road.",
+                 "exits": []}]}))
+        story = wire.start(str(path), seed=5)
+        mine = story.campaign.party.sheets[0]
+        mine.coins, mine.carried, mine.packed = 2000, {}, {}
+        state = wire.state(story)
+        page: Any = app.read_shop(story.id, 0)
+        can = [i for i in page["stock"] if not i["why_not"]]
+        out.that(state["shop"] == "A stall." and state["shopper"] == 0
+                 and [h["slot"] for h in page["heroes"]] == [0] and page["gold"] == 2000,
+                 "a shop is on the page, for the hero the player plays, with their gold",
+                 str((state["shop"], page["heroes"], page["gold"])))
+        order = [(bool(i["why_not"]), not i["better"], i["helps"][:7] == "Nothing", i["level"])
+                 for i in page["stock"]]
+        out.that(order == sorted(order) and any(i["better"] for i in can)
+                 and 0 < len(can) < len(page["stock"])
+                 and all(i["price"] <= 2000 and i["left"] == 2000 - i["price"] for i in can)
+                 and not any(i["better"] for i in page["stock"] if i["why_not"]),
+                 "what the hero can buy comes first, the better of it before the rest, with "
+                 "what is left after", f"{len(can)} of {len(page['stock'])}, {order[:3]}")
+        better = next(i for i in can if i["better"])
+        mine.coins = better["price"] - 1
+        poor = next(i for i in app.read_shop(story.id, 0)["stock"]
+                    if (i["ref"], i["level"]) == (better["ref"], better["level"]))
+        mine.coins = 2000
+        out.that(not poor["better"] and "costs" in poor["why_not"],
+                 "what they can't pay for is not held out as better", str(poor["why_not"]))
+        worn = {k["slot"]: k["plus"] for k in mine.kit}
+        gain = wear.gain(mine, better["ref"], better["plus"])
+        slots = {r["ref"]: r["slot"] for r in game().execute("SELECT ref, slot FROM item")}
+        out.that({(slots[i["ref"]] in worn, i["helps"][:6]) for i in can if i["better"]}
+                 == {(True, "Better"), (False, "Nothin")},
+                 "an empty place is not said to be worse", str(worn))
+        out.that(gain > 0 and better["price"] == market.price(better["ref"], better["level"]),
+                 "better is by the numbers of what they wear", str((worn, better["ref"], gain)))
+
+        ref, level = better["ref"], better["level"]
+        after: Any = app.trade(story.id, 0, app.Trading(ref=ref, level=level))
+        have = next((i for i in after["pack"] if i["ref"] == ref), {})
+        kept = [json.loads(p.read_text()) for p in (Path(tmp) / "open").rglob("*.json")]
+        out.that(after["gold"] == better["left"] and have.get("count") == 1
+                 and have.get("pays") == better["price"] // 5 and have.get("why_not") == "",
+                 "bought, it is in the pack with what a shop pays for it", str(have))
+        left, mine.coins = mine.coins, 2000
+        again = next(i for i in app.read_shop(story.id, 0)["stock"]
+                     if (i["ref"], i["level"]) == (ref, level))
+        mine.coins = left
+        out.that(not again["better"] and not again["why_not"],
+                 "with one in the pack, another is not held out as better", str(again["helps"]))
+        out.that(any(f'"{ref}"' in json.dumps(k) for k in kept),
+                 "and the save has it at once", str(len(kept)))
+        sold: Any = app.trade(story.id, 0, app.Trading(ref=ref, sells=True))
+        out.that(sold["pack"] == [] and sold["gold"] == better["left"] + have.get("pays", 0),
+                 "and sold, the gold is there", str((sold["gold"], sold["pack"])))
+
+        dear = next(i for i in page["stock"] if i["why_not"])
+        story.campaign.control[2] = "human"
+        both = [h["slot"] for h in app.read_shop(story.id, 2)["heroes"]]
+        noes = [refused(lambda: app.trade(story.id, 0, app.Trading(
+                    ref=dear["ref"], level=dear["level"]))),
+                refused(lambda: app.read_shop(story.id, 1)),
+                refused(lambda: app.trade(story.id, 1, app.Trading(ref=ref, level=level)))]
+        story.campaign.control[:] = ["ai"] * 3
+        nobody = wire.state(story)["shop"]
+        story.campaign.control[0] = "human"
+        story.campaign.scene = "b"
+        gone = [wire.state(story)["shop"], refused(lambda: app.read_shop(story.id, 0)),
+                refused(lambda: app.trade(story.id, 0, app.Trading(ref=ref, level=level)))]
+        out.that(both == [0, 2] and noes[0] == f"409 {dear['why_not']}"
+                 and all(n == "409 This hero looks after their own gold." for n in noes[1:]),
+                 "a refusal is told in the words on the card, and a companion's gold is "
+                 "their own", str((both, noes)))
+        out.that(nobody == "" and gone == ["", *["409 There is no shop here now."] * 2],
+                 "no shop is on the page where there is none, or nobody to shop for",
+                 str((nobody, gone)))
+
+
 def the_page_says_what_a_hero_may_wear(out: Result) -> None:
     """The page about a hero's gear: names, printed rules, what comes off and what cannot
     go on, for the player's own hero to change and between two scenes only. #2156."""
@@ -196933,6 +197037,10 @@ DRIVERS = {
     "raise_page": (
         the_page_brings_back_the_dead,
         "the player's hero is raised if it can be done, and a companion if they say so (#2201)",
+    ),
+    "shop_page": (
+        the_shop_page_says_what_a_hero_can_buy,
+        "a shop's page: what the hero can buy first, and why not for the rest (#2215)",
     ),
     "gear_page": (
         the_page_says_what_a_hero_may_wear,
