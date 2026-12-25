@@ -137,19 +137,11 @@ def _rogue_weapon(world: World, eid: int) -> bool:
 
 
 def _rogue_missile(world: World, eid: int) -> bool:
-    """"A crossbow, a light thrown weapon, or a sling."
-
-    The engine's weapons carry no thrown flag -- what a thrown one has is a
-    `ranged` band -- so a light blade counts only when it has one, the
-    reading `level_7.py` settled.
-    """
+    """"A crossbow, a light thrown weapon, or a sling", in either hand."""
     gear = world.get(eid, Gear)
-    weapon = gear.main if gear else None
-    if weapon is None:
-        return False
-    return weapon.group in MISSILE_GROUPS or (
-        weapon.is_light_blade and weapon.ranged is not None
-    )
+    return bool(gear) and any(
+        w.group in MISSILE_GROUPS or "light thrown" in w.properties
+        for w in gear.held)
 
 
 def _sling(world: World, eid: int) -> bool:

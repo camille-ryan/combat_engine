@@ -52698,10 +52698,10 @@ def a_weapons_range_is_a_field_a_row_can_write(out: Result) -> None:
     if held is None:
         return
     was = held.ranged
-    out.that(was != (10, 20),
+    out.that(was != (15, 25),
              "whose printed range is not the one about to be written",
              f"{was}")
-    out.that(c.weapon_range(ranged=(10, 20), ref=held.ref, on=me) == 1,
+    out.that(c.weapon_range(ranged=(15, 25), ref=held.ref, on=me) == 1,
              "one weapon is re-ranged when asked by ref")
     # **Re-read from `gear.weapons`, not through the object captured above.**
     # This line used to assert `held.ranged`, which only ever worked because
@@ -52711,7 +52711,7 @@ def a_weapons_range_is_a_field_a_row_can_write(out: Result) -> None:
     # stale object is exactly the hazard that issue's comment flags, and the
     # caller it caught was this driver.
     now = next((w for w in gear.weapons if w.ref == held.ref), None)
-    out.that(now is not None and now.ranged == (10, 20),
+    out.that(now is not None and now.ranged == (15, 25),
              f"and the field says so ({was} -> "
              f"{now.ranged if now else None}), read off the creature's gear"
              " rather than off the object the verb replaced")
@@ -74357,7 +74357,8 @@ def three_context_keys_where_one_word_served_four(out: Result) -> None:
     was = (c.reach(ref="mba"), c.reach(ref="rba"))
     c.as_ranged(5, on=me, until=When.EONT)
     now = (c.reach(ref="mba"), c.reach(ref="rba"))
-    out.that(was == (1, 10), "a melee basic reaches 1 and a ranged one 10",
+    # A hand crossbow, 10/20: the long range is in reach too. #2151.
+    out.that(was == (1, 20), "a melee basic reaches 1 and a ranged one 20",
              f"{was}")
     out.that(now[0] == 5,
              "`c.as_ranged(5)` lengthens the MELEE line to 5, asked through"
@@ -110067,7 +110068,7 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
         lambda c, _scene, what: dice(c, twice.scene("a"), what))
     visits = []
     try:
-        for seed in range(1, 13):
+        for seed in range(1, 25):
             mine = run_mod.begin(twice, seed=seed)
             mine.scene, mine.fled = "b", {"a": {"zz one": [999, 999]}}
             first = run_mod.step(mine, twice, record=False)
@@ -124104,10 +124105,15 @@ def cover_ignored_and_what_is_left_capped(out: Result) -> None:
     #: needed to tell a narrowing from a blanket.
     NAMED, OTHER = "p10766", "p999"
 
+    #: Its hero starts with no such feat. A board for `ROW` does, and holds a hand
+    #: crossbow, so there the feat is already on. #2151.
+    PLAIN = "f2459"
+
     def armed(*, sling: bool = True) -> tuple[Any, int, int]:
-        world, me, _ = _board(ROW, 1)
+        world, me, _ = _board(PLAIN, 1)
+        gear = must(world.get(me, Gear), "the character has gear")
+        gear.weapons[:] = [w for w in gear.weapons if w.group != "crossbow"]
         if sling:
-            gear = must(world.get(me, Gear), "the character has gear")
             arm = _replace(next(
                 w for w in chargen.PRINTED.values() if w.group == "sling"))
             gear.weapons.append(arm)
@@ -124164,7 +124170,7 @@ def cover_ignored_and_what_is_left_capped(out: Result) -> None:
     # Differences rather than absolutes, since the board contributes a
     # constant of its own to every one of these and it cancels.
     def shot(*, armed: bool, grade: str) -> int:
-        world, me, _ = _board(ROW, 1)
+        world, me, _ = _board(PLAIN, 1)
         gear = must(world.get(me, Gear), "the character has gear")
         arm = _replace(next(
             w for w in chargen.PRINTED.values() if w.group == "sling"))
@@ -187705,10 +187711,10 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     tries: list[tuple[str, int]] = []
     real = run_mod._obstacle_try
 
-    def watched(encounter, scene, floor, actor, step, *rest) -> None:  # noqa: ANN001, ANN002
+    def watched(encounter, scene, floor, actor, step, *rest, **more) -> None:  # noqa: ANN001, ANN002, ANN003
         before = len(step.obstacle_rolls)
         at = encounter.world.get(actor, Position)
-        real(encounter, scene, floor, actor, step, *rest)
+        real(encounter, scene, floor, actor, step, *rest, **more)
         for _who, what, _skill, _ok in step.obstacle_rolls[before:]:
             band = area(encounter.world, "west" if "west" in what else "east")
             tries.append((what, min(distance(at.square, sq) for sq in band)))
