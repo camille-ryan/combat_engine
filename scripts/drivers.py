@@ -149347,7 +149347,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         """One fight, with what the board held as each group walked on."""
         seen: list[dict] = []
 
-        def spy(world, encounter, waves, round_now):  # noqa: ANN001, ANN202
+        def spy(world, encounter, waves, round_now, *rest):  # noqa: ANN001, ANN002, ANN202
             foes_now = [e for e in run_mod._enemy_eids(world)]
             state = {
                 "round": world.round,
@@ -149356,7 +149356,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
                             if who.ref.startswith("c:") and hurt(world, e)),
                 "clear": encounter.winner is Team.PC,
             }
-            came = real(world, encounter, waves, round_now)
+            came = real(world, encounter, waves, round_now, *rest)
             if came:
                 fresh = [e for e in run_mod._enemy_eids(world)
                          if e not in foes_now]
