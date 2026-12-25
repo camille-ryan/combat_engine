@@ -18,11 +18,13 @@ perfectly correct and the page ignored it.
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextlib
 import itertools
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -33,6 +35,9 @@ from pathlib import Path
 from combat_engine.engine.grid import distance
 
 ROOT = Path(__file__).resolve().parents[1]
+#: The stories played here, away from the ones somebody is playing.
+STORIES = tempfile.mkdtemp(prefix="browser-stories-")
+atexit.register(shutil.rmtree, STORIES, ignore_errors=True)
 
 
 def free_port() -> int:
@@ -59,7 +64,8 @@ class Server:
              "db.NAMES = pathlib.Path('no-such-file'); "
              f"uvicorn.run('combat_engine.api.app:app', port={self.port}, "
              "log_level='warning')"],
-            cwd=ROOT, env=dict(os.environ) if self.names else {**os.environ, "CE_NAMES": "off"},
+            cwd=ROOT, env={**os.environ, "CE_OPEN": STORIES,
+                           **({} if self.names else {"CE_NAMES": "off"})},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             # **Its own process group, so teardown can reach the server.**
             # `self.proc` is the `uv` wrapper, not uvicorn -- terminating it
@@ -1155,6 +1161,18 @@ def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
     button("Rest").click()
     check.that(_became(page, lambda: page.locator(".line").count() > said),
                "and a short rest says what it did")
+    mine = f"{page.url.split('story=')[1]}.json"
+    check.that((Path(STORIES) / mine).exists() and not (ROOT / "saves/open" / mine).exists(),
+               "what is played here is not kept among anybody's own stories", mine)
+    # In a tab nobody listens to: this 404 is meant.
+    lost = page.context.browser.new_page()
+    lost.goto(f"{page.url.split('?')[0]}?story=000000000000")
+    said = lost.locator("#start-why")
+    check.that(_became(lost, lambda: "That story is gone" in said.inner_text())
+               and lost.locator("#start").is_visible(),
+               "a story no longer kept is said to be gone, and a new one can start",
+               said.inner_text())
+    lost.close()
 
 
 def _check_line_names(page, check: Checks) -> None:  # noqa: ANN001

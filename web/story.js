@@ -470,8 +470,12 @@ function open(st) {
 /** Back from making a hero, or from a reload. */
 async function resume(id) {
   const res = await fetch(`/api/story/${encodeURIComponent(id)}`);
-  if (res.ok) open(await res.json());
-  else $("settings").hidden = false;
+  if (res.ok) {
+    open(await res.json());
+    return;
+  }
+  $("settings").hidden = false;
+  if (res.status === 404) $("start-why").textContent = "That story is gone. Only the newest 30 are kept.";
 }
 
 /**

@@ -38,6 +38,7 @@ words stay. #1945.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import uuid
@@ -154,8 +155,10 @@ class Story:
 #: Every campaign this process is holding. Same shape as `session.SESSIONS`.
 STORIES: dict[str, Story] = {}
 
-#: Where each is kept, so a restart does not end it, and how many. #2025.
-KEPT, KEEP = saves.SAVES / "open", 30
+#: Where each is kept, so a restart does not end it, and how many. #2025. A check that
+#: starts a server names a folder of its own: the oldest story goes to make room, and
+#: that one may be somebody's game.
+KEPT, KEEP = Path(os.environ.get("CE_OPEN") or saves.SAVES / "open"), 30
 
 
 def keep(story: Story, *, making: bool = False) -> None:
