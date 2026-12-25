@@ -19,7 +19,7 @@
 // existed: who wrote a line governs how much a reader should trust it, and
 // the page is where that has to be visible.
 
-import { openGear } from "./gear.js";
+import { openFind, openGear } from "./gear.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onRestart } from "./restart.js";
 
@@ -265,6 +265,24 @@ function drawTally(now) {
   $("tally").replaceChildren(row("Successes", now.done, now.needs, "won"), row("Misses", now.failed, now.limit, "lost"));
 }
 
+/** What the party found and the player may pick. It can wait. */
+function drawFinds(finds) {
+  $("finds").hidden = !finds.length;
+  const now = JSON.stringify([state.id, finds]);
+  if (now === state.finds) return;
+  state.finds = now;
+  $("finds").replaceChildren(...finds.map(({ at, name, says }) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "choice-button";
+    const head = document.createElement("b");
+    head.textContent = `Pick what ${name} found`;
+    b.append(head, says);
+    b.addEventListener("click", () => openFind(state.id, at, draw));
+    return b;
+  }));
+}
+
 /** The two rests, between scenes. What stops one is written beside it. After them, any
  * of the dead who were left and can still be brought back. */
 function drawRests(rests, raisable) {
@@ -321,6 +339,7 @@ function draw(st) {
   state.heroes = st.heroes;
   state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
+  drawFinds(st.finds || []);
   drawRests(st.rests, st.raisable || []);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);

@@ -2213,4 +2213,7 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .gear-change.down { color: #8a2f1c; }
 .gear-note, .gear-said { margin-bottom: 0.7rem; font-size: 0.9rem; }
 .gear-said { padding: 0.5rem 0.7rem; background: #5a3a1c; border-left: 4px solid var(--gold); }
+.gear-bar { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; align-items: center; margin-bottom: 0.9rem; }
+.gear-bar input, .gear-bar select { padding: 0.3rem 0.5rem; font: inherit; }
+.finds { margin: 0.8rem 0; display: flex; flex-wrap: wrap; gap: 0.7rem; }
 @media (max-width: 700px) { .gear-both { grid-template-columns: 1fr; } }

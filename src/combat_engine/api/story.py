@@ -626,6 +626,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             ask_human=ask,
             choose=_chooser(story),
             later=True,
+            picks=True,
             may_end=may_end,
             watch=watch,
             narrate=narrate,
@@ -692,6 +693,15 @@ def dressing(story: Story) -> bool:
                 or (story.over and story.campaign.ended != "module"))
 
 
+def _told(ref: str) -> dict[str, Any]:
+    """An item's name and what it does: its printed rules, and what a critical hit adds."""
+    row = game().execute("SELECT crit FROM item WHERE ref = ?", (ref,)).fetchone()
+    lines = [line for line in map(printed_rules, chargen._blocks_of(ref)) if line]
+    if row and row["crit"] and row["crit"] != "None":
+        lines.append(f"Critical hit: {row['crit']}")
+    return {"name": printed_name(ref) or ref, "does": lines}
+
+
 def gear(story: Story, slot: int) -> dict[str, Any]:
     """What this hero wears and carries, with names and the printed rules. #2156."""
     if not dressing(story):
@@ -699,9 +709,7 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
     page = wear.page(story.campaign, slot)
 
     def told(item: dict[str, Any]) -> dict[str, Any]:
-        lines = map(printed_rules, chargen._blocks_of(item["ref"]))
-        return {**item, "name": printed_name(item["ref"]) or item["ref"],
-                "does": [line for line in lines if line]}
+        return {**item, **_told(item["ref"])}
 
     pack = [{**told(item), "label": _WORN[game().execute(
                  "SELECT slot FROM item WHERE ref = ?", (item["ref"],)).fetchone()["slot"]],
@@ -735,6 +743,57 @@ def change_gear(story: Story, slot: int, ref: str, place: str) -> None:
     except RuntimeError as exc:
         raise ValueError("Gear is for between two scenes.") from exc
     if why[0]:
+        raise ValueError(why[0])
+
+
+def finds(story: Story) -> list[dict[str, Any]]:
+    """What the player may still pick, between scenes. It can wait: the save keeps it."""
+    return wear.waiting(story.campaign) if dressing(story) else []
+
+
+def _find(story: Story, at: int) -> dict[str, Any]:
+    one = next((f for f in finds(story) if f["at"] == at), None)
+    if one is None:
+        raise ValueError("There is nothing to pick now.")
+    return one
+
+
+def pick_page(story: Story, at: int) -> dict[str, Any]:
+    """Everything this find may be, best first, with names and the printed rules. #2216."""
+    one = _find(story, at)
+    heroes = [who[:1].upper() + who[1:] for who in (
+        story.campaign.persona(i).name for i in range(len(story.campaign.party.sheets)))]
+    return {**one, "name": heroes[one["slot"]], "open": len(story.campaign.picks),
+            "heroes": [{"slot": i, "name": who} for i, who in enumerate(heroes)
+                       if not story.campaign.party.sheets[i].down],
+            "items": [{**item, **_told(item["ref"]),
+                       "label": _WORN[item["place"]],
+                       "helps": [heroes[i] for i in item["helps"]]}
+                      for item in wear.pick_list(story.campaign, at)]}
+
+
+def pick_find(story: Story, at: int, ref: str, slot: int, count: int) -> None:
+    """The player picks what a find is, and who carries it. `count` is how many were open
+    on the page: numbers move up after a pick, and a second click must not take the next."""
+    _find(story, at)
+    if count != len(story.campaign.picks):
+        raise ValueError("That one has been picked already.")
+    why: list[str] = []
+
+    def body() -> None:
+        try:
+            line = run_mod.pick(story.campaign, at, ref, slot)
+        except ValueError as exc:
+            why.append(str(exc))
+            return
+        story.seen(line, story.campaign.scene or "")
+        keep(story)
+
+    try:
+        story.gate.run(body)
+    except RuntimeError as exc:
+        raise ValueError("There is nothing to pick now.") from exc
+    if why:
         raise ValueError(why[0])
 
 
@@ -857,6 +916,7 @@ def state(story: Story) -> dict[str, Any]:
         "rests": rests(story),
         "dressing": dressing(story),
         "raisable": raisable(story),
+        "finds": finds(story),
         "challenge": story.challenge,
         "moment": story.moment,
         "fight": _fight_now(question),

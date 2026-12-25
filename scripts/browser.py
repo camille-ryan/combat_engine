@@ -866,6 +866,66 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: not box.is_visible()), "and Escape shuts it")
 
 
+def _check_find(page, check: Checks) -> None:  # noqa: ANN001
+    """The player picks what a find is, where the book leaves it open. #2216."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "f", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}],
+                 # Enough for every hero to get at least one, the player's too.
+                 "treasure": {"finds": [{"level": 7, "of": ["weapon", "implement"],
+                                         "rarity": "Common", "count": 12}]}},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+        story = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={story}")
+        finds = page.locator("#finds button")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        none = finds.count()
+        page.click("#advance")
+        _became(page, lambda: finds.count() > 0, 15000)
+        read = lambda: page.request.get(f"{base}/api/story/{story}").json()  # noqa: E731
+        held = read()["finds"]
+        check.that(none == 0 and finds.count() == len(held) > 0
+                   and held[0]["says"] in finds.first.inner_text(),
+                   "what the party found and may pick stands between scenes", str(held))
+        if not held:
+            return
+        full = page.request.get(f"{base}/api/story/{story}/finds/0").json()
+        finds.first.click()
+        box = page.locator("#gear")
+        cards = box.locator(".gear-item")
+        shown = box.locator(".gear-item:visible")
+        _became(page, lambda: cards.count() > 0)
+        cannot = next(i for i in full["items"] if i["why_not"])
+        gone = box.locator(f'.gear-item[data-ref="{cannot["ref"]}"]')
+        check.that([c.get_attribute("data-ref") for c in cards.all()]
+                   == [i["ref"] for i in full["items"]]
+                   and "Better than what they use now" in cards.first.inner_text()
+                   and cannot["why_not"] in gone.inner_text()
+                   and gone.get_by_role("button").is_enabled(),
+                   "all it may be is there, the best first, with why one can't be used",
+                   cards.first.inner_text()[:300])
+        word = full["items"][-1]["name"]
+        box.get_by_role("searchbox").fill(word.upper())
+        some = _became(page, lambda: 0 < shown.count() < len(full["items"]))
+        box.get_by_role("searchbox").fill("zzzz")
+        check.that(some and _became(page, lambda: shown.count() == 0)
+                   and "Nothing here has that word" in box.inner_text(),
+                   "a word finds the ones that have it", str(shown.count()))
+        box.get_by_role("searchbox").fill("")
+        friend = full["heroes"][2]
+        box.get_by_role("combobox").select_option(str(friend["slot"]))
+        cards.first.get_by_role("button").click()
+        check.that(_became(page, lambda: not box.is_visible() and finds.count() == len(held) - 1)
+                   and f"{friend['name']} takes" in page.locator("#transcript").inner_text(),
+                   "one picked for a friend goes to them, and the page says so",
+                   box.inner_text()[:200] if box.is_visible() else str(finds.count()))
+
+
 def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks which door to take once a room is over. #1795."""
     base = page.url.split("/story.html")[0]
@@ -1241,6 +1301,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_gate(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)
+    _check_find(page, check)
     _check_doors(page, check)
     for look in (_check_ending, _check_tries):
         _open_story(page, page.url.split("/story.html")[0])

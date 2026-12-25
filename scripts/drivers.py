@@ -104832,6 +104832,95 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
                  "between two adventures they may, and not once all is lost", str(ended))
 
 
+def the_page_lets_a_player_pick_a_find(out: Result) -> None:
+    """Where the book leaves a find open, the player picks it between scenes, for whom they
+    like. It waits for them, over a restart too, and one pick takes one find. #2216."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.api.wire import names_enabled
+
+    nobody: Any = lambda _story: None  # noqa: E731
+
+    def refused(call: Any) -> str:
+        try:
+            call()
+        except app.HTTPException as exc:
+            return f"{exc.status_code} {exc.detail}"
+        return ""
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "p", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}],
+                 "treasure": {"finds": [{"level": 7, "of": ["weapon", "implement"],
+                                         "rarity": "Common", "count": 2}]}},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+        story = wire.start(str(path), seed=5, god=True)
+        sheets = story.campaign.party.sheets
+        for sheet in sheets[1:]:
+            sheet.finds = 9
+        out.that(wire.state(story)["finds"] == [], "with nothing found there is none to pick", "")
+        wire.advance(story)
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        sheets = story.campaign.party.sheets
+        now = wire.state(story)["finds"]
+        out.that([(f["at"], f["slot"]) for f in now] == [(0, 0), (1, 0)]
+                 and "up to level 7" in now[0]["says"] and not story.gate.busy,
+                 "two open finds wait for the player, and hold nothing up", str(now))
+        page: Any = app.read_find(story.id, 0)
+        items = page["items"]
+        best = items[0]
+        cannot = next(i for i in items if i["why_not"])
+        out.that(len(items) > 20 and best["helps"][0] == page["name"]
+                 and page["heroes"][0] == {"slot": 0, "name": page["name"]}
+                 and len(page["heroes"]) == 4 and page["open"] == 2
+                 and best["label"] in ("Weapon", "Implement")
+                 and (not names_enabled() or (best["name"] != best["ref"]
+                      and any(i["does"] for i in items)))
+                 and next(i for i in items if i["ref"] == "i2988")["does"][-1:]
+                 == ["Critical hit: +1d12 damage per plus"]
+                 and not any("None" in line for i in items for line in i["does"]),
+                 "the page has all it may be, by name, with its rules and whom it helps",
+                 f"{len(items)} {best}")
+        with patch.object(type(story.gate), "working", True):
+            out.that(wire.state(story)["finds"] == []
+                     and refused(lambda: app.read_find(story.id, 0)).startswith("409"),
+                     "none is picked while a scene is played", "")
+
+        def pick(ref: str, slot: int, count: int, at: int = 0) -> str:
+            return refused(lambda: app.pick_find(
+                story.id, at, app.Picked(ref=ref, slot=slot, open=count)))
+
+        lines = len(story.lines)
+        bad = [pick("i1052", 0, 2), pick(best["ref"], 9, 2), pick(best["ref"], 0, 2, at=5)]
+        out.that(all(b.startswith("409 ") for b in bad) and len(story.campaign.picks) == 2
+                 and len(story.lines) == lines and not any(s.carried for s in sheets),
+                 "what is not on the list, and a hero who is not there, are refused", str(bad))
+        why = pick(best["ref"], 0, 2)
+        again = pick(best["ref"], 0, 2)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())["campaign"]
+        out.that(why == "" and "picked already" in again and len(kept["picks"]) == 1
+                 and sheets[0].carried.get(best["ref"]) == 1 and len(story.lines) == lines + 1
+                 and best["ref"] in [i["ref"] for i in app.read_gear(story.id, 0)["pack"]],
+                 "a pick goes in the pack and is written down, and a second click takes no other",
+                 f"{why} | {again} | {sheets[0].carried}")
+        out.that(pick(cannot["ref"], 2, 1) == ""
+                 and sheets[2].carried.get(cannot["ref"], 0)
+                 + sum(k["ref"] == cannot["ref"] for k in sheets[2].kit) == 1
+                 and cannot["ref"] not in sheets[0].carried
+                 and wire.state(story)["finds"] == [],
+                 "one the hero can't use may be given to a friend", str(sheets[2].carried))
+
+
 def the_page_brings_back_the_dead(out: Result) -> None:
     """The player's last hero is raised at once by a party that can, or the story says why
     not. About a companion the player is asked, once. #2198, #2201."""
@@ -194852,6 +194941,10 @@ DRIVERS = {
     "spent_strike": (
         a_spent_strike_leaves_the_forecast,
         "the damage shown forgets a strike that has been used (#2174)",
+    ),
+    "find_page": (
+        the_page_lets_a_player_pick_a_find,
+        "a player picks what an open find is, once, and who carries it (#2216)",
     ),
     "raise_page": (
         the_page_brings_back_the_dead,

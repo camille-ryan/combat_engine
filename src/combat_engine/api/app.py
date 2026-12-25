@@ -928,6 +928,33 @@ def raise_story(story_id: str, body: Raise) -> dict:
     return story_mode.state(made)
 
 
+class Picked(BaseModel):
+    """What a find is, who carries it, and how many finds were open on the page."""
+
+    ref: str
+    slot: int
+    open: int
+
+
+@app.get("/api/story/{story_id}/finds/{at}")
+def read_find(story_id: str, at: int) -> dict:
+    """All that an open find may be. #2216."""
+    try:
+        return story_mode.pick_page(_story(story_id), at)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/story/{story_id}/finds/{at}")
+def pick_find(story_id: str, at: int, body: Picked) -> dict:
+    made = _story(story_id)
+    try:
+        story_mode.pick_find(made, at, body.ref, body.slot, body.open)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
 def _hero_of(story_id: str, slot: int) -> story_mode.Story:
     made = _story(story_id)
     if not 0 <= slot < len(made.campaign.party.sheets):

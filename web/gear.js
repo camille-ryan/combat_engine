@@ -1,5 +1,6 @@
 /**
- * What a hero wears, and what in the pack could go on. #2156.
+ * What a hero wears, and what in the pack could go on. #2156. And what a find is, where
+ * the book lets the player pick. #2216.
  *
  * Every rule is the server's: what goes where, why not, what comes off, and the numbers
  * before and after. Nothing is left out of the pack because it cannot be worn; it is
@@ -15,11 +16,28 @@ document.body.append(box);
 box.addEventListener("click", (ev) => { if (ev.target === box) box.close(); });
 
 let at = "";
+let show = draw;
 let busy = false;
 
 /** Open the panel for one hero of a story. */
 export async function openGear(story, slot) {
   at = `/api/story/${story}/heroes/${slot}/gear`;
+  show = draw;
+  await opened();
+}
+
+/** Open the list of what a find may be. `picked` gets the story after a pick. */
+export async function openFind(story, find, picked) {
+  at = `/api/story/${story}/finds/${find}`;
+  show = (page) => {
+    if (page.items) { drawFind(page); return; }
+    box.close();
+    picked(page);
+  };
+  await opened();
+}
+
+async function opened() {
   clear(box);
   box.append(div("gear-wait", "Opening the pack\u2026"));
   if (!box.open) box.showModal();
@@ -35,7 +53,7 @@ async function ask(change) {
     const res = await fetch(at, change && {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
     });
-    if (res.ok) draw(await res.json());
+    if (res.ok) show(await res.json());
     else said(await refusal(res, at));
   } catch {
     said("The game did not answer. Try again.");
@@ -100,11 +118,44 @@ function packed(item, yours) {
   return card;
 }
 
-function draw(page) {
-  const from = box.scrollTop;
+function drawFind(page) {
   clear(box);
+  const [top, shut] = heading(`What did ${page.name} find?`);
+  const bar = div("gear-bar");
+  const seek = document.createElement("input");
+  seek.type = "search";
+  seek.placeholder = "Look for a word";
+  seek.setAttribute("aria-label", "Look for a word");
+  const who = document.createElement("select");
+  who.append(...page.heroes.map((h) => new Option(h.name, h.slot)));
+  who.value = page.slot;
+  const label = document.createElement("label");
+  label.append("Give it to ", who);
+  bar.append(seek, label);
+  const none = div("gear-none", "Nothing here has that word.");
+  const cards = page.items.map((item) => {
+    const card = div(`gear-item${item.why_not ? " gear-not" : ""}`);
+    card.dataset.ref = item.ref;
+    card.append(div("gear-name", called(item)), div("gear-where", `${item.label}, level ${item.level}`), ...rules(item));
+    if (item.helps.length) card.append(div("gear-change up", `Better than what they use now: ${item.helps.join(", ")}`));
+    if (item.why_not) card.append(div("gear-why", `${page.name}: ${item.why_not}`));
+    card.append(button("Pick this", item.name, () => ask({ ref: item.ref, slot: Number(who.value), open: page.open })));
+    return card;
+  });
+  const sift = () => {
+    const word = seek.value.trim().toLowerCase();
+    for (const card of cards) card.hidden = !card.textContent.toLowerCase().includes(word);
+    none.hidden = cards.some((card) => !card.hidden);
+  };
+  seek.addEventListener("input", sift);
+  sift();
+  box.append(top, div("gear-note", `${page.says} The best for ${page.name} come first.`), bar, ...cards, none);
+  shut.focus({ preventScroll: true });
+}
+
+function heading(words) {
   const head = document.createElement("h2");
-  head.textContent = `What ${page.name} wears`;
+  head.textContent = words;
   const shut = document.createElement("button");
   shut.type = "button";
   shut.className = "gear-close";
@@ -112,6 +163,13 @@ function draw(page) {
   shut.addEventListener("click", () => box.close());
   const top = div("gear-head");
   top.append(head, shut);
+  return [top, shut];
+}
+
+function draw(page) {
+  const from = box.scrollTop;
+  clear(box);
+  const [top, shut] = heading(`What ${page.name} wears`);
   const wearing = div("gear-worn");
   wearing.append(...page.places.map((p) => worn(p, page.yours)));
   const pack = div("gear-pack");
