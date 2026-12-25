@@ -443,7 +443,9 @@ def _play_story(page) -> None:  # noqa: ANN001
     for _ in range(200):
         if page.locator("#over").is_visible():
             break
-        if page.locator("#asking").is_visible():
+        if page.locator("#end-scene").is_visible():
+            page.click("#end-scene")
+        elif page.locator("#asking").is_visible():
             page.fill("#speech", "I look around.")
             page.click("#send")
         elif page.locator("#choices button:enabled").count():
@@ -512,7 +514,9 @@ def _check_tries(page, check: Checks) -> None:  # noqa: ANN001
         if buttons.count():
             break
         early.append(page.locator("#tally").is_visible())
-        if page.locator("#asking").is_visible():
+        if page.locator("#end-scene").is_visible():
+            page.click("#end-scene")
+        elif page.locator("#asking").is_visible():
             page.fill("#speech", "I look around.")
             page.click("#send")
         elif page.locator("#advance").is_visible():

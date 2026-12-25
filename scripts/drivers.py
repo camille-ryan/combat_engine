@@ -101964,7 +101964,9 @@ def a_level_is_asked_for_once_the_scene_is_kept(out: Result) -> None:
             if asked is not None and asked.kind == "level":
                 break
             if asked is not None:
-                story.gate.answer_free({"speech": "I look around", "doing": ""})
+                # A talk goes on until the player ends it, where it may end. #1765.
+                story.gate.answer_free(0 if asked.options else
+                                       {"speech": "I look around", "doing": ""})
             else:
                 wire.advance(story)
         asked = story.gate.question
