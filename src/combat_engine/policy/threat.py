@@ -749,7 +749,8 @@ def _pose_the_feature(w: Any, me: int, ref: str) -> None:
 
 
 #: A held weapon by ref, and which half of a "Melee or Ranged" line it is used for.
-#: `None` is what the creature would shoot with anyway. #2160.
+#: `""` is what the creature would use anyway, and `None` that for the first half. A
+#: shot priced as a swing had the wrong weapon's dice and reach. #2160, #2162.
 Arm = tuple[str, int] | None
 
 

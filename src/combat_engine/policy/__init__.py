@@ -354,7 +354,7 @@ def features(
         # a free attack. Without this a wizard happily stands in melee and
         # fires across the room all fight.
         f["provokes_now"] = float(
-            (p.provokes_on(action.branch) if action.weapon else p.provokes)
+            p.provokes_on(action.branch)
             and any(_adjacent(world, actor, e) for e in enemies(world, actor))
         )
         # **Avoidably**, which is the distinction a flat penalty cannot draw.
@@ -408,7 +408,7 @@ def features(
         chances = [c for t in action.targets
                    if not _is_down(world, t)
                    and (c := p.hit_chance(
-                       world, actor, t, action.branch if action.weapon else 0,
+                       world, actor, t, action.branch,
                        weapon=action.weapon)) is not None]
         if chances:
             f["hit_chance"] = sum(chances) / len(chances)

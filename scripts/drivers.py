@@ -154963,6 +154963,16 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     gear.stowed = {knife.ref}
     out.that([a.weapon for a in shots("rba")] == [""],
              "nor with the dagger on the belt: one weapon is the one entry it was")
+    gear.stowed = {bow.ref}
+    world.need(me, Budget).standard = 1
+    lone = slot(1, "")
+    out.that(mind.weighed(world, enc, me, lone).get("hit_chance")
+             == get("p971").hit_chance(world, me, foe, 1),
+             "**one that can only be thrown is still a throw to the AI** (#2162)")
+    place(world, foe, (6, 5))
+    out.that([bool(mind.weighed(world, enc, me, slot(half, "")).get("provokes_now"))
+              for half in (0, 1)] == [False, True],
+             "and thrown beside a foe it gives a free swing, where a stab does not")
 
 
 def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:

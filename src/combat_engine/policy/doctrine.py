@@ -1733,7 +1733,7 @@ def doctrine_features(
     worse_off = 0.0
     blind = mindless(world, actor)
     if action.ref:
-        arm = (action.weapon, action.branch) if action.weapon else None
+        arm = (action.weapon, action.branch) if action.weapon or action.branch else None
         laid = T.row_effects(world, actor, action.ref, arm)
         for t, share in _aimed(world, actor, action):
             theirs = world.get(t, Side)
@@ -1951,8 +1951,7 @@ def doctrine_features(
     # three times firing next to one.
     if action.ref and not f.get("threat_conceded"):
         p = get(action.ref)
-        if p is not None and (
-                p.provokes_on(action.branch) if action.weapon else p.provokes):
+        if p is not None and p.provokes_on(action.branch):
             standing = watchers(world, actor)
             if standing:
                 f["threat_conceded"] = conceded(world, actor, standing)
