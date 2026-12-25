@@ -3,7 +3,8 @@
 Camille said yes to measuring on 2026-12-24 (#314), and to 0.25 for two dead as a starting
 point. The game's AI does not change until Camille has seen the measured numbers.
 
-**What the days play**, written before any of them: the AI and the game of `e7f2b679`.
+**What the days play**, written before any of them: the AI and the game of `b2528fd1`,
+which is live since tonight.
 Seeds from 44,000,000, and the 500 new ones from 45,000,000. The tool is
 `scripts/prices.py`. A magic item's daily use is counted apart from a daily power.
 
