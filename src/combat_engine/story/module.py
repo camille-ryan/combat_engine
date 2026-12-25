@@ -1753,7 +1753,8 @@ class Scene:
 
     # -- combat ------------------------------------------------------------
     difficulty: str = "standard"
-    #: Overrides `difficulty` when the module prints a real XP figure.
+    #: Overrides `difficulty` when the module prints a real XP figure. On a skill
+    #: challenge, what winning it pays in place of the table's figure.
     xp: int = 0
     terrain: tuple[str, ...] = ()
     #: How much difficult terrain the party crosses getting here, from

@@ -3868,8 +3868,10 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
         # that it pays anyway, and `Scene.xp_if_lost` is that page's. #1931.
         earned.append(xp_mod.Award(
             "challenge", each=0,
-            total=xp_mod.for_challenge(level, scene.complexity),
-            why=f"complexity {scene.complexity} at level {level}",
+            # The page's own figure, for one that wins a fight by talking. #2237.
+            total=scene.xp or xp_mod.for_challenge(level, scene.complexity),
+            why="as printed" if scene.xp else
+                f"complexity {scene.complexity} at level {level}",
         ))
     if campaign.drama and made.played is not None:
         drama = xp_mod.drama(made.played, level)

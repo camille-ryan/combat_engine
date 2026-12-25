@@ -144244,6 +144244,28 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
              and 0 < paid[True, True] <= worth and paid[False, False] == 0,
              "a lost challenge pays only where the page says it does, and "
              "then in full", f"{paid} of {worth}")
+    # A page where four good answers mean there is no fight, and four bad ones
+    # start it. The sword is only for a party that talked him round. #2237.
+    def asked(wins: int) -> tuple[Any, ...]:
+        talk = mod.parse({
+            "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "skill_challenge", "complexity": 1, "failures": 4,
+                 "level": 4, "xp": 876, "on_failure": "b", "exits": ["c"],
+                 "treasure": {"coins": 40},
+                 "primary": [{"skill": "arcana", "dc": 1}, {"skill": "bluff", "dc": 90}]},
+                {"id": "b", "kind": "combat", "exits": ["c"], "foes": [
+                    {"name": "zz", "role": "brute"}]},
+                {"id": "c", "kind": "roleplay", "exits": []}]}, Path("<driver>"))
+        campaign = run_mod.begin(talk, seed=3)
+        had = campaign.found
+        step = run_mod.step(campaign, talk, record=False, choose=lambda run, _t: (
+            0, "arcana" if run.successes < wins else "bluff"))
+        return (step.challenge, step.next_id, campaign.found - had,
+                sum(s.xp - xp_mod.at(4) for s in campaign.party.sheets))
+    talks = [asked(4), asked(3)]
+    out.that(talks == [((4, 0, True), "c", 40, 876), ((3, 4, False), "b", 0, 0)],
+             "talking a foe round pays the fight's own XP and what he gives, and goes past "
+             "the fight; failing pays nothing and starts it", f"{talks}")
     told = [ln.shown for ln in played(0, xp_if_lost=True)[1].lines
             if "XP" in ln.shown]
     out.that(len(told) == 1 and told[0].endswith("for trying."),

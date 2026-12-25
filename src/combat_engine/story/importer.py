@@ -1185,6 +1185,12 @@ and still rolls exactly as it always did.
 `on_success` and `on_failure` are scene ids. Leave both empty if the adventure
 carries on regardless.
 
+**A page that has somebody ask, listen or bargain first, and fight only if that
+goes wrong, is two scenes.** The talk is a skill challenge: `on_failure` is the
+fight, `exits` go past it, and `xp` is what the page prints for the encounter.
+What he gives a party that wins him over is the talk's `treasure`, not the
+fight's.
+
 **A roleplay scene** -- this is where the adventure actually gets played, so
 it needs two things the page will give you if you look for them.
 
