@@ -104832,6 +104832,139 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
                  "between two adventures they may, and not once all is lost", str(ended))
 
 
+def the_page_brings_back_the_dead(out: Result) -> None:
+    """The player's last hero is raised at once by a party that can, or the story says why
+    not. About a companion the player is asked, once. #2198, #2201."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.story import raising
+
+    rooms = [{"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+              "doors": [{"to": "b", "says": "the red door"}, {"to": "c", "says": "the blue door"}]},
+             {"id": "b", "kind": "roleplay", "name": "B", "exits": ["c"]},
+             {"id": "c", "kind": "roleplay", "name": "C", "exits": []}]
+    step, bring_back = wire.run_mod.step, wire.run_mod.bring_back
+    nobody: Any = lambda _story: None  # noqa: E731
+
+    def played(slot: int, *, scroll: bool = True, then: str = "end") -> Any:
+        """The story after a first room in which this hero died, with 800 gold."""
+        def deadly(campaign: Any, *args: Any, **kwargs: Any) -> Any:
+            made = step(campaign, *args, **kwargs)
+            campaign.party.sheets[slot].max_hp = 30
+            campaign.party.sheets[slot].hp = -30
+            campaign.bury()
+            return made
+
+        story = wire.start(str(path), seed=5, god=True, on_death=then)
+        for sheet in story.campaign.party.sheets:
+            sheet.coins = 200
+        if scroll:
+            story.campaign.party.sheets[2].carried[raising.RITUAL] = 1
+        with patch.object(wire.run_mod, "step", deadly):
+            wire.advance(story)
+            for _ in range(20):
+                now = asking(story)
+                if now["kind"] != "say":
+                    break
+                wire.say(story, "I look around.", "")
+        return story
+
+    def asking(story: Any) -> dict[str, Any]:
+        return wire.state(story)["asking"] or {"kind": "", "prompt": "", "options": [{}]}
+
+    def yours(story: Any) -> list[bool]:
+        return [h["yours"] for h in wire.state(story)["heroes"]]
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "a", "scenes": rooms}))
+        story = played(0)
+        said = " ".join(line["text"] for line in story.lines)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(yours(story) == [True, False, False, False] and not story.over
+                 and asking(story)["kind"] == "door" and "opens their eyes" in said
+                 and sum(s.coins for s in story.campaign.party.sheets) == 300
+                 and not kept["bereft"] and not kept["campaign"]["dead"],
+                 "the player's last hero is brought back at once, and the story goes on",
+                 f"{yours(story)} {story.over} {asking(story)['kind']}")
+
+        story = played(0, scroll=False)
+        why = "a ritual that could bring"
+        out.that(story.over and story.campaign.ended == "hero" and why in story.lines[-1]["text"],
+                 "where nobody can, the story ends and says what was missing",
+                 story.lines[-1]["text"])
+        ask = asking(played(0, scroll=False, then="companion"))
+        out.that(ask["kind"] == "heir" and why in ask["prompt"],
+                 "or it says so where it asks whom to play now", ask["prompt"])
+
+        def late(campaign: Any, *args: Any) -> Any:
+            made = bring_back(campaign, *args)
+            campaign.scene, campaign.ended = "", "late"
+            return made
+
+        with patch.object(wire.run_mod, "bring_back", late):
+            story = played(0)
+        out.that(story.over and story.campaign.ended == "late" and asking(story)["kind"] == "",
+                 "a night too many for it ends the adventure as any other does",
+                 f"{story.over} {story.campaign.ended} {asking(story)['kind']}")
+
+        story = played(1)
+        ask = asking(story)
+        one = ask["options"][0]
+        out.that(ask["kind"] == "raise" and one["name"] in ask["prompt"]
+                 and (one["price"], one["purse"]) == (500, 800) and bool(one["by"])
+                 and "milestones" in one["penalty"] and len(yours(story)) == 3,
+                 "about a dead companion the player is asked, with the price and the penalty",
+                 str(ask))
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        out.that(asking(story) == ask, "a restart asks the same again", str(asking(story)))
+        # With doors the question about them would have brought this one along.
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "b", "scenes": rooms[1:]}))
+        plain = played(1)
+        before = asking(plain)
+        del wire.STORIES[plain.id]
+        out.that(before["kind"] == "raise"
+                 and asking(wire.reopen(plain.id, director=nobody)) == before,
+                 "in a room without doors as well", before["kind"])
+        app.say_story(story.id, app.Said(pick=7))
+        out.that(asking(story) == ask, "and so does an answer that is none", "")
+        app.say_story(story.id, app.Said(pick=1))
+        out.that(asking(story)["kind"] == "door" and story.campaign.dead[0].left,
+                 "left, the story goes on", asking(story)["kind"])
+        out.that(refused_raise(app, story) and wire.state(story)["raisable"] == [],
+                 "nobody is raised while another question waits", "")
+        app.say_story(story.id, app.Said(pick=0))
+        now = wire.state(story)
+        out.that(now["asking"] is None and [r["name"] for r in now["raisable"]] == [one["name"]],
+                 "nobody asks again, but it can still be done", f"{now['raisable']}")
+        app.raise_story(story.id, app.Raise(at=0))
+        out.that(asking(story) == ask, "who thinks again is asked the same", str(asking(story)))
+        app.say_story(story.id, app.Said(pick=0))
+        now = wire.state(story)
+        out.that(len(now["heroes"]) == 4 and yours(story) == [True, False, False, False]
+                 and now["raisable"] == [] and not story.over
+                 and refused_raise(app, story),
+                 "brought back, they stand with the others", f"{yours(story)}")
+
+
+def refused_raise(app: Any, story: Any) -> bool:
+    """Whether the page's call to raise the first of the dead is refused in words."""
+    try:
+        app.raise_story(story.id, app.Raise(at=0))
+    except app.HTTPException as exc:
+        return exc.status_code == 409 and "Nobody can be brought back" in exc.detail
+    return False
+
+
 def the_page_asks_which_door(out: Result) -> None:
     """A player is asked which way to go once a room is over, by what is seen of each
     door. The room it leads to is not told, and a restart asks again. #1795, #2180."""
@@ -194581,6 +194714,10 @@ DRIVERS = {
     "spent_strike": (
         a_spent_strike_leaves_the_forecast,
         "the damage shown forgets a strike that has been used (#2174)",
+    ),
+    "raise_page": (
+        the_page_brings_back_the_dead,
+        "the player's hero is raised if it can be done, and a companion if they say so (#2201)",
     ),
     "gear_page": (
         the_page_says_what_a_hero_may_wear,

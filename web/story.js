@@ -8,6 +8,7 @@
 //   GET  /api/story/{id}           where it is, and every line so far
 //   POST /api/story/{id}/advance   play the next scene
 //   POST /api/story/{id}/rest      stop between two scenes, for a while or a night
+//   POST /api/story/{id}/raise     ask again about one of the dead
 //   POST /api/story/{id}/say       the line the person typed
 //   POST /api/story/{id}/hero      a hero the story waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
@@ -126,7 +127,8 @@ function drawChoices(asked) {
   const fight = asked && asked.kind === "fight";
   const door = asked && asked.kind === "door";
   const heir = asked && asked.kind === "heir";
-  const on = Boolean(asked) && (hero || level || check || fight || door || heir || asked.kind === "choose");
+  const raise = asked && asked.kind === "raise";
+  const on = Boolean(asked) && (hero || level || check || fight || door || heir || raise || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
   const now = on ? JSON.stringify([asked, state.fight]) : "";
@@ -179,6 +181,16 @@ function drawChoices(asked) {
     hint.className = "choices-hint";
     hint.textContent = "Pick first. You can still rest, or stop for the night, before you go in.";
     $("choices").replaceChildren(...ways(false), ...behind, hint);
+    return;
+  }
+  if (raise) {
+    const [o] = asked.options;
+    const hint = document.createElement("p");
+    hint.className = "choices-hint";
+    hint.textContent = o.penalty;
+    $("choices").replaceChildren(
+      button(`Bring ${o.name} back`, `${o.by} can do it. It costs ${o.price} of the party's ${o.purse} gold. ${o.takes}`, () => answer({ pick: 0 })),
+      button("Not now", "You can still do it later, between scenes.", () => answer({ pick: 1 })), hint);
     return;
   }
   if (heir) {
@@ -253,10 +265,11 @@ function drawTally(now) {
   $("tally").replaceChildren(row("Successes", now.done, now.needs, "won"), row("Misses", now.failed, now.limit, "lost"));
 }
 
-/** The two rests, between scenes. What stops one is written beside it. */
-function drawRests(rests) {
+/** The two rests, between scenes. What stops one is written beside it. After them, any
+ * of the dead who were left and can still be brought back. */
+function drawRests(rests, raisable) {
   $("rests").hidden = !rests;
-  const now = JSON.stringify(rests);
+  const now = JSON.stringify([rests, raisable]);
   if (now === state.rests) return;
   state.rests = now;
   $("rests").replaceChildren(...(rests || []).flatMap(({ night, why }) => {
@@ -275,6 +288,16 @@ function drawRests(rests) {
     says.className = "rest-why";
     says.textContent = why;
     return [b, says];
+  }), ...raisable.map(({ at, name }) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `Bring ${name} back to life`;
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      state.rests = "";
+      draw(await call(`/api/story/${state.id}/raise`, { at }));
+    });
+    return b;
   }));
 }
 
@@ -297,7 +320,7 @@ function draw(st) {
   state.heroes = st.heroes;
   state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
-  drawRests(st.rests);
+  drawRests(st.rests, st.raisable || []);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);
   const mayEnd = typing && st.asking.options.length > 0;

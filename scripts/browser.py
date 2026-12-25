@@ -952,6 +952,44 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
                    "and one who makes a new hero is taken to the page for it",
                    f"{page.url} {sent}")
         page.unroute_all(behavior="wait")
+
+        # Whether to bring one back, which is put in as well. #2201.
+        sent.clear()
+
+        def mourned(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append({"to": route.request.url.rsplit("/", 1)[1],
+                             **route.request.post_data_json})
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            now = answer.json() | {"asking": None}
+            if not sent or sent[-1]["to"] == "raise":
+                now["asking"] = {"slot": 0, "kind": "raise", "options": [
+                    {"name": "Bo", "by": "Ada", "price": 500, "purse": 800,
+                     "takes": "It takes a night.", "penalty": "Bo will be weak at first."}],
+                    "prompt": "Bo is dead. Bring them back to life?"}
+            else:
+                now |= {"raisable": [{"at": 4, "name": "Bo"}],
+                        "rests": [{"night": False, "why": ""}]}
+            route.fulfill(response=answer, json=now)
+
+        page.route(re.compile(rf"/api/story/{story}(/say|/raise)?$"), mourned)
+        page.goto(f"{base}/story.html?story={story}")
+        ways = page.locator("#choices .choice-button")
+        _became(page, lambda: ways.count() == 2)
+        box = page.locator("#choosing").inner_text()
+        check.that(all(w in box for w in (
+                       "Bo is dead", "Ada can do it", "500 of the party's 800 gold",
+                       "It takes a night.", "weak at first", "Not now")),
+                   "a player is asked whether to bring one of the dead back, and at what price",
+                   box)
+        ways.last.click()
+        again = page.locator("#rests button", has_text="Bring Bo back to life")
+        if _became(page, lambda: again.count() == 1):
+            again.click()
+        check.that(_became(page, lambda: ways.count() == 2) and sent == [
+                       {"to": "say", "pick": 1}, {"to": "raise", "at": 4}],
+                   "and one who says no can think again between scenes", str(sent))
+        page.unroute_all(behavior="wait")
         page.goto(f"{base}/story.html?story={story}")
 
 

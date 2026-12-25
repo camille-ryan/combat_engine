@@ -835,6 +835,12 @@ class Wearing(BaseModel):
     place: str
 
 
+class Raise(BaseModel):
+    """Which of the dead, as `raisable` numbers them."""
+
+    at: int
+
+
 class Rest(BaseModel):
     night: bool = False
 
@@ -911,6 +917,17 @@ def rest_story(story_id: str, body: Rest) -> dict:
     return story_mode.state(made)
 
 
+@app.post("/api/story/{story_id}/raise")
+def raise_story(story_id: str, body: Raise) -> dict:
+    """Ask again about one of the dead whom the player had left. #2201."""
+    made = _story(story_id)
+    try:
+        story_mode.raise_dead(made, body.at)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
 def _hero_of(story_id: str, slot: int) -> story_mode.Story:
     made = _story(story_id)
     if not 0 <= slot < len(made.campaign.party.sheets):
@@ -961,7 +978,7 @@ def say_story(story_id: str, body: Said) -> dict:
     asked = made.gate.question
     if asked is None or asked.kind == "hero":
         raise HTTPException(409, "nothing is waiting for a line")
-    picks = asked.kind in ("choose", "try", "fight", "door", "heir")
+    picks = asked.kind in ("choose", "try", "fight", "door", "heir", "raise")
     ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
     if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")
