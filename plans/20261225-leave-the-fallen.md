@@ -36,6 +36,20 @@ It changes the monsters only: a monster at 0 is dead, so heroes have nobody to l
    **The first must drop below 2%.** The second is left as it is on purpose, and may even
    grow. This plan first said "all of it below 8%", which the second alone goes past, so
    that line was wrong and is replaced here. Wins are shown, but 20 fights can't judge them.
+   **What it said.** 20 fights each, all on the same code otherwise:
+
+   | | aimed only at the fallen, others standing | nobody standing | won |
+   |---|---|---|---|
+   | before | 12.8% | 6.4% | 7 |
+   | the change as first built | 7.6% | 11.0% | 7 |
+   | + a row that swings inside its body counts as an attack | 8.1% | 10.9% | 7 |
+   | + the `m194a1` row put right (#2225) | 4.7% | 12.5% | 6 |
+   | + no opportunity attack on a body, and "up to two" leaves it out | 4.9% | 13.3% | 7 |
+   | all of it together | **0.4%** | 16.3% | 6 |
+
+   **Passed, at the last try and not the first.** The 0.4% is the cauldrons, which strike
+   whoever is near and choose nobody. The heroes still lose the room as often: monsters now
+   hit bodies once nobody stands, which is left alone.
 2. **1,200 whole days**, new monsters against old, the same days. Written before the run:
    * nothing breaks, and no more fights reach the round limit than before;
    * a turn is less than 10% longer;
