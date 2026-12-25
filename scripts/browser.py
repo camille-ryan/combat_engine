@@ -617,6 +617,32 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
                page.url)
     page.evaluate("localStorage.removeItem('dnd4e.fights')")
 
+    # What a hero's death does is the player's to say. The start is caught on its way.
+    page.goto(base + "/story.html")
+    first = page.locator("#opt-death").input_value()
+    sent: list[dict] = []
+
+    def caught(route) -> None:  # noqa: ANN001
+        sent.append(route.request.post_data_json)
+        route.fulfill(status=400, json={"detail": "caught"})
+
+    begins = re.compile(r"/api/story$")
+    page.route(begins, caught)
+    if page.locator("#settings").is_hidden():
+        page.click("#settings-open")
+    page.click("#start")
+    _became(page, lambda: len(sent) == 1)
+    page.select_option("#opt-death", "companion")
+    page.click("#start")
+    _became(page, lambda: len(sent) == 2)
+    page.unroute(begins)
+    page.reload()
+    check.that(first == "end" and [s.get("on_death") for s in sent] == ["end", "companion"]
+               and page.locator("#opt-death").input_value() == "companion",
+               "a story ends with its player's hero unless they choose to go on, "
+               "and the choice is kept", f"{first} {[s.get('on_death') for s in sent]}")
+    page.evaluate("localStorage.removeItem('dnd4e.death')")
+
 
 def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks which door to take once a room is over. #1795."""
@@ -792,14 +818,22 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
 
     # A party that died is told so, and offered nothing. Only the answer's one word is
     # changed on its way in, so this is the page's own reading of it.
+    how = ["wiped"]
+
     def died(route) -> None:  # noqa: ANN001
         answer = route.fetch()
-        route.fulfill(response=answer, json={**answer.json(), "ended": "wiped"})
+        route.fulfill(response=answer, json={**answer.json(), "ended": how[0]})
 
     page.route(re.compile(r"/api/story/[0-9a-f]+$"), died)
     check.that(_became(page, lambda: page.locator("#next").is_hidden())
                and "lived" in page.locator("#over").inner_text(),
                "a party that died is offered no next adventure",
+               page.locator("#over").inner_text())
+    how[0] = "hero"
+    check.that(_became(page, lambda: page.locator("#over").inner_text()
+                       == "Your hero is dead. The story is over.")
+               and page.locator("#next").is_hidden() and page.locator("#advance").is_hidden(),
+               "and a player whose hero died is told so, and offered nothing more",
                page.locator("#over").inner_text())
     page.unroute(re.compile(r"/api/story/[0-9a-f]+$"))
     _became(page, lambda: page.locator("#next").is_visible()

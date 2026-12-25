@@ -818,6 +818,8 @@ class NewStory(BaseModel):
     group: str = ""
     #: The player plays their own heroes in a fight, on the board. #2161.
     fights: bool = False
+    #: When the player's last hero dies: the story ends, or they go on as a companion. #2198.
+    on_death: Literal["end", "companion"] = "end"
 
 
 class PlayOn(BaseModel):
@@ -873,7 +875,8 @@ def create_story(body: NewStory | None = None) -> dict:
     try:
         made = story_mode.start(ask.module, seed=ask.seed, god=ask.god,
                                 heroes=ask.heroes, group=ask.group,
-                                scripted=ask.scripted, fights=ask.fights)
+                                scripted=ask.scripted, fights=ask.fights,
+                                on_death=ask.on_death)
     except (OSError, ModuleError, SaveError) as exc:
         raise HTTPException(400, str(exc)) from exc
     return story_mode.state(made)

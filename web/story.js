@@ -36,7 +36,7 @@ const $ = (id) => document.getElementById(id);
 
 // -- settings, beside the fight page's own localStorage keys ---------------
 
-const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted", fights: "dnd4e.fights" };
+const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted", fights: "dnd4e.fights", death: "dnd4e.death" };
 
 /** What each choice at the inn is called on its button. A person's says who they are. */
 const INN = {
@@ -57,6 +57,7 @@ function loadSettings() {
   $("opt-god").checked = readSetting(KEYS.god);
   $("opt-scripted").checked = readSetting(KEYS.scripted);
   $("opt-fights").checked = readSetting(KEYS.fights);
+  $("opt-death").value = localStorage.getItem(KEYS.death) === "companion" ? "companion" : "end";
 }
 
 // -- drawing ---------------------------------------------------------------
@@ -285,8 +286,10 @@ function draw(st) {
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || st.asking.kind !== "say";
   $("over").hidden = !st.over || asking;
-  $("over").textContent = st.ended === "wiped"
-    ? "The adventure is over. None of the heroes lived." : "The adventure is over.";
+  $("over").textContent = {
+    wiped: "The adventure is over. None of the heroes lived.",
+    hero: "Your hero is dead. The story is over.",
+  }[st.ended] || "The adventure is over.";
   const onward = st.over && !asking && st.ended === "module";
   $("next").hidden = !onward;
   if (onward && !state.offered) offerNext(st);
@@ -344,12 +347,14 @@ async function start() {
     god: $("opt-god").checked,
     scripted: $("opt-scripted").checked,
     fights: $("opt-fights").checked,
+    on_death: $("opt-death").value,
     heroes: $("opt-heroes").value === "ready" ? "ready" : "own",
     group: $("opt-heroes").value.startsWith("group:") ? $("opt-heroes").value.slice(6) : "",
   };
   writeSetting(KEYS.god, body.god);
   writeSetting(KEYS.scripted, body.scripted);
   writeSetting(KEYS.fights, body.fights);
+  localStorage.setItem(KEYS.death, body.on_death);
   $("start-why").textContent = "";
   let st;
   try {
