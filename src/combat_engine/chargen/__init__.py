@@ -7750,11 +7750,19 @@ BUILD_OPTIONS: dict[
     "x7_915f0": ("x10_53", "x10_54", "x10_55", "x10_56"),
     # Which skill is rolled twice.
     "x7_917f0": ("endurance", "athletics"),
+    # What a second wind brings.
+    "x7_917f5": ("x7_917f5a", "x7_917f5b"),
+    "x7_936f10": ("bluff", "intimidate"),
     # *"One military melee weapon of your choice."*
     "x7_940f0": lambda: tuple(sorted(
         ref for ref, arm in PRINTED.items()
         if arm.category == "military" and arm.ranged is None)),
 }
+
+
+#: Choices whose list hangs on the hero, so none is drawn for one nobody asked: the row
+#: takes the usual one. `maker.theme_offer` makes the list. #2011.
+OPEN_PICKS = ("p15895", "x7_854f5", "x7_876f10", "x7_917f10", "x7_935f10", "x7_989f5")
 
 
 #: How many of its options a fork deals, where the card says more than one.
@@ -12275,7 +12283,9 @@ def skills_due(who: Character) -> list[str]:
     """
     if not who.skills:
         return []
-    has = {s.lower() for s in who.skills}
+    # What a theme taught pays for no feat.
+    has = {s.lower() for s in who.skills} - {
+        c.split(":")[2] for c in who.choices_pinned if c.startswith("trained:x7_")}
     paid = {c.split(":")[1] for c in who.choices_pinned if c.startswith("trained:")}
     open_, fixed = [], set()
     for ref in who.feats:
@@ -13129,7 +13139,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 # anything could act on the answer. #1085.
                 *took_options,
                 # A power a racial trait borrows, picked by a player. #1950.
-                *(c for c in who.choices_pinned if c.startswith("option:rt:")),
+                *(c for c in who.choices_pinned if c.startswith(
+                    ("option:rt:", *(f"option:{ref}:" for ref in OPEN_PICKS)))),
                 # Which spell of two in the book a mage has ready. #2008.
                 *(c for c in who.choices_pinned if c.startswith("ready:")),
                 # The pool draw above, under the same `option:` key, so

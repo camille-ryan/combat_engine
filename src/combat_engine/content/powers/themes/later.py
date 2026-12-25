@@ -17,6 +17,8 @@ from combat_engine.engine import (
     AT_WILL,
     FORT,
     NO_TARGET,
+    ONE_ALLY,
+    ONE_CREATURE,
     PERSONAL,
     REF,
     WILL,
@@ -27,6 +29,7 @@ from combat_engine.engine import (
     AttackDeclared,
     AttackRolled,
     Bloodied,
+    Build,
     Cast,
     CheckDeclared,
     Companion,
@@ -35,16 +38,21 @@ from combat_engine.engine import (
     DamageApplied,
     DamageType,
     Dropped,
+    Gear,
     Health,
     Hit,
     Initiative,
     Keyword,
+    Melee,
     Miss,
     Movement,
     PowerResolved,
     Powers,
     PowerUsed,
+    Ranged,
+    SavingThrow,
     SkillCheck,
+    Skills,
     SurgeSpent,
     Trigger,
     TurnEnd,
@@ -56,8 +64,18 @@ from combat_engine.engine import (
     power,
     query,
 )
-from combat_engine.engine.actions import SPOT_PURPOSE
+from combat_engine.engine.actions import (
+    DIVERSION_PURPOSE,
+    DIVERSION_USE,
+    FEINT_PURPOSE,
+    FEINT_USE,
+    FIRST_AID_SAVE_DC,
+    FIRST_AID_WIND_DC,
+    SPOT_PURPOSE,
+    _bluff_beneficiary,
+)
 from combat_engine.engine.events import SecondWind
+from combat_engine.engine.skills import check as roll_check
 from combat_engine.engine.skills import modifier
 
 DEFENCES = (AC, FORT, REF, WILL)
@@ -1470,3 +1488,297 @@ def x7_1014f10(c: Cast) -> None:
 
     c.watch(AttackDeclared, about_to, until=When.ENCOUNTER, on=c.me, window=Window.BEFORE)
     c.watch(Miss, missed, until=When.ENCOUNTER, on=c.me)
+
+
+# -- one picked from a list, or a skill used in place of another -------------
+
+
+_story("x7_849f5", "A recipe. What a hero carries is bought or found, never brewed.")
+_story("x7_850f5", "Finding another animal, after a night's rest.")
+_story("x7_1003f5", "Rituals, or two more in the book.")
+
+
+@_feature("x7_851f5", dropped=("chargen.spellbook(add=)",))
+def x7_851f5(c: Cast) -> None:
+    """The bonus is here. The utility power is not: a hero's book holds only what
+    their class deals, and no slot takes a power of another class."""
+    c.bonus("skill:arcana", 2, on=c.me, until=When.ENCOUNTER, kind="power")
+
+
+@_feature("x7_852f5", todo=("chargen.gift(level=, slots=)",))
+def x7_852f5(c: Cast) -> None:
+    """An item of the player's choice, on top of the gear."""
+
+
+@_feature("x7_860f5", todo=("chargen.gift(level=, slots=)",))
+def x7_860f5(c: Cast) -> None:
+    """The same gift as `x7_852f5`, off another list."""
+
+
+@_feature("x7_864f5", todo=("c.terrain(desert, hills, marsh)",))
+def x7_864f5(c: Cast) -> None:
+    """Three of the five places it picks from are none a board can say it is."""
+
+
+@_feature("x7_916f10", todo=("loader.associate_powers()",))
+def x7_916f10(c: Cast) -> None:
+    """It answers the teleport `x10_57` prints, and an associate's own powers are not
+    rows."""
+
+
+@_feature("x7_973f5", todo=("challenge.aid_of(helper)",))
+def x7_973f5(c: Cast) -> None:
+    """For a check alone. `MANOEUVRE_AID` would raise the help with an attack too, and
+    a skill challenge gives every helper the same number."""
+
+
+@_feature("x7_854f5", out_of_combat=True)
+def x7_854f5(c: Cast) -> None:
+    """The training is on the sheet, `themes.TRAINS`. A hero who knew all five has +2 to
+    one of them in its place."""
+    skill = c.chosen_option(c.ref)
+    if skill:
+        c.bonus(f"skill:{skill}", 2, on=c.me, until=When.ENCOUNTER, kind="untyped")
+
+
+_story("x7_945f5", "One skill, which `themes.TRAINS` puts on the sheet.")
+
+
+@_feature("x7_989f5")
+def x7_989f5(c: Cast) -> None:
+    """What `f165` gives, on one skill the hero is trained in."""
+    known = c.world.get(c.me, Skills)
+    skill = c.chosen_option(c.ref) or min(known.trained if known else (), default="")
+    if skill:
+        c.bonus(f"skill:{skill}", 3, on=c.me, until=When.ENCOUNTER, kind="feat")
+
+
+@_feature("x7_936f10")
+def x7_936f10(c: Cast) -> None:
+    for skill in (c.chosen_option(c.ref) or "bluff", "streetwise"):
+        c.bonus(f"skill:{skill}", 2, on=c.me, until=When.ENCOUNTER, kind="power")
+
+
+@_feature("x7_935f10")
+def x7_935f10(c: Cast) -> None:
+    gear = c.world.get(c.me, Gear)
+    main = gear.main if gear else None
+    group = c.chosen_option(c.ref) or (main.group if main else "")
+
+    def struck(ev: Hit) -> None:
+        arm = c.struck_with(ev) if ev.attacker == c.me and ev.critical else None
+        if arm is not None and arm.group == group and _has(ev.power, c, Keyword.WEAPON):
+            c.damage("1d6", on=ev.target)
+
+    c.watch(Hit, struck, until=When.ENCOUNTER, on=c.me)
+
+
+TRICKS = ("x7_876f0a", "x7_876f0b", "x7_876f0c")
+
+
+@_feature("x7_876f10")
+def x7_876f10(c: Cast) -> None:
+    """A second of the three, and one of the two in a fight."""
+    first = c.chosen_option("x7_876f0") or TRICKS[0]
+    left = [t for t in TRICKS if t != first]
+    said = c.chosen_option(c.ref)
+    more = said if said in left else left[0]
+    c.grant_row(more, on=c.me)
+    for used, other in ((first, more), (more, first)):
+        _on_used(c, used, lambda ev, other=other: c.forbid(
+            other, on=c.me, until=When.ENCOUNTER))
+
+
+@_feature("x7_917f5")
+def x7_917f5(c: Cast) -> None:
+    """One of two, each a card of its own below."""
+    c.grant_row(c.chosen_option(c.ref) or "x7_917f5a", on=c.me)
+
+
+def _card(ref: str, action: ActionType = ActionType.NONE, **header: Any) -> Any:
+    """A card a feature hands over. No theme on it, so it is given by nothing else."""
+    return power(ref, level=0, usage=AT_WILL, action=action, reach=header.pop("reach", PERSONAL),
+                 target=header.pop("target", NO_TARGET), **header)
+
+
+def _on_second_wind(c: Cast, then: Callable[[], Any]) -> None:
+    c.watch(SecondWind, lambda ev: then() if ev.actor == c.me else None,
+            until=When.ENCOUNTER, on=c.me)
+
+
+@_card("x7_917f5a")
+def x7_917f5a(c: Cast) -> None:
+    foes = c.enemies
+    _on_second_wind(c, lambda: [c.ignore_cover(on=c.me, until=When.EONT,
+                                               when=lambda ctx: ctx["target"] in foes())])
+
+
+@_card("x7_917f5b")
+def x7_917f5b(c: Cast) -> None:
+    def turned() -> None:
+        c.cannot_be_flanked(on=c.me, until=When.EONT)
+        c.gains_advantage(lambda ctx: query.flanked_by(c.world, c.me, ctx["target"]),
+                          on=c.me, until=When.EONT)
+
+    _on_second_wind(c, turned)
+
+
+@_feature("x7_917f10")
+def x7_917f10(c: Cast) -> None:
+    c.grant_row(c.chosen_option(c.ref) or "x7_917f10a", on=c.me)
+
+
+@_card("x7_917f10a")
+def x7_917f10a(c: Cast) -> None:
+    """`p15890` asks for this number and flies at it."""
+    c.change_amount("p15890", 6, on=c.me, until=When.ENCOUNTER)
+
+
+@_card("x7_917f10b")
+def x7_917f10b(c: Cast) -> None:
+    """A natural 20 already has its surge from the rules. This gives it to a lower roll
+    that comes to 20."""
+    def rallied(ev: SavingThrow) -> None:
+        if ev.actor != c.me or ev.against != "death" or ev.natural + ev.bonus < 20:
+            return
+        foes = c.enemies()
+        ill = [e for e in c.world.effects.of(c.me) if e.source in foes]
+        if ill:
+            c.end_effect(c.choose(ill, "which effect ends"), on=c.me)
+        if ev.natural < 20 and (c.world.need(c.me, Health).surges < 1
+                                or not c.may("spend a healing surge", who=c.me)):
+            return
+        if ev.natural < 20:
+            c.surge(on=c.me)
+        for down in [e for e in c.world.effects.of(c.me) if Condition.PRONE in e.conditions]:
+            c.world.effects.end(down, f"{c.ref}: stands up")
+
+    c.watch(SavingThrow, rallied, until=When.ENCOUNTER, on=c.me, window=Window.AFTER)
+
+
+@_feature("x7_940f10")
+def x7_940f10(c: Cast) -> None:
+    for card in ("x7_940f10a", "x7_940f10b"):
+        c.grant_row(card, on=c.me)
+
+
+def _may_rally(world: World, me: int, friend: int) -> bool:
+    health, known = world.get(friend, Health), world.get(friend, Powers)
+    return (world.get(friend, Build) is not None and health is not None and health.surges > 0
+            and known is not None and not known.times("second-wind"))
+
+
+def _holds_on(world: World, me: int, friend: int) -> bool:
+    return any(e.when is When.SAVE_ENDS for e in world.effects.of(friend))
+
+
+def _aided(ref: str, dc: int, purpose: str, fits: Callable[[World, int, int], bool],
+           then: Callable[[Cast, int], Any]) -> None:
+    @_card(ref, ActionType.STANDARD, reach=Ranged(5), target=ONE_ALLY,
+           requires=lambda world, me: any(
+               fits(world, me, a) for a in query.allies(world, me)
+               if a != me and query.distance_between(world, me, a) <= 5),
+           requires_text="an ally within 5 squares it would help")
+    def row(c: Cast) -> None:
+        friend = c.target
+        if friend is not None and fits(c.world, c.me, friend) and roll_check(
+                c.world, c.me, "diplomacy", dc, target=friend, purpose=purpose).success:
+            then(c, friend)
+
+    row.__name__ = ref
+    row.__doc__ = "First aid by another skill, and from further off."
+
+
+_aided("x7_940f10a", FIRST_AID_WIND_DC, "second wind", _may_rally,
+       lambda c, friend: c.second_wind(on=friend, cost=ActionType.NONE, defences=False))
+_aided("x7_940f10b", FIRST_AID_SAVE_DC, "saving throw", _holds_on,
+       lambda c, friend: c.save(on=friend))
+
+
+def _unspent(world: World, me: int, key: str = FEINT_USE) -> bool:
+    known = world.get(me, Powers)
+    return known is None or not known.charges.get(key, 0)
+
+
+def _watched(world: World, me: int) -> bool:
+    """No diversion yet this fight, and somebody to draw away."""
+    return _unspent(world, me, DIVERSION_USE) and any(
+        query.alive(world, f) and Cast(world=world, me=f, ref=DIVERSION_USE).can_see(me)
+        for f in query.enemies(world, me))
+
+
+def _feint(ref: str) -> None:
+    """The feint of `actions.perform`, for a minor action. One a fight between them."""
+    @_card(ref, ActionType.MINOR, reach=Melee(1), target=ONE_CREATURE,
+           requires=_unspent, requires_text="no feint yet this fight")
+    def row(c: Cast) -> None:
+        foe = c.target
+        if foe is None or not c.spend_charge(FEINT_USE):
+            return
+        if roll_check(c.world, c.me, "bluff", c.passive("insight", of=foe),
+                      target=foe, purpose=FEINT_PURPOSE).success:
+            who = _bluff_beneficiary(c.world, c.me, c)
+            c.gains_advantage(lambda ctx: ctx["target"] == foe, on=who, until=When.EONT)
+
+    row.__name__ = ref
+
+
+_feint("x7_941f10a")
+_feint("x7_1000f10a")
+
+
+@_card("x7_941f10b", ActionType.MINOR, requires=_watched,
+       requires_text="an enemy who sees you, and no diversion yet this fight")
+def x7_941f10b(c: Cast) -> None:
+    """The diversion of `actions.perform`, for a minor action. One a fight between them."""
+    seen = {foe: c.passive("insight", of=foe) for foe in c.enemies()
+            if Cast(world=c.world, me=foe, ref=c.ref).can_see(c.me)}
+    if not seen or not c.spend_charge(DIVERSION_USE):
+        return
+    told = roll_check(c.world, c.me, "bluff", min(seen.values()), purpose=DIVERSION_PURPOSE)
+    fooled = [foe for foe, insight in seen.items() if told.total >= insight]
+    if not fooled:
+        return
+    hider = Cast(world=c.world, me=_bluff_beneficiary(c.world, c.me, c), ref=c.ref)
+    sharp = {foe: hider.passive("perception", of=foe) for foe in fooled}
+    quiet = roll_check(c.world, hider.me, "stealth", min(sharp.values()),
+                       purpose=DIVERSION_PURPOSE)
+    for foe in fooled:
+        if quiet.total >= sharp[foe]:
+            hider.hide(from_=foe, until=When.EOT)
+
+
+@_feature("x7_941f10")
+def x7_941f10(c: Cast) -> None:
+    for card in ("x7_941f10a", "x7_941f10b"):
+        c.grant_row(card, on=c.me)
+
+
+@_feature("x7_1000f10")
+def x7_1000f10(c: Cast) -> None:
+    """The creature `p16569` holds stands in the way of an arrow and across from a foe as
+    a friend would, for as long as that lasts."""
+    c.grant_row("x7_1000f10a", on=c.me)
+    world, me = c.world, c.me
+
+    def turned(ev: PowerResolved) -> None:
+        for foe in ev.targets:
+            c.cover(when=lambda ctx, foe=foe: shelters(foe, ctx), on=me, until=When.EOT)
+            c.gains_advantage(lambda ctx, foe=foe: across(foe, ctx), on=me, until=When.EOT)
+
+    def shelters(foe: int, ctx: dict[str, Any]) -> bool:
+        shooter = ctx.get("attacker")
+        if shooter is None or not ctx.get("ranged"):
+            return False
+        body = set(query.squares(world, foe))
+        lines = [(a, b) for a in query.squares(world, shooter) for b in query.squares(world, me)]
+        return (min(world.grid.cover(a, b, blockers=body) for a, b in lines)
+                > min(world.grid.cover(a, b, blockers=set()) for a, b in lines))
+
+    def across(foe: int, ctx: dict[str, Any]) -> bool:
+        space = query.squares(world, ctx["target"])
+        return foe != ctx["target"] and query.can_act(world, foe) and any(
+            world.grid.flanks(a, b, space)
+            for a in query.squares(world, me) for b in query.squares(world, foe))
+
+    _on_resolved(c, "p16569", turned)

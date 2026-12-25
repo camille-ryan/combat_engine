@@ -23460,19 +23460,24 @@ def themes_start_with_a_feature(out: Result) -> None:
             world, me, foe, mate, _ = board("x7_915", level, pin=ref, ally=True)
             pet = must(beast_of(world, me), "a beast")
             hp = world.need(pet, Health)
+            # From level 5 a beast beside a foe gives an edge by itself, so this one is
+            # measured with the beast away from it.
+            ca = has_combat_advantage(world, me, foe)
             cast(world, me).teleport(20, who=pet, toward=foe)
             seen_: list[Any] = []
             world.bus.on(AttackRolled, lambda ev, s=seen_: s.append(ev.bonus))
             world.rng.loaded = 19
             world.need(foe, Health).hp = 500
-            ca = has_combat_advantage(world, me, foe)
             veiled = concealment_of(world, pet, {"attacker": foe, "target": pet})
             spot = world.need(pet, Position).square
             cast(world, me).basic(who=pet, on=foe)
+            after = world.need(pet, Position).square
+            if ref == "x10_55":
+                world.need(pet, Position).square = (1, 1)
             lines[ref, level] = (
                 hp.max_hp == world.need(me, Health).max_hp // 2, seen_[0],
                 world.need(foe, Health).hp < 500,
-                {"x10_53": world.need(pet, Position).square != spot,
+                {"x10_53": after != spot,
                  "x10_54": concealment_of(
                      world, pet, {"attacker": foe, "target": pet}) > veiled,
                  "x10_55": not ca and has_combat_advantage(world, me, foe),
@@ -24084,8 +24089,9 @@ def what_a_theme_gives_later_minds_whom_and_when(out: Result) -> None:
 
     idle = {r for r in REGISTRY if re.fullmatch(r"x7_\d+f(5|10)", r)
             and REGISTRY[r].out_of_combat}
-    out.that(idle == {"x7_854f10", "x7_859f5", "x7_865f10", "x7_886f5", "x7_915f10",
-                      "x7_916f5", "x7_918f5", "x7_937f5", "x7_949f5", "x7_983f5"},
+    out.that(idle == {"x7_849f5", "x7_850f5", "x7_854f5", "x7_854f10", "x7_859f5",
+                      "x7_865f10", "x7_886f5", "x7_915f10", "x7_916f5", "x7_918f5", "x7_937f5",
+                      "x7_945f5", "x7_949f5", "x7_983f5", "x7_1003f5"},
              "the ones only a story can use say so", str(sorted(idle)))
 
 
@@ -24772,7 +24778,8 @@ def what_a_theme_gives_later_changes_its_own_powers(out: Result) -> None:
             who = ally if source == "ally hurt" else me
             health = world.need(who, Health)
             if source:
-                deal_damage(world, {"foe": foe, "ally": ally}.get(source), who,
+                whose: Any = {"foe": foe, "ally": ally}.get(source)
+                deal_damage(world, whose, who,
                             health.hp - health.max_hp // 2 + 1)
             back, dealt = ready(world, me, "p16052"), []
             for _ in range(2):
@@ -25071,7 +25078,7 @@ def what_a_theme_gives_later_changes_its_own_powers(out: Result) -> None:
         def pose(world: Any, me: int, foe: int) -> int:
             swung: list[int] = []
             world.bus.on(AttackRolled, lambda ev: swung.append(ev.attacker))
-            by_whom = {"foe": foe, "ally": allies(world, me)[0]}.get(source)
+            by_whom: Any = {"foe": foe, "ally": allies(world, me)[0]}.get(source)
             deal_damage(world, by_whom, me, world.need(me, Health).hp + 3)
             return swung.count(me)
         return pose
@@ -25218,6 +25225,286 @@ def what_a_theme_gives_later_changes_its_own_powers(out: Result) -> None:
     on, bare = pair("x7_950f10", element)
     out.that([a - b for a, b in zip(on, bare, strict=True)][1:] == [2, 0],
              "x7_950 hits harder with its element", f"{on} {bare}")
+
+
+def what_a_theme_gives_later_from_a_list(out: Result) -> None:
+    """The level 5 and 10 features picked from a list, or that use one skill for
+    another, each against the same hero without it or with the other pick. #2011."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Gear, Health, Mods, Movement, Powers
+    from combat_engine.engine.dsl import REGISTRY, Ranged, usable, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import CheckDeclared, PowerUsed, SavingThrow, SecondWind
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import (
+        allies,
+        cover_between,
+        has_combat_advantage,
+        is_,
+        unseen_by,
+    )
+    from combat_engine.engine.resolve import attack
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Condition, Cover, Defense, Team
+
+    def close(ref: str, *, bare: bool = False, **k: Any) -> tuple[Any, int, int]:
+        world, me, foe = _theme_board(ref, have=not bare, **k)
+        place(world, foe, (7, 6))
+        health = world.need(foe, Health)
+        health.hp = health.max_hp = 500
+        world.turn = me
+        return world, me, foe
+
+    def by(world: Any, who: int, ref: str = "x") -> Any:
+        return Cast(world=world, me=who, ref=ref)
+
+    def ready(world: Any, me: int, ref: str) -> bool:
+        return ref in world.need(me, Powers).known and usable(world, me, REGISTRY[ref])[0]
+
+    # -- skills --------------------------------------------------------------------
+    def gained(ref: str, pin: str, *skills: str) -> list[int]:
+        found = []
+        for bare in (False, True):
+            world, me, _ = close(ref, pin=pin, bare=bare)
+            found.append([modifier(world, me, s) for s in skills])
+        return [a - b for a, b in zip(*found, strict=True)]
+
+    three = "bluff", "intimidate", "streetwise"
+    got = {pin: gained("x7_936f10", pin, *three) for pin in three[:2]}
+    out.that(got == {"bluff": [2, 0, 2], "intimidate": [0, 2, 2]},
+             "x7_936 is better at the one picked and at the one printed", str(got))
+    got = {pin: gained("x7_989f5", pin, "heal", "athletics") for pin in ("heal", "athletics")}
+    out.that(got == {"heal": [3, 0], "athletics": [0, 3]},
+             "x7_989 is +3 to the skill picked", str(got))
+    got = {pin: gained("x7_854f5", pin, "arcana", "nature") for pin in ("nature", "")}
+    out.that(got == {"nature": [0, 2], "": [0, 0]},
+             "x7_854 is +2 to one skill, only for a hero who had them all", str(got))
+    world, me, _ = _theme_board("x7_851f5")
+    out.that([m.value for m in world.need(me, Mods).items if m.what == "skill:arcana"] == [2],
+             "x7_851 knows more of one skill, for when its other half is there")
+
+    # -- a kind of weapon ------------------------------------------------------------
+    def bites(pin: str, face: int, bare: bool = False, power: str = "mba") -> int:
+        world, me, foe = close("x7_935f10", pin=pin, bare=bare)
+        main = world.need(me, Gear).main
+        world.rng.loaded = face
+        attack(world, me, foe, 50, Defense.AC, power, advantage=False)
+        world.rng.loaded = None
+        assert main is not None
+        return 500 - world.need(foe, Health).hp
+
+    world, me, _ = close("x7_935f10")
+    group = world.need(me, Gear).main.group
+    other = "bow" if group != "bow" else "axe"
+    got = [bites(group, 20), bites("", 20), bites(other, 20), bites(group, 19),
+           bites(group, 20, bare=True), bites(group, 20, power="p16093")]
+    out.that(1 <= got[0] - got[4] <= 6 and got[1] == got[0]
+             and got[2:] == [got[4]] * 3 + [0],
+             "x7_935 adds 1d6 to a critical hit with that kind of weapon alone", str(got))
+
+    # -- one of three small tricks --------------------------------------------------------
+    def tricky(first: str, second: str, used: str = "") -> tuple[str, str]:
+        world = World(Grid(24, 24), Rng(3), Bus())
+        pins = [f"option:x7_876f0:x7_876f0{first}"]
+        if second:
+            pins.append(f"option:x7_876f10:x7_876f0{second}")
+        me = chargen.spawn(world, chargen.Character(
+            "fighter", 10, race="r7", theme="x7_876", choices_pinned=tuple(pins)), (6, 6))
+        loader.spawn(world, "m75", (14, 6), team=Team.ENEMY)
+        Encounter(world).start()
+        world.turn = me
+        known = world.need(me, Powers).known
+        have = "".join(t for t in "abc" if f"x7_876f0{t}" in known)
+        if used:
+            world.bus.emit(PowerUsed(actor=me, power=f"x7_876f0{used}", targets=[]))
+        barred = world.need(me, Powers)
+        return have, "".join(t for t in have if f"x7_876f0{t}" not in barred.forbidden)
+
+    got = {args: tricky(*args) for args in (
+        ("a", "c"), ("a", "c", "a"), ("a", "c", "c"), ("b", "a", "b"), ("c", ""), ("a", "a"))}
+    out.that(got == {("a", "c"): ("ac", "ac"), ("a", "c", "a"): ("ac", "a"),
+                     ("a", "c", "c"): ("ac", "c"), ("b", "a", "b"): ("ab", "b"),
+                     ("c", ""): ("ac", "ac"), ("a", "a"): ("ab", "ab")},
+             "x7_876 has a second trick, never the first again, and one use between them",
+             str(got))
+
+    # -- a second wind -------------------------------------------------------------------
+    def after_wind(pin: str, who: str = "me", bare: bool = False) -> tuple[Any, ...]:
+        world, me, foe = close("x7_917f5", pin=pin, bare=bare)
+        second = loader.spawn(world, "m75", (5, 6), team=Team.ENEMY)
+        far = loader.spawn(world, "m75", (6, 12), team=Team.ENEMY)
+        for at in (foe, far):
+            by(world, at).cover(on=at, until=When.ENCOUNTER)
+        world.bus.emit(SecondWind(actor=me if who == "me" else foe, healed=1))
+
+        def swing(at: int) -> int:
+            world.rng.loaded = 5
+            try:
+                return attack(world, me, at, 0, Defense.AC, "mba", advantage=False).total
+            finally:
+                world.rng.loaded = None
+
+        return (swing(foe), has_combat_advantage(world, foe, me),
+                has_combat_advantage(world, me, foe), has_combat_advantage(world, me, second),
+                has_combat_advantage(world, me, far))
+
+    base = after_wind("x7_917f5a", bare=True)
+    out.that(base[1:] == (True, False, False, False), "(flanked, and with no edge)", str(base))
+    got = [after_wind("x7_917f5a"), after_wind(""), after_wind("x7_917f5a", "foe"),
+           after_wind("x7_917f5b"), after_wind("x7_917f5b", "foe")]
+    clear = (base[0] + 2, *base[1:])
+    out.that(got == [clear, clear, base, (base[0], False, True, True, False), base],
+             "x7_917's second wind sees past cover, or turns a flank on both who hold it",
+             f"{base} {got}")
+
+    # -- a shape that flies, or a death save ------------------------------------------------
+    def answers(yes: str) -> Callable[..., Any]:
+        """Yes to that alone. Some of what a dealt hero wears would roll again."""
+        return lambda actor, kind, options, prompt="": (
+            (None if None in options else options[0]) if kind != "may" else
+            next(o for o in options if o.startswith("yes" if yes in o else "no")))
+
+    def flies(pin: str, may: bool = True) -> tuple[bool, bool]:
+        world, me, _ = close("x7_917f10", pin=pin)
+        world.need(me, Powers).known.append("p15890")
+        world.decider = answers("shape that flies" if may else "nothing")
+        use(world, me, "p15890", targets=[me])
+        found = ["fly" in world.need(me, Movement).modes]
+        [leave] = [a for a in legal(world, world.encounter, me)
+                   if a.kind == "drop" and a.ref == "p15890"]
+        perform(world, world.encounter, me, leave)
+        return found[0], "fly" in world.need(me, Movement).modes
+
+    got = [flies("x7_917f10a"), flies("x7_917f10b"), flies("x7_917f10a", may=False)]
+    out.that(got == [(True, False), (False, False), (False, False)],
+             "x7_917 may take a shape that flies, until it leaves the shape", str(got))
+
+    def rallies(natural: int, bonus: int = 0, *, pin: str = "x7_917f10b", against: str = "death",
+                left: int = 5, bare: bool = False) -> tuple[int, bool, bool, bool]:
+        world, me, foe = close("x7_917f10", pin=pin, bare=bare)
+        world.decider = answers("healing surge")
+        world.need(me, Health).surges = left
+        world.need(me, Powers).forbidden.add("p12674")  # It rolls the save again.
+        by(world, foe).slowed(on=me, until=When.ENCOUNTER)
+        by(world, me).prone(on=me)
+        world.need(me, Health).hp = 1
+        world.bus.emit(SavingThrow(actor=me, against=against, natural=natural, bonus=bonus,
+                                   saved=True))
+        health = world.need(me, Health)
+        return (left - health.surges, health.hp > 1, is_(world, me, Condition.SLOWED),
+                is_(world, me, Condition.PRONE))
+
+    none = 0, False, True, True
+    got = [rallies(18, 2), rallies(18, 1), rallies(20), rallies(18, 2, against="slowed"),
+           rallies(18, 2, left=0), rallies(18, 2, bare=True), rallies(18, 2, pin="x7_917f10a")]
+    out.that(got == [(1, True, False, False), none, (0, False, False, False), none,
+                     (0, False, False, True), none, none],
+             "x7_917 shakes something off on a death save of 20 or more, heals and gets up",
+             str(got))
+
+    # -- first aid by talking ------------------------------------------------------------
+    def talks(card: str, at: tuple[int, int], face: int, *, ill: bool = True,
+              winded: bool = False) -> tuple[bool, str, bool]:
+        world, me, _ = close("x7_940f10", ally=(6, 9))
+        [friend] = allies(world, me)
+        place(world, friend, at)
+        if ill:
+            by(world, me).slowed(on=friend, until=When.SAVE_ENDS)
+        health = world.need(friend, Health)
+        health.hp = 5
+        if winded:
+            world.need(friend, Powers).note_use("second-wind", 0)
+        could, rolled = ready(world, me, card), []
+        world.bus.on(CheckDeclared, lambda ev: rolled.append(ev.skill))
+        world.rng.loaded = face
+        if could:
+            use(world, me, card, targets=[friend])
+        world.rng.loaded = None
+        done = health.hp > 5 if card.endswith("a") else not is_(world, friend, Condition.SLOWED)
+        return could, "".join(rolled), done
+
+    near, far = (6, 11), (6, 12)
+    a, b = "x7_940f10a", "x7_940f10b"
+    said = "diplomacy"
+    got = [talks(a, near, 18), talks(a, near, 1), talks(a, far, 18),
+           talks(a, near, 18, winded=True),
+           talks(b, near, 18), talks(b, near, 1), talks(b, far, 18), talks(b, near, 18, ill=False)]
+    no = False, "", False
+    out.that(got[:3] == [(True, said, True), (True, said, False), no] and got[3] == no,
+             "x7_940 talks an ally within 5 into its second wind", str(got[:4]))
+    out.that(got[4:7] == [(True, said, True), (True, said, False), no] and got[7][0] is False,
+             "and into a save", str(got[4:]))
+    out.that(all(REGISTRY[c].action is ActionType.STANDARD and REGISTRY[c].reach == Ranged(5)
+                 for c in (a, b)), "for a standard action, on nobody further off")
+
+    # -- a quicker trick -------------------------------------------------------------------
+    def feints(ref: str, face: int) -> tuple[bool, bool, bool, bool, list[str]]:
+        world, me, foe = close(ref)
+        card, other = f"{ref}a", loader.spawn(world, "m75", (5, 6), team=Team.ENEMY)
+        could = ready(world, me, card)
+        world.rng.loaded = face
+        use(world, me, card, targets=[foe])
+        world.rng.loaded = None
+        return (could, has_combat_advantage(world, me, foe), has_combat_advantage(world, me, other),
+                ready(world, me, card),
+                [k.kind for k in legal(world, world.encounter, me) if k.kind == "feint"])
+
+    got = {(ref, face): feints(ref, face) for ref in ("x7_941f10", "x7_1000f10")
+           for face in (1, 20)}
+    out.that(all(v == (True, face == 20, False, False, []) for (_, face), v in got.items())
+             and REGISTRY["x7_941f10a"].action is ActionType.MINOR
+             and REGISTRY["x7_1000f10a"].action is ActionType.MINOR,
+             "x7_941 and x7_1000 feint as a minor action, at one foe, once a fight in all",
+             str(got))
+    def diverts(face: int, blind: bool = False, *, sharp: str = "") -> tuple[bool, bool, bool]:
+        world, me, foe = close("x7_941f10")
+        if sharp:  # Somebody else is fooled, so this one is the only thing in the way.
+            loader.spawn(world, "m75", (5, 6), team=Team.ENEMY)
+            by(world, foe).bonus(f"skill:{sharp}", 50, on=foe, until=When.ENCOUNTER)
+        if blind:
+            by(world, me).blinded(on=foe, until=When.ENCOUNTER)
+        could = ready(world, me, "x7_941f10b")
+        world.rng.loaded = face
+        if could:
+            use(world, me, "x7_941f10b", targets=[])
+        world.rng.loaded = None
+        return could, unseen_by(world, foe, me), ready(world, me, "x7_941f10b")
+
+    got = [diverts(20), diverts(1), diverts(20, blind=True)]
+    out.that(got[:2] == [(True, True, False), (True, False, False)] and not got[2][0],
+             "x7_941 slips out of sight as a minor action, once", str(got))
+    got = [diverts(20, sharp=s)[1] for s in ("insight", "perception", "heal")]
+    out.that(got == [False, False, True],
+             "but not from one who sees through it, or hears the hero go", str(got))
+
+    # -- a foe that stands like a friend ------------------------------------------------------
+    def sides(bare: bool, over: bool = False) -> tuple[Any, ...]:
+        world, me, foe = close("x7_1000f10", bare=bare)
+        beyond = loader.spawn(world, "m75", (8, 6), team=Team.ENEMY)
+        aside = loader.spawn(world, "m75", (6, 12), team=Team.ENEMY)
+        use(world, me, "p16569", targets=[foe])
+        if over:
+            for held in [e for e in world.effects.of(me) if e.when is When.EOT]:
+                world.effects.end(held, "the turn is over")
+        shot = [cover_between(world, who, me, ranged=True,
+                              ctx={"attacker": who, "target": me, "ranged": True})
+                for who in (beyond, aside, foe)]
+        blow = cover_between(world, beyond, me, ctx={"attacker": beyond, "target": me})
+        place(world, foe, (8, 6))
+        place(world, beyond, (7, 6))
+        place(world, aside, (6, 7))
+
+        return (*(s is not Cover.NONE for s in (*shot, blow)),
+                *(has_combat_advantage(world, me, at) for at in (beyond, aside)))
+
+    got = [sides(False), sides(True), sides(False, over=True)]
+    nothing = (False,) * 6
+    out.that(got == [(True, False, False, False, True, False), nothing, nothing],
+             "x7_1000 hides behind the foe it holds, and flanks with it", str(got))
 
 
 def a_heros_past_is_the_players_to_choose(out: Result) -> None:
@@ -103133,7 +103420,8 @@ def a_choice_printed_on_a_feat_is_the_players(out: Result) -> None:
         out.that(f"option:{feat}:{offers[2]}" in sheet.choices,
                  f"{feat} asks too, and the answer is kept", f"{sheet.choices}")
     out.that({k for k in chargen.BUILD_OPTIONS if re.fullmatch(r"f\d+", k)}
-             == set(maker.FEAT_ASKS), "no feat with a choice is left out")
+             == {k for k in maker.FEAT_ASKS if not chargen.themes.asks(k)},
+             "no feat with a choice is left out")
     said = [hero_gear.implement_facts(r) for r in chargen.SUPERIOR]
     out.that(all(said) and len(set(said)) > 20, "each implement's card says what it does",
              f"{said[:3]}")
@@ -191102,6 +191390,11 @@ DRIVERS = {
         what_a_theme_gives_later_changes_its_own_powers,
         "a theme's level 5 and 10 features that change the theme's own powers, or answer"
         " what is done to the hero, do so and only then (#2011)",
+    ),
+    "themes_later_picks": (
+        what_a_theme_gives_later_from_a_list,
+        "a theme's level 5 and 10 features picked from a list do what was picked, and one"
+        " skill used for another works from as far off as the page says (#2011)",
     ),
     "forgo_the_boon": (
         forgoing_a_pact_boon_ends_its_payout,

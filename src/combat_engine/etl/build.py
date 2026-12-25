@@ -5179,6 +5179,24 @@ _THEME_CARDS: tuple[tuple[str, str, str, tuple[int, ...], str], ...] = (
     ("x7_915f0c", "companion aura", "Associate", (53,), r"(?m)(?<=Aura 1\n).+$"),
     ("x7_999f0b", "familiar action", "Companion", (113,),
      r"Minor Action \(At-Will\): ?(?P<text>.+)"),
+    ("x7_917f5a", "", "Theme", (917,),
+     r"(?m)^(?P<name>[^:\n]+)\n(?P<text>.*\bcover or concealment\b.*)$"),
+    ("x7_917f5b", "", "Theme", (917,),
+     r"(?m)^(?P<name>[^:\n]+)\n(?P<text>.*\benemy flanking you\b.*)$"),
+    ("x7_917f10a", "", "Theme", (917,),
+     r"(?m)^(?P<name>[^:\n]+)\n(?P<text>.*\bfly speed\b.*)$"),
+    ("x7_917f10b", "", "Theme", (917,),
+     r"(?m)^(?P<name>[^:\n]+)\n(?P<text>.*\bdeath saving throw\b.*)$"),
+    ("x7_940f10a", "level 10 feature: second wind", "Theme", (940,),
+     r"(?P<text>You can use the Diplomacy.+)"),
+    ("x7_940f10b", "level 10 feature: saving throw", "Theme", (940,),
+     r"(?P<text>You can use the Diplomacy.+)"),
+    ("x7_941f10a", "level 10 feature: feint", "Theme", (941,),
+     r"(?P<text>You can use a minor action in place.+)"),
+    ("x7_941f10b", "level 10 feature: diversion", "Theme", (941,),
+     r"(?P<text>You can use a minor action in place.+)"),
+    ("x7_1000f10a", "level 10 feature: feint", "Theme", (1000,),
+     r"(?P<text>You can use the Bluff skill to feint[^.]+\.)"),
 )
 
 
@@ -5222,7 +5240,7 @@ def _theme_starts(source: sqlite3.Connection, out: sqlite3.Connection,
                 title = " ".join(row[0].split())
                 called = found.groupdict().get("name") or ""
                 parts.append(f"{title}\n{text}" if len(pages) > 1 else text)
-        theme = themes.get(ref.split("f0")[0])
+        theme = themes.get(ref.partition("f")[0])
         if theme and len(parts) == len(pages):
             names[ref] = {"name": called or f"{theme} {what}", "rules_text": "\n".join(parts)}
             cards += 1

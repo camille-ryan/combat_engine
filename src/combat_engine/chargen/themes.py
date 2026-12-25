@@ -54,6 +54,32 @@ CARDS_AT: dict[str, int] = {
     "p16570": 5,
     "p16679": 5,
 }
+#: Themes that start with one of two cards. The hand says which. The dealer's is the
+#: first.
+EITHER: dict[str, tuple[str, str]] = {
+    "x7_853": ("p14131", "p14132"),
+    "x7_950": ("p16093", "p16094"),
+}
+
+#: The skills a theme trains its hero in, one off the list. `x7_1021` prints one, and
+#: any other for a hero who has it.
+TRAINS: dict[str, tuple[str, ...]] = {
+    "x7_1021": ("history",),
+    "x7_854f5": ("arcana", "dungeoneering", "history", "nature", "religion"),
+    "x7_945f5": ("arcana", "history", "nature", "religion"),
+}
+
+
+def lessons(theme: str, powers: Iterable[str]) -> list[str]:
+    """What this hero holds that trains a skill."""
+    return [ref for ref in TRAINS if ref == theme or ref in powers]
+
+
+def asks(ref: str) -> bool:
+    """Is a choice printed on this a theme's? One is on a theme's card."""
+    return ref.startswith("x7_") or ref == "p15895"
+
+
 _FEATURE = re.compile(r"x7_\d+f(5|10)[a-z]?")
 
 
@@ -69,8 +95,9 @@ def gives(theme: str, level: int = 1) -> list[str]:
 
     if not theme:  # and do not read the rows before they are all in
         return []
+    other = EITHER.get(theme, ("", ""))[1]
     return sorted((r for r in _themes().get(theme, ()) if not REGISTRY[r].level
-                   and _plays(r) and comes_at(r) <= level), key=comes_at)
+                   and _plays(r) and comes_at(r) <= level and r != other), key=comes_at)
 
 
 def starts_with(theme: str) -> list[str]:
@@ -84,7 +111,9 @@ def caught_up(theme: str, level: int, powers: Iterable[str]) -> list[str]:
     An empty hand is dealt later and gets them there.
     """
     held = list(powers)
-    return [*held, *(r for r in gives(theme, level) if r not in held)] if held else held
+    pair = EITHER.get(theme, ())
+    has = {*held, *(pair if set(pair) & set(held) else ())}
+    return [*held, *(r for r in gives(theme, level) if r not in has)] if held else held
 
 
 def later(theme: str) -> list[str]:

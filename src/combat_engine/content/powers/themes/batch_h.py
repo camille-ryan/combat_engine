@@ -681,8 +681,13 @@ def p15890(c: Cast) -> None:
     barred = c.cannot_attack(on=c.me, until=When.ENCOUNTER)
     small = c.resize(Size.TINY, until=When.ENCOUNTER)
 
+    # `x7_917f10a` lets it be a shape that flies.
+    fast = c.amount_for(c.ref, 0)
+    wings = (c.mode("fly", fast, until=When.ENCOUNTER, on=c.me)
+             if fast and c.may("take a shape that flies", who=c.me) else None)
+
     def back(*_: Any) -> None:
-        for hold in (barred, small):
+        for hold in (barred, small, wings):
             if hold is not None:
                 c.end_effect(hold, on=c.me, why="left the form")
 
