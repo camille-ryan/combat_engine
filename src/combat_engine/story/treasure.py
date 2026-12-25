@@ -505,6 +505,8 @@ def ahead(module: Module, scene: Scene, visited: list[str]) -> float:
         here = stack.pop()
         if here.id != scene.id and here.id not in visited:
             total += printed(here)
+            total += sum(q.coins for q in module.quests if q.done_when == here.id
+                         and q.offered_by in ("", scene.id, *visited))
         for way in (*here.exits, here.on_success, here.on_failure,
                     *(a.leads_to for a in here.affordances)):
             if way in module.scenes and way not in seen:

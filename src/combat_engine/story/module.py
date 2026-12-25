@@ -690,6 +690,8 @@ class Quest:
     #: An ally in the `done_when` fight, by the name the scene gives. If they
     #: die in it the quest is failed, even if the fight is won. #2069.
     keeps: str = ""
+    #: What the page pays the party for it, in gold, all of them together. #2237.
+    coins: int = 0
 
 
 @dataclass(frozen=True)
@@ -2653,6 +2655,11 @@ def _as_quest(raw: Any, where: str, problems: list[str]) -> Quest | None:
             "non-negative integer"
         )
         xp = 0
+    coins = raw.get("coins", 0)
+    if not isinstance(coins, int) or isinstance(coins, bool) or coins < 0:
+        problems.append(f"{where}: quest {ident!r} pays {coins!r}; coins is the whole "
+                        "party's gold, a number that is not below zero")
+        coins = 0
     done = str(raw.get("done_when", "")).strip()
     if not done:
         problems.append(
@@ -2667,6 +2674,7 @@ def _as_quest(raw: Any, where: str, problems: list[str]) -> Quest | None:
                     if str(f).strip()),
         says=str(raw.get("says", "")).strip(),
         keeps=str(raw.get("keeps", "")).strip(),
+        coins=coins,
     )
 
 

@@ -146619,6 +146619,31 @@ def a_quest_is_offered_completed_and_can_be_ruled_out(out: Result) -> None:
         f"{states[1]}",
     )
 
+    # -- and what the page pays for it, in gold. #2237 ---------------------
+    from combat_engine.story import treasure as treasure_mod
+
+    PAID = [{**ONE[0], "coins": 1002}]
+    rich, _, told_ = walk(PAID)
+    never, _, _ = walk([{**PAID[0], "offered_by": "burn"}])
+    base = done.party.sheets[0].coins
+    out.that(
+        [s.coins - base for s in rich.party.sheets] == [250] * 4
+        and round(rich.change - done.change, 2) == 2
+        and round(rich.found - done.found, 2) == 1002
+        and sum("1002" in n for n in told_) == 1
+        and never.party.sheets[0].coins == base,
+        "a finished quest pays its gold once, split evenly, and one never "
+        "finished pays none", f"{[s.coins - base for s in rich.party.sheets]} "
+        f"{rich.change} {rich.found} {never.party.sheets[0].coins - base}")
+    held = mod.parse({"id": "probe", "party_level": 2, "party_size": 4, "start": "brief",
+                      "scenes": THREE, "quests": PAID}, Path("<driver>"))
+    ahead = [treasure_mod.ahead(held, held.scenes[at], been) for at, been in
+             (("brief", ["brief"]), ("save", ["brief", "save"]))]
+    out.that(ahead == [1002, 0], "and until then it counts as gold still to come, so the "
+             "party is not given extra for being behind", f"{ahead}")
+    out.that(all("coins" in refused([{**ONE[0], "coins": bad}]) for bad in (-1, "10", True)),
+             "gold that is no number is refused")
+
     # -- the XP is paid and still not spent -------------------------------
     # **This assertion used to pin the absence of the award**: it read
     # `not hasattr(sheet, "xp")` and "announced as unspent", which was

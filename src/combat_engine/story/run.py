@@ -3730,6 +3730,11 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
             f"Quest done: {plain.words(quest.id)}. Each of the party earns "
             f"{got.each} XP.",
         )
+        if quest.coins:
+            each = _share(campaign, quest.coins)
+            made.say(f"Paid for {quest.id}: {quest.coins} gp, {each} each.", "note",
+                     f"The party is paid {quest.coins} gold for it. That is {each} "
+                     "gold each.")
         for other in quest.fails:
             if campaign.quests.get(other) == "open":
                 campaign.quests[other] = "failed"
