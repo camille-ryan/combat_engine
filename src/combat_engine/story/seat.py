@@ -26,6 +26,9 @@ class Way:
     skill: str = ""
     bonus: int = 0
     dc: int = 0
+    #: Whom it would strike, foes and friends, where it is turned on somebody.
+    #: The spot is picked already: say yes or no. #2165.
+    hits: tuple[int, ...] = ()
 
     @property
     def odds(self) -> float:

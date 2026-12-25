@@ -8,7 +8,7 @@ plays the book's own order.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -64,11 +64,13 @@ def read(raw: Any, where: str, problems: list[str]) -> tuple[Door, ...]:
 
 def ways(
     scenes: Mapping[str, Scene], scene: Scene, been: Sequence[str],
+    hidden: Set[tuple[str, str]] = frozenset(),
 ) -> tuple[Door, ...]:
     """Every way on from `scene`, the book's own first. `()` ends the module.
 
     `been` is what the campaign has played, `scene` with it. A module with no
-    doors has one way on: the first exit, played already or not.
+    doors has one way on: the first exit, played already or not. `hidden` is
+    each secret door not found yet, as the room it is in and where it goes.
     """
     onward = scene.exits[0] if scene.exits else ""
     if not any(s.doors for s in scenes.values()):
@@ -90,7 +92,8 @@ def ways(
     for sid in (scene.id, *(s for s in scenes if s != scene.id)):
         if sid in joined and sid in seen:
             for door in scenes[sid].doors:
-                if door.to not in seen and seen.issuperset(door.needs):
+                if (door.to not in seen and seen.issuperset(door.needs)
+                        and (sid, door.to) not in hidden):
                     found.setdefault(
                         door.to, replace(door, back=sid != scene.id))
 
@@ -100,16 +103,17 @@ def ways(
     room = any(d.to == onward for s in scenes.values() for d in s.doors)
     unmet = (onward not in found and room
              and any(order.index(s) < order.index(onward) for s in found))
-    if onward not in seen and not unmet:
+    secret = {to for _, to in hidden}
+    if onward not in seen and not unmet and onward not in secret:
         first = found.pop(onward, None) or Door(onward, ONWARD)
     elif found:
         first = found.pop(next(s for s in order if s in found))
     else:
         # Everything here is done: along the book to what is not.
         walked: set[str] = set()
-        while onward in seen and onward not in walked:
+        while onward in seen | secret and onward not in walked:
             walked.add(onward)
             after = scenes[onward].exits
             onward = after[0] if after else ""
-        return (Door(onward, ONWARD),) if onward and onward not in seen else ()
+        return (Door(onward, ONWARD),) if onward and onward not in walked else ()
     return (first, *(found[s] for s in order if s in found))
