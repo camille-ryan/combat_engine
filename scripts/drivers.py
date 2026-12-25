@@ -102041,6 +102041,130 @@ def a_party_can_buy_and_sell_against_the_printed_price(out: Result) -> None:
              f" level {steps[0][0]} costs {steps[0][1]}")
 
 
+def a_shop_has_common_items_and_only_where_the_page_has_one(out: Result) -> None:
+    """Buying and selling between scenes, by the later printed rules. #2215.
+
+    Common items only, at their price, and bought back for a fifth.
+    """
+    from pathlib import Path
+
+    from combat_engine.db import game
+    from combat_engine.story import market, shop, wear
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def book(kind: str = "roleplay", **sells: Any) -> mod.Module:
+        middle: dict[str, Any] = {"id": "b", "kind": kind, "sets": "A square.",
+                                  "exits": ["c"], "shop": {"says": "A stall.", **sells}}
+        if kind == "combat":
+            middle["foes"] = [{"count": 1, "role": "brute"}]
+        return mod.parse({
+            "id": "probe", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "sets": "A road.", "exits": ["b"]},
+                middle,
+                {"id": "c", "kind": "roleplay", "sets": "A hill.", "exits": ["d"]},
+                {"id": "d", "kind": "roleplay", "sets": "A cave.", "exits": []}]},
+            Path("probe"))
+
+    built = book(top=2)
+    camp = run_mod.begin(built, seed=2)
+    seen = []
+    for _ in range(4):
+        seen.append(shop.here(camp, built) is not None)
+        run_mod.step(camp, built, record=False)
+    seen.append(shop.here(camp, built) is not None)
+    out.that(seen == [False, True, True, False, False],
+             "it is open just before its scene and just after, and nowhere else",
+             f"{seen}")
+
+    rare = {r["ref"]: r["rarity"] for r in game().execute("SELECT ref, rarity FROM item")}
+    potion = next(r["ref"] for r in game().execute(
+        "SELECT i.ref FROM item i JOIN item_step s ON s.ref = i.ref WHERE s.level = 5 "
+        "AND s.cost = 50 AND i.rarity = 'Common' AND i.category = 'Consumable' "
+        "ORDER BY i.ref"))
+    small, more = shop.Shop("x", 2).stock, shop.Shop("x", 2, (potion,)).stock
+    every = shop.Shop("x").stock
+    out.that(bool(small) and max(level for _r, level, _c in small) == 2
+             and {rare[r] for r, _l, _c in every} == {"Common"}
+             and set(more) - set(small) == {(potion, 5, 50)}
+             and all(market.price(r, at) == cost for r, at, cost in every),
+             "it has common items, up to the page's level, and what the page names "
+             "besides", f"{len(small)}, {len(more)}, {len(every)}")
+
+    camp = run_mod.begin(built, seed=2)
+    camp.scene, camp.control = "b", ["human", "ai", "ai", "ai"]
+    me = camp.party.sheets[0]
+    me.coins = 10_000
+    ref, level, cost = next(o for o in small if wear.wearable(o[0])
+                            and not wear.refusal(me, o[0]) and wear.plus_at(o[0], o[1]))
+    told = shop.buy(camp, built, 0, ref, level)
+    out.that(told == "" and me.carried.get(ref) == 1 and me.coins == 10_000 - cost
+             and save_mod.from_dict(save_mod.to_dict(camp)).party.sheets[0].carried.get(
+                 ref) == 1,
+             "a hero buys with their own gold, and has it in the pack",
+             f"{told!r} {me.coins}")
+    out.that((ref, level, cost // 5, "") in shop.offers(me)
+             and shop.sell(camp, built, 0, ref) == "" and ref not in me.carried
+             and me.coins == 10_000 - cost + cost // 5,
+             "and gets a fifth of it back", f"{me.coins}, {me.carried}")
+
+    me.coins = cost - 1
+    poor = shop.buy(camp, built, 0, ref, level)
+    me.coins = 10_000_000
+    unfit = next(o for o in small if wear.wearable(o[0]) and wear.refusal(me, o[0]))
+    dear = next(o for o in every if o[1] > 5)
+    special = next(r["ref"] for r in game().execute(
+        "SELECT i.ref FROM item i JOIN item_step s ON s.ref = i.ref WHERE s.level = 2 "
+        "AND i.rarity = 'Uncommon' AND i.slot = 'neck' ORDER BY i.ref"))
+    noes = {
+        "too dear": (poor, "costs"),
+        "of no use": (shop.buy(camp, built, 0, *unfit[:2]), wear.refusal(me, unfit[0])),
+        "not in stock": (shop.buy(camp, built, 0, *dear[:2]), "does not have"),
+        "not common": (shop.buy(camp, built, 0, special, 2), "does not have"),
+        "not held": (shop.sell(camp, built, 0, ref), "not in the pack"),
+        "not the player's": (shop.buy(camp, built, 1, ref, level), "their own gold"),
+    }
+    wear.pack(me, special, 2)
+    noes["too rare to sell"] = (shop.sell(camp, built, 0, special), "too rare")
+    worn = me.kit[0]["ref"] if me.kit else ""
+    noes["worn"] = (shop.sell(camp, built, 0, worn), "not in the pack")
+    camp.scene = "a"
+    noes["no shop"] = (shop.buy(camp, built, 0, ref, level), "no shop")
+    noes["no shop to sell in"] = (shop.sell(camp, built, 0, special), "no shop")
+    wrong = {k: said for k, (said, word) in noes.items() if not said or word not in said}
+    out.that(not wrong and me.coins == 10_000_000 and me.carried == {special: 1}
+             and all(o[2] == 0 and o[3] for o in shop.offers(me)),
+             "and each thing it will not do is told in words and costs nothing",
+             f"{wrong}, {me.coins}, {me.carried}")
+
+    # Two bonuses of one kind: it is sold for the one it has.
+    pair = next((r["ref"], r["level"], r["cost"]) for r in game().execute(
+        "SELECT s.ref, s.level, s.cost FROM item_step s JOIN item i ON i.ref = s.ref "
+        "WHERE i.rarity = 'Common' AND s.plus = 2 AND s.ref IN "
+        "(SELECT ref FROM item_step WHERE plus = 1 AND cost > 0) ORDER BY s.ref"))
+    me.carried, me.packed = {}, {}
+    wear.pack(me, pair[0], pair[1])
+    out.that(shop.offers(me) == [(pair[0], pair[1], pair[2] // 5, "")],
+             "what is sold is priced by its own bonus", f"{shop.offers(me)}, {pair}")
+
+    passed = []
+    bad: tuple[tuple[str, str, dict[str, Any]], ...] = (
+            ("a fight", "roleplay or a rest", {"kind": "combat"}),
+            ("a level of 40", "1 to 30", {"top": 40}),
+            ("a word it does not know", "a shop is", {"sells": 3}),
+            ("no words", "a shop is", {"says": " "}),
+            ("a rare thing", "common items only", {"also": [special]}))
+    for label, word, how in bad:
+        try:
+            book(**how)
+            passed.append(label)
+        except mod.ModuleError as exc:
+            if word not in str(exc):
+                passed.append(f"{label}: {exc}")
+    out.that(not passed, "a shop that could not be right is refused", f"{passed}")
+
+
 def a_challenge_can_run_inside_a_fight(out: Result) -> None:
     """DMG2's in-combat challenge: a combat scene that also rolls. `#922`.
 
@@ -196264,6 +196388,11 @@ DRIVERS = {
         "a party's coin buys and sells against the printed price -- the"
         " one-fifth sale, the exact-price boundary, and NO stock rule,"
         " because the page states none (#1081)",
+    ),
+    "shop": (
+        a_shop_has_common_items_and_only_where_the_page_has_one,
+        "a shop between two scenes: common items, and only where the page has one"
+        " (#2215)",
     ),
     "ritual_table": (
         a_ritual_carries_its_level_cost_and_key_skills,
