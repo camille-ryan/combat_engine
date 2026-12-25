@@ -925,7 +925,9 @@ def p16052(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None or foe not in c.enemies():
         return
-    c.flat(1 + _best(c), dtype=DamageType.FIRE, on=foe)
+    # `x7_942f10` adds to it.
+    more = c.amount_for(c.ref, 0, {"target": foe})
+    c.flat(1 + _best(c) + more, dtype=DamageType.FIRE, on=foe)
     c.penalty("attack", 2, on=foe, until=When.SONT,
               when=lambda ctx: ctx["target"] == c.me)
 

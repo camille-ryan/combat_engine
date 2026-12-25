@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from combat_engine.content.items.alchemical import ALCHEMICAL, of_category
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -20,12 +21,17 @@ from combat_engine.engine import (
     REF,
     WILL,
     Ability,
+    ActionPoints,
+    ActionPointSpent,
     ActionType,
+    AttackDeclared,
     AttackRolled,
     Bloodied,
     Cast,
     CheckDeclared,
+    Companion,
     Condition,
+    Cover,
     DamageApplied,
     DamageType,
     Dropped,
@@ -33,13 +39,19 @@ from combat_engine.engine import (
     Hit,
     Initiative,
     Keyword,
+    Miss,
+    Movement,
     PowerResolved,
     Powers,
     PowerUsed,
     SkillCheck,
     SurgeSpent,
+    Trigger,
+    TurnEnd,
     TurnStart,
     When,
+    Window,
+    World,
     get,
     power,
     query,
@@ -979,3 +991,482 @@ def x7_1006f10(c: Cast) -> None:
             c.penalty("attack", 2, on=ev.target, until=When.EOTNT, once=True)
 
     c.watch(DamageApplied, sickened, until=When.ENCOUNTER, on=c.me)
+
+
+# -- what changes one of the theme's own powers ------------------------------
+
+
+def _on_resolved(c: Cast, ref: str, then: Callable[[PowerResolved], Any]) -> None:
+    """Each time the hero has used that power, once it is over."""
+
+    def over(ev: PowerResolved) -> None:
+        if ev.actor == c.me and ev.power == ref:
+            then(ev)
+
+    c.watch(PowerResolved, over, until=When.ENCOUNTER, on=c.me)
+
+
+def _on_used(c: Cast, ref: str, then: Callable[[PowerUsed], Any]) -> None:
+    def used(ev: PowerUsed) -> None:
+        if ev.actor == c.me and ev.power == ref:
+            then(ev)
+
+    c.watch(PowerUsed, used, until=When.ENCOUNTER, on=c.me)
+
+
+def _best(c: Cast) -> int:
+    return max(c.mod(a) for a in Ability)
+
+
+def _expended(c: Cast, ref: str) -> bool:
+    return c.world.need(c.me, Powers).times(ref) > 0
+
+
+def _once_more(ref: str, own: str) -> None:
+    """*"You can use X twice per encounter."* Counted once for a hero, not once a
+    fight."""
+
+    @_feature(ref)
+    def row(c: Cast) -> None:
+        if c.once_per_board(c.me):
+            c.more_uses(own, 1, on=c.me)
+
+    row.__name__ = ref
+    row.__doc__ = f"One more use of `{own}`."
+
+
+_once_more("x7_859f10", "p14154")
+_once_more("x7_979f10", "p16397")
+
+
+@_feature("x7_949f10")
+def x7_949f10(c: Cast) -> None:
+    """Twice a day, and once a fight."""
+    if c.once_per_board(c.me):
+        c.more_uses("p16089", 1, on=c.me)
+    _on_resolved(c, "p16089", lambda ev: c.forbid("p16089", on=c.me, until=When.ENCOUNTER))
+
+
+@_feature("x7_869f10")
+def x7_869f10(c: Cast) -> None:
+    c.recast("p1449", action=ActionType.MINOR, on=c.me)
+
+
+@_feature("x7_926f10")
+def x7_926f10(c: Cast) -> None:
+    def struck(ev: Hit) -> None:
+        if ev.attacker == c.me and ev.critical:
+            c.temp_hp(10, on=c.me)
+
+    c.watch(Hit, struck, until=When.ENCOUNTER, on=c.me)
+    _on_used(c, "p15949", lambda ev: c.temp_hp(10, on=c.me))
+
+
+@_feature("x7_942f10")
+def x7_942f10(c: Cast) -> None:
+    """The 5 is for the next use alone, and only on the one that bloodied the hero."""
+    held: list[Any] = []
+
+    def hurt(ev: Bloodied) -> None:
+        if ev.actor != c.me or not c.spend_charge(c.ref):
+            return
+        c.restore_use("p16052", on=c.me)
+        foe = ev.source
+        if foe is not None:
+            held.append(c.change_amount(
+                "p16052", 5, on=c.me, until=When.ENCOUNTER,
+                when=lambda ctx: ctx.get("target") == foe))
+
+    def spent(ev: PowerResolved) -> None:
+        while held:
+            c.end_effect(held.pop(), on=c.me)
+
+    c.watch(Bloodied, hurt, until=When.ENCOUNTER, on=c.me)
+    _on_resolved(c, "p16052", spent)
+
+
+@_feature("x7_946f10")
+def x7_946f10(c: Cast) -> None:
+    def quick(ev: PowerResolved) -> None:
+        if c.may("shift up to 3 squares", who=c.me):
+            c.shift(3, who=c.me)
+
+    _on_resolved(c, "p16069", quick)
+
+
+@_feature("x7_947f10")
+def x7_947f10(c: Cast) -> None:
+    _on_resolved(c, "p16081", lambda ev: c.bonus(
+        "attack", 1, on=c.me, until=When.EONT, kind="power",
+        when=lambda ctx: _melee(ctx) and _has(ctx["power"], c, Keyword.WEAPON)))
+
+
+@_feature("x7_950f10")
+def x7_950f10(c: Cast) -> None:
+    """Which of the two powers the hero took says which two kinds of power."""
+    known = c.world.need(c.me, Powers).known
+    words = {Keyword.THUNDER,
+             *([Keyword.COLD] if "p16093" in known else []),
+             *([Keyword.FIRE] if "p16094" in known else [])}
+    c.bonus("damage", 2, on=c.me, until=When.ENCOUNTER, kind="power",
+            when=lambda ctx: any(_has(ctx.get("power", ""), c, w) for w in words))
+
+
+def _rough(c: Cast, ev: PowerUsed, until: When, *, walked: bool = False) -> None:
+    """Ground that is difficult for enemies. Ground has no side, so everybody else is
+    let off this sort of it. `walked` lets off an enemy with earth walk too, which is a
+    creature that ignores rubble."""
+    c.zone(ev.area, label=c.ref, until=until, difficult=ev.power)
+    freed = [c.me, *c.allies()]
+    if walked:
+        freed += [foe for foe in c.enemies()
+                  if "rubble" in c.world.need(foe, Movement).ignores]
+    for who in freed:
+        c.ignores_difficult(ev.power, on=who, until=until)
+
+
+@_feature("x7_944f5")
+def x7_944f5(c: Cast) -> None:
+    c.bonus("skill:endurance", 2, on=c.me, until=When.ENCOUNTER, kind="power")
+    _on_used(c, "p16061", lambda ev: _rough(c, ev, When.ENCOUNTER, walked=True))
+
+
+@_feature("x7_951f10")
+def x7_951f10(c: Cast) -> None:
+    _on_used(c, "p16109", lambda ev: _rough(c, ev, When.EONT))
+
+
+@_feature("x7_955f5", dropped=('c.extend_every("fly")',))
+def x7_955f5(c: Cast) -> None:
+    """The push is here. Nothing makes a flight one square longer from outside the row
+    that grants it."""
+
+    def gust() -> None:
+        for who in c.within(1, side="any"):
+            if who != c.me and c.may(f"push {who}", who=c.me):
+                c.push(1, on=who)
+
+    _with_second_wind(c, gust)
+
+
+@_feature("x7_955f10")
+def x7_955f10(c: Cast) -> None:
+    c.extend_move("p16113", max(0, _best(c) - 1), on=c.me, until=When.ENCOUNTER)
+
+
+@_feature("x7_973f10")
+def x7_973f10(c: Cast) -> None:
+    """The stance asks at the start of each turn, so it asks for the second one too."""
+    c.change_amount("p16366", 2, on=c.me, until=When.ENCOUNTER)
+
+
+@_feature("x7_978f10")
+def x7_978f10(c: Cast) -> None:
+    def lasting(ev: PowerResolved) -> None:
+        for held in c.world.effects.of(c.me):
+            if held.label == "p16391" and held.source == c.me:
+                held.when = When.SUSTAIN
+                held.sustain_cost = ActionType.STANDARD
+                held.sustained = c.world.round
+
+    _on_resolved(c, "p16391", lasting)
+
+
+@_feature("x7_988f10")
+def x7_988f10(c: Cast) -> None:
+    """The power rolls one die until level 11, so the dearer trade has no dice to pay
+    with at any level this game reaches."""
+
+    def landed(ev: Hit) -> None:
+        if ev.attacker != c.me or ev.power != "p16442" or not c.may(
+                "forgo the die to knock it prone", who=c.me):
+            return
+        c.change_dice("p16442", "0d6", on=c.me, until=When.EOT)
+        c.prone(on=ev.target)
+
+    c.watch(Hit, landed, until=When.ENCOUNTER, on=c.me)
+
+
+@_feature("x7_1002f10")
+def x7_1002f10(c: Cast) -> None:
+    def bite(ev: PowerResolved) -> None:
+        foe = getattr(ev.trigger, "attacker", None)
+        if foe is not None and c.may("make a melee basic attack", who=c.me):
+            c.basic(on=foe)
+
+    _on_resolved(c, "p16578", bite)
+
+
+@_feature("x7_1021f5")
+def x7_1021f5(c: Cast) -> None:
+    def kept(ev: PowerResolved) -> None:
+        if isinstance(ev.trigger, SkillCheck) and ev.trigger.skill == "history" \
+                and c.spend_charge(c.ref):
+            c.restore_use("p16691", on=c.me)
+
+    _on_resolved(c, "p16691", kept)
+
+
+@_feature("x7_1021f10")
+def x7_1021f10(c: Cast) -> None:
+    """A spent power is lent back when the point is spent, and is spent again once the
+    action with a roll in it is over, used or not."""
+    lent = [False]
+
+    def bought(ev: ActionPointSpent) -> None:
+        if ev.actor == c.me and _expended(c, "p16691"):
+            lent[0] = c.restore_use("p16691", on=c.me)
+
+    def back() -> None:
+        if lent[0]:
+            lent[0] = False
+            if not _expended(c, "p16691"):
+                c.expend_row("p16691", on=c.me)
+
+    def acted(ev: PowerResolved) -> None:
+        if ev.actor == c.me and ev.rolls:
+            back()
+
+    def turn_over(ev: TurnEnd) -> None:
+        if ev.actor == c.me:
+            back()
+
+    c.watch(ActionPointSpent, bought, until=When.ENCOUNTER, on=c.me)
+    c.watch(PowerResolved, acted, until=When.ENCOUNTER, on=c.me)
+    c.watch(TurnEnd, turn_over, until=When.ENCOUNTER, on=c.me)
+
+
+@_feature("x7_1022f5")
+def x7_1022f5(c: Cast) -> None:
+    """The power borrows a row to attack with, so the roll is that row's."""
+    for skill in ("streetwise", "bluff"):
+        c.bonus(f"skill:{skill}", 2, on=c.me, until=When.ENCOUNTER, kind="power")
+    out: list[bool] = []
+
+    def rolled(ev: Hit | Miss) -> None:
+        if ev.attacker == c.me:
+            out.append(isinstance(ev, Hit))
+
+    def over(ev: PowerResolved) -> None:
+        if out and not any(out):
+            c.restore_use("p16695", on=c.me)
+
+    _on_used(c, "p16695", lambda ev: out.clear())
+    c.watch(Hit, rolled, until=When.ENCOUNTER, on=c.me)
+    c.watch(Miss, rolled, until=When.ENCOUNTER, on=c.me)
+    _on_resolved(c, "p16695", over)
+
+
+# -- in a beast's shape ------------------------------------------------------
+
+
+def _shaped(c: Cast, ref: str) -> bool:
+    return any(held.is_form and held.label == ref for held in c.world.effects.of(c.me))
+
+
+_TALK = ("skill:bluff", "skill:diplomacy", "skill:intimidate")
+
+
+@_feature("x7_992f5", narrative=_TALK)
+def x7_992f5(c: Cast) -> None:
+    """Bluff, Diplomacy and Intimidate are eased toward one sort of animal, which no
+    type line names."""
+    for defence in (AC, FORT):
+        c.bonus(defence, 1, on=c.me, until=When.ENCOUNTER, kind="power",
+                when=lambda ctx: _shaped(c, "p16525"))
+
+
+@_feature("x7_993f5", narrative=_TALK)
+def x7_993f5(c: Cast) -> None:
+    """Bluff, Diplomacy and Intimidate as `x7_992f5` has them."""
+    c.bonus(REF, 2, on=c.me, until=When.ENCOUNTER, kind="power",
+            when=lambda ctx: _shaped(c, "p16530"))
+
+
+@_feature("x7_994f5", narrative=_TALK)
+def x7_994f5(c: Cast) -> None:
+    """Bluff, Diplomacy and Intimidate as `x7_992f5` has them."""
+    c.bonus("speed", 2, on=c.me, until=When.ENCOUNTER, kind="power",
+            when=lambda ctx: _shaped(c, "p16535"))
+
+
+def _half_shape(ref: str, own: str) -> None:
+    """*"You can assume the form of a hybrid instead."* It bars nothing. What the
+    hero holds stays in hand in either shape here."""
+
+    @_feature(ref)
+    def row(c: Cast) -> None:
+        c.pre_empt(own, "beast", lambda using: None, on=c.me)
+
+    row.__name__ = ref
+    row.__doc__ = f"`{own}` with no power barred."
+
+
+_half_shape("x7_992f10", "p16525")
+_half_shape("x7_993f10", "p16530")
+_half_shape("x7_994f10", "p16535")
+
+
+# -- when something happens to the hero --------------------------------------
+
+
+@_feature("x7_915f5")
+def x7_915f5(c: Cast) -> None:
+    def prowled(ctx: dict[str, Any]) -> bool:
+        return any(
+            held.owner == c.me and held.kind == "beast" and query.alive(c.world, pet)
+            and query.adjacent(c.world, pet, ctx["target"])
+            for pet, held in c.world.each(Companion)) and ctx["target"] in c.enemies()
+
+    c.gains_advantage(prowled, on=c.me, until=When.ENCOUNTER)
+
+
+@_feature("x7_849f10")
+def x7_849f10(c: Cast) -> None:
+    """Whoever made an item is not written on it, so any the hero throws counts. The
+    recipe is for the story."""
+    c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER, kind="untyped",
+            when=of_category(ALCHEMICAL))
+
+
+@_feature("x7_857f10")
+def x7_857f10(c: Cast) -> None:
+    """The one to guard is picked when the fight starts, and the easiest to fell is
+    offered first. Knowing where they are is for the story."""
+    friends = sorted(c.allies(), key=lambda a: c.world.need(a, Health).max_hp)
+    ward = c.choose(friends, "who you guard") if friends else None
+    if ward is None:
+        return
+    riled: dict[int, Any] = {}
+
+    def threatened(ev: AttackDeclared) -> None:
+        foe = ev.attacker
+        if ev.target == ward and foe in c.enemies() and foe not in riled:
+            riled[foe] = c.bonus(
+                "attack", 1, on=c.me, until=When.ENCOUNTER, kind="untyped",
+                when=lambda ctx: ctx["target"] == foe)
+
+    def calmed(ev: TurnStart) -> None:
+        if ev.actor in riled:
+            c.end_effect(riled.pop(ev.actor), on=c.me)
+
+    c.watch(AttackDeclared, threatened, until=When.ENCOUNTER, on=c.me)
+    c.watch(TurnStart, calmed, until=When.ENCOUNTER, on=c.me)
+
+
+def _felled_by_enemy(world: World, me: int, ev: Dropped) -> bool:
+    return ev.actor == me and ev.source is not None and ev.source in query.enemies(world, me)
+
+
+@power("x7_885f10", level=0, cls="x7_885", usage=AT_WILL, action=ActionType.FREE,
+       reach=PERSONAL, target=NO_TARGET, trigger="an enemy drops you below 1 hit point",
+       on=Trigger(Dropped, _felled_by_enemy, "an enemy drops you below 1 hit point"))
+def x7_885f10(c: Cast) -> None:
+    foe = c.trigger.source
+    if not c.basic(on=foe):
+        c.basic(on=foe, ranged=True)
+
+
+@_feature("x7_925f10")
+def x7_925f10(c: Cast) -> None:
+    def fell(ev: Dropped) -> None:
+        if ev.actor != c.me or c.latched(c.ref, per_turn=True):
+            return
+        c.latch(c.ref, per_turn=True)
+        for who in c.within(1, side="any"):
+            if who != c.me:
+                c.flat(2 + c.level, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=who)
+
+    c.watch(Dropped, fell, until=When.ENCOUNTER, on=c.me)
+
+
+@_feature("x7_943f10")
+def x7_943f10(c: Cast) -> None:
+    kinds = [DamageType.ACID, DamageType.COLD, DamageType.FIRE, DamageType.LIGHTNING,
+             DamageType.THUNDER]
+
+    def hurt(ev: Bloodied) -> None:
+        if ev.actor != c.me or not c.spend_charge(c.ref):
+            return
+        c.resist(15 if c.level >= 21 else 10 if c.level >= 11 else 5,
+                 c.choose(kinds, "which damage to resist") or DamageType.FIRE,
+                 on=c.me, until=When.ENCOUNTER)
+        c.provoked_by_allies(on=c.me, until=When.EONT)
+        c.must_take_openings(on=c.me, until=When.EONT)
+
+    c.watch(Bloodied, hurt, until=When.ENCOUNTER, on=c.me)
+
+
+@_feature("x7_983f10")
+def x7_983f10(c: Cast) -> None:
+    def armoured(ctx: dict[str, Any]) -> bool:
+        return any(held.by == "p16411" and held.mods for held in c.world.effects.of(c.me))
+
+    c.bonus("save", 1, on=c.me, until=When.ENCOUNTER, kind="item", when=armoured)
+
+
+@_feature("x7_999f10")
+def x7_999f10(c: Cast) -> None:
+    """Asked as the power is used, and the usual damage is offered first."""
+    held: list[Any] = []
+
+    def used(ev: PowerUsed) -> None:
+        row = get(ev.power)
+        if ev.actor != c.me or row is None or not row.is_attack \
+                or not _has(ev.power, c, Keyword.DIVINE):
+            return
+        if c.choose(["usual", "poison"], "which damage this power deals") == "poison":
+            held.append(c.deals(DamageType.POISON, through=Keyword.DIVINE, ref=ev.power,
+                                on=c.me, until=When.EOT))
+
+    def over(ev: PowerResolved) -> None:
+        if ev.actor == c.me and _has(ev.power, c, Keyword.DIVINE):
+            while held:
+                c.end_effect(held.pop(), on=c.me)
+
+    c.watch(PowerUsed, used, until=When.ENCOUNTER, on=c.me)
+    c.watch(PowerResolved, over, until=When.ENCOUNTER, on=c.me)
+
+
+@_feature("x7_1009f10")
+def x7_1009f10(c: Cast) -> None:
+    """The point itself has to be in hand. This lifts the limit of one a fight, and
+    the day's allowance goes when the second is spent."""
+    pool = c.world.get(c.me, ActionPoints)
+    if pool is None or not c.per_day_left(c.ref, 1):
+        return
+    pool.limit = 2
+    c.watch(ActionPointSpent, lambda ev: _second_point(c, ev), until=When.ENCOUNTER, on=c.me)
+
+
+def _second_point(c: Cast, ev: ActionPointSpent) -> None:
+    pool = c.world.need(c.me, ActionPoints)
+    if ev.actor == c.me and not ev.free and pool.spent > 1 and pool.limit > 1:
+        c.spend_per_day(c.ref, 1)
+        pool.limit = 1
+
+
+@_feature("x7_1014f10")
+def x7_1014f10(c: Cast) -> None:
+    """Read as the attack is made: the attack itself may give the hero away."""
+    dim = [False]
+
+    def veiled(foe: int) -> bool:
+        return (query.unseen_by(c.world, foe, c.me)
+                or query.concealment_of(c.world, c.me, {"attacker": foe, "target": c.me})
+                is not Cover.NONE
+                or query.light_concealment(c.world, foe, c.me) is not Cover.NONE)
+
+    def about_to(ev: AttackDeclared) -> None:
+        if ev.attacker == c.me:
+            dim[0] = veiled(ev.target)
+
+    def missed(ev: Miss) -> None:
+        foe = ev.target
+        if ev.attacker == c.me and dim[0] and foe in c.enemies() \
+                and _has(ev.power, c, Keyword.ARCANE):
+            c.bonus("attack", 2, on=c.me, until=When.EONT, kind="power", once=True,
+                    when=lambda ctx: ctx["target"] == foe)
+
+    c.watch(AttackDeclared, about_to, until=When.ENCOUNTER, on=c.me, window=Window.BEFORE)
+    c.watch(Miss, missed, until=When.ENCOUNTER, on=c.me)

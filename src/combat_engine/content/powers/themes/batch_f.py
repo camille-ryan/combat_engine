@@ -1846,11 +1846,11 @@ def p16391(c: Cast) -> None:
     the two extra questions it takes no `when=` for. Level is asked at the
     swing rather than at the minor action, since it is a standing fact about
     the creature and a summoned reinforcement has to be covered too."""
-    done: list[bool] = []
     mine = c.me
+    held = c.effect(c.ref, until=When.EONT, on=mine)
 
     def barred(ev: AttackDeclared) -> None:
-        if done or ev.target != mine or ev.attacker == mine:
+        if held is None or held.ended or ev.target != mine or ev.attacker == mine:
             return
         stats = c.world.get(ev.attacker, Stats)
         if stats is None or stats.level > c.level:
@@ -1860,11 +1860,12 @@ def p16391(c: Cast) -> None:
             ev.cancel("cannot be targeted by melee or ranged attacks")
 
     def spent(ev: AttackDeclared) -> None:
-        if ev.attacker == mine:
-            done.append(True)
+        if ev.attacker == mine and held is not None and not held.ended:
+            c.end_effect(held, on=mine, why="attacked")
 
-    c.watch(AttackDeclared, barred, until=When.EONT, window=Window.BEFORE)
-    c.watch(AttackDeclared, spent, until=When.EONT, once=True)
+    # The hold keeps the time: `x7_978f10` lets it be sustained.
+    c.watch(AttackDeclared, barred, until=When.ENCOUNTER, window=Window.BEFORE)
+    c.watch(AttackDeclared, spent, until=When.ENCOUNTER)
 
 
 @power(
@@ -2059,7 +2060,7 @@ def p16442(c: Cast) -> None:
     if foe is None:
         return
     if c.strike(on=foe):
-        c.damage("1d6", c.int_mod, on=foe)
+        c.damage(c.dice_for(c.ref, "1d6"), c.int_mod, on=foe)
     c.grants_advantage(on=foe, until=When.EONT, to="team")
 
 
