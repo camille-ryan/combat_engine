@@ -104525,8 +104525,8 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
 
 
 def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
-    """With their only hero dead a player is asked whom to play now, and the story waits
-    for them as before. Nobody asked, the computer played the rest of the adventure."""
+    """The death of the player's last hero ends the story, for good. With the setting they
+    are asked whom to play now instead. With neither, the computer played on alone."""
     import json
     import tempfile
     from pathlib import Path
@@ -104542,7 +104542,7 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
     step = wire.run_mod.step
     nobody: Any = lambda _story: None  # noqa: E731
 
-    def played(dead: tuple[int, ...], humans: int = 1) -> Any:
+    def played(dead: tuple[int, ...], humans: int = 1, then: str = "companion") -> Any:
         """The story after a first room in which these heroes died."""
         def deadly(campaign: Any, *args: Any, **kwargs: Any) -> Any:
             made = step(campaign, *args, **kwargs)
@@ -104550,9 +104550,12 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
                 campaign.party.sheets[slot].max_hp = 30
                 campaign.party.sheets[slot].hp = -30
             campaign.bury()
+            if not campaign.party.sheets:  # as `run.step` ends it
+                campaign.scene, campaign.ended = "", "wiped"
             return made
 
-        story = wire.start(str(path), seed=5, god=True)
+        story = (wire.start(str(path), seed=5, god=True, on_death=then) if then
+                 else wire.start(str(path), seed=5, god=True))
         story.campaign.control = ["human"] * humans + ["ai"] * (4 - humans)
         with patch.object(wire.run_mod, "step", deadly):
             wire.advance(story)
@@ -104594,9 +104597,49 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
                  "and it is written down", f"{kept['campaign']['control']}")
         for dead, humans, what in ((0,), 2, "with another hero of theirs alive"), (
                 (1,), 1, "when a companion dies"), ((0, 1, 2, 3), 1, "with nobody left alive"):
-            now = wire.state(played(dead, humans))["asking"]
-            out.that(now is None or now["kind"] != "heir",
-                     f"nobody is asked that {what}", str(now and now["kind"]))
+            for how in ("companion", ""):
+                now = wire.state(played(dead, humans, how))
+                kind = (now["asking"] or {}).get("kind")
+                out.that(kind != "heir" and now["ended"] != "hero"
+                         and now["over"] == (len(dead) == 4),
+                         f"nothing of the kind {what}{'' if how else ', by default'}",
+                         f"{now['over']} {now['ended']} {kind}")
+
+        # Nothing said about it, the story is over, and stays so.
+        story = played((0,), then="")
+        now = wire.state(story)
+        out.that(now["over"] and now["ended"] == "hero" and now["asking"] is None
+                 and now["rests"] is None and len(now["heroes"]) == 3
+                 and "hero is dead" in story.lines[-1]["text"],
+                 "by default the death of the player's hero ends the story, and it says so",
+                 f"{now['over']} {now['ended']} {now['asking']} {story.lines[-1:]}")
+        before = len(story.lines)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(kept["over"] and kept["campaign"]["ended"] == "hero" and not kept["bereft"],
+                 "and the save says it is over", f"{kept['over']} {kept['campaign']['ended']}")
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        wire.advance(story)
+        now = wire.state(story)
+        out.that(now["over"] and now["ended"] == "hero" and now["asking"] is None
+                 and len(story.lines) == before,
+                 "opened again after a restart it is over, and nothing more is played",
+                 f"{now['over']} {now['ended']} {now['asking']} {len(story.lines)} {before}")
+
+        # Saves from before there was a choice: one with its hero, and one long without.
+        gone: tuple[int, ...]
+        for gone, ends in ((), False), ((0,), True):
+            story = played(gone)
+            where = wire.KEPT / f"{story.id}.json"
+            raw = json.loads(where.read_text())
+            del raw["on_death"], raw["bereft"]
+            where.write_text(json.dumps(raw))
+            del wire.STORIES[story.id]
+            now = wire.state(wire.reopen(story.id, director=nobody))
+            out.that(now["over"] == ends and (now["ended"] == "hero") == ends,
+                     "an older save " + ("without its player's hero is over"
+                                         if ends else "with its hero alive goes on"),
+                     f"{now['over']} {now['ended']}")
 
 
 def the_page_asks_which_door(out: Result) -> None:
@@ -192440,7 +192483,7 @@ DRIVERS = {
     ),
     "heir": (
         a_player_goes_on_after_their_hero_dies,
-        "a player whose hero is dead picks another, and the story waits for them (#2197)",
+        "a dead hero ends their player's story, or by choice they play another (#2197, #2198)",
     ),
     "told_plainly": (
         a_players_fight_is_told_plainly,
