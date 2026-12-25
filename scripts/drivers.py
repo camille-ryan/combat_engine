@@ -102221,7 +102221,7 @@ def a_row_that_answers_a_bow_is_used_when_one_is_shot(out: Result) -> None:
     from combat_engine.engine.dsl import use
     from combat_engine.engine.events import Hit, Miss, PowerUsed
 
-    def shot(ref: str, ends: type) -> bool | None:
+    def shot(ref: str, ends: type[Hit] | type[Miss]) -> bool | None:
         """Was it used on the first shot that ends so? `None`: no shot did."""
         for seed in range(1, 60):
             world, me, _ = _board(ref, 1)
