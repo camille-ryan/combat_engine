@@ -112,6 +112,7 @@ from .module import (
     Module,
     Obstacle,
     Scene,
+    Timed,
     Vignette,
 )
 from .module import (
@@ -3353,13 +3354,16 @@ def turned_up(
     points it ran with.
     """
     out, whence = Dressed(), []
-    for one in scene.warned.by if scene.warned and scene.warned.join else ():
+    warned = scene.warned
+    if warned is None or not warned.join:
+        return out, whence
+    for one in warned.by:
         away = campaign.fled.get(one, {})
         came = module.scene(one)
         lines = []
         for spec in came.foes:
             many = min(spec.count, len(away.get(spec.name, ())))
-            if many and scene.warned.brings(spec.name):
+            if many and warned.brings(spec.name):
                 lines.append(replace(
                     spec, count=many, at=1, every=0, until=0, when=None,
                     needs=(), stands=None))
@@ -5217,7 +5221,7 @@ def _due(campaign: Campaign, module: Module, made: Step) -> str:
       module's timeline can be written in any order.
     """
     clock = campaign.clock
-    ready: list[tuple[int, int, object]] = []
+    ready: list[tuple[int, int, Timed]] = []
     for i, entry in enumerate(module.timeline):
         key = f"{entry.when}{entry.unit}:{entry.scene}"
         if key in campaign.fired:

@@ -170,7 +170,8 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
     if len(problems) > before:
         return None
 
-    made = Danger(**{"name": "", "says": "", **got})
+    said_: dict[str, Any] = {"name": "", "says": "", **got}
+    made = Danger(**said_)
     for key in ("name", "says"):
         if not getattr(made, key):
             bad(f"a danger needs {key!r}")

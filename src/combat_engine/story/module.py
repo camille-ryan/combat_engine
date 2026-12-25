@@ -4434,9 +4434,10 @@ def parse(raw: dict, path: Path) -> Module:
         if scene.warned and (scene.kind != "combat" or scene.id in scene.warned.by):
             problems.append(f"scene {scene.id!r}: warned is for a fight, and by "
                             "an earlier one")
-        for one in scene.warned.by if scene.warned else ():
+        warned = scene.warned
+        for one in warned.by if warned else ():
             if one not in scenes or not any(
-                    w.how == "runs" and scene.warned.brings(f.name)
+                    w.how == "runs" and warned.brings(f.name)
                     for f in scenes[one].foes if f.quits
                     for w in f.quits.when):
                 problems.append(f"scene {scene.id!r}: warned by {one!r}, where "
