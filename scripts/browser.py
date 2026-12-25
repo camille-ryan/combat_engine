@@ -3670,6 +3670,7 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
                "End turn on the bar ends it", f"still {who}")
     _check_bar_unnamed(page, check, state)
     _check_weapons(page, check, served)
+    _check_second_move(page, check, served)
     page.locator("#show-list").check()
     _set_freeform(page, True)
 
@@ -3737,6 +3738,39 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
     page.fill("#party", "")
     page.fill("#level", "1")
     page.locator("#tabletop").set_checked(True)
+
+
+def _check_second_move(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """The standard action buys a second move, and the page used to say there was none."""
+    _restart(page, START_SEED, served)
+    move = page.locator('#bar .bar-icon[aria-label="Move"]')
+
+    def go() -> bool:
+        """Move to somewhere near that is free to reach."""
+        s = served[-1]
+        x, y = next(a["squares"][0] for a in s["actors"] if a["id"] == s["current"])
+        near = {f"{a},{b}" for a, b in s["movement"]["free"]
+                if max(abs(a - x), abs(b - y)) in (1, 2)}
+        before = s["seq"]
+        move.click()
+        spot = _point_until(page, near)
+        if spot:
+            page.mouse.click(spot[0], spot[1])
+        return _became(page, lambda: served[-1]["seq"] != before, 15000)
+
+    went = go() and _became(page, lambda: move.count() == 1 and move.is_enabled(), 15000)
+    check.that(went, "a hero that has moved may move again",
+               f"{[w for w in _bar_icons(page) if 'Move' in w[1]]}")
+    if not went:
+        return
+    move.hover()
+    check.that(_became(page, lambda: "for your standard action"
+                       in page.locator("#card").inner_text()),
+               "and the card says it costs the standard action",
+               page.locator("#card").inner_text())
+    check.that(go() and _became(page, lambda: {"move", "standard"} <= set(
+                   served[-1]["economy"]["spent"])),
+               "and then both are spent", f"{served[-1]['economy']}")
 
 
 def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN001

@@ -632,7 +632,9 @@ function freeformPower(s, p) {
  */
 function costPayable(s, cost) {
   const economy = s.economy || {};
-  return !(economy.spent || []).includes(cost) || Boolean((economy.buys || {})[cost]);
+  // `buys` is what each action that is left can pay for: a standard one buys a move too.
+  return !(economy.spent || []).includes(cost)
+    || Object.values(economy.buys || {}).some((what) => what.includes(cost));
 }
 
 /**
@@ -649,17 +651,18 @@ function movementRows(s) {
   const move = s.movement || {};
   const rows = [];
   const risky = (move.risky || []).length;
+  const traded = ((s.economy || {}).spent || []).includes("move") ? ", for your standard action" : "";
   rows.push([
     "Move",
     "walk",
     [...(move.free || []), ...(move.risky || [])],
-    risky ? `${risky} of them provoke` : "anywhere you can reach",
+    (risky ? `${risky} of them provoke` : "anywhere you can reach") + traded,
   ]);
   if ((move.run || []).length) {
-    rows.push(["Run", "run", move.run, "speed + 2, and you grant combat advantage"]);
+    rows.push(["Run", "run", move.run, `speed + 2, and you grant combat advantage${traded}`]);
   }
   if ((move.shift || []).length) {
-    rows.push(["Shift", "shift", move.shift, "one square, provokes nothing"]);
+    rows.push(["Shift", "shift", move.shift, `one square, provokes nothing${traded}`]);
   }
   return rows;
 }
