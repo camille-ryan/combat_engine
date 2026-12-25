@@ -114,7 +114,7 @@ function drawChoices(asked) {
   state.choices = now;
   if (!on) return;
   $("choosing-prompt").textContent = !fight ? asked.prompt
-    : state.fight.over ? "The fight is over." : "A fight! Your heroes are waiting for you.";
+    : state.fight.over ? "The fight is over." : `A fight! ${state.few ? "Your hero is" : "Your heroes are"} waiting for you.`;
   const button = (words, more, act, mini) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -142,7 +142,7 @@ function drawChoices(asked) {
     $("choices").replaceChildren(...(state.fight.over
       ? [button("Go on with the story", "", () => answer({ pick: 0 })),
         button("Look at the board", "See how it ended.", board)]
-      : [button("Play the fight", "Move your heroes on the board.", board),
+      : [button("Play the fight", state.few ? "Move your hero on the board." : "Move your heroes on the board.", board),
         button("Play it for me", "The computer fights the rest of it.", () => answer({ pick: 1 }))]));
     return;
   }
@@ -155,7 +155,10 @@ function drawChoices(asked) {
       head.textContent = "Go back to";
       behind.unshift(head);
     }
-    $("choices").replaceChildren(...ways(false), ...behind);
+    const hint = document.createElement("p");
+    hint.className = "choices-hint";
+    hint.textContent = "Pick first. You can still rest, or stop for the night, before you go in.";
+    $("choices").replaceChildren(...ways(false), ...behind, hint);
     return;
   }
   if (check) {
@@ -248,6 +251,7 @@ function draw(st) {
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
   drawTally(st.challenge);
   state.fight = st.fight;
+  state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
   drawRests(st.rests);
   const asking = Boolean(st.asking);
