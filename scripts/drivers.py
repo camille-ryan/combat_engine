@@ -154344,11 +154344,44 @@ def a_disease_moves_at_an_extended_rest(out: Result) -> None:
     finally:
         table_mod.Table.check = was
     out.that(
-        len(rolled) == 1,
-        "one disease is one check -- the printed rule is a single roll "
-        "compared against both DCs, not a roll per DC",
-        f"{len(rolled)} check(s) for one carried disease",
+        rolled.count(0) == 1 and len(rolled) == 2,
+        "one disease is one check, and one more by an ally who cares for them -- "
+        "each roll is compared against both DCs, not a roll per DC",
+        f"{rolled} rolled for one carried disease",
     )
+
+    def night(own: int, care: int, skill: str = "endurance") -> tuple[int, str]:
+        """Stage 2 of a 10-or-lower, 15-or-higher disease, with these rolls."""
+        def fixed(_t: Any, i: int, what: str, dc: int, **_k: Any) -> CheckResult:
+            total = own if what != "heal" else care if i else 99
+            return CheckResult(what, total=total, dc=dc, success=total >= dc)
+
+        # The one who is ill is the best healer, and can't nurse themself.
+        party = _Party.of(["cleric", "fighter", "rogue", "wizard"], 2, seed=7)
+        party.sheets[0].afflictions[ref] = 2
+        live, old = af.printed(), af.printed()[ref]
+        live[ref] = af.Printed(ref=ref, level=2, skill=skill, improve_dc=15,
+                               worsen_dc=10, stages=4)
+        table_mod.Table.check = fixed   # ty: ignore[invalid-assignment]
+        try:
+            said = af.tick(party, 1)
+        finally:
+            table_mod.Table.check, live[ref] = was, old
+        return (party.sheets[0].afflictions.get(ref, 0),
+                str(getattr(said[0], "shown", said[0])))
+
+    edges = {own: night(own, 0)[0] for own in (10, 11, 14, 15)}
+    out.that(edges == {10: 3, 11: 2, 14: 2, 15: 1},
+             "the lower number itself gets worse, as every page prints it",
+             f"{edges}")
+    helped = {(o, c): (night(o, c)[0], "care" in night(o, c)[1])
+              for o, c in ((5, 15), (5, 11), (15, 5), (5, 6))}
+    out.that(helped == {(5, 15): (1, True), (5, 11): (2, True),
+                        (15, 5): (1, False), (5, 6): (3, False)},
+             "an ally's Heal check counts where it goes better, and the player is "
+             "told whose it was", f"{helped}")
+    out.that(night(5, 20, "wisdom")[0] == 3,
+             "but only for an Endurance check", f"{night(5, 20, 'wisdom')}")
 
     # -- the control: a SHORT rest is not what a disease responds to -------
     got, said = walk(False, ref, 3, improve=-99, worsen=-99)
