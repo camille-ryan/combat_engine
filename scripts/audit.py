@@ -81,7 +81,7 @@ from combat_engine.engine import (
 from combat_engine.engine.dsl import REGISTRY, entry_defect
 from combat_engine.engine.grid import Square
 from combat_engine.engine.movement import place
-from combat_engine.engine.query import alive, can_act
+from combat_engine.engine.query import alive, can_act, takes_half
 from combat_engine.engine.query import enemies as _foes
 from combat_engine.engine.types import ActionType, Usage
 
@@ -9091,12 +9091,13 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
         # you" is a printed trigger, and the caster bloodying itself would
         # make `source` itself and read false.
         killer = foes[0] if victim != foes[0] else caster
-        # Again if it held: one printed insubstantial takes half of a blow, and
-        # three rows on "first bloodied" were never asked. #2202.
-        for _ in range(4):
-            world.damage(killer, victim, health.max_hp // 2 + 1)
-            if health.hp <= health.max_hp // 2:
-                break
+        # Twice the blow for one who takes half of it, or three rows on "first
+        # bloodied" are never asked. **One blow, never two**: hitting until it
+        # was bloodied left eleven other rows unasked. #2202.
+        blow = health.max_hp // 2 + 1
+        if takes_half(world, victim, frozenset({DamageType.UNTYPED}), {}):
+            blow *= 2
+        world.damage(killer, victim, blow)
         if probe():
             return True
 
