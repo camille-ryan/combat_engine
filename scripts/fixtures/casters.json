@@ -2,6 +2,13 @@
  "ardent:1": {
   "background": "x6_565",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3628 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:ardent-f0",
    "cf:ardent-f0s2",
@@ -26,6 +33,15 @@
  "ardent:10": {
   "background": "x6_96",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3628 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w:totem 1d4",
+   "held w3610 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:ardent-f0",
    "cf:ardent-f0s2",
@@ -56,6 +72,12 @@
  "ardent:2": {
   "background": "x6_161",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:ardent-f0",
    "cf:ardent-f1",
@@ -80,6 +102,13 @@
  "ardent:3": {
   "background": "x6_449",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:totem 1d4"
+  ],
   "hand": [
    "cf:ardent-f0",
    "cf:ardent-f1",
@@ -105,6 +134,13 @@
  "ardent:5": {
   "background": "x6_319",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3628 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:ardent-f0",
    "cf:ardent-f1",
@@ -131,6 +167,12 @@
  "ardent:6": {
   "background": "x6_742",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:ardent-f0",
    "cf:ardent-f0s1",
@@ -159,6 +201,12 @@
  "ardent:7": {
   "background": "x6_602",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:ardent-f0",
    "cf:ardent-f0s1",
@@ -187,6 +235,13 @@
  "ardent:9": {
   "background": "x6_443",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:wand 1d4"
+  ],
   "hand": [
    "cf:ardent-f0",
    "cf:ardent-f0s1",
@@ -216,6 +271,13 @@
  "artificer:1": {
   "background": "x6_96",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:artificer-f0",
    "cf:artificer-f0s0",
@@ -244,6 +306,13 @@
  "artificer:10": {
   "background": "x6_321",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:artificer-f0",
    "cf:artificer-f0s0",
@@ -280,6 +349,13 @@
  "artificer:2": {
   "background": "x6_312",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:artificer-f0",
    "cf:artificer-f0s0",
@@ -309,6 +385,13 @@
  "artificer:3": {
   "background": "x6_449",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:artificer-f0",
    "cf:artificer-f0s0",
@@ -339,6 +422,13 @@
  "artificer:5": {
   "background": "x6_365",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:artificer-f0",
    "cf:artificer-f0s0",
@@ -371,6 +461,13 @@
  "artificer:6": {
   "background": "x6_423",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3627 1d6 (10, 20) load free one-handed",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:artificer-f0",
    "cf:artificer-f0s0",
@@ -404,6 +501,13 @@
  "artificer:7": {
   "background": "x6_768",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3627 1d6 (10, 20) load free one-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:artificer-f0",
    "cf:artificer-f0s0",
@@ -438,6 +542,13 @@
  "artificer:9": {
   "background": "x6_677",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3596 1d8  one-handed versatile",
+   "belt w:staff 1d8",
+   "held w3629 1d8 (15, 30) load minor two-handed"
+  ],
   "hand": [
    "cf:artificer-f0",
    "cf:artificer-f0s0",
@@ -473,6 +584,16 @@
  "assassin:1": {
   "background": "x6_678",
   "chassis": "executioner",
+  "gear": [
+   "armour leather",
+   "shield 1",
+   "belt w3627 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3661 1d4 (4, 8) light thrown one-handed",
+   "belt w3662 1d4 (5, 10) load minor small two-handed",
+   "held w3611 1d6  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:assassin-executioner-f0",
    "cf:assassin-executioner-f1",
@@ -505,6 +626,14 @@
  "assassin:10": {
   "background": "x6_169",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3663 1d4  high crit small two-handed",
+   "held w3611 1d6  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:assassin-f0",
    "cf:assassin-f1",
@@ -541,6 +670,13 @@
  "assassin:2": {
   "background": "x6_194",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3611 1d6  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:assassin-f0",
    "cf:assassin-f1",
@@ -571,6 +707,16 @@
  "assassin:3": {
   "background": "x6_92",
   "chassis": "executioner",
+  "gear": [
+   "armour leather",
+   "shield 1",
+   "belt w3627 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3661 1d4 (4, 8) light thrown one-handed",
+   "belt w3662 1d4 (5, 10) load minor small two-handed",
+   "held w3611 1d6  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:assassin-executioner-f0",
    "cf:assassin-executioner-f1",
@@ -606,6 +752,17 @@
  "assassin:5": {
   "background": "x6_767",
   "chassis": "executioner",
+  "gear": [
+   "armour leather",
+   "shield 1",
+   "belt w3627 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3661 1d4 (4, 8) light thrown one-handed",
+   "belt w3662 1d4 (5, 10) load minor small two-handed",
+   "belt w3663 1d4  high crit small two-handed",
+   "held w3611 1d6  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:assassin-executioner-f0",
    "cf:assassin-executioner-f1",
@@ -643,6 +800,16 @@
  "assassin:6": {
   "background": "x6_152",
   "chassis": "executioner",
+  "gear": [
+   "armour leather",
+   "shield 1",
+   "belt w3627 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3661 1d4 (4, 8) light thrown one-handed",
+   "belt w3662 1d4 (5, 10) load minor small two-handed",
+   "held w3611 1d6  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:assassin-executioner-f0",
    "cf:assassin-executioner-f1",
@@ -682,6 +849,13 @@
  "assassin:7": {
   "background": "x6_439",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3611 1d6  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:assassin-f0",
    "cf:assassin-f1",
@@ -718,6 +892,14 @@
  "assassin:9": {
   "background": "x6_585",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3663 1d4  high crit small two-handed",
+   "held w3611 1d6  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:assassin-f0",
    "cf:assassin-f1",
@@ -753,6 +935,13 @@
  "avenger:1": {
   "background": "x6_671",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:avenger-f0",
    "cf:avenger-f1",
@@ -781,6 +970,15 @@
  "avenger:10": {
   "background": "x6_462",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3678 1d8  off-hand one-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:avenger-f0",
    "cf:avenger-f1",
@@ -815,6 +1013,13 @@
  "avenger:2": {
   "background": "x6_183",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:avenger-f0",
    "cf:avenger-f1",
@@ -843,6 +1048,13 @@
  "avenger:3": {
   "background": "x6_668",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:avenger-f0",
    "cf:avenger-f1",
@@ -872,6 +1084,13 @@
  "avenger:5": {
   "background": "x6_566",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3610 1d8  one-handed versatile",
+   "held w3627 1d6 (10, 20) load free one-handed",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:avenger-f0",
    "cf:avenger-f1",
@@ -903,6 +1122,13 @@
  "avenger:6": {
   "background": "x6_459",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:avenger-f0",
    "cf:avenger-f1",
@@ -935,6 +1161,13 @@
  "avenger:7": {
   "background": "x6_531",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3610 1d8  one-handed versatile",
+   "held w3627 1d6 (10, 20) load free one-handed",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:avenger-f0",
    "cf:avenger-f1",
@@ -967,6 +1200,14 @@
  "avenger:9": {
   "background": "x6_97",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held i3681 1d4  shielding unstoppable",
+   "held w3610 1d8  one-handed versatile",
+   "held w3627 1d6 (10, 20) load free one-handed",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:avenger-f0",
    "cf:avenger-f1",
@@ -1000,6 +1241,11 @@
  "barbarian:1": {
   "background": "x6_773",
   "chassis": "berserker",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:barbarian-aura",
    "cf:barbarian-berserker-f0",
@@ -1028,6 +1274,11 @@
  "barbarian:10": {
   "background": "x6_190",
   "chassis": "berserker",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:barbarian-aura",
    "cf:barbarian-berserker-f0",
@@ -1063,6 +1314,14 @@
  "barbarian:2": {
   "background": "x6_767",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3630 1d8 (15, 30) load free small two-handed",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "belt w3661 1d4 (4, 8) light thrown one-handed",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:barbarian-aura",
    "cf:barbarian-f0",
@@ -1089,6 +1348,11 @@
  "barbarian:3": {
   "background": "x6_163",
   "chassis": "berserker",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:barbarian-aura",
    "cf:barbarian-berserker-f0",
@@ -1119,6 +1383,11 @@
  "barbarian:5": {
   "background": "x6_712",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:barbarian-aura",
    "cf:barbarian-f0",
@@ -1148,6 +1417,11 @@
  "barbarian:6": {
   "background": "x6_435",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:barbarian-aura",
    "cf:barbarian-f0",
@@ -1177,6 +1451,12 @@
  "barbarian:7": {
   "background": "x6_531",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w:wand 1d4",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:barbarian-aura",
    "cf:barbarian-f0",
@@ -1207,6 +1487,11 @@
  "barbarian:9": {
   "background": "x6_80",
   "chassis": "berserker",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:barbarian-aura",
    "cf:barbarian-berserker-f0",
@@ -1241,6 +1526,13 @@
  "bard:1": {
   "background": "x6_489",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:wand 1d4"
+  ],
   "hand": [
    "cf:bard-f0",
    "cf:bard-f1",
@@ -1270,6 +1562,13 @@
  "bard:10": {
   "background": "x6_488",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3610 1d8  one-handed versatile",
+   "belt w:wand 1d4",
+   "held w3631 1d10 (20, 40) load free two-handed"
+  ],
   "hand": [
    "cf:bard-f0",
    "cf:bard-f1",
@@ -1306,6 +1605,15 @@
  "bard:2": {
   "background": "x6_361",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "belt w3610 1d8  one-handed versatile",
+   "belt w:wand 1d4",
+   "held w3631 1d10 (20, 40) load free two-handed"
+  ],
   "hand": [
    "cf:bard-f0",
    "cf:bard-f1",
@@ -1336,6 +1644,13 @@
  "bard:3": {
   "background": "x6_435",
   "chassis": "skald",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3610 1d8  one-handed versatile",
+   "belt w:wand 1d4",
+   "held w3631 1d10 (20, 40) load free two-handed"
+  ],
   "hand": [
    "cf:bard-f6",
    "cf:bard-skald-f0",
@@ -1369,6 +1684,13 @@
  "bard:5": {
   "background": "x6_806",
   "chassis": "skald",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:wand 1d4"
+  ],
   "hand": [
    "cf:bard-f6",
    "cf:bard-skald-f0",
@@ -1403,6 +1725,13 @@
  "bard:6": {
   "background": "x6_190",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:wand 1d4"
+  ],
   "hand": [
    "cf:bard-f0",
    "cf:bard-f1",
@@ -1436,6 +1765,13 @@
  "bard:7": {
   "background": "x6_742",
   "chassis": "skald",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:wand 1d4"
+  ],
   "hand": [
    "cf:bard-f6",
    "cf:bard-skald-f0",
@@ -1472,6 +1808,13 @@
  "bard:9": {
   "background": "x6_434",
   "chassis": "skald",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3610 1d8  one-handed versatile",
+   "belt w:wand 1d4",
+   "held w3631 1d10 (20, 40) load free two-handed"
+  ],
   "hand": [
    "cf:bard-f6",
    "cf:bard-skald-f0",
@@ -1509,6 +1852,12 @@
  "battlemind:1": {
   "background": "x6_301",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:battlemind-f0",
    "cf:battlemind-f1",
@@ -1534,6 +1883,12 @@
  "battlemind:10": {
   "background": "x6_420",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:battlemind-f0",
    "cf:battlemind-f1",
@@ -1565,6 +1920,12 @@
  "battlemind:2": {
   "background": "x6_160",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 2",
+   "belt w3627 1d6 (10, 20) load free one-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:battlemind-f0",
    "cf:battlemind-f1",
@@ -1591,6 +1952,14 @@
  "battlemind:3": {
   "background": "x6_817",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 2",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:battlemind-f0",
    "cf:battlemind-f1",
@@ -1618,6 +1987,12 @@
  "battlemind:5": {
   "background": "x6_95",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:battlemind-f0",
    "cf:battlemind-f1",
@@ -1647,6 +2022,12 @@
  "battlemind:6": {
   "background": "x6_733",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:battlemind-f0",
    "cf:battlemind-f1",
@@ -1677,6 +2058,12 @@
  "battlemind:7": {
   "background": "x6_731",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:battlemind-f0",
    "cf:battlemind-f1",
@@ -1706,6 +2093,12 @@
  "battlemind:9": {
   "background": "x6_428",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:battlemind-f0",
    "cf:battlemind-f1",
@@ -1739,6 +2132,12 @@
  "cleric:1": {
   "background": "x6_469",
   "chassis": "templar",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:cleric-templar-f0",
    "cf:cleric-templar-f1",
@@ -1765,6 +2164,14 @@
  "cleric:10": {
   "background": "x6_668",
   "chassis": "templar",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:cleric-templar-f0",
    "cf:cleric-templar-f1",
@@ -1799,6 +2206,12 @@
  "cleric:2": {
   "background": "x6_585",
   "chassis": "warpriest",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:cleric-warpriest-f0",
    "cf:cleric-warpriest-f1",
@@ -1825,6 +2238,12 @@
  "cleric:3": {
   "background": "x6_448",
   "chassis": "warpriest",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:cleric-warpriest-f0",
    "cf:cleric-warpriest-f1",
@@ -1852,6 +2271,12 @@
  "cleric:5": {
   "background": "x6_304",
   "chassis": "templar",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:cleric-templar-f0",
    "cf:cleric-templar-f1",
@@ -1882,6 +2307,12 @@
  "cleric:6": {
   "background": "x6_442",
   "chassis": "templar",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:cleric-templar-f0",
    "cf:cleric-templar-f1",
@@ -1912,6 +2343,13 @@
  "cleric:7": {
   "background": "x6_679",
   "chassis": "templar",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3650 1d12  high crit two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:cleric-templar-f0",
    "cf:cleric-templar-f1",
@@ -1944,6 +2382,12 @@
  "cleric:9": {
   "background": "x6_97",
   "chassis": "warpriest",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:cleric-warpriest-f0",
    "cf:cleric-warpriest-f1",
@@ -1981,6 +2425,13 @@
  "druid:1": {
   "background": "x6_494",
   "chassis": "protector",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:druid-protector-f0",
    "cf:druid-protector-f0s0",
@@ -2015,6 +2466,13 @@
  "druid:10": {
   "background": "x6_808",
   "chassis": "sentinel",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:druid-sentinel-f0",
    "cf:druid-sentinel-f1",
@@ -2061,6 +2519,13 @@
  "druid:2": {
   "background": "x6_168",
   "chassis": "protector",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:druid-protector-f0",
    "cf:druid-protector-f0s0",
@@ -2095,6 +2560,13 @@
  "druid:3": {
   "background": "x6_427",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3627 1d6 (10, 20) load free one-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:druid-f0",
    "cf:druid-f1",
@@ -2121,6 +2593,15 @@
  "druid:5": {
   "background": "x6_420",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:druid-f0",
    "cf:druid-f1",
@@ -2150,6 +2631,14 @@
  "druid:6": {
   "background": "x6_446",
   "chassis": "sentinel",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:ki-focus 1d4",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:druid-sentinel-f0",
    "cf:druid-sentinel-f1",
@@ -2189,6 +2678,15 @@
  "druid:7": {
   "background": "x6_458",
   "chassis": "sentinel",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3660 1d6  heavy thrown off-hand one-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:ki-focus 1d4",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:druid-sentinel-f0",
    "cf:druid-sentinel-f1",
@@ -2230,6 +2728,13 @@
  "druid:9": {
   "background": "x6_98",
   "chassis": "sentinel",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:druid-sentinel-f0",
    "cf:druid-sentinel-f1",
@@ -2274,6 +2779,11 @@
  "fighter:1": {
   "background": "x6_432",
   "chassis": "knight",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:fighter-knight-f0",
    "cf:fighter-knight-f1",
@@ -2302,6 +2812,11 @@
  "fighter:10": {
   "background": "x6_318",
   "chassis": "slayer",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:fighter-slayer-f0",
    "cf:fighter-slayer-f1",
@@ -2337,6 +2852,11 @@
  "fighter:2": {
   "background": "x6_311",
   "chassis": "weaponmaster",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:fighter-weaponmaster-f0",
    "cf:fighter-weaponmaster-f1",
@@ -2364,6 +2884,11 @@
  "fighter:3": {
   "background": "x6_803",
   "chassis": "knight",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:fighter-knight-f0",
    "cf:fighter-knight-f1",
@@ -2395,6 +2920,11 @@
  "fighter:4": {
   "background": "x6_732",
   "chassis": "knight",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:fighter-knight-f0",
    "cf:fighter-knight-f1",
@@ -2426,6 +2956,11 @@
  "fighter:5": {
   "background": "x6_674",
   "chassis": "slayer",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:fighter-slayer-f0",
    "cf:fighter-slayer-f1",
@@ -2453,6 +2988,11 @@
  "fighter:6": {
   "background": "x6_801",
   "chassis": "slayer",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "held w3641 1d12  high crit small two-handed"
+  ],
   "hand": [
    "cf:fighter-slayer-f0",
    "cf:fighter-slayer-f1",
@@ -2482,6 +3022,11 @@
  "fighter:7": {
   "background": "x6_424",
   "chassis": "slayer",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:fighter-slayer-f0",
    "cf:fighter-slayer-f1",
@@ -2514,6 +3059,12 @@
  "fighter:8": {
   "background": "x6_157",
   "chassis": "slayer",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "belt w3628 1d6 (10, 20) load free one-handed",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:fighter-slayer-f0",
    "cf:fighter-slayer-f1",
@@ -2546,6 +3097,13 @@
  "fighter:9": {
   "background": "x6_566",
   "chassis": "weaponmaster",
+  "gear": [
+   "armour scale",
+   "shield 0",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "held w3612 1d12  high crit two-handed"
+  ],
   "hand": [
    "cf:fighter-weaponmaster-f0",
    "cf:fighter-weaponmaster-f1",
@@ -2577,6 +3135,13 @@
  "invoker:1": {
   "background": "x6_191",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:invoker-f0",
    "cf:invoker-f1",
@@ -2604,6 +3169,13 @@
  "invoker:10": {
   "background": "x6_674",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:invoker-f0",
    "cf:invoker-f1",
@@ -2637,6 +3209,13 @@
  "invoker:2": {
   "background": "x6_814",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:invoker-f0",
    "cf:invoker-f1",
@@ -2664,6 +3243,13 @@
  "invoker:3": {
   "background": "x6_186",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:invoker-f0",
    "cf:invoker-f1",
@@ -2692,6 +3278,14 @@
  "invoker:5": {
   "background": "x6_665",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:invoker-f0",
    "cf:invoker-f1",
@@ -2721,6 +3315,14 @@
  "invoker:6": {
   "background": "x6_668",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 1",
+   "belt w3628 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:invoker-f0",
    "cf:invoker-f1",
@@ -2751,6 +3353,13 @@
  "invoker:7": {
   "background": "x6_805",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "belt w3627 1d6 (10, 20) load free one-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:invoker-f0",
    "cf:invoker-f1",
@@ -2783,6 +3392,13 @@
  "invoker:9": {
   "background": "x6_320",
   "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:invoker-f0",
    "cf:invoker-f1",
@@ -2816,6 +3432,12 @@
  "monk:1": {
   "background": "x6_492",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3678 1d8  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:monk-f0",
    "cf:monk-f0s2",
@@ -2843,6 +3465,14 @@
  "monk:10": {
   "background": "x6_438",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3610 1d8  one-handed versatile",
+   "belt w3622 1d4  one-handed reach",
+   "held w3678 1d8  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:monk-f0",
    "cf:monk-f0s2",
@@ -2880,6 +3510,13 @@
  "monk:2": {
   "background": "x6_562",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3676 2d4  double off-hand",
+   "held w3678 1d8  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:monk-f0",
    "cf:monk-f0s2",
@@ -2908,6 +3545,12 @@
  "monk:3": {
   "background": "x6_158",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3678 1d8  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:monk-f0",
    "cf:monk-f0s3",
@@ -2938,6 +3581,12 @@
  "monk:5": {
   "background": "x6_435",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3678 1d8  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:monk-f0",
    "cf:monk-f0s2",
@@ -2970,6 +3619,12 @@
  "monk:6": {
   "background": "x6_317",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3678 1d8  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:monk-f0",
    "cf:monk-f0s1",
@@ -3002,6 +3657,13 @@
  "monk:7": {
   "background": "x6_705",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3676 2d4  double off-hand",
+   "held w3678 1d8  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:monk-f0",
    "cf:monk-f0s1",
@@ -3037,6 +3699,13 @@
  "monk:9": {
   "background": "x6_683",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3660 1d6  heavy thrown off-hand one-handed",
+   "held w3678 1d8  off-hand one-handed",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:monk-f0",
    "cf:monk-f0s4",
@@ -3073,6 +3742,12 @@
  "paladin:1": {
   "background": "x6_163",
   "chassis": "blackguard",
+  "gear": [
+   "armour plate",
+   "shield 2",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:paladin-blackguard-f0",
    "cf:paladin-blackguard-f1",
@@ -3100,6 +3775,12 @@
  "paladin:10": {
   "background": "x6_170",
   "chassis": "cavalier",
+  "gear": [
+   "armour plate",
+   "shield 2",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:paladin-cavalier-f0",
    "cf:paladin-cavalier-f1",
@@ -3141,6 +3822,12 @@
  "paladin:2": {
   "background": "x6_156",
   "chassis": "original",
+  "gear": [
+   "armour plate",
+   "shield 2",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:paladin-f0",
    "cf:paladin-f1",
@@ -3169,6 +3856,12 @@
  "paladin:3": {
   "background": "x6_419",
   "chassis": "original",
+  "gear": [
+   "armour plate",
+   "shield 2",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:paladin-f0",
    "cf:paladin-f1",
@@ -3198,6 +3891,12 @@
  "paladin:5": {
   "background": "x6_469",
   "chassis": "cavalier",
+  "gear": [
+   "armour plate",
+   "shield 2",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:paladin-cavalier-f0",
    "cf:paladin-cavalier-f1",
@@ -3231,6 +3930,12 @@
  "paladin:6": {
   "background": "x6_666",
   "chassis": "blackguard",
+  "gear": [
+   "armour plate",
+   "shield 2",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:paladin-blackguard-f0",
    "cf:paladin-blackguard-f1",
@@ -3265,6 +3970,12 @@
  "paladin:7": {
   "background": "x6_163",
   "chassis": "cavalier",
+  "gear": [
+   "armour plate",
+   "shield 2",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:paladin-cavalier-f0",
    "cf:paladin-cavalier-f1",
@@ -3301,6 +4012,12 @@
  "paladin:8": {
   "background": "x6_434",
   "chassis": "cavalier",
+  "gear": [
+   "armour plate",
+   "shield 2",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:paladin-cavalier-f0",
    "cf:paladin-cavalier-f1",
@@ -3338,6 +4055,12 @@
  "paladin:9": {
   "background": "x6_448",
   "chassis": "cavalier",
+  "gear": [
+   "armour plate",
+   "shield 2",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:paladin-cavalier-f0",
    "cf:paladin-cavalier-f1",
@@ -3377,6 +4100,13 @@
  "psion:1": {
   "background": "x6_736",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:psion-f0",
    "cf:psion-f0s0",
@@ -3401,6 +4131,13 @@
  "psion:10": {
   "background": "x6_82",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:psion-f0",
    "cf:psion-f0s1",
@@ -3431,6 +4168,14 @@
  "psion:2": {
   "background": "x6_150",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3660 1d6  heavy thrown off-hand one-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:psion-f0",
    "cf:psion-f0s1",
@@ -3456,6 +4201,13 @@
  "psion:3": {
   "background": "x6_724",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:psion-f0",
    "cf:psion-f0s0",
@@ -3483,6 +4235,13 @@
  "psion:5": {
   "background": "x6_578",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:psion-f0",
    "cf:psion-f0s1",
@@ -3510,6 +4269,14 @@
  "psion:6": {
   "background": "x6_573",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:psion-f0",
    "cf:psion-f0s1",
@@ -3539,6 +4306,13 @@
  "psion:7": {
   "background": "x6_761",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:psion-f0",
    "cf:psion-f0s2",
@@ -3567,6 +4341,13 @@
  "psion:9": {
   "background": "x6_731",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:psion-f0",
    "cf:psion-f0s1",
@@ -3596,6 +4377,12 @@
  "ranger:1": {
   "background": "x6_419",
   "chassis": "scout",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-scout-f0",
    "cf:ranger-scout-f1",
@@ -3625,6 +4412,14 @@
  "ranger:10": {
   "background": "x6_165",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-f0",
    "cf:ranger-f0s0",
@@ -3660,6 +4455,14 @@
  "ranger:2": {
   "background": "x6_603",
   "chassis": "hunter",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-hunter-f0",
    "cf:ranger-hunter-f1",
@@ -3691,6 +4494,12 @@
  "ranger:3": {
   "background": "x6_493",
   "chassis": "hunter",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-hunter-f0",
    "cf:ranger-hunter-f1",
@@ -3723,6 +4532,12 @@
  "ranger:4": {
   "background": "x6_351",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-f0",
    "cf:ranger-f0s1",
@@ -3753,6 +4568,12 @@
  "ranger:5": {
   "background": "x6_311",
   "chassis": "scout",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-scout-f0",
    "cf:ranger-scout-f1",
@@ -3787,6 +4608,14 @@
  "ranger:6": {
   "background": "x6_307",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-f0",
    "cf:ranger-f0s1",
@@ -3819,6 +4648,12 @@
  "ranger:7": {
   "background": "x6_167",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-f0",
    "cf:ranger-f1",
@@ -3852,6 +4687,12 @@
  "ranger:8": {
   "background": "x6_161",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-f0",
    "cf:ranger-f0s4",
@@ -3885,6 +4726,12 @@
  "ranger:9": {
   "background": "x6_95",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:ranger-f0",
    "cf:ranger-f0s4",
@@ -3919,6 +4766,12 @@
  "rogue:1": {
   "background": "x6_435",
   "chassis": "thief",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:rogue-tactic-stealth",
    "cf:rogue-thief-f0",
@@ -3946,6 +4799,12 @@
  "rogue:10": {
   "background": "x6_466",
   "chassis": "scoundrel",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:rogue-scoundrel-f0",
    "cf:rogue-scoundrel-f1",
@@ -3980,6 +4839,12 @@
  "rogue:2": {
   "background": "x6_731",
   "chassis": "thief",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:rogue-tactic-stealth",
    "cf:rogue-thief-f0",
@@ -4011,6 +4876,12 @@
  "rogue:3": {
   "background": "x6_165",
   "chassis": "thief",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:rogue-tactic-stealth",
    "cf:rogue-thief-f0",
@@ -4043,6 +4914,14 @@
  "rogue:5": {
   "background": "x6_310",
   "chassis": "scoundrel",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3593 1d6  one-handed",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:rogue-scoundrel-f0",
    "cf:rogue-scoundrel-f1",
@@ -4075,6 +4954,14 @@
  "rogue:6": {
   "background": "x6_171",
   "chassis": "thief",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:rogue-tactic-stealth",
    "cf:rogue-thief-f0",
@@ -4112,6 +4999,14 @@
  "rogue:7": {
   "background": "x6_338",
   "chassis": "scoundrel",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3630 1d8 (15, 30) load free small two-handed",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:rogue-scoundrel-f0",
    "cf:rogue-scoundrel-f1",
@@ -4145,6 +5040,12 @@
  "rogue:9": {
   "background": "x6_429",
   "chassis": "scoundrel",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:rogue-scoundrel-f0",
    "cf:rogue-scoundrel-f1",
@@ -4178,6 +5079,12 @@
  "runepriest:1": {
   "background": "x6_457",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:runepriest-f0",
    "cf:runepriest-f1",
@@ -4201,6 +5108,13 @@
  "runepriest:10": {
   "background": "x6_438",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:runepriest-f0",
    "cf:runepriest-f1",
@@ -4231,6 +5145,12 @@
  "runepriest:2": {
   "background": "x6_361",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:runepriest-f0",
    "cf:runepriest-f1",
@@ -4255,6 +5175,12 @@
  "runepriest:3": {
   "background": "x6_488",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:runepriest-f0",
    "cf:runepriest-f1",
@@ -4280,6 +5206,13 @@
  "runepriest:5": {
   "background": "x6_826",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3656 1d12  defensive double stout",
+   "held w3596 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:runepriest-f0",
    "cf:runepriest-f1",
@@ -4306,6 +5239,15 @@
  "runepriest:6": {
   "background": "x6_826",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 1",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3661 1d4 (4, 8) light thrown one-handed",
+   "held w3596 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:runepriest-f0",
    "cf:runepriest-f1",
@@ -4333,6 +5275,13 @@
  "runepriest:7": {
   "background": "x6_438",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3656 1d12  defensive double stout",
+   "held w3596 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:runepriest-f0",
    "cf:runepriest-f1",
@@ -4361,6 +5310,13 @@
  "runepriest:9": {
   "background": "x6_308",
   "chassis": "original",
+  "gear": [
+   "armour scale",
+   "shield 1",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3656 1d12  defensive double stout",
+   "held w3596 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:runepriest-f0",
    "cf:runepriest-f1",
@@ -4390,6 +5346,13 @@
  "seeker:1": {
   "background": "x6_722",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3595 1d6  heavy thrown one-handed",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3631 1d10 (20, 40) load free two-handed"
+  ],
   "hand": [
    "cf:seeker-f0",
    "cf:seeker-f1s1",
@@ -4414,6 +5377,13 @@
  "seeker:10": {
   "background": "x6_733",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3595 1d6  heavy thrown one-handed",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3630 1d8 (15, 30) load free small two-handed"
+  ],
   "hand": [
    "cf:seeker-f0",
    "cf:seeker-f1s1",
@@ -4445,6 +5415,13 @@
  "seeker:2": {
   "background": "x6_171",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3595 1d6  heavy thrown one-handed",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3631 1d10 (20, 40) load free two-handed"
+  ],
   "hand": [
    "cf:seeker-f0",
    "cf:seeker-f1s1",
@@ -4469,6 +5446,13 @@
  "seeker:3": {
   "background": "x6_150",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3595 1d6  heavy thrown one-handed",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3631 1d10 (20, 40) load free two-handed"
+  ],
   "hand": [
    "cf:seeker-f0",
    "cf:seeker-f1",
@@ -4496,6 +5480,13 @@
  "seeker:5": {
   "background": "x6_346",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3595 1d6  heavy thrown one-handed",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3630 1d8 (15, 30) load free small two-handed"
+  ],
   "hand": [
    "cf:seeker-f0",
    "cf:seeker-f1s1",
@@ -4522,6 +5513,13 @@
  "seeker:6": {
   "background": "x6_173",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3595 1d6  heavy thrown one-handed",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3631 1d10 (20, 40) load free two-handed"
+  ],
   "hand": [
    "cf:seeker-f0",
    "cf:seeker-f1s1",
@@ -4550,6 +5548,13 @@
  "seeker:7": {
   "background": "x6_296",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3595 1d6  heavy thrown one-handed",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3631 1d10 (20, 40) load free two-handed"
+  ],
   "hand": [
    "cf:seeker-f0",
    "cf:seeker-f1s1",
@@ -4578,6 +5583,13 @@
  "seeker:9": {
   "background": "x6_292",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3595 1d6  heavy thrown one-handed",
+   "belt w3596 1d8  one-handed versatile",
+   "held w3630 1d8 (15, 30) load free small two-handed"
+  ],
   "hand": [
    "cf:seeker-f0",
    "cf:seeker-f1",
@@ -4609,6 +5621,12 @@
  "shaman:1": {
   "background": "x6_676",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3598 1d8  one-handed versatile",
+   "held w:totem 1d4"
+  ],
   "hand": [
    "cf:shaman-f0",
    "cf:shaman-f0s3",
@@ -4636,6 +5654,15 @@
  "shaman:10": {
   "background": "x6_360",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w:orb 1d4",
+   "belt w:staff 1d8",
+   "belt w:wand 1d4",
+   "held w3598 1d8  one-handed versatile",
+   "held w:totem 1d4"
+  ],
   "hand": [
    "cf:shaman-f0",
    "cf:shaman-f0s0",
@@ -4670,6 +5697,12 @@
  "shaman:2": {
   "background": "x6_347",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3598 1d8  one-handed versatile",
+   "held w:totem 1d4"
+  ],
   "hand": [
    "cf:shaman-f0",
    "cf:shaman-f0s3",
@@ -4698,6 +5731,12 @@
  "shaman:3": {
   "background": "x6_683",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3598 1d8  one-handed versatile",
+   "held w:totem 1d4"
+  ],
   "hand": [
    "cf:shaman-f0",
    "cf:shaman-f0s2",
@@ -4727,6 +5766,12 @@
  "shaman:5": {
   "background": "x6_743",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3598 1d8  one-handed versatile",
+   "held w:totem 1d4"
+  ],
   "hand": [
    "cf:shaman-f0",
    "cf:shaman-f0s3",
@@ -4757,6 +5802,13 @@
  "shaman:6": {
   "background": "x6_307",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w:wand 1d4",
+   "held w3598 1d8  one-handed versatile",
+   "held w:totem 1d4"
+  ],
   "hand": [
    "cf:shaman-f0",
    "cf:shaman-f0s1",
@@ -4788,6 +5840,13 @@
  "shaman:7": {
   "background": "x6_724",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w:orb 1d4",
+   "held w3598 1d8  one-handed versatile",
+   "held w:totem 1d4"
+  ],
   "hand": [
    "cf:shaman-f0",
    "cf:shaman-f0s1",
@@ -4820,6 +5879,12 @@
  "shaman:9": {
   "background": "x6_680",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3598 1d8  one-handed versatile",
+   "held w:totem 1d4"
+  ],
   "hand": [
    "cf:shaman-f0",
    "cf:shaman-f0s0",
@@ -4853,6 +5918,13 @@
  "sorcerer:1": {
   "background": "x6_666",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:sorcerer-f0",
    "cf:sorcerer-f0s2",
@@ -4874,6 +5946,14 @@
  "sorcerer:10": {
   "background": "x6_490",
   "chassis": "elementalist",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3628 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:sorcerer-elementalist-f0",
    "cf:sorcerer-elementalist-f1",
@@ -4901,6 +5981,13 @@
  "sorcerer:2": {
   "background": "x6_758",
   "chassis": "elementalist",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:sorcerer-elementalist-f0",
    "cf:sorcerer-elementalist-f1",
@@ -4925,6 +6012,13 @@
  "sorcerer:3": {
   "background": "x6_470",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:sorcerer-f0",
    "cf:sorcerer-f0s2",
@@ -4948,6 +6042,13 @@
  "sorcerer:5": {
   "background": "x6_421",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:sorcerer-f0",
    "cf:sorcerer-f0s0",
@@ -4972,6 +6073,13 @@
  "sorcerer:6": {
   "background": "x6_167",
   "chassis": "elementalist",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w:staff 1d8",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:sorcerer-elementalist-f0",
    "cf:sorcerer-elementalist-f1",
@@ -4997,6 +6105,13 @@
  "sorcerer:7": {
   "background": "x6_312",
   "chassis": "elementalist",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:sorcerer-elementalist-f0",
    "cf:sorcerer-elementalist-f1",
@@ -5022,6 +6137,13 @@
  "sorcerer:9": {
   "background": "x6_572",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3594 1d4  light thrown off-hand one-handed",
+   "held w:staff 1d8"
+  ],
   "hand": [
    "cf:sorcerer-f0",
    "cf:sorcerer-f0s3",
@@ -5049,6 +6171,12 @@
  "swordmage:1": {
   "background": "x6_170",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:swordmage-f0",
    "cf:swordmage-f1",
@@ -5073,6 +6201,13 @@
  "swordmage:10": {
   "background": "x6_96",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3621 1d10  one-handed versatile",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:swordmage-f0",
    "cf:swordmage-f1",
@@ -5104,6 +6239,12 @@
  "swordmage:2": {
   "background": "x6_89",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:swordmage-f0",
    "cf:swordmage-f1",
@@ -5129,6 +6270,13 @@
  "swordmage:3": {
   "background": "x6_98",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3610 1d8  one-handed versatile",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:swordmage-f0",
    "cf:swordmage-f1",
@@ -5155,6 +6303,13 @@
  "swordmage:5": {
   "background": "x6_319",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3610 1d8  one-handed versatile",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:swordmage-f0",
    "cf:swordmage-f1",
@@ -5182,6 +6337,12 @@
  "swordmage:6": {
   "background": "x6_710",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3611 1d6  off-hand one-handed"
+  ],
   "hand": [
    "cf:swordmage-f0",
    "cf:swordmage-f1",
@@ -5210,6 +6371,13 @@
  "swordmage:7": {
   "background": "x6_493",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3610 1d8  one-handed versatile",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:swordmage-f0",
    "cf:swordmage-f1",
@@ -5239,6 +6407,14 @@
  "swordmage:9": {
   "background": "x6_714",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w3610 1d8  one-handed versatile",
+   "belt w:orb 1d4",
+   "held w3611 1d6  off-hand one-handed",
+   "held w3627 1d6 (10, 20) load free one-handed"
+  ],
   "hand": [
    "cf:swordmage-f0",
    "cf:swordmage-f1",
@@ -5269,6 +6445,13 @@
  "vampire:1": {
   "background": "x6_438",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:vampire-f0",
    "cf:vampire-f1",
@@ -5292,6 +6475,13 @@
  "vampire:10": {
   "background": "x6_175",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:vampire-f0",
    "cf:vampire-f1",
@@ -5325,6 +6515,15 @@
  "vampire:2": {
   "background": "x6_709",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:vampire-f0",
    "cf:vampire-f1",
@@ -5350,6 +6549,14 @@
  "vampire:3": {
   "background": "x6_318",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:vampire-f0",
    "cf:vampire-f1",
@@ -5376,6 +6583,13 @@
  "vampire:4": {
   "background": "x6_333",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:vampire-f0",
    "cf:vampire-f1",
@@ -5403,6 +6617,13 @@
  "vampire:5": {
   "background": "x6_314",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3596 1d8  one-handed versatile",
+   "held w3627 1d6 (10, 20) load free one-handed",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:vampire-f0",
    "cf:vampire-f1",
@@ -5431,6 +6652,14 @@
  "vampire:6": {
   "background": "x6_682",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:vampire-f0",
    "cf:vampire-f1",
@@ -5460,6 +6689,13 @@
  "vampire:9": {
   "background": "x6_678",
   "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
   "hand": [
    "cf:vampire-f0",
    "cf:vampire-f1",
@@ -5492,6 +6728,12 @@
  "warden:1": {
   "background": "x6_565",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warden-f0",
    "cf:warden-f1",
@@ -5518,6 +6760,12 @@
  "warden:10": {
   "background": "x6_93",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 2",
+   "belt w3627 1d6 (10, 20) load free one-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warden-f0",
    "cf:warden-f1",
@@ -5552,6 +6800,12 @@
  "warden:2": {
   "background": "x6_100",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warden-f0",
    "cf:warden-f1",
@@ -5579,6 +6833,12 @@
  "warden:3": {
   "background": "x6_678",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warden-f0",
    "cf:warden-f1",
@@ -5607,6 +6867,12 @@
  "warden:5": {
   "background": "x6_90",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warden-f0",
    "cf:warden-f1",
@@ -5636,6 +6902,15 @@
  "warden:6": {
   "background": "x6_190",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 2",
+   "belt w3606 1d6  heavy thrown off-hand one-handed",
+   "belt w3607 1d10  one-handed versatile",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile",
+   "held w:ki-focus 1d4"
+  ],
   "hand": [
    "cf:warden-f0",
    "cf:warden-f1",
@@ -5666,6 +6941,12 @@
  "warden:7": {
   "background": "x6_436",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warden-f0",
    "cf:warden-f1",
@@ -5697,6 +6978,12 @@
  "warden:9": {
   "background": "x6_447",
   "chassis": "original",
+  "gear": [
+   "armour hide",
+   "shield 2",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warden-f0",
    "cf:warden-f1",
@@ -5730,6 +7017,12 @@
  "warlock:1": {
   "background": "x6_144",
   "chassis": "binder",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3610 1d8  one-handed versatile",
+   "held w:rod 1d4"
+  ],
   "hand": [
    "cf:warlock-binder-f0",
    "cf:warlock-binder-f1",
@@ -5754,6 +7047,11 @@
  "warlock:10": {
   "background": "x6_183",
   "chassis": "binder",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w:rod 1d4"
+  ],
   "hand": [
    "cf:warlock-binder-f0",
    "cf:warlock-binder-f1",
@@ -5790,6 +7088,11 @@
  "warlock:2": {
   "background": "x6_148",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w:rod 1d4"
+  ],
   "hand": [
    "cf:warlock-f0",
    "cf:warlock-f1",
@@ -5816,6 +7119,11 @@
  "warlock:3": {
   "background": "x6_171",
   "chassis": "original",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w:rod 1d4"
+  ],
   "hand": [
    "cf:warlock-f0",
    "cf:warlock-f1",
@@ -5843,6 +7151,12 @@
  "warlock:4": {
   "background": "x6_186",
   "chassis": "hexblade",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3741 1d12  one-handed",
+   "held w:rod 1d4"
+  ],
   "hand": [
    "cf:warlock-hexblade-f0",
    "cf:warlock-hexblade-f1",
@@ -5871,6 +7185,11 @@
  "warlock:5": {
   "background": "x6_147",
   "chassis": "binder",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w:rod 1d4"
+  ],
   "hand": [
    "cf:warlock-binder-f0",
    "cf:warlock-binder-f1",
@@ -5900,6 +7219,11 @@
  "warlock:6": {
   "background": "x6_816",
   "chassis": "binder",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w:rod 1d4"
+  ],
   "hand": [
    "cf:warlock-binder-f0",
    "cf:warlock-binder-f1",
@@ -5933,6 +7257,12 @@
  "warlock:7": {
   "background": "x6_564",
   "chassis": "hexblade",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3741 1d12  one-handed",
+   "held w:rod 1d4"
+  ],
   "hand": [
    "cf:warlock-hexblade-f0",
    "cf:warlock-hexblade-f1",
@@ -5967,6 +7297,13 @@
  "warlock:9": {
   "background": "x6_320",
   "chassis": "hexblade",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "belt w:wand 1d4",
+   "held w3741 1d12  one-handed",
+   "held w:rod 1d4"
+  ],
   "hand": [
    "cf:warlock-hexblade-f0",
    "cf:warlock-hexblade-f1",
@@ -6001,6 +7338,12 @@
  "warlord:1": {
   "background": "x6_453",
   "chassis": "marshal",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warlord-marshal-f0",
    "cf:warlord-marshal-f1",
@@ -6029,6 +7372,13 @@
  "warlord:10": {
   "background": "x6_422",
   "chassis": "marshal",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3630 1d8 (15, 30) load free small two-handed",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warlord-marshal-f0",
    "cf:warlord-marshal-f1",
@@ -6064,6 +7414,12 @@
  "warlord:2": {
   "background": "x6_678",
   "chassis": "marshal",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warlord-marshal-f0",
    "cf:warlord-marshal-f1",
@@ -6093,6 +7449,11 @@
  "warlord:3": {
   "background": "x6_421",
   "chassis": "marshal",
+  "gear": [
+   "armour chain",
+   "shield 1",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warlord-marshal-f0",
    "cf:warlord-marshal-f1",
@@ -6123,6 +7484,12 @@
  "warlord:5": {
   "background": "x6_758",
   "chassis": "marshal",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warlord-marshal-f0",
    "cf:warlord-marshal-f1",
@@ -6154,6 +7521,12 @@
  "warlord:6": {
   "background": "x6_349",
   "chassis": "marshal",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warlord-marshal-f0",
    "cf:warlord-marshal-f1",
@@ -6187,6 +7560,12 @@
  "warlord:7": {
   "background": "x6_539",
   "chassis": "marshal",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3630 1d8 (15, 30) load free small two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warlord-marshal-f0",
    "cf:warlord-marshal-f1",
@@ -6220,6 +7599,12 @@
  "warlord:9": {
   "background": "x6_579",
   "chassis": "marshal",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3610 1d8  one-handed versatile"
+  ],
   "hand": [
    "cf:warlord-marshal-f0",
    "cf:warlord-marshal-f1",
@@ -6254,6 +7639,11 @@
  "wizard:1": {
   "background": "x6_729",
   "chassis": "mage",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w:orb 1d4"
+  ],
   "hand": [
    "cf:wizard-mage-f0",
    "cf:wizard-mage-f0s4",
@@ -6280,6 +7670,14 @@
  "wizard:10": {
   "background": "x6_160",
   "chassis": "bladesinger",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w:rod 1d4",
+   "belt w:staff 1d8",
+   "belt w:wand 1d4",
+   "held w:orb 1d4"
+  ],
   "hand": [
    "cf:wizard-bladesinger-f0",
    "cf:wizard-bladesinger-f1",
@@ -6324,6 +7722,12 @@
  "wizard:2": {
   "background": "x6_149",
   "chassis": "arcanist",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3610 1d8  one-handed versatile",
+   "held w:tome 1d4"
+  ],
   "hand": [
    "cf:wizard-arcanist-f0",
    "cf:wizard-arcanist-f0c0",
@@ -6357,6 +7761,12 @@
  "wizard:3": {
   "background": "x6_99",
   "chassis": "witch",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3628 1d6 (10, 20) load free one-handed",
+   "held w:orb 1d4"
+  ],
   "hand": [
    "cf:wizard-witch-f0",
    "cf:wizard-witch-f1",
@@ -6386,6 +7796,13 @@
  "wizard:4": {
   "background": "x6_740",
   "chassis": "arcanist",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3607 1d10  one-handed versatile",
+   "held w3606 1d6  heavy thrown off-hand one-handed",
+   "held w:tome 1d4"
+  ],
   "hand": [
    "cf:wizard-arcanist-f0",
    "cf:wizard-arcanist-f0c0",
@@ -6421,6 +7838,11 @@
  "wizard:5": {
   "background": "x6_531",
   "chassis": "sha-ir",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w:orb 1d4"
+  ],
   "hand": [
    "cf:wizard-mage-f0s4",
    "cf:wizard-sha-ir-f0",
@@ -6450,6 +7872,11 @@
  "wizard:6": {
   "background": "x6_422",
   "chassis": "bladesinger",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w:orb 1d4"
+  ],
   "hand": [
    "cf:wizard-bladesinger-f0",
    "cf:wizard-bladesinger-f1",
@@ -6490,6 +7917,12 @@
  "wizard:7": {
   "background": "x6_177",
   "chassis": "arcanist",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w3660 1d6  heavy thrown off-hand one-handed",
+   "held w:tome 1d4"
+  ],
   "hand": [
    "cf:wizard-arcanist-f0",
    "cf:wizard-arcanist-f0c0",
@@ -6527,6 +7960,11 @@
  "wizard:8": {
   "background": "x6_157",
   "chassis": "witch",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w:orb 1d4"
+  ],
   "hand": [
    "cf:wizard-witch-f0",
    "cf:wizard-witch-f1",
@@ -6560,6 +7998,11 @@
  "wizard:9": {
   "background": "x6_362",
   "chassis": "arcanist",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "held w:tome 1d4"
+  ],
   "hand": [
    "cf:wizard-arcanist-f0",
    "cf:wizard-arcanist-f0c0",
