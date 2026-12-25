@@ -41,6 +41,11 @@ class Seat(Protocol):
         the person for the heroes they hold, and `policy` for the rest."""
         ...
 
+    def called(self, eid: int, name: str) -> None:
+        """What this adventure calls a foe or a helper, where it says. Right
+        after `sit`, and as each arrival is set down, before it joins the order."""
+        ...
+
     def holds(self, actor: int) -> bool:
         """Is a person playing this one now?"""
         ...

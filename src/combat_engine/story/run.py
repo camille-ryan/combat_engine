@@ -894,6 +894,11 @@ def _fight(
     policy: Policy = DoctrinePolicy()
     if seat is not None:
         policy = seat.sit(world, encounter, policy)
+        for eid, name in (*helpers.items(), *(
+                (eid, flavour.name) for eid, flavour in zip(
+                    _enemy_eids(world), dressed.flavours, strict=False))):
+            if name:
+                seat.called(eid, name)
     install(world, encounter, {}, default=policy)
     # Attached before `start()`, which is the same reason the transcript is:
     # the watcher counts the opposition at the first round boundary and a
@@ -1146,7 +1151,8 @@ def _fight(
             raise RuntimeError(
                 f"{scene.id}: {len(step.arrived) + owed} would have walked "
                 f"on, and only {listed} are listed")
-        came = reinforce(world, encounter, waves, round_now)
+        came = reinforce(world, encounter, waves, round_now,
+                         seat.called if seat is not None else None)
         guests.update((eid, (g.one, g.name, g.hp)) for eid, g in world.each(Guest))
         if came:
             said = [w.says for w in waves if w.says and w.due(round_now)]
@@ -3286,6 +3292,7 @@ def turned_up(
 
 def reinforce(
     world: World, encounter: Encounter, waves: list, round_now: int,
+    called: Callable[[int, str], None] | None = None,
 ) -> list[tuple[str, bool]]:
     """Walk every wave due this round onto the board. #962.
 
@@ -3325,6 +3332,8 @@ def reinforce(
             if wave.whence:
                 world.add(eid, Guest(*wave.whence))
                 still_hurt(world, eid, wave.whence[2])
+            if called and (name := wave.name or wave.flavour.name):
+                called(eid, name)
             encounter.join(eid, beside=beside)
             arrived.append((ref, wave.worth))
     return arrived
