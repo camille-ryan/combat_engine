@@ -4458,6 +4458,40 @@ def _check_throws(page, check: Checks) -> None:  # noqa: ANN001
                "one that carries a weapon holds that instead", str(drawn))
 
 
+def _check_skip(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """While others' turns are acted out the page says whose it is, and a player may skip
+    to the board as it now stands. Slow, so that there is something to skip."""
+    def pace(name: str) -> str:
+        return page.eval_on_selector("#speed", """(el, name) => {
+            const was = el.value; el.value = name;
+            el.dispatchEvent(new Event("change", { bubbles: true })); return was; }""", name)
+
+    # Others act here for more than twenty seconds; on most seeds for less than one.
+    _restart(page, SPRUNG_SEED, served)
+    skip = page.locator("#skip-ahead")
+    was = pace("slow")
+    check.that(skip.is_hidden(), "there is nothing to skip on your own turn")
+    page.locator("button:visible:enabled", has_text="End turn").first.click()
+    seen = _became(page, skip.is_visible, timeout=15000)
+    acting = page.locator("#turn").inner_text()
+    names = {a["label"] for a in served[-1]["actors"]}
+    check.that(seen and acting.removesuffix(" is acting") in names and "is acting" in acting,
+               "the top line says whose turn is being acted out", acting)
+    if seen:
+        skip.click()
+    # Asked for by the check itself, since the page's own answer comes down the stream.
+    now = page.evaluate("id => fetch(`/api/encounter/${id}`).then(r => r.json())", served[-1]["id"])
+    there = {a["id"]: _middle(a) for a in now["actors"]}
+    check.that(_became(page, lambda: _where(page) == there and "playing" not in _table(page)
+                       and skip.is_hidden(), timeout=3000),
+               "Skip ahead puts everybody where the server has them", f"{_where(page)} vs {there}")
+    check.that(_became(page, lambda: page.locator(
+        "#bar:not(.busy) .bar-end:enabled, #bar:not(.busy) .bar-prompt").count() > 0,
+        timeout=3000), "and hands the turn back, with buttons that work",
+        page.locator("#turn").inner_text())
+    pace(was)
+
+
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                     served: list[dict], calls: list[str]) -> None:
     """Play a turn on the 3D table with nothing but the mouse. #1857.
@@ -4486,6 +4520,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         f"{_where(page)} vs {want}",
     )
 
+    _check_skip(page, check, served)
     _restart(page, HIDDEN_SEED, served)
     _check_glass(page, check, served[-1])
     _restart(page, START_SEED, served)

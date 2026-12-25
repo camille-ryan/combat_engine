@@ -102,6 +102,7 @@ const ACTIONS = {
   coup_de_grace: ["axe", "#7a2020"], let_go: ["let_go", CLOTH], drop: ["let_go", CLOTH],
   sheathe: ["sheathe", CLOTH], shield_off: ["bare", STEEL], shield_on: ["shield", CLOTH],
   wield: ["sword", CLOTH], pick_up: ["hand", CLOTH], take_object: ["hand", CLOTH],
+  hang_up: ["hand", CLOTH], shed_light: ["sun", CLOTH], cow: ["mask", "#6a4b7a"],
   release_grab: ["hand", CLOTH], stabilise: ["heart", "#2f8a5a"],
 };
 

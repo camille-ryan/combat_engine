@@ -711,6 +711,7 @@ def _worn_base(owner: str, gear: Any) -> str:
 _KIND_WORDS = {
     "stand": "stand up",
     "end": "end turn",
+    "cow": "frighten a foe into giving up",
     "aid_attack": "aid an ally's attack",
     "aid_defence": "aid an ally's defence",
     "diversion": "create a diversion",
@@ -773,6 +774,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"take up {_weapon_word(session, actor, action.ref)}"
     if action.kind == "let_go":
         return f"drop {_weapon_word(session, actor, action.ref)}"
+    if action.kind == "hang_up":
+        return f"hang up {session.wire.power(action.ref)}, still lit"
     if action.kind == "sheathe":
         return f"put away {_weapon_word(session, actor, action.ref)}"
     if action.kind == "action_point":

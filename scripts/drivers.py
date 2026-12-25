@@ -104671,10 +104671,11 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     from combat_engine.api import render
     from combat_engine.api.dangers import gate
     from combat_engine.api.session import Session
+    from combat_engine.engine.actions import Action
     from combat_engine.engine.components import Mod, Movement, Side, Team
     from combat_engine.engine.durations import When
     from combat_engine.engine.movement import swim_dc
-    from combat_engine.engine.types import Defense, Relation
+    from combat_engine.engine.types import ActionType, Defense, Relation
     from combat_engine.story.bars import Bars
     from combat_engine.story.module import Obstacle
 
@@ -104720,6 +104721,12 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     out.that("Nobody on your side" in said and "Attack it" in said and said.endswith("Rat Swarm.")
              and "No foe gets through" in theirs and "slip" not in theirs,
              "a gate says whom it holds and what to do", f"{said} / {theirs}")
+
+    asked = [render._option_label(fight, Action(kind=k, cost=ActionType.FREE, ref=r), None)
+             for k, r in (("cow", ""), ("hang_up", "i1321x1"))]
+    out.that(asked == ["frighten a foe into giving up",
+                       f"hang up {wire.power('i1321x1')}, still lit"],
+             "a button says what it does", str(asked))
 
     # In deep water the page says so, and why a hero who failed to swim stays put.
     hero = next(e for e in heroes if fight.current == e)

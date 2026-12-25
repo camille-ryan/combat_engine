@@ -1334,7 +1334,34 @@ async function nextEncounter() {
  */
 function commit(next) {
   pendingState = next;
-  maybeCommit();
+  if (skipping) skipAhead();
+  else maybeCommit();
+}
+
+// Others' turns are acted out one by one, and a round of twenty takes over a minute.
+// Only the player hurries it: by itself the board never jumps.
+const skipButton = document.getElementById("skip-ahead");
+let skipping = false;
+
+function skipAhead() {
+  skipping = !pendingState; // pressed before the server had finished: as soon as it has
+  if (skipping) return;
+  animatedThrough = Math.max(animatedThrough, pendingState.seq ?? 0);
+  anim.reset();
+  takeBoard();
+}
+skipButton.addEventListener("click", skipAhead);
+
+/** Whose turn is being acted out. The board shown is still the one before it. */
+function actingNow(actorId) {
+  const who = (state?.actors || []).find((a) => a.id === actorId);
+  if (!who) return;
+  el.turn.textContent = `${who.label || who.id} is acting`;
+  el.turn.className = "turn";
+  skipButton.hidden = false;
+  for (const chip of document.querySelectorAll("#order [data-actor]")) {
+    chip.classList.toggle("current", chip.dataset.actor === actorId);
+  }
 }
 
 // Let a held snapshot through once the board has caught up with it, or after
@@ -1374,6 +1401,11 @@ function force() {
     catchUp = setTimeout(force, CATCH_UP_MS);
     return;
   }
+  takeBoard();
+}
+
+/** The held snapshot takes the board, whatever is still being acted out. */
+function takeBoard() {
   if (!pendingState) return;
   // Whatever was half-aimed described the board before this snapshot. **Unless it is the
   // same board again**, which the stream sends when it connects: that one arrives after a
@@ -1395,6 +1427,7 @@ function render() {
   // stale total behind made the *next* walk start from it — a creature would
   // slide to a square it was not on while the game had it in the right one.
   anim.reset();
+  skipButton.hidden = true;
   // A crosshair only while a click would actually do something. It used to be
   // on for the whole of a freeform turn, which was true when a bare click
   // walked and is a lie now that one does not.
@@ -1913,7 +1946,12 @@ document.addEventListener("click", (ev) => {
 anim.init({
   tokenFor: (actorId) =>
     el.board.querySelector(`.token[data-actor="${CSS.escape(actorId)}"]`),
-  onIdle: maybeCommit,
+  onIdle() {
+    maybeCommit();
+    // Drawn while the page still waited, and nothing else is coming to draw it again.
+    if (state && !settling() && el.bar?.classList.contains("busy")) render();
+  },
+  onTurn: actingNow,
 });
 
 // The board's one gesture: pick something, then click a square.

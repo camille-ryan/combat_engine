@@ -22,7 +22,7 @@
  */
 
 import * as THREE from "./vendor/three/three.module.js";
-import { stepMs } from "./anim.js";
+import { stepMs, turnTo } from "./anim.js";
 import {
   nearestSquare,
   onBoard,
@@ -1223,6 +1223,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         switch (ev.kind) {
           case "turn_start":
             spot(ev.actor);
+            turnTo(ev.actor);
             await tween(ms * 1.5, () => {});
             break;
           case "move_start":
