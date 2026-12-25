@@ -42,7 +42,7 @@ import os
 import re
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -916,14 +916,13 @@ def _better_packed(story: Story) -> list[int]:
                 wear.gain(s, ref, s.packed.get(ref, {}).get("plus", 0)) for ref in s.carried)]
 
 
-def next_up(story: Story) -> list[dict[str, Any]]:
-    """The adventures this party could play on into, nearest its level first. #1933.
+def adventures(played: Iterable[str] = ()) -> list[dict[str, Any]]:
+    """Every adventure here but those `played`, the lowest level first.
 
     The user's own converted books and the ones that ship here. A file that does not
     load is left out: it is somebody's import half done, not a choice.
     """
-    seen = {story.campaign.module, *(p.module for p in story.campaign.past)}
-    found = []
+    seen, found = set(played), []
     for path in (*sorted((ROOT / "modules").glob("*/module.json")),
                  *sorted((ROOT / "scripts/fixtures/modules").glob("*.json"))):
         try:
@@ -934,6 +933,12 @@ def next_up(story: Story) -> list[dict[str, Any]]:
             seen.add(module.id)
             found.append({"module": str(path.relative_to(ROOT)), "id": module.id,
                           "level": module.party_level})
+    return sorted(found, key=lambda f: (f["level"], f["id"]))
+
+
+def next_up(story: Story) -> list[dict[str, Any]]:
+    """The adventures this party could play on into, nearest its level first. #1933."""
+    found = adventures((story.campaign.module, *(p.module for p in story.campaign.past)))
     return sorted(found, key=lambda f: (abs(f["level"] - _level(story)), -f["level"]))
 
 

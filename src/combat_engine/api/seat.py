@@ -255,7 +255,8 @@ class Seat:
         """A line of the story's, put in the board's log where it belongs."""
         fight = self.fight
         if fight is not None and not fight.over and words.strip():
-            fight.told.append((len(fight.world.bus.log), words.strip()))
+            fight.told.append((len(fight.world.bus.log),
+                               words.strip().replace(" -- ", " \u2014 ")))
 
     def holds(self, actor: int) -> bool:
         return (self.fight is not None and self.fight.by_hand

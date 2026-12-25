@@ -72,7 +72,8 @@ function addLines(lines) {
     // `line-<kind>` is what `style.css` colours and what `browser.py`
     // asserts on. Renaming one is a two-file change.
     el.className = `line line-${line.kind}`;
-    el.textContent = line.text;
+    // Adventures are typed with two hyphens for a dash.
+    el.textContent = line.text.replaceAll(" -- ", " \u2014 ");
     box.appendChild(el);
   }
   state.shown = lines.length;
@@ -435,8 +436,8 @@ function watch() {
 
 async function start() {
   const body = {
-    module: $("opt-module").value.trim(),
-    seed: Number($("opt-seed").value) || 0,
+    module: $("opt-module").value,
+    seed: $("opt-seed").value === "" ? Math.floor(Math.random() * 1e6) : Number($("opt-seed").value) || 0,
     god: $("opt-god").checked,
     scripted: $("opt-scripted").checked,
     fights: $("opt-fights").checked,
@@ -514,12 +515,13 @@ async function leaveIt() {
   await go("hero");
 }
 
+const adventure = (f) => new Option(`${f.id} (level ${f.level})`, f.module);
+
 /** List what this party could play next. The server leaves out what it has finished. */
 async function offerNext(st) {
   const res = await fetch(`/api/story/${st.id}/next`);
   const found = res.ok ? await res.json() : [];
-  $("next-module").replaceChildren(...found.map(
-    (f) => new Option(`${f.id} (level ${f.level})`, f.module)));
+  $("next-module").replaceChildren(...found.map(adventure));
   $("next-module").disabled = $("play-on").disabled = !found.length;
   $("next-why").textContent = found.length
     ? `Your heroes are level ${st.level}. They start out rested.`
@@ -587,6 +589,11 @@ onRestart({
 const known = new URLSearchParams(location.search).get("story");
 if (known) resume(known);
 else $("settings").hidden = false;
+fetch("/api/adventures").then((res) => (res.ok ? res.json() : [])).then((found) => {
+  const chosen = $("opt-module").value;
+  if (found.length) $("opt-module").replaceChildren(...found.map(adventure));
+  if (found.some((f) => f.module === chosen)) $("opt-module").value = chosen;
+});
 fetch("/api/party").then((res) => (res.ok ? res.json() : { names: [] })).then(({ names }) => {
   $("opt-heroes").append(...names.map((n) => new Option(`My group: ${n}`, `group:${n}`)));
 });

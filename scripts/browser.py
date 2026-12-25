@@ -684,11 +684,24 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.click("#start")
     _became(page, lambda: len(sent) == 1)
     page.select_option("#opt-death", "companion")
+    shelf = page.locator("#opt-module option").all_inner_texts()
+    if any(s.startswith("toll-road") for s in shelf):
+        page.select_option("#opt-module", "scripts/fixtures/modules/toll-road.json")
     page.click("#start")
     _became(page, lambda: len(sent) == 2)
+    page.fill("#opt-seed", "7")
+    page.click("#start")
+    _became(page, lambda: len(sent) == 3)
     page.unroute(begins)
+    check.that([s.get("module", "").split("/")[-1] for s in sent[:2]]
+               == ["sunken-mill.json", "toll-road.json"]
+               and {"sunken-mill (level 2)", "toll-road (level 3)"} <= set(shelf),
+               "an adventure is picked from a list", f"{shelf} {sent}")
+    check.that(sent[0]["seed"] != sent[1]["seed"] and sent[2]["seed"] == 7,
+               "and has new dice each time, unless a number is given",
+               str([s["seed"] for s in sent]))
     page.reload()
-    check.that(first == "end" and [s.get("on_death") for s in sent] == ["end", "companion"]
+    check.that(first == "end" and [s.get("on_death") for s in sent[:2]] == ["end", "companion"]
                and page.locator("#opt-death").input_value() == "companion",
                "a story ends with its player's hero unless they choose to go on, "
                "and the choice is kept", f"{first} {[s.get('on_death') for s in sent]}")
@@ -1401,10 +1414,13 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_rests(page, check)
     working = re.compile(r"/api/story/[0-9a-f]+$")
     page.route(working, lambda route: route.fulfill(
-        json={**route.fetch().json(), "asking": None, "over": False, "working": True}))
+        json={**(now := route.fetch().json()), "asking": None, "over": False, "working": True,
+              "lines": [*now["lines"], {"kind": "scene", "text": "It is dark -- and cold."}]}))
     check.that(_became(page, lambda: page.locator("#waiting").is_visible()
                        and page.locator("#advance").is_hidden()),
                "there is no going on while a scene is being played")
+    last = page.locator(".line").last.inner_text()
+    check.that(last == "It is dark \u2014 and cold.", "two hyphens are drawn as a dash", last)
     page.unroute(working)
     _check_own_fight(page, check)
     _check_gate(page, check)

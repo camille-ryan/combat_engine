@@ -104656,6 +104656,8 @@ def the_board_marks_where_a_task_can_be_done(out: Result) -> None:
             "id": "lever", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
                 {"id": "a", "kind": "combat", "name": "A", "exits": [],
                  "foes": [{"count": 1, "name": "x", "rank": "elite"}],
+                 "dangers": [{"name": "the pit", "says": "A pit -- a deep one.", "size": 1,
+                              "when": ["enter"], "damage": "1"}],
                  "obstacles": [{"what": "pull the lever", "action": "minor", "dc": 99,
                                 "skill": "athletics", "position": "east"}]}]}))
         story = wire.start(str(path), seed=5)
@@ -104671,6 +104673,9 @@ def the_board_marks_where_a_task_can_be_done(out: Result) -> None:
             if fight.gate.question is None and fight.current in fight.mine:
                 break
             fight.answer(99)
+        story_said = [words for _at, words in fight.told]
+        out.that("A pit \u2014 a deep one." in story_said,
+                 "the log beside the board draws two hyphens as a dash", str(story_said)[:300])
         first, turn = marks(), (fight.current, fight.world.round)
         want = run_mod._around(fight.world, "east", 1)
         out.that(turn[0] in fight.mine and len(first) == 1

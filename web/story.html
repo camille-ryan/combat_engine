@@ -44,9 +44,15 @@
       <option value="ready">Four heroes made for me</option>
     </select>
   </label>
-  <label>Seed <input type="number" id="opt-seed" value="0" min="0"></label>
-  <label>Module <input type="text" id="opt-module"
-      value="scripts/fixtures/modules/sunken-mill.json"></label>
+  <label>Adventure
+    <select id="opt-module">
+      <option value="scripts/fixtures/modules/sunken-mill.json">sunken-mill (level 2)</option>
+    </select>
+  </label>
+  <label>Dice number
+    <input type="number" id="opt-seed" min="0" placeholder="new dice">
+  </label>
+  <p class="settings-note">Leave it empty. The same number gives the same dice again.</p>
   <div class="settings-buttons">
     <button id="start" type="button">Start a new campaign</button>
     <button id="settings-close" type="button">Close</button>
