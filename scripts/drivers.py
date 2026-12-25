@@ -113228,6 +113228,45 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     out.that(not passed, "a warning that could never come is refused",
              f"{passed}")
 
+    # -- a talk that went wrong warns whoever was listening. #2239 ------------
+    def door(**warned: object) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 5, "start": "a",
+             "scenes": [
+                 {"id": "a", "kind": "skill_challenge", "name": "A",
+                  "sets": "A door.", "complexity": 1, "exits": ["b"],
+                  "primary": [{"skill": "arcana", "dc": 1},
+                              {"skill": "bluff", "dc": 90}]},
+                 {"id": "b", "kind": "combat", "name": "B", "sets": "A hall.",
+                  "readiness": "distracted", "foes": [foe("zz two", 2)],
+                  "exits": [], "warned": {"by": ["a"], **warned}}]},
+            Path("<driver>"))
+
+    behind = door(readiness="ready", says="They heard you.")
+    met = {}
+    for how, skill in (("lost", "bluff"), ("won", "arcana")):
+        mine = run_mod.begin(behind, seed=3)
+        talk = run_mod.step(mine, behind, record=False,
+                            choose=lambda _r, _t, s=skill: (0, s))
+        # One lost somewhere else is no warning here.
+        mine.lost.append("elsewhere")
+        mine = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(mine))))
+        made = run_mod.step(mine, behind, record=False)
+        met[how] = (talk.outcome, made.surprised, "They heard you." in " ".join(
+            line.shown for line in made.lines))
+    out.that(met == {"lost": ("lost", 0, True), "won": ("won", 2, False)},
+             "a talk that went wrong warns the room behind it, after a save "
+             "too, and one that went well does not", f"{met}")
+    passed = []
+    for one_bad in ({"join": True}, {"who": ["zz two"], "says": "Ready."}):
+        try:
+            door(**one_bad)
+            passed.append(one_bad)
+        except mod.ModuleError as exc:
+            if "by a talk alone" not in str(exc):
+                passed.append(str(exc))
+    out.that(not passed, "nobody can join from a talk", f"{passed}")
+
 
 def a_party_can_creep_up_on_a_room(out: Result) -> None:
     """The page says they can be surprised, not that they are. #2099.

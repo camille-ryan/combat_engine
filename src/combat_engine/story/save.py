@@ -411,6 +411,8 @@ class Campaign:
     fled: dict[str, dict[str, list[int]]] = field(default_factory=dict)
     #: Fights won, by scene id. What makes a place safe to sleep in. #2030.
     won: list[str] = field(default_factory=list)
+    #: Skill challenges lost, by scene id: somebody inside knows by now. #2239.
+    lost: list[str] = field(default_factory=list)
     #: The party's standing marching order: a band per slot, and how far
     #: apart. Empty means the single column placement has always used, so
     #: a campaign saved before this plays exactly as it did. #994.
@@ -661,6 +663,7 @@ def to_dict(campaign: Campaign) -> dict:
         "change": campaign.change,
         "looted": list(campaign.looted),
         "won": list(campaign.won),
+        "lost": list(campaign.lost),
         "drama": bool(campaign.drama),
         "aftermath": str(campaign.aftermath),
         "record": list(campaign.record),
@@ -781,6 +784,7 @@ def from_dict(raw: dict) -> Campaign:
         change=float(raw.get("change", 0) or 0),
         looted=[str(p) for p in raw.get("looted", ()) or ()],
         won=[str(p) for p in raw.get("won", ()) or ()],
+        lost=[str(p) for p in raw.get("lost", ()) or ()],
         drama=bool(raw.get("drama", False)),
         aftermath=str(raw.get("aftermath", "")),
         record=[str(o) for o in raw.get("record", ())],

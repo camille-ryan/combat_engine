@@ -3844,6 +3844,9 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     if (scene.kind == "combat" and made.outcome == "won"
             and scene.id not in campaign.won):
         campaign.won.append(scene.id)
+    if (scene.kind == "skill_challenge" and made.outcome == "lost"
+            and scene.id not in campaign.lost):
+        campaign.lost.append(scene.id)
     if (scene.kind == "skill_challenge" and made.outcome == "won"
             and scene.on_failure and scene.on_failure not in campaign.won):
         # Talked round is as good as beaten, for a night that waits on it. #2237.
@@ -5749,7 +5752,7 @@ def step(
     # In `sets`, so the DM is told the same ending the players are. #2069.
     if more := [r.says for r in scene.read_if if r.holds(campaign.quests)]:
         scene = replace(scene, sets="\n\n".join(filter(None, [scene.sets, *more])))
-    if scene.warned and scene.warned.told(campaign.fled):
+    if scene.warned and scene.warned.told(campaign.fled, campaign.lost):
         scene = replace(
             scene, readiness=scene.warned.readiness or scene.readiness,
             sneak=False,

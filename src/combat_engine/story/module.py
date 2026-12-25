@@ -702,7 +702,8 @@ class Quest:
 class Warned:
     """What is different here if somebody ran from an earlier fight. #2098.
 
-    One that gave up warns nobody. `by` is any of these fights.
+    One that gave up warns nobody. `by` is any of these fights, or a talk that
+    went wrong: losing that is a warning by itself. #2239.
     """
 
     by: tuple[str, ...] = ()
@@ -719,10 +720,11 @@ class Warned:
     def brings(self, name: str) -> bool:
         return not self.who or name in self.who
 
-    def told(self, fled: dict[str, dict[str, list[int]]]) -> bool:
-        """Did word get here, given who ran from where?"""
-        return any(self.brings(name)
-                   for one in self.by for name in fled.get(one, ()))
+    def told(self, fled: dict[str, dict[str, list[int]]],
+             lost: Collection[str] = ()) -> bool:
+        """Did word get here, given who ran from where and which talks failed?"""
+        return bool(set(self.by) & set(lost)) or any(
+            self.brings(name) for one in self.by for name in fled.get(one, ()))
 
 
 @dataclass(frozen=True)
@@ -4669,7 +4671,14 @@ def parse(raw: dict, path: Path) -> Module:
             problems.append(f"scene {scene.id!r}: warned is for a fight, and by "
                             "an earlier one")
         warned = scene.warned
+        if warned and (warned.join or warned.who) and all(
+                one in scenes and scenes[one].kind == "skill_challenge"
+                for one in warned.by):
+            problems.append(f"scene {scene.id!r}: warned by a talk alone, so "
+                            "nobody ran who could join or bring word")
         for one in warned.by if warned else ():
+            if one in scenes and scenes[one].kind == "skill_challenge":
+                continue
             if one not in scenes or not any(
                     w.how == "runs" and warned.brings(f.name)
                     for f in scenes[one].foes if f.quits
