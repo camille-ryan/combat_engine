@@ -107859,6 +107859,140 @@ def a_thing_that_fire_sets_off(out: Result) -> None:
              "one that could not be played is refused", f"{bad}")
 
 
+def ground_that_is_only_slow(out: Result) -> None:
+    """A danger with `slow`. #2228.
+
+    From printed pages: a pond, a stream and a pile of furs are difficult
+    terrain, so a square of them costs one more to enter. A creature that swims
+    or flies pays nothing for the water, and one with swamp walk is named by the
+    scene. In one stream, whoever cannot swim and ends its turn there makes a
+    DC 8 Athletics check or is pushed 2 squares.
+    """
+    from combat_engine.engine.components import Health, Movement, Position, Side
+    from combat_engine.engine.events import TurnEnd, TurnStart
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import combatants
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Zone
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import danger as dg
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    POND = {"name": "a pond", "says": "It is knee deep.", "position": "north",
+            "slow": "water"}
+    STREAM = {"name": "a stream", "says": "It pulls.", "position": "middle",
+              "slow": "water", "when": ["end"], "drift": 2, "toward": "west",
+              "skill": "athletics", "dc": 99, "spares": ["swimmers"]}
+
+    def floor(*raws: dict[str, Any], called: str = "", modes: dict[str, int] | None = None
+              ) -> tuple[Any, int, list[int]]:
+        """A hero on a board with these. `called` is what the scene calls it."""
+        world, *_ = _board()
+        me = next(e for e in combatants(world) if world.need(e, Side).team is Team.PC)
+        for eid in list(combatants(world)):
+            if eid != me:
+                world.despawn(eid)
+        world.grid.difficult.clear()
+        world.grid.liquid.clear()
+        world.need(me, Movement).modes = dict(modes or {})
+        why: list[str] = []
+        read = [dg.read(r, "x", why) for r in raws]
+        if why or None in read:
+            raise AssertionError(f"not laid: {why}")
+        return world, me, dg.lay(world, tuple(d for d in read if d), 3, lambda _e: called)
+
+    def cost(*raws: dict[str, Any], to: int = 1, **kw: Any) -> int:
+        world, me, _ = floor(*raws, **kw)
+        return world.crossing(me)((6, to + 1), (6, to))
+
+    def pays(raw: dict[str, Any], **kw: Any) -> int:
+        return cost(raw, **kw)
+
+    out.that((pays(POND), cost(POND, to=8)) == (2, 1),
+             "a square of a pond costs one more to enter, and dry ground does not",
+             f"{pays(POND)}, {cost(POND, to=8)}")
+    furs = POND | {"slow": "furs"}
+    got = [pays(POND, modes={"swim": 6}), pays(furs, modes={"swim": 6}),
+           pays(POND, modes={"fly": 6}), pays(furs, modes={"fly": 6})]
+    out.that(got == [1, 2, 1, 1],
+             "a swimmer pays nothing for water and does for furs, a flier for neither",
+             f"{got}")
+    marsh = POND | {"spares": ["the marsh folk"]}
+    got = [pays(marsh, called="The Marsh Folk"), pays(marsh, called="A Guard")]
+    out.that(got == [1, 2], "nor does whoever the page says walks it", f"{got}")
+
+    world, me, laid = floor(POND)
+    health = world.need(me, Health)
+    place(world, me, (6, 1))
+    world.zones.refresh()
+    before = health.hp
+    for ev in (TurnStart, TurnEnd):
+        world.round += 1
+        world.bus.emit(ev(actor=me, round=world.round))
+    zone = world.need(laid[0], Zone)
+    out.that(health.hp == before and world.need(me, Position).square == (6, 1)
+             and not zone.hindering and zone.harm is None,
+             "it does nothing else, and nobody saves to stay out of it")
+
+    # -- a stream that is slow and pulls ------------------------------------------
+    world, me, laid = floor(STREAM)
+    water = world.need(laid[0], Zone).squares
+    wide = {x for x, _y in water}
+    y = min(y for _x, y in water)
+    out.that(max(wide) == world.grid.width - 1 and len({y for _x, y in water}) == 4
+             and len(wide) > world.grid.width // 2,
+             "a strip through the middle runs from the party's side to the foes'",
+             f"{min(wide)} to {max(wide)}")
+    near = min(distance(sq, world.need(me, Position).square) for sq in water)
+    out.that(near > 1, "and the party starts beside it", f"{near}")
+
+    def ends(modes: dict[str, int]) -> tuple[int, int]:
+        world, me, _ = floor(STREAM, modes=modes)
+        place(world, me, (10, y))
+        world.zones.refresh()
+        world.round += 1
+        world.bus.emit(TurnEnd(actor=me, round=world.round))
+        return world.need(me, Position).square
+    got_ = [ends({}), ends({"swim": 6})]
+    out.that(got_ == [(8, y), (10, y)] and pays(STREAM, to=y) == 2,
+             "ending a turn there carries off whoever cannot swim, and it is slow as well",
+             f"{got_}")
+
+    # -- somebody who comes in later ----------------------------------------------
+    world, me, _ = floor(POND)
+    world.need(me, Movement).modes = {"swim": 6}
+    first = world.crossing(me)((6, 2), (6, 1))
+    world.bus.emit(TurnStart(actor=me, round=2))
+    out.that((first, world.crossing(me)((6, 2), (6, 1))) == (2, 1),
+             "and each turn it asks again who can swim", f"{first}")
+
+    # -- in a real fight ----------------------------------------------------------
+    m = mod.parse({"id": "p", "party_level": 3, "party_size": 5, "start": "a", "scenes": [
+        {"id": "a", "kind": "combat", "exits": [], "xp": 200, "dangers": [
+            POND | {"position": "middle", "size": 2, "count": 2}],
+         "foes": [{"name": "zz", "role": "brute", "words": ["beast"]}]}]}, Path("p"))
+    c = Campaign(module="p", seed=4, scene="a",
+                 party=Party.of([*PARTY[:4], "ranger"], 3, seed=4))
+    c.control = ["ai"] * 5
+    step = run_mod.step(c, m, record=False)
+    out.that(step.dangers == ["a pond"] * 2 and step.outcome in ("won", "lost")
+             and any("knee deep" in ln.shown for ln in step.lines),
+             "a real fight has both ponds, and the players are told", f"{step.dangers}")
+
+    passed = []
+    for bad in (POND | {"slow": ""}, POND | {"slow": "", "when": ["end"]},
+                POND | {"when": ["end"]}, STREAM | {"when": []},
+                POND | {"hidden": True}, POND | {"position": "somewhere"},
+                POND | {"size": 1, "lit": "fire"}):
+        why: list[str] = []
+        if dg.read(bad, "x", why) is not None or not why:
+            passed.append(bad)
+    out.that(not passed, "one that could not be played is refused", f"{passed}")
+
+
 def a_river_carries_whoever_is_in_it(out: Result) -> None:
     """A danger with `skill`, `drift` and `falls`. #2178.
 
@@ -195532,6 +195666,10 @@ DRIVERS = {
     "set_alight": (
         a_thing_that_fire_sets_off,
         "a thing does nothing until fire touches it, and then its fog hurts (#2178)",
+    ),
+    "slow_ground": (
+        ground_that_is_only_slow,
+        "a pond or a pile of furs costs one more to enter, and swimmers wade free (#2228)",
     ),
     "river": (
         a_river_carries_whoever_is_in_it,
