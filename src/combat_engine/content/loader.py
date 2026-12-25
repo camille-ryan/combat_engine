@@ -95,15 +95,22 @@ def load(ref: str) -> Stock:
     return Stock(ref=ref, row=dict(row), abilities=[dict(a) for a in abilities])
 
 
+def _by_type(printed: str | None) -> dict[DamageType, int]:
+    """A `resist` or `vulnerable` column. "all" is every type not named. #2083."""
+    said = json.loads(printed or "{}")
+    every = dict.fromkeys(DamageType, said["all"]) if "all" in said else {}
+    named = {DamageType(k): v for k, v in said.items()
+             if k in DamageType._value2member_map_}
+    return {k: v for k, v in (every | named).items() if v}
+
+
 def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.ENEMY) -> int:
     stock = load(ref)
     row = stock.row
     scores = {Ability(k): v for k, v in json.loads(row["scores"] or "{}").items()}
     modes = json.loads(row["modes"] or "{}")
-    resist = {DamageType(k): v for k, v in json.loads(row["resist"] or "{}").items()
-              if k in DamageType._value2member_map_}
-    vulnerable = {DamageType(k): v for k, v in json.loads(row["vulnerable"] or "{}").items()
-                  if k in DamageType._value2member_map_}
+    resist = _by_type(row["resist"])
+    vulnerable = _by_type(row["vulnerable"])
     # **Split on `;` here too, which the keyword set fifteen lines below
     # has always done and this one never learned.** The importer crams a
     # whole printed line into one token -- `["disease", "poison; resist 10

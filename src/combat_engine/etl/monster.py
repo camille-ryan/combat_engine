@@ -777,6 +777,7 @@ def _numbers(m: Monster, blob: str) -> None:
                 # spec then prints "Resist 10 to" to whoever reads it.
                 if kind.lower() in _DAMAGE_TYPES():
                     into[kind.lower()] = int(amount)
+            into.update(_to_all(clause))
     # **Bounded the same way.** `#1659`: the Immune capture ran past
     # `Resist` into `Saving Throws` and `Action Points`, and the split was
     # on commas only -- so the semicolons survived and one printed line
@@ -1023,6 +1024,27 @@ def _split_immune(clause: str) -> list[str]:
             start = i + 1
     parts.append(clause[start:])
     return parts
+
+
+#: "15 all except radiant", "5 to all damage". What follows, up to a comma, a
+#: semicolon or the next heading, is group 3.
+_ALL = re.compile(r"(\d+)\s+(?:to\s+)?all\b(?:\s+damage\b)?"
+                  r"(?:\s+except\s+([a-z]+))?\s*([a-z]*)")
+
+
+def _to_all(clause: str) -> dict[str, int]:
+    """`{"all": 15, "radiant": 0}` for "15 all except radiant". #2083.
+
+    "15 to all damage from outside the tower" and "5 all when bloodied" are
+    left out: laid as standing, they would be stronger than the card.
+    """
+    found = _ALL.search(clause)
+    if found is None or found.group(3):
+        return {}
+    spared = found.group(2)
+    if spared and spared not in _DAMAGE_TYPES():
+        return {}
+    return {"all": int(found.group(1)), **({spared: 0} if spared else {})}
 
 
 def _until_next_label(text: str, label: str) -> str:
