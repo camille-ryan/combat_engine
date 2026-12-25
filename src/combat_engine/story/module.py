@@ -1142,6 +1142,8 @@ class Ambush:
     safe: bool = False
     #: A flag that is up, or a scene already played, and nobody is ambushed.
     unless: str = ""
+    #: They only hide if word got here: the scene's `warned` says whose.
+    told: bool = False
 
 
 @dataclass(frozen=True)
@@ -2927,7 +2929,7 @@ def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
                  skill=said["skill"].lower(), dc=dc, opens=said["opens"])
 
 
-_AMBUSH = ("passive", "warns", "turns", "safe")
+_AMBUSH = ("passive", "warns", "turns", "safe", "told")
 
 
 def _as_ambush(raw: Any, where: str, problems: list[str]) -> Ambush | None:
@@ -4672,6 +4674,9 @@ def parse(raw: dict, path: Path) -> Module:
                           for q in (a.if_done, a.unless_done) if q} - set(by_id)):
             problems.append(f"scene {scene.id!r}: an affordance waits on {bad}, "
                             "not a quest in this module")
+        if scene.ambush and scene.ambush.told and not scene.warned:
+            problems.append(f"scene {scene.id!r}: its ambush waits to be told, "
+                            "and it has no warned to say by whom")
         if scene.warned and (scene.kind != "combat" or scene.id in scene.warned.by):
             problems.append(f"scene {scene.id!r}: warned is for a fight, and by "
                             "an earlier one")

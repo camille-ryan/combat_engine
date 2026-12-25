@@ -5764,6 +5764,8 @@ def step(
             scene, readiness=scene.warned.readiness or scene.readiness,
             sneak=False,
             sets="\n\n".join(filter(None, [scene.sets, scene.warned.says])))
+    elif scene.ambush and scene.ambush.told:
+        scene = replace(scene, ambush=None)
     if campaign.called:
         scene = _come_out(module, campaign.called, scene)
     if any(a.if_done or a.unless_done for a in scene.affordances):

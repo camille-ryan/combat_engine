@@ -113229,7 +113229,7 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
              f"{passed}")
 
     # -- a talk that went wrong warns whoever was listening. #2239 ------------
-    def door(**warned: object) -> mod.Module:
+    def door(ambush: dict | None = None, **warned: object) -> mod.Module:
         return mod.parse(
             {"id": "probe", "party_level": 3, "party_size": 5, "start": "a",
              "scenes": [
@@ -113238,8 +113238,10 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
                   "primary": [{"skill": "arcana", "dc": 1},
                               {"skill": "bluff", "dc": 90}]},
                  {"id": "b", "kind": "combat", "name": "B", "sets": "A hall.",
-                  "readiness": "distracted", "foes": [foe("zz two", 2)],
-                  "exits": [], "warned": {"by": ["a"], **warned}}]},
+                  "readiness": "ready" if ambush else "distracted",
+                  "foes": [foe("zz two", 2)], "exits": [],
+                  **({"warned": {"by": ["a"], **warned}} if warned else {}),
+                  **({"ambush": ambush} if ambush else {})}]},
             Path("<driver>"))
 
     behind = door(readiness="ready", says="They heard you.")
@@ -113257,7 +113259,23 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     out.that(met == {"lost": ("lost", 0, True), "won": ("won", 2, False)},
              "a talk that went wrong warns the room behind it, after a save "
              "too, and one that went well does not", f"{met}")
+    hiding = door(ambush={"dc": 90, "told": True}, says="They heard you.")
+    caught = {}
+    for how, skill in (("lost", "bluff"), ("won", "arcana")):
+        mine = run_mod.begin(hiding, seed=3)
+        run_mod.step(mine, hiding, record=False,
+                     choose=lambda _r, _t, s=skill: (0, s))
+        made = run_mod.step(mine, hiding, record=False)
+        caught[how] = len(made.ambushed)
+    out.that(caught == {"lost": 5, "won": 0},
+             "an ambush that waits for word is only laid if it comes", f"{caught}")
     passed = []
+    try:
+        door(ambush={"dc": 90, "told": True})
+        passed.append("an ambush nobody could tell of")
+    except mod.ModuleError as exc:
+        if "waits to be told" not in str(exc):
+            passed.append(str(exc))
     for one_bad in ({"join": True}, {"who": ["zz two"], "says": "Ready."}):
         try:
             door(**one_bad)
@@ -113265,7 +113283,8 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
         except mod.ModuleError as exc:
             if "by a talk alone" not in str(exc):
                 passed.append(str(exc))
-    out.that(not passed, "nobody can join from a talk", f"{passed}")
+    out.that(not passed, "nobody can join from a talk, or hide with no one to "
+             "warn them", f"{passed}")
 
 
 def a_party_can_creep_up_on_a_room(out: Result) -> None:
