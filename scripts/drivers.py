@@ -152091,6 +152091,75 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
              "**and the AI's score for that step falls by just that much**", f"{hot:.2f}")
 
 
+def a_route_goes_round_a_fire_when_that_is_as_short(out: Result) -> None:
+    """A click on a square walked the hero through a fire beside a clear way. #2157."""
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import EnterSquare
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Harm, Zone
+
+    here, fire, past = (5, 6), (6, 6), (7, 6)
+
+    def board(*foes: Any, walls: tuple[Any, ...] = ()) -> tuple[World, int, Zone]:
+        world = World(Grid(20, 14), Rng(3), Bus())
+        me = loader.spawn(world, "m1000", here, team=Team.PC)
+        for at in foes or ((14, 6),):
+            loader.spawn(world, "m1000", at, team=Team.ENEMY)
+        world.grid.blocking |= set(walls)
+        Encounter(world).start()
+        zid = world.zones.create(0, "drv", frozenset({fire}), When.ENCOUNTER)
+        return world, me, world.need(zid, Zone)
+
+    def way(world: World, me: int) -> list[Any]:
+        return world.reachable_paths(me, 6)[past]
+
+    world, me, zone = board()
+    plain = world.reachable_paths(me, 6)
+    out.that(plain[past] == [fire, past], "the straight way there is over that square",
+             f"{plain[past]}")
+    zone.hindering, zone.harm = "2d6", Harm(("enter",))
+    round_it = way(world, me)
+    out.that(len(round_it) == 2 and fire not in round_it,
+             "**with a fire on it, the way goes round, and is no longer**", f"{round_it}")
+    burning = world.reachable_paths(me, 6)
+    out.that({sq: len(p) for sq, p in burning.items()}
+             == {sq: len(p) for sq, p in plain.items()},
+             "**every square can still be reached, by as short a way as before**",
+             f"{len(burning)} squares")
+    out.that(burning[fire] == [fire], "and the fire itself can still be chosen")
+    zone.harm = Harm(("start", "end"))
+    out.that(way(world, me) == plain[past],
+             "one that waits for a turn's start or end is walked over as before")
+    zone.harm = Harm(("enter",), spares=frozenset({me}))
+    out.that(way(world, me) == plain[past], "and so is one that spares this creature")
+    zone.harm = None
+    out.that(fire not in way(world, me), "a burning zone with nothing written on it is avoided")
+
+    # A way picked by hand is walked as it was given.
+    zone.harm = Harm(("enter",))
+    went: list[Any] = []
+    world.bus.on(EnterSquare, lambda ev: went.append(ev.square))
+    walk(world, me, [fire, past])
+    out.that(went == [fire, past], "**a way that was picked is walked as it was picked**",
+             f"{went}")
+
+    world, me, zone = board(walls=((6, 5), (6, 7)))
+    zone.hindering, zone.harm = "2d6", Harm(("enter",))
+    out.that(way(world, me) == [fire, past],
+             "**where the way round is longer, it is not taken unasked**", f"{way(world, me)}")
+
+    # Either way round now ends a step out of an enemy's reach.
+    world, me, zone = board((6, 4), (6, 8))
+    zone.hindering, zone.harm = "2d6", Harm(("enter",))
+    out.that(way(world, me) == [fire, past],
+             "**and a free swing is avoided before a fire is**", f"{way(world, me)}")
+
+
 def a_creature_with_no_melee_gets_no_charge_bonus(out: Result) -> None:
     """The wizard charged, and the look-ahead was innocent. `#293`.
 
@@ -189832,6 +189901,10 @@ DRIVERS = {
         a_party_wears_the_same_kit_all_day,
         "a party wears the same magic items all day, so a spent item daily"
         " stays spent -- it used to get a fresh kit every fight (#1101)",
+    ),
+    "round_a_fire": (
+        a_route_goes_round_a_fire_when_that_is_as_short,
+        "of two ways as short as each other, the one without a fire is taken (#2157)",
     ),
     "room_danger_priced": (
         a_rooms_own_danger_is_priced_by_its_page,
