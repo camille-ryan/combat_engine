@@ -478,6 +478,14 @@ def _check_ending(page, check: Checks) -> None:  # noqa: ANN001
     def ready() -> bool:
         return page.locator("#asking").is_visible() and mine.count() == typed
 
+    _became(page, ready)
+    said = page.locator(".line").count()
+    page.fill("#speech", "Half a thought")
+    page.click("#listen")
+    check.that(_became(page, lambda: page.locator(".line").count() > said
+                       and page.locator("#asking").is_visible())
+               and mine.count() == 0 and page.input_value("#speech") == "Half a thought",
+               "a hero may just listen, and the talk goes on with what was typed kept")
     while _became(page, ready) and not end.is_visible() and typed < 10:
         page.fill("#speech", f"Line {typed}.")
         typed += 1

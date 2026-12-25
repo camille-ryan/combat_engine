@@ -232,6 +232,8 @@ function draw(st) {
     ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
       : "What would you like to do?";
   $("end-scene").hidden = !mayEnd;
+  // What the inn asks needs an answer. A talk goes on without one. #1776.
+  $("listen").hidden = !typing || st.asking.kind !== "say";
   $("over").hidden = !st.over || asking;
   $("over").textContent = st.ended === "wiped"
     ? "The adventure is over. None of the heroes lived." : "The adventure is over.";
@@ -373,9 +375,10 @@ async function send() {
   await answer({ speech: said, doing: "" });
 }
 
-async function endScene() {
+/** Answer with a button. What is in the box stays there, for the next turn. */
+async function press(body) {
   $("asking").hidden = true;
-  await answer({ pick: 0 });
+  await answer(body);
 }
 
 async function advance() {
@@ -390,7 +393,8 @@ $("settings-open").addEventListener("click", () => { $("settings").hidden = fals
 $("settings-close").addEventListener("click", () => { $("settings").hidden = true; });
 $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
-$("end-scene").addEventListener("click", () => { endScene(); });
+$("end-scene").addEventListener("click", () => { press({ pick: 0 }); });
+$("listen").addEventListener("click", () => { press({ speech: "", doing: "" }); });
 $("advance").addEventListener("click", () => { advance(); });
 $("play-on").addEventListener("click", () => { playOn(); });
 $("speech").addEventListener("keydown", (ev) => {
