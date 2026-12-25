@@ -32,6 +32,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.actions import legal
 from combat_engine.engine.basic import MELEE, RANGED
+from combat_engine.engine.components import Movement
 from combat_engine.engine.dsl import (
     aim_points,
     area_of,
@@ -53,6 +54,7 @@ from combat_engine.engine.query import (
 from combat_engine.engine.types import ActionType, Condition, Defense, Usage
 from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
+from combat_engine.story.seat import Way
 
 from . import dto
 from .mini import mini
@@ -61,6 +63,19 @@ from .wire import Wire
 
 RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
+
+
+def _speed(world: Any, eid: int) -> int:
+    """A creature's speed, and no dice for asking.
+
+    In the water the first to ask in a round rolls to swim. Drawing the page may not be
+    the first: a roll can set off a hero's reaction, and there is nobody to ask. #2161.
+    """
+    mv = world.get(eid, Movement)
+    if (mv is not None and "aquatic" in getattr(world, "terrain", ())
+            and not mv.modes.get("swim") and mv.swim_round != world.round):
+        return mv.speed
+    return speed(world, eid)
 
 
 def _not_a_pc(world: Any, eid: int) -> bool:
@@ -294,7 +309,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         role=_monster_field(ident.ref, "role"),
         rank=_rank(ident.ref),
         size=pos.size.value,
-        speed=speed(world, eid),
+        speed=_speed(world, eid),
         initiative_mod=(init.bonus if (init := world.get(eid, Initiative)) else 0),
         senses=_monster_field(ident.ref, "senses"),
         mtype=_monster_field(ident.ref, "kind"),
@@ -1143,6 +1158,11 @@ def _answer(session: Session, option: object) -> str:
         return "No"
     if isinstance(option, bool):
         return "Yes" if option else "No"
+    if isinstance(option, Way):
+        roll = f", {option.skill.capitalize()}" if option.skill else ""
+        odds = f", works {round(option.odds * 100)} times in 100" if option.skill else ""
+        what = option.what[:1].upper() + option.what[1:]
+        return f"{what} ({option.action} action{roll}{odds})"
     said = str(option)
     # `p1#2` is `p1` as a feat of the hero's has changed it.
     ref, _, changed = said.partition("#")
@@ -1173,7 +1193,8 @@ def pending(session: Session) -> dto.PendingDTO | None:
         chooser=wire.id(q.chooser) or str(q.chooser),
         prompt=wire.in_text(q.prompt),
         answers=answers,
-        default=0,
+        # No answer is the engine's pick where the story only offers something.
+        default=-1 if q.kind == "way" else 0,
     )
 
 

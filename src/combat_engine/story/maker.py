@@ -177,7 +177,7 @@ def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
         options = [Option(ref=w.ref) for w in arms]
         if kind == "off" and line.shield and not build.free_hand:
             # A shield that nobody hands this hero may still be picked up. #2150.
-            dealt_one = chargen._shield_for(line, [first])
+            dealt_one = chargen._shield_for(line, [first] if first else [])
             if dealt_one:
                 options.insert(0, Option(ref=chargen.EMPTY_HAND))
             if line.shield > 1 or not dealt_one:
