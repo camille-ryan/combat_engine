@@ -158446,17 +158446,33 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
              "one that fits, and is better", f"{good} of 8")
     party = Party.of(names, 4, seed=3)
     party.sheets[0].finds = 1
-    party.sheets[1].kit = [k for k in party.sheets[1].kit if k["slot"] != "neck"]
+    party.sheets[2].kit = [k for k in party.sheets[2].kit if k["slot"] != "neck"]
     neck = module_mod.Find(level=9, of=("neck",), rarity="Common")
     got = [wear.choose(party, neck, Random(n)) for n in range(6)]
     kinds = {tuple(game().execute("SELECT slot, rarity FROM item WHERE ref = ?",
                                   (g[0],)).fetchone()) for g in got if g}
-    out.that(kinds == {("neck", "Common")} and {wear.who_for(party, *g, 0) for g in got if g} == {1}
-             and all(g and wear.plus_at(*g) == 2 and g[1] <= 9 for g in got),
+    out.that(kinds == {("neck", "Common")} and {g[2] for g in got if g} == {2}
+             and all(g and wear.plus_at(*g[:2]) == 2 and g[1] <= 9 for g in got),
              "it is of the kind and the rarity the page says, up to its level, and goes to "
              "who has the weakest", f"{got[:2]}")
-    out.that(wear.choose(party, module_mod.Find(level=1, of=("weapon",)), Random(1)) is None,
-             "and nothing is chosen that is no better for anybody", "")
+    same = [(kind, wear.choose(Party.of(names, 5, seed=n), module_mod.Find(
+        level=lv, of=(kind,)), Random(n))) for n in range(1, 7)
+        for kind, lv in (("weapon", 1), ("armor", 1), ("neck", 3))]
+    out.that(all(g and game().execute("SELECT slot FROM item WHERE ref = ?", (g[0],)
+                                      ).fetchone()["slot"] == kind
+                 and not wear.refusal(Party.of(names, 5, seed=3).sheets[g[2]], g[0])
+                 for kind, g in same),
+             "where it is no better for anybody it is still of the page's kind, for one "
+             "who can wear it", f"{same[:3]}")
+    none = page(level=1, of=["neck"], rarity="Rare").scene("a")
+    odd_one = save_mod.Campaign(module="p", seed=3, scene="a", party=Party.of(names, 4, seed=3))
+    odd_one.control = ["human"] * 4
+    told_ = run_mod.Step(scene=none)
+    run_mod._haul(odd_one, none, none.treasure, told_, True)
+    out.that(not odd_one.picks and sum(s.finds for s in odd_one.party.sheets) == 1
+             and any("another kind" in getattr(x, "shown", "") for x in told_.lines),
+             "where there is none of the kind the party gets another, and is told so",
+             f"{[getattr(x, 'shown', x) for x in told_.lines]}")
     wrong = 0
     for bad in ({"of": ["sword"], "level": 3}, {"of": ["neck"]}, {"rarity": "Odd", "level": 3},
                 {"of": ["neck"], "level": 3, "what": "x"}):
@@ -158483,14 +158499,15 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
              "the page's price either way", f"{[g and g[1] for g in exact]} {lower} {paid.found}")
 
     # -- a player picks -----------------------------------------------------
-    def found(picks: bool = True, human: int = 1) -> save_mod.Campaign:
+    def found(picks: bool = True, human: int = 1, also: int = -1, level: int = 7,
+              given: tuple[int, ...] = (1, 0, 1, 1)) -> save_mod.Campaign:
         one = save_mod.Campaign(module="p", seed=3, scene="a",
                                 party=Party.of(names, 4, seed=3))
-        one.control = ["human" if n == human else "ai" for n in range(4)]
+        one.control = ["human" if n in (human, also) else "ai" for n in range(4)]
         one.personas = [save_mod.Persona(name=n) for n in ("Ada", "Bo", "Cy", "Di")]
         for n, sheet in enumerate(one.party.sheets):
-            sheet.finds = int(n != 1)
-        made = run_mod.step(one, page(level=7, of=["weapon", "implement"], rarity="Common"),
+            sheet.finds = given[n]
+        made = run_mod.step(one, page(level=level, of=["weapon", "implement"], rarity="Common"),
                             god=True, record=False, owe=True, picks=picks)
         heard.append(any("you may pick" in getattr(x, "shown", "") for x in made.lines))
         return one
@@ -158503,10 +158520,18 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
              and not byhand.party.sheets[1].carried and byhand.party.sheets[1].finds == 1
              and byhand.found >= treasure_mod.market_price(7)
              and not off.picks and off.party.sheets[1].carried
-             and not found(human=0).picks and heard == [True, False, False],
-             "a find the page leaves open waits for the player whose hero it goes to, also "
-             "after saving; unasked for, or for a hero of the computer's, it does not",
-             f"{ask}")
+             and [wear.waiting(found(human=n)) and wear.waiting(found(human=n))[0]["slot"]
+                  for n in (0, 9)] == [0, []] and heard == [True, False, True, True, False],
+             "a find the page leaves open waits for a player, whoever was given least, also "
+             "after saving; unasked for, or with nobody playing, it does not",
+             f"{ask} {heard}")
+    two = [found(human=1, also=2, given=g).picks[0]["name"] for g in ((0, 1, 0, 0), (0, 0, 1, 0))]
+    out.that(two == ["Cy", "Bo"], "of two players, it is for the one who was given less",
+             f"{two}")
+    low = found(human=0, level=1)
+    out.that([e["helps"] for e in wear.pick_list(low, 0)].count([]) > 0
+             and not any(0 in e["helps"] for e in wear.pick_list(low, 0)),
+             "and a player is asked where nothing on the list is better too", f"{low.picks}")
     every = wear.pick_list(byhand, 0)
     kinds = {tuple(r) for e in every for r in game().execute(
         "SELECT slot, rarity FROM item WHERE ref = ?", (e["ref"],))}
@@ -158857,6 +158882,13 @@ def a_dead_hero_is_brought_back(out: Result) -> None:
              and not ours.party.sheets[2].carried.get(raising.RITUAL)
              and ours.rests == 1 and "Bo" in said.lines[0].shown,
              "it costs 500 gp, out of every purse alike, the scroll and a night", f"{coins}")
+    carry = camp(scroll=0)
+    line = run_mod._hold(carry, 0, raising.RITUAL, 8)
+    shown = " ".join(getattr(x, "shown", "") for x in said.lines)
+    out.that("dead hero back" in line and "500 gold" in line and "night" in line
+             and "1 less" in shown and "3 milestones" in shown,
+             "who finds the scroll is told what it does and costs, and who is brought back "
+             "that they are weak for a while", f"{line} | {shown[:300]}")
     poor = camp(0)
     poor.party.sheets[0].coins, poor.party.sheets[3].coins = 40, 700
     run_mod.bring_back(dies(poor), book, 0)

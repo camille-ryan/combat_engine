@@ -4049,6 +4049,9 @@ def _hold(campaign: Campaign, slot: int, ref: str, level: int) -> str:
     sheet = campaign.party.sheets[slot]
     wear.pack(sheet, ref, level)
     sheet.finds += 1
+    if ref == raising.RITUAL:
+        return (", and packs it away. It can bring one dead hero back to life, for "
+                f"{raising.price()} gold and a night's work.")
     if not wear.gain(sheet, ref, wear.plus_at(ref, level)):
         return ", and packs it away. It is not in use."
     if campaign.controls(slot) == "human":
@@ -4083,7 +4086,7 @@ def _nobody_to_pick(campaign: Campaign, made: Step) -> None:
         find = Find(level=one["level"], of=tuple(one["of"]), rarity=one["rarity"])
         got = wear.choose(campaign.party, find, Random(f"{campaign.seed}:{one}"))
         if got is not None:
-            slot, use = _find(campaign, *got, 0)
+            slot, use = _find(campaign, *got)
             kind = f"{plain.item(got[0])} (level {got[1]})"
             made.say(f"Left open and picked by the game: {got[0]}.", "note",
                      f"{_who(campaign, slot)} takes {kind}{use}",
@@ -4123,10 +4126,10 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step,
         for _ in range(f.count):
             ref = named = treasure.item_named(f.what)
             swapped, rung = f.what and not ref, f.level
-            if not f.what and (got := wear.choose(campaign.party, f, draw)):
-                ref, rung = got
-                slot = wear.who_for(campaign.party, ref, rung, 0)
-                if picks and campaign.controls(slot) == "human":
+            nobodys = min(range(len(sheets)),
+                          key=lambda n: (sum(sheets[n].carried.values()), n))
+            if not f.what:
+                if picks and (slot := wear.whose_pick(campaign, f)) is not None:
                     campaign.picks.append({
                         "name": campaign.persona(slot).name, "level": f.level,
                         "of": list(f.of), "rarity": f.rarity})
@@ -4137,6 +4140,14 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step,
                         f"{_who(campaign, slot)} finds something magic, and you may "
                         "pick what it is.")
                     continue
+                if got := wear.choose(campaign.party, f, draw):
+                    ref, rung, nobodys = got
+                elif f.of:
+                    made.say(
+                        f"Treasure: the page has {' or '.join(f.of)}, level {f.level}, and "
+                        "nobody can wear any. Another kind instead.", "note",
+                        "What lies here is nothing anybody in the party can use, so it is "
+                        "another kind of thing instead.")
             if not ref and f.level:
                 ref = treasure.item_for(f.level, draw)
             if not ref:
@@ -4150,9 +4161,7 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step,
             # What the page left open counts at the page's level, as it does before
             # it is found and while it waits to be picked.
             campaign.found += cost if named else treasure.market_price(f.level)
-            slot, use = _find(campaign, ref, level or f.level, min(
-                range(len(sheets)),
-                key=lambda n: (sum(sheets[n].carried.values()), n)))
+            slot, use = _find(campaign, ref, level or f.level, nobodys)
             kind = plain.item(ref) + (f" (level {level})" if level else "")
             made.say(
                 f"Treasure, as printed: {ref}, level {level}"
@@ -5385,7 +5394,7 @@ def bring_back(campaign: Campaign, module: Module, at: int) -> Step:
              f"{raising.WEAK_FOR} milestones.", "scene",
              f"The party carries {name} somewhere quiet and works through the "
              f"night. It costs {cost} gold and uses up the scroll. By morning {name} "
-             "opens their eyes.")
+             f"opens their eyes. {raising.weak(name)}")
     campaign.told.remember(
         name, f"{name} died, and the party brought them back to life.",
         where=campaign.scene or here.id)
