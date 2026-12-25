@@ -59,7 +59,10 @@ All three must hold:
    difference outside the margin.
 3. **It can tell single choices apart, and not only the average.** Moments where B looks
    good in the first 25 plays also look good in the last 25. The two go together
-   (correlation) by more than their margin.
+   (correlation), and chance does as well in fewer than 5 of 100 shuffles. **Each group's own
+   mean is taken off first**, a group being one level and one fight of the day, and the
+   shuffles stay inside the groups. Otherwise the halves could agree only because standing
+   back is good at level 1 and bad at level 5.
 
 **Failed** is any of these not holding. If 1 or 2 fails, no other number is used. If only 3
 fails, the average answer about the wizard stands, but learning choice by choice is out at
@@ -81,8 +84,14 @@ often a fight was lost, and how many heroes died.
 
 * **What plays:** `cf8184fb`, on which the prices were measured, with the fix for #2212.
   Database 705eb5e0.
-* **A trial first**, of 6 moments with 10 plays, on seeds from 38,000,000. It shows that the
-  same dice give the same fight and how long a play takes. Its scores are not read.
+* **A trial first**, of 18 moments with 10 plays, on seeds from 38,000,000. It says how long
+  a play takes, and **how far one play's score lies from the next within way A**. That
+  compares no two ways, so it gives nothing away. No other score of it is read.
+* **The number of moments and plays is then chosen from that spread**, and the sum is
+  written here, with the smallest difference between moments it could see. After that the
+  numbers stay. If even 4 hours can't see a difference I'd think likely, I say so first.
+* **Checked on the Mac already**, on 6 moments from other seeds: the same dice give the same
+  day twice, B ends the turn on its square, C does nothing, and a restart plays nothing twice.
 * **Time:** I guess 2 to 3 hours on the desktop with 10 processes. The trial will say. If it
   comes out over 4 hours, I ask Control first and change nothing by myself.
 * **It can carry on.** Each moment is one line in the file, written when its plays are done.

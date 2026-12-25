@@ -62,6 +62,22 @@ def _dailies(powers: Any) -> dict[str, list[str]]:
     return {"dailies": [r for r in left if r not in items], "item uses": items}
 
 
+def supplies(world: Any, heroes: list[int]) -> dict[str, float]:
+    """What the party walks into a fight with, as the price model reads it."""
+    from combat_engine.engine.components import ActionPoints, Health, Powers
+
+    had: dict[str, float] = {"alive": len(heroes), "hp": 0.0,
+                             **{f"had {k}": 0 for k in KINDS}}
+    for e in heroes:
+        body, pool = world.need(e, Health), world.get(e, ActionPoints)
+        had["hp"] += body.hp / body.max_hp / len(heroes)
+        had["had surges"] += body.surges
+        had["had points"] += pool.points if pool else 0
+        for k, rows in _dailies(world.need(e, Powers)).items():
+            had[f"had {k}"] += len(rows)
+    return had
+
+
 def play(job: tuple[int, int]) -> dict:
     """One day, with supplies taken away, and what everybody had before each fight."""
     from combat_engine.engine.components import ActionPoints, Health, Ident, Powers
