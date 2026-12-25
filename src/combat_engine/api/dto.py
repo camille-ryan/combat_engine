@@ -26,7 +26,8 @@ class ZoneDTO(BaseModel):
     label: str
     #: What it does to whoever is in it, in words. `""` when nothing says.
     does: str = ""
-    #: "water", "hole" or a sort of damage, for its colour. `""` is any colour.
+    #: "water", "hole" or a sort of damage, for its colour. "task" is a place where
+    #: there is something to do. `""` is any colour.
     made_of: str = ""
 
 

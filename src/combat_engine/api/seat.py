@@ -275,6 +275,14 @@ class Seat:
             "way", actor, f"There is something else to do here{one}. {ask}", [*ways, LEAVE]))
         return ways.index(said) if isinstance(said, Way) else None
 
+    def far(self, actor: int, way: Way, squares: frozenset[tuple[int, int]]) -> None:
+        """Mark on the board where they would have to start a turn for this."""
+        if self.fight is None:
+            return
+        now = (actor, self.fight.world.round)
+        self.fight.places = [p for p in self.fight.places if p[:2] == now]
+        self.fight.places.append((*now, way.what, dangers.place(way), squares))
+
     def show(self) -> None:
         """Tell the story page there is a fight, the first time the player is needed."""
         if self._shown or self.fight is None:

@@ -196,6 +196,11 @@ def board(session: Session) -> dto.BoardDTO:
                 made_of=session.made_of.get(zone.label, ""),
             )
             for eid, zone in world.each(Zone)
+        ] + [
+            dto.ZoneDTO(id=f"place_{n}", owner=None, squares=sorted(squares),
+                        label=what, does=how, made_of="task")
+            for n, (who, when, what, how, squares) in enumerate(session.places)
+            if (who, when) == (session.current, world.round)
         ],
         things=_things(session),
         water=dangers.water(swim_dc(world)) if _wet(world) else "",

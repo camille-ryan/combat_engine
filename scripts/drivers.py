@@ -104628,13 +104628,72 @@ def every_monster_has_a_picture(out: Result) -> None:
     world = World(Grid(24, 24), Rng(3), Bus())
     added = [r for r in refs if r.startswith("m9000")]
     if not added:
-        out.skip("a creature typed in from an adventure's page is drawn", "none in the database")
+        out.skip("a creature typed in from an adventure's page is drawn: none in the database")
     for n, ref in enumerate(added):
         made = mini.mini(world, loader.spawn(world, ref, (2 + n % 12, 2 + 2 * (n // 12))))
         out.that(made.shape != "", "a creature typed in from an adventure's page is drawn", ref)
     bare = [r for r in refs if not mini.shapes().get(r, ("",))[0]]
     out.that(len(refs) > 1000 and not bare,
              "every monster has a line in mini_shapes.tsv", f"{len(refs)} {bare[:20]}")
+
+
+def the_board_marks_where_a_task_can_be_done(out: Result) -> None:
+    """A lever at the far end of the room is marked on the board, on the turn of the
+    player's own hero, with how to come to use it. #2241."""
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.api import render
+    from combat_engine.api import story as wire
+    from combat_engine.api.seat import StoryFight
+    from combat_engine.api.session import SESSIONS
+    from combat_engine.story import run as run_mod
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "lever", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": [],
+                 "foes": [{"count": 1, "name": "x", "rank": "elite"}],
+                 "obstacles": [{"what": "pull the lever", "action": "minor", "dc": 99,
+                                "skill": "athletics", "position": "east"}]}]}))
+        story = wire.start(str(path), seed=5)
+        story.by_hand_fights = True
+        wire.advance(story)
+        fight = next(s for s in SESSIONS.values()
+                     if isinstance(s, StoryFight) and s.playing is False and not s.over)
+
+        def marks() -> list:
+            return [z for z in render.board(fight).zones if z.id.startswith("place_")]
+
+        for _ in range(40):
+            if fight.gate.question is None and fight.current in fight.mine:
+                break
+            fight.answer(99)
+        first, turn = marks(), (fight.current, fight.world.round)
+        want = run_mod._around(fight.world, "east", 1)
+        out.that(turn[0] in fight.mine and len(first) == 1
+                 and first[0].label == "pull the lever" and first[0].owner is None
+                 and first[0].made_of == "task" and set(map(tuple, first[0].squares)) == want,
+                 "on the hero's turn the squares are marked with what can be done there",
+                 str(first)[:300])
+        out.that(bool(first) and first[0].does == (
+                     "Something to do here. Start a turn on one of these squares, and you are "
+                     "asked whether to. It costs a minor action and an Athletics roll."),
+                 "and the card says how", first[0].does if first else "")
+        fight.world.round += 1
+        later = marks()
+        fight.world.round -= 1
+        out.that(bool(first) and not later, "a mark left from an earlier round is not shown",
+                 str(later)[:200])
+        out.that(len(marks()) == 1, "and it is back when the round is", str(marks())[:200])
+        kept = fight.places
+        fight.places = [(max(fight.mine) + 1, *p[1:]) for p in kept]
+        out.that(bool(kept) and not marks(), "nor one for somebody else's turn", str(marks())[:200])
+        fight.places = kept
+        fight.play_for_me()
+        wire.say(story, "", "", 1)
 
 
 def the_board_says_what_a_danger_does(out: Result) -> None:
@@ -105814,6 +105873,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             return False
 
         def offer(self, actor: int, ways: list) -> int | None: ...
+
+        def far(self, actor: int, way: Any, squares: Any) -> None: ...
 
         def rise(self) -> None: ...
 
@@ -108615,6 +108676,8 @@ def a_foe_is_busy_with_a_rite(out: Result) -> None:
             self.asked.append(self.world.round)
             return self.say(ways)
 
+        def far(self, actor: int, way: Any, squares: Any) -> None: ...
+
         def rise(self) -> None: ...
 
     def play(module: Any, seed: int = 7, seat: Any = None, level: int = 3,
@@ -108866,6 +108929,8 @@ def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
                 self.world.need(e, Side).team is self.world.need(actor, Side).team
                 for w in ways for e in w.hits]))
             return self.say(ways)
+
+        def far(self, actor: int, way: Any, squares: Any) -> None: ...
 
         def rise(self) -> None: ...
 
@@ -109674,6 +109739,8 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
         def offer(self, actor: int, ways: list) -> int | None:
             self.asked.append((self.world.round, actor, tuple(ways)))
             return self.say(ways) if self.say else None
+
+        def far(self, actor: int, way: Any, squares: Any) -> None: ...
 
         def rise(self) -> None:
             self.rose = [s.hp for s in campaign.party.sheets]
@@ -142380,6 +142447,8 @@ def an_ally_is_asked_to_change_sides(out: Result) -> None:
             self.asked.append((self.world.round, [(w.skill, w.action) for w in ways]))
             return self.say(ways)
 
+        def far(self, actor: int, way: Any, squares: Any) -> None: ...
+
         def rise(self) -> None:
             self.lived = alive(self.world, self.cap)
 
@@ -142558,6 +142627,8 @@ def a_friend_who_helps_and_does_not_fight(out: Result) -> None:
         def offer(self, actor: int, ways: list) -> int | None:
             self.asked.append((self.world.round, actor, ways[0].action))
             return self.say(ways)
+
+        def far(self, actor: int, way: Any, squares: Any) -> None: ...
 
         def rise(self) -> None: ...
 
@@ -193336,6 +193407,8 @@ class _Willing:
     def __init__(self, only: tuple[str, ...] = ()) -> None:
         self.only = only
         self.me = 0
+        #: Whom it was told is too far away, from what, and where it could be done.
+        self.shown: list[tuple[int, str, frozenset[tuple[int, int]]]] = []
 
     def sit(self, _world: Any, _encounter: Any, policy: Any) -> Any:
         return policy
@@ -193349,6 +193422,9 @@ class _Willing:
     def offer(self, _actor: int, ways: list) -> int | None:
         return next((i for i, w in enumerate(ways)
                      if not self.only or w.what in self.only), None)
+
+    def far(self, actor: int, way: Any, squares: frozenset[tuple[int, int]]) -> None:
+        self.shown.append((actor, way.what, squares))
 
     def rise(self) -> None: ...
 
@@ -193676,10 +193752,13 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     EAST = {"what": "the east door", "skill": "thievery", "dc": 12,
             "action": "minor"}
 
+    player = _Willing()
+
     def played(obstacles: list[dict], seed: int = 7) -> tuple[set[str], int, list[str]]:
         module = mod.parse(fight(obstacles), Path("<driver>"))
         campaign = run_mod.begin(module, seed=seed)
-        step = run_mod.step(campaign, module, record=False, seat=_Willing())
+        player.shown.clear()
+        step = run_mod.step(campaign, module, record=False, seat=player)
         worked = {what for _who, what, _skill, _ok in step.obstacle_rolls}
         return (worked, step.obstacle_unreachable,
                 [str(ln) for ln in step.lines])
@@ -193728,11 +193807,24 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
         f"{refused} refusal(s)",
     )
     out.that(
-        any("too far to work on from here" in ln for ln in said),
-        "the character hears why, because a check that never appears reads "
-        "as a module that forgot to write it",
-        next((ln.strip() for ln in said if "too far" in ln), "said nothing"),
+        len(player.shown) == refused
+        and not any("too far to work on from here" in ln for ln in said),
+        "the player is told each time, on the board and not in the log, because a check "
+        "that never appears reads as a module that forgot to write it (#2241)",
+        f"{len(player.shown)} of {refused}",
     )
+    # The computer only works at what gives something, so its hero gets a rite to break.
+    rite = fight([{"what": "the glowing circle", "action": "standard", "position": "east",
+                   "breaks": "It goes out."}])
+    rite["scenes"][0]["rite"] = {
+        "by": "x", "about": "the rite", "bonus": 0, "dc": 30, "action": "minor",
+        "says": "It hums.", "steps": ["One.", "Two."], "after": ["a.", "b.", "c."]}
+    module = mod.parse(rite, Path("<driver>"))
+    told = [str(ln) for ln in run_mod.step(
+        run_mod.begin(module, seed=7), module, record=False).lines]
+    out.that(any("glowing circle: too far to work on from here" in ln for ln in told),
+             "and where the computer plays everybody, the log says it",
+             next((ln.strip() for ln in told if "too far" in ln), "said nothing"))
     out.that(
         worked <= {"the west door", "the east door"},
         "and the one it did work is a door the module printed",
@@ -193796,6 +193888,20 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
             "the NO above is the reach and not a dead function",
             f"{world.get(beside, Position).square} reaches {region} at 1",
         )
+    at = must(world.get(who, Position), "the character stands")
+    home, wrong = at.square, []
+    for word, reach in (("east", 0), ("east", 1), ("centre", 2), ("north", 1)):
+        shown = run_mod._around(world, word, reach)
+        for x in range(world.grid.width):
+            for y in range(world.grid.height):
+                at.square = (x, y)
+                if run_mod._within(world, who, word, reach) != ((x, y) in shown):
+                    wrong.append((word, reach, x, y))
+        if any(not (0 <= x < world.grid.width and 0 <= y < world.grid.height) for x, y in shown):
+            wrong.append((word, reach, "off the board", 0))
+    at.square = home
+    out.that(not wrong, "the squares a player is shown are exactly those it can be done from",
+             str(wrong[:5]))
     out.that(
         run_mod._within(world, who, "centre", 2),
         "and a reach wide enough crosses the gap from further off",
@@ -196351,6 +196457,10 @@ DRIVERS = {
     "pictured": (
         every_monster_has_a_picture,
         "every monster in the game says what its paper mini looks like",
+    ),
+    "marked_place": (
+        the_board_marks_where_a_task_can_be_done,
+        "a task in one place of the room is marked there, on the player's own turn (#2241)",
     ),
     "danger_said": (
         the_board_says_what_a_danger_does,

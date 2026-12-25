@@ -3180,6 +3180,17 @@ def _within(world: World, actor: int, position: str, reach: int) -> bool:
     return bool(near & squares)
 
 
+def _around(world: World, position: str, reach: int) -> frozenset[tuple[int, int]]:
+    """Every square on the board `_within` says yes to."""
+    from combat_engine.engine.grid import spread
+
+    from .objective import area
+
+    squares = area(world, position)
+    return frozenset((x, y) for x, y in (spread(squares, reach) if reach else squares)
+                     if 0 <= x < world.grid.width and 0 <= y < world.grid.height)
+
+
 def _obstacle_try(
     encounter: Encounter,
     scene: Scene,
@@ -3259,12 +3270,18 @@ def _obstacle_try(
             # cannot get to the door hears so, because a check that never
             # appears reads as a module that forgot to write it.
             step.obstacle_unreachable += 1
+            # A player is shown where instead. #2241.
+            if seat is not None and seat.holds(actor):
+                seat.far(actor, Way(obstacle.what, obstacle.action, obstacle.skill),
+                         _around(encounter.world, obstacle.position, obstacle.reach))
+                continue
             step.say(
                 f"  {obstacle.what}: too far to work on from here"
                 + (" -- it has to be worked from in it"
                    if not obstacle.reach else ""),
                 "note",
-                f"  {obstacle.what}: too far away to work on from here.",
+                f"  {obstacle.what[:1].upper()}{obstacle.what[1:]}: too far away to work on "
+                "from here.",
             )
             continue
         cost = ActionType(obstacle.action)

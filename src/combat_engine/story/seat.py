@@ -59,6 +59,11 @@ class Seat(Protocol):
         Asked only of a hero this holds, and only what they can pay for."""
         ...
 
+    def far(self, actor: int, way: Way, squares: frozenset[tuple[int, int]]) -> None:
+        """As their turn starts: this could be offered from one of these squares, and
+        they are on none of them. Asked only of a hero this holds. #2241."""
+        ...
+
     def rise(self) -> None:
         """The fight is over, and its wounds are on the sheets."""
         ...

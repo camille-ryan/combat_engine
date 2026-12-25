@@ -189,6 +189,10 @@ class Session:
     transcript: Transcript | None = None
     #: The ways through a wall across the room, for the page to draw. #2149.
     doorways: list[list[tuple[int, int]]] = field(default_factory=list)
+    #: Where the hero whose turn it is could do something besides fight, had they started
+    #: the turn there: whose turn, which round, what it is, and the squares. #2241.
+    places: list[tuple[int, int, str, str, frozenset[tuple[int, int]]]] = (
+        field(default_factory=list))
     #: What the gate across the room does, if there is one.
     bars: str = ""
     #: What each dangerous thing in the room does, by its name on the map.

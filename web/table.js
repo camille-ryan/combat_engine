@@ -45,6 +45,7 @@ const ZONES = ["#8f6bff", "#39c0a5", "#ffb02e", "#ff5f9e"];
 const STUFF = {
   water: "#2f8fe0", fire: "#ff5a1f", cold: "#9be4ff", acid: "#c3e02a", poison: "#4fae3a", lightning: "#ffe14a",
   thunder: "#7f8bd0", radiant: "#fff0a0", necrotic: "#4a2f5c", psychic: "#e06ad0", force: "#8f6bff", hole: "#1c1410",
+  task: "#ffd23f",
 };
 const TALL = { tiny: 1.05, small: 1.4, medium: 1.8, large: 2.8, huge: 3.8, gargantuan: 4.8 };
 /** How far a picture lights itself, so it reads whichever way the table is turned. */
@@ -895,7 +896,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       const colour = STUFF[zone.made_of] || ZONES[sorts.indexOf(sort(zone)) % ZONES.length];
       // One that takes most of the room would hide the map. Its rim and its card are enough.
       const vast = squares.length * 2 > board.width * board.height;
-      const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: vast ? 0.05 : STUFF[zone.made_of] ? 0.45 : 0.24, roughness: 0.2, depthWrite: false });
+      const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: vast ? 0.05 : STUFF[zone.made_of] && zone.made_of !== "task" ? 0.45 : 0.24, roughness: 0.2, depthWrite: false });
       const rim = new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.5 });
       const lift = 0.012 + i * 0.006;
       for (const sq of squares) {

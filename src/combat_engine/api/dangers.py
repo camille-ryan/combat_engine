@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from combat_engine.story.bars import PARTY, Bars
 from combat_engine.story.danger import FOES, SWIMMERS, Danger
 from combat_engine.story.module import Obstacle
+from combat_engine.story.seat import Way
 
 _WHEN = {"enter": "comes in here", "start": "starts a turn here", "end": "ends a turn here"}
 _AGAINST = {"ac": "Armor", "fortitude": "Fortitude", "reflex": "Reflex", "will": "Will"}
@@ -30,6 +31,15 @@ def made_of(danger: Danger) -> str:
     if danger.type:
         return danger.type
     return "hole" if danger.prone and danger.when == ("enter",) else ""
+
+
+def place(way: Way) -> str:
+    """How to do the thing that can only be done here."""
+    cost = "no action" if way.action == "free" else f"a {way.action} action"
+    rolls = f" and an {way.skill.capitalize()} roll" if way.skill[:1] in "aeiou" else (
+        f" and a {way.skill.capitalize()} roll")
+    return ("Something to do here. Start a turn on one of these squares, and you are asked "
+            f"whether to. It costs {cost}{rolls if way.skill else ''}.")
 
 
 def water(dc: int) -> str:
