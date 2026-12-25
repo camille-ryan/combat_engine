@@ -761,18 +761,23 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
     # weapon, and priced against this target. The chance to hit is in it.
     arm = (action.weapon, action.branch) if action.weapon or action.branch else None
     deals = [expected_vs(world, actor, action.ref, t, arm=arm) for t in action.targets]
-    expected = sum(deals)
+    # A blast that catches friends does not count what they take as gain.
+    team = world.need(actor, Side).team
+    friendly = [(s := world.get(t, Side)) is not None and s.team is team for t in action.targets]
+    expected = sum(d for d, f in zip(deals, friendly, strict=True) if not f)
+    harm = sum(d for d, f in zip(deals, friendly, strict=True) if f)
     kills = sum(
         1
-        for t, c, d in zip(action.targets, chances, deals, strict=True)
-        if c > 0.5 and (h := world.get(t, Health)) and h.hp <= d / c
+        for t, c, d, f in zip(action.targets, chances, deals, friendly, strict=True)
+        if not f and c > 0.5 and (h := world.get(t, Health)) and h.hp <= d / c
     )
     return dto.ForecastDTO(
         hit_chance=round(mean, 3),
         expected_damage=round(expected, 1),
         kills_likely=kills,
         summary=f"{mean:.0%} to hit"
-                + (f", about {expected:.0f} damage" if expected >= 0.5 else ""),
+                + (f", about {expected:.0f} damage on average" if expected >= 0.5 else "")
+                + (f", and {harm:.0f} to friends" if harm >= 0.5 else ""),
     )
 
 

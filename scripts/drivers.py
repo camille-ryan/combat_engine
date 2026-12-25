@@ -104431,7 +104431,7 @@ def two_weapons_are_told_apart(out: Result) -> None:
     from combat_engine.api import render
     from combat_engine.api.session import Question, Session
     from combat_engine.engine import get
-    from combat_engine.engine.components import Gear
+    from combat_engine.engine.components import Gear, Side, Team
     from combat_engine.policy.threat import expected_vs
 
     alike, wrong, pairs, apart = [], [], 0, 0
@@ -104468,6 +104468,28 @@ def two_weapons_are_told_apart(out: Result) -> None:
         apart += sum(a.summary != b.summary for a, b in twos)
     out.that(pairs > 5 and not alike, "no two attacks on the page read the same",
              f"{pairs} pairs, {alike[:3]}")
+    blasts, mixed = [], 0
+    for seed in range(1, 7):
+        fight = Session.create(seed=seed, level=1, pcs=["wizard"] * 4)
+        while fight.gate.busy:
+            fight.answer(0)
+        me, board = fight.current, fight.world
+        assert me is not None
+        for action, said in zip(fight.options(), render.state(fight).options, strict=True):
+            if action.kind != "power" or not said.forecast or action.augment:
+                continue
+            arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+            hurts = {True: 0.0, False: 0.0}
+            for t in action.targets:
+                hurts[board.need(t, Side).team is Team.PC] += expected_vs(
+                    board, me, action.ref, t, arm=arm)
+            words = said.forecast.summary
+            mixed += min(hurts.values()) >= 1
+            if (said.forecast.expected_damage != round(hurts[False], 1)
+                    or (hurts[True] >= 0.5) != (f"and {hurts[True]:.0f} to friends" in words)):
+                blasts.append((said.label, words, hurts))
+    out.that(mixed > 0 and not blasts,
+             "a blast says apart what it does to friends", f"{mixed} mixed, {blasts[:2]}")
     out.that(not wrong and apart > 0,
              "each says its weapon, its chance to hit and its damage, and they differ",
              f"{wrong[:2]} {apart} of {pairs}")
