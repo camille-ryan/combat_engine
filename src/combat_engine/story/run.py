@@ -82,6 +82,7 @@ from . import (
 )
 from . import beat as beat_mod
 from . import challenge as challenge_mod
+from . import danger as danger_mod
 from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
@@ -351,6 +352,8 @@ class Step:
     #: one that did not. Four green plants in this component have been
     #: exactly that.
     features: list[str] = field(default_factory=list)
+    #: The dangers that found room on the floor, by name. #2052.
+    dangers: list[str] = field(default_factory=list)
     #: Every roll to notice something before a fight, hit or miss:
     #: `(slot, skill, dc, total)`. #1928.
     noticing: list[tuple[int, str, int, int]] = field(default_factory=list)
@@ -909,6 +912,26 @@ def _fight(
     # Returns 0 and does nothing for the five objectives that are about the
     # opposition rather than about a thing. #1099.
     field_thing(world, scene.objective, module.party_level)
+    if scene.dangers:
+        calls = {ref: wave.name or wave.flavour.name
+                 for wave in dressed.waves for ref in wave.refs} | named
+        step.dangers = [
+            world.need(one, Ident).ref.removeprefix("z:")
+            for one in danger_mod.lay(
+                world, scene.dangers, board_seed,
+                danger_mod.ref_name(calls, world))]
+        for danger in scene.dangers:
+            stands = step.dangers.count(danger.name)
+            where = (f"Danger: {danger.name} x{stands}. Where it is, is ours, "
+                     "not the page's.")
+            if stands and danger.hidden:
+                step.notes.append(f"{scene.id}: {where} The players do not know.")
+            elif stands:
+                step.say(where, "note", danger.says)
+            if stands < danger.count:
+                step.notes.append(
+                    f"{scene.id}: {danger.name}: room for {stands} of "
+                    f"{danger.count}")
     watch = watcher(world, scene.objective, len(campaign.party.sheets),
                     named=named)
     # **How many milestones the party brings in.** A fact about the day, so
