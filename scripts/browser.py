@@ -2909,7 +2909,7 @@ ANIM_SEED = 4
 #: cannot show going wrong.
 DICE_SEED = 14
 #: A trap goes off in its first turns: an attack with no mini behind it.
-SPRUNG_SEED = 1
+SPRUNG_SEED = 2
 
 
 def _set_speed(page, name: str) -> None:  # noqa: ANN001
@@ -4629,7 +4629,9 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         check.skip("a creature's turn is walked out on the table, not jumped",
                    "nobody moved in four turns")
     told = page.locator("#log .narration").all_inner_texts()
-    opening = next((i for i, line in enumerate(told) if line.endswith(" turn")), len(told))
+    # A turn's line may go on to say what ends with it.
+    opening = next((i for i, line in enumerate(told)
+                    if re.match(r"[^,:]+'s turn(,|$)", line)), len(told))
     check.that(0 < opening < 10, "the log opens with what happened, not a list of traits",
                f"{opening} lines before the first turn: {told[:4]}")
     if sprung:
