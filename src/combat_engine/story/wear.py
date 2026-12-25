@@ -68,7 +68,7 @@ def refusal(sheet: Sheet, ref: str, gear: Gear | None = None) -> str:
         return "This is not something to wear."
     who = sheet.character
     if not chargen._has_trait(who, row["requires_trait"]):
-        return "Only a hero of another people can use this."
+        return "Only a hero of another ancestry can use this."
     gear = gear or _bare(sheet)
     if row["slot"] in ("weapon", "implement"):
         arm = (gear.implement if row["slot"] == "implement" else
@@ -229,8 +229,9 @@ def choose(party: Party, find: Find, draw: Random) -> tuple[str, int] | None:
     who has none yet, or else the one whose best is the least.
 
     So the hero comes first: who was given the least, and then who has the weakest.
-    It is the best of its kind, up to its level, that fits them. `None` if there is
-    nothing for anybody.
+    It is the best of its kind that fits them. Of those as good, it is one of the page's
+    own level, which is what the page promises, or the nearest below it. `None` if there
+    is nothing for anybody.
     """
     kinds, rows = find.of or PLACES, _of_kind(find.level, find.of, find.rarity)
 
@@ -246,7 +247,9 @@ def choose(party: Party, find: Find, draw: Random) -> tuple[str, int] | None:
         gains = [(gain(sheet, r["ref"], r["plus"] or 0, gear), r) for r in rows]
         top = max((g for g, _ in gains), default=0)
         if top:
-            got = chargen._pick_item([r for g, r in gains if g == top], sheet.cls, draw)
+            best = [r for g, r in gains if g == top]
+            near = max(r["level"] for r in best)
+            got = chargen._pick_item([r for r in best if r["level"] == near], sheet.cls, draw)
             return got["ref"], got["level"]
     return None
 
