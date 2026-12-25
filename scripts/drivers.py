@@ -157987,12 +157987,13 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     from combat_engine import chargen
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Rng, World
-    from combat_engine.engine.actions import legal
+    from combat_engine.engine.actions import Action, legal
     from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import get
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.engine.types import ActionType, DamageType, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install
 
@@ -158040,6 +158041,15 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
                  for a in body),
              "no blow at the body is worth more than ending the turn",
              str([(str(a), pol.score(world, enc, foe, a)) for a in body][:4]))
+    big = loader.spawn(world, "m78", (6, 7), team=Team.ENEMY)
+    row = get("m78a1")
+    flat = {who: pol.weighed(world, enc, big, Action(
+        kind="power", cost=ActionType.STANDARD, ref="m78a1", targets=(who,)))["is_power"]
+        for who in (near, far)}
+    out.that(row is not None and row.attack is None and flat[far] == 1,
+             "THE CONTROL: a row that swings twice in its body, and declares no attack,"
+             " is paid for somebody who stands", str(flat))
+    out.that(flat[near] == 0, "**and not for the body**", str(flat))
     hp.hp = 5
     world.bus.log.append(world.bus.log[-1])     # `keep_up` looks when something happened
     D.T.keep_up(world)

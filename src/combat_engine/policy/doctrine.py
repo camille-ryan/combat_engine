@@ -750,11 +750,14 @@ def foes(world: Any, actor: int) -> tuple[int, ...]:
 
 def only_the_fallen(world: Any, actor: int, action: Action) -> bool:
     """Is this an attack on nobody but enemies who are down already? #2205."""
-    if action.kind not in ("charge", "coup_de_grace") and not (
-            action.kind == "power" and _is_attack(action.ref)):
+    if action.kind not in ("power", "charge", "coup_de_grace"):
         return False
     hit = set(enemies(world, actor)).intersection(action.targets)
-    return bool(hit) and hit.isdisjoint(foes(world, actor))
+    if not hit or not hit.isdisjoint(foes(world, actor)):
+        return False
+    # Some rows swing inside their body and declare no attack, so the damage is asked.
+    return (action.kind != "power" or _is_attack(action.ref)
+            or T.row_damage(world, actor, action.ref) > 0)
 
 
 def inert(world: Any, actor: int, ref: str) -> bool:
