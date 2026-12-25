@@ -776,8 +776,9 @@ def from_dict(raw: dict) -> Campaign:
         aftermath=str(raw.get("aftermath", "")),
         record=[str(o) for o in raw.get("record", ())],
         formation=[str(b) for b in raw.get("formation", ())],
-        dead=[Dead(**{**d, "sheet": _sheet(d["sheet"]), "who": Persona(**d["who"])})
-              for d in raw.get("dead", ())],
+        dead=[Dead(sheet=_sheet(d["sheet"]), who=Persona(**d["who"]), name=d["name"],
+                   control=d["control"], slot=d["slot"], place=d["place"],
+                   night=d["night"], left=d["left"]) for d in raw.get("dead", ())],
         spread=int(raw.get("spread", 2) or 2),
     )
 
