@@ -5,8 +5,9 @@
 > auctions."* -- Camille, 2026-12-25, and then: *"build all 3"*
 
 The book prints only what one sells for: half its price if uncommon, all of it if
-rare. The rest is ours. A `Dealer` is who they are and what they do; a place can
-have several. `Campaign.consigned` holds what waits to be sold. Nothing here saves.
+rare. The rest is ours, and every number is in `prices.py`. A `Dealer` is who they
+are and what they do; a place can have several. `Campaign.consigned` holds what
+waits to be sold. Nothing here saves.
 """
 
 from __future__ import annotations
@@ -18,7 +19,8 @@ from typing import TYPE_CHECKING, Any
 
 from combat_engine.db import game
 
-from . import market
+from . import market, prices
+from .line import Line, Thing
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from . import Sheet
@@ -27,17 +29,6 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 #: What a dealer may do: buy it now, sell it for you, or hold an auction.
 WAYS = ("now", "for you", "auction")
-#: The book's sale price, as a share of the item's own.
-SHARE = {"Uncommon": 0.5, "Rare": 1.0}
-#: What a dealer keeps for selling it for you, in hundredths.
-KEEPS = 10
-#: The least and the most an auction brings, in hundredths of the book's price.
-LOW, HIGH = 70, 130
-#: How many bid at one. The best bid takes it.
-BIDDERS = 3
-#: The most long rests that takes. It is rolled.
-LONGEST = 3
-
 
 @dataclass(frozen=True)
 class Dealer:
@@ -53,7 +44,10 @@ class Dealer:
     def pays(self, worth: int, way: str) -> int:
         """What the hero ends up with, of the book's sale price. From an auction it is
         what one brings on the whole: `auction` has the least and the most."""
-        return worth if way == "now" else worth * (100 - KEEPS) // 100
+        return worth * {
+            "now": prices.NOW_PAYS, "for you": 100 - prices.FOR_YOU_KEEPS,
+            "auction": (prices.AUCTION_LOW + prices.AUCTION_HIGH) // 2
+            * (100 - prices.AUCTION_KEEPS) // 100}[way] // 100
 
 
 def read(raw: Any, where: str, problems: list[str]) -> tuple[Dealer, ...]:
@@ -79,8 +73,9 @@ def worth(sheet: Sheet, ref: str) -> int:
     from .shop import held_at
 
     row = game().execute("SELECT rarity FROM item WHERE ref = ?", (ref,)).fetchone()
-    share = SHARE.get(row["rarity"], 0) if row else 0
-    return int(market.price(ref, held_at(sheet, ref)) * share) if share else 0
+    share = {"Uncommon": prices.UNCOMMON, "Rare": prices.RARE}.get(
+        row["rarity"] if row else "", 0)
+    return market.price(ref, held_at(sheet, ref)) * share // 100 if share else 0
 
 
 def dealers(campaign: Campaign, module: Module) -> tuple[Dealer, ...]:
@@ -105,17 +100,39 @@ def bids(campaign: Campaign, module: Module,
             for one in dealers(campaign, module) for way in one.ways]
 
 
-def auction(worth: int) -> tuple[int, ...]:
+def terms(way: str) -> str:
+    """What this way of selling is, for a player to read."""
+    def rests(least: int, most: int) -> str:
+        many = f"{least}" if least == most else f"{least} to {most}"
+        return f"{many} long rest{'' if most == 1 else 's'}"
+
+    if way == "now":
+        return "The dealer buys it, and you get the gold at once."
+    if way == "for you":
+        return ("The dealer finds somebody who wants it. That takes "
+                f"{rests(prices.FOR_YOU_SHORTEST, prices.FOR_YOU_LONGEST)}, and the "
+                f"dealer keeps {prices.FOR_YOU_KEEPS}% of the price.")
+    return (f"It goes to the best bid, after {rests(*[prices.AUCTION_WAIT] * 2)}: from "
+            f"{prices.AUCTION_LOW}% to {prices.AUCTION_HIGH}% of what it is worth. The "
+            f"house keeps {prices.AUCTION_KEEPS}% of the bid.")
+
+
+def _after_the_house(worth: int, bid: int) -> int:
+    return worth * bid * (100 - prices.AUCTION_KEEPS) // 10_000
+
+
+def auction(worth: int) -> tuple[int, int]:
     """The least and the most a hero ends up with from an auction."""
-    return tuple(worth * n * (100 - KEEPS) // 10_000 for n in (LOW, HIGH))
+    return (_after_the_house(worth, prices.AUCTION_LOW),
+            _after_the_house(worth, prices.AUCTION_HIGH))
 
 
 def _hammer(worth: int, dice: Random) -> list[int]:
     """What each bidder offers, the best first, as what the hero ends up with."""
-    best = dice.randint(LOW // 10, HIGH // 10) * 10
-    rest = sorted((dice.randint(LOW - 20, best - 1) for _ in range(BIDDERS - 1)),
-                  reverse=True)
-    return [worth * n * (100 - KEEPS) // 10_000 for n in (best, *rest)]
+    best = dice.randint(prices.AUCTION_LOW, prices.AUCTION_HIGH)
+    rest = sorted((dice.randint(best // 2, best) for _ in
+                   range(prices.AUCTION_BIDDERS - 1)), reverse=True)
+    return [_after_the_house(worth, n) for n in (best, *rest)]
 
 
 def spare(campaign: Campaign, module: Module) -> list[tuple[int, str]]:
@@ -186,7 +203,8 @@ def sell_rare(campaign: Campaign, module: Module, slot: int, ref: str, dealer: s
         "id": ident, "ref": ref, "who": _name(campaign, slot), "dealer": dealer,
         "place": next(d.place for d in dealers(campaign, module) if d.name == dealer),
         "gold": offers[0] if offers else gold, "held": held, "since": campaign.rests,
-        "night": campaign.rests + (1 if offers else roll.randint(1, LONGEST))})
+        "night": campaign.rests + (prices.AUCTION_WAIT if offers else roll.randint(
+            prices.FOR_YOU_SHORTEST, prices.FOR_YOU_LONGEST))})
     return ""
 
 
@@ -242,7 +260,16 @@ def _slot(campaign: Campaign, who: str) -> int | None:
                  if _name(campaign, i) == who), None)
 
 
-def settle(campaign: Campaign, module: Module, say: Callable[[str, str], None]) -> None:
+#: What an item is called when nobody has its name.
+_THING = "a magic item"
+
+
+def _told(log: str, ref: str, shown: str) -> Line:
+    """A line that names the thing, where the names are."""
+    return Line(log, "note", shown, (Thing(ref, _THING),))
+
+
+def settle(campaign: Campaign, module: Module, say: Callable[[Line], None]) -> None:
     """Pay out what has been sold, wherever somebody deals in such things, and when
     the adventure is over. The gold of a hero who is gone is shared."""
     sheets = campaign.party.sheets
@@ -254,10 +281,11 @@ def settle(campaign: Campaign, module: Module, say: Callable[[str, str], None]) 
             continue
         if _short(one):
             _back(campaign, one)
-            say(f"Not sold: {one['ref']}, best bid {one['gold']} of {one['least']}.",
-                f"The best bid at the auction would have left {one['who']} "
-                f"{one['gold']:,} gold, and that is too little. {one['dealer']} gives "
-                "back what was left there.")
+            say(_told(f"Not sold: {one['ref']}, best bid {one['gold']} of "
+                      f"{one['least']}.", one["ref"],
+                      f"{one['dealer']} gives back {_THING}. The best bid at the auction "
+                      f"would have left {one['who']} {one['gold']:,} gold, and that is "
+                      "too little."))
             continue
         campaign.consigned.remove(one)
         slot = _slot(campaign, one["who"])
@@ -265,13 +293,13 @@ def settle(campaign: Campaign, module: Module, say: Callable[[str, str], None]) 
             among = len(sheets) if slot is None else 1
             sheet.coins += one["gold"] // among + (n < one["gold"] % among)
         whose = one["who"] if slot is not None else "the party"
-        say(f"Sold: {one['ref']} for {one['gold']} to {whose}.",
-            f"{one['dealer']} has sold{' at auction' if one['bids'] else ''} "
-            f"what {one['who']} left there, and "
-            f"{whose} gets {one['gold']:,} gold.")
+        say(_told(f"Sold: {one['ref']} for {one['gold']} to {whose}.", one["ref"],
+                  f"{one['dealer']} has sold {_THING}"
+                  f"{' at auction' if one['bids'] else ''}. {whose[:1].upper()}{whose[1:]} "
+                  f"gets {one['gold']:,} gold."))
 
 
-def sell_spare(campaign: Campaign, module: Module, say: Callable[[str, str], None]) -> None:
+def sell_spare(campaign: Campaign, module: Module, say: Callable[[Line], None]) -> None:
     """A party with no player sells what none of them could use, for what it gets now."""
     from . import shop
 
@@ -289,6 +317,6 @@ def sell_spare(campaign: Campaign, module: Module, say: Callable[[str, str], Non
                 if item == ref and not why and market.sell(sheet, ref, level):
                     got = gold
         if got:
-            say(f"Sold: {ref} for {got}.",
-                f"{_name(campaign, slot)} sells something nobody can use, for "
-                f"{got:,} gold.")
+            say(_told(f"Sold: {ref} for {got}.", ref,
+                      f"{_name(campaign, slot)} sells {_THING}, which nobody can use, "
+                      f"for {got:,} gold."))

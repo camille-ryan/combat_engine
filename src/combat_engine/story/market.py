@@ -48,8 +48,7 @@ The second sentence is the useful check on the first: the printed price
 curve multiplies by **five** every five levels -- `i1001` runs 680, 3,400,
 17,000, 85,000 at levels 3, 8, 13, 18 -- so a fifth of an item's price is
 exactly the price of the rung five levels below it. The arithmetic agrees
-with the sentence, which is why `SALE` is held as the divisor rather than as
-a table of sale prices.
+with the sentence. The share itself is `prices.COMMON`.
 
 ## What is deliberately not here
 
@@ -72,13 +71,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from . import prices
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from combat_engine.story import Sheet
-
-#: What a sale returns, as a divisor of the market price. *"Only one-fifth
-#: the normal price."* The same number covers disenchanting, which the
-#: printed sentence treats as the same transaction.
-SALE = 5
 
 
 def rungs(ref: str) -> tuple[tuple[int, int], ...]:
@@ -125,7 +121,7 @@ def price(ref: str, level: int = 0) -> int:
 
 
 def sale_price(ref: str, level: int = 0) -> int:
-    """What selling or disenchanting one rung returns. One-fifth, exactly.
+    """What selling or disenchanting one rung returns: `prices.COMMON` of it.
 
     **Measured: 0 of the 7,533 priced rungs leave a remainder** -- every
     printed price is divisible by five -- so the floor here never actually
@@ -139,7 +135,7 @@ def sale_price(ref: str, level: int = 0) -> int:
     by five every five levels, so a fifth of a rung **is** the rung five
     levels below it.
     """
-    return price(ref, level) // SALE
+    return price(ref, level) * prices.COMMON // 100
 
 
 def buy(sheet: Sheet, ref: str, level: int = 0) -> bool:
@@ -172,7 +168,7 @@ def buy(sheet: Sheet, ref: str, level: int = 0) -> bool:
 
 
 def sell(sheet: Sheet, ref: str, level: int = 0) -> bool:
-    """Give up a carried item for a fifth of its price. False if not held.
+    """Give up a carried item for a share of its price. False if not held.
 
     Refuses a ref the party is not carrying, which is the one check that
     cannot be skipped: without it a party could sell anything priced and

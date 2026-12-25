@@ -1,8 +1,8 @@
 """A place to buy and sell magic items between two scenes. #2215.
 
 By the later printed rules: common items are for sale at their price, and are
-bought back for a fifth. Nobody has an uncommon or rare one, and how to sell one
-is not settled (#2244). `market.py` has the prices.
+bought back for a share of it. A shop has no uncommon or rare one, and only a dealer
+buys those (`sale.py`). `market.py` has the prices, and `prices.py` the shares.
 """
 
 from __future__ import annotations
