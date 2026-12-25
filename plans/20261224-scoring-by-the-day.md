@@ -71,3 +71,27 @@ numbers stay as they are; this is not the big rewrite.
 
 The big run of the learning test (#1883) waits. Its pass line is in the old score, so it
 needs a new line in the day score first.
+
+## Played again, 2026-12-25
+
+Written before any of the new days were played.
+
+**The first 3,000 days don't count.** A hero who failed a third death save fought on, and
+the day did not always count them as dead (#2193). So the prices read off them can't be
+used, and neither can the check they passed.
+
+* **The same measurement**: 2,500 days, and 500 new ones for the check. Same tool, same
+  line: it must guess the new days better than knowing only the level and the fights left,
+  by more than the margin.
+* **New seeds**: from 48,000,000, and the 500 from 49,000,000. None are added afterwards.
+* **What plays**: the code that is going live, with the AI that comes out of the odds days
+  (`plans/20261224-the-odds.md`). The commit is written here before the start.
+* **It also counts** the days where a hero who died is back in the next fight, and those
+  where the dead are counted wrong. Both must be 0, or the prices are not read.
+
+Tried on 60 days from seed 37,700,000, the same days each time:
+
+| | a hero back after dying | the dead counted wrong |
+|---|---|---|
+| without the fix | 4 | 10 |
+| with it | 0 | 0 |
