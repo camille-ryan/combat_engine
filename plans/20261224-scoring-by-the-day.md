@@ -5,6 +5,10 @@ point. The game's AI does not change until Camille has seen the measured numbers
 
 **What the days play**, written before any of them: the AI and the game of `b2528fd1`,
 which is live since tonight.
+The AI in them does not have the changes made since: the choice of weapon (#2160), a shot
+priced as a shot (#2162), the odds of finishing an enemy (#2168), free steps (#2169), damage
+on a miss (#2170) and the bonuses that depend on the situation (#2173). So the prices are
+the ones for how today's AI plays, and may move a little when those are in.
 Seeds from 44,000,000, and the 500 new ones from 45,000,000. The tool is
 `scripts/prices.py`. A magic item's daily use is counted apart from a daily power.
 
