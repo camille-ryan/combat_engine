@@ -712,6 +712,64 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         page.goto(f"{base}/story.html")
 
 
+def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
+    """A puzzle stays in sight and can be given up on, and a night too many loses the
+    adventure once the player has been warned. #2206, #2207."""
+    base = page.url.split("/story.html")[0]
+    asks = "First comes the one who never sleeps. In which order do you touch them?"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "z", "party_level": 1, "party_size": 4, "start": "p",
+            "deadlines": [{"after": ["p"], "until": "z", "nights": 0,
+                           "says": "Be there before nightfall.",
+                           "warns": "If you sleep now you will be too late.",
+                           "lost": "By morning it is done."}],
+            "scenes": [
+                {"id": "p", "kind": "puzzle", "name": "P", "exits": ["q"], "sets": "Statues.",
+                 "puzzle": {"prompt": asks, "answers": ["river stone wind"], "tries": 4}},
+                {"id": "q", "kind": "roleplay", "name": "Q", "exits": ["z"]},
+                {"id": "z", "kind": "roleplay", "name": "Z", "exits": []}]}))
+        made = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={made}")
+        prompt, give = page.locator("#asking-prompt"), page.locator("#give-up")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        page.click("#advance")
+        first = _became(page, give.is_visible, 20000) and prompt.inner_text()
+        page.fill("#speech", "wind stone river")
+        page.click("#send")
+        check.that(_became(page, lambda: give.is_visible() and prompt.inner_text() == asks)
+                   and first == "What is your answer?"
+                   and page.locator("#listen").is_hidden(),
+                   "a puzzle is still in sight after a wrong answer",
+                   f"{first!r} then {prompt.inner_text()!r}")
+        if give.is_visible():
+            give.click()
+        night = page.locator("#rests button", has_text="Sleep")
+        moved = _became(page, lambda: night.count() == 1 and night.is_enabled())
+        tries = page.locator(".line", has_text="is not it").count()
+        check.that(moved and tries == 1, "giving up ends it there", f"{moved} {tries}")
+        if not moved:
+            return
+        night.click()
+        warned = page.locator(".line", has_text="too late")
+        again = _became(page, lambda: warned.count() == 1 and night.is_visible()
+                        and night.is_enabled())
+        check.that(again and page.locator("#over").is_hidden(),
+                   "a night too many is warned of, and can be asked for again")
+        if not again:
+            return
+        night.click()
+        check.that(_became(page, lambda: page.locator("#over").inner_text()
+                           == "Time ran out. The adventure is over.")
+                   and page.locator("#advance").is_hidden()
+                   and page.locator("#rests").is_hidden()
+                   and page.locator("#next").is_hidden(),
+                   "and slept all the same, the adventure is over and the page says why",
+                   page.locator("#over").inner_text())
+
+
 def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks which door to take once a room is over. #1795."""
     base = page.url.split("/story.html")[0]
@@ -1018,6 +1076,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     page.unroute(working)
     _check_own_fight(page, check)
     _check_gate(page, check)
+    _check_puzzle(page, check)
     _check_doors(page, check)
     for look in (_check_ending, _check_tries):
         _open_story(page, page.url.split("/story.html")[0])
