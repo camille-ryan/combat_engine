@@ -1563,6 +1563,9 @@ def narrate_span(session: Session, events: list[Event],
     at: dict[int, int] = {}
     damage: dict[int, int] = {}
     less: dict[int, list[str]] = {}
+    # The dangerous floor that did it, or "" for anybody else.
+    by: dict[int, set[str]] = {}
+    shoved, far = (0, "", ""), 0
     for event in events:
         d = event.wire()
         kind = event.kind
@@ -1589,6 +1592,8 @@ def narrate_span(session: Session, events: list[Event],
                 lines.append("")
             damage[d["target"]] = damage.get(d["target"], 0) + d["amount"]
             less.setdefault(d["target"], []).append(_less(d))
+            floor = d.get("detail", "")
+            by.setdefault(d["target"], set()).add(floor if floor in session.dangers else "")
         elif kind in ("Healed", "TempHP") and d["amount"]:
             verb = "heals" if kind == "Healed" else "gains"
             what = "" if kind == "Healed" else " temporary hit points"
@@ -1597,7 +1602,16 @@ def narrate_span(session: Session, events: list[Event],
                 d["target"] in {*wire.built, *fell} and d["condition"] in _FALLEN):
             lines.append(f"{_name(session, d['target'])} is {d['condition']}")
         elif kind == "ForcedMove":
-            lines.append(f"{_name(session, d['target'])} is {_FORCED[d['how']]} {d['squares']}")
+            floor = d["power"] if d["power"] in session.dangers else ""
+            this = (d["target"], _FORCED[d["how"]], floor)
+            # Water carries a square at a time, and that is one ride.
+            if floor and this == shoved:
+                lines.pop()
+                far += d["squares"]
+            else:
+                shoved, far = this, d["squares"]
+            lines.append(f"{_name(session, d['target'])} is {_FORCED[d['how']]} {far}"
+                         + (f" by {floor}" if floor else ""))
         elif kind == "Bloodied":
             lines.append(f"{_name(session, d['actor'])} is "
                          + ("half broken" if d["actor"] in wire.built else "bloodied"))
@@ -1611,7 +1625,7 @@ def narrate_span(session: Session, events: list[Event],
                 f"{_name(session, d['actor'])} "
                 + ("saves" if d["saved"] else f"fails a save ({d['natural']})")
             )
-        elif kind == "ZoneCreated":
+        elif kind == "ZoneCreated" and d["label"] not in session.dangers:
             lines.append(f"{wire.power(d['label'])} covers {len(d['squares'])} squares")
         elif kind == "MoveEnd":
             lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
@@ -1637,7 +1651,9 @@ def narrate_span(session: Session, events: list[Event],
         whys = less[who]
         why = (whys[0] if len(whys) == 1 else
                "each halved: insubstantial" if all("insubstantial" in w for w in whys) else "")
-        lines[at[who]] = f"{_name(session, who)} takes {amount}" + (f" ({why})" if why else "")
+        floor = next(iter(by[who])) if len(by[who]) == 1 else ""
+        lines[at[who]] = (f"{_name(session, who)} takes {amount}"
+                          + (f" from {floor}" if floor else "") + (f" ({why})" if why else ""))
     if lines and within is not None:
         whose, which = _name(session, within[0]), wire.power(within[1])
         # A class's own rule can have no printed name, and its ref is no word to read.

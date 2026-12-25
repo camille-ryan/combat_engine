@@ -104594,9 +104594,12 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     from combat_engine.api import render
     from combat_engine.api import story as wire
     from combat_engine.api.dangers import words
+    from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
     from combat_engine.api.wire import printed_rules
     from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied, ForcedMove, ZoneCreated
+    from combat_engine.engine.types import DamageType, Forced
     from combat_engine.story import danger as danger_mod
 
     def put(**more: Any) -> str:
@@ -104642,6 +104645,23 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     card = printed_rules("p1395")
     out.that(does.pop("the pit", "") == "Whoever comes in here takes 2d10 damage and falls prone."
              and card in does.values(), "the board has it beside the name", str(does))
+
+    # And the log says it was the floor.
+    who = min(fight.mine) if isinstance(fight, StoryFight) else 0
+    she, foe = fight.wire.label(who), fight.encounter.order[0]
+
+    def ride(label: str) -> str:
+        slid = [ForcedMove(source=foe, target=who, how=Forced.SLIDE, squares=1, power=label)
+                for _ in range(3)]
+        return render.narrate_span(fight, [*slid, DamageApplied(
+            source=foe, target=who, amount=5, absorbed=0, hp=9, dtype=DamageType.UNTYPED,
+            detail=label)])
+
+    lines = [ride("the pit"), ride("p1395"), render.narrate_span(fight, [
+        ZoneCreated(zone=1, owner=0, label="the pit", squares=[(1, 1)])])]
+    out.that(lines[0] == f"{she} is slid 3 by the pit, {she} takes 5 from the pit"
+             and lines[1].count("slid 1") == 3 and lines[1].endswith(f"{she} takes 5")
+             and lines[2] == "", "and the log says the floor did it, once", str(lines))
 
 
 def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
@@ -104935,7 +104955,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     foe = loader.spawn(world, "m194", (5, 5))
     hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (6, 5))
     wire = Wire.of(world)
-    page: Any = SimpleNamespace(world=world, wire=wire)
+    page: Any = SimpleNamespace(world=world, wire=wire, dangers={})
     blow, answer, ruled = "m194a1", "p1395", "cf:avenger-oath"
     he, she = wire.label(foe), wire.label(hero)
 
@@ -152808,7 +152828,7 @@ def the_log_says_why_a_blow_did_less(out: Result) -> None:
         since = len(world.bus.log)
         for blow in blows:
             deal_damage(world, hero, foe, blow, T.UNTYPED, **how)
-        page: Any = SimpleNamespace(world=world, wire=Wire.of(world))
+        page: Any = SimpleNamespace(world=world, wire=Wire.of(world), dangers={})
         landed = [e for e in world.bus.log[since:] if isinstance(e, DamageApplied)]
         line = render.narrate_span(page, [*landed])
         return (line[line.index("takes"):] if "takes" in line else line,
