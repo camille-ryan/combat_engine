@@ -60,6 +60,7 @@ from combat_engine.engine import (
     Relation,
     Size,
     Stats,
+    Target,
     Usage,
     When,
     Window,
@@ -167,10 +168,6 @@ def _somebody_is(*conditions: Condition) -> Callable[[World, int], bool]:
         )
 
     return check
-
-
-def _bloodied_enemy(world: World, eid: int) -> bool:
-    return any(_is_bloodied(world, foe) for foe in enemies(world, eid))
 
 
 def _has_an_opening(world: World, eid: int) -> bool:
@@ -497,24 +494,15 @@ def m194a0(c: Cast) -> None:
     usage=AT_WILL,
     action=MINOR,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(side="enemy", count=1, label="one bloodied creature", bloodied=True),
     attack=Attack(vs=AC, printed=8),
     damage=Damage("1d6", 5),
-    requires=_bloodied_enemy,
-    requires_text="the target must be bloodied",
 )
 def m194a1(c: Cast) -> None:
-    """The printed target is a creature that is already bleeding, which no
-    `Target` can say -- so `requires` carries the half about the board and
-    the header takes one enemy, and the body aims at whoever within reach is
-    actually bloodied. Aiming is not the chooser's to get wrong here: a row
-    that may only be used against one kind of creature is not a choice of
-    target, it is a restriction on one."""
-    victim = c.target if c.target is not None and c.bloodied(c.target) else None
-    if victim is None:
-        victim = next((f for f in sorted(c.within(1, side="enemy")) if c.bloodied(f)), None)
-    if victim is not None and c.strike(on=victim):
-        c.hit(on=victim)
+    """The printed target is a creature that is already bleeding, and the header says so,
+    so it is never offered on anybody else and the body hits whoever was chosen."""
+    if c.strike():
+        c.hit()
 
 
 @power(
