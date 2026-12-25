@@ -41,7 +41,14 @@ from combat_engine.engine.dsl import (
     unmet_requirement,
 )
 from combat_engine.engine.durations import When
-from combat_engine.engine.events import Died, Dropped, Event, PowerResolved, PowerUsed
+from combat_engine.engine.events import (
+    ConditionApplied,
+    Died,
+    Dropped,
+    Event,
+    PowerResolved,
+    PowerUsed,
+)
 from combat_engine.engine.movement import risk_along
 from combat_engine.engine.query import (
     alive,
@@ -60,7 +67,7 @@ from combat_engine.story.seat import Way
 from . import dto
 from .mini import mini
 from .session import Session
-from .wire import Wire
+from .wire import Wire, printed_rules
 
 RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
@@ -172,6 +179,7 @@ def board(session: Session) -> dto.BoardDTO:
                 owner=wire.id(zone.owner),
                 squares=sorted(zone.squares),
                 label=wire.power(zone.label),
+                does=session.dangers.get(zone.label) or printed_rules(zone.label),
             )
             for eid, zone in world.each(Zone)
         ],
@@ -1547,6 +1555,9 @@ def narrate_span(session: Session, events: list[Event],
 
     lines: list[str] = []
     fell = {e.actor for e in events if isinstance(e, Dropped | Died)}
+    # What answered the blow may have cut its line in two, with the fall in the first.
+    fell |= {e.target for e in events if isinstance(e, ConditionApplied)
+             and str(e.condition) in ("dead", "dying")}
     died = {e.actor for e in events if isinstance(e, Died)}
     #: Where in `lines` what each one took is told: where the first of it landed.
     at: dict[int, int] = {}

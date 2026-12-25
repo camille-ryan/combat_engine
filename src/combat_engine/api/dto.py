@@ -24,6 +24,8 @@ class ZoneDTO(BaseModel):
     owner: str | None
     squares: list[Square]
     label: str
+    #: What it does to whoever is in it, in words. `""` when nothing says.
+    does: str = ""
 
 
 class ThingDTO(BaseModel):

@@ -231,10 +231,10 @@ function hpBlock(a) {
 export function zoneCard(zone, ownerLabel) {
   const card = div("card-body");
   const head = div("card-head");
-  head.appendChild(div("card-name", zone.label || zone.id || "zone"));
-  head.appendChild(div("card-id", zone.id));
+  head.appendChild(div("card-name", zone.label || "zone"));
   card.appendChild(head);
   if (ownerLabel) card.appendChild(div("card-lead", ownerLabel));
+  if (zone.does) card.appendChild(div("card-does", zone.does));
   card.appendChild(div("card-kind", `${(zone.squares || []).length} squares`));
   return card;
 }
@@ -251,7 +251,6 @@ export function thingCard(thing) {
   const card = div("card-body");
   const head = div("card-head");
   head.appendChild(div("card-name", thing.label || thing.kind || "something"));
-  head.appendChild(div("card-id", thing.id));
   card.appendChild(head);
   card.appendChild(div("card-kind", thing.kind === "trap"
     ? (thing.sprung ? "trap — sprung" : "trap — spotted, not yet sprung")

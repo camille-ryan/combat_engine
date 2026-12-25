@@ -1,0 +1,66 @@
+"""What a dangerous patch of floor does, in words, from the page's own numbers.
+
+The board shows a player where the crevasse is. Without this nothing said what it
+does to whoever goes in.
+"""
+
+from __future__ import annotations
+
+from combat_engine.story.danger import FOES, Danger
+
+_WHEN = {"enter": "comes in here", "start": "starts a turn here", "end": "ends a turn here"}
+_AGAINST = {"ac": "Armor", "fortitude": "Fortitude", "reflex": "Reflex", "will": "Will"}
+#: `next` and `start` are the end and the start of a turn, one round on.
+_LASTS = {"save": "until a save ends it", "next": "for a round", "start": "for a round"}
+
+
+def _and(things: list[str], last: str = "and") -> str:
+    return " ".join([", ".join(things[:-1]), last, things[-1]]) if things[1:] else things[0]
+
+
+def words(danger: Danger) -> str:
+    """Who it strikes, when, what it does to them, and what it leaves alone."""
+    sort = f"{danger.type} " if danger.type else ""
+    does = []
+    if danger.drift:
+        does.append(f"is carried {danger.drift} squares by the water")
+    if danger.damage:
+        does.append(f"takes {danger.damage} {sort}damage")
+    if danger.ongoing:
+        takes = "" if danger.damage else "takes "
+        does.append(f"{takes}{danger.ongoing} ongoing {sort}damage until a save ends it")
+    if danger.leaves:
+        does.append(f"is {_and(list(danger.leaves))} {_LASTS[danger.until]}")
+    if danger.push:
+        does.append(f"is pushed {danger.push} squares")
+    if danger.prone:
+        does.append("falls prone")
+    who = f"Whoever {_and([_WHEN[w] for w in danger.when], 'or')}"
+    if danger.attack is None:
+        said = [f"{who} {_and(does)}."]
+    else:
+        said = [f"{who} is attacked, +{danger.attack} against {_AGAINST[danger.against]}. "
+                f"Whoever is hit {_and(does)}."]
+    if danger.half:
+        said.append("A miss does half the damage.")
+    if danger.falls:
+        said.append(f"Being carried over the edge does {danger.falls} damage.")
+    if danger.near:
+        said.append(f"Ending a turn next to it does {danger.near} {sort}damage for each square "
+                    "of it that is that close.")
+    if danger.skill:
+        said.append(f"A roll of {danger.dc} or more with {danger.skill.capitalize()} "
+                    "keeps them safe.")
+    if danger.lit:
+        said[0] = (f"Harmless until an attack that does {danger.lit} damage touches it. After "
+                   f"that, w{said[0][1:]}")
+    if danger.follows:
+        said.append("It spreads as the fight goes on.")
+    if danger.once:
+        said.append("It strikes only once.")
+    if danger.quenched:
+        said.append("It can be put out.")
+    if danger.spares:
+        alone = ["your foes" if s == FOES else s for s in danger.spares]
+        said.append(f"It does nothing to {_and(alone, 'or')}.")
+    return " ".join(said)

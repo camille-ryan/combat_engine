@@ -24,6 +24,7 @@ from combat_engine.story import Shape, corners_of, ways_through
 from combat_engine.story.seat import Way
 from combat_engine.story.table import characters
 
+from . import dangers
 from .render import one_thing
 from .session import SESSIONS, Question, Session
 from .wire import Wire
@@ -228,6 +229,8 @@ class Seat:
             level=min(s.level for s in campaign.party.sheets), scaling="full",
             saved=dict(zip(party, campaign.party.sheets, strict=False)), mine=mine)
         self.fight.doorways = self._doorways(world)
+        scene = self.story.module.scenes.get(campaign.scene or "")
+        self.fight.dangers = {d.name: dangers.words(d) for d in scene.dangers} if scene else {}
         for slot, eid in enumerate(party):
             self.fight.wire.call(eid, campaign.persona(slot).name)
         self._shown, self.names = False, {}

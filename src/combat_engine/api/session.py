@@ -189,6 +189,8 @@ class Session:
     transcript: Transcript | None = None
     #: The ways through a wall across the room, for the page to draw. #2149.
     doorways: list[list[tuple[int, int]]] = field(default_factory=list)
+    #: What each dangerous thing in the room does, by its name on the map.
+    dangers: dict[str, str] = field(default_factory=dict)
     #: True while  is running somebody else's turn, so a
     #: character's triggered row asks the policy rather than parking a
     #: question the player has no way to answer.

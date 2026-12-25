@@ -4209,6 +4209,8 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
         now["actors"].append(hurt)
         now["actors"] += [{**foes[1], "id": f"npc_{90 + n}", "label": f"Tall Guard {n}"}
                           for n in range(1, 15)]
+        now["board"]["zones"] = [{"id": "zone_90", "owner": None, "squares": [[0, 0]],
+                                  "label": "the pit", "does": "Whoever comes in here falls."}]
         now["options"] = [o for o in now["options"] if o["kind"] == "end"]
         now["roster"] = [p for p in now["roster"] if p["basic"]]
         route.fulfill(response=answer, json=now)
@@ -4225,6 +4227,10 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
     chips = page.evaluate("""() => [...document.querySelectorAll('#order .unit')].map((e) =>
         [e.className.split(' ').filter((c) => c === 'dying' || c === 'dead').join(), e.innerText,
          getComputedStyle(e.querySelector('.unit-name')).textDecorationLine])""")
+    page.locator("#board .zone").first.dispatch_event("mouseenter")
+    card = page.locator("#card").inner_text()
+    check.that("Whoever comes in here falls." in card and "zone_" not in card,
+               "a zone's card says what it does, and no inner name", card)
     faces = page.locator("#order .unit-face").all_inner_texts()
     row = page.locator("#order").evaluate("(e) => [e.scrollWidth, e.clientWidth]")
     check.that(len(faces) > 18 and {"TG1", "TG11", "TG12"} <= set(faces) and row[0] <= row[1],

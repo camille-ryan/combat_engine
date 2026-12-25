@@ -104584,6 +104584,66 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
              "one thing by two skills is said once, and a hopeless one says so", str(shown))
 
 
+def the_board_says_what_a_danger_does(out: Result) -> None:
+    """A crevasse on the map says what it does to whoever goes in, by the page's numbers.
+    So does the zone of a power, by its card."""
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.api import render
+    from combat_engine.api import story as wire
+    from combat_engine.api.dangers import words
+    from combat_engine.api.session import SESSIONS
+    from combat_engine.api.wire import printed_rules
+    from combat_engine.engine.durations import When
+    from combat_engine.story import danger as danger_mod
+
+    def put(**more: Any) -> str:
+        problems: list[str] = []
+        made = danger_mod.read({"name": "it", "says": "x", "size": 2, **more}, "x", problems)
+        assert made is not None, problems
+        return words(made)
+
+    said = put(when=["enter", "start"], damage="1d8", type="cold", ongoing=5, attack=11,
+               against="fortitude", spares=["foes"])
+    out.that(said == "Whoever comes in here or starts a turn here is attacked, +11 against "
+             "Fortitude. Whoever is hit takes 1d8 cold damage and 5 ongoing cold damage until a "
+             "save ends it. It does nothing to your foes.",
+             "when it strikes, how, what it does and to whom", said)
+    said = put(when=["start"], drift=3, toward="east", falls="2d10", skill="athletics", dc=15,
+               leaves=["dazed"], until="start", push=2, once=True)
+    out.that(all(part in said for part in (
+                 "carried 3 squares", "2d10 damage", "15 or more with Athletics",
+                 "dazed for a round", "pushed 2 squares", "only once")),
+             "and water, a check, a push and a daze", said)
+    said = put(when=["end"], damage="3", type="poison", lit="fire", spares=["demon"])
+    out.that(said.startswith("Harmless until an attack that does fire damage touches it. After "
+                             "that, whoever ends a turn here takes 3 poison damage")
+             and said.endswith("nothing to demon."), "and one that has to be lit", said)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "pit", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": [],
+                 "foes": [{"count": 1, "name": "x", "rank": "standard"}],
+                 "dangers": [{"name": "the pit", "says": "A pit.", "when": ["enter"], "size": 2,
+                              "damage": "2d10", "prone": True}]}]}))
+        story = wire.start(str(path), seed=5)
+        story.by_hand_fights = True
+        wire.advance(story)
+        asked = story.gate.question
+        assert asked is not None and asked.kind == "fight"
+        fight = SESSIONS[asked.options[0]["id"]]
+        fight.world.zones.create(0, "p1395", {(1, 1)}, When.ENCOUNTER)
+        does = {z.label: z.does for z in render.board(fight).zones}
+        wire.say(story, "", "", 1)
+    card = printed_rules("p1395")
+    out.that(does.pop("the pit", "") == "Whoever comes in here takes 2d10 damage and falls prone."
+             and card in does.values(), "the board has it beside the name", str(does))
+
+
 def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
     """The death of the player's last hero ends the story, for good. With the setting they
     are asked whom to play now instead. With neither, the computer played on alone."""
@@ -104858,6 +104918,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     from combat_engine.engine import Bus, Grid, World
     from combat_engine.engine.components import Health
     from combat_engine.engine.events import (
+        ConditionApplied,
         DamageApplied,
         EffectExpired,
         Forced,
@@ -104940,6 +105001,10 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
              and "unconscious" not in down[0]
              and dead == [f"{he} takes 900, {he} dies"],
              "who falls is said to once, after what they took", f"{down} {dead}")
+    lines = [told(*(ConditionApplied(source=foe, target=hero, condition=c, duration="")
+                    for c in put)) for put in (("prone",), ("unconscious", "prone", "dying"))]
+    out.that(lines == [[f"{she} is prone"], []],
+             "nor again when the blow's line was cut in two", str(lines))
 
 
 def the_page_lets_a_player_pick_a_find(out: Result) -> None:
@@ -195046,6 +195111,10 @@ DRIVERS = {
     "strikes_whom": (
         a_thrown_thing_says_whom_it_strikes,
         "what else a hero may do says whom it strikes and what it costs (#2165, #2017)",
+    ),
+    "danger_said": (
+        the_board_says_what_a_danger_does,
+        "a dangerous patch of floor says what it does to whoever goes in",
     ),
     "which_door": (
         the_page_asks_which_door,
