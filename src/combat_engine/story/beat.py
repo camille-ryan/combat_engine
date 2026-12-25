@@ -2288,6 +2288,10 @@ class Director:
 
         One job for one call. Folded into the DM's paragraph the answer was
         lost among the companions, or never came.
+
+        **Each repair below names the question that needs it** (`asked:`), and
+        how many of 240 test questions it touched on 2026-12-25 with the 7b
+        model. With another model, ask those again before keeping one. #2032.
         """
         scene = playing.scene
         if self.scripted or not intent.wondered or not scene.npcs:
@@ -2300,29 +2304,35 @@ class Director:
                     return replace(intent, says=i.says,
                                    answered_by=i.answered_by)
         npc = self._asked(playing, intent)
+        # asked: what one who will not speak wants with us. 2.
         if any(_MUTE.search(k) for k in npc.knows):
             return replace(intent, says=SILENT, answered_by=npc.name)
         # "Name: the keep's lord" does not read as saying who the lord is.
+        # asked: who is the lord here? 1.
         intent = replace(intent, note=re.sub(
             r"^(?![^:]* knows:)([^:.!?\"]{2,40}): (?=(?:the|an?)\b)", r"\1 is ",
             intent.note))
         # **Picked once and then looked at again.** The pick is made from a long
         # list, and 14 of 51 notes it chose did not answer: asked who a man
         # was, it was given a line about a place, and made the rest up.
+        # asked: what is good to eat here? (The note said who owns the inn.) 75.
         if intent.note and not self._fits(intent.note, intent.speech):
             intent = replace(intent, note="")
         if not intent.note and intent.unsaid != "later" and (
                 got := self._which(list(npc.knows), intent.speech)) and \
                 self._fits(npc.knows[got - 1], intent.speech):
             # Picked from their own short list, where the long one had none.
+            # asked: how do we get inside? 18.
             intent = replace(intent, note=npc.knows[got - 1])
         if not intent.note and intent.unsaid != "later" and any(
                 self._fits(h, intent.speech) for h in npc.hides):
             # What they hide is the answer. The writer is not shown it, and
             # guessed it: a sage said how little he could do. #1917.
+            # asked: will you come with us? 22.
             intent = replace(intent, unsaid="later")
         if intent.unsaid == "later":
             # Written here and not by the model, which wandered off instead.
+            # asked: what are you so afraid of? 38.
             lines = PUT_OFFS if any(self._fits(h, intent.speech)
                                     for h in npc.hides) else NOT_YET
             return replace(intent, answered_by=npc.name, says=lines[
@@ -2360,6 +2370,8 @@ class Director:
                        list(npc.knows))[:1]
         if not intent.note and intent.unsaid != "later" and not mine:
             told = [who, f'THEY ASK YOU: "{intent.speech}"']
+            # asked: how many guards does he keep? Nobody's note says. 78, and 23
+            # of them had a note near enough to tell (`_PARTLY`).
             system = _UNSURE
             if near:
                 told.append(f"WHAT YOU CAN TELL THEM: {near[0]}")
@@ -2370,9 +2382,11 @@ class Director:
                 {"role": "user", "content": "\n\n".join(told)}], tag="answer")
             says = " ".join(got.replace('"', " ").replace("\u201c", " ")
                             .replace("\u201d", " ").split())
+            # asked: why don't you just leave? It came back with "*breaks off*". 2.
             says = tabletalk.said(_unspoken(says))
             if system == _PARTLY:
                 # It was told to add nothing and it added a ritual.
+                # asked: how long will your ritual take? 5, and 2 told again.
                 kept = []
                 for x in re.findall(r"[^.!?]+[.!?]*", says):
                     tail = re.split(r",? but ", x, maxsplit=1)
@@ -2385,6 +2399,7 @@ class Director:
             elif intent.note:
                 # The first sentence answers. A later one about the world has
                 # to be on record; one about themselves may be their own.
+                # asked: how is the man we carried back? 18.
                 one, *rest = re.findall(r"[^.!?]+[.!?]*", says) or [""]
                 says = " ".join([one.strip(), *(
                     x.strip() for x in rest
@@ -2393,25 +2408,30 @@ class Director:
                     == _COMPARED[0])]).strip()
             else:
                 # Made up, which is allowed about themselves and not about
-                # the world.
+                # the world. asked: what are those chains for? 18.
                 says = " ".join(
                     x.strip() for x in re.findall(r"[^.!?]+[.!?]*", says)
                     if _OWN_LINE.search(x)
                     or len(x.split()) < 4
                     or self._compare(x, nearest(x, record)) == _COMPARED[0]
                 ) or "I do not know."
+            # asked: what happened to those who fell behind? It told it as a story:
+            # "I said, my voice low". 0 now, so the first to try without.
             says = " ".join(x.strip() for x in re.findall(r"[^.!?]+[.!?]*", says)
                             if not re.search(r"\b(?:I said|my voice)\b", x))
             if says and self._tells(says, npc.hides, list(npc.knows)):
                 # The writer never sees what is hidden. This reader does.
+                # asked: did you wait for your escort? 2.
                 says = PUT_OFFS[3]
                 break
             if not again and _reads_out(says, npc.voice):
                 # Some are written as stage directions, and it read them out.
+                # asked: which way is it to the hold? 2.
                 told[0] = who.removesuffix(voice)
                 continue
             # Who and how long are what it makes up, and `clash` passes them:
             # a mayor, a clan's leader, "more seasons than I can count".
+            # asked: how far is it to the keep? 2.
             known = " ".join((who, intent.speech, *(
                 notes if intent.note else record), intent.note))
             if _new_names(says, known) or (not mine and _times(says, known)):
@@ -2424,6 +2444,8 @@ class Director:
                     intent.note and _stretched(says, known)) and not self.clash(
                     says, nearest(f"{intent.wondered} {says}", record))):
                 break
+            # asked: who are the mages of this hall? 19 asked again, and 11 of
+            # those still went against the record.
             if again:
                 says = self._retell(who, intent)
         if intent.note and (_LABEL.match(says) or (_same(says, bare) and (
@@ -2431,6 +2453,7 @@ class Director:
             told_ = _LABEL.sub("", self._retell(who, replace(intent, note=bare)))
             # About the speaker in the third person is worse than read out.
             # So is telling the players that they are the lord of the keep.
+            # asked: what does a night here cost? 4.
             says = _LABEL.sub("", says) if re.match(
                 r"(?:he|she|his|her|they|their)\b", told_, re.I) or (
                 re.match(r"you\b", told_, re.I)
@@ -2439,12 +2462,14 @@ class Director:
                 and not re.search(r"(?<!^)\b[A-Z][a-z]", bare) \
                 and (_DID_THEY.search(intent.speech)
                      or self.own(npc.name, intent.speech)):
+            # asked: was that attack your doing? It said "he" of himself. 0 now.
             says = _as_me(says) or TELLS.format(who=npc.name, note=says)
         if intent.note and not _NOT_SURE.search(bare) and all(
                 _NOT_SURE.search(x) or "could not tell you" in x
                 for x in re.findall(r"[^.!?]+[.!?]*", says) or [""]):
             # They hold the answer. "I do not know" over it is a lie, and
             # three in 40 were. #1917.
+            # asked: how do you know where it is? 3.
             says = _from_page(npc.name, bare, intent.speech)
         return replace(intent, says=_sentence(says), answered_by=npc.name)
 
