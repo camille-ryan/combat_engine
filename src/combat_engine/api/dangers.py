@@ -6,8 +6,10 @@ does to whoever goes in.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from combat_engine.story.bars import PARTY, Bars
-from combat_engine.story.danger import FOES, Danger
+from combat_engine.story.danger import FOES, SWIMMERS, Danger
 from combat_engine.story.module import Obstacle
 
 _WHEN = {"enter": "comes in here", "start": "starts a turn here", "end": "ends a turn here"}
@@ -51,7 +53,7 @@ def gate(bars: Bars, locks: tuple[Obstacle, ...] = ()) -> str:
     return " ".join(said)
 
 
-def words(danger: Danger) -> str:
+def words(danger: Danger, foes: Iterable[str] = ()) -> str:
     """Who it strikes, when, what it does to them, and what it leaves alone."""
     sort = f"{danger.type} " if danger.type else ""
     does = []
@@ -104,6 +106,8 @@ def words(danger: Danger) -> str:
     if danger.quenched:
         said.append("It can be put out.")
     if danger.spares:
-        alone = ["your foes" if s == FOES else s for s in danger.spares]
+        # The page may name a creature of this fight, or a kind of creature.
+        named = {f.lower(): f for f in foes} | {FOES: "your foes", SWIMMERS: "whoever can swim"}
+        alone = [named.get(s, f"any {s}") for s in danger.spares]
         said.append(f"It does nothing to {_and(alone, 'or')}.")
     return " ".join(said)

@@ -104616,6 +104616,27 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
              "one thing by two skills is said once, and a hopeless one says so", str(shown))
 
 
+def every_monster_has_a_picture(out: Result) -> None:
+    """A creature added to the game says what its paper mini looks like, or it is a card
+    with a letter on it: the last foe of an adventure once was."""
+    from combat_engine.api import mini
+    from combat_engine.content import loader
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Grid, Rng, World
+
+    refs = [ref for (ref,) in game().execute("SELECT ref FROM monster ORDER BY ref")]
+    world = World(Grid(24, 24), Rng(3), Bus())
+    added = [r for r in refs if r.startswith("m9000")]
+    if not added:
+        out.skip("a creature typed in from an adventure's page is drawn", "none in the database")
+    for n, ref in enumerate(added):
+        made = mini.mini(world, loader.spawn(world, ref, (2 + n % 12, 2 + 2 * (n // 12))))
+        out.that(made.shape != "", "a creature typed in from an adventure's page is drawn", ref)
+    bare = [r for r in refs if not mini.shapes().get(r, ("",))[0]]
+    out.that(len(refs) > 1000 and not bare,
+             "every monster has a line in mini_shapes.tsv", f"{len(refs)} {bare[:20]}")
+
+
 def the_board_says_what_a_danger_does(out: Result) -> None:
     """A crevasse on the map says what it does to whoever goes in, by the page's numbers.
     So does the zone of a power, by its card."""
@@ -104660,8 +104681,12 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     said = put(when=["end"], damage="3", type="poison", lit="fire", spares=["demon"])
     out.that(said.startswith("Harmless until an attack that does fire damage touches it. After "
                              "that, whoever ends a turn here takes 3 poison damage")
-             and said.endswith("nothing to demon.") and "further" not in said
+             and said.endswith("nothing to any demon.") and "further" not in said
              and "smoke" not in said, "and one that has to be lit", said)
+    said = put(lambda d: words(d, ["Old Tom", "A Goat"]), when=["end"], damage="3",
+               spares=["old tom", "undead", "swimmers"])
+    out.that(said.endswith("It does nothing to Old Tom, any undead or whoever can swim."),
+             "whom it leaves alone: somebody by name, a kind, or swimmers", said)
     said = put(when=["start"], damage="3", type="poison", lit="fire", beside=1, smokes=True)
     out.that("1 square further on every side" in said and "in its smoke is harder to hit" in said,
              "how far it reaches once it burns, and its smoke", said)
@@ -104677,9 +104702,10 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
         path.write_text(json.dumps({
             "id": "pit", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
                 {"id": "a", "kind": "combat", "name": "A", "exits": [],
-                 "foes": [{"count": 1, "name": "x", "rank": "standard"}],
+                 "foes": [{"count": 1, "name": "Big X", "rank": "standard"}],
                  "dangers": [{"name": "the pit", "says": "A pit.", "when": ["enter"], "size": 2,
-                              "damage": "2d10", "prone": True}]}]}))
+                              "damage": "2d10", "prone": True,
+                              "spares": ["big x"]}]}]}))
         story = wire.start(str(path), seed=5)
         story.by_hand_fights = True
         wire.advance(story)
@@ -104709,7 +104735,8 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     out.that(paint == ["water", "water", "", "fire", "hole", ""],
              "water, a sort of damage, or a hole, and nothing where the page doesn't say",
              str(paint))
-    out.that(does.pop("the pit", "") == "Whoever comes in here takes 2d10 damage and falls prone."
+    out.that(does.pop("the pit", "") == "Whoever comes in here takes 2d10 damage and falls prone. "
+             "It does nothing to Big X."
              and card in does.values(), "the board has it beside the name", str(does))
 
     # And the log says it was the floor.
@@ -196320,6 +196347,10 @@ DRIVERS = {
     "strikes_whom": (
         a_thrown_thing_says_whom_it_strikes,
         "what else a hero may do says whom it strikes and what it costs (#2165, #2017)",
+    ),
+    "pictured": (
+        every_monster_has_a_picture,
+        "every monster in the game says what its paper mini looks like",
     ),
     "danger_said": (
         the_board_says_what_a_danger_does,
