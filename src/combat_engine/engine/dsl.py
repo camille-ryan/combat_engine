@@ -2938,9 +2938,12 @@ class Power:
         return self.reach.kind in PROVOKING_KINDS
 
     def hit_chance(
-        self, world: World, actor: int, target: int, branch: int = 0, augment: int = 0
+        self, world: World, actor: int, target: int, branch: int = 0, augment: int = 0,
+        weapon: str = "",
     ) -> float | None:
         """Probability this power hits, or **None** when there is no attack line.
+
+        `weapon` is the held one it would be shot or thrown with, by ref.
 
         It used to return 0.5 for a row that declared none, described as an
         honest "no idea". It is not honest, because 0.5 is a *score*: the caller
@@ -2961,6 +2964,12 @@ class Power:
         line = self.attack_of(branch, augment)
         if line is None:
             return None
+        from .components import Gear
+
+        gear = world.get(actor, Gear) if weapon else None
+        if gear is not None and gear.aiming != weapon:
+            with gear.taking(weapon):
+                return self.hit_chance(world, actor, target, branch, augment, weapon)
         from .query import cover_between, defence, has_combat_advantage
 
         bonus = line.bonus_for(world, actor, self.ref, branch)
@@ -4970,6 +4979,68 @@ def basic_options(world: World, actor: int, window: str, own: str = "") -> list[
     return list(dict.fromkeys([*free, *([own] if own else []), *costly]))
 
 
+def arms_for(
+    world: World, actor: int, p: Power, branch: int = 0, augment: int = 0,
+) -> tuple[str, ...]:
+    """The held weapons this ranged attack may be made with, today's first. #2160.
+
+    `("",)` where there is nothing to choose, which is nearly always. The row's
+    Requirement is asked of each weapon with the others put away, because the weapon
+    it names is the one the attack is made with. One that asks for something else,
+    like two weapons, refuses them all that way and so is asked with both in hand.
+    """
+    from .components import Gear
+
+    gear = world.get(actor, Gear)
+    if (gear is None or len(gear.weapons) < 2 or gear.swinging
+            or not p.is_attack_at(augment)):
+        return ("",)
+    arms = {w.ref: w for w in gear.swingable
+            if w.thrown or (w.ranged and not p.thrown_by_hand)}
+    if (len(arms) < 2 or Keyword.WEAPON not in keywords_of(world, actor, p)
+            or reach_of(world, actor, p, branch, augment).kind != "ranged"):
+        return ("",)
+    with gear.taking(""):
+        first = getattr(gear.aimed, "ref", "")
+    able, away = [], gear.stowed
+    for ref in arms:
+        gear.stowed = {w.ref for w in gear.weapons if w.ref != ref and not w.worn}
+        try:
+            with gear.taking(ref):
+                if p.can_branch(world, actor, branch):
+                    able.append(ref)
+        finally:
+            gear.stowed = away
+    if not able:
+        for ref in arms:
+            with gear.taking(ref):
+                if p.can_branch(world, actor, branch):
+                    able.append(ref)
+    if not able or able == [first]:
+        return ("",)
+    return tuple(sorted(able, key=lambda ref: ref != first))
+
+
+def _arm_taken(
+    world: World, actor: int, p: Power, targets: list[int] | None, branch: int,
+    augment: int, **how: Any,
+) -> str:
+    """Which weapon, for a ranged attack that nobody chose off the menu."""
+    from .components import Gear
+
+    arms = arms_for(world, actor, p, branch, augment)
+    if len(arms) > 1 and targets:
+        gear, near = world.need(actor, Gear), []
+        for ref in arms:
+            with gear.taking(ref):
+                if any(_within_reach(world, actor, p, t, branch, augment, **how)
+                       for t in targets):
+                    near.append(ref)
+        arms = tuple(near) or arms
+    return arms[0] if len(arms) < 2 else world.decide(
+        actor, "weapon", list(arms), p.ref)
+
+
 def candidates(
     world: World, actor: int, p: Power, origin: Square | None = None, branch: int = 0,
     augment: int = 0, source: frozenset[Square] | None = None,
@@ -6591,6 +6662,8 @@ def use(
     branch: int = 0,
     augment: int = 0,
     variant: int = 0,
+    #: The held weapon to shoot or throw, by ref. `""` asks, if there are two. #2160.
+    weapon: str = "",
     reentrant: bool = False,
     reached: bool = False,
     borrowed: bool = False,
@@ -6622,7 +6695,7 @@ def use(
     a body that is only called once the targets are already picked. 0 is
     the printed base card and is what every other row in the tree gets.
     """
-    from .components import Powers
+    from .components import Gear, Powers
 
     p = get(ref)
     if p is None:
@@ -6666,6 +6739,22 @@ def use(
                       augment=augment, aimed=targets is not None)
     if not ok:
         return False
+    # **One weapon for the whole attack, settled before anybody is aimed at.** An
+    # attack made inside this one asks for itself, and the hand is put back. #2160.
+    gear = world.get(actor, Gear)
+    if gear is not None and len(gear.weapons) > 1:
+        arm = weapon or (gear.aiming if reentrant else "") or _arm_taken(
+            world, actor, p, targets, branch, augment,
+            trigger=trigger, charge=charge, reached=reached)
+        if arm != gear.aiming:
+            with gear.taking(arm):
+                return use(
+                    world, actor, ref, targets=targets, origin=origin, source=source,
+                    spend=spend, ignoring=ignoring, trigger=trigger,
+                    opportunity=opportunity, charge=charge, granted_by=granted_by,
+                    granted_via=granted_via, branch=branch, augment=augment,
+                    variant=variant, weapon=arm, reentrant=reentrant,
+                    reached=reached, borrowed=borrowed, board=board)
     # **The points go before the targets are chosen.** An augmented form
     # is a different card -- different reach, different target line -- so
     # everything below has to be told which one is being used, and the

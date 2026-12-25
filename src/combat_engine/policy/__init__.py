@@ -406,7 +406,9 @@ def features(
         # stops being the most attractive thing to swing at.
         chances = [c for t in action.targets
                    if not _is_down(world, t)
-                   and (c := p.hit_chance(world, actor, t)) is not None]
+                   and (c := p.hit_chance(
+                       world, actor, t, action.branch if action.weapon else 0,
+                       weapon=action.weapon)) is not None]
         if chances:
             f["hit_chance"] = sum(chances) / len(chances)
             f["expected_hits"] = sum(chances)

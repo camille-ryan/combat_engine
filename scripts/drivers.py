@@ -154797,6 +154797,133 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
              f" difficult={DOCTRINE['into_difficult']}")
 
 
+def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
+    """A hero with a crossbow and a dagger could only ever shoot. #2160."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Budget, Gear, Powers
+    from combat_engine.engine.dsl import _reach_of as far
+    from combat_engine.engine.dsl import arms_for, get, reach_of, use
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import threat as T
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    knife, bow = replace(chargen.DAGGER, enhancement=2), chargen.HAND_CROSSBOW
+    world = World(Grid(30, 12), Rng(3), Bus())
+    me = chargen.spawn(world, chargen.Character("rogue", 5, [], race="r7"), (5, 5))
+    foe = loader.spawn(world, "m1000", (8, 5), team=Team.ENEMY)
+    world.add(me, Gear(weapons=[knife, bow], thrown_left={knife.ref: 5}))
+    gear = world.need(me, Gear)
+    if "p971" not in (known := world.need(me, Powers).known):
+        known.append("p971")
+    enc = Encounter(world)
+    enc.start()
+    while world.turn != me:
+        enc.advance()
+
+    def shots(ref: str) -> list[Any]:
+        p = get(ref)
+        world.need(me, Budget).standard = 1
+        return [a for a in legal(world, enc, me) if a.kind == "power" and a.ref == ref
+                and foe in a.targets and p.reach_of(a.branch).kind == "ranged"]
+
+    both = shots("rba")
+    out.that([a.weapon for a in both] == [bow.ref, knife.ref],
+             "**one entry to shoot and one to throw**, today's weapon first",
+             f"{[a.weapon for a in both]}")
+    out.that(sorted(a.weapon for a in shots("p971")) == sorted([bow.ref, knife.ref]),
+             "and so for a power that prints either")
+
+    rolled: list[AttackRolled] = []
+    world.bus.on(AttackRolled, lambda ev: rolled.append(ev) if ev.attacker == me else None)
+    for a in both:
+        world.need(me, Budget).standard = 1
+        world.rng = Rng(3)
+        perform(world, enc, me, a)
+    p = get("rba")
+    odds = [p.hit_chance(world, me, foe, weapon=w) for w in (bow.ref, knife.ref)]
+    # Two of enhancement and one of proficiency. Whatever the class adds to a dagger is
+    # on top, so at least three.
+    out.that(len(rolled) == 2 and rolled[1].bonus - rolled[0].bonus >= 3,
+             "**the thrown one rolls with its own magic and training**",
+             f"{[ev.bonus for ev in rolled]}")
+    thrown = rolled[1].bonus
+    out.that(odds[1] > odds[0], "and the forecast says so beforehand", f"{odds}")
+    out.that(gear.aiming == "", "nothing is left chosen after the attack")
+
+    r = reach_of(world, me, p, 0)
+    ranges = []
+    for w in ("", bow.ref, knife.ref):
+        with gear.taking(w):
+            ranges.append(far(world, me, r, "rba"))
+    out.that(ranges == [20, 20, 10], "each reaches as far as its own card says",
+             f"{ranges}")
+    place(world, foe, (18, 5))
+    out.that([a.targets for a in shots("rba")] == [(foe,)]
+             and shots("rba")[0].weapon in ("", bow.ref),
+             "**past the dagger's range only the crossbow is offered**")
+    place(world, foe, (8, 5))
+
+    mark = [T.expected_vs(world, me, "rba", foe, arm=(w, 0)) for w in (bow.ref, knife.ref)]
+    plain = T.expected_vs(world, me, "rba", foe)
+    out.that(mark[1] > mark[0] and plain == mark[0],
+             "**the AI prices each by itself**, and a row with no weapon named as today",
+             f"{mark} {plain}")
+    mind = DoctrinePolicy()
+    scores = [mind.score(world, enc, me, a) for a in shots("rba")]
+    out.that(scores[1] > scores[0], "so it would rather throw this one", f"{scores}")
+
+    asked: list[tuple[str, list[Any]]] = []
+
+    def pick(who: int, kind: str, options: list[Any], prompt: str) -> Any:
+        if kind == "weapon":
+            asked.append((prompt, list(options)))
+            return mind.decide(world, who, kind, options, prompt)
+        return options[0]
+
+    was, world.decider = world.decider, pick
+    rolled.clear()
+    use(world, me, "rba", targets=[foe], spend=False)
+    out.that(asked == [("rba", [bow.ref, knife.ref])]
+             and rolled[0].bonus == thrown,
+             "**an attack nobody clicked asks which weapon**", f"{asked}")
+    place(world, foe, (18, 5))
+    asked.clear()
+    use(world, me, "rba", targets=[foe], spend=False)
+    out.that(not asked, "but not when only one of them gets there")
+    place(world, foe, (8, 5))
+    world.decider = was
+
+    row = replace(p, requires=lambda w, e: w.need(e, Gear).main_is("light blade"))
+    out.that(arms_for(world, me, row) == (knife.ref,),
+             "**a row that asks for a light blade is made with it**, not with the"
+             " crossbow beside it", f"{arms_for(world, me, row)}")
+    row = replace(p, requires=lambda w, e: len(w.need(e, Gear).held) == 2)
+    out.that(arms_for(world, me, row) == (bow.ref, knife.ref),
+             "and one that asks for something else of the hands refuses neither")
+
+    spare = replace(knife, ref="w:drivers-spare")
+    pair = Gear(weapons=[knife, spare])
+    with pair.taking(spare.ref):
+        out.that(pair.aimed is spare, "of two that are thrown, the one chosen flies")
+
+    gear.thrown_left[knife.ref] = 0
+    out.that([a.weapon for a in shots("rba")] == [""],
+             "with no dagger left to throw there is nothing to choose")
+    gear.thrown_left[knife.ref] = 5
+    gear.stowed = {knife.ref}
+    out.that([a.weapon for a in shots("rba")] == [""],
+             "nor with the dagger on the belt: one weapon is the one entry it was")
+
+
 def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
     """The AI walked everybody through fires in plain sight. #2153.
 
@@ -192750,6 +192877,10 @@ DRIVERS = {
     "round_a_fire": (
         a_route_goes_round_a_fire_when_that_is_as_short,
         "of two ways as short as each other, the one without a fire is taken (#2157)",
+    ),
+    "picks_the_weapon": (
+        a_hero_picks_which_weapon_to_shoot,
+        "a hero holding two weapons that shoot or fly picks which one (#2160)",
     ),
     "room_danger_priced": (
         a_rooms_own_danger_is_priced_by_its_page,

@@ -8,6 +8,7 @@ never holds one.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -3551,6 +3552,10 @@ class Gear:
     #: `finally`, so a swing that raises cannot leave the override
     #: standing for the next one.
     swinging: str = ""
+    #: The weapon a ranged attack is being made with, when the hero holds more than
+    #: one that could make it. Set by `taking` for one attack; `ranged`, `thrown` and
+    #: `aimed` answer it, so its range, dice and count all come off one weapon. #2160.
+    aiming: str = ""
     #: Weapon **groups** whose enhancement bonus counts for an implement
     #: power, when this creature is holding one and no implement.
     #:
@@ -3944,6 +3949,22 @@ class Gear:
             return self.held
         return [w for w in self.held if w.ref not in self.barred and w is not idle]
 
+    @contextlib.contextmanager
+    def taking(self, ref: str) -> Iterator[None]:
+        """Shoot or throw this one, for as long as the block runs. `""` is no choice."""
+        was, self.aiming = self.aiming, ref
+        try:
+            yield
+        finally:
+            self.aiming = was
+
+    def _shoots(self) -> list[Weapon]:
+        """`swingable`, or only the one a ranged attack was chosen to be made with."""
+        arms = self.swingable
+        if not self.aiming:
+            return arms
+        return [w for w in arms if w.ref == self.aiming] or arms
+
     def wield(self, weapon: Weapon) -> None:
         """Take that weapon in hand, putting away whatever cannot share it.
 
@@ -4073,7 +4094,7 @@ class Gear:
         A ranger with a short sword and a longbow has both, and a ranged
         power should be rolling the bow's dice rather than the sword's.
         """
-        return next((w for w in self.swingable if w.ranged), None)
+        return next((w for w in self._shoots() if w.ranged), None)
 
     @property
     def thrown(self) -> Weapon | None:
@@ -4087,7 +4108,7 @@ class Gear:
         ranged basic attack, and this answers "how far does it go when thrown",
         which a row printing `Ranged weapon` needs and nothing could ask.
         """
-        return next((w for w in self.swingable if w.thrown), None)
+        return next((w for w in self._shoots() if w.thrown), None)
 
     @property
     def aimed(self) -> Weapon | None:
@@ -4096,6 +4117,8 @@ class Gear:
         `ranged` alone is silent about a net or a dagger, and a caller falling
         back to `main` had the net in one hand rolling the sword in the other.
         """
+        if self.aiming and self.aiming in [w.ref for w in self.swingable]:
+            return self._shoots()[0]
         main = self.main
         return self.ranged or (main if main is not None and main.thrown
                                else self.thrown)
