@@ -674,6 +674,13 @@ class SaveError(Exception):
     """
 
 
+def _fitted(party: Party, seed: int) -> Party:
+    """A save from before #2213 may hold a grown hero with no magic items."""
+    for sheet in party.sheets:
+        sheet.fit_out(seed)
+    return party
+
+
 def from_dict(raw: dict) -> Campaign:
     got = raw.get("version", 0)
     if got != VERSION:
@@ -700,7 +707,8 @@ def from_dict(raw: dict) -> Campaign:
         flags={str(k): int(v) for k, v in (raw.get("flags") or {}).items()},
         log=[str(line) for line in raw.get("log", ())],
         recalled=[str(k) for k in raw.get("recalled", ())],
-        party=Party(sheets=[_sheet(s) for s in raw.get("party", ())]),
+        party=_fitted(Party(sheets=[_sheet(s) for s in raw.get("party", ())]),
+                      int(raw.get("seed", 0))),
         told=(graph_mod.from_dict(raw["told"]) if raw.get("told")
               else graph_mod.Graph()),
         personas=[

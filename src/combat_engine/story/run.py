@@ -3722,6 +3722,7 @@ def _grow(campaign: Campaign, slot: int, owe: bool) -> chargen.Character:
     if owe and campaign.controls(slot) == "human" and not sheet.owed:
         sheet.owed = sheet.choosable()
     sheet.grow(up)
+    sheet.fit_out(campaign.seed)
     return up
 
 

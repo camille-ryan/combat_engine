@@ -157424,6 +157424,38 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
     party = Party.of(["fighter", "cleric", "rogue", "wizard"], 5, seed=5)
     sheet = next(s for s in party.sheets if s.cls == "fighter")
 
+    # -- a party that starts at level 1, with none. #2213 -------------------
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    names = ["fighter", "cleric", "rogue", "wizard"]
+    young = save_mod.Campaign(module="p", seed=9, party=Party.of(names, 1, seed=9))
+    before = [list(s.kit) for s in young.party.sheets]
+    run_mod._grow(young, 0, False)
+    first = [list(s.kit) for s in young.party.sheets]
+    run_mod._grow(young, 0, False)
+
+    def worn(fight: int) -> list[str]:
+        world = field_encounter(fight, 3, party=young.party, enemies=["m194"]).world
+        known = world.need(the_fighter(world), Powers).known
+        return sorted(r for r in known if r.startswith("i"))
+    out.that(before == [[]] * 4 and first[0] and first[1:] == [[]] * 3
+             and young.party.sheets[0].kit == first[0]
+             and all(Magic(**{**k, "powers": (), "base": ()}).plus for k in first[0])
+             and worn(1) and worn(1) == worn(2) == worn(3),
+             "one who leaves level 1 is dealt magic items once, and has the same "
+             "ones in every fight and at the next level",
+             f"{[(k['ref'], k['slot'], k['plus']) for k in first[0]]}")
+    old = save_mod.to_dict(young)
+    old["party"][0]["kit"] = []
+    again = save_mod.from_dict(json.loads(json.dumps(old))).party.sheets
+    twice = save_mod.from_dict(json.loads(json.dumps(old))).party.sheets
+    out.that(len(again[0].kit) == len(first[0]) and again[0].kit == twice[0].kit
+             and not again[1].kit,
+             "an older save with a grown hero and no items is dealt them as it "
+             "opens, the same each time, and a level 1 hero still has none",
+             f"{[(k['ref'], k['plus']) for k in again[0].kit]}")
+
     # -- the floor: the sheet pins a kit at all ---------------------------
     out.that(len(sheet.kit) >= 3,
              "the floor: `Party.of` deals a kit onto the sheet. It held"
