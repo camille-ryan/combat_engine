@@ -44,7 +44,7 @@ It changes the monsters only: a monster at 0 is dead, so heroes have nobody to l
    | the change as first built | 7.6% | 11.0% | 7 |
    | + a row that swings inside its body counts as an attack | 8.1% | 10.9% | 7 |
    | + the `m194a1` row put right (#2225) | 4.7% | 12.5% | 6 |
-   | + no opportunity attack on a body, and "up to two" leaves it out | 4.9% | 13.3% | 7 |
+   | the same without the row, but no opportunity attack on a body, and "up to two" leaves it out | 4.9% | 13.3% | 7 |
    | all of it together | **0.4%** | 16.3% | 6 |
 
    **Passed, at the last try and not the first.** The 0.4% is the cauldrons, which strike
