@@ -105178,7 +105178,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         first, last = (kinds_of.index("told"),
                        len(kinds_of) - 1 - kinds_of[::-1].index("told")) if heard else (0, 0)
         out.that(any("gate" in h for h in heard) and len(heard) == len(fight.told)
-                 and "encounter_event" in kinds_of[first:last],
+                 and "encounter_event" in kinds_of[:first]
+                 and "encounter_event" in kinds_of[last:],
                  "the board's log has the story's lines, once each, among the blows",
                  f"{heard} {first} {last} {len(kinds_of)}")
 

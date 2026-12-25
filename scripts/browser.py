@@ -645,18 +645,21 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
 
 
 def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
-    """A gate across a room is a gate, not somebody standing there. #2053."""
+    """A gate across a room is a gate, not somebody standing there. #2053, #2208."""
     base = page.url.split("/story.html")[0]
-    with tempfile.TemporaryDirectory() as tmp:
+    end = page.locator("button:visible:enabled", has_text="End turn")
+
+    def gated(tmp: str, hp: int, foes: int) -> str:
+        """A fight with a gate in it, on the 3D table at the player's first turn."""
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({
             "id": "g", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
                 "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
-                "xp": 2000, "foes": [{"count": 3, "name": "zz first", "role": "brute",
+                "xp": 2000, "foes": [{"count": foes, "name": "zz first", "role": "brute",
                                       "level": 3}],
                 "room": {"width": 16, "height": 12, "kind": "gated"},
-                "bars": {"what": "an iron gate", "holds": "foes", "hp": 12, "ac": 12,
-                         "fortitude": 10, "reflex": 11, "says": "An iron gate is shut.",
+                "bars": {"what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
+                         "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
                          "broken": "The gate comes down."}}]}))
         made = page.request.post(f"{base}/api/story", data={
             "module": str(path), "seed": 5, "scripted": True, "fights": True}).json()["id"]
@@ -669,15 +672,15 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
             if on.is_visible() and on.is_enabled():
                 on.click()
             page.wait_for_timeout(250)
-        if not offer.count():
-            check.that(False, "a gated fight is offered on the board", page.url)
-            return
         offer.click()
-        end = page.locator("button:visible:enabled", has_text="End turn")
+        page.wait_for_url("**fight=*")
         page.locator("#tabletop").check()
-        _became(page, lambda: end.count() > 0 and _table(page).get("barriers", ""), 30000)
         _set_speed(page, "instant")
-        fight = page.url.split("fight=")[1].split("&")[0]
+        _became(page, lambda: end.count() > 0 and "barriers" in _table(page), 30000)
+        return page.url.split("fight=")[1].split("&")[0]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fight = gated(tmp, 900, 3)
         now = page.request.get(f"{base}/api/encounter/{fight}").json()
         gate = next((a for a in now["actors"] if a["mini"]["shape"] == "gate"), None)
         chips = [c.get_attribute("data-actor") for c in page.locator("#order .unit").all()]
@@ -688,6 +691,10 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         check.that(gate is not None and gate["id"] not in chips
                    and len(chips) == len(now["actors"]) - 1,
                    "and has no place in the turn order", str(chips))
+        page.locator("#tabletop").uncheck()
+
+        fight = gated(tmp, 1, 6)
+        log = page.locator("#log")
 
         def fell() -> bool:
             asked = page.request.get(f"{base}/api/encounter/{fight}").json()
@@ -701,7 +708,6 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
             return False
 
         broke = _became(page, fell, 60000)
-        log = page.locator("#log")
         check.that(broke and _became(page, lambda: _table(page).get("barriers") == ""
                                      and "gate breaks" in log.inner_text(), 20000)
                    and not re.search("gate (dies|is (dead|dying|prone|unconscious))",
