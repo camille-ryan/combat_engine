@@ -107918,6 +107918,16 @@ def a_river_carries_whoever_is_in_it(out: Result) -> None:
     dry = begins(world, me)
     out.that(swept == ((5, 1), 6) and dazed,
              "failing the check, three squares down the river, hurt and dazed", f"{swept}")
+    world, *_ = _board()
+    for eid in combatants(world):
+        put(world, eid, (3 + eid % 9, 1))
+    water = world.need(dg.lay(world, (dg.read(RIVER, "x", []),), 3)[0], Zone).squares
+    for eid in combatants(world):
+        near = distance(world.need(eid, Position).square, min(
+            water, key=lambda sq: distance(sq, world.need(eid, Position).square)))
+        if world.need(eid, Side).team is Team.PC:
+            out.that(near > 1 and len(water) > 20,
+                     "a party that stands where the water would be starts beside it", f"{near}")
     out.that(dry == ((2, 7), 0) and not is_(world, me, Condition.DAZED),
              "the daze is over as their next turn starts, and dry land is safe", f"{dry}")
     world, me, _ = wade((2, 1), 1)
@@ -113771,6 +113781,17 @@ def a_question_gets_the_note_that_answers_it(out: Result) -> None:
         out.that(sly.dm == [] and shifty.intents[0].says in bt.PUT_OFFS,
                  "what somebody hides is put off too, and never sent to the "
                  "writer", f"{sly.dm} {shifty.reaction}")
+        sly.playing.beats.append(shifty)
+        more = [shifty.intents[0].says]
+        for said in ("Why is the kitchen locked?", "Who carries your keys?",
+                     "Where do the barrels go?"):
+            made = sly.ask(said, pick=crime, reply='"Barrels."')
+            sly.playing.beats.append(made)
+            more.append(made.intents[0].says)
+        out.that(sorted(more) == sorted(bt.PUT_OFFS) and not any(
+            "do for it" in x for x in bt.PUT_OFFS),
+            "and in other words each time, while there are any, and never as a bargain "
+            "nobody can close", f"{more}")
 
         plain = Game()
         plain.ask("Odrick sent us.")
@@ -143528,6 +143549,50 @@ def every_other_roll_shows_a_player_words_too(out: Result) -> None:
                                  for w in words.values()),
              "a conversation's roll says who, with what, and how close",
              f"{words}")
+    went = beat_mod.Ruling(slot=0, name="Ansel", affordance="finish-it", won=True)
+    said = [run_mod.told_ruling(went, w) for w in (
+        "go in; enter the hall", "is he hiding something; read the old man", "why is he so?")]
+    out.that(said == ["Ansel chooses to go in.", "Ansel chooses to read the old man.",
+                      "Ansel goes ahead."],
+             "and what needs no roll is told as what is done, not as a label or a question",
+             f"{said}")
+
+    # -- what a roll earned is told once, and in a sentence. #2224 -----------
+    class Tells(Tries):
+        """`repeats` is whether what stands above the roll has it already."""
+
+        repeats = True
+
+        def react(self, *a, **kw):  # noqa: ANN002, ANN003, ANN202
+            return "He nods. The servant died of snakebite." if self.repeats else "He nods."
+
+    asks = {"id": "calm", "skill": "nature", "dc": 1, "win": "the servant died of snakebite",
+            "what": "is he hiding something; look at the servant"}
+    module = mod.parse({"id": "probe", "party_level": 2, "party_size": 4, "start": "s",
+                        "scenes": [{"id": "s", "name": "S", "brief": "x", "exits": [],
+                                    "kind": "roleplay", "affordances": [asks]}]},
+                       Path("<driver>"))
+    times = {}
+    for repeats in (True, False):
+        teller = Tells(scripted=False)
+        teller.repeats = repeats
+        campaign = run_mod.begin(module, seed=1)
+        campaign.control = ["ai"] * 4
+        made = run_mod.step(campaign, module, record=False, director=teller)
+        times[repeats] = [ln.shown.strip() or str(ln).strip() for ln in made.lines
+                          if "snakebite" in str(ln) + ln.shown]
+    out.that(times[True] and all(t.startswith("He nods") for t in times[True])
+             and "The servant died of snakebite." in times[False],
+             "what a roll earned is told as a sentence, and not again if it was just told",
+             f"{times}")
+    playing = beat_mod.Playing(scene=module.scene("s"))
+    beat = beat_mod.Beat(n=1, situation="", intents=[], rulings=[beat_mod.Ruling(
+        slot=0, name="Ansel", affordance="calm", won=True, fact=asks["win"])])
+    besides = beat_mod._besides(playing, beat)
+    out.that(besides == ["Ansel tries to look at the servant.",
+                         "The servant died of snakebite."],
+             "and what a friend tries is a deed, also when the page's first words are a "
+             "question", f"{besides}")
     for line in boards["a puzzle"]:
         total = int(str(line).rsplit(" ", 1)[1])
         hard = int(re.findall(r"DC (\d+)", str(line))[0])

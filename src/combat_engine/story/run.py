@@ -2019,9 +2019,12 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # becomes a harmless restatement instead of a lost payoff.
         for ruling in made.rulings:
             if ruling.affordance != "none":
-                step.say(str(ruling), "roll", f"  {told_ruling(ruling)}")
-                if ruling.fact and not ruling.exit:
-                    step.say(f"    {ruling.fact}", "dm")
+                step.say(str(ruling), "roll", "  " + told_ruling(ruling, next(
+                    (a.what for a in scene.affordances if a.id == ruling.affordance), "")))
+                # Not again, where what stands above was written by code and has it.
+                fact = beat_mod.sentence(ruling.fact) if ruling.fact else ""
+                if fact and not ruling.exit and fact not in (made.reaction or ""):
+                    step.say(f"    {ruling.fact}", "dm", f"    {fact}")
         # After the reaction, because it is the scene closing rather than
         # anybody answering. The DM is not given it -- #807.
         if made.exit_line:
@@ -2697,10 +2700,12 @@ def _went(total: int, dc: int, won: bool) -> str:
     return "only just fails" if close else "gets nowhere"
 
 
-def told_ruling(ruling: beat_mod.Ruling) -> str:
-    """One thing somebody tried in a conversation, in plain words. #1932."""
+def told_ruling(ruling: beat_mod.Ruling, what: str = "") -> str:
+    """One thing somebody tried in a conversation, in plain words. #1932. `what` is the
+    affordance's own words, for one that needs no roll."""
     if ruling.roll is None:
-        return f"{ruling.name}: {ruling.affordance.replace('-', ' ')}"
+        did = beat_mod.deed(what)
+        return f"{ruling.name} chooses to {did}." if did else f"{ruling.name} goes ahead."
     return (f"{ruling.name} tries {ruling.skill} and "
             f"{_went(ruling.roll.total, ruling.dc, ruling.won)}.")
 

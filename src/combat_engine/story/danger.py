@@ -246,6 +246,11 @@ def _spots(world: World, danger: Danger, pick: Random,
                       ) - world.grid.blocking
     room = floor if danger.position == EVERYWHERE else (
         area(world, danger.position) & floor)
+    if danger.drift:
+        # A party comes to a river on its bank or its bridge. #2227.
+        room -= spread({sq for eid in combatants(world)
+                        if world.need(eid, Side).team is Team.PC
+                        for sq in squares(world, eid)}, 1)
     if not danger.size:
         return [(room, room)] if room else []
     out = []
