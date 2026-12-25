@@ -87,6 +87,8 @@ from . import danger as danger_mod
 from . import doors as doors_mod
 from . import formation as formation_mod
 from . import table as table_mod
+from . import thrown as thrown_mod
+from . import unquiet as unquiet_mod
 from . import xp as xp_mod
 from .beat import asks_to_rest
 from .cast_list import biggest, resolve
@@ -120,9 +122,10 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .quits import Guest, Quitting
+from .quits import Guest, Part, Quitting
 from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
+from .rite import Working
 from .save import Campaign, Finished, Persona
 from .seat import Seat, Way
 from .standing import stand
@@ -373,6 +376,12 @@ class Step:
     #: could not be afforded makes no roll at all, so counting rolls
     #: cannot answer "did the party get through it".
     obstacles_open: list[str] = field(default_factory=list)
+    #: What was turned on whoever was there: the round, its name, and how many
+    #: it came down on. #2165.
+    thrown: list[tuple[int, str, int]] = field(default_factory=list)
+    #: How far the scene's `rite` got, and whether the party put an end to it.
+    rite: int = 0
+    rite_broken: bool = False
     #: How the fight went, one phrase from `beat.FIGHTS`. Empty for any
     #: scene that is not a fight. #943.
     aftermath: str = ""
@@ -490,6 +499,8 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         quests={},
         without={}, encounters=0, rests=0, parcels=0, looted=[], denied=False,
         aftermath="",
+        # Each names a scene of the book, or counts its scenes.
+        camps=[], uneasy="", unquiet={}, put_off="", fork="",
     )
 
 
@@ -1205,6 +1216,11 @@ def _fight(
             w.worth and w.when is None and max(w.at, w.until) > world.round
             and coming(i) for i, w in enumerate(dressed.waves)))
     quitting.attach()
+    working = Working(scene.rite, lambda line, shown: step.say(
+        line, "scene", shown) if shown else step.notes.append(line)
+        ) if scene.rite else None
+    if working is not None:
+        step.say(working.rite.says, "scene")
     if dressed.waves:
         # `turned` first: the last of them falling may be what brings more.
         world.bus.on(TurnEnd, turned, late=True)
@@ -1247,6 +1263,8 @@ def _fight(
     #: neither. `#1837`.
     obstacle_run: dict[int, int] = {}
     obstacle_open: set[int] = set()
+    #: How many of a skill's `throws` are used up.
+    loose: dict[str, int] = {}
     if scene.in_combat_challenge or scene.obstacles:
         # **One table for both mechanisms.** `borrow` maps the party's
         # sheets onto board eids and both need that mapping; borrowing
@@ -1292,7 +1310,7 @@ def _fight(
             break
         if fighting is not None and floor is not None and not fighting.over:
             _in_combat_try(encounter, fighting, floor, actor, step,
-                           standards, challenge_said, campaign, seat)
+                           standards, challenge_said, campaign, seat, loose)
             if fighting.won:
                 for one in quench:
                     if (held := world.get(one, Ident)) is None:
@@ -1307,8 +1325,12 @@ def _fight(
             _obstacle_try(encounter, scene, floor, actor, step,
                           standards, obstacle_run, obstacle_open,
                           still=bool(to_come()), nobody_else=nobody_else,
-                          seat=seat)
+                          all_stop=quitting.all_stop,
+                          seat=seat, working=working)
         if not quitting.go(actor):
+            part = world.get(actor, Part)
+            if working is not None and part is not None:
+                working.go(world, encounter, actor, part.name)
             take_turn(world, encounter, actor, policy)
         encounter.advance()
 
@@ -1381,6 +1403,8 @@ def _fight(
             fallen[who.ref] = fallen.get(who.ref, 0) + 1
     # Gone is gone: one that ran or gave up is not here on a second visit.
     step.quit = list(quitting.ran)
+    if working is not None:
+        step.rite, step.rite_broken = working.done, working.broken
     for eid, ref in quitting.left.items():
         if eid not in guests:
             fallen[ref] = fallen.get(ref, 0) + 1
@@ -2736,6 +2760,7 @@ def _in_combat_try(
     said: set[str],
     campaign: Campaign,
     seat: Seat | None = None,
+    loose: dict[str, int] | None = None,
 ) -> None:
     """One character's challenge check on its own turn, paid in actions. `#922`.
 
@@ -2809,13 +2834,17 @@ def _in_combat_try(
     # **Not for a hero somebody plays**: the bound is ours and stands in for
     # choosing, and they choose. #2161.
     held = seat is not None and seat.holds(actor)
+    loose = {} if loose is None else loose
+    left = {t.skill: t.throws[loose.get(t.skill, 0):]
+            for t in run.scene.tries if t.throws}
     if not held and standards.get(encounter.world.round, 0) >= 1:
         affordable = affordable - {"standard"}
         if not affordable:
             return
-    skill = (_asked(seat, actor, run, floor, slot, affordable)
+    skill = (_asked(seat, actor, run, floor, slot, affordable, left, encounter.world)
              if seat is not None and held
-             else in_combat_pick(run, floor, slot, affordable))
+             else in_combat_pick(run, floor, slot, affordable,
+                                 [s for s, more in left.items() if not more]))
     if not skill:
         return
     cost = run.scene.action_for(skill)
@@ -2847,21 +2876,44 @@ def _in_combat_try(
         if meant and meant not in said:
             said.add(meant)
             step.say(f"    {meant}", "scene")
+    if made.rolled and made.success and left.get(made.skill):
+        # One is used up either way: the page says the hero may let it strike.
+        loose[made.skill] = loose.get(made.skill, 0) + 1
+        one = left[made.skill][0]
+        aim = thrown_mod.best(encounter.world, actor, one)
+        if aim is not None and aim.gain > 0:
+            _lets_go(encounter.world, one, aim, step)
+
+
+def _lets_go(world: World, one: thrown_mod.Thrown, aim: thrown_mod.Aim,
+             step: Step) -> None:
+    """It lands. The blows themselves are the fight's own lines. #2165."""
+    step.say(f"  {one.does.name}: let loose on {len(aim.foes)} foe(s) and "
+             f"{len(aim.friends)} friend(s)", "note", f"  {one.does.says}")
+    struck = thrown_mod.let_go(world, one, aim)
+    step.thrown.append((world.round, one.does.name, len(struck)))
 
 
 def _asked(seat: Seat, actor: int, run: challenge_mod.Running,
-           floor: table_mod.Table, slot: int, affordable: frozenset[str]) -> str:
+           floor: table_mod.Table, slot: int, affordable: frozenset[str],
+           left: dict[str, tuple[thrown_mod.Thrown, ...]], world: World) -> str:
     """Which skill the person playing this hero wants to try, or `""`. #2161."""
     open_ = [o for o in challenge_mod.offers(run, floor, slot)
              if o.kind in ("lead", "assist")
-             and run.scene.action_for(o.skill) in affordable]
+             and run.scene.action_for(o.skill) in affordable
+             and left.get(o.skill, True)]
     if not open_:
         return ""
+
+    def catches(skill: str) -> tuple[int, ...]:
+        aim = thrown_mod.best(world, actor, left[skill][0]) if left.get(skill) else None
+        return aim.foes + aim.friends if aim is not None and aim.gain > 0 else ()
+
     chosen = seat.offer(actor, [
         Way(next((t.what for t in run.scene.tries if t.skill == o.skill), "")
             or o.skill,
             run.scene.action_for(o.skill), o.skill, o.bonus,
-            o.dc - (run.pending_bonus if o.kind == "lead" else 0))
+            o.dc - (run.pending_bonus if o.kind == "lead" else 0), catches(o.skill))
         for o in open_])
     return "" if chosen is None else open_[chosen].skill
 
@@ -3008,7 +3060,9 @@ def _obstacle_try(
     opened: set[int],
     still: bool,
     nobody_else: Callable[[], None],
+    all_stop: Callable[[str, str], None],
     seat: Seat | None = None,
+    working: Working | None = None,
 ) -> None:
     """One character's go at an obstacle, paid in actions. `#1837`.
 
@@ -3049,6 +3103,10 @@ def _obstacle_try(
     for i, obstacle in enumerate(scene.obstacles):
         if i in opened or (obstacle.stops and not still):
             continue
+        if obstacle.breaks and (working is None or working.over):
+            continue
+        if obstacle.ends and (seat is None or not seat.holds(actor)):
+            continue
         # **A located obstacle is only workable from near it**, which is the
         # half `#1842` filed as missing: without this the party opens a
         # specific door from anywhere on the board. `reach` of 0 means
@@ -3081,13 +3139,31 @@ def _obstacle_try(
         if (obstacle.action == "standard"
                 and standards.get(encounter.world.round, 0) >= 1):
             continue
+        aim = None
+        if obstacle.throws:
+            aim = thrown_mod.best(encounter.world, actor, obstacle.throws)
+            asked = seat is not None and seat.holds(actor)
+            if aim is None or not (asked or aim.gain >= thrown_mod.WORTH):
+                continue
         want = obstacle.dc or printed_dc(
             scene.level or encounter.world.round)
         if seat is not None and seat.holds(actor) and seat.offer(actor, [Way(
                 obstacle.what, obstacle.action, obstacle.skill,
                 skills.modifier(encounter.world, actor, obstacle.skill)
-                if obstacle.skill else 0, want if obstacle.skill else 0)]) is None:
+                if obstacle.skill else 0, want if obstacle.skill else 0,
+                aim.foes + aim.friends if aim else ())]) is None:
             continue
+
+        def given(obstacle: Obstacle = obstacle, i: int = i,
+                  aim: thrown_mod.Aim | None = aim) -> None:
+            if obstacle.throws and aim is not None:
+                run_of[i] = 0
+                if obstacle.once:
+                    opened.add(i)
+                _lets_go(encounter.world, obstacle.throws, aim, step)
+            else:
+                _gives(obstacle, i, step, opened, nobody_else, all_stop, working)
+
         if not encounter.spend(actor, cost,
                                purpose=f"obstacle:{obstacle.skill or obstacle.what}"):
             step.obstacle_unaffordable += 1
@@ -3110,7 +3186,7 @@ def _obstacle_try(
             step.say(f"  {obstacle.what}: done, no roll{tally}", "roll",
                      f"  {obstacle.what[:1].upper()}{obstacle.what[1:]}{tally}.")
             if done:
-                _gives(obstacle, i, step, opened, nobody_else)
+                given()
             return
         got = skills.check(encounter.world, actor, obstacle.skill, want,
                            purpose=f"obstacle: {obstacle.what}")
@@ -3134,18 +3210,27 @@ def _obstacle_try(
                if got.success else "it holds."),
         )
         if done:
-            _gives(obstacle, i, step, opened, nobody_else)
+            given()
         # **One obstacle per turn.** A character who has paid a minor for a
         # lock has not thereby earned a free go at the wall beside it.
         return
 
 
 def _gives(obstacle: Obstacle, i: int, step: Step, opened: set[int],
-           nobody_else: Callable[[], None]) -> None:
+           nobody_else: Callable[[], None],
+           all_stop: Callable[[str, str], None],
+           working: Working | None = None) -> None:
     """It is done, and where it holds back arrivals nobody else comes. #2018."""
     opened.add(i)
     step.obstacles_open.append(obstacle.what)
-    if obstacle.stops:
+    if obstacle.ends:
+        nobody_else()
+        all_stop(f"The fight is over: {obstacle.what}.", obstacle.ends)
+    elif obstacle.breaks and working is not None:
+        working.broken = True
+        step.say(f"Broken, {working.rite.about}: {obstacle.what}.", "scene",
+                 obstacle.breaks)
+    elif obstacle.stops:
         nobody_else()
         step.say(f"Nobody else will come: {obstacle.what}.", "note",
                  "That stops them. Nobody else is coming.")
@@ -4091,7 +4176,13 @@ def search(campaign: Campaign, scene: Scene, made: Step) -> None:
     A miss is not printed, as in `look_round`: it would be a hint. It is on
     `Step.noticing`. Looking uses a board of its own, so it costs nothing.
     """
-    if not scene.finds or made.outcome == "lost":
+    if made.outcome == "lost":
+        return
+    if scene.rite is not None:
+        found = scene.rite.after[made.rite]
+        made.say(found, "scene")
+        _put_on_record(campaign, scene, scene.rite.about, found)
+    if not scene.finds:
         return
     table = None
     totals: dict[tuple[int, str], int] = {}
@@ -4117,6 +4208,18 @@ def search(campaign: Campaign, scene: Scene, made: Step) -> None:
         made.say(item.says, "scene")
         _put_on_record(campaign, scene, item.about, item.says,
                        told_by=tuple(saw))
+
+
+def _unfound(campaign: Campaign, module: Module) -> set[tuple[str, str]]:
+    """Every secret door the party has not found: its room, where it goes."""
+    out = set()
+    for scene in module.scenes.values():
+        for item in scene.finds:
+            held = campaign.told.find(item.about) if item.opens else None
+            if item.opens and not (
+                    held and item.says in [f.text for f in held.facts]):
+                out.add((scene.id, item.opens))
+    return out
 
 
 def _put_on_record(campaign: Campaign, scene: Scene, about: str, says: str,
@@ -4949,6 +5052,8 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
     """
     if campaign.finished or not campaign.party.sheets:
         return "There is nobody left to rest."
+    if here is None and campaign.put_off:
+        return "Not now. Something else comes first."
     if here is None:
         here = next((module.scenes[s] for s in reversed(campaign.visited)
                      if s in module.scenes), None)
@@ -4985,6 +5090,9 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
                or (_warning(campaign, here) if night else "")):
         made.outcome = "refused"
         made.say(f"No {'night' if night else 'short'} rest: {why}", "note", why)
+        return made
+    if not campaign.denied and _broken(campaign, module, here, made, night=night):
+        made.outcome = "broken"
         return made
     campaign.camps.append([len(campaign.visited), int(night)])
     if campaign.denied:
@@ -5026,6 +5134,30 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
     return made
 
 
+def _broken(campaign: Campaign, module: Module, here: Scene, made: Step, *,
+            night: bool) -> bool:
+    """Does something the page prints break this rest? #2029.
+
+    One that is only told leaves the party to lie down again, and that is
+    another throw. One that is played comes next: what the party was on its
+    way to waits in `put_off`, and so does a night it was having.
+    """
+    for i, table in enumerate(module.unquiet):
+        kept = campaign.unquiet.setdefault(str(i), {})
+        while True:
+            event, got = unquiet_mod.throw(
+                table, kept, here.id, night=night, been=campaign.visited,
+                seed=seed_for(campaign, here, "unquiet"))
+            if event is None:
+                break
+            made.say(f"Threw {got}: the rest is broken.", "note", event.says)
+            if event.scene:
+                campaign.put_off, campaign.scene = campaign.scene, event.scene
+                campaign.wants_rest = "night" if night else ""
+                return True
+    return False
+
+
 def _breather(campaign: Campaign, module: Module, made: Step, *,
               before: bool = False) -> None:
     """Whatever rest is owed between two scenes. #1981.
@@ -5034,6 +5166,8 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     when the party could not rest. That one is silent if it is refused: it
     was said as the last scene ended.
     """
+    if campaign.put_off and (before or made.outcome == "broken"):
+        return      # what broke the last one is still to be played
     wants, campaign.wants_rest = campaign.wants_rest, ""
     if campaign.finished or not campaign.party.sheets \
             or module.scene(campaign.scene).kind == "rest":
@@ -5179,6 +5313,37 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
     )
 
 
+def ways_on(campaign: Campaign, module: Module) -> tuple[doors_mod.Door, ...]:
+    """The doors to ask about now, the book's own first, or `()`. #2180.
+
+    Nothing to ask while what broke a rest is still to be played.
+    """
+    if not campaign.fork or campaign.put_off or campaign.finished:
+        return ()
+    return doors_mod.ways(module.scenes, module.scenes[campaign.fork],
+                          campaign.visited, _unfound(campaign, module))
+
+
+def take(campaign: Campaign, module: Module, to: str = "", *,
+         made: Step | None = None, owe: bool = False) -> Step:
+    """The party goes through a door: `Door.to`, or `""` for the book's way.
+
+    Raises `ValueError` for one that is not in `ways_on`. A new chapter begins
+    here, so what comes back may say that everybody has gained a level.
+    """
+    ways = ways_on(campaign, module)
+    if to and to not in {d.to for d in ways}:
+        raise ValueError(f"no door leads to {to!r} from here")
+    left = module.scenes.get(campaign.fork)
+    if made is None:
+        made = Step(scene=left or module.scenes[campaign.scene])
+    if ways and left is not None:
+        campaign.scene = made.next_id = to or ways[0].to
+        campaign.fork = ""
+        cross_chapter(campaign, module, left, made, owe)
+    return made
+
+
 def step(
     campaign: Campaign, module: Module, *,
     choice: str = "", choose: Chooser | None = None, record: bool = True,
@@ -5192,11 +5357,14 @@ def step(
     watch: Callable[[challenge_mod.Running], None] = lambda _run: None,
     seat: Seat | None = None,
     whither: doors_mod.Ask | None = None,
+    later: bool = False,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
 
     `whither` is asked once the scene is over and there is more than one way
-    on. None is the book's own order.
+    on. None is the book's own order. `later` leaves that question open for
+    `ways_on` and `take`, so the scene can be written down first: a player may
+    stop for the night there. #2180.
 
     `seat` plays the heroes a person holds in a fight. None is the computer
     for everybody.
@@ -5256,6 +5424,10 @@ def step(
         )
         return made
 
+    if ways_on(campaign, module):
+        # Nobody said which door, so it is the book's.
+        take(campaign, module, made=made, owe=owe)
+        made.next_id = ""
     _breather(campaign, module, made, before=True)
 
     # One line per paragraph. The read-aloud text an adventure prints is
@@ -5454,18 +5626,26 @@ def step(
     for note in loot.hand_over(campaign.party.sheets, scene.grants):
         made.say(note, "note")
 
+    hidden = _unfound(campaign, module)
     # Where next. A challenge routes on its result when the module says so;
     # everything else takes the named exit or the first one.
-    if made.next_id:
+    broke_a_rest = bool(campaign.put_off)
+    if broke_a_rest:
+        # And the party goes on as it was. #2029.
+        made.next_id, campaign.put_off = campaign.put_off, ""
+        free = False
+    elif made.next_id:
         # A roleplay scene left through an affordance's `leads_to`, which the
         # module wrote and the model could not have chosen.
         free = False
     elif scene.kind == "skill_challenge" and (scene.on_success or scene.on_failure):
         wanted = scene.on_success if made.outcome == "won" else scene.on_failure
-        made.next_id = wanted or module.next_of(scene, choice, campaign.visited)
+        made.next_id = wanted or module.next_of(
+            scene, choice, campaign.visited, hidden)
         free = not wanted
     else:
-        made.next_id = module.next_of(scene, choice, campaign.visited)
+        made.next_id = module.next_of(
+            scene, choice, campaign.visited, hidden)
         free = True
 
     # **The record the next scene is pitched from.** Appended after the
@@ -5485,13 +5665,15 @@ def step(
     # the displaced exit would need another piece of campaign state and a
     # rule for what happens when the timed scene has exits of its own,
     # which is more than the first version of this should decide. #965.
-    timed = _due(campaign, module, made)
+    # Not over what a broken rest put off, or that would be lost.
+    timed = "" if broke_a_rest else _due(campaign, module, made)
     if timed:
         made.next_id = timed
-    elif whither is not None and free and not choice and campaign.party.sheets:
-        ways = doors_mod.ways(module.scenes, scene, campaign.visited)
-        if len(ways) > 1:
-            made.next_id = module.next_of(scene, whither(ways), campaign.visited)
+    elif (later or whither is not None) and free and not choice \
+            and len(doors_mod.ways(
+                module.scenes, scene, campaign.visited, hidden)) > 1:
+        # The book's own way stands until somebody says another. #2180.
+        campaign.fork = scene.id
     # **A wiped party ends the campaign, and it did not.** `finished` is
     # `not campaign.scene`, and a *lost* fight still has exits -- so the
     # runner walked on to the next scene with nobody left, and the next
@@ -5519,10 +5701,12 @@ def step(
     # possible. Ending is the honest floor and strictly better than
     # raising.
     if not campaign.party.sheets:
-        made.next_id = None
+        made.next_id = ""
     # **Before the scene moves**, so the party that walks into the
     # chapter is the party the chapter was written for. `#1836`.
-    cross_chapter(campaign, module, scene, made, owe)
+    # At a fork that waits for `take`, which knows which room it will be.
+    if not broke_a_rest and not campaign.fork:
+        cross_chapter(campaign, module, scene, made, owe)
     campaign.scene = made.next_id
     # **Say why it ended, not just that it did.** `finished` is `not scene`,
     # so a module played out and a party wiped out were the same answer --
@@ -5541,6 +5725,10 @@ def step(
                 if paragraph.strip():
                     made.say(paragraph.strip(), "scene")
     _breather(campaign, module, made)
+    if whither is not None and (ways := ways_on(campaign, module)):
+        to = whither(ways)
+        take(campaign, module, to if to in {d.to for d in ways} else "",
+             made=made, owe=owe)
     if record:
         record_scene(campaign, made)
     campaign.note(

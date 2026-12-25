@@ -23766,6 +23766,13 @@ class Cast:
         asker = self._who(who) or self.me
         if worth_it is not None:
             default = bool(worth_it())
+        # Nobody to pay it: no question, and what the row prints beside the
+        # surge still comes. #2195.
+        if what in ("spend a healing surge", "spend a surge"):
+            health = self.world.get(asker, Health)
+            lent = health and self.world.get(health.surges_from, Health)
+            if health and health.surges <= 0 and not (lent and lent.surges > 0):
+                return default
         yes, no = f"yes, {what}", f"no, do not {what}"
         pool = [yes, no] if default else [no, yes]
         return self.world.decide(asker, "may", pool, what) == yes

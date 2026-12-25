@@ -87,6 +87,7 @@ let stream = null;
 let starts = 0;
 let lastSeq = -1;
 let lastNarration = -1;
+let lastTold = -1;
 let shownRound = null;
 let busy = false;
 // The newest state the server has sent, held back while the animator is
@@ -631,7 +632,9 @@ function freeformPower(s, p) {
  */
 function costPayable(s, cost) {
   const economy = s.economy || {};
-  return !(economy.spent || []).includes(cost) || Boolean((economy.buys || {})[cost]);
+  // `buys` is what each action that is left can pay for: a standard one buys a move too.
+  return !(economy.spent || []).includes(cost)
+    || Object.values(economy.buys || {}).some((what) => what.includes(cost));
 }
 
 /**
@@ -648,17 +651,18 @@ function movementRows(s) {
   const move = s.movement || {};
   const rows = [];
   const risky = (move.risky || []).length;
+  const traded = ((s.economy || {}).spent || []).includes("move") ? ", for your standard action" : "";
   rows.push([
     "Move",
     "walk",
     [...(move.free || []), ...(move.risky || [])],
-    risky ? `${risky} of them provoke` : "anywhere you can reach",
+    (risky ? `${risky} of them provoke` : "anywhere you can reach") + traded,
   ]);
   if ((move.run || []).length) {
-    rows.push(["Run", "run", move.run, "speed + 2, and you grant combat advantage"]);
+    rows.push(["Run", "run", move.run, `speed + 2, and you grant combat advantage${traded}`]);
   }
   if ((move.shift || []).length) {
-    rows.push(["Shift", "shift", move.shift, "one square, provokes nothing"]);
+    rows.push(["Shift", "shift", move.shift, `one square, provokes nothing${traded}`]);
   }
   return rows;
 }
@@ -1028,6 +1032,14 @@ function press(entry, byKey) {
   relight();
 }
 
+/** Why there is nothing to do but end the turn. A bar of grey icons alone looks broken. */
+function whyStopped(s) {
+  const me = (s.actors || []).find((a) => a.id === s.current);
+  const why = me && ["surprised", "stunned", "unconscious", "dying", "dominated"]
+    .find((c) => (me.conditions || []).includes(c));
+  return why ? `${me.label} is ${why} and can do nothing this turn. End the turn to go on.` : "";
+}
+
 function renderBar(s) {
   if (!el.bar) return;
   const economy = s.economy || {};
@@ -1042,7 +1054,7 @@ function renderBar(s) {
     // A question about the map is answered on the map.
     const onMap = answers.length > MANY_ANSWERS && answers.every((a) => (a.squares || []).length === 1);
     choices = {
-      prompt: withNames(s.pending.prompt) + (onMap ? " Click a lit square." : ""),
+      prompt: withNames(s.pending.prompt).replace(/([^.?!])$/, onMap ? "$1." : "$1") + (onMap ? " Click a lit square." : ""),
       answers: (onMap ? [] : answers).map((a) => ({
         label: withNames(a.label), squares: a.squares, onPick: () => answer(s.pending.chooser, a.index),
       })),
@@ -1057,6 +1069,8 @@ function renderBar(s) {
     };
   }
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
+  const stopped = mine && !choices && ending && s.options.length === 1 && whyStopped(s);
+  if (stopped) choices = { prompt: stopped, answers: [] };
   drawBar(el.bar, {
     who: s.current,
     entries: mine ? entriesOf(s, moves) : [],
@@ -1385,7 +1399,9 @@ function render() {
   const bits = [`Round ${s.round ?? "?"}`, `seed ${s.seed ?? "?"}`, `#${s.seq ?? 0}`];
   if (s.status === "finished") {
     bits.push(
-      s.winner ? `${s.winner} wins in ${s.rounds ?? s.round ?? "?"} rounds` : "finished",
+      s.winner
+        ? `${s.winner === "pc" ? "the party" : "the foes"} won in ${s.rounds ?? s.round ?? "?"} rounds`
+        : "finished",
     );
     el.turn.textContent = "Encounter over";
     el.turn.className = "turn over";
@@ -1531,6 +1547,17 @@ function connect() {
       appendNarration(JSON.parse(e.data));
     } catch (err) {
       console.warn("bad narration payload", err, e.data);
+    }
+  });
+
+  stream.addEventListener("told", (e) => {
+    try {
+      const { n, text } = JSON.parse(e.data);
+      if (n <= lastTold) return; // said again on a reconnect
+      lastTold = n;
+      appendLog(div("narration told", text));
+    } catch (err) {
+      console.warn("bad story line", err, e.data);
     }
   });
 
@@ -1705,7 +1732,7 @@ async function openEncounter(encounterId) {
     return;
   }
   lastSeq = -1;
-  lastNarration = -1;
+  lastNarration = lastTold = -1;
   shownRound = null;
   // Everything already in the log happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one
@@ -1797,7 +1824,7 @@ async function start(again = null) {
     return;
   }
   lastSeq = -1;
-  lastNarration = -1;
+  lastNarration = lastTold = -1;
   shownRound = null;
   // Everything already in the log happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one

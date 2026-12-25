@@ -2908,8 +2908,10 @@ def _die(world: World, eid: int) -> None:
 
     # A third failed death save kills above the line, and `query.alive` reads
     # nothing but hit points. #2193.
-    health = world.need(eid, Health)
-    health.hp = min(health.hp, health.dying_at)
+    # A wall takes itself off the board as it drops, and is not here now.
+    health = world.get(eid, Health)
+    if health is not None:
+        health.hp = min(health.hp, health.dying_at)
     riders = list(world.relations.targets(Relation.RIDDEN_BY, eid))
     world.bus.emit(Died(actor=eid))
     world.effects.bereave(eid, "died")

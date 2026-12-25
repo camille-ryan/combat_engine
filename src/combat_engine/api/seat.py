@@ -233,6 +233,12 @@ class Seat:
         for n, each in enumerate(alike, 1):
             wire.known_as(each, _one_of(name, n if len(alike) > 1 else 0))
 
+    def tell(self, words: str) -> None:
+        """A line of the story's, put in the board's log where it belongs."""
+        fight = self.fight
+        if fight is not None and not fight.over and words.strip():
+            fight.told.append((len(fight.world.bus.log), words.strip()))
+
     def holds(self, actor: int) -> bool:
         return (self.fight is not None and self.fight.by_hand
                 and actor in self.fight.mine)

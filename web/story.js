@@ -36,7 +36,7 @@ const $ = (id) => document.getElementById(id);
 
 // -- settings, beside the fight page's own localStorage keys ---------------
 
-const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted", fights: "dnd4e.fights" };
+const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted", fights: "dnd4e.fights", death: "dnd4e.death" };
 
 /** What each choice at the inn is called on its button. A person's says who they are. */
 const INN = {
@@ -57,6 +57,7 @@ function loadSettings() {
   $("opt-god").checked = readSetting(KEYS.god);
   $("opt-scripted").checked = readSetting(KEYS.scripted);
   $("opt-fights").checked = readSetting(KEYS.fights);
+  $("opt-death").value = localStorage.getItem(KEYS.death) === "companion" ? "companion" : "end";
 }
 
 // -- drawing ---------------------------------------------------------------
@@ -75,10 +76,21 @@ function addLines(lines) {
   box.scrollTop = box.scrollHeight;
 }
 
+const unhurt = (hero) => hero.hp === null || hero.hp >= hero.hp_max;
+
+/** How a hero is holding up, in words. */
+function heroSays(hero) {
+  const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  return hero.dead ? "dead" : [
+    unhurt(hero) ? "unhurt" : `${hero.hp} of ${hero.hp_max} hit points`,
+    hero.surges === null ? "all healing surges" : count(hero.surges, "healing surge"),
+    ...(hero.items ? [count(hero.items, "item")] : []),
+  ].join(", ");
+}
+
 /** One hero: a name, a bar, and the numbers in words. */
 function heroChip(hero) {
-  const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
-  const whole = hero.hp === null || hero.hp >= hero.hp_max;
+  const whole = unhurt(hero);
   const chip = document.createElement("div");
   chip.className = `hero${hero.dead ? " hero-dead" : ""}`;
   const name = document.createElement("b");
@@ -90,11 +102,7 @@ function heroChip(hero) {
   full.style.width = `${whole ? 100 : Math.max(0, (100 * hero.hp) / hero.hp_max)}%`;
   bar.append(full);
   const says = document.createElement("span");
-  says.textContent = hero.dead ? "dead" : [
-    whole ? "unhurt" : `${hero.hp} of ${hero.hp_max} hit points`,
-    hero.surges === null ? "all healing surges" : count(hero.surges, "healing surge"),
-    ...(hero.items ? [count(hero.items, "item")] : []),
-  ].join(", ");
+  says.textContent = heroSays(hero);
   chip.append(name, bar, says);
   return chip;
 }
@@ -105,7 +113,9 @@ function drawChoices(asked) {
   const level = asked && asked.kind === "level";
   const check = asked && asked.kind === "try";
   const fight = asked && asked.kind === "fight";
-  const on = Boolean(asked) && (hero || level || check || fight || asked.kind === "choose");
+  const door = asked && asked.kind === "door";
+  const heir = asked && asked.kind === "heir";
+  const on = Boolean(asked) && (hero || level || check || fight || door || heir || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
   const now = on ? JSON.stringify([asked, state.fight]) : "";
@@ -113,7 +123,7 @@ function drawChoices(asked) {
   state.choices = now;
   if (!on) return;
   $("choosing-prompt").textContent = !fight ? asked.prompt
-    : state.fight.over ? "The fight is over." : "A fight! Your heroes are waiting for you.";
+    : state.fight.over ? "The fight is over." : `A fight! ${state.few ? "Your hero is" : "Your heroes are"} waiting for you.`;
   const button = (words, more, act, mini) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -141,8 +151,31 @@ function drawChoices(asked) {
     $("choices").replaceChildren(...(state.fight.over
       ? [button("Go on with the story", "", () => answer({ pick: 0 })),
         button("Look at the board", "See how it ended.", board)]
-      : [button("Play the fight", "Move your heroes on the board.", board),
+      : [button("Play the fight", state.few ? "Move your hero on the board." : "Move your heroes on the board.", board),
         button("Play it for me", "The computer fights the rest of it.", () => answer({ pick: 1 }))]));
+    return;
+  }
+  if (door) {
+    const ways = (back) => asked.options.map((o, i) => [o, i]).filter(([o]) => o.back === back)
+      .map(([o, i]) => button(o.says[0].toUpperCase() + o.says.slice(1), "", () => answer({ pick: i })));
+    const behind = ways(true);
+    if (behind.length) {
+      const head = document.createElement("h3");
+      head.textContent = "Go back to";
+      behind.unshift(head);
+    }
+    const hint = document.createElement("p");
+    hint.className = "choices-hint";
+    hint.textContent = "Pick first. You can still rest, or stop for the night, before you go in.";
+    $("choices").replaceChildren(...ways(false), ...behind, hint);
+    return;
+  }
+  if (heir) {
+    $("choices").replaceChildren(...asked.options.map((o, i) => {
+      const said = heroSays(state.heroes[o.slot]);
+      return button(o.name[0].toUpperCase() + o.name.slice(1),
+        `${said[0].toUpperCase()}${said.slice(1)}.`, () => answer({ pick: i }), o.mini);
+    }));
     return;
   }
   if (check) {
@@ -235,6 +268,8 @@ function draw(st) {
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
   drawTally(st.challenge);
   state.fight = st.fight;
+  state.heroes = st.heroes;
+  state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
   drawRests(st.rests);
   const asking = Boolean(st.asking);
@@ -251,8 +286,10 @@ function draw(st) {
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || st.asking.kind !== "say";
   $("over").hidden = !st.over || asking;
-  $("over").textContent = st.ended === "wiped"
-    ? "The adventure is over. None of the heroes lived." : "The adventure is over.";
+  $("over").textContent = {
+    wiped: "The adventure is over. None of the heroes lived.",
+    hero: "Your hero is dead. The story is over.",
+  }[st.ended] || "The adventure is over.";
   const onward = st.over && !asking && st.ended === "module";
   $("next").hidden = !onward;
   if (onward && !state.offered) offerNext(st);
@@ -310,12 +347,14 @@ async function start() {
     god: $("opt-god").checked,
     scripted: $("opt-scripted").checked,
     fights: $("opt-fights").checked,
+    on_death: $("opt-death").value,
     heroes: $("opt-heroes").value === "ready" ? "ready" : "own",
     group: $("opt-heroes").value.startsWith("group:") ? $("opt-heroes").value.slice(6) : "",
   };
   writeSetting(KEYS.god, body.god);
   writeSetting(KEYS.scripted, body.scripted);
   writeSetting(KEYS.fights, body.fights);
+  localStorage.setItem(KEYS.death, body.on_death);
   $("start-why").textContent = "";
   let st;
   try {

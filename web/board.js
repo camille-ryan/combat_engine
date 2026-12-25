@@ -72,7 +72,7 @@ export function hpFraction(actor) {
 
 export function shortLabel(label) {
   const words = String(label).trim().split(/\s+/);
-  if (words.length === 1) return words[0].slice(0, 6);
+  if (words.length === 1) return words[0].length > 8 ? words[0].slice(0, 6) : words[0];
   return words
     .map((w) => w[0])
     .join("")
@@ -253,7 +253,8 @@ export function renderOrder(s) {
     const chip = div(`unit side-${a.side || "npc"}`);
     chip.dataset.actor = a.id;
     if (a.is_current) chip.classList.add("current");
-    if (down) chip.classList.add("dead");
+    // A hero at 0 may still get up.
+    if (down) chip.classList.add(a.side === "pc" && !a.dead ? "dying" : "dead");
 
     chip.appendChild(div("unit-face", shortLabel(a.label || a.id)));
 

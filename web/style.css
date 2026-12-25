@@ -685,6 +685,13 @@ main {
 .unit.dead {
   opacity: 0.45;
 }
+.unit.dying {
+  opacity: 0.75;
+}
+.unit.dying .unit-name::after {
+  content: " (down)";
+  color: #e07a5f;
+}
 .unit.dead .unit-name {
   text-decoration: line-through;
 }
@@ -1235,6 +1242,9 @@ main {
   line-height: 1.5;
   color: var(--ink);
 }
+
+/* A story's own words, in the log of its fight. */
+.told { margin: 0.3rem 0; padding-left: 0.6rem; border-left: 3px solid var(--warn); font-style: italic; }
 
 /* Round headings come off the narration frame's `round`, because the raw
    `round_started` line is hidden with the rest of them and it was the only
@@ -1867,6 +1877,9 @@ body.tabletop:not(.replay-page):not(.with-list) main {
   height: 2.4rem;
   border-radius: 5px;
 }
+/* The dice still roll. A moment's grace, so a quick turn does not flicker. */
+.bar .bar-icon, .bar .bar-open, .bar .bar-end { transition: opacity 0.1s; }
+.bar.busy .bar-icon, .bar.busy .bar-open, .bar.busy .bar-end { opacity: 0.5; cursor: progress; transition-delay: 0.25s; }
 .bar-waiting {
   align-self: center;
   color: #d8c3a3;
@@ -2086,6 +2099,8 @@ body.tabletop:not(.replay-page) .table-stage {
 .choosing { --card: #f1e7d3; --card-ink: #2c241d; padding: 1rem; color: #f1e7d3; background: #2e2620; border-radius: 8px; }
 .choosing p { margin: 0 0 0.8rem; font-size: 1.1rem; font-weight: 700; }
 #choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.7rem; }
+#choices .choices-hint { grid-column: 1 / -1; margin: 0; font-size: 0.9rem; font-weight: 400; opacity: 0.8; }
+#choices h3 { grid-column: 1 / -1; margin: 0.4rem 0 0; font-size: 0.95rem; font-weight: 600; }
 .tally { display: flex; flex-wrap: wrap; gap: 0.4rem 2rem; margin-bottom: 0.6rem; padding: 0.6rem 1rem; color: #f1e7d3; background: #2e2620; border-radius: 8px; }
 .tally > div { display: flex; align-items: center; gap: 0.6rem; }
 .tally[hidden] { display: none; }

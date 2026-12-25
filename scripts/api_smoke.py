@@ -817,6 +817,13 @@ def check_stream(server: Server, check: Checks, eid: str) -> list[dict]:
     check.that(
         all(n.get("text") for n in narration), "every sentence has words in it"
     )
+    # A page that is behind the fight was told every line in the round the fight had got to.
+    starts = [e["seq"] for e in events if e["kind"] == "round_start"]
+    late = [(n["seq"], n["round"]) for n in narration
+            if n["round"] != max(1, sum(s <= n["seq"] for s in starts))]
+    check.that(len(starts) > 1 and not late,
+               "every sentence is told in the round it happened in",
+               f"{len(starts)} rounds, {len(late)} wrong, {late[:3]}")
     if narration:
         print(f"        e.g. {narration[min(3, len(narration) - 1)]['text'][:66]}")
     return events

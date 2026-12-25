@@ -92,6 +92,10 @@ export function entriesOf(s, moves) {
   for (const b of s.basics || []) {
     if (!kinds.has(b.kind)) add(b.kind, b.label, b.text, b.reason, { pick: { options: [] } });
   }
+  // Some heroes fight with nothing but a plain attack. It is not hidden from them.
+  if (!entries.some((e) => e.power && e.group === "attacks" && e.out)) {
+    for (const e of entries) if (e.power && e.power.basic && !elsewhere(e.power)) e.out = true;
+  }
   // By how often they can be used. Never by what is usable now, so an icon keeps its
   // place and its key all fight.
   const often = (e) => (e.power ? ["at-will", "encounter", "recharge", "daily"].findIndex((u) => e.usage.startsWith(u)) : 9);
@@ -164,6 +168,7 @@ export function drawBar(host, options) {
   const { who, entries, busy, waiting, choices, spent, end, onLight } = options;
   if (who !== openFor) closeTray();
   clear(host);
+  host.classList.toggle("busy", Boolean(busy));
   if (choices) {
     const row = div("bar-choices");
     row.appendChild(div("bar-prompt", choices.prompt));
