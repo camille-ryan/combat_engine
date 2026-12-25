@@ -1677,6 +1677,13 @@ body.tabletop:not(.replay-page) main {
 .next-adventure .settings-note { flex-basis: 100%; margin-left: 0; }
 .settings-panel { border: 1px solid #444; padding: 1rem; margin: 1rem 0; }
 .settings-panel label { display: block; margin: .4rem 0; }
+.kept-list { display: grid; gap: .4rem; max-height: 17rem; overflow-y: auto; }
+.kept-list a {
+  display: grid; gap: .15rem; padding: .5rem .8rem; color: var(--ink); text-decoration: none;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
+}
+.kept-list a:hover, .kept-list a:focus-visible { border-color: var(--pc); }
+.kept-list span { font-size: .85rem; opacity: .75; }
 .settings-note { opacity: .7; font-size: .8rem; margin: .2rem 0 .8rem 1.4rem; }
 .settings-buttons { margin-top: .8rem; display: flex; gap: .5rem; }
 

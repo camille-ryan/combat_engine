@@ -669,7 +669,21 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.evaluate("localStorage.removeItem('dnd4e.fights')")
 
     # What a hero's death does is the player's to say. The start is caught on its way.
+    was = re.search(r"story=([0-9a-f]{12})", page.url)
     page.goto(base + "/story.html")
+    link = page.locator(f'#kept-list a[href$="{was[1] if was else "-"}"]')
+    check.that(_became(page, lambda: link.count() == 1)
+               and "Last played" in link.inner_text() and "NaN" not in link.inner_text(),
+               "a story whose tab was closed is on the start page",
+               str(page.locator("#kept-list a").all_inner_texts())[:300])
+    if link.count():
+        link.click()
+        check.that(_became(page, lambda: page.locator(".line").count() > 0),
+                   "and goes on from there", page.url)
+        page.click("#settings-open")
+        check.that(_became(page, lambda: page.locator("#kept-list a").count() > 0)
+                   and link.count() == 0, "and is not offered while it is open")
+        page.goto(base + "/story.html")
     first = page.locator("#opt-death").input_value()
     sent: list[dict] = []
 

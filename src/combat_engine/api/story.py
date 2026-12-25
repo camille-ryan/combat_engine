@@ -44,6 +44,7 @@ import threading
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -216,6 +217,38 @@ def reopen(story_id: str, *,
 
 
 _REOPENING = threading.Lock()
+
+
+def kept() -> list[dict[str, Any]]:
+    """The stories there are to go back to, the last one played first. #2243.
+
+    One nobody has joined yet holds nothing to lose, and is left out. So is one that can't
+    be read, or whose adventure is gone.
+    """
+    found = []
+    for path in sorted(KEPT.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            raw = json.loads(path.read_text())
+            module, campaign = _shelved(raw["path"]), raw["campaign"]
+            sheets, people = campaign["party"], campaign["personas"]
+            heroes = [people[i]["name"] if i < len(people) and people[i]["name"]
+                      else s["cls"].capitalize() for i, s in enumerate(sheets)]
+            scene = module.scenes.get(campaign["scene"] or "")
+            when = path.stat().st_mtime
+        except (OSError, ValueError, KeyError, TypeError, ModuleError):
+            continue
+        if heroes:
+            found.append({
+                "id": path.stem, "adventure": module.id, "heroes": heroes, "when": when,
+                "scene": scene.name if scene and not raw["gathering"] else "",
+                "over": bool(raw["over"])})
+    return found
+
+
+@cache
+def _shelved(path: str) -> Module:
+    """For its scenes' names only. A story itself loads its own."""
+    return load(Path(path))
 
 
 def start(module_path: str, *, seed: int = 0, god: bool = False,

@@ -482,6 +482,7 @@ async function resume(id) {
     return;
   }
   $("settings").hidden = false;
+  listKept();
   if (res.status === 404) $("start-why").textContent = "That story is gone. Only the newest 30 are kept.";
 }
 
@@ -513,6 +514,23 @@ async function answer(body) {
 /** The hero takes the suggestions for the level. */
 async function leaveIt() {
   await go("hero");
+}
+
+/** The stories to go back to, the last one played first. #2243. */
+async function listKept() {
+  const res = await fetch("/api/stories");
+  const found = (res.ok ? await res.json() : []).filter((k) => k.id !== state.id);
+  $("kept").hidden = !found.length;
+  $("kept-list").replaceChildren(...found.map((k) => {
+    const link = document.createElement("a");
+    const [name, says] = [document.createElement("b"), document.createElement("span")];
+    link.href = `./story.html?story=${k.id}`;
+    name.textContent = k.scene && !k.over ? `${k.adventure}: ${k.scene}` : k.adventure;
+    const when = new Date(k.when * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    says.textContent = `${k.over ? "Finished. " : ""}${k.heroes.join(", ")}. Last played ${when}.`;
+    link.append(name, says);
+    return link;
+  }));
 }
 
 const adventure = (f) => new Option(`${f.id} (level ${f.level})`, f.module);
@@ -566,7 +584,7 @@ async function advance() {
 
 // -- wiring ----------------------------------------------------------------
 
-$("settings-open").addEventListener("click", () => { $("settings").hidden = false; });
+$("settings-open").addEventListener("click", () => { $("settings").hidden = false; listKept(); });
 $("settings-close").addEventListener("click", () => { $("settings").hidden = true; });
 $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
@@ -588,7 +606,10 @@ onRestart({
 });
 const known = new URLSearchParams(location.search).get("story");
 if (known) resume(known);
-else $("settings").hidden = false;
+else {
+  $("settings").hidden = false;
+  listKept();
+}
 fetch("/api/adventures").then((res) => (res.ok ? res.json() : [])).then((found) => {
   const chosen = $("opt-module").value;
   if (found.length) $("opt-module").replaceChildren(...found.map(adventure));

@@ -48,8 +48,12 @@ exercised. Seconds to run, so `check.py` runs them every time.
 from __future__ import annotations
 
 import argparse
+import atexit
+import os
 import re
+import shutil
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Collection, Iterator, Sequence
 from pathlib import Path
@@ -58,6 +62,12 @@ from typing import TYPE_CHECKING, Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
+
+# The stories played here, away from the ones somebody is playing: only the newest 30
+# are kept. Set before anything of `api/` is imported, which reads it once.
+if "CE_OPEN" not in os.environ:
+    os.environ["CE_OPEN"] = tempfile.mkdtemp(prefix="drivers-stories-")
+    atexit.register(shutil.rmtree, os.environ["CE_OPEN"], ignore_errors=True)
 
 # **The registry, filled once at import, and this is the only
 # module-level import of `src/` in the file.** It is legal exactly here
@@ -104637,6 +104647,48 @@ def every_monster_has_a_picture(out: Result) -> None:
              "every monster has a line in mini_shapes.tsv", f"{len(refs)} {bare[:20]}")
 
 
+def a_kept_story_is_listed_to_go_back_to(out: Result) -> None:
+    """The start page lists the stories kept, the last one played first. #2243."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import save as saves
+
+    out.that(wire.KEPT != saves.SAVES / "open",
+             "what is played here is not kept among the player's own stories", str(wire.KEPT))
+    with tempfile.TemporaryDirectory() as tmp, patch.object(wire, "KEPT", Path(tmp) / "open"):
+        out.that(wire.kept() == [], "nothing kept, nothing listed")
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "two-rooms", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "rest", "name": "The First Room", "exits": ["b"]},
+                {"id": "b", "kind": "rest", "name": "The Second Room", "exits": []}]}))
+        first, second = (wire.start(str(path), seed=n) for n in (1, 2))
+        second.campaign.scene = "b"
+        wire.keep(second)
+        empty = wire.start(str(path), seed=3, heroes="own")
+        at = {first.id: 300, second.id: 200, empty.id: 400}
+        for one, when in at.items():
+            os.utime(wire.KEPT / f"{one}.json", (when, when))
+        (wire.KEPT / "broken.json").write_text("{")
+        got = wire.kept()
+        out.that([g["id"] for g in got] == [first.id, second.id],
+                 "the last one played comes first, and one with no hero yet or that can't "
+                 "be read is left out", str(got)[:400])
+        out.that([(g["adventure"], g["scene"], g["over"], len(g["heroes"])) for g in got]
+                 == [("two-rooms", "The First Room", False, 4),
+                     ("two-rooms", "The Second Room", False, 4)]
+                 and all(h[:1].isupper() for g in got for h in g["heroes"]),
+                 "with its adventure, the scene it is at, and its heroes", str(got)[:400])
+        first.over = True
+        wire.keep(first)
+        out.that([g["over"] for g in wire.kept()] == [True, False],
+                 "and whether it is finished", str(wire.kept())[:300])
+
+
 def the_board_marks_where_a_task_can_be_done(out: Result) -> None:
     """A lever at the far end of the room is marked on the board, on the turn of the
     player's own hero, with how to come to use it. #2241."""
@@ -196468,6 +196520,10 @@ DRIVERS = {
     "pictured": (
         every_monster_has_a_picture,
         "every monster in the game says what its paper mini looks like",
+    ),
+    "kept_stories": (
+        a_kept_story_is_listed_to_go_back_to,
+        "the stories kept are listed, to go back to one (#2243)",
     ),
     "marked_place": (
         the_board_marks_where_a_task_can_be_done,

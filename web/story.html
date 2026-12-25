@@ -18,13 +18,17 @@
 <!-- Settings. `dnd4e.godmode` and `dnd4e.scripted` live in localStorage
      beside the fight page's `dnd4e.freeform` and `dnd4e.speed`. -->
 <div id="settings" class="settings-panel" hidden>
-  <h2>Settings</h2>
+  <div id="kept" hidden>
+    <h2>Go on with a story</h2>
+    <div id="kept-list" class="kept-list"></div>
+  </div>
+  <h2>Start a new story</h2>
   <label><input type="checkbox" id="opt-god">
     God mode &mdash; the party wins every fight without one being played
   </label>
   <p class="settings-note">
-    No board is built. Nothing a god-mode run shows is evidence about
-    combat, and each skipped fight says so in the transcript.
+    For reading the story only. No fight is on a board, and the page says so
+    each time one is skipped.
   </p>
   <label><input type="checkbox" id="opt-scripted">
     No model &mdash; canned answers, no ollama needed
@@ -54,7 +58,7 @@
   </label>
   <p class="settings-note">Leave it empty. The same number gives the same dice again.</p>
   <div class="settings-buttons">
-    <button id="start" type="button">Start a new campaign</button>
+    <button id="start" type="button">Start</button>
     <button id="settings-close" type="button">Close</button>
   </div>
   <p id="start-why" class="settings-note" role="status"></p>

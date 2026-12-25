@@ -980,6 +980,12 @@ def change_gear(story_id: str, slot: int, body: Wearing) -> dict:
         raise HTTPException(409, str(exc)) from exc
 
 
+@app.get("/api/stories")
+def kept_stories() -> list[dict]:
+    """The stories to go back to, the last one played first. #2243."""
+    return story_mode.kept()
+
+
 @app.get("/api/adventures")
 def adventures() -> list[dict]:
     """What there is to play, for whoever starts a story."""
