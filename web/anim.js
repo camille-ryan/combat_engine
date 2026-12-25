@@ -42,6 +42,7 @@ let speed = read();
 let tokenFor = () => null;
 let onIdle = () => {};
 let onTurn = () => {};
+let onReached = () => {};
 
 const queue = [];
 let running = false;
@@ -67,6 +68,12 @@ export function init(options) {
   tokenFor = options.tokenFor;
   onIdle = options.onIdle;
   onTurn = options.onTurn || onTurn;
+  onReached = options.onReached || onReached;
+}
+
+/** The playback is done with the event of this number, and so with all before it. */
+export function reached(seq) {
+  if (typeof seq === "number") onReached(seq);
 }
 
 /** The playback has come to this creature's turn. The page still shows the board before it. */
@@ -145,13 +152,13 @@ export function enqueue(event) {
   if (stage) {
     queue.push(event);
   } else if (kind === "turn_start") {
-    queue.push({ do: "turn", actor: event.actor });
+    queue.push({ do: "turn", actor: event.actor, seq: event.seq });
   } else if (kind === "moved" && event.actor && event.data?.from && event.data?.to) {
-    queue.push({ do: "walk", actor: event.actor, from: event.data.from, to: event.data.to });
+    queue.push({ do: "walk", actor: event.actor, from: event.data.from, to: event.data.to, seq: event.seq });
   } else if (kind === "attack_rolled" && event.actor && event.target) {
-    queue.push({ do: "lunge", actor: event.actor, at: event.target });
+    queue.push({ do: "lunge", actor: event.actor, at: event.target, seq: event.seq });
   } else if (kind === "attack_hit" && event.target) {
-    queue.push({ do: "recoil", actor: event.target });
+    queue.push({ do: "recoil", actor: event.target, seq: event.seq });
   } else {
     return;
   }
@@ -163,7 +170,12 @@ async function run() {
   try {
     while (queue.length) {
       if (stage) await stage(queue.splice(0));
-      else await play(queue.shift());
+      else {
+        const step = queue.shift();
+        // Whatever came before this step has been shown.
+        reached(step.seq - 1);
+        await play(step);
+      }
     }
   } finally {
     running = false;
@@ -176,6 +188,7 @@ function play(step) {
   const ms = stepMs();
   if (step.do === "turn") {
     turnTo(step.actor);
+    reached(step.seq);
     return wait(0);
   }
   const token = tokenFor(step.actor);

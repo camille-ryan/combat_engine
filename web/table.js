@@ -22,7 +22,7 @@
  */
 
 import * as THREE from "./vendor/three/three.module.js";
-import { stepMs, turnTo } from "./anim.js";
+import { reached, stepMs, turnTo } from "./anim.js";
 import {
   nearestSquare,
   onBoard,
@@ -1220,10 +1220,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         const s = stands.get(ev.actor);
         const foe = stands.get(ev.target);
         const data = ev.data || {};
+        // Whatever came before this one has been shown.
+        reached(ev.seq - 1);
         switch (ev.kind) {
           case "turn_start":
             spot(ev.actor);
             turnTo(ev.actor);
+            reached(ev.seq); // the line for it comes with the light
             await tween(ms * 1.5, () => {});
             break;
           case "move_start":

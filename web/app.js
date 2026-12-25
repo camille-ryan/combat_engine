@@ -1178,9 +1178,24 @@ function appendNarration(n) {
   // put the divider in when it changes.
   if (typeof n.round === "number" && n.round !== shownRound) {
     shownRound = n.round;
-    appendLog(div("log-round", `Round ${n.round}`));
+    tellLater(n.seq, div("log-round", `Round ${n.round}`));
   }
-  appendLog(div("narration", n.text));
+  tellLater(n.seq, div("narration", n.text));
+}
+
+// Lines about what the table has still to act out, oldest first. Shown as they came, a
+// line told how the round ended while the first mini was still walking.
+let held = [];
+
+/** Put a line in the log once the board has shown event `seq`. Without one, after the
+ * line before it. */
+function tellLater(seq, row) {
+  if (!held.length && !anim.busy()) appendLog(row);
+  else held.push({ seq: seq ?? held.at(-1)?.seq ?? animatedThrough, row });
+}
+
+function tellUpTo(seq) {
+  while (held.length && held[0].seq <= seq) appendLog(held.shift().row);
 }
 
 function setRawShown(shown) {
@@ -1427,6 +1442,7 @@ function render() {
   // stale total behind made the *next* walk start from it — a creature would
   // slide to a square it was not on while the game had it in the right one.
   anim.reset();
+  tellUpTo(Infinity); // the board is about to show all of it
   skipButton.hidden = true;
   // A crosshair only while a click would actually do something. It used to be
   // on for the whole of a freeform turn, which was true when a bare click
@@ -1607,7 +1623,7 @@ function connect() {
       const { n, text } = JSON.parse(e.data);
       if (n <= lastTold) return; // said again on a reconnect
       lastTold = n;
-      appendLog(div("narration told", text));
+      tellLater(null, div("narration told", text));
     } catch (err) {
       console.warn("bad story line", err, e.data);
     }
@@ -1786,6 +1802,7 @@ async function openEncounter(encounterId) {
   lastSeq = -1;
   lastNarration = lastTold = -1;
   shownRound = null;
+  held = [];
   // Everything already in the log happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one
   // step at a time, before it will accept a click.
@@ -1878,6 +1895,7 @@ async function start(again = null) {
   lastSeq = -1;
   lastNarration = lastTold = -1;
   shownRound = null;
+  held = [];
   // Everything already in the log happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one
   // step at a time, before it will accept a click.
@@ -1946,7 +1964,9 @@ document.addEventListener("click", (ev) => {
 anim.init({
   tokenFor: (actorId) =>
     el.board.querySelector(`.token[data-actor="${CSS.escape(actorId)}"]`),
+  onReached: tellUpTo,
   onIdle() {
+    tellUpTo(Infinity);
     maybeCommit();
     // Drawn while the page still waited, and nothing else is coming to draw it again.
     if (state && !settling() && el.bar?.classList.contains("busy")) render();

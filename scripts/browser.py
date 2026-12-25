@@ -4482,6 +4482,10 @@ def _check_skip(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
     names = {a["label"] for a in served[-1]["actors"]}
     check.that(seen and acting.removesuffix(" is acting") in names and "is acting" in acting,
                "the top line says whose turn is being acted out", acting)
+    lines = page.locator("#log .narration")
+    # Read in one go: the table does not stand still.
+    top, early = page.evaluate("""() => [document.getElementById("turn").innerText,
+        [...document.querySelectorAll("#log .narration")].map(n => n.innerText)]""")
     if seen:
         skip.click()
     # Asked for by the check itself, since the page's own answer comes down the stream.
@@ -4494,6 +4498,26 @@ def _check_skip(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
         "#bar:not(.busy) .bar-end:enabled, #bar:not(.busy) .bar-prompt").count() > 0,
         timeout=3000), "and hands the turn back, with buttons that work",
         page.locator("#turn").inner_text())
+    # What the stream says from the start, for as long as it goes on saying things.
+    told = page.evaluate("""id => new Promise(done => {
+        const all = [], from = new EventSource(`/api/encounter/${id}/events?from=0`);
+        let quiet = setTimeout(end, 4000);
+        function end() { from.close(); done(all); }
+        from.addEventListener("narration", e => {
+            all.push(JSON.parse(e.data).text);
+            clearTimeout(quiet); quiet = setTimeout(end, 700); });
+    })""", now["id"])
+    def turns(all_: list[str]) -> list[str]:
+        return [n.split("'s turn")[0] for n in all_ if n.split(",")[0].endswith("'s turn")]
+
+    shown, acting = len(turns(early)), top.removesuffix(" is acting")
+    check.that(len(early) < len(told) and acting in turns(told)[max(shown - 1, 0):shown + 1],
+               "the log is no further than the table",
+               f"{acting}: {len(early)} of {len(told)} lines, {turns(early)[-3:]}")
+    check.that(_became(page, lambda: [" ".join(n.split()) for n in lines.all_inner_texts()]
+                       == [" ".join(n.split()) for n in told]),
+               "and once it is skipped to, has every line, in order",
+               f"{lines.count()} of {len(told)}")
     pace(was)
 
 
