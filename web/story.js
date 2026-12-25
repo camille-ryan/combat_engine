@@ -286,7 +286,13 @@ function drawFinds(finds) {
   }));
 }
 
-/** The two rests, between scenes. What stops one is written beside it. After them, any
+/** What a rest gives, said before it is pressed. */
+const GIVES = {
+  short: "Five minutes. Healing surges heal the hurt, and encounter powers come back.",
+  night: "Health, healing surges and every power come back. Once a day.",
+};
+
+/** The two rests, between scenes. What one gives, or what stops it, is beside it. After them, any
  * of the dead who were left and can still be brought back. */
 function drawRests(rests, raisable) {
   $("rests").hidden = !rests;
@@ -304,10 +310,9 @@ function drawRests(rests, raisable) {
       state.rests = "";
       rest(night);
     });
-    if (!why) return [b];
     const says = document.createElement("span");
-    says.className = "rest-why";
-    says.textContent = why;
+    says.className = why ? "rest-why" : "rest-gives";
+    says.textContent = why || GIVES[night ? "night" : "short"];
     return [b, says];
   }), ...raisable.map(({ at, name }) => {
     const b = document.createElement("button");
@@ -318,6 +323,7 @@ function drawRests(rests, raisable) {
       state.rests = "";
       await go("raise", { at });
     });
+    b.className = "rest-raise";
     return b;
   }));
 }

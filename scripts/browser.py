@@ -1128,6 +1128,9 @@ def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
     check.that(story["x"] >= 0 and foot["y"] >= story["y"] + story["height"],
                "the buttons are under the story, and the story is on the page",
                f"{story} {foot}")
+    gives = page.locator("#rests .rest-gives").all_inner_texts()
+    check.that(len(gives) == 2 and "encounter powers" in gives[0] and "every power" in gives[1],
+               "and each says what it gives", str(gives))
     may = button("Sleep for the night").is_enabled()
     check.that(may, "a night can be slept")
     if not may:

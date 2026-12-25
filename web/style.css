@@ -1658,9 +1658,11 @@ body.tabletop:not(.replay-page) main {
 .asking input { flex: 1; min-width: 12rem; padding: .4rem; }
 .waiting { opacity: .6; font-style: italic; margin: .5rem 0; }
 .over { font-weight: bold; margin: .5rem 0; }
-.rests { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
+.rests { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: .5rem; margin: .5rem 0; }
 .rests[hidden] { display: none; }
-.rest-why { font-size: .85rem; }
+.rest-why, .rest-gives { font-size: .85rem; }
+.rest-gives { opacity: .7; }
+.rest-raise { grid-column: 1 / -1; justify-self: start; }
 .next-adventure { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .next-adventure[hidden] { display: none; }
 .next-adventure .settings-note { flex-basis: 100%; margin-left: 0; }
