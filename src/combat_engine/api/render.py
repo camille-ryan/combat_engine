@@ -73,6 +73,10 @@ RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
 
 
+def _points(n: int) -> str:
+    return "point" if n == 1 else "points"
+
+
 def _squares(some: list) -> str:
     return f"{len(some)} square{'' if len(some) == 1 else 's'}"
 
@@ -1634,7 +1638,15 @@ def narrate_span(session: Session, events: list[Event],
     # The dangerous floor that did it, or "" for anybody else.
     by: dict[int, set[str]] = {}
     shoved, far = (0, "", ""), 0
+    # How many lines about something ending come last. A roll and what came of it stay
+    # together, and what the roll used up is told after both.
+    ended = 0
+
+    def result(said: str) -> None:
+        lines.insert(len(lines) - ended, said)
+
     for event in events:
+        told = len(lines)
         d = event.wire()
         kind = event.kind
         if event.cancelled and kind != "PowerUsed":
@@ -1651,9 +1663,9 @@ def narrate_span(session: Session, events: list[Event],
                 + (" with combat advantage" if d.get("advantage") else "")
             )
         elif kind == "Hit":
-            lines.append("critical hit!" if d.get("critical") else "hit")
+            result("critical hit!" if d.get("critical") else "hit")
         elif kind == "Miss":
-            lines.append("miss")
+            result("miss")
         elif kind == "DamageApplied" and d["amount"]:
             if d["target"] not in at:
                 at[d["target"]] = len(lines)
@@ -1664,7 +1676,7 @@ def narrate_span(session: Session, events: list[Event],
             by.setdefault(d["target"], set()).add(floor if floor in session.dangers else "")
         elif kind in ("Healed", "TempHP") and d["amount"]:
             verb = "heals" if kind == "Healed" else "gains"
-            what = "" if kind == "Healed" else " temporary hit points"
+            what = "" if kind == "Healed" else f" temporary hit {_points(d['amount'])}"
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
         elif kind == "ConditionApplied" and not (
                 d["target"] in {*wire.built, *fell} and d["condition"] in _FALLEN):
@@ -1715,6 +1727,10 @@ def narrate_span(session: Session, events: list[Event],
             line = f"{who}: {what} ends" if who != "?" else f"{what} ends"
             if line not in lines and line != "zone ends":
                 lines.append(line)
+                ended += 1
+                continue
+        if len(lines) > told and kind not in ("Hit", "Miss"):
+            ended = 0
 
     for who, amount in damage.items():
         # Several blows are told as one sum, and one blow's reason is not the sum's.
@@ -1780,7 +1796,7 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "Healed":
         return f"{who('target')} heals {d['amount']}, now on {d['hp']}"
     if kind == "TempHP":
-        return f"{who('target')} gains {d['amount']} temporary hit points"
+        return f"{who('target')} gains {d['amount']} temporary hit {_points(d['amount'])}"
     if kind == "Bloodied":
         return f"{who('actor')} is bloodied"
     if kind == "Dropped":

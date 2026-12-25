@@ -104458,7 +104458,15 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
     from combat_engine.api.session import Session
     from combat_engine.engine import REGISTRY
     from combat_engine.engine.components import Health
-    from combat_engine.engine.events import EffectExpired, Event, Hit
+    from combat_engine.engine.events import (
+        AttackRolled,
+        EffectExpired,
+        Event,
+        Hit,
+        Miss,
+        TempHP,
+    )
+    from combat_engine.engine.types import Defense
 
     strike, asked, vague, ended = "p12668", 0, [], []
     over = 0
@@ -104513,6 +104521,21 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
             for what in (strike, "zone")]
     out.that(gone == [f"{fight.wire.power(strike)} ends", ""],
              "what ends on a thing no longer there names no '?'", str(gone))
+    # What a roll used up ends between the roll and the hit.
+    me, foe = fight.encounter.order[:2]
+    rolls = [AttackRolled(attacker=me, target=foe, power=strike, vs=Defense.AC, natural=9,
+                          bonus=4, total=13, defence=15, advantage=False)]
+    spent = EffectExpired(actor=me, what=strike, why="used")
+    miss = Miss(attacker=me, target=foe, power=strike)
+    temp = [TempHP(source=me, target=me, amount=n) for n in (1, 2)]
+    a, b = fight.wire.label(me), fight.wire.label(foe)
+    roll, ends = f"{b}: 9+4 vs AC 15", f"{a}: {fight.wire.power(strike)} ends"
+    said = [render.narrate_span(fight, many) for many in (
+        [*rolls, spent, miss, temp[0]], [spent, *rolls, miss], [*rolls, temp[1], spent, miss])]
+    out.that(said == [f"{roll}, miss, {ends}, {a} gains 1 temporary hit point",
+                      f"{ends}, {roll}, miss",
+                      f"{roll}, {a} gains 2 temporary hit points, miss, {ends}"],
+             "a roll and its result are told together, and what it used up after", str(said))
     out.that(over > 0 and not ended,
              "what ends only because the fight does is not told",
              f"{over} fights over, {[e[:120] for e in ended[:1]]}")
