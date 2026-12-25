@@ -101257,6 +101257,100 @@ def a_hero_is_trained_with_their_own_kinds_weapons(out: Result) -> None:
                  f"{feat} is open to the {knows} and not to the {not_told}")
 
 
+def a_hero_wears_what_their_own_page_prints(out: Result) -> None:
+    """The armour and shield a class or a kind of one is trained in, off its page, and
+    a rogue's crossbow. Better or worse for the hero. #2150, #2151, #2152."""
+    import sqlite3
+
+    from combat_engine import chargen, db
+    from combat_engine.api import hero as page
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.story import maker
+
+    if not db.SOURCE.exists():
+        out.skip("no compendium on this machine to read the pages from")
+        return
+    with sqlite3.connect(f"file:{db.SOURCE}?mode=ro", uri=True) as book:
+        text = {re.sub(r"[^a-z]", "", name.lower()): " ".join((body or "").split())
+                for name, body in book.execute("SELECT Name, PlainTxt FROM Class")}
+    kinds = [(cls, kind) for cls in chargen.CLASSES
+             for kind in chargen.declared_chassis(cls)]
+    wrong, read, worn, handed = [], 0, [], {}
+    for cls, kind in kinds:
+        own = re.sub(r"[^a-z]", "", cls + kind)
+        said = re.search(r"Armor Proficienc(?:ies|y)\s*:?\s*([^.]+)\.",
+                         text.get(own) or text.get(cls, ""))
+        if said is None:
+            continue
+        read += 1
+        words = said[1].lower()
+        suit = next(a for a, w in (("plate", "plate"), ("scale", "scale"), ("chain", "chain"),
+                                   ("hide", "hide"), ("leather", "leather"), ("cloth", "cloth"))
+                    if w in words)
+        shield = 2 if "heavy shield" in words else 1 if "light shield" in words else 0
+        line = chargen.Character(cls, 1, chassis=kind).line
+        if (line.armour, line.shield) != (suit, shield):
+            wrong.append((cls, kind, (line.armour, line.shield), (suit, shield)))
+        for leg in chargen.legs_for(cls, kind):
+            w = World(Grid(12, 12), Rng(3), Bus())
+            who = chargen.Character(cls, 1, build=leg.name, chassis=kind, race="r1",
+                                    feats=["f1"])
+            gear = w.need(chargen.spawn(w, who, (3, 3)), Gear)
+            arms = chargen.starting_arms(line, leg, "r1")
+            swung = [a for a in arms if not a.ranged and a.group != "implement"]
+            full = (len(swung) > 1 or leg.free_hand
+                    or any(a.hands == "two-handed" for a in swung)
+                    or bool(swung and [a for a in arms
+                                       if a.group == "implement" and not a.worn]))
+            handed[cls, kind, leg.name] = (gear.shield, full)
+            if gear.armour != suit or gear.shield != (0 if full else shield):
+                worn.append((cls, kind, leg.name, gear.armour, gear.shield, full))
+    out.that(read == len(kinds) and not wrong,
+             "each is trained in the armour and shield their page prints",
+             f"{read} of {len(kinds)} read, {wrong[:3]}")
+    out.that(not worn, "and wears them, with no shield where both hands are full",
+             f"{worn[:3]}")
+    out.that(any(full and chargen.Character(c, 1, chassis=k).line.shield
+                 for (c, k, _), (_, full) in handed.items()),
+             "THE CONTROL: some of them know a shield and have no hand for it")
+
+    # A bard casts through a wand, so the shield is theirs to pick and not dealt.
+    def hands(off: str) -> tuple[int, str]:
+        who = chargen.Character("bard", 1, chassis="original", race="r1", feats=["f1"],
+                                arms=("w3610", *([off] if off else [])))
+        w = World(Grid(12, 12), Rng(3), Bus())
+        gear = w.need(chargen.spawn(w, who, (3, 3)), Gear)
+        return gear.shield, gear.implement.slug if gear.implement else ""
+
+    out.that(hands("") == (0, "wand") and hands(chargen.LIGHT_SHIELD)[0] == 1,
+             "a bard has the wand at hand, or the shield where the player says so",
+             f"{hands('')} {hands(chargen.LIGHT_SHIELD)}")
+    twice, short = [], []
+    for cls, kind in kinds:
+        got = page.draft(1, 3, "none", {"class:0": cls, "chassis:0": kind, "race:0": "r1",
+                                        "arms:main:0": "w3596"})
+        for slot in (s for step in got.steps for g in step.groups for s in g.slots
+                     if s.id == "arms:off:0"):
+            said = [o.label for o in slot.options if o.ref in
+                    (maker.NONE, chargen.LIGHT_SHIELD, chargen.EMPTY_HAND)]
+            know = chargen.Character(cls, 1, chassis=kind).line.shield
+            if len(set(said)) != len(said):
+                twice.append((cls, kind, said))
+            if {"Heavy shield", "Light shield"} & set(said) != set(
+                    ("Light shield", "Heavy shield")[:know]):
+                short.append((cls, kind, said))
+    out.that(not twice and not short, "the hero page offers each shield they know, once",
+             f"{twice[:2]} {short[:2]}")
+
+    bows = {(kind, leg.name): [a.slug for a in chargen.starting_arms(
+                chargen.CLASSES["rogue"], leg, "r1") if a.ranged]
+            for kind in chargen.declared_chassis("rogue")
+            for leg in chargen.legs_for("rogue", kind)}
+    out.that(bool(bows) and all(b == ["hand-crossbow"] for b in bows.values()),
+             "a rogue starts with the one crossbow their page prints", f"{bows}")
+
+
 def the_powers_offered_follow_the_skills_picked(out: Result) -> None:
     """PHB3 p.164: a skill power is for somebody trained in the skill. And skills are
     picked before powers, so the hero page goes by the player's. #2026."""
@@ -142817,13 +142911,17 @@ def armour_prereq(out: Result) -> None:
     # **92 -> 96, and all four are #1989.** `f1839` for three classes and `f114`
     # for one ask for Constitution 15. Each starts with 14 and gains a point at
     # level 4, so at level 5 they have it. `meets` used to read the 14.
-    out.that(pairs == 96 and classes == 20,
-             "**96 (class, feat) pairs are legal across 20 of 26 classes,"
+    # **96 -> 104, and all eight are #2150 and #2152**: a class now knows the
+    # armour and shield its page prints. `f2566`, `f3601` for battlemind and
+    # warden, `f161` for warden and runepriest, `f3597`, `f3600` for the ranger's
+    # hide. None closed.
+    out.that(pairs == 104 and classes == 20,
+             "**104 (class, feat) pairs are legal across 20 of 26 classes,"
              " where every one was 0 before `045878ee`** -- the assertion"
              " that this is a gate answering rather than a column being"
              " written. A count of atoms says the parse changed; this says"
-             " `meets` changed its mind. 41 of the 96 are the seven rows"
-             " #568 un-marked; 51 are older, 4 are #1989",
+             " `meets` changed its mind. 41 of the 104 are the seven rows"
+             " #568 un-marked; 51 are older, 4 are #1989, 8 are #2152",
              f"{pairs} pairs, {classes} classes")
 
 
@@ -186950,6 +187048,10 @@ DRIVERS = {
     "own_skills": (
         a_hero_is_trained_from_their_own_kinds_list,
         "a kind of a class with its own skill list is trained from it (#2086)",
+    ),
+    "own_armour": (
+        a_hero_wears_what_their_own_page_prints,
+        "a class and each kind of it wears the armour its own page prints (#2150)",
     ),
     "own_weapons": (
         a_hero_is_trained_with_their_own_kinds_weapons,

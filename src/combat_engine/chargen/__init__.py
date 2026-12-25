@@ -157,6 +157,10 @@ LONGBOW = Weapon(ref="w3631",
 CROSSBOW = Weapon(ref="w3629", category="simple", damage="1d8", proficiency=2,
                   group="crossbow", ranged=(15, 30),
                   properties=frozenset({"two-handed"}))
+#: The only crossbow a rogue's page prints. #2151.
+HAND_CROSSBOW = Weapon(ref="w3627", category="simple", damage="1d6", proficiency=2,
+                       group="crossbow", ranged=(10, 20), hands="one-handed",
+                       properties=frozenset({"load free"}))
 #: **No `hands=` on an implement, and that is the printed state rather than
 #: an omission.** `Weapon.hands` must hold a word the printed weapon table
 #: uses, and that table has **no row at all** for any of the eight
@@ -256,7 +260,7 @@ CLASSES: dict[str, ClassLine] = {
         role="leader",
     ),
     "rogue": ClassLine(
-        "rogue", 12, 5, 6, {"ref": 2}, "leather", 0, (DAGGER, CROSSBOW), DEX,
+        "rogue", 12, 5, 6, {"ref": 2}, "leather", 0, (DAGGER, HAND_CROSSBOW), DEX,
         {STR: 12, CON: 13, DEX: 18, INT: 10, WIS: 8, CHA: 14},
         # "Dagger, hand crossbow, short sword, shuriken, sling" -- five
         # named weapons and no band, which is the rogue's whole list.
@@ -283,7 +287,7 @@ CLASSES: dict[str, ClassLine] = {
     # level 1 rows require outright, and a ranger carrying one sword could
     # never use them.
     "ranger": ClassLine(
-        "ranger", 12, 5, 6, {"fort": 1, "ref": 1}, "leather", 0,
+        "ranger", 12, 5, 6, {"fort": 1, "ref": 1}, "hide", 0,
         (SHORTSWORD, SHORTSWORD, LONGBOW), DEX,
         {STR: 14, CON: 13, DEX: 18, INT: 8, WIS: 12, CHA: 10},
         bands=_bands("simple melee, military melee, simple ranged, military ranged"),
@@ -766,7 +770,7 @@ def _from_the_book() -> dict[str, ClassLine]:
             row["surges"],
             _defences(row["defences"] or ""),
             _heaviest(row["armour"] or ""),
-            0,                   # a shield is a build choice, not a chassis
+            _best_shield(row["armour"] or ""),
             _arms(row["weapons"] or "", row["implements"] or ""),
             _abilities(row["abilities"] or "")[0],
             _spread(_abilities(row["abilities"] or "")),
@@ -876,6 +880,15 @@ def _heaviest(printed: str) -> str:
         if kind in printed.lower():
             return kind
     return "cloth"
+
+
+def _best_shield(printed: str) -> int:
+    """The best shield the class is trained in: 0 none, 1 light, 2 heavy.
+
+    `_shield_for` takes it away from a build with no hand for one.
+    """
+    text = printed.lower()
+    return 2 if "heavy shield" in text else int("light shield" in text)
 
 
 def _blades_cast(implements: str) -> frozenset[str]:
@@ -1094,7 +1107,7 @@ BUILDS: dict[str, tuple[Build, ...]] = {
         Build("trickster", DEX, CHA),
         Build("aerialist", DEX, CHA),
         Build("shadowy", DEX, WIS),
-        Build("cutthroat", DEX, CHA, (MACE, CROSSBOW),
+        Build("cutthroat", DEX, CHA, (MACE, HAND_CROSSBOW),
               counts_as=(("mace", "light blade"),)),
     ),
     # A -- Intelligence either way.
@@ -1668,6 +1681,21 @@ KIND_BANDS: dict[tuple[str, str], frozenset[str]] = {
 }
 
 
+#: The armour and the best shield of a kind whose page prints others than its
+#: class's. The page wins where it is worse, too. #2150.
+KIND_ARMOUR: dict[tuple[str, str], tuple[str, int]] = {
+    ("assassin", "executioner"): ("leather", 0),
+    ("barbarian", "berserker"): ("hide", 1),
+    ("cleric", "warpriest"): ("chain", 2),
+    ("druid", "sentinel"): ("hide", 1),
+    ("fighter", "knight"): ("plate", 2),
+    ("fighter", "slayer"): ("scale", 0),
+    ("ranger", "hunter"): ("leather", 0),
+    ("warlock", "hexblade"): ("chain", 0),
+    ("wizard", "bladesinger"): ("leather", 0),
+}
+
+
 def class_line(key: str) -> ClassLine | None:
     """One class's chassis, by word or by ref. `None` if it is neither."""
     return CLASSES.get(class_word(key))
@@ -2219,7 +2247,9 @@ def scores_for(line: ClassLine, build: Build) -> dict[Ability, int]:
     # whose page ranks a third attack stat got nothing for its worst save.
     spent = len(head)
     if spent < len(values):
-        shore = _shores_up(line, out)
+        # For the shield it carries, which is not always the one it knows.
+        shore = _shores_up(replace(line, shield=_shield_for(
+            line, list(build.weapons or line.weapons), build.free_hand)), out)
         if shore is not None:
             out[shore] = values[spent]
             spent += 1
@@ -4124,6 +4154,8 @@ class Character:
         printed = CLASSES[word]
         if own := KIND_BANDS.get((word, self.chassis)):
             printed = replace(printed, bands=own)
+        if worn := KIND_ARMOUR.get((word, self.chassis)):
+            printed = replace(printed, armour=worn[0], shield=worn[1])
         if not self.line_options:
             return printed
         return narrowed_line(printed, self.line_options)
@@ -4570,7 +4602,8 @@ def loadout(
     if line is not None:
         line = _with_shield(line, arms)
     held = starting_arms(line, build, race, arms) if line is not None else []
-    shield = _shield_for(line, held, build.free_hand) if line is not None else 0
+    shield = (_shield_for(line, held, build.free_hand, LIGHT_SHIELD in arms)
+              if line is not None else 0)
 
     def makes(ref: str) -> bool:
         return line is None or gear_cost(
@@ -11710,7 +11743,7 @@ def _is_class_heal(p) -> bool:  # noqa: ANN001
 
 
 def _shield_for(line: ClassLine, weapons: list[Weapon],
-                free_hand: bool = False) -> int:
+                free_hand: bool = False, chosen: bool = False) -> int:
     """A shield, unless what the build carries makes one impossible.
 
     `shield` is on the chassis, and the chassis is right about a class --
@@ -11724,8 +11757,15 @@ def _shield_for(line: ClassLine, weapons: list[Weapon],
 
     Derived rather than declared: a new `Build.shield` field would have
     to be remembered on every future leg, and this cannot be forgotten.
+
+    Nor for a class that casts through one hand and swings with the other: no
+    attack comes through what a shield's hand holds. `chosen` is a player, or a
+    feat, that wants the shield all the same. #2150.
     """
     melee = [w for w in weapons if not w.ranged and w.group != "implement"]
+    if melee and not chosen and any(w.group == "implement" and not w.worn
+                                    for w in line.weapons):
+        return 0
     if (free_hand or len(melee) > 1
             or any("two-handed" in w.properties for w in melee)):
         return 0
@@ -12854,7 +12894,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                         keep=keep,
                         makes=lambda ref: gear_cost(
                             ref, carried, (),
-                            _shield_for(line, carried, build.free_hand),
+                            _shield_for(line, carried, build.free_hand,
+                                        LIGHT_SHIELD in who.arms),
                             build.counts_as) < NEVER)
     # **The build-time options, drawn ONCE here rather than inside the
     # component list.** Two readers want them -- `BuildState.choices`,
@@ -13021,7 +13062,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         [*powers, *(HANDS_OVER[p] for p in powers if p in HANDS_OVER),
          *(f"{f}b" for f in feats if hands_over(f))],
         spent={w.ref for w in from_feats},
-        shield=lambda arms: _shield_for(line, arms, build.free_hand),
+        shield=lambda arms: _shield_for(line, arms, build.free_hand,
+                                        LIGHT_SHIELD in who.arms),
         counts_as=build.counts_as,
         settled=bool(who.arms),
         free_hand=build.free_hand or _is_small(who),
@@ -13071,7 +13113,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     opened_armour, opened_shield = armour_opened([*feats, *waived])
     carried_shield = _shield_for(
         _with_shield(line, who.arms, opened_shield), carried,
-        build.free_hand,
+        build.free_hand, opened_shield > 0 or LIGHT_SHIELD in who.arms,
     )
     lead_with(carried, belt, powers, carried_shield, build.counts_as)
 

@@ -487,6 +487,10 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         label = "Nothing"
         known = max(sheet.character.line.shield, chargen.armour_opened(sheet.feats)[1])
         leg = chargen.build_of(cls, sheet.build, sheet.chassis)
+        # What this hero is handed: nothing, where an implement has that hand.
+        line = sheet.character.line
+        if known == line.shield:
+            known = chargen._shield_for(line, [w for w in line.weapons if not w.ranged])
         if q.kind == "off" and known and not leg.free_hand:
             label = "Heavy shield" if known > 1 else "Light shield"
             facts = f"+{known} to Armor and Reflex."
