@@ -58,7 +58,8 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.table import Table
 
 from .hero import face
-from .session import Turnstile
+from .seat import Seat, StoryFight
+from .session import SESSIONS, Turnstile
 from .wire import names_enabled, printed_name
 
 
@@ -130,6 +131,8 @@ class Story:
     by_hand: bool = False
     #: How the skill challenge being played stands, for the page's counter. #1957.
     challenge: dict[str, int] | None = None
+    #: The player plays their own hero in a fight. Off until the page can. #2161.
+    by_hand_fights: bool = False
 
     def seen(self, line: run_mod.Line, scene: str) -> None:
         """A line, the moment it happens. Wired to `Step.echo`."""
@@ -409,7 +412,16 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         story.challenge = {"done": run.successes, "needs": run.needs,
                            "failed": run.failures, "limit": run.limit}
 
+    seat = Seat(story) if story.by_hand_fights else None
+
     def body() -> None:
+        try:
+            played()
+        finally:
+            if seat is not None:
+                seat.leave()
+
+    def played() -> None:
         held = None
         story.challenge = None
         if story.streaming:
@@ -429,7 +441,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             held = intake.holding(story.streaming)
         made = run_mod.step(
             story.campaign, story.module,
-            record=True, god=story.god,
+            record=True, god=story.god, seat=seat,
             director=director,
             ask_human=ask,
             choose=_chooser(story),
@@ -539,6 +551,16 @@ def play_on(story: Story, module_path: str) -> None:
 
 def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
     """Hand the worker the line the person typed, or which choice they made."""
+    question = story.gate.question
+    if question is not None and question.kind == "fight":
+        # Back from the board, or 1: the computer is to play the rest of it.
+        fight = SESSIONS.get(question.options[0]["id"])
+        if isinstance(fight, StoryFight) and not fight.over:
+            if pick != 1:
+                return
+            fight.play_for_me()
+        story.gate.answer_free(pick)
+        return
     if pick is not None:
         story.gate.answer_free(pick)
         return

@@ -53,7 +53,7 @@ from combat_engine.engine.query import alive, bloodied
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType
-from combat_engine.policy import install, take_turn
+from combat_engine.policy import Policy, install, take_turn
 from combat_engine.policy.doctrine import DoctrinePolicy
 
 from . import (
@@ -575,11 +575,25 @@ def _win(scene: Scene, step: Step) -> None:
     )
 
 
+class Seat(Protocol):
+    """A person's place in a fight. `api/seat.py` is the one there is."""
+
+    def sit(self, world: World, encounter: Encounter, policy: Policy) -> Policy:
+        """Who decides in this fight, given who would without a person."""
+        ...
+
+    def rise(self) -> None:
+        """The fight is over and its wear is on the sheets."""
+        ...
+
+
 def _fight(
     campaign: Campaign, module: Module, scene: Scene, step: Step,
-    *, record: bool = True,
+    *, record: bool = True, seat: Seat | None = None,
 ) -> None:
     """Field a combat scene, dress it, play it out, and harvest the wear.
+
+    `seat` is a player's place at the table: it says what their hero does. #2161.
 
     `record` writes a transcript per fight into git-ignored `logs/`, the way
     `api/session.py` already does for a fight played over HTTP. It was not
@@ -889,7 +903,9 @@ def _fight(
         lay_named(world, dressed.armed, board_seed)
 
     encounter = Encounter(world)
-    policy = DoctrinePolicy()
+    policy: Policy = DoctrinePolicy()
+    if seat is not None:
+        policy = seat.sit(world, encounter, policy)
     install(world, encounter, {}, default=policy)
     # Attached before `start()`, which is the same reason the transcript is:
     # the watcher counts the opposition at the first round boundary and a
@@ -1337,6 +1353,8 @@ def _fight(
     # one exit that did reach it pays nothing. #1097.
     encounter.finish()
     harvest(world, campaign.party)
+    if seat is not None:
+        seat.rise()
     # **The party's own dead leave it, here and not at the rest.** Camille's
     # ruling, 2026-10-30: a character past the death floor is out of the
     # campaign, and the party plays on short-handed. It has to happen before
@@ -5108,6 +5126,7 @@ def step(
     may_end: Callable[[beat_mod.Playing], bool] | None = None,
     owe: bool = False,
     watch: Callable[[challenge_mod.Running], None] = lambda _run: None,
+    seat: Seat | None = None,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
 
@@ -5192,7 +5211,7 @@ def step(
         if god:
             _win(scene, made)
         else:
-            _fight(campaign, module, scene, made, record=record)
+            _fight(campaign, module, scene, made, record=record, seat=seat)
     elif scene.kind == "skill_challenge":
         _challenge(campaign, module, scene, made, choose,
                    director, ask_human)

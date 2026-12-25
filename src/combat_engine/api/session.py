@@ -137,7 +137,15 @@ class Turnstile:
         `options` is what the page shows beside the question. The answer is
         still whatever the caller reads it as.
         """
+        self.post(actor, kind, prompt, options)
+        return self.wait()
+
+    def post(self, actor: int, kind: str, prompt: str,
+             options: list[Any] | None = None) -> None:
+        """Ask, and carry on working. `wait` gets the answer when it is wanted."""
         self._events.put(("ask", Question(kind, actor, prompt, options or [])))
+
+    def wait(self) -> Any:
         return self._answers.get()
 
     def answer_free(self, said: Any) -> None:
