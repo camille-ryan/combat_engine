@@ -193825,6 +193825,12 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     out.that(any("glowing circle: too far to work on from here" in ln for ln in told),
              "and where the computer plays everybody, the log says it",
              next((ln.strip() for ln in told if "too far" in ln), "said nothing"))
+    one = _Willing(only=("nothing",))
+    beside = run_mod.step(run_mod.begin(module, seed=7), module, record=False, seat=one)
+    out.that(beside.obstacle_unreachable > len(one.shown) > 0
+             and not any("too far to work on" in str(ln) for ln in beside.lines),
+             "a player with one hero is shown it on that hero's turns, and is not told of it "
+             "on the others'", f"{len(one.shown)} of {beside.obstacle_unreachable}")
     out.that(
         worked <= {"the west door", "the east door"},
         "and the one it did work is a door the module printed",

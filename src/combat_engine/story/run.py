@@ -3270,10 +3270,11 @@ def _obstacle_try(
             # cannot get to the door hears so, because a check that never
             # appears reads as a module that forgot to write it.
             step.obstacle_unreachable += 1
-            # A player is shown where instead. #2241.
-            if seat is not None and seat.holds(actor):
-                seat.far(actor, Way(obstacle.what, obstacle.action, obstacle.skill),
-                         _around(encounter.world, obstacle.position, obstacle.reach))
+            # A player is shown where instead, and not told of each of the others. #2241.
+            if seat is not None:
+                if seat.holds(actor):
+                    seat.far(actor, Way(obstacle.what, obstacle.action, obstacle.skill),
+                             _around(encounter.world, obstacle.position, obstacle.reach))
                 continue
             step.say(
                 f"  {obstacle.what}: too far to work on from here"
