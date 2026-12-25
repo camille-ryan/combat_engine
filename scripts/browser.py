@@ -3620,8 +3620,74 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     check.that(_became(page, lambda: served[-1]["current"] != who, timeout=15000),
                "End turn on the bar ends it", f"still {who}")
     _check_bar_unnamed(page, check, state)
+    _check_weapons(page, check, served)
     page.locator("#show-list").check()
     _set_freeform(page, True)
+
+
+def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """A hero with a dagger and a hand crossbow is asked which to use. #2160.
+
+    Under the 3D table and on the flat board, with each weapon's own odds.
+    """
+    page.fill("#party", ", ".join(["Rogue"] * 4))
+    page.fill("#level", "5")
+
+    def look(table: bool) -> None:
+        page.locator("#tabletop").set_checked(table)
+        _set_freeform(page, not table)
+        for seed in range(1, 9):
+            _restart(page, seed, served)
+            state = served[-1]
+            by_foe: dict[tuple, list[dict]] = {}
+            for o in state["options"]:
+                if o["weapon"] and len(o["targets"]) == 1:
+                    name = o["label"].split(" with the ")[0]
+                    by_foe.setdefault((name, o["targets"][0]), []).append(o)
+            both = {k: v for k, v in by_foe.items() if len(v) == 2}
+            if both:
+                break
+        where = "3D table" if table else "flat board"
+        if not both:
+            check.skip(f"two weapons are two answers on the {where}", "no foe in reach of both")
+            return
+        (name, foe), ways = next(iter(both.items()))
+        spots = {f"{x},{y}" for a in state["actors"] if a["id"] == foe for x, y in a["squares"]}
+        if table:
+            page.evaluate("""(name) => [...document.querySelectorAll('#bar .bar-open')].forEach(
+                (tray) => { const has = () => [...document.querySelectorAll('#bar .bar-icon')]
+                    .find((e) => e.getAttribute('aria-label') === name);
+                  if (!has()) tray.click(); })""", name)
+            page.evaluate("""(name) => [...document.querySelectorAll('#bar .bar-icon')]
+                .find((e) => e.getAttribute('aria-label') === name).click()""", name)
+            spot = _point_until(page, spots)
+            if spot:
+                page.mouse.click(spot[0], spot[1])
+            asked, answers = page.locator(".bar-prompt"), page.locator(".bar-choice")
+        else:
+            page.locator("#actions .option", has_text=name).first.click()
+            page.locator(f'#board .token[data-actor="{foe}"]').click(force=True)
+            asked, answers = page.locator("#actions .pending-prompt"), page.locator(
+                "#actions .pending-prompt ~ .option", has_text=" with the ")
+        came = _became(page, lambda: asked.count() == 1 and answers.count() == 2)
+        said = answers.all_inner_texts()
+        check.that(came and asked.inner_text() == "Which weapon?"
+                   and all(any(f"with the {o['weapon']}" in s and o["forecast"]["summary"] in s
+                               for s in said) for o in ways),
+                   f"two weapons are two answers on the {where}, each with its odds",
+                   f"{name} {said}")
+        if came:
+            log = page.locator("#log .narration")
+            seen = log.count()
+            answers.nth(1).click()
+            check.that(_became(page, lambda: any(name in s for s in log.all_inner_texts()[seen:]),
+                               15000),
+                       "and the one picked is used", f"{log.all_inner_texts()[seen:][:3]}")
+    look(True)
+    look(False)
+    page.fill("#party", "")
+    page.fill("#level", "1")
+    page.locator("#tabletop").set_checked(True)
 
 
 def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN001

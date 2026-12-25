@@ -26,6 +26,7 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from combat_engine.chargen import CLASSES, class_word
 from combat_engine.story import Party, llm, tavern
 from combat_engine.story import beat as beat_mod
 from combat_engine.story.module import ModuleError
@@ -38,7 +39,7 @@ from . import looks as looks_mode
 from . import story as story_mode
 from .session import SESSIONS, Session
 from .story import STORIES
-from .wire import names_enabled
+from .wire import foe_named, names_enabled
 
 WEB = Path(__file__).resolve().parents[3] / "web"
 
@@ -147,6 +148,16 @@ def _group(name: str) -> tuple[Party, list[str], int]:
     return party, names, round(sum(s.level for s in party.sheets) / len(party.sheets))
 
 
+def _classes(names: list[str] | None) -> list[str] | None:
+    """The party box, read. A word that is no class is said back. #2171."""
+    for name in names or ():
+        if class_word(name.strip().lower()) not in CLASSES:
+            raise HTTPException(
+                400, f"there is no class called {name.strip()}. "
+                     f"The classes are {', '.join(sorted(CLASSES))}")
+    return names
+
+
 @app.post("/api/encounter")
 def create_encounter(body: NewEncounter | None = None) -> dto.EncounterStateDTO:
     body = body or NewEncounter()
@@ -157,8 +168,8 @@ def create_encounter(body: NewEncounter | None = None) -> dto.EncounterStateDTO:
             seed=seed,
             level=level,
             scaling=body.scaling,
-            pcs=None if party else body.pcs,
-            enemies=body.enemies,
+            pcs=None if party else _classes(body.pcs),
+            enemies=[foe_named(e) for e in body.enemies] if body.enemies else None,
             scale=body.scale if body.scale else 1.0,
             party=party,
             names=names,
@@ -662,7 +673,7 @@ def start_day(body: NewDay | None = None) -> dto.DayStateDTO:
             seed=seed,
             level=level,
             scaling=body.scaling,
-            pcs=None if party else body.pcs,
+            pcs=None if party else _classes(body.pcs),
             want=body.scales,
             party=party,
             names=names,
