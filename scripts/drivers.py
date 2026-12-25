@@ -104832,6 +104832,78 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
                  "between two adventures they may, and not once all is lost", str(ended))
 
 
+def a_blow_broken_into_keeps_its_name(out: Result) -> None:
+    """A gate a foe hits, while a hero answers the blow: the damage is the foe's, not the
+    hero's, and the gate is not said to be pushed."""
+    from types import SimpleNamespace
+
+    from combat_engine import chargen
+    from combat_engine.api import render
+    from combat_engine.api.wire import Wire
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, World
+    from combat_engine.engine.events import (
+        DamageApplied,
+        Forced,
+        ForcedMove,
+        PowerResolved,
+        PowerUsed,
+        TurnStart,
+    )
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import DamageType
+
+    world = World(Grid(20, 20), Rng(1), Bus())
+    foe = loader.spawn(world, "m194", (5, 5))
+    hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (6, 5))
+    wire = Wire.of(world)
+    page: Any = SimpleNamespace(world=world, wire=wire)
+    blow, answer, ruled = "m194a1", "p1395", "cf:avenger-oath"
+    he, she = wire.label(foe), wire.label(hero)
+
+    def told(*events: Any) -> list[str]:
+        telling = render.Telling()
+        spans = [telling.add(e) for e in events] + [telling.close()]
+        return [t for span in spans if (t := render.narrate_span(page, *span))]
+
+    def used(who: int, what: str) -> Any:
+        return PowerUsed(actor=who, power=what, targets=[])
+
+    def over(who: int, what: str) -> Any:
+        return PowerResolved(actor=who, power=what, targets=[])
+
+    def hurts(amount: int) -> Any:
+        return DamageApplied(source=foe, target=hero, amount=amount, absorbed=0, hp=9,
+                             dtype=DamageType.UNTYPED)
+
+    begun = used(foe, blow)
+    between = [used(hero, answer), over(hero, answer)]
+    lines = told(begun, *between, hurts(7), over(foe, blow))
+    out.that(lines == [f"{he} uses {wire.power(blow)}", f"{she} uses {wire.power(answer)}",
+                       f"{he} goes on with {wire.power(blow)}, {she} takes 7"],
+             "a blow somebody answers is told as the one who struck it", str(lines))
+    lines = told(begun, hurts(7), over(foe, blow), hurts(3))
+    out.that(lines == [f"{he} uses {wire.power(blow)}, {she} takes 10"],
+             "one nobody answers is one sentence, as it was", str(lines))
+    lines = told(used(foe, blow), TurnStart(actor=hero, round=1), *between, hurts(4))
+    out.that(not any(wire.power(blow) in line for line in lines[1:]) and len(lines) == 3,
+             "a power that never said it was over is not carried into the next turn", str(lines))
+    lines = told(used(hero, ruled), *between, hurts(2))
+    out.that(lines[-1] == (f"{she} goes on" + ("" if wire.show_names else f" with {ruled}")
+                           + f", {she} takes 2"),
+             "a rule with no printed name shows no ref for one", str(lines))
+
+    def shoved(moved: bool) -> tuple[list[str], str]:
+        push = ForcedMove(source=foe, target=hero, how=Forced.PUSH, squares=2, power=blow)
+        if not moved:
+            push.cancel("bars")
+        return told(push), render.narrate(page, push)
+
+    out.that(shoved(True) == ([f"{she} is pushed 2"], f"{she} is pushed 2 by {he}")
+             and shoved(False) == ([], f"{she} is not moved"),
+             "a push that is refused is not told as one", f"{shoved(True)} {shoved(False)}")
+
+
 def the_page_lets_a_player_pick_a_find(out: Result) -> None:
     """Where the book leaves a find open, the player picks it between scenes, for whom they
     like. It waits for them, over a restart too, and one pick takes one find. #2216."""
@@ -194941,6 +195013,10 @@ DRIVERS = {
     "spent_strike": (
         a_spent_strike_leaves_the_forecast,
         "the damage shown forgets a strike that has been used (#2174)",
+    ),
+    "log_goes_on": (
+        a_blow_broken_into_keeps_its_name,
+        "the log says whose power goes on after another came between, and no push that failed",
     ),
     "find_page": (
         the_page_lets_a_player_pick_a_find,

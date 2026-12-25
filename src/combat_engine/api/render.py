@@ -41,7 +41,7 @@ from combat_engine.engine.dsl import (
     unmet_requirement,
 )
 from combat_engine.engine.durations import When
-from combat_engine.engine.events import Event
+from combat_engine.engine.events import Event, PowerResolved, PowerUsed
 from combat_engine.engine.movement import risk_along
 from combat_engine.engine.query import (
     alive,
@@ -1382,9 +1382,48 @@ SPAN_STARTS = {
 }  # fmt: skip
 
 
-def starts_span(event: Event) -> bool:
-    return event.kind in SPAN_STARTS
+#: Somebody's power, as (who, which).
+Whose = tuple[int, str]
 
+
+class Telling:
+    """Cuts the log into sentences, and knows whose power each goes on with.
+
+    A power can be broken into by another: a shield goes up between the roll and the
+    damage. What comes after is the first one's again, and has to say so, or the log reads
+    as if the shield did the damage.
+    """
+
+    def __init__(self) -> None:
+        self._span: list[Event] = []
+        #: The powers begun and not over, the innermost last.
+        self._open: list[Whose] = []
+        self._over = False
+        #: The power the sentence in hand goes on with, when it does not begin with one.
+        self._within: Whose | None = None
+
+    def close(self) -> tuple[list[Event], Whose | None]:
+        """The sentence in hand, which is over."""
+        said, self._span = self._span, []
+        return said, self._within
+
+    def add(self, event: Event) -> tuple[list[Event], Whose | None]:
+        """Take the next event. Returns the sentence it ends, empty if it ends none."""
+        starts = event.kind in SPAN_STARTS
+        done = self.close() if starts or self._over else ([], None)
+        if event.kind == "TurnStart":
+            self._open.clear()  # one that never said it was over
+        if not self._span:
+            self._within = self._open[-1] if self._open and not starts else None
+        self._over = False
+        self._span.append(event)
+        if isinstance(event, PowerUsed):
+            self._open.append((event.actor, event.power))
+        elif isinstance(event, PowerResolved) and (event.actor, event.power) in self._open:
+            while self._open.pop() != (event.actor, event.power):
+                pass
+            self._over = bool(self._open)
+        return done
 
 
 #: How a move reads, by the `kind_` every movement event carries. Walking
@@ -1475,8 +1514,10 @@ def _whose(session: Session, eid: int | None) -> str:
     return possessive(_name(session, eid))
 
 
-def narrate_span(session: Session, events: list[Event]) -> str:
-    """One sentence for one thing that happened.
+def narrate_span(session: Session, events: list[Event],
+                 within: Whose | None = None) -> str:
+    """One sentence for one thing that happened. `within` is whose power goes on in it,
+    when something else came between.
 
     The page shows these and hides the raw event lines behind a checkbox, so
     this is the log a player actually reads. Composed from a span rather than
@@ -1494,6 +1535,8 @@ def narrate_span(session: Session, events: list[Event]) -> str:
     for event in events:
         d = event.wire()
         kind = event.kind
+        if event.cancelled and kind != "PowerUsed":
+            continue  # a push on what can't be moved: it did not happen
         if kind == "PowerUsed":
             if not _idle_trait(events):
                 lines.append(f"{_name(session, d['actor'])} uses {wire.power(d['power'])}")
@@ -1560,6 +1603,11 @@ def narrate_span(session: Session, events: list[Event]) -> str:
         why = (whys[0] if len(whys) == 1 else
                "each halved: insubstantial" if all("insubstantial" in w for w in whys) else "")
         lines.append(f"{_name(session, who)} takes {amount}" + (f" ({why})" if why else ""))
+    if lines and within is not None:
+        whose, which = _name(session, within[0]), wire.power(within[1])
+        # A class's own rule can have no printed name, and its ref is no word to read.
+        nameless = wire.show_names and which == within[1]
+        lines.insert(0, f"{whose} goes on" + ("" if nameless else f" with {which}"))
     return ", ".join(lines)
 
 
@@ -1630,7 +1678,9 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "MoveEnd":
         return f"{who('actor')} {_moved(d)} {tuple(d['at'])}"
     if kind == "ForcedMove":
-        return f"{who('source')} {d['how']}s {who('target')} {d['squares']}"
+        if event.cancelled:
+            return f"{who('target')} is not moved"
+        return f"{who('target')} is {_FORCED[d['how']]} {d['squares']} by {who('source')}"
     if kind == "OpportunityWindow":
         return f"{who('actor')} gets an opportunity attack on {who('provoker')}"
     if kind == "ZoneCreated":

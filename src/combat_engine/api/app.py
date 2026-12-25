@@ -287,23 +287,23 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
     `id:` carries the seq so a browser's own `Last-Event-ID` reconnect
     resumes where it left off rather than replaying the fight.
     """
-    span: list = []
+    telling = render.Telling()
+    for event in session.world.bus.log[:cursor]:
+        telling.add(event)
+    telling.close()  # told before this reader came
     # The round as of the line being told. The fight itself may be a round ahead.
     at = next((e.round for e in reversed(session.world.bus.log[:cursor])
                if isinstance(e, RoundStart)), 1)
 
-    def sentence() -> str | None:
-        """Close the open span and turn it into one readable line."""
-        if not span:
-            return None
-        text = render.narrate_span(session, span)
-        last = span[-1]
-        span.clear()
+    def sentence(done: tuple[list, render.Whose | None]) -> str | None:
+        """One finished span as one readable line."""
+        span, within = done
+        text = render.narrate_span(session, span, within)
         if not text:
             return None
         payload = {
             "round": at,
-            "seq": last.seq + 1,
+            "seq": span[-1].seq + 1,
             "text": text,
         }
         return f"event: narration\ndata: {json.dumps(payload)}\n\n"
@@ -315,7 +315,7 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
         nonlocal said
         out: list[str] = []
         while said < len(session.told) and session.told[said][0] <= upto:
-            out += [f for f in [sentence()] if f]
+            out += [f for f in [sentence(telling.close())] if f]
             payload = {"n": said, "text": session.told[said][1]}
             out.append(f"event: told\ndata: {json.dumps(payload)}\n\n")
             said += 1
@@ -330,7 +330,7 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
         if cursor >= len(log):
             # Caught up. Close whatever sentence is open, so the last thing
             # that happened is on screen rather than waiting for the next.
-            frame = sentence()
+            frame = sentence(telling.close())
             if frame:
                 yield frame
             yield ": keep-alive\n\n"
@@ -352,13 +352,11 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
                 yield frame
             event = log[cursor]
             cursor += 1
-            if span and render.starts_span(event):
-                frame = sentence()
-                if frame:
-                    yield frame
+            frame = sentence(telling.add(event))
+            if frame:
+                yield frame
             if isinstance(event, RoundStart):
                 at = event.round
-            span.append(event)
             payload = render.event_dto(session, event).model_dump()
             yield (
                 f"id: {payload['seq']}\n"
