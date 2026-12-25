@@ -86,7 +86,9 @@ function heroSays(hero) {
   const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
   return hero.dead ? "dead" : [
     unhurt(hero) ? "unhurt" : `${hero.hp} of ${hero.hp_max} hit points`,
-    hero.surges === null ? "all healing surges" : count(hero.surges, "healing surge"),
+    hero.surges === null ? "all healing surges"
+      : hero.surges_max ? `${hero.surges} of ${count(hero.surges_max, "healing surge")}`
+        : count(hero.surges, "healing surge"),
     ...(hero.items ? [count(hero.items, "item")] : []),
   ].join(", ");
 }
@@ -321,8 +323,10 @@ function drawRests(rests, raisable) {
 
 function draw(st) {
   $("module-name").textContent = st.module || "Story";
-  $("scene-line").textContent = st.scene_name
-    ? `${st.scene_name} (${st.scene_kind})` : "";
+  // Between scenes the server is on the next one already, and its name gives it away. The
+  // book's own number for it is no help to a player.
+  $("scene-line").textContent = st.dressing ? ""
+    : (st.scene_name || "").replace(/^(encounter|session)\s[\w-]+:\s*/i, "");
   // Drawn only when it changes: a poll must not swap a button under a click.
   const party = JSON.stringify([st.id, st.dressing, st.heroes]);
   if (party !== state.party) {
@@ -348,7 +352,7 @@ function draw(st) {
   // A puzzle is kept in sight: guesses and hints push it up the page. #2207.
   const puzzle = typing && st.asking.kind === "puzzle";
   const fresh = puzzle && (st.lines || []).at(-1)?.text.trim() === st.asking.prompt.trim();
-  $("speech").placeholder = puzzle ? "type your answer" : "say something, or describe what you do";
+  $("speech").placeholder = puzzle ? "say it in your own words" : "say something, or describe what you do";
   $("asking-prompt").textContent = puzzle ? (fresh ? "What is your answer?" : st.asking.prompt)
     : asking && st.asking.kind === "tell" ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
       : "What would you like to do?";
@@ -358,7 +362,8 @@ function draw(st) {
   $("moment").textContent = `This is a moment for ${theirs.join(" and ")}. Speak first, or let them go on.`;
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || st.asking.kind !== "say";
-  $("give-up").hidden = !puzzle;
+  $("give-up").hidden = $("tries").hidden = !puzzle;
+  $("tries").textContent = `You get ${st.tries} tries, and a wrong one may earn you a hint. If you give up, the story still goes on.`;
   $("over").hidden = !st.over || asking;
   $("over").textContent = {
     wiped: "The adventure is over. None of the heroes lived.",

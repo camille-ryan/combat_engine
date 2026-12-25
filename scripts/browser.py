@@ -751,7 +751,8 @@ def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
                            "warns": "If you sleep now you will be too late.",
                            "lost": "By morning it is done."}],
             "scenes": [
-                {"id": "p", "kind": "puzzle", "name": "P", "exits": ["q"], "sets": "Statues.",
+                {"id": "p", "kind": "puzzle", "name": "Encounter K-1: The Four",
+                 "exits": ["q"], "sets": "Statues.",
                  "puzzle": {"prompt": asks, "answers": ["river stone wind"], "tries": 4}},
                 {"id": "q", "kind": "roleplay", "name": "Q", "exits": ["z"]},
                 {"id": "z", "kind": "roleplay", "name": "Z", "exits": []}]}))
@@ -761,7 +762,15 @@ def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
         prompt, give = page.locator("#asking-prompt"), page.locator("#give-up")
         _became(page, lambda: page.locator("#advance").is_visible())
         page.click("#advance")
+        start = page.locator("#scene-line").inner_text()
         first = _became(page, give.is_visible, 20000) and prompt.inner_text()
+        named, tries = page.locator("#scene-line").inner_text(), page.locator("#tries")
+        check.that(start == "" and named == "The Four",
+                   "a scene is named while it is played, without its number, and not before",
+                   f"{start!r} {named!r}")
+        check.that("You get 4 tries" in tries.inner_text() and "goes on" in tries.inner_text(),
+                   "a puzzle says how many tries there are, and what giving up does",
+                   tries.inner_text())
         page.fill("#speech", "wind stone river")
         page.click("#send")
         check.that(_became(page, lambda: give.is_visible() and prompt.inner_text() == asks)
@@ -773,8 +782,12 @@ def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
             give.click()
         night = page.locator("#rests button", has_text="Sleep")
         moved = _became(page, lambda: night.count() == 1 and night.is_enabled())
-        tries = page.locator(".line", has_text="is not it").count()
-        check.that(moved and tries == 1, "giving up ends it there", f"{moved} {tries}")
+        wrong = page.locator(".line", has_text="is not it").count()
+        full = page.locator("#party-line .hero-says").all_inner_texts()
+        check.that(moved and wrong == 1 and tries.is_hidden(), "giving up ends it there",
+                   f"{moved} {wrong}")
+        check.that(full == ["unhurt, all healing surges"] * 4,
+                   "who has spent no surge has all of them, also after a scene", str(full))
         if not moved:
             return
         night.click()
@@ -1271,14 +1284,14 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     def hurt(route) -> None:  # noqa: ANN001
         answer = route.fetch()
         body = answer.json()
-        body["heroes"][0] |= {"hp": 5, "hp_max": 30, "surges": 1, "items": 2}
+        body["heroes"][0] |= {"hp": 5, "hp_max": 30, "surges": 1, "surges_max": 9, "items": 2}
         body["heroes"][1] |= {"hp": -20, "hp_max": 30, "dead": True}
         body["heroes"][2] |= {"hp": None, "surges": None, "items": 0}
         route.fulfill(response=answer, json=body)
 
     where = re.compile(r"/api/story/[0-9a-f]+$")
     page.route(where, hurt)
-    want = ["5 of 30 hit points, 1 healing surge, 2 items", "dead",
+    want = ["5 of 30 hit points, 1 of 9 healing surges, 2 items", "dead",
             "unhurt, all healing surges"]
     says = page.locator("#party-line .hero-says")
     check.that(_became(page, lambda: says.all_inner_texts()[:3] == want),

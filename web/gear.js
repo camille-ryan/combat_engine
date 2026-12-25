@@ -176,7 +176,7 @@ function draw(page) {
   const title = document.createElement("h3");
   title.textContent = "In the pack";
   pack.append(title, ...page.pack.map((i) => packed(i, page.yours)));
-  if (!page.pack.length) pack.append(div("gear-none", "Nothing to wear in here."));
+  if (!page.pack.length) pack.append(div("gear-none", "Nothing to wear in here. Magic things you find go in the pack, and you put them on here."));
   const both = div("gear-both");
   both.append(wearing, pack);
   box.append(top);

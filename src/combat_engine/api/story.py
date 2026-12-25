@@ -48,6 +48,7 @@ from typing import Any
 
 from combat_engine import chargen
 from combat_engine.db import ROOT, game
+from combat_engine.engine.dsl import get
 from combat_engine.story import Party, llm, maker, raising, tavern, wear
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
@@ -57,7 +58,7 @@ from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
 from combat_engine.story.table import Table
 
-from .hero import face
+from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
 from .wire import names_enabled, printed_name, printed_rules
@@ -693,12 +694,46 @@ def dressing(story: Story) -> bool:
                 or (story.over and story.campaign.ended != "module"))
 
 
-def _told(ref: str) -> dict[str, Any]:
-    """An item's name and what it does: its printed rules, and what a critical hit adds."""
-    row = game().execute("SELECT crit FROM item WHERE ref = ?", (ref,)).fetchone()
-    lines = [line for line in map(printed_rules, chargen._blocks_of(ref)) if line]
+#: What an item's plus is added to, by the item table's word for it.
+_PLUS = {"attack_damage": "to hit, and to damage", "ac": "to Armor",
+         "defences": "to Fortitude, Reflex and Will"}
+_ACTIONS = {"standard": "a standard action", "move": "a move action",
+            "minor": "a minor action", "free": "a free action",
+            "immediate_reaction": "a reaction", "immediate_interrupt": "an interrupt",
+            "opportunity": "an opportunity action"}
+
+
+def _use(block: str) -> str:
+    """How often an item's power can be used, and what it takes."""
+    row = get(block)
+    if row is None or (takes := _ACTIONS.get(row.action.value)) is None:
+        return ""
+    often = OFTEN[row.usage.value][0] if row.usage.value in OFTEN else str(row.usage)
+    return f"{often[0].upper()}{often[1:]}, as {takes}."
+
+
+def _told(ref: str, plus: int, level: int = 0) -> dict[str, Any]:
+    """An item's name and what it does, for somebody who has not read the book: what the
+    plus is for, how often its power works, its printed rules, what a critical hit adds.
+    A line for a higher level than an item with this plus can have is left out."""
+    row = game().execute("SELECT crit, enh_to FROM item WHERE ref = ?", (ref,)).fetchone()
+    top = level or game().execute(
+        "SELECT MAX(level) AS top FROM item_step WHERE ref = ? AND COALESCE(plus, 0) = ?",
+        (ref, plus)).fetchone()["top"] or 0
+    lines = []
+    if plus and row and row["enh_to"] in _PLUS:
+        lines.append(f"+{plus} {_PLUS[row['enh_to']]}.")
+    for block in chargen._blocks_of(ref):
+        printed = "\n".join(
+            line for line in printed_rules(block).split("\n")
+            if not (at := re.match(r"Level (\d+)", line)) or not top or int(at[1]) <= top)
+        if printed:
+            lines.append(f"{_use(block)}\n{printed}".strip())
     if row and row["crit"] and row["crit"] != "None":
-        lines.append(f"Critical hit: {row['crit']}")
+        crit = row["crit"]
+        if plus:
+            crit = re.sub(r"\b1d(\d+) ([^+]*?) per plus", rf"{plus}d\1 \2", crit)
+        lines.append(f"Critical hit: {crit}")
     return {"name": printed_name(ref) or ref, "does": lines}
 
 
@@ -709,7 +744,7 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
     page = wear.page(story.campaign, slot)
 
     def told(item: dict[str, Any]) -> dict[str, Any]:
-        return {**item, **_told(item["ref"])}
+        return {**item, **_told(item["ref"], item["plus"])}
 
     pack = [{**told(item), "label": _WORN[game().execute(
                  "SELECT slot FROM item WHERE ref = ?", (item["ref"],)).fetchone()["slot"]],
@@ -766,7 +801,7 @@ def pick_page(story: Story, at: int) -> dict[str, Any]:
     return {**one, "name": heroes[one["slot"]], "open": len(story.campaign.picks),
             "heroes": [{"slot": i, "name": who} for i, who in enumerate(heroes)
                        if not story.campaign.party.sheets[i].down],
-            "items": [{**item, **_told(item["ref"]),
+            "items": [{**item, **_told(item["ref"], item["plus"], item["level"]),
                        "label": _WORN[item["place"]],
                        "helps": [heroes[i] for i in item["helps"]]}
                       for item in wear.pick_list(story.campaign, at)]}
@@ -812,7 +847,9 @@ def _heroes(campaign: Campaign) -> list[dict[str, Any]]:
         "yours": i < len(control) and control[i] == "human",
         "hp": sheet.hp,
         "hp_max": sheet.max_hp,
-        "surges": sheet.surges,
+        "surges": (None if sheet.surges is not None
+                   and sheet.surges >= sheet.max_surges > 0 else sheet.surges),
+        "surges_max": sheet.max_surges,
         "items": sum(sheet.carried.values()),
         "dead": sheet.down,
     } for i, sheet in enumerate(campaign.party.sheets)]
@@ -897,6 +934,8 @@ def state(story: Story) -> dict[str, Any]:
         "scene": scene.id if scene else "",
         "scene_name": scene.name if scene else "",
         "scene_kind": scene.kind if scene else "",
+        # How many wrong answers its puzzle takes before the party moves on.
+        "tries": scene.puzzle.tries if scene and scene.puzzle else 0,
         "lines": story.lines,
         "notes": story.notes,
         "outcome": story.outcome,

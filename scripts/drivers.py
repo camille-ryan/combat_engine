@@ -104783,12 +104783,13 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
         out.that(pack[leather]["goes"] == [] and "armor" in pack[leather]["why_not"],
                  "one that cannot go on is there with the reason", str(pack[leather])[:200])
         out.that(not names_enabled() or (
-                     pack[neck]["name"] not in ("", neck) and bool(pack[neck]["does"][0])),
+                     pack[neck]["name"] not in ("", neck) and len(pack[neck]["does"]) > 1),
                  "and each has its name and its printed rules", pack[neck]["name"])
         with patch.dict("os.environ", {"CE_NAMES": "off"}):
             bare = json.dumps(app.read_gear(story.id, 0))
             shown = {i["ref"]: i for i in json.loads(bare)["pack"]}
-        out.that(shown[neck]["name"] == neck and shown[neck]["does"] == []
+        ours = ["+2 to Fortitude, Reflex and Will."]
+        out.that(shown[neck]["name"] == neck and shown[neck]["does"] == ours
                  and shown[neck]["goes"][0]["off"] == [old],
                  "with names off there are refs and no printed words", bare[:300])
 
@@ -104973,11 +104974,18 @@ def the_page_lets_a_player_pick_a_find(out: Result) -> None:
                  and best["label"] in ("Weapon", "Implement")
                  and (not names_enabled() or (best["name"] != best["ref"]
                       and any(i["does"] for i in items)))
-                 and next(i for i in items if i["ref"] == "i2988")["does"][-1:]
-                 == ["Critical hit: +1d12 damage per plus"]
+                 and next(i for i in items if i["ref"] == "i2988")["does"]
+                 == ["+2 to hit, and to damage.", "Critical hit: +2d12 damage"]
                  and not any("None" in line for i in items for line in i["does"]),
                  "the page has all it may be, by name, with its rules and whom it helps",
                  f"{len(items)} {best}")
+        said = [line for i in items for block in i["does"] for line in block.split("\n")]
+        out.that(not names_enabled() or (
+                     any(re.match(r"Once each day, as an? .*action\.$", line) for line in said)
+                     and any(line.startswith("Once each fight, as a") for line in said)
+                     and not any(int(at[1]) > 7 for line in said
+                                 if (at := re.match(r"Level (\d+)", line)))),
+                 "how often an item's power works is told, and nothing for a higher level", "")
         with patch.object(type(story.gate), "working", True):
             out.that(wire.state(story)["finds"] == []
                      and refused(lambda: app.read_find(story.id, 0)).startswith("409"),
