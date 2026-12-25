@@ -107921,7 +107921,9 @@ def a_river_carries_whoever_is_in_it(out: Result) -> None:
     world, *_ = _board()
     for eid in combatants(world):
         put(world, eid, (3 + eid % 9, 1))
-    water = world.need(dg.lay(world, (dg.read(RIVER, "x", []),), 3)[0], Zone).squares
+    river = dg.read(RIVER, "x", [])
+    assert river is not None
+    water = world.need(dg.lay(world, (river,), 3)[0], Zone).squares
     for eid in combatants(world):
         near = distance(world.need(eid, Position).square, min(
             water, key=lambda sq: distance(sq, world.need(eid, Position).square)))
@@ -108592,6 +108594,118 @@ def a_rest_is_broken_by_the_pages_table(out: Result) -> None:
                   "'add'", "no exits", "an object", "start at 9"),
                  bad, strict=True)),
              "a table that could not be played is refused", f"{bad}")
+
+
+def a_noise_brings_out_the_next_room(out: Result) -> None:
+    """`unquiet.Calls`. #2029.
+
+    One printed line: where the party rests within 10 squares of an encounter
+    area, a wail brings the creatures of that area out to see. The rest it
+    breaks gives nothing. They are met where the party lay, so what is built
+    into their own room is not there, and later that room is not met again.
+    """
+    import json as js
+    from unittest.mock import patch
+
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+    from combat_engine.story.save import Campaign
+
+    def fight(sid: str, *exits: str, **over: Any) -> dict:
+        return {"id": sid, "kind": "combat", "exits": list(exits), "xp": 300,
+                "sets": f"You walk into {sid}.",
+                "foes": [{"count": 2, "name": "x", "rank": "standard"}]} | over
+
+    pit = {"name": "the pit", "says": "It is hot.", "when": ["enter"], "damage": "5",
+           "position": "centre", "size": 2}
+    call = {"rooms": {"a": "b"}, "says": "Here they come."}
+
+    def start(calls: dict = call, night: bool = False, **over: Any) -> tuple[Any, Any, Any]:
+        m = mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                fight("a", "b", terrain=["rough"], **over),
+                fight("b", "c", terrain=["ice"], dangers=[pit]), fight("c", "d"), fight("d")],
+            "unquiet": [{"where": ["a", "b", "c"], "events": [
+                {"least": 2, "says": "A wail.", "calls": calls}]}]}, Path("p"))
+        c = Campaign(module="p", seed=5, scene="a", party=Party.of(PARTY[:4], 3, seed=5))
+        c.control = ["ai", "ai", "ai", "human"]
+        with patch.object(run_mod, "_breather", lambda *_a, **_k: None):
+            run_mod.step(c, m, record=False, god=True)
+        for sheet in c.party.sheets:
+            sheet.hp, sheet.max_hp, sheet.max_surges, sheet.surges = 1, 40, 8, 8
+        for _ in range(40):     # a 1 is quiet
+            if (broke := run_mod.rest(c, m, night=night)).outcome == "broken" or \
+                    any("wail" in ln.shown for ln in broke.lines):
+                break
+            c.camps.clear()
+            for sheet in c.party.sheets:
+                sheet.hp = 1
+        return m, c, broke
+
+    m, c, broke = start()
+    out.that(broke.outcome == "broken" and c.scene == "b" and c.called == "a"
+             and [s.hp for s in c.party.sheets] == [1] * 4,
+             "the wail breaks the rest, and the room that heard it is next",
+             f"{broke.outcome} {c.scene}")
+    out.that(run_mod.rest(c, m).outcome == "refused", "nobody lies down again first")
+    c = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+    met = run_mod.step(c, m, record=False, god=True)
+    out.that(met.scene.id == "b" and met.scene.terrain == ("rough",)
+             and not met.scene.dangers and len(met.scene.foes) == 1
+             and not any("Short rest" in str(ln) for ln in met.lines[:3]),
+             "its creatures are met where the party lay, unrested, and without what "
+             "their room holds, a saved game too",
+             f"{met.scene.terrain} {met.scene.dangers} {[str(x) for x in met.lines[:3]]}")
+    shown = [ln.shown for ln in met.lines]
+    out.that("Here they come." in shown and "You walk into b." not in shown,
+             "the players hear them come, and not what is seen on walking in", f"{shown[:4]}")
+    out.that(c.scene == "c" and c.visited.count("b") == 1 and not c.called and not c.put_off
+             and any(s.hp in (None, s.max_hp) or s.hp > 1 for s in c.party.sheets),
+             "then the party rests and goes on past that room", f"{c.visited} {c.scene}")
+    after = run_mod.step(c, m, record=False, god=True)
+    out.that(after.scene.id == "c" and "You walk into c." in [ln.shown for ln in after.lines],
+             "and the room after it is as the page has it")
+
+    m, c, broke = start(call | {"rooms": {"a": "c"}})
+    run_mod.step(c, m, record=False, god=True)
+    out.that(c.visited == ["a", "c"] and c.scene == "b",
+             "a room further on comes too, and the party still goes where it was going",
+             f"{c.visited} then {c.scene}")
+
+    m, c, broke = start(call | {"rooms": {"b": "c"}})
+    out.that(broke.outcome != "broken" and c.scene == "b" and not c.called
+             and all(s.hp in (None, s.max_hp) or s.hp > 1 for s in c.party.sheets),
+             "with nobody close enough it is only a noise, and they lie down again",
+             f"{broke.outcome}")
+
+    m, c, broke = start(night=True)
+    nights = c.rests
+    run_mod.step(c, m, record=False, god=True)
+    out.that(broke.outcome == "broken" and c.rests == nights + 1 and c.scene == "c",
+             "a night goes on after them", f"{nights} {c.rests}")
+
+    m, c, _ = start()
+    c.visited = ["a", "b", "a"]
+    table = m.unquiet[0]
+    c.called, c.scene = "", "c"
+    out.that(not run_mod._come(c, m, table, table.events[0].calls) and c.scene == "c",
+             "a room the party has been in has nobody left to come")
+
+    def refused(calls: Any, **over: Any) -> str:
+        try:
+            start(calls, **over)
+        except mod.ModuleError as why:
+            return str(why)
+        return ""
+    bad = [refused("loud"), refused({"rooms": {}, "says": "x"}), refused(call | {"says": ""}),
+           refused(call | {"rooms": {"a": "lost"}}), refused(call | {"rooms": {"d": "c"}}),
+           refused(call | {"rooms": {"b": "a"}}, kind="roleplay")]
+    out.that(all(w in why for w, why in zip(
+        ("'calls' is", "'calls' is", "'calls' is", "'lost'", "not thrown",
+         "'a' is called out"), bad, strict=True)),
+        "one that names no room, or not a fight, is refused", f"{bad}")
 
 
 def the_party_chooses_the_next_room(out: Result) -> None:
@@ -197785,6 +197899,10 @@ DRIVERS = {
         "a clause keyed on a weapon speaks at `c.damage`, so it reaches"
         " every weapon power and not only the 2 of 34 rows that wrapped"
         " their damage (#954, #928)",
+    ),
+    "called_out": (
+        a_noise_brings_out_the_next_room,
+        "a noise in the night brings the creatures of the next room (#2029)",
     ),
     "gripped": (
         a_spirit_strikes_through_a_hero,

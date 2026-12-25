@@ -523,7 +523,8 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         without={}, encounters=0, rests=0, parcels=0, looted=[], denied=False,
         aftermath="",
         # Each names a scene of the book, or counts its scenes.
-        camps=[], uneasy="", unquiet={}, due={}, put_off="", fork="",
+        camps=[], uneasy="", unquiet={}, due={}, put_off="", called="",
+        fork="",
         # The time between two adventures is longer than the dead can wait.
         dead=[],
     )
@@ -5274,7 +5275,7 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
     """
     if campaign.finished or not campaign.party.sheets:
         return "There is nobody left to rest."
-    if here is None and campaign.put_off:
+    if here is None and (campaign.put_off or campaign.called):
         return "Not now. Something else comes first."
     if here is None:
         here = next((module.scenes[s] for s in reversed(campaign.visited)
@@ -5419,7 +5420,38 @@ def _broken(campaign: Campaign, module: Module, here: Scene, made: Step, *,
                 campaign.put_off, campaign.scene = campaign.scene, event.scene
                 campaign.wants_rest = "night" if night else ""
                 return True
+            if event.calls and _come(campaign, module, table, event.calls):
+                campaign.wants_rest = "night" if night else ""
+                return True
     return False
+
+
+def _come(campaign: Campaign, module: Module, table: unquiet_mod.Unquiet,
+          calls: unquiet_mod.Calls) -> bool:
+    """The room that hears it is played next. False if nobody is left to come."""
+    at = next((s for s in reversed(campaign.visited) if s in table.where), "")
+    room = calls.heard(at)
+    if not room or room in campaign.visited or not campaign.scene:
+        return False
+    if room == campaign.scene:
+        campaign.fork = ""      # its own doors are asked about afterwards
+    else:
+        campaign.put_off, campaign.scene = campaign.scene, room
+    campaign.called = at
+    return True
+
+
+def _come_out(module: Module, at: str, scene: Scene) -> Scene:
+    """`scene`, fought where the party lay, so without what its own room has."""
+    says = next((e.calls.says for t in module.unquiet for e in t.events
+                 if e.calls and e.calls.heard(at) == scene.id), "")
+    if not says:
+        return scene
+    here = module.scenes[at]
+    return replace(
+        scene, sets=says, terrain=here.terrain, going=here.going, room=here.room,
+        solid=here.solid, features=(), traps=(), dangers=(), bars=None,
+        obstacles=(), notices=(), ambush=None, sneak=False, readiness="ready")
 
 
 def _breather(campaign: Campaign, module: Module, made: Step, *,
@@ -5432,7 +5464,8 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     """
     if campaign.party.sheets:
         _nobody_to_pick(campaign, made)
-    if campaign.put_off and (before or made.outcome == "broken"):
+    if (campaign.put_off or campaign.called) and (
+            before or made.outcome == "broken"):
         return      # what broke the last one is still to be played
     wants, campaign.wants_rest = campaign.wants_rest, ""
     if campaign.finished or not campaign.party.sheets \
@@ -5671,6 +5704,8 @@ def step(
             scene, readiness=scene.warned.readiness or scene.readiness,
             sneak=False,
             sets="\n\n".join(filter(None, [scene.sets, scene.warned.says])))
+    if campaign.called:
+        scene = _come_out(module, campaign.called, scene)
     if any(a.if_done or a.unless_done for a in scene.affordances):
         scene = replace(scene, affordances=tuple(
             a for a in scene.affordances if a.offered(campaign.quests)))
@@ -5911,6 +5946,7 @@ def step(
     hidden = _unfound(campaign, module)
     # Where next. A challenge routes on its result when the module says so;
     # everything else takes the named exit or the first one.
+    campaign.called = ""
     broke_a_rest = bool(campaign.put_off)
     if broke_a_rest:
         # And the party goes on as it was. #2029.

@@ -4393,6 +4393,10 @@ def parse(raw: dict, path: Path) -> Module:
         elif named in broken and scenes[named].exits:
             problems.append(f"scene {named!r}: breaks a rest, so it has no "
                             "exits: the party goes on as it was")
+    for named in {to for t in unquiet for e in t.events if e.calls
+                  for _at, to in e.calls.rooms}:
+        if named not in scenes or scenes[named].kind != "combat":
+            problems.append(f"unquiet: {named!r} is called out and is not a fight")
     for one in scenes.values():
         for item in one.learns:
             if item.at > one.needs:
