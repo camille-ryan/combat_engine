@@ -2819,6 +2819,9 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     carried = _carried(campaign)
     if scene.attack:
         step.say("If the talk goes wrong, it comes to a fight.", "note")
+    if scene.gift:
+        step.say(f"Agreeing will cost the party up to {scene.gift.gp} gold. They have "
+                 f"{_purse(campaign)}.", "note")
     if narrated:
         run = _challenge_beats(campaign, module, scene, step, table,
                                director, ask_human or beat_mod.silent,
@@ -2863,6 +2866,19 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     step.challenge_tries = list(run.attempts)
     step.challenge = (run.successes, run.failures, run.won)
     step.outcome = "won" if run.won else "lost"
+    if run.won and scene.gift:
+        owed_ = scene.gift.price(run.won_with)
+        if owed_ > _purse(campaign):
+            step.outcome = "lost"
+            step.say(f"The price is {owed_} gold, and the party does not have it. "
+                     "There is no deal.", "note")
+        else:
+            raising.pay(campaign, owed_)
+            step.say(f"The party gives up {owed_} gold for it.", "note")
+
+
+def _purse(campaign: Campaign) -> int:
+    return sum(s.coins for s in campaign.party.sheets)
 
 
 def _in_combat_try(
@@ -3828,6 +3844,10 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     if (scene.kind == "combat" and made.outcome == "won"
             and scene.id not in campaign.won):
         campaign.won.append(scene.id)
+    if (scene.kind == "skill_challenge" and made.outcome == "won"
+            and scene.on_failure and scene.on_failure not in campaign.won):
+        # Talked round is as good as beaten, for a night that waits on it. #2237.
+        campaign.won.append(scene.on_failure)
     level = scene.level or module.party_level
     earned: list[xp_mod.Award] = []
 

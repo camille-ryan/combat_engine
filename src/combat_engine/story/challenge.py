@@ -277,7 +277,7 @@ class Attempt:
 
     @property
     def rolled(self) -> bool:
-        return self.counted in ("success", "failure", "assist")
+        return self.counted in ("success", "failure", "assist", "missed")
 
     @property
     def aid(self) -> int:
@@ -424,13 +424,21 @@ def band_of(run: Running, skill: str) -> str:
     return ""
 
 
+def _shut(run: Running, skill: str) -> bool:
+    """Has it failed as often as the page puts up with? #2237."""
+    most = run.scene.trying(skill).misses
+    return bool(most) and most <= sum(
+        a.counted == "failure" and a.skill == skill.lower() for a in run.attempts)
+
+
 def _capped(run: Running, skill: str) -> bool:
     """Has this skill given every success it may? `cap_bonus` is DMG2's fifth
     printed effect, and only raises a cap there is: lifting an uncapped skill
     would read as a cap of 1."""
     cap = run.scene.cap_for(skill)
-    return bool(cap) and (run.won_with.get(skill, 0)
-                          >= cap + run.cap_bonus.get(skill, 0))
+    return _shut(run, skill) or (
+        bool(cap)
+        and run.won_with.get(skill, 0) >= cap + run.cap_bonus.get(skill, 0))
 
 
 def faced(run: Running, skill: str) -> tuple[str, int]:
@@ -565,6 +573,11 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
         else:
             run.pending_bonus = SECONDARY_BONUS
         counted = "assist"
+    elif miss := run.scene.trying(skill).miss:
+        # One try, so nobody goes on asking until it works.
+        run.spent.add(skill)
+        run.pending_bonus = -SECONDARY_BONUS if miss == "harder" else run.pending_bonus
+        counted = "missed"
     else:
         # A failed secondary costs a failure and does **not** burn the cap.
         # Charging both would make the easier roll the more expensive one.
@@ -743,8 +756,10 @@ def _safe_enough(run: Running, skill: str) -> int:
     taking back a failure nobody has.
     """
     effect, _ = run.scene.grants_of(skill)
-    if effect == "bonus" and run.pending_bonus:
+    if effect == "bonus" and run.pending_bonus > 0:
         return 99
+    if run.scene.trying(skill).miss:
+        return -10
     if effect == "cancel":
         return -10 if run.failures else 99
     return -3 if effect == "bonus" else -6
@@ -898,8 +913,8 @@ def _options(
     # default chooser spin is a cap that broke the challenge. #984.
     options: list[tuple[str, str]] = [
         (s, run.band_now) for s in run.scene.primary
-        if not (cap := run.scene.cap_for(s))
-        or run.won_with.get(s, 0) < cap
+        if (not (cap := run.scene.cap_for(s))
+            or run.won_with.get(s, 0) < cap) and not _shut(run, s)
     ]
     if not options:
         return None
@@ -919,7 +934,7 @@ def _options(
         table.modifier(slot, s) < target_of(run, s, run.band_now) - 10
         for s in run.scene.primary
     ) if run.scene.primary else True
-    may_assist = not run.pending_bonus or hopeless
+    may_assist = run.pending_bonus <= 0 or hopeless
     if may_assist:
         options += [(s, "easy") for s in run.scene.secondary
                     if s not in run.spent or run.scene.trying(s).rises]
