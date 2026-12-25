@@ -74,6 +74,8 @@ class Turnstile:
         self._answers: queue.Queue[Any] = queue.Queue(maxsize=1)
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=1)
         self._thread: threading.Thread | None = None
+        #: Between two scenes there is no question either, so that cannot say it. #2163.
+        self.running = False
         self.question: Question | None = None
         self.error: BaseException | None = None
 
@@ -81,9 +83,14 @@ class Turnstile:
     def busy(self) -> bool:
         return self.question is not None
 
+    @property
+    def working(self) -> bool:
+        """Something is being worked out, and nobody is asked anything."""
+        return self.running and self.question is None
+
     def run(self, fn: Callable[[], None]) -> None:
         """Start `fn`. Returns once it finishes or parks on a question."""
-        if self._thread is not None and self._thread.is_alive():
+        if self.running:
             raise RuntimeError("an action is already in flight")
 
         def body() -> None:
@@ -93,7 +100,7 @@ class Turnstile:
                 self.error = exc
             self._events.put(("done", None))
 
-        self.error = None
+        self.error, self.running = None, True
         self._thread = threading.Thread(target=body, daemon=True)
         self._thread.start()
         self._pump()
@@ -109,6 +116,7 @@ class Turnstile:
     def _pump(self) -> None:
         kind, payload = self._events.get()
         self.question = payload if kind == "ask" else None
+        self.running = kind == "ask"
         if self.error is not None:
             err, self.error = self.error, None
             raise err

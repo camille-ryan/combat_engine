@@ -104379,6 +104379,49 @@ def a_zone_nobody_owns_has_its_name(out: Result) -> None:
              "and the log says what attacked", f"{lines}")
 
 
+def going_on_twice_plays_one_scene(out: Result) -> None:
+    """Continue pressed while a scene is being played does nothing, and the page is told
+    it is being played. It answered with an error. #2163."""
+    import threading
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import run
+
+    began, let = threading.Event(), threading.Event()
+    real, plays = run.step, []
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        plays.append(1)
+        began.set()
+        let.wait(20)
+        return real(*args, **kwargs)
+
+    with (patch.dict(wire.STORIES), patch.object(wire, "keep", lambda _story: None),
+          patch.object(run, "step", slow)):
+        story = wire.start("scripts/fixtures/modules/sunken-mill.json", seed=7, god=True)
+        story.campaign.scene = "cellar"
+        idle = wire.state(story)["working"]
+        first = threading.Thread(target=wire.advance, args=(story,))
+        first.start()
+        began.wait(20)
+        during, wrong = wire.state(story), ""
+        try:
+            wire.advance(story)
+        except RuntimeError as exc:
+            wrong = str(exc)
+        let.set()
+        first.join(30)
+        after = wire.state(story)
+    out.that(not idle and during["working"] and not after["working"],
+             "the page is told while a scene is played, and only then",
+             f"{idle} {during['working']} {after['working']}")
+    out.that(not wrong and len(plays) == 1, "a second press plays nothing and is no error",
+             f"{wrong} {len(plays)}")
+    out.that(during["rests"] is None and after["rests"] is not None,
+             "and no rest is offered in the middle of it", f"{during['rests']}")
+
+
 def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     """A story's fight asks the player for their own hero and nobody else, and is
     otherwise the fight it was. #2161.
@@ -190350,6 +190393,10 @@ DRIVERS = {
     "zone_named": (
         a_zone_nobody_owns_has_its_name,
         "a zone nobody owns is called by its own words, on the map and in the log (#2154)",
+    ),
+    "going_on": (
+        going_on_twice_plays_one_scene,
+        "Continue pressed while a scene is played does nothing (#2163)",
     ),
     "own_fight": (
         a_player_plays_their_own_hero_in_a_story,

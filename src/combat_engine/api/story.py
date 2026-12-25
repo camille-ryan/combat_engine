@@ -363,7 +363,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     -- `play.py`, `drivers.py` -- is untouched, and so the sink cannot
     outlive the request that made it.
     """
-    if story.over or story.gate.busy:
+    if story.over or story.gate.busy or story.gate.working:
         return
     if story.gathering:
         roles = director.roles if director is not None and not story.scripted else None
@@ -474,7 +474,8 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
 def rests(story: Story) -> list[dict[str, Any]] | None:
     """A short rest and a night's, and what stops each. None but between two scenes,
     which is also how the page knows that nothing is being worked out. #1983."""
-    if story.gate.busy or story.over or story.gathering or not story.campaign.visited:
+    if (story.gate.busy or story.gate.working or story.over or story.gathering
+            or not story.campaign.visited):
         return None
     return [{"night": night, "why": run_mod.why_not_rest(
         story.campaign, story.module, night=night)} for night in (False, True)]
@@ -604,6 +605,7 @@ def state(story: Story) -> dict[str, Any]:
         # the worker being busy. #931. Empty whenever no model is being
         # asked, and never `thinking` for a model with no reasoning phase.
         "phase": story.phase,
+        "working": story.gate.working,
         "heroes": _heroes(story.campaign),
         "rests": rests(story),
         "challenge": story.challenge,

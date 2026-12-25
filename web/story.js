@@ -232,7 +232,7 @@ function draw(st) {
   $("party-line").replaceChildren(...(st.heroes || []).map(heroChip));
   addLines(st.lines || []);
 
-  state.playing = !st.gathering && !st.over && $("advance").hidden;
+  state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
   drawTally(st.challenge);
   state.fight = st.fight;
   drawChoices(st.asking);
@@ -258,7 +258,7 @@ function draw(st) {
   if (onward && !state.offered) offerNext(st);
   state.offered = onward;
   // "Continue" only when the server is idle and there is more to play.
-  $("advance").hidden = asking || st.over;
+  $("advance").hidden = asking || st.over || st.working;
   // An inn nobody came out of can be walked into again.
   $("advance").textContent = st.gathering ? "Find somebody to go" : "Continue";
   // Thinking: the model's own phase, not an inference. #931. The server
@@ -271,7 +271,7 @@ function draw(st) {
   // for it the honest indicator is still "the worker is busy" -- which
   // is every default role, since the local 7B has no such phase.
   const thinking = st.phase === "thinking";
-  const busy = !asking && !st.over && !st.rests;
+  const busy = st.working;
   $("waiting").hidden = !(st.phase ? thinking : busy);
   $("waiting").textContent = thinking ? "thinking\u2026" : "working\u2026";
   if (typing) $("speech").focus();
