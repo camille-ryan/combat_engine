@@ -301,8 +301,8 @@ class Campaign:
     #: "did everybody die" from a party that no longer has sheets.
     #:
     #: A string rather than an enum deliberately: the vocabulary is not
-    #: settled, and the two words it holds today (`"module"` and `"wiped"`)
-    #: are the two states that exist. An enum would invite a third before
+    #: settled, and the words it holds today (`"module"`, `"wiped"` and
+    #: `"late"`, #2206) are the states that exist. An enum would invite a third before
     #: anybody has decided what it means.
     ended: str = ""
     #: Adventures this party finished and then played on from, oldest first,
@@ -370,6 +370,8 @@ class Campaign:
     uneasy: str = ""
     #: What each of the module's `unquiet` tables has thrown. #2029.
     unquiet: dict[str, dict] = field(default_factory=dict)
+    #: The nights slept as each of the module's `deadlines` began. #2206.
+    due: dict[str, int] = field(default_factory=dict)
     #: The scene a broken rest put off, while what broke it is played.
     put_off: str = ""
     #: The room just finished, while which door to take is still to be asked.
@@ -613,6 +615,7 @@ def to_dict(campaign: Campaign) -> dict:
         "told_worn": campaign.told_worn,
         "uneasy": campaign.uneasy,
         "unquiet": campaign.unquiet,
+        "due": campaign.due,
         "put_off": campaign.put_off,
         "fork": campaign.fork,
         # **The one field that was missing, and it was the whole class above
@@ -729,6 +732,7 @@ def from_dict(raw: dict) -> Campaign:
         told_worn=bool(raw.get("told_worn", False)),
         uneasy=str(raw.get("uneasy", "")),
         unquiet={str(k): dict(v) for k, v in (raw.get("unquiet") or {}).items()},
+        due={str(k): int(v) for k, v in (raw.get("due") or {}).items()},
         put_off=str(raw.get("put_off", "")),
         fork=str(raw.get("fork", "")),
         behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},

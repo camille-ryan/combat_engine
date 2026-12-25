@@ -94,6 +94,7 @@ from . import bars as bars_mod
 from . import beat as beat_mod
 from . import challenge as challenge_mod
 from . import danger as danger_mod
+from . import deadline as deadline_mod
 from . import doors as doors_mod
 from . import formation as formation_mod
 from . import table as table_mod
@@ -490,6 +491,7 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
     if campaign.ended != "module":
         raise ValueError({
             "wiped": "the party died, so there is nobody to play on with",
+            "late": "time ran out, and the adventure was lost",
         }.get(campaign.ended, "this adventure is not finished, or the save "
               "does not say how it ended"))
     if module.id in {campaign.module, *_books(campaign)}:
@@ -512,7 +514,7 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         without={}, encounters=0, rests=0, parcels=0, looted=[], denied=False,
         aftermath="",
         # Each names a scene of the book, or counts its scenes.
-        camps=[], uneasy="", unquiet={}, put_off="", fork="",
+        camps=[], uneasy="", unquiet={}, due={}, put_off="", fork="",
     )
 
 
@@ -5043,7 +5045,7 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
         if why:
             step.say(f"No {asked} rest: {why}", "note", why)
             return REST_NO + why
-        if asked == "night" and (why := _warning(campaign, scene)):
+        if asked == "night" and (why := _warning(campaign, module, scene)):
             offered = asked
             step.say("Asked about a night rest: warned.", "note", why)
             return REST_MAY[asked]
@@ -5072,13 +5074,35 @@ def poor_night(campaign: Campaign, here: Scene) -> int:
     return 0 if _cleared(campaign, here) else here.night_costs
 
 
-def _warning(campaign: Campaign, here: Scene) -> str:
+def _warning(campaign: Campaign, module: Module, here: Scene) -> str:
     """The warning due before a bad night, and it is then given. Once a place."""
-    if not poor_night(campaign, here) or campaign.uneasy == here.id:
+    late = _too_late(campaign, module, more=1)
+    key = here.id + ("!" if late else "")
+    if not (late or poor_night(campaign, here)) or campaign.uneasy == key:
         return ""
-    campaign.uneasy = here.id
+    campaign.uneasy = key
+    if late:
+        return f"{late.warns} Ask again if you want to sleep all the same."
     return (f"{here.no_night} You could sleep here all the same, but you would "
             "wake up worn. Ask again if you want to.")
+
+
+def _too_late(campaign: Campaign, module: Module, *, more: int = 0,
+              ) -> deadline_mod.Deadline | None:
+    """What the party has missed, or would with `more` nights. #2206."""
+    return deadline_mod.tight(module.deadlines, campaign.due, campaign.visited,
+                              campaign.rests + more)
+
+
+def _lose_to_time(campaign: Campaign, module: Module, made: Step) -> bool:
+    """Is it over because the party slept too long? It is then said."""
+    missed = _too_late(campaign, module)
+    if missed is None or campaign.ended:
+        return False
+    campaign.scene, campaign.fork, campaign.ended = "", "", "late"
+    made.next_id = ""
+    made.say("Time ran out: the adventure is lost.", "scene", missed.lost)
+    return True
 
 
 def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
@@ -5124,7 +5148,7 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
     if made is None:
         made = Step(scene=here)
     if why := (why_not_rest(campaign, module, night=night)
-               or (_warning(campaign, here) if night else "")):
+               or (_warning(campaign, module, here) if night else "")):
         made.outcome = "refused"
         made.say(f"No {'night' if night else 'short'} rest: {why}", "note", why)
         return made
@@ -5168,6 +5192,8 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
         made.say("Short rest: encounter powers back, surges spent to heal.",
                  "note",
                  "The party takes a short rest, and patches itself up.")
+    if night:
+        _lose_to_time(campaign, module, made)
     return made
 
 
@@ -5225,6 +5251,7 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     if worn and not before and made.scene.kind == "combat" \
             and not campaign.told_worn \
             and not why_not_rest(campaign, module, night=True) \
+            and not _too_late(campaign, module, more=1) \
             and not poor_night(campaign, made.scene):
         campaign.told_worn = True
         made.say(f"{worn} at {WORN_AT} surges or fewer.", "note",
@@ -5691,6 +5718,10 @@ def step(
     if made.outcome in tension.DECIDED:
         campaign.record.append(made.outcome)
     campaign.visited.append(scene.id)
+    for one in deadline_mod.begin(module.deadlines, campaign.due,
+                                  campaign.visited, campaign.rests):
+        made.say(f"The clock starts: {one.nights} nights until {one.until}.",
+                 "scene", one.says)
     # **The timeline, after the tick and instead of the scene's own exit.**
     # `visited` is appended first because the scene just played is part of
     # the count an entry is due against.
@@ -5755,6 +5786,8 @@ def step(
     #
     # Set only on the transition, so a campaign already over is not
     # relabelled by a later call, and a running one keeps the empty string.
+    if campaign.party.sheets:
+        _lose_to_time(campaign, module, made)
     if not campaign.scene and not campaign.ended:
         campaign.ended = "wiped" if not campaign.party.sheets else "module"
         if campaign.ended == "wiped":

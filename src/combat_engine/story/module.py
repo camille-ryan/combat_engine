@@ -66,6 +66,8 @@ from .bars import Bars
 from .bars import read as read_bars
 from .danger import Danger
 from .danger import read as read_danger
+from .deadline import Deadline
+from .deadline import read as read_deadline
 from .doors import Door
 from .doors import read as read_doors
 from .objective import KINDS as OBJECTIVES
@@ -2131,6 +2133,8 @@ class Module:
     timeline: tuple[Timed, ...] = ()
     #: What may break a rest, and where. `unquiet.py`.
     unquiet: tuple[Unquiet, ...] = ()
+    #: What has to be reached in time. `deadline.py`.
+    deadlines: tuple[Deadline, ...] = ()
 
     def scene(self, scene_id: str) -> Scene:
         return self.scenes[scene_id]
@@ -4313,6 +4317,9 @@ def parse(raw: dict, path: Path) -> Module:
             read_unquiet(r, f"unquiet {i + 1}", problems)
             for i, r in enumerate(raw.get("unquiet", ()) or ())
         ) if t is not None)
+    deadlines = tuple(
+        d for i, r in enumerate(raw.get("deadlines", ()) or ())
+        if (d := read_deadline(r, f"deadline {i + 1}", scenes, problems)))
     broken = [e.scene for t in unquiet for e in t.events if e.scene]
     for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after))}:
         if named not in scenes:
@@ -4508,7 +4515,7 @@ def parse(raw: dict, path: Path) -> Module:
         cast=cast_list,
         quests=quests,
         timeline=timeline,
-        unquiet=unquiet,
+        unquiet=unquiet, deadlines=deadlines,
     )
 
 
