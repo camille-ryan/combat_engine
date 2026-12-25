@@ -19,7 +19,7 @@ between all of them. The combat engine is a thing this drives.
 | `table.py` | a board with nobody to fight on it, so a conversation can roll. |
 | `challenge.py` | successes against three failures. In a fight, **a hero somebody plays is asked, never spent for them** (`seat.py`). |
 | `objective.py` | what a fight is *for*, and what counts as failing it. |
-| `quits.py` | a foe that runs or gives up, by the page. **It pays like a dead one**, and one held fast cannot run. One that got away can warn a later fight (`Scene.warned`). |
+| `quits.py`, `rite.py` | a foe that runs or gives up, by the page; one busy with a rite. **It pays like a dead one**, and one held fast cannot run. One that got away can warn a later fight (`Scene.warned`). |
 | `standing.py` | where the foes start, when the page says. **The page gives words and never squares**, so the notes say the squares are ours. |
 | `loot.py` | what a scene hands the party, and the item refs they carry away. |
 | `formation.py` | where the party is standing when a fight starts. |

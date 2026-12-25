@@ -122,9 +122,10 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .quits import Guest, Quitting
+from .quits import Guest, Part, Quitting
 from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
+from .rite import Working
 from .save import Campaign, Finished, Persona
 from .seat import Seat, Way
 from .standing import stand
@@ -378,6 +379,9 @@ class Step:
     #: What was turned on whoever was there: the round, its name, and how many
     #: it came down on. #2165.
     thrown: list[tuple[int, str, int]] = field(default_factory=list)
+    #: How far the scene's `rite` got, and whether the party put an end to it.
+    rite: int = 0
+    rite_broken: bool = False
     #: How the fight went, one phrase from `beat.FIGHTS`. Empty for any
     #: scene that is not a fight. #943.
     aftermath: str = ""
@@ -1212,6 +1216,11 @@ def _fight(
             w.worth and w.when is None and max(w.at, w.until) > world.round
             and coming(i) for i, w in enumerate(dressed.waves)))
     quitting.attach()
+    working = Working(scene.rite, lambda line, shown: step.say(
+        line, "scene", shown) if shown else step.notes.append(line)
+        ) if scene.rite else None
+    if working is not None:
+        step.say(working.rite.says, "scene")
     if dressed.waves:
         # `turned` first: the last of them falling may be what brings more.
         world.bus.on(TurnEnd, turned, late=True)
@@ -1317,8 +1326,11 @@ def _fight(
                           standards, obstacle_run, obstacle_open,
                           still=bool(to_come()), nobody_else=nobody_else,
                           all_stop=quitting.all_stop,
-                          seat=seat)
+                          seat=seat, working=working)
         if not quitting.go(actor):
+            part = world.get(actor, Part)
+            if working is not None and part is not None:
+                working.go(world, encounter, actor, part.name)
             take_turn(world, encounter, actor, policy)
         encounter.advance()
 
@@ -1391,6 +1403,8 @@ def _fight(
             fallen[who.ref] = fallen.get(who.ref, 0) + 1
     # Gone is gone: one that ran or gave up is not here on a second visit.
     step.quit = list(quitting.ran)
+    if working is not None:
+        step.rite, step.rite_broken = working.done, working.broken
     for eid, ref in quitting.left.items():
         if eid not in guests:
             fallen[ref] = fallen.get(ref, 0) + 1
@@ -3048,6 +3062,7 @@ def _obstacle_try(
     nobody_else: Callable[[], None],
     all_stop: Callable[[str, str], None],
     seat: Seat | None = None,
+    working: Working | None = None,
 ) -> None:
     """One character's go at an obstacle, paid in actions. `#1837`.
 
@@ -3087,6 +3102,8 @@ def _obstacle_try(
         return
     for i, obstacle in enumerate(scene.obstacles):
         if i in opened or (obstacle.stops and not still):
+            continue
+        if obstacle.breaks and (working is None or working.over):
             continue
         if obstacle.ends and (seat is None or not seat.holds(actor)):
             continue
@@ -3145,7 +3162,7 @@ def _obstacle_try(
                     opened.add(i)
                 _lets_go(encounter.world, obstacle.throws, aim, step)
             else:
-                _gives(obstacle, i, step, opened, nobody_else, all_stop)
+                _gives(obstacle, i, step, opened, nobody_else, all_stop, working)
 
         if not encounter.spend(actor, cost,
                                purpose=f"obstacle:{obstacle.skill or obstacle.what}"):
@@ -3201,13 +3218,18 @@ def _obstacle_try(
 
 def _gives(obstacle: Obstacle, i: int, step: Step, opened: set[int],
            nobody_else: Callable[[], None],
-           all_stop: Callable[[str, str], None]) -> None:
+           all_stop: Callable[[str, str], None],
+           working: Working | None = None) -> None:
     """It is done, and where it holds back arrivals nobody else comes. #2018."""
     opened.add(i)
     step.obstacles_open.append(obstacle.what)
     if obstacle.ends:
         nobody_else()
         all_stop(f"The fight is over: {obstacle.what}.", obstacle.ends)
+    elif obstacle.breaks and working is not None:
+        working.broken = True
+        step.say(f"Broken, {working.rite.about}: {obstacle.what}.", "scene",
+                 obstacle.breaks)
     elif obstacle.stops:
         nobody_else()
         step.say(f"Nobody else will come: {obstacle.what}.", "note",
@@ -4154,7 +4176,13 @@ def search(campaign: Campaign, scene: Scene, made: Step) -> None:
     A miss is not printed, as in `look_round`: it would be a hint. It is on
     `Step.noticing`. Looking uses a board of its own, so it costs nothing.
     """
-    if not scene.finds or made.outcome == "lost":
+    if made.outcome == "lost":
+        return
+    if scene.rite is not None:
+        found = scene.rite.after[made.rite]
+        made.say(found, "scene")
+        _put_on_record(campaign, scene, scene.rite.about, found)
+    if not scene.finds:
         return
     table = None
     totals: dict[tuple[int, str], int] = {}
