@@ -660,8 +660,39 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
                    "the door picked is the one taken, and the page says so")
         came = on_to_a_door()
         shown = page.locator("#choices > *:visible").all_inner_texts()
-        check.that(came and shown == ["Go on.", "Go back to", "The red door"],
-                   "a door left behind is offered under its own heading", f"{shown}")
+        check.that(came and shown[:-1] == ["Go on.", "Go back to", "The red door"]
+                   and "still rest" in shown[-1],
+                   "a door left behind is offered under its own heading, and a rest is "
+                   "said to come after", f"{shown}")
+
+        # Whom to play once a hero is dead. No hero dies here, so the question is put in.
+        sent: list[dict] = []
+
+        def bereft(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append(route.request.post_data_json)
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            now = answer.json()
+            now["heroes"][2].update(hp=7, hp_max=30, surges=1)
+            now["asking"] = {"slot": 1, "kind": "heir", "options": [
+                {"slot": 1, "name": "ada", "mini": None}, {"slot": 2, "name": "bo", "mini": None}],
+                "prompt": "Your hero is dead. Who will you play now?"}
+            route.fulfill(response=answer, json=now)
+
+        mine = re.compile(rf"/api/story/{story}(/say)?$")
+        page.route(mine, bereft)
+        page.reload()
+        _became(page, lambda: doors.count() == 2)
+        said = doors.all_inner_texts()
+        if said:
+            doors.last.click()
+        check.that(len(said) == 2 and said[0].startswith("Ada\nUnhurt")
+                   and said[1] == "Bo\n7 of 30 hit points, 1 healing surge."
+                   and "hero is dead" in page.locator("#choosing-prompt").inner_text()
+                   and _became(page, lambda: sent == [{"pick": 1}]),
+                   "a player whose hero is dead picks another by name and health",
+                   f"{said} {sent}")
+        page.unroute_all(behavior="wait")
 
 
 def _check_rests(page, check: Checks) -> None:  # noqa: ANN001

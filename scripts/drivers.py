@@ -104524,6 +104524,81 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
              "and names no friend when none is in the way", f"{said(tuple(foes))} / {none}")
 
 
+def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
+    """With their only hero dead a player is asked whom to play now, and the story waits
+    for them as before. Nobody asked, the computer played the rest of the adventure."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+
+    rooms = [{"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+              "doors": [{"to": "b", "says": "the red door"}, {"to": "c", "says": "the blue door"}]},
+             {"id": "b", "kind": "roleplay", "name": "B", "exits": ["c"]},
+             {"id": "c", "kind": "roleplay", "name": "C", "exits": []}]
+    step = wire.run_mod.step
+    nobody: Any = lambda _story: None  # noqa: E731
+
+    def played(dead: tuple[int, ...], humans: int = 1) -> Any:
+        """The story after a first room in which these heroes died."""
+        def deadly(campaign: Any, *args: Any, **kwargs: Any) -> Any:
+            made = step(campaign, *args, **kwargs)
+            for slot in dead:
+                campaign.party.sheets[slot].max_hp = 30
+                campaign.party.sheets[slot].hp = -30
+            campaign.bury()
+            return made
+
+        story = wire.start(str(path), seed=5, god=True)
+        story.campaign.control = ["human"] * humans + ["ai"] * (4 - humans)
+        with patch.object(wire.run_mod, "step", deadly):
+            wire.advance(story)
+            for _ in range(20):
+                now = wire.state(story)["asking"]
+                if now is None or now["kind"] != "say":
+                    break
+                wire.say(story, "I look around.", "")
+        return story
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "a", "scenes": rooms}))
+        story = played((0,))
+        living = [story.campaign.persona(i).name for i in range(len(story.campaign.party.sheets))]
+        first: dict[str, Any] = wire.state(story)["asking"] or {"kind": "", "options": []}
+        out.that(first["kind"] == "heir" and len(living) == 3
+                 and [o["name"] for o in first["options"]] == living,
+                 "a player whose hero is dead is asked whom of the living they play now",
+                 f"{first['kind']} {[o['name'] for o in first['options']]} {living}")
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        again = wire.state(story)["asking"]
+        out.that(first["kind"] == "heir" and again == first,
+                 "a restart asks the same again", str(again and again["kind"]))
+        if again is not None and again["kind"] == "heir":
+            app.say_story(story.id, app.Said(pick=1))
+        then = wire.state(story)
+        out.that([h["yours"] for h in then["heroes"]] == [False, True, False]
+                 and any(living[1] in line["text"] for line in story.lines[-1:]),
+                 "the one picked is theirs, and the story says so",
+                 f"{[h['yours'] for h in then['heroes']]} {story.lines[-1:]}")
+        out.that((then["asking"] or {}).get("kind") == "door",
+                 "and the story asks them which way to go", str(then["asking"]))
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(kept["campaign"]["control"].count("human") == 1 and not kept["bereft"],
+                 "and it is written down", f"{kept['campaign']['control']}")
+        for dead, humans, what in ((0,), 2, "with another hero of theirs alive"), (
+                (1,), 1, "when a companion dies"), ((0, 1, 2, 3), 1, "with nobody left alive"):
+            now = wire.state(played(dead, humans))["asking"]
+            out.that(now is None or now["kind"] != "heir",
+                     f"nobody is asked that {what}", str(now and now["kind"]))
+
+
 def the_page_asks_which_door(out: Result) -> None:
     """A player is asked which way to go once a room is over, by what is seen of each
     door. The room it leads to is not told, and a restart asks again. #1795, #2180."""
@@ -192322,6 +192397,10 @@ DRIVERS = {
     "going_on": (
         going_on_twice_plays_one_scene,
         "Continue pressed while a scene is played does nothing (#2163)",
+    ),
+    "heir": (
+        a_player_goes_on_after_their_hero_dies,
+        "a player whose hero is dead picks another, and the story waits for them (#2197)",
     ),
     "told_plainly": (
         a_players_fight_is_told_plainly,
