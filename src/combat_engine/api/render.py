@@ -1169,11 +1169,47 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     )
 
 
+def _triggered(session: Session, q: Any) -> str:
+    """What would be used, why now, and who it is about. The card's own words name nobody,
+    and a strike is easily thrown away on a foe with one hit point left."""
+    ref = next((str(o).partition("#")[0] for o in q.options if o), "")
+    # Two triggers may share one printed line, and it is said once.
+    row = get(ref)
+    texts = list(dict.fromkeys(t.text for t in row.triggers if t.text)) if row else []
+    why = session.wire.in_text(", ".join(texts) or q.prompt)
+    said = f"Use {session.wire.power(ref)}? {why[:1].upper()}{why[1:]}"
+    world = session.world
+    now = world.bus.log[-1] if world.bus.log else None
+    who = next((e for name in ("target", "attacker", "provoker", "source", "actor")
+                if (e := getattr(now, name, None)) is not None and e != q.chooser
+                and world.get(e, Health) is not None), None)
+    if who is None:
+        return said
+    left = max(0, world.need(who, Health).hp)
+    return f"{said}: {_name(session, who)}, {left} hit point{'' if left == 1 else 's'} left"
+
+
 def _asks(session: Session, q: Any) -> str:
     """The question in words. Which weapon is asked with only the power's ref. #2160."""
     if q.kind == "weapon":
         return f"Which weapon for {session.wire.power(q.prompt)}?"
-    return session.wire.in_text(q.prompt)
+    if q.kind == "trigger":
+        return _triggered(session, q)
+    said = session.wire.in_text(q.prompt)
+    # "spend a healing surge" alone reads as an order.
+    ends = "?" if q.kind == "may" and said[-1:] not in "?.!" else ""
+    return said[:1].upper() + said[1:] + ends
+
+
+def _strikes(session: Session, hits: tuple[int, ...]) -> str:
+    """Whom a thing in the room would strike, friends first. #2165."""
+    sides: dict[bool, list[str]] = {True: [], False: []}
+    for eid in hits:
+        side = session.world.get(eid, Side)
+        sides[side is not None and side.team is Team.PC].append(_name(session, eid))
+    said = [f"{who}: {', '.join(names)}" for who, names in (
+        ("your friends", sides[True]), ("foes", sides[False])) if names]
+    return f". It strikes {'; '.join(said)}" if said else ""
 
 
 def _answer(session: Session, option: object) -> str:
@@ -1186,7 +1222,7 @@ def _answer(session: Session, option: object) -> str:
         roll = f", {option.skill.capitalize()}" if option.skill else ""
         odds = f", works {round(option.odds * 100)} times in 100" if option.skill else ""
         what = option.what[:1].upper() + option.what[1:]
-        return f"{what} ({option.action} action{roll}{odds})"
+        return f"{what} ({option.action} action{roll}{odds}){_strikes(session, option.hits)}"
     said = str(option)
     # `p1#2` is `p1` as a feat of the hero's has changed it.
     ref, _, changed = said.partition("#")
@@ -1489,10 +1525,13 @@ def narrate_span(session: Session, events: list[Event]) -> str:
                 f"{_name(session, d['actor'])} gets an opportunity attack on "
                 f"{_name(session, d['provoker'])}"
             )
-        elif kind == "EffectExpired" and d["why"] != "died":
+        # Everything ends with the fight. Told, it buries the last blow.
+        elif kind == "EffectExpired" and d["why"] not in ("died", "encounter over"):
             # One hold can be several effects, all ending at once under one name.
-            line = f"{_name(session, d['actor'])}: {_effect_name(wire, d['what'])} ends"
-            if line not in lines:
+            who, what = _name(session, d["actor"]), _effect_name(wire, d["what"])
+            # A conjured thing or a zone is off the board by now, and has no name left.
+            line = f"{who}: {what} ends" if who != "?" else f"{what} ends"
+            if line not in lines and line != "zone ends":
                 lines.append(line)
 
     for who, amount in damage.items():

@@ -660,8 +660,39 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
                    "the door picked is the one taken, and the page says so")
         came = on_to_a_door()
         shown = page.locator("#choices > *:visible").all_inner_texts()
-        check.that(came and shown == ["Go on.", "Go back to", "The red door"],
-                   "a door left behind is offered under its own heading", f"{shown}")
+        check.that(came and shown[:-1] == ["Go on.", "Go back to", "The red door"]
+                   and "still rest" in shown[-1],
+                   "a door left behind is offered under its own heading, and a rest is "
+                   "said to come after", f"{shown}")
+
+        # Whom to play once a hero is dead. No hero dies here, so the question is put in.
+        sent: list[dict] = []
+
+        def bereft(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append(route.request.post_data_json)
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            now = answer.json()
+            now["heroes"][2].update(hp=7, hp_max=30, surges=1)
+            now["asking"] = {"slot": 1, "kind": "heir", "options": [
+                {"slot": 1, "name": "ada", "mini": None}, {"slot": 2, "name": "bo", "mini": None}],
+                "prompt": "Your hero is dead. Who will you play now?"}
+            route.fulfill(response=answer, json=now)
+
+        mine = re.compile(rf"/api/story/{story}(/say)?$")
+        page.route(mine, bereft)
+        page.reload()
+        _became(page, lambda: doors.count() == 2)
+        said = doors.all_inner_texts()
+        if said:
+            doors.last.click()
+        check.that(len(said) == 2 and said[0].startswith("Ada\nUnhurt")
+                   and said[1] == "Bo\n7 of 30 hit points, 1 healing surge."
+                   and "hero is dead" in page.locator("#choosing-prompt").inner_text()
+                   and _became(page, lambda: sent == [{"pick": 1}]),
+                   "a player whose hero is dead picks another by name and health",
+                   f"{said} {sent}")
+        page.unroute_all(behavior="wait")
 
 
 def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
@@ -3670,6 +3701,9 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
                "End turn on the bar ends it", f"still {who}")
     _check_bar_unnamed(page, check, state)
     _check_weapons(page, check, served)
+    _check_second_move(page, check, served)
+    _check_plain_words(page, check, served)
+    _check_bar_waits(page, check, served)
     page.locator("#show-list").check()
     _set_freeform(page, True)
 
@@ -3737,6 +3771,91 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
     page.fill("#party", "")
     page.fill("#level", "1")
     page.locator("#tabletop").set_checked(True)
+
+
+def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """A hero who can do nothing is told why, one who is down is not shown as dead, and
+    one with only a plain attack finds it on the bar. Put in on the way to the page: no
+    seed deals all of them."""
+    def stopped(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        me = next(a for a in now["actors"] if a["id"] == now["current"])
+        me["conditions"] = ["surprised"]
+        foes = [a for a in now["actors"] if a["side"] != "pc"]
+        foes[0].update(hp=0, dead=True)
+        hurt = {**me, "id": "pc_90", "label": "Bodyguard", "hp": 0, "dead": False,
+                "conditions": ["dying"]}
+        now["actors"].append(hurt)
+        now["options"] = [o for o in now["options"] if o["kind"] == "end"]
+        now["roster"] = [p for p in now["roster"] if p["basic"]]
+        route.fulfill(response=answer, json=now)
+
+    makes = re.compile(r"/api/encounter$")
+    page.route(makes, stopped)
+    _restart(page, START_SEED, served)
+    page.unroute(makes)
+    said = page.locator("#bar .bar-prompt")
+    check.that(_became(page, lambda: said.count() == 1)
+               and "is surprised and can do nothing this turn" in said.inner_text()
+               and page.locator("#bar .bar-end").is_enabled(),
+               "a hero who can only end the turn is told why", str(said.all_inner_texts()))
+    chips = page.evaluate("""() => [...document.querySelectorAll('#order .unit')].map((e) =>
+        [e.className.split(' ').filter((c) => c === 'dying' || c === 'dead').join(), e.innerText,
+         getComputedStyle(e.querySelector('.unit-name')).textDecorationLine])""")
+    down = [c for c in chips if "Bodyguard" in c[1]]
+    dead = [c for c in chips if c[0] == "dead"]
+    check.that(len(down) == 1 and down[0][0] == "dying" and down[0][2] == "none"
+               and len(dead) == 1 and dead[0][2] == "line-through",
+               "a hero who is down is not struck out like a dead foe", f"{down} {dead}")
+    out = [w[1] for w in _bar_icons(page) if not w[0]]
+    check.that(any("Basic Attack" in w for w in out),
+               "a hero with only a plain attack has it on the bar", str(out))
+
+
+def _check_bar_waits(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """While the others take their turns the bar looks as if it waits, and then wakes."""
+    _restart(page, START_SEED, served)
+    _set_speed(page, "normal")
+    bar = page.locator("#bar.busy")
+    page.locator("#bar .bar-end").click()
+    waited = _became(page, lambda: bar.count() == 1, 10000)
+    _set_speed(page, "instant")
+    check.that(waited and _became(page, lambda: bar.count() == 0, 30000),
+               "the bar looks asleep while the dice roll, and wakes after", f"slept: {waited}")
+
+
+def _check_second_move(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """The standard action buys a second move, and the page used to say there was none."""
+    _restart(page, START_SEED, served)
+    move = page.locator('#bar .bar-icon[aria-label="Move"]')
+
+    def go() -> bool:
+        """Move to somewhere near that is free to reach."""
+        s = served[-1]
+        x, y = next(a["squares"][0] for a in s["actors"] if a["id"] == s["current"])
+        near = {f"{a},{b}" for a, b in s["movement"]["free"]
+                if max(abs(a - x), abs(b - y)) in (1, 2)}
+        before = s["seq"]
+        move.click()
+        spot = _point_until(page, near)
+        if spot:
+            page.mouse.click(spot[0], spot[1])
+        return _became(page, lambda: served[-1]["seq"] != before, 15000)
+
+    went = go() and _became(page, lambda: move.count() == 1 and move.is_enabled(), 15000)
+    check.that(went, "a hero that has moved may move again",
+               f"{[w for w in _bar_icons(page) if 'Move' in w[1]]}")
+    if not went:
+        return
+    move.hover()
+    check.that(_became(page, lambda: "for your standard action"
+                       in page.locator("#card").inner_text()),
+               "and the card says it costs the standard action",
+               page.locator("#card").inner_text())
+    check.that(go() and _became(page, lambda: {"move", "standard"} <= set(
+                   served[-1]["economy"]["spent"])),
+               "and then both are spent", f"{served[-1]['economy']}")
 
 
 def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN001

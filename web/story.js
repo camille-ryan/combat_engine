@@ -75,10 +75,21 @@ function addLines(lines) {
   box.scrollTop = box.scrollHeight;
 }
 
+const unhurt = (hero) => hero.hp === null || hero.hp >= hero.hp_max;
+
+/** How a hero is holding up, in words. */
+function heroSays(hero) {
+  const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  return hero.dead ? "dead" : [
+    unhurt(hero) ? "unhurt" : `${hero.hp} of ${hero.hp_max} hit points`,
+    hero.surges === null ? "all healing surges" : count(hero.surges, "healing surge"),
+    ...(hero.items ? [count(hero.items, "item")] : []),
+  ].join(", ");
+}
+
 /** One hero: a name, a bar, and the numbers in words. */
 function heroChip(hero) {
-  const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
-  const whole = hero.hp === null || hero.hp >= hero.hp_max;
+  const whole = unhurt(hero);
   const chip = document.createElement("div");
   chip.className = `hero${hero.dead ? " hero-dead" : ""}`;
   const name = document.createElement("b");
@@ -90,11 +101,7 @@ function heroChip(hero) {
   full.style.width = `${whole ? 100 : Math.max(0, (100 * hero.hp) / hero.hp_max)}%`;
   bar.append(full);
   const says = document.createElement("span");
-  says.textContent = hero.dead ? "dead" : [
-    whole ? "unhurt" : `${hero.hp} of ${hero.hp_max} hit points`,
-    hero.surges === null ? "all healing surges" : count(hero.surges, "healing surge"),
-    ...(hero.items ? [count(hero.items, "item")] : []),
-  ].join(", ");
+  says.textContent = heroSays(hero);
   chip.append(name, bar, says);
   return chip;
 }
@@ -106,7 +113,8 @@ function drawChoices(asked) {
   const check = asked && asked.kind === "try";
   const fight = asked && asked.kind === "fight";
   const door = asked && asked.kind === "door";
-  const on = Boolean(asked) && (hero || level || check || fight || door || asked.kind === "choose");
+  const heir = asked && asked.kind === "heir";
+  const on = Boolean(asked) && (hero || level || check || fight || door || heir || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
   const now = on ? JSON.stringify([asked, state.fight]) : "";
@@ -114,7 +122,7 @@ function drawChoices(asked) {
   state.choices = now;
   if (!on) return;
   $("choosing-prompt").textContent = !fight ? asked.prompt
-    : state.fight.over ? "The fight is over." : "A fight! Your heroes are waiting for you.";
+    : state.fight.over ? "The fight is over." : `A fight! ${state.few ? "Your hero is" : "Your heroes are"} waiting for you.`;
   const button = (words, more, act, mini) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -142,7 +150,7 @@ function drawChoices(asked) {
     $("choices").replaceChildren(...(state.fight.over
       ? [button("Go on with the story", "", () => answer({ pick: 0 })),
         button("Look at the board", "See how it ended.", board)]
-      : [button("Play the fight", "Move your heroes on the board.", board),
+      : [button("Play the fight", state.few ? "Move your hero on the board." : "Move your heroes on the board.", board),
         button("Play it for me", "The computer fights the rest of it.", () => answer({ pick: 1 }))]));
     return;
   }
@@ -155,7 +163,18 @@ function drawChoices(asked) {
       head.textContent = "Go back to";
       behind.unshift(head);
     }
-    $("choices").replaceChildren(...ways(false), ...behind);
+    const hint = document.createElement("p");
+    hint.className = "choices-hint";
+    hint.textContent = "Pick first. You can still rest, or stop for the night, before you go in.";
+    $("choices").replaceChildren(...ways(false), ...behind, hint);
+    return;
+  }
+  if (heir) {
+    $("choices").replaceChildren(...asked.options.map((o, i) => {
+      const said = heroSays(state.heroes[o.slot]);
+      return button(o.name[0].toUpperCase() + o.name.slice(1),
+        `${said[0].toUpperCase()}${said.slice(1)}.`, () => answer({ pick: i }), o.mini);
+    }));
     return;
   }
   if (check) {
@@ -248,6 +267,8 @@ function draw(st) {
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
   drawTally(st.challenge);
   state.fight = st.fight;
+  state.heroes = st.heroes;
+  state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
   drawRests(st.rests);
   const asking = Boolean(st.asking);

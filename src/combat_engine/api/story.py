@@ -51,7 +51,6 @@ from combat_engine.db import ROOT
 from combat_engine.story import Party, llm, maker, tavern
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
-from combat_engine.story import doors as doors_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
@@ -134,6 +133,8 @@ class Story:
     challenge: dict[str, int] | None = None
     #: The player plays their own hero in a fight. Off until the page can. #2161.
     by_hand_fights: bool = False
+    #: The player's last hero is dead, and they have not said who they play now.
+    bereft: bool = False
 
     def seen(self, line: run_mod.Line, scene: str) -> None:
         """A line, the moment it happens. Wired to `Step.echo`."""
@@ -170,7 +171,7 @@ def keep(story: Story, *, making: bool = False) -> None:
 
 
 _FIELDS = ("streaming", "lines", "notes", "god", "scripted", "over", "outcome",
-           "gathering", "by_hand", "by_hand_fights")
+           "gathering", "by_hand", "by_hand_fights", "bereft")
 
 
 def reopen(story_id: str, *,
@@ -193,8 +194,9 @@ def reopen(story_id: str, *,
             if raw["making"] and asked is not None and asked.kind == "choose":
                 story.gate.answer_free(
                     next(i for i, o in enumerate(asked.options) if o["ref"] == "make"))
-        elif run_mod.owing(story.campaign) is not None:
-            story.gate.run(lambda: _levels(story))
+        elif (story.bereft or run_mod.owing(story.campaign) is not None
+              or run_mod.ways_on(story.campaign, story.module)):
+            story.gate.run(lambda: _between(story))
         STORIES[story_id] = story
         return story
 
@@ -203,7 +205,8 @@ _REOPENING = threading.Lock()
 
 
 def start(module_path: str, *, seed: int = 0, god: bool = False,
-          streaming: str = "", heroes: str = "ready", group: str = "") -> Story:
+          streaming: str = "", heroes: str = "ready", group: str = "",
+          scripted: bool = False, fights: bool = False) -> Story:
     """Open a module and stand a party up at its first scene.
 
     `heroes` is `ready` for a dealt party or `own` for the player's, which
@@ -220,7 +223,7 @@ def start(module_path: str, *, seed: int = 0, god: bool = False,
         ["human"] + ["ai"] * (len(campaign.party.sheets) - 1))
     made = Story(id=uuid.uuid4().hex[:12], module=module,
                  campaign=campaign, god=god, streaming=streaming, path=str(path),
-                 gathering=own, by_hand=own)
+                 gathering=own, by_hand=own, scripted=scripted, by_hand_fights=fights)
     if own:
         campaign.party, campaign.control = Party(), []
         if group:
@@ -300,6 +303,33 @@ def rising(story: Story) -> int | None:
     return question.chooser if question and question.kind == "level" else None
 
 
+def _playing(campaign: Campaign) -> bool:
+    """Whether a player still has a living hero in it."""
+    return any(who == "human" and not sheet.down for who, sheet in
+               zip(campaign.control, campaign.party.sheets, strict=False))
+
+
+def _heir(story: Story) -> None:
+    """Whom the player goes on with once their last hero is dead. Without one nobody is
+    asked anything, and the computer plays the adventure to its end. #2197."""
+    campaign = story.campaign
+    while story.bereft:
+        left = [i for i, sheet in enumerate(campaign.party.sheets) if not sheet.down]
+        if story.over or not left:
+            return
+        shown = [{"slot": i, "name": campaign.persona(i).name,
+                  "mini": face(campaign.party.sheets[i]).model_dump()} for i in left]
+        at = story.gate.ask_free(
+            left[0], "heir", "Your hero is dead. Who will you play now?", shown)
+        if not isinstance(at, int) or not 0 <= at < len(left):
+            continue
+        campaign.control[left[at]] = "human"
+        story.bereft = False
+        story.seen(run_mod.Line(f"You play {campaign.persona(left[at]).name} from now on.",
+                                "note"), campaign.scene or "")
+        keep(story)
+
+
 def _levels(story: Story) -> None:
     """Ask for each level a player has to choose for. The scene is written down
     already, so a restart asks again and plays nothing twice. #2124."""
@@ -352,27 +382,31 @@ def _chooser(story: Story) -> challenge_mod.Chooser | None:
     return choose
 
 
-def _whither(story: Story, scene: str) -> doors_mod.Ask:
-    """Ask the player which way to go. #1795.
+def _between(story: Story) -> None:
+    """What the player settles once a scene is written down: whom they play, if their
+    hero is dead, then each level, then which way to go. A restart asks again and
+    plays nothing twice. #1795, #2180.
 
     The page is sent what is seen of each door and never the room it leads to.
     """
+    _heir(story)
+    _levels(story)
     campaign = story.campaign
-
-    def whither(ways: tuple[doors_mod.Door, ...]) -> str:
+    while ways := run_mod.ways_on(campaign, story.module):
         mine = [i for i, who in enumerate(campaign.control)
                 if who == "human" and not campaign.party.sheets[i].down]
-        if not mine:
-            return ""  # the book's own way
-        story.phase, story.moment = "", []
-        shown = [{"says": d.says, "back": d.back} for d in ways]
-        while True:
+        to = ""  # the book's own way, with nobody to ask
+        if mine:
+            shown = [{"says": d.says, "back": d.back} for d in ways]
             at = story.gate.ask_free(mine[0], "door", "Where do you go?", shown)
-            if isinstance(at, int) and 0 <= at < len(ways):
-                story.seen(run_mod.Line(f"Your way: {ways[at].says}", "note"), scene)
-                return ways[at].to
-
-    return whither
+            if not isinstance(at, int) or not 0 <= at < len(ways):
+                continue
+            story.seen(run_mod.Line(f"Your way: {ways[at].says}", "note"), campaign.scene or "")
+            to = ways[at].to
+        for line in run_mod.take(campaign, story.module, to, owe=True).lines:
+            story.seen(line, campaign.scene or "")
+        keep(story)
+        _levels(story)
 
 
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
@@ -453,6 +487,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     def played() -> None:
         held = None
         story.challenge = None
+        mine = _playing(story.campaign)
         if story.streaming:
             # **Swapped on the worker thread, before the scene starts.**
             # `state()` runs on the request thread and reads
@@ -474,7 +509,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             director=director,
             ask_human=ask,
             choose=_chooser(story),
-            whither=_whither(story, scene),
+            later=True,
             may_end=may_end,
             watch=watch,
             narrate=narrate,
@@ -495,8 +530,9 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         # one layer up.
         story.over = (False if made.outcome == "held"
                       else story.campaign.finished or not made.next_id)
+        story.bereft = mine and not _playing(story.campaign)
         keep(story)
-        _levels(story)
+        _between(story)
 
     story.gate.run(body)
 
@@ -648,6 +684,7 @@ def state(story: Story) -> dict[str, Any]:
              # here instead, `tell` for a plain one, `choose` for
              # one of `options`, `hero` to make somebody, `level` to pick what
              # hero `slot` gains, `try` for one of a skill challenge's `options`,
+             # `heir` for whom to play now that their hero is dead,
              # `door` for the way out of a room, `back` when it is in another one.
              "kind": question.kind, "options": question.options}
             if question else None
