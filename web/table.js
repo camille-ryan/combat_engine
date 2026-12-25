@@ -780,9 +780,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     for (const o of [...overlay.children]) throwAway(o);
     const named = [];
     // Clear plastic templates, laid on the map.
+    // Two braziers are one sort of thing, and share a colour. Two auras are not.
+    const sort = (zone) => (zone.owner ? zone.id : zone.label);
+    const sorts = [...new Set((board.zones || []).map(sort))];
     (board.zones || []).forEach((zone, i) => {
       const squares = onBoard(zone.squares, board);
-      const colour = ZONES[i % ZONES.length];
+      const colour = ZONES[sorts.indexOf(sort(zone)) % ZONES.length];
       const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: 0.24, roughness: 0.2, depthWrite: false });
       const rim = new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.5 });
       const lift = 0.012 + i * 0.006;
@@ -809,7 +812,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         // The pointer goes through the words to what is under them.
         name.raycast = () => {};
         overlay.add(name);
-        named.push(zone.label);
+        named.push(`${zone.label} ${colour}`);
       }
     });
     host.dataset.named = named.join("|");

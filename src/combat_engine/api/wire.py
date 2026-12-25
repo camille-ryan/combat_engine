@@ -205,8 +205,14 @@ class Wire:
         wid = self.id(eid)
         if wid and name.strip() and self.show_names:
             self.callings[wid] = self.labels[wid]
-            self.labels[wid] = name.strip()
-            # The table's own form belongs to the class name.
+            self.known_as(eid, name.strip())
+
+    def known_as(self, eid: int, name: str) -> None:
+        """What an adventure calls a creature. Names off still shows the id."""
+        wid = self.id(eid)
+        if wid and self.show_names:
+            self.labels[wid] = name
+            # The table's own form belongs to the printed name.
             self.possessives.pop(wid, None)
 
     # -- lookups ------------------------------------------------------------
@@ -471,6 +477,35 @@ class Wire:
             self.to_wire[eid] = wid
             self.to_eid[wid] = eid
             self.labels[wid] = self._label(ident, table, counts)
+
+
+@lru_cache(maxsize=1)
+def _foes() -> dict[str, str]:
+    """Every monster's ref by its name in small letters, the lowest level first."""
+    from combat_engine.db import game
+
+    rows = game().execute("SELECT ref FROM monster ORDER BY level DESC, ref").fetchall()
+    names = localisation()
+    return {name.lower(): row["ref"] for row in rows
+            if (name := (names.get(row["ref"]) or {}).get("name"))}
+
+
+def foe_named(word: str) -> str:
+    """The monster a player typed, by name or by ref. #2171.
+
+    Raises `ValueError` for a word that is neither, with a few names like it.
+    """
+    from combat_engine.db import game
+
+    word = word.strip()
+    if game().execute("SELECT 1 FROM monster WHERE ref = ?", (word,)).fetchone():
+        return word
+    known = _foes() if names_enabled() else {}
+    if found := known.get(word.lower()):
+        return found
+    like = sorted((n for n in known if word.lower() in n), key=lambda n: (len(n), n))[:5]
+    raise ValueError(f"there is no monster called {word}"
+                     + (f". Did you mean {', '.join(like)}?" if word and like else ""))
 
 
 @lru_cache(maxsize=4096)

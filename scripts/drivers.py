@@ -104380,6 +104380,436 @@ def a_zone_nobody_owns_has_its_name(out: Result) -> None:
              "and the log says what attacked", f"{lines}")
 
 
+def going_on_twice_plays_one_scene(out: Result) -> None:
+    """Continue pressed while a scene is being played does nothing, and the page is told
+    it is being played. It answered with an error. #2163."""
+    import threading
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import run
+
+    began, let = threading.Event(), threading.Event()
+    real, plays = run.step, []
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        plays.append(1)
+        began.set()
+        let.wait(20)
+        return real(*args, **kwargs)
+
+    with (patch.dict(wire.STORIES), patch.object(wire, "keep", lambda _story: None),
+          patch.object(run, "step", slow)):
+        story = wire.start("scripts/fixtures/modules/sunken-mill.json", seed=7, god=True)
+        story.campaign.scene = "cellar"
+        idle = wire.state(story)["working"]
+        first = threading.Thread(target=wire.advance, args=(story,))
+        first.start()
+        began.wait(20)
+        during, wrong = wire.state(story), ""
+        try:
+            wire.advance(story)
+        except RuntimeError as exc:
+            wrong = str(exc)
+        let.set()
+        first.join(30)
+        after = wire.state(story)
+    out.that(not idle and during["working"] and not after["working"],
+             "the page is told while a scene is played, and only then",
+             f"{idle} {during['working']} {after['working']}")
+    out.that(not wrong and len(plays) == 1, "a second press plays nothing and is no error",
+             f"{wrong} {len(plays)}")
+    out.that(during["rests"] is None and after["rests"] is not None,
+             "and no rest is offered in the middle of it", f"{during['rests']}")
+
+
+def two_weapons_are_told_apart(out: Result) -> None:
+    """Each way to shoot or throw says its weapon and its own odds, and so does the
+    question asked outside the hero's turn. #2160."""
+    from collections import Counter
+
+    from combat_engine.api import render
+    from combat_engine.api.session import Question, Session
+    from combat_engine.engine import get
+    from combat_engine.engine.components import Gear, Side, Team
+    from combat_engine.policy.threat import expected_vs
+
+    alike, wrong, pairs, apart = [], [], 0, 0
+    ref = ""
+    session = None
+    for seed in range(1, 5):
+        session = Session.create(seed=seed, level=5, pcs=["rogue"] * 4)
+        while session.gate.busy:
+            session.answer(0)
+        actor, world = session.current, session.world
+        assert actor is not None
+        shown = render.state(session).options
+        alike += [w for w, n in Counter(
+            o.label for o in shown if o.forecast).items() if n > 1]
+        seen: dict[tuple, list] = {}
+        for action, said in zip(session.options(), shown, strict=True):
+            p = get(action.ref) if action.kind == "power" else None
+            if not action.weapon or p is None or not said.forecast:
+                continue
+            ref = action.ref
+            word = next(w.slug for w in world.need(actor, Gear).weapons
+                        if w.ref == action.weapon).replace("-", " ")
+            arm = (action.weapon, action.branch)
+            odds = [p.hit_chance(world, actor, t, action.branch, weapon=action.weapon) or 0
+                    for t in action.targets]
+            deals = sum(expected_vs(world, actor, ref, t, arm=arm) for t in action.targets)
+            if (f" with the {word} -> " not in said.label or said.weapon != word
+                    or said.forecast.hit_chance != round(sum(odds) / len(odds), 3)
+                    or said.forecast.expected_damage != round(deals, 1)):
+                wrong.append((said.label, said.forecast.summary, odds, deals))
+            seen.setdefault((ref, action.branch, action.targets), []).append(said.forecast)
+        twos = [v for v in seen.values() if len(v) == 2]
+        pairs += len(twos)
+        apart += sum(a.summary != b.summary for a, b in twos)
+    out.that(pairs > 5 and not alike, "no two attacks on the page read the same",
+             f"{pairs} pairs, {alike[:3]}")
+    blasts, mixed = [], 0
+    for seed in range(1, 7):
+        fight = Session.create(seed=seed, level=1, pcs=["wizard"] * 4)
+        while fight.gate.busy:
+            fight.answer(0)
+        me, board = fight.current, fight.world
+        assert me is not None
+        for action, said in zip(fight.options(), render.state(fight).options, strict=True):
+            if action.kind != "power" or not said.forecast or action.augment:
+                continue
+            arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+            hurts = {True: 0.0, False: 0.0}
+            for t in action.targets:
+                hurts[board.need(t, Side).team is Team.PC] += expected_vs(
+                    board, me, action.ref, t, arm=arm)
+            words = said.forecast.summary
+            mixed += min(hurts.values()) >= 1
+            if (said.forecast.expected_damage != round(hurts[False], 1)
+                    or (hurts[True] >= 0.5) != (f"and {hurts[True]:.0f} to friends" in words)):
+                blasts.append((said.label, words, hurts))
+    out.that(mixed > 0 and not blasts,
+             "a blast says apart what it does to friends", f"{mixed} mixed, {blasts[:2]}")
+    out.that(not wrong and apart > 0,
+             "each says its weapon, its chance to hit and its damage, and they differ",
+             f"{wrong[:2]} {apart} of {pairs}")
+    assert session is not None and session.current is not None
+    arms = [w.ref for w in session.world.need(session.current, Gear).weapons][:2]
+    session.gate.question = Question("weapon", session.current, ref, arms)
+    asked = render.pending(session)
+    session.gate.question = None
+    assert asked is not None
+    out.that([a.label for a in asked.answers] == ["Dagger", "Hand crossbow"]
+             and asked.prompt == f"Which weapon for {session.wire.power(ref)}?",
+             "and asked outside their turn, both weapons go by name",
+             f"{asked.prompt} {[a.label for a in asked.answers]}")
+
+
+def a_spent_strike_leaves_the_forecast(out: Result) -> None:
+    """The damage shown for a swing drops once the strike that added to it is used, for
+    a second swing in the same turn. Every attack on the page is read: scoring one asks
+    anew for those after it, so only the first in the list can be old. #2174."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Powers
+    from combat_engine.policy import threat
+
+    strike, stale, looked, drops = "p12668", [], 0, 0
+
+    def swing(fight: Any) -> tuple[int, float] | None:
+        offered = fight.options()
+        return next(((i, o.forecast.expected_damage)
+                     for i, o in enumerate(render.state(fight).options)
+                     if offered[i].ref == "mba" and o.forecast), None)
+
+    def told(fight: Any) -> list[str]:
+        return [f"{o.label}: {o.forecast.summary}" for o in render.state(fight).options
+                if o.forecast]
+
+    def settle(fight: Any) -> None:
+        while fight.gate.question is not None:
+            asked = [str(o) for o in fight.gate.question.options]
+            fight.answer(asked.index(strike) if strike in asked else 0)
+
+    for seed in range(1, 12):
+        fight = Session.create(seed=seed, level=1, pcs=["fighter"] * 4)
+        for _ in range(60):
+            settle(fight)
+            me = fight.current
+            if fight.encounter.finished or me is None:
+                break
+            shown = swing(fight)
+            if shown is None or fight.world.need(me, Powers).used.get(strike):
+                fight.end_turn()
+                continue
+            fight.act(shown[0])
+            settle(fight)
+            if fight.current != me or not fight.world.need(me, Powers).used.get(strike):
+                continue
+            again = next((i for i, a in enumerate(fight.options())
+                          if a.kind == "action_point"), None)
+            if again is None:
+                continue
+            fight.act(again)
+            settle(fight)
+            if fight.current != me:
+                continue
+            page = told(fight)
+            if (after := swing(fight)) is None:
+                continue
+            threat.clear()
+            looked += 1
+            drops += after[1] < shown[1]
+            stale += [(seed, a, b) for a, b in zip(page, told(fight), strict=True) if a != b]
+    out.that(looked > 0 and drops > 0 and not stale,
+             "a strike once used is no longer in the damage shown",
+             f"{drops} of {looked} lower after it, stale {stale[:3]}")
+
+    # A rogue's list opens with an attack, and a fighter's does not.
+    old, asked = [], 0
+    for seed in range(1, 7):
+        fight = Session.create(seed=seed, level=3, pcs=["rogue"] * 4)
+        for turn in range(40):
+            settle(fight)
+            if fight.encounter.finished or fight.current is None:
+                break
+            offered = [i for i, a in enumerate(fight.options()) if a.kind != "end"]
+            if not offered:
+                fight.end_turn()
+                continue
+            fight.act(offered[turn * 7 % len(offered)])
+            settle(fight)
+            if fight.encounter.finished or fight.current is None:
+                break
+            page = told(fight)
+            threat.clear()
+            asked += len(page)
+            old += [(seed, turn, a, b) for a, b in zip(page, told(fight), strict=True) if a != b]
+    out.that(asked > 500 and not old,
+             "whatever a hero has just done, no attack shows an old figure",
+             f"{len(old)} of {asked}: {old[:3]}")
+
+
+def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
+    """A story's fight asks the player for their own hero and nobody else, and is
+    otherwise the fight it was. #2161.
+
+    Proved with a player who always picks what the computer would have. Then every
+    event of the fight has to be the same, and anything that moved is a fault.
+    """
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    from combat_engine.api import render
+    from combat_engine.api import seat as seat_mod
+    from combat_engine.api import story as wire
+    from combat_engine.api.seat import StoryFight
+    from combat_engine.api.session import SESSIONS
+    from combat_engine.engine.components import Health
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, table
+    from combat_engine.story import save as saves
+
+    mill = "scripts/fixtures/modules/sunken-mill.json"
+
+    class Watches:
+        """Sees the fight and touches nothing."""
+
+        world = None
+
+        def sit(self, world, encounter, policy):  # noqa: ANN001, ANN202
+            del encounter
+            self.world = world
+            return policy
+
+        def called(self, eid: int, name: str) -> None: ...
+
+        def holds(self, actor: int) -> bool:
+            del actor
+            return False
+
+        def offer(self, actor: int, ways: list) -> int | None: ...
+
+        def rise(self) -> None: ...
+
+    def log(world) -> list[str]:  # noqa: ANN001
+        return [re.sub(r"0x[0-9a-f]+", "", str(e)) for e in world.bus.log]
+
+    def begun(scene: str, humans: tuple[int, ...], seed: int = 7) -> Any:
+        story = wire.start(mill, seed=seed)
+        story.campaign.scene = scene
+        story.campaign.control = ["human" if i in humans else "ai"
+                                  for i in range(len(story.campaign.party.sheets))]
+        return story
+
+    def sheets(story) -> list[tuple]:  # noqa: ANN001
+        return [(s.cls, s.hp, s.surges, tuple(s.spent), s.xp, s.action_points)
+                for s in story.campaign.party.sheets]
+
+    def played(scene: str, humans: tuple[int, ...], stop: int = 10**6,
+               seed: int = 7) -> dict[str, Any]:
+        """A scene with the stand-in player, who says "play it for me" after `stop`."""
+        story = begun(scene, humans, seed)
+        story.by_hand_fights = True
+        wire.advance(story)
+        asked, turns, kinds, waits = story.gate.question, [], [], 0
+        fight = SESSIONS[asked.options[0]["id"]] if asked and asked.kind == "fight" else None
+        assert fight is None or isinstance(fight, StoryFight)
+        turn, tries = (0, 0), 0
+        while fight is not None and not fight.over:
+            world, policy, question = fight.world, fight.policy, fight.gate.question
+            waits += 1
+            if waits > stop:
+                wire.say(story, "", "", 1)
+                break
+            render.state(fight)
+            if question is None:
+                assert fight.current is not None
+                turns.append(fight.current)
+                options = fight.options()
+                now = world.round, fight.current
+                tries = tries + 1 if now == turn else 1
+                turn = now
+                # `take_turn` gives the computer a dozen.
+                choice = (policy.act(world, fight.encounter, fight.current, options)
+                          if tries <= 12 else next(o for o in options if o.kind == "end"))
+                fight.act(options.index(choice))
+                continue
+            kinds.append((question.kind, question.chooser))
+            if question.kind == "opening":
+                said: Any = True
+            elif question.kind == "trigger":
+                said = policy.trigger(world, fight.encounter, question.chooser,
+                                      question.options, question.prompt)
+            else:
+                said = policy.decide(world, question.chooser, question.kind,
+                                     question.options, question.prompt)
+            fight.answer(question.options.index(said))
+        parked = story.gate.question
+        if parked is not None and parked.kind == "fight":
+            wire.say(story, "", "", 0)
+        return {"story": story, "fight": fight, "turns": turns, "kinds": kinds,
+                "after": story.gate.question, "sheets": sheets(story)}
+
+    with (patch.dict(wire.STORIES), patch.dict(SESSIONS),
+          patch.object(wire, "keep", lambda _story: None),
+          patch.object(saves, "save", lambda *_a, **_k: None)):
+        seen_as: dict[str, list[str]] = {}
+        for scene, humans in (("cellar", (0,)), ("loft", (1, 2)), ("cellar_alarmed", (3,))):
+            plain, eyes = begun(scene, humans), Watches()
+            run.step(plain.campaign, plain.module, record=False, seat=eyes, owe=True)
+            got = played(scene, humans)
+            fight = got["fight"]
+            was, now = log(eyes.world), log(fight.world) if fight else []
+            at = next((i for i, (a, b) in enumerate(zip(was, now, strict=False)) if a != b),
+                      min(len(was), len(now)))
+            out.that(len(was) > 100 and was == now,
+                     f"{scene}: the same choices make the same fight, event for event",
+                     f"{len(was)} {len(now)}, first apart at {at}: "
+                     f"{was[at:at + 1]} {now[at:at + 1]}")
+            out.that(got["sheets"] == sheets(plain),
+                     "and the party walks out in the same state", f"{got['sheets']}")
+            party = table.characters(fight.world) if fight else []
+            mine = {party[i] for i in humans}
+            out.that(bool(got["turns"]) and set(got["turns"]) <= mine
+                     and {who for _, who in got["kinds"]} <= mine,
+                     "nobody is asked about a hero the player does not hold",
+                     f"{sorted(set(got['turns']))} {got['kinds']} {mine}")
+            story = got["story"]
+            out.that(got["after"] is None and fight.over and not fight.options()
+                     and fight.world.get(party[0], Health) is not None
+                     and scene in story.campaign.visited,
+                     "the story goes on, and the board is still there to look at",
+                     f"{got['after']} {story.campaign.visited}")
+
+            shown = {a.id: a.label for a in render.state(fight).actors if a.id[:3] == "npc"}
+            seen_as[scene] = sorted(shown.values())
+        out.that(seen_as["cellar"] == [
+            "Sluice crawler 1", "Sluice crawler 2", "Sluice crawler 3", "Squatter"],
+                 "the board calls the foes what the story calls them", f"{seen_as}")
+
+        # The hero falls on their own turn, dying and then dead: nobody waits for them.
+        for hurt in ("dying", "dead"):
+            story = begun("cellar", (0,))
+            story.by_hand_fights = True
+            wire.advance(story)
+            fight = SESSIONS[story.gate.question.options[0]["id"]]
+            assert isinstance(fight, StoryFight)
+            while fight.gate.question is not None:
+                fight.answer(len(fight.gate.question.options) - 1)
+            hero = fight.current
+            assert hero is not None
+            health = fight.world.need(hero, Health)
+            since, asked = len(fight.world.bus.log), 0
+
+            def falls(*_a: Any, health: Any = health, hurt: str = hurt) -> bool:
+                health.hp = -1 if hurt == "dying" else health.dying_at - 5
+                return True
+
+            with patch.object(seat_mod, "perform", falls):
+                fight.act(next(i for i, o in enumerate(fight.options()) if o.kind != "end"))
+            while not fight.over and asked < 60:
+                asked += 1
+                if fight.gate.question is not None:
+                    fight.answer(len(fight.gate.question.options) - 1)
+                else:
+                    fight.end_turn()
+            did = [e for e in fight.world.bus.log[since:] if type(e).__name__ in (
+                "AttackDeclared", "MoveStart") and getattr(e, "actor", None) == hero]
+            out.that(fight.over and asked < 60 and (hurt == "dying" or not (asked or did)),
+                     f"a fight goes on to its end with the player's hero {hurt}",
+                     f"{asked} {did[:2]}")
+
+        kinds: list[str] = []
+        for seed in range(1, 7):
+            if {"opening", "trigger", "choose"} <= set(kinds):
+                break
+            kinds += [k for k, _ in played("cellar", (0, 1, 2, 3), seed=seed)["kinds"]]
+        out.that({"opening", "trigger", "choose"} <= set(kinds),
+                 "the player is asked about openings, reactions and choices in a power",
+                 f"{sorted(set(kinds))}")
+
+        # All four held: a companion the computer plays would do both before them.
+        story = begun("cellar", (0, 1, 2, 3))
+        story.by_hand_fights = True
+        story.module.scenes["cellar"] = replace(story.module.scenes["cellar"], obstacles=(
+            mod.Obstacle(what="the lever", action="minor", skill=""),
+            mod.Obstacle(what="a rusted gate", action="minor", skill="athletics", dc=13)))
+        wire.advance(story)
+        fight = SESSIONS[story.gate.question.options[0]["id"]]
+        asks = []
+        for _ in range(20):
+            if (q := fight.gate.question) is None or q.kind == "way":
+                break
+            fight.answer(len(q.options) - 1)
+        while (q := fight.gate.question) is not None and q.kind == "way":
+            asks.append(render.pending(fight))
+            left = "minor" not in render.state(fight).economy.spent
+            fight.answer(0 if len(asks) == 2 else len(q.options) - 1)
+            asks[-1] = (asks[-1], left, "minor" not in render.state(fight).economy.spent)
+        words = [[a.label for a in p.answers] for p, _, _ in asks]
+        out.that(len(words) == 2 and words[0] == ["The lever (minor action)", "Not this turn"]
+                 and words[1][0].startswith("A rusted gate (minor action, Athletics, works "),
+                 "what else there is to do is offered with its price and odds", f"{words}")
+        out.that([bool(n) for _, was, now in asks for n in (was, now)] == [
+            True, True, True, False],
+                 "a no costs nothing, and a yes costs the action", f"{asks}"[-200:])
+        wire.say(story, "", "", 1)
+
+        half = played("cellar", (0,), stop=3)
+        out.that(half["fight"].over and half["after"] is None
+                 and len(half["turns"]) + len(half["kinds"]) == 3,
+                 "and may let the computer play the rest from any point",
+                 f"{len(half['turns'])} {half['after']}")
+
+        nobody = begun("cellar", ())
+        nobody.by_hand_fights = True
+        wire.advance(nobody)
+        out.that(nobody.gate.question is None and "cellar" in nobody.campaign.visited,
+                 "with no hero of their own there is nothing to ask",
+                 f"{nobody.gate.question}")
+
+
 def a_level_is_asked_for_once_the_scene_is_kept(out: Result) -> None:
     """A restart while a player chooses for a level asks again, and plays nothing
     twice. The hero has the dealer's picks until then. #2124."""
@@ -106541,6 +106971,374 @@ def the_party_can_shut_the_way_in(out: Result) -> None:
             pass
     out.that(not let, "one that could not work is refused when the module loads",
              f"let through: {let}")
+
+
+def the_party_chooses_the_next_room(out: Result) -> None:
+    """`Scene.doors` and `run.step(whither=)`. #1795.
+
+    The claims: a party nobody asks plays the book's own order; one that is
+    asked is offered every room it has seen a door to and not played, from
+    here or from rooms joined to here, and nothing else; nothing is played
+    twice; and what the book decides for itself is not asked about.
+    """
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    ORDER = ["gate", "a", "b", "c", "town", "d", "e", "end"]
+    JOINS = {"a": "bcd", "b": "a", "c": "a", "d": "ae", "e": "d"}
+
+    def book(doors: dict[str, Any] | None = None, **over: Any) -> Any:
+        joins = JOINS if doors is None else doors
+        rooms = [{
+            "id": sid, "kind": "roleplay", "name": f"Secret {sid}",
+            "exits": ORDER[i + 1:i + 2],
+            "doors": [{"to": to, "says": f"from {sid}, way {to}"}
+                      for to in joins.get(sid, ())],
+        } | over.get(sid, {}) for i, sid in enumerate(ORDER)]
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "gate",
+            "scenes": rooms, **over.get("top", {})}, "p")
+
+    behind: dict[str, list[str]] = {}
+
+    def walk(module: Any, pick: Any = None, party: bool = True) -> Any:
+        camp = Campaign(module="p", seed=5, scene=module.start,
+                        party=Party.of(PARTY[:4], 3, seed=5) if party else Party([]))
+        asked: list[tuple[str, list[str], list[str]]] = []
+        behind.clear()
+
+        def whither(ways: Any) -> str:
+            asked.append((camp.visited[-1], [d.to for d in ways],
+                          [d.says for d in ways]))
+            behind[camp.visited[-1]] = [d.to for d in ways if d.back]
+            return pick([d.to for d in ways])
+        while not camp.finished and len(camp.visited) < 20:
+            run_mod.step(camp, module, record=False,
+                         whither=whither if pick else None)
+        return camp.visited, asked
+
+    plain, _ = walk(book())
+    first, asked = walk(book(), lambda _ways: "")
+    out.that(plain == first == ORDER,
+             "with nobody asked, and with the first way always taken, the book "
+             "plays in its own order", f"{plain} {first}")
+    offered = {at: (to, says) for at, to, says in asked}
+    out.that(offered.get("a") == (["b", "c", "d"], [
+                 "from a, way b", "from a, way c", "from a, way d"])
+             and "gate" not in offered,
+             "a room with three doors offers three ways, by what is seen of "
+             "each; one way on is no question", f"{asked}")
+    out.that(offered.get("b", ([],))[0] == ["c", "d"]
+             and offered["b"][1] == ["from a, way c", "from a, way d"],
+             "a room passed by is still offered from the next one, and not one "
+             "that was played", f"{offered.get('b')}")
+    out.that(offered.get("c") == (["town", "d"], ["Go on.", "from a, way d"]),
+             "the book's own next step comes first, and says nothing of what "
+             "it is where no door leads there", f"{offered.get('c')}")
+
+    far, trail = walk(book(), lambda ways: "d" if "d" in ways else "")
+    seen = {at: to for at, to, _says in trail}
+    out.that(far == ["gate", "a", "d", "e", "end"]
+             and seen.get("d") == ["e", "b", "c"] and seen.get("e") == ["end", "b", "c"],
+             "a party that goes far ahead is offered what it left behind to the "
+             "last, and may leave it", f"{far} {seen}")
+    back, trail = walk(book(), lambda ways: next(
+        (w for w in ("d", "b", "c", "town") if w in ways), ""))
+    out.that(back == ["gate", "a", "d", "b", "c", "town", "e", "end"],
+             "it can go back for it, nothing is played twice, and from a scene "
+             "outside the walls the book goes on to what is left", f"{back}")
+    out.that(behind.get("a") == [] and behind.get("d") == ["b", "c"]
+             and behind.get("c") == ["e"],
+             "each way says if its door is here or in a room further back",
+             f"{behind}")
+    town = {at: to for at, to, _says in trail}
+    out.that(town.get("b") == ["c", "e"],
+             "and where the book's next room is done, the first way is the "
+             "earliest one left", f"{town}")
+    skipped, _ = walk(book(), lambda ways: next(
+        (w for w in ("d", "e", "c", "town") if w in ways), ""))
+    out.that(skipped == ["gate", "a", "d", "e", "c", "town", "b", "end"],
+             "with every room ahead played, it goes on past them",
+             f"{skipped}")
+
+    # A door in the first scene, and rooms with two ways into them.
+    web = {**JOINS, "gate": "e", "b": "ad", "c": ["a", "d", "gate"]}
+    _, trail = walk(book(web), lambda _ways: "")
+    out.that(trail[0][:2] == ("gate", ["a", "e"]) and trail[1][:2] == ("a", ["b", "c", "d"]),
+             "a door seen in a place this one does not join on to is not "
+             "offered, and a room not played yet joins nothing", f"{trail[:2]}")
+    turned, trail = walk(book(web), lambda ways: "c" if "c" in ways else
+                         "b" if "b" in ways else "")
+    at_b = next((t for t in trail if t[0] == "b"), None)
+    out.that(turned[:5] == ["gate", "a", "c", "b", "d"] and at_b is not None
+             and at_b[1:] == (["d", "e"], ["from b, way d", "from gate, way e"]),
+             "a room with several ways in is offered by the door that is here, "
+             "and the earliest room left comes first", f"{turned} {at_b}")
+
+    trip = {**JOINS, "a": ["b", "c", "town"], "b": "ad", "town": "a"}
+    early, trail = walk(book(trip), lambda ways: "town" if "town" in ways else "")
+    home = next((t for t in trail if t[0] == "town"), None)
+    out.that(early == ["gate", "a", "town", "b", "c", "d", "e", "end"]
+             and home is not None and home[1] == ["b", "c"],
+             "a party back early from outside is not taken on to a room it "
+             "has found no way to", f"{early} {home}")
+
+    keyed = book(e={"doors": [
+        {"to": "d", "says": "x"}, {"to": "end", "says": "the last door",
+                                   "needs": ["b", "c"]}]})
+    shut, trail = walk(keyed, lambda ways: next(
+        (w for w in ("d", "e", "end") if w in ways), ""))
+    out.that(shut == ["gate", "a", "d", "e", "b", "c", "end"]
+             and [at for at, to, _s in trail if "end" in to] == ["c"]
+             and "the last door" in trail[-1][2],
+             "a door that needs two rooms done is not offered before both are",
+             f"{shut} {trail}")
+
+    wild, _ = walk(book(), lambda _ways: "end")
+    out.that(wild == ORDER, "an answer that was not offered takes the first way",
+             f"{wild}")
+
+    other, asked = walk(book({**JOINS, "e": ""}, top={"timeline": [
+        {"when": 2, "scene": "e"}]}), lambda _ways: "")
+    out.that(other[:3] == ["gate", "a", "e"] and all(at != "a" for at, *_ in asked),
+             "nobody is asked when something happens that the book has set a "
+             "time for", f"{other} {asked}")
+    told, asked = walk(book(a={
+        "kind": "skill_challenge", "complexity": 1, "on_success": "c",
+        "on_failure": "c", "primary": [{"skill": s, "dc": 12} for s in (
+            "arcana", "athletics", "history", "stealth")]}), lambda _ways: "")
+    out.that(told[:3] == ["gate", "a", "c"] and all(at != "a" for at, *_ in asked),
+             "nor where a challenge says itself what comes of it",
+             f"{told} {asked}")
+    _, asked = walk(book({**JOINS, "gate": "abc"}), lambda _ways: "", party=False)
+    out.that(not asked, "or when there is nobody left to ask", f"{asked}")
+
+    loop = book({}, b={"exits": ["a"]}, c={"exits": ["town"]},
+                a={"exits": ["b", "c"]})
+    out.that(loop.next_of(loop.scenes["b"], "", ["a", "b"]) == "a"
+             and loop.next_of(loop.scenes["a"], "c", ["a"]) == "c",
+             "a book with no doors goes where its exits say, back to a scene "
+             "it has played too")
+
+    def refused(**over: Any) -> str:
+        try:
+            book(**over)
+        except mod.ModuleError as why:
+            return str(why)
+        return ""
+    bad = [refused(a={"doors": [{"to": "b"}]}),
+           refused(a={"doors": [{"to": "nowhere", "says": "a door"}]}),
+           refused(a={"doors": [{"to": "b", "says": "x"}, {"to": "b", "says": "y"}]}),
+           refused(a={"doors": {"b": "x"}}),
+           refused(a={"doors": [{"to": "b", "says": "x", "needs": ["lost"]}]})]
+    out.that(all(word in why for word, why in zip(
+                 ("'says'", "'nowhere'", "two doors", "must be a list", "'lost'"), bad,
+                 strict=True)),
+             "a door with no words, to no scene or listed twice is refused",
+             f"{bad}")
+    lone = refused(a={"exits": ["c"]}, b={"exits": ["c"]})
+    out.that(not lone, "a door is a way to a scene, for the check "
+             "that something leads to it", lone)
+
+
+def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
+    """`run.step(seat=)`: a fight with somebody at the table. #2161.
+
+    The claims: every choice of a hero a person holds is theirs, in and out of
+    turn, and nobody else's is; what else there is to do in the room is offered
+    to that hero with its true price and odds, and costs nothing unless taken;
+    and with no seat a fight is what it always was.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine import skills
+    from combat_engine.engine.types import ActionType
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
+    from combat_engine.story.save import Campaign
+
+    LEVER = {"what": "the lever", "action": "standard", "stops": True, "needs": 2}
+    LOCK = {"what": "a rusted gate", "action": "minor", "skill": "athletics", "dc": 13}
+    MORE = {"count": 1, "name": "a raider", "role": "brute", "rank": "minion",
+            "at": 2, "every": 1, "until": 10, "worth": False}
+
+    def scene(**over: Any) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "f",
+            "scenes": [{"id": "f", "kind": "combat", "sets": "A room.",
+                        "exits": [], "foes": [{"count": 5, "role": "brute"}, MORE],
+                        **over}]}, Path("<driver>"))
+
+    CHALLENGE = {"complexity": 1, "level": 1, "primary": [
+        {"skill": s, "dc": 11, "action": a, "what": f"quiet it with {s}"}
+        for s, a in (("arcana", "standard"), ("athletics", "standard"),
+                     ("thievery", "minor"))]}
+
+    class Mine:
+        """Holds the first hero, or `who`, and answers `say`."""
+
+        def __init__(self, say: Any = None,
+                     who: Any = lambda heroes: heroes[:1]) -> None:
+            self.say, self.who = say, who
+            self.asked: list[tuple] = []
+            self.chose: list[int] = []
+            self.left: list[tuple] = []
+            self.names: dict[int, tuple] = {}
+            self.rose: Any = None
+            self.first = -1
+
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            self.world, self.encounter, self.first = world, encounter, world.round
+            self.heroes = table_mod.characters(world)
+            self.held = self.who(self.heroes)
+            seat = self
+
+            class Both:
+                def act(self, w: Any, e: Any, actor: int, options: list) -> Any:
+                    seat.chose.append(actor)
+                    if actor in seat.held:
+                        seat.left.append((w.round, e.can_spend(
+                            actor, ActionType.STANDARD)))
+                    return policy.act(w, e, actor, options)
+
+                def __getattr__(self, name: str) -> Any:
+                    return getattr(policy, name)
+
+            return Both()
+
+        def called(self, eid: int, name: str) -> None:
+            self.names[eid] = (self.world.round, name,
+                               eid in self.encounter.order)
+
+        def holds(self, actor: int) -> bool:
+            return actor in self.held
+
+        def offer(self, actor: int, ways: list) -> int | None:
+            self.asked.append((self.world.round, actor, tuple(ways)))
+            return self.say(ways) if self.say else None
+
+        def rise(self) -> None:
+            self.rose = [s.hp for s in campaign.party.sheets]
+
+    campaign: Any = None
+
+    def play(module: Any, seat: Any = None) -> Any:
+        nonlocal campaign
+        campaign = Campaign(module="p", seed=7, party=Party.of(PARTY, 3, seed=7),
+                            scene="f")
+        return run_mod.step(campaign, module, record=False, seat=seat)
+
+    def told(made: Any) -> list[str]:
+        return [str(ln) for ln in made.lines]
+
+    # -- the seat -----------------------------------------------------------
+    alone, watching = play(scene()), Mine(who=lambda _h: [])
+    hurt = [(s.hp, s.surges, sorted(s.spent)) for s in campaign.party.sheets]
+    seen = play(scene(), watching)
+    out.that(told(alone) == told(seen) and hurt == [
+        (s.hp, s.surges, sorted(s.spent)) for s in campaign.party.sheets] and not watching.asked
+             and set(watching.heroes) < set(watching.chose)
+             and watching.first <= 1 and len(watching.heroes) == 4,
+             "whoever sits down is there before the first turn and answers for "
+             "everybody; holding nobody, the fight is the same line for line",
+             f"{len(told(seen))} lines, {len(set(watching.chose))} creatures")
+    out.that(watching.rose is not None and any(watching.rose)
+             and watching.rose == [s.hp for s in campaign.party.sheets][:4],
+             "and is told when it is over, with the wounds on the sheets",
+             f"{watching.rose}")
+
+    party = Mine(who=lambda _h: [])
+    play(scene(foes=[{"count": 2, "role": "brute", "name": "The Cook's Boys"},
+                     {"count": 1, "role": "brute"}, MORE],
+               allies=[{"count": 1, "name": "Old Tam", "role": "soldier"}]), party)
+    got = sorted((r > 1, name) for r, name, _in in party.names.values())
+    out.that(got[:3] == [(False, "Old Tam"), (False, "The Cook's Boys"),
+                         (False, "The Cook's Boys")]
+             and len(got) > 3 and set(got[3:]) == {(True, "a raider")}
+             and not any(_in for r, _n, _in in party.names.values() if r > 1)
+             and not set(party.names) & set(party.heroes),
+             "and hears what the adventure calls each foe and helper, an "
+             "arrival before it joins the order; one with no name is not named",
+             f"{got}")
+
+    # -- the room's own business --------------------------------------------
+    no = Mine()
+    left = play(scene(obstacles=[LEVER, LOCK]), no)
+    me = no.held[0]
+    ways = {w.what: w for _r, _a, given in no.asked for w in given}
+    out.that({a for _r, a, _w in no.asked} == {me} and set(ways) == {"the lever",
+                                                                    "a rusted gate"}
+             and me not in {who for _r, who in left.standard_spenders}
+             and me not in {r[0] for r in left.obstacle_rolls}
+             and left.standard_spenders and all(ok for _r, ok in no.left[:1]),
+             "only the held hero is asked, and a no costs nothing: the others "
+             "still see to it", f"{len(no.asked)} asked, {left.standard_spenders}")
+    lock, lever = ways["a rusted gate"], ways["the lever"]
+    adds = skills.modifier(no.world, me, "athletics")
+    out.that((lock.action, lock.skill, lock.dc, lock.bonus) == (
+        "minor", "athletics", 13, adds) and adds > 0 and lock.odds == (21 - 13 + adds) / 20
+        and (lever.action, lever.skill, lever.odds) == ("standard", "", 1.0),
+             "each is offered with the page's price and number, and true odds",
+             f"{lock} {lock.odds}")
+    yes = Mine(lambda ways: 0 if ways[0].what == "the lever" else None)
+    pulled = play(scene(obstacles=[LEVER, LOCK]), yes)
+    rounds = [r for r, who in pulled.standard_spenders if who == yes.held[0]]
+    # The first thing asked of them each round: an action point comes later.
+    first = dict(reversed(yes.left))
+    out.that(bool(rounds) and not any(first.get(r, False) for r in rounds),
+             "a yes is paid for out of that turn", f"rounds {rounds}, {yes.left[:4]}")
+
+    # -- a challenge in the fight -------------------------------------------
+    quiet = Mine(who=lambda heroes: heroes)
+    none = play(scene(**CHALLENGE), quiet)
+    given = quiet.asked[0][2] if quiet.asked else ()
+    out.that(none.challenge == (0, 0, False) and not none.challenge_spent
+             and {(w.what, w.action) for w in given} == {
+                 (f"quiet it with {s}", a) for s, a in (
+                     ("arcana", "standard"), ("athletics", "standard"),
+                     ("thievery", "minor"))}
+             and all(w.dc == 11 for w in given),
+             "in a challenge too: a party that is asked and says no spends "
+             "nothing on it", f"{none.challenge} {given[:1]}")
+    eager = Mine(lambda ways: next((i for i, w in enumerate(ways)
+                                    if w.skill == "athletics"), None),
+                 who=lambda heroes: heroes)
+    went = play(scene(**CHALLENGE), eager)
+    by: dict[int, int] = {}
+    for r, _who in went.standard_spenders:
+        by[r] = by.get(r, 0) + 1
+    out.that(max(by.values(), default=0) > 1
+             and set(went.challenge_spent) == {"standard"}
+             and any("athletics" in ln and " vs " in ln for ln in told(went))
+             and not any("arcana" in ln and " vs " in ln for ln in told(went)),
+             "they roll the skill they named, and as many of them in a round as "
+             "want to: the limit of one is for heroes the computer plays",
+             f"{by} {went.challenge_spent}")
+    one = Mine()
+    rest = play(scene(**CHALLENGE), one)
+    out.that({a for _r, a, _w in one.asked} == set(one.held)
+             and rest.challenge[0] + rest.challenge[1] > 0
+             and not {who for _r, who in rest.standard_spenders} & set(one.held),
+             "and the heroes nobody holds go on working at it unasked",
+             f"{rest.challenge} {rest.standard_spenders}")
+
+    class Tired(Mine):
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            can = encounter.can_spend
+            encounter.can_spend = lambda who, cost, *a, **k: (
+                cost is not ActionType.STANDARD and can(who, cost, *a, **k))
+            return super().sit(world, encounter, policy)
+
+    spent = Tired()
+    play(scene(**CHALLENGE), spent)
+    out.that(bool(spent.asked) and {w.action for _r, _a, given in spent.asked
+                                    for w in given} == {"minor"},
+             "what a hero cannot pay for is not offered",
+             f"{spent.asked[:1]}")
 
 
 def a_scene_places_a_terrain_power_on_its_floor(out: Result) -> None:
@@ -144823,6 +145621,73 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
             said = str(exc)
         out.that(why in said, f"night_after is refused: {why}", said[-160:])
 
+    # -- a night that is allowed and does no good ---------------------------
+    # *"Give the characters fair warning ... If the adventurers persist and try
+    # to rest here anyway, they start the next day of adventuring with two
+    # fewer healing surges than normal."* #2029.
+    uneasy = {"no_night": "Nobody feels easy here.", "night_costs": 2}
+
+    def drained(campaign: Any) -> list[int]:
+        return [s.max_surges - (s.max_surges if s.surges is None else s.surges)
+                for s in campaign.party.sheets]
+
+    m, c = start([fight(1, "f2", **uneasy), fight(2, "f3", **uneasy),
+                  fight(3, "f4"), fight(4, "")])
+    run_mod.step(c, m, record=False)
+    tire(c)
+    first = run_mod.rest(c, m, night=True)
+    spent_, nights = worn(c), c.rests
+    c = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+    second_ = run_mod.rest(c, m, night=True)
+    out.that(
+        first.outcome == "refused" and heard(first, "Nobody feels easy here. You"
+                                             " could sleep here all the same") == 1
+        and nights == 0 and all(row[1] == 3 for row in spent_)
+        and run_mod.why_not_rest(c, m, night=True) != "Nobody feels easy here."
+        and c.rests == 1 and drained(c) == [2] * 4
+        and all(s.max_surges > 2 for s in c.party.sheets)
+        and all(s.hp in (None, s.max_hp) for s in c.party.sheets)
+        and heard(second_, "2 healing surges short") == 1,
+        "where a page says sleep does no good, the players are warned and "
+        "nobody sleeps; asked again, they do, two surges short the day after",
+        f"{first.outcome}, then short {drained(c)}",
+    )
+    run_mod.step(c, m, record=False)
+    warned_ = run_mod.rest(c, m, night=True)
+    again_ = run_mod.rest(c, m, night=True)
+    twice = drained(c)
+    run_mod.step(c, m, record=False)
+    tire(c)
+    better = run_mod.rest(c, m, night=True)
+    out.that(
+        warned_.outcome == "refused" and twice == [2] * 4 and c.rests == 3
+        and better.outcome != "refused" and drained(c) == [0] * 4
+        and not heard(again_, "gets back the strength")
+        and heard(better, "gets back the strength") == 4,
+        "each such place warns for itself, two bad nights cost no more than "
+        "one, and a night somewhere better puts it right",
+        f"{twice}, then {drained(c)}",
+    )
+    m, c = start([fight(1, "f2", **uneasy, night_after=["f1"]), fight(2, "")])
+    run_mod.step(c, m, record=False)
+    c.won = ["f1"]
+    fine_ = run_mod.rest(c, m, night=True)
+    out.that(
+        fine_.outcome != "refused" and drained(c) == [0] * 4
+        and wear(2, **uneasy)[0] == 0,
+        "where winning a fight ends it, the night is a good one; and nobody is "
+        "advised to sleep in a bad place", f"{fine_.outcome} {drained(c)}",
+    )
+    for bad, why in (({"night_costs": 2}, "needs no_night"),
+                     ({"no_night": "x", "night_costs": -1}, "how many"),
+                     ({"no_night": "x", "night_costs": True}, "how many")):
+        try:
+            start([fight(1, "", **bad)])
+            said = "accepted"
+        except mod.ModuleError as exc:
+            said = str(exc)
+        out.that(why in said, f"a night's cost is refused: {why}", said[-160:])
+
     # -- what a lost scene cost ----------------------------------------------
     m, c = start([fight(1, "f2"), fight(2, "")])
     c.denied = True
@@ -144898,6 +145763,18 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "ATTEMPTED ONLY" not in yes and "asked to rest" in yes,
         "and is not told in the same breath that asking came to nothing",
         f"{[x for x in yes.splitlines() if 'Fighter' in x]}",
+    )
+    once_p, told_, once_c = handed("We make camp for the night.", **uneasy)
+    both_p, _m, both_c = handed("We make camp for the night.", "Yes.",
+                                **{**uneasy, "max_beats": 3})
+    out.that(
+        run_mod.REST_MAY["night"] in once_p and once_c.rests == 0
+        and run_mod.REST_YES["night"] not in once_p
+        and heard(told_, "Nobody feels easy here.") == 1
+        and run_mod.REST_YES["night"] in both_p and both_c.rests == 1
+        and drained(both_c) == [2] * len(both_c.party.sheets),
+        "said aloud in a bad place, the first time brings the warning and a yes "
+        "brings the night", f"{once_c.rests}, {both_c.rests} {drained(both_c)}",
     )
     # **Asking whether they may is not lying down.** It is told yes or no from
     # the page, and not by somebody in the scene: "I do not know." #1917.
@@ -148470,7 +149347,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         """One fight, with what the board held as each group walked on."""
         seen: list[dict] = []
 
-        def spy(world, encounter, waves, round_now):  # noqa: ANN001, ANN202
+        def spy(world, encounter, waves, round_now, *rest):  # noqa: ANN001, ANN002, ANN202
             foes_now = [e for e in run_mod._enemy_eids(world)]
             state = {
                 "round": world.round,
@@ -148479,7 +149356,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
                             if who.ref.startswith("c:") and hurt(world, e)),
                 "clear": encounter.winner is Team.PC,
             }
-            came = real(world, encounter, waves, round_now)
+            came = real(world, encounter, waves, round_now, *rest)
             if came:
                 fresh = [e for e in run_mod._enemy_eids(world)
                          if e not in foes_now]
@@ -190525,6 +191402,22 @@ DRIVERS = {
         a_zone_nobody_owns_has_its_name,
         "a zone nobody owns is called by its own words, on the map and in the log (#2154)",
     ),
+    "going_on": (
+        going_on_twice_plays_one_scene,
+        "Continue pressed while a scene is played does nothing (#2163)",
+    ),
+    "weapon_words": (
+        two_weapons_are_told_apart,
+        "two weapons one attack could use are told apart on the page (#2160)",
+    ),
+    "spent_strike": (
+        a_spent_strike_leaves_the_forecast,
+        "the damage shown forgets a strike that has been used (#2174)",
+    ),
+    "own_fight": (
+        a_player_plays_their_own_hero_in_a_story,
+        "a story's fight asks the player for their own hero, and is the same fight (#2161)",
+    ),
     "level_owed": (
         a_level_is_asked_for_once_the_scene_is_kept,
         "a level is asked for once the scene is written down, and again after a restart (#2124)",
@@ -190596,6 +191489,16 @@ DRIVERS = {
     "shut_the_way_in": (
         the_party_can_shut_the_way_in,
         "a hero can stop a line of arrivals the way the page says (#2018)",
+    ),
+    "ways_on": (
+        the_party_chooses_the_next_room,
+        "a party is offered every room it has found a way to, and left alone"
+        " it plays the book's own order (#1795)",
+    ),
+    "seat_in_a_fight": (
+        a_person_plays_their_hero_in_a_storys_fight,
+        "a person plays their own hero in a story's fight, and is asked before"
+        " anything is spent for them (#2161)",
     ),
     "spreading_fire": (
         a_fire_spreads_and_a_challenge_puts_it_out,

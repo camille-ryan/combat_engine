@@ -26,6 +26,7 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from combat_engine.chargen import CLASSES, class_word
 from combat_engine.story import Party, llm, tavern
 from combat_engine.story import beat as beat_mod
 from combat_engine.story.module import ModuleError
@@ -38,7 +39,7 @@ from . import looks as looks_mode
 from . import story as story_mode
 from .session import SESSIONS, Session
 from .story import STORIES
-from .wire import names_enabled
+from .wire import foe_named, names_enabled
 
 WEB = Path(__file__).resolve().parents[3] / "web"
 
@@ -147,6 +148,16 @@ def _group(name: str) -> tuple[Party, list[str], int]:
     return party, names, round(sum(s.level for s in party.sheets) / len(party.sheets))
 
 
+def _classes(names: list[str] | None) -> list[str] | None:
+    """The party box, read. A word that is no class is said back. #2171."""
+    for name in names or ():
+        if class_word(name.strip().lower()) not in CLASSES:
+            raise HTTPException(
+                400, f"there is no class called {name.strip()}. "
+                     f"The classes are {', '.join(sorted(CLASSES))}")
+    return names
+
+
 @app.post("/api/encounter")
 def create_encounter(body: NewEncounter | None = None) -> dto.EncounterStateDTO:
     body = body or NewEncounter()
@@ -157,8 +168,8 @@ def create_encounter(body: NewEncounter | None = None) -> dto.EncounterStateDTO:
             seed=seed,
             level=level,
             scaling=body.scaling,
-            pcs=None if party else body.pcs,
-            enemies=body.enemies,
+            pcs=None if party else _classes(body.pcs),
+            enemies=[foe_named(e) for e in body.enemies] if body.enemies else None,
             scale=body.scale if body.scale else 1.0,
             party=party,
             names=names,
@@ -171,8 +182,10 @@ def create_encounter(body: NewEncounter | None = None) -> dto.EncounterStateDTO:
 
 
 @app.get("/api/encounter/{encounter_id}")
-async def read_encounter(encounter_id: str) -> dto.EncounterStateDTO:
-    return render.state(_session(encounter_id))
+def read_encounter(encounter_id: str) -> dto.EncounterStateDTO:
+    session = _session(encounter_id)
+    session.settled()
+    return render.state(session)
 
 
 # Declared `def`, not `async def`, and deliberately. Everything below this
@@ -660,7 +673,7 @@ def start_day(body: NewDay | None = None) -> dto.DayStateDTO:
             seed=seed,
             level=level,
             scaling=body.scaling,
-            pcs=None if party else body.pcs,
+            pcs=None if party else _classes(body.pcs),
             want=body.scales,
             party=party,
             names=names,
@@ -780,6 +793,8 @@ class NewStory(BaseModel):
     #: yet, filled up at the inn. #1768.
     heroes: Literal["ready", "own"] = "ready"
     group: str = ""
+    #: The player plays their own heroes in a fight, on the board. #2161.
+    fights: bool = False
 
 
 class PlayOn(BaseModel):
@@ -838,6 +853,7 @@ def create_story(body: NewStory | None = None) -> dict:
     except (OSError, ModuleError, SaveError) as exc:
         raise HTTPException(400, str(exc)) from exc
     made.scripted = ask.scripted
+    made.by_hand_fights = ask.fights
     return story_mode.state(made)
 
 
@@ -886,7 +902,7 @@ def say_story(story_id: str, body: Said) -> dict:
     asked = made.gate.question
     if asked is None or asked.kind == "hero":
         raise HTTPException(409, "nothing is waiting for a line")
-    picks = asked.kind in ("choose", "try")
+    picks = asked.kind in ("choose", "try", "fight")
     ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
     if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")

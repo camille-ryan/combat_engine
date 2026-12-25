@@ -32,6 +32,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.actions import legal
 from combat_engine.engine.basic import MELEE, RANGED
+from combat_engine.engine.components import Movement
 from combat_engine.engine.dsl import (
     aim_points,
     area_of,
@@ -53,6 +54,8 @@ from combat_engine.engine.query import (
 from combat_engine.engine.types import ActionType, Condition, Defense, Usage
 from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
+from combat_engine.policy.threat import expected_vs, keep_up
+from combat_engine.story.seat import Way
 
 from . import dto
 from .mini import mini
@@ -61,6 +64,19 @@ from .wire import Wire
 
 RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
+
+
+def _speed(world: Any, eid: int) -> int:
+    """A creature's speed, and no dice for asking.
+
+    In the water the first to ask in a round rolls to swim. Drawing the page may not be
+    the first: a roll can set off a hero's reaction, and there is nobody to ask. #2161.
+    """
+    mv = world.get(eid, Movement)
+    if (mv is not None and "aquatic" in getattr(world, "terrain", ())
+            and not mv.modes.get("swim") and mv.swim_round != world.round):
+        return mv.speed
+    return speed(world, eid)
 
 
 def _not_a_pc(world: Any, eid: int) -> bool:
@@ -294,7 +310,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         role=_monster_field(ident.ref, "role"),
         rank=_rank(ident.ref),
         size=pos.size.value,
-        speed=speed(world, eid),
+        speed=_speed(world, eid),
         initiative_mod=(init.bonus if (init := world.get(eid, Initiative)) else 0),
         senses=_monster_field(ident.ref, "senses"),
         mtype=_monster_field(ident.ref, "kind"),
@@ -486,6 +502,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         targets=[wire.id(t) or str(t) for t in action.targets],
         dest=action.dest,
         origin=action.origin,
+        weapon=_weapon_word(session, actor, action.weapon) if action.weapon and actor else "",
         affected=affected,
         path=list(action.path),
         forecast=_forecast(session, action, p),
@@ -656,6 +673,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
     wire = session.wire
     if action.kind == "power":
         name = wire.power(action.ref)
+        if action.weapon:
+            name += f" with the {_weapon_word(session, actor, action.weapon)}"
         who = ", ".join(_name(session, t) for t in action.targets)
         if action.origin is not None:
             spot = f"at {tuple(action.origin)}"
@@ -732,23 +751,36 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
         return None
     world = session.world
     actor = session.current
-    chances = [p.hit_chance(world, actor, t) for t in action.targets]
+    if actor is None:
+        return None
+    chances = [c for t in action.targets
+               if (c := p.hit_chance(world, actor, t, action.branch, action.augment,
+                                     weapon=action.weapon)) is not None]
+    if len(chances) != len(action.targets):
+        return None
     mean = sum(chances) / len(chances)
-    # Damage is not knowable without running the power -- a body is code --
-    # so this is what the policy has learned from watching, defaulting to a
-    # neutral figure rather than a confident wrong one.
-    per_hit = session.policy.memory.worth(action.ref, 6.0) if session.policy.memory else 6.0
-    expected = sum(chances) * per_hit
+    # What the computer's heroes go by: the row tried out on a scratch board, with this
+    # weapon, and priced against this target. The chance to hit is in it.
+    arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+    keep_up(world)  # or a strike spent since is still counted
+    deals = [expected_vs(world, actor, action.ref, t, arm=arm) for t in action.targets]
+    # A blast that catches friends does not count what they take as gain.
+    team = world.need(actor, Side).team
+    friendly = [(s := world.get(t, Side)) is not None and s.team is team for t in action.targets]
+    expected = sum(d for d, f in zip(deals, friendly, strict=True) if not f)
+    harm = sum(d for d, f in zip(deals, friendly, strict=True) if f)
     kills = sum(
         1
-        for t, c in zip(action.targets, chances, strict=False)
-        if c > 0.5 and (h := world.get(t, Health)) and h.hp <= per_hit
+        for t, c, d, f in zip(action.targets, chances, deals, friendly, strict=True)
+        if not f and c > 0.5 and (h := world.get(t, Health)) and h.hp <= d / c
     )
     return dto.ForecastDTO(
         hit_chance=round(mean, 3),
         expected_damage=round(expected, 1),
         kills_likely=kills,
-        summary=f"{mean:.0%} to hit, about {expected:.0f} damage",
+        summary=f"{mean:.0%} to hit"
+                + (f", about {expected:.0f} damage on average" if expected >= 0.5 else "")
+                + (f", and {harm:.0f} to friends" if harm >= 0.5 else ""),
     )
 
 
@@ -1137,12 +1169,24 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     )
 
 
+def _asks(session: Session, q: Any) -> str:
+    """The question in words. Which weapon is asked with only the power's ref. #2160."""
+    if q.kind == "weapon":
+        return f"Which weapon for {session.wire.power(q.prompt)}?"
+    return session.wire.in_text(q.prompt)
+
+
 def _answer(session: Session, option: object) -> str:
     """An answer in words. A blank one is how the engine writes no to a reaction."""
     if option == "":
         return "No"
     if isinstance(option, bool):
         return "Yes" if option else "No"
+    if isinstance(option, Way):
+        roll = f", {option.skill.capitalize()}" if option.skill else ""
+        odds = f", works {round(option.odds * 100)} times in 100" if option.skill else ""
+        what = option.what[:1].upper() + option.what[1:]
+        return f"{what} ({option.action} action{roll}{odds})"
     said = str(option)
     # `p1#2` is `p1` as a feat of the hero's has changed it.
     ref, _, changed = said.partition("#")
@@ -1158,7 +1202,10 @@ def pending(session: Session) -> dto.PendingDTO | None:
     wire = session.wire
     answers = []
     for i, option in enumerate(q.options):
-        if isinstance(option, int) and not isinstance(option, bool) and q.kind != "amount":
+        if q.kind == "weapon":
+            word = _weapon_word(session, q.chooser, option)
+            answers.append(dto.PendingAnswerDTO(index=i, label=word[:1].upper() + word[1:]))
+        elif isinstance(option, int) and not isinstance(option, bool) and q.kind != "amount":
             answers.append(
                 dto.PendingAnswerDTO(index=i, label=_name(session, option), actor=wire.id(option))
             )
@@ -1171,9 +1218,10 @@ def pending(session: Session) -> dto.PendingDTO | None:
     return dto.PendingDTO(
         kind=q.kind,
         chooser=wire.id(q.chooser) or str(q.chooser),
-        prompt=wire.in_text(q.prompt),
+        prompt=_asks(session, q),
         answers=answers,
-        default=0,
+        # No answer is the engine's pick where the story only offers something.
+        default=-1 if q.kind == "way" else 0,
     )
 
 

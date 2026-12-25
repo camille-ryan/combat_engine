@@ -58,7 +58,8 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.table import Table
 
 from .hero import face
-from .session import Turnstile
+from .seat import Seat, StoryFight
+from .session import SESSIONS, Turnstile
 from .wire import names_enabled, printed_name
 
 
@@ -130,6 +131,8 @@ class Story:
     by_hand: bool = False
     #: How the skill challenge being played stands, for the page's counter. #1957.
     challenge: dict[str, int] | None = None
+    #: The player plays their own hero in a fight. Off until the page can. #2161.
+    by_hand_fights: bool = False
 
     def seen(self, line: run_mod.Line, scene: str) -> None:
         """A line, the moment it happens. Wired to `Step.echo`."""
@@ -166,7 +169,7 @@ def keep(story: Story, *, making: bool = False) -> None:
 
 
 _FIELDS = ("streaming", "lines", "notes", "god", "scripted", "over", "outcome",
-           "gathering", "by_hand")
+           "gathering", "by_hand", "by_hand_fights")
 
 
 def reopen(story_id: str, *,
@@ -180,7 +183,7 @@ def reopen(story_id: str, *,
         raw = json.loads((KEPT / f"{story_id}.json").read_text())
         story = Story(id=story_id, path=raw["path"], module=load(Path(raw["path"])),
                       campaign=saves.from_dict(raw["campaign"]),
-                      **{name: raw[name] for name in _FIELDS})
+                      **{name: raw[name] for name in _FIELDS if name in raw})
         if story.gathering and (raw["making"] or story.campaign.party.sheets):
             # Back to the question the inn was asking.
             story.told = len(story.lines)
@@ -360,7 +363,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     -- `play.py`, `drivers.py` -- is untouched, and so the sink cannot
     outlive the request that made it.
     """
-    if story.over or story.gate.busy:
+    if story.over or story.gate.busy or story.gate.working:
         return
     if story.gathering:
         roles = director.roles if director is not None and not story.scripted else None
@@ -409,7 +412,16 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         story.challenge = {"done": run.successes, "needs": run.needs,
                            "failed": run.failures, "limit": run.limit}
 
+    seat = Seat(story) if story.by_hand_fights else None
+
     def body() -> None:
+        try:
+            played()
+        finally:
+            if seat is not None:
+                seat.leave()
+
+    def played() -> None:
         held = None
         story.challenge = None
         if story.streaming:
@@ -429,7 +441,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             held = intake.holding(story.streaming)
         made = run_mod.step(
             story.campaign, story.module,
-            record=True, god=story.god,
+            record=True, god=story.god, seat=seat,
             director=director,
             ask_human=ask,
             choose=_chooser(story),
@@ -462,7 +474,8 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
 def rests(story: Story) -> list[dict[str, Any]] | None:
     """A short rest and a night's, and what stops each. None but between two scenes,
     which is also how the page knows that nothing is being worked out. #1983."""
-    if story.gate.busy or story.over or story.gathering or not story.campaign.visited:
+    if (story.gate.busy or story.gate.working or story.over or story.gathering
+            or not story.campaign.visited):
         return None
     return [{"night": night, "why": run_mod.why_not_rest(
         story.campaign, story.module, night=night)} for night in (False, True)]
@@ -539,10 +552,29 @@ def play_on(story: Story, module_path: str) -> None:
 
 def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
     """Hand the worker the line the person typed, or which choice they made."""
+    question = story.gate.question
+    if question is not None and question.kind == "fight":
+        # Back from the board, or 1: the computer is to play the rest of it.
+        fight = SESSIONS.get(question.options[0]["id"])
+        if isinstance(fight, StoryFight) and not fight.over:
+            if pick != 1:
+                return
+            fight.play_for_me()
+        story.gate.answer_free(pick)
+        return
     if pick is not None:
         story.gate.answer_free(pick)
         return
     story.gate.answer_free({"speech": speech, "doing": doing})
+
+
+def _fight_now(question: Any) -> dict[str, Any] | None:
+    """The fight the player has a place in: where to find it, and whether it is done."""
+    if question is None or question.kind != "fight":
+        return None
+    fight = SESSIONS.get(question.options[0]["id"])
+    return {"id": question.options[0]["id"],
+            "over": not isinstance(fight, StoryFight) or fight.over}
 
 
 def state(story: Story) -> dict[str, Any]:
@@ -573,10 +605,12 @@ def state(story: Story) -> dict[str, Any]:
         # the worker being busy. #931. Empty whenever no model is being
         # asked, and never `thinking` for a model with no reasoning phase.
         "phase": story.phase,
+        "working": story.gate.working,
         "heroes": _heroes(story.campaign),
         "rests": rests(story),
         "challenge": story.challenge,
         "moment": story.moment,
+        "fight": _fight_now(question),
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
             {"slot": question.chooser, "prompt": question.prompt,

@@ -33,11 +33,11 @@
              owns them, and an empty box sends no key at all. -->
         <label class="field wide" id="party-field">
           party
-          <input id="party" type="text" placeholder="Ancestry Class, Ancestry Class" />
+          <input id="party" type="text" placeholder="fighter, cleric, rogue" />
         </label>
         <label class="field wide" id="enemies-field">
           enemies
-          <input id="enemies" type="text" placeholder="blank builds a fight worth the party" />
+          <input id="enemies" type="text" placeholder="names, or blank for a fair fight" />
         </label>
         <label class="field">
           seed
@@ -88,6 +88,13 @@
         </p>
       </div>
     </header>
+
+    <!-- Only for a fight that belongs to a story. #2161. -->
+    <div id="story-bar" class="story-bar" hidden>
+      <span id="story-says"></span>
+      <button id="story-auto" type="button">Play it for me</button>
+      <button id="story-back" type="button">Back to the story</button>
+    </div>
 
     <div id="status" class="status"></div>
 

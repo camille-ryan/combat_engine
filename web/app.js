@@ -490,6 +490,11 @@ function highlightSquares(squares) {
  * turn is still a button, because there is no square to point at for it.
  */
 function renderFreeform(s) {
+  // The bar asks this under the 3D table. Here there is no bar.
+  if (offered) {
+    el.actions.appendChild(div("pending-prompt", askWhich(s)));
+    for (const i of offered) el.actions.appendChild(optionButton(s, s.options[i]));
+  }
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   if (ending) el.actions.appendChild(optionButton(s, ending));
 
@@ -956,6 +961,12 @@ function settle(indices, none = "Not available now.") {
   }
 }
 
+/** What to ask when a click could mean several things. */
+function askWhich(s) {
+  const arms = new Set(offered.map((i) => s.options[i].weapon));
+  return arms.size > 1 ? "Which weapon?" : "Which way?";
+}
+
 /** Light the board for what is picked. */
 function relight() {
   if (typeof aiming === "number") showAimable((state.roster || [])[aiming]);
@@ -1037,10 +1048,11 @@ function renderBar(s) {
       })),
     };
   } else if (offered && mine) {
+    const odds = (o) => (o.forecast?.summary ? `: ${o.forecast.summary}` : "");
     choices = {
-      prompt: "Which way?",
+      prompt: askWhich(s),
       answers: offered.map((i) => ({
-        label: s.options[i].label, squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
+        label: s.options[i].label + odds(s.options[i]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
       })),
     };
   }
@@ -1366,6 +1378,7 @@ function render() {
   renderOrder(s);
   renderActions(s);
   renderBar(s);
+  renderStoryBar(s);
 
   const current = (s.actors || []).find((a) => a.id === s.current);
   const who = current ? current.label || current.id : "—";
@@ -1704,6 +1717,47 @@ async function openEncounter(encounterId) {
   connect();
 }
 
+/** A fight that belongs to a story: which one, and the way back to it. #2161. */
+const asked = new URLSearchParams(location.search);
+const tale = asked.get("fight") && asked.get("story")
+  ? { fight: asked.get("fight"), story: asked.get("story") } : null;
+const storyBar = Object.fromEntries(["story-bar", "story-says", "story-auto", "story-back"]
+  .map((id) => [id.slice(6), document.getElementById(id)]));
+
+const toStory = () => { location.href = `./story.html?story=${tale.story}`; };
+
+function renderStoryBar(s) {
+  if (!tale) return;
+  const over = s.status === "finished";
+  storyBar.bar.hidden = false;
+  storyBar.auto.hidden = over;
+  storyBar.says.textContent = over
+    ? "The fight is over. The story is waiting for you." : "This fight is part of your story.";
+  storyBar.back.textContent = over ? "Go on with the story" : "Back to the story";
+}
+
+/** Answer the story: 0 goes on once the fight is over, 1 lets the computer finish it. */
+async function tellStory(pick) {
+  storyBar.auto.disabled = storyBar.back.disabled = true;
+  try {
+    await postJSON(`/api/story/${tale.story}/say`, { pick });
+  } catch (e) {
+    console.warn("the story took no answer", e); // answered in another tab: just go there
+  }
+  toStory();
+}
+
+storyBar.auto.addEventListener("click", () => tellStory(1));
+storyBar.back.addEventListener("click", () => (
+  state?.status === "finished" ? tellStory(0) : toStory()));
+
+async function openStoryFight() {
+  cfg.form.hidden = true;
+  await openEncounter(tale.fight);
+  // Gone with a restart. The story page still knows where it was.
+  if (!state) toStory();
+}
+
 /** `again` is the fight a restart ended: the same one, from its first turn. */
 async function start(again = null) {
   const mine = ++starts;
@@ -1966,15 +2020,17 @@ cfg.form.addEventListener("submit", (ev) => {
 onRestart({
   loses: () => {
     if (day && !day.finished) return "You are in a day of fights. It would start over from the first one.";
+    if (tale && state?.status === "active") return "You are in a story's fight. It would start over from its first turn. Nothing used in it is lost.";
     return state?.status === "active" ? "You are in a fight. It would start over from its first turn." : "";
   },
   keeps: () => ({
-    fight: day || !state ? null : { seed: state.seed },
+    fight: day || tale || !state ? null : { seed: state.seed },
     scales: [...cfg.dayScales.querySelectorAll(".leg-scale")].map((i) => i.value),
   }),
 });
 const typed = ["group", "level", "party", "enemies", "seed", "scale", "day-on"];
-readGroups().then(() => putBack(typed)).then(() => {
+if (tale) openStoryFight();
+else readGroups().then(() => putBack(typed)).then(() => {
   syncConfig();
   cfg.dayScales.querySelectorAll(".leg-scale").forEach((box, i) => {
     box.value = kept?.page.scales[i] ?? box.value;

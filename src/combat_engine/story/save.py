@@ -366,6 +366,8 @@ class Campaign:
     wants_rest: str = ""
     #: The players have been told somebody needs a night. A night clears it.
     told_worn: bool = False
+    #: The place they were last warned not to sleep in, by scene id. #2029.
+    uneasy: str = ""
     #: Timeline entries already fired or cancelled, by `<when><unit>:<scene>`.
     #: **Without this an entry fires every transition once its tick passes**,
     #: because "due" is a comparison against a counter that only goes up.
@@ -602,6 +604,7 @@ def to_dict(campaign: Campaign) -> dict:
         "camps": [list(c) for c in campaign.camps],
         "wants_rest": campaign.wants_rest,
         "told_worn": campaign.told_worn,
+        "uneasy": campaign.uneasy,
         # **The one field that was missing, and it was the whole class above
         # rather than a near miss**: `without` was declared, read and written
         # by `deprive`, and in neither direction here, so a party three days
@@ -713,6 +716,7 @@ def from_dict(raw: dict) -> Campaign:
         camps=[[int(n) for n in c] for c in raw.get("camps") or []],
         wants_rest=str(raw.get("wants_rest", "")),
         told_worn=bool(raw.get("told_worn", False)),
+        uneasy=str(raw.get("uneasy", "")),
         behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},
         harder={str(k): int(v) for k, v in (raw.get("harder") or {}).items()},
         quests={str(k): str(v)
