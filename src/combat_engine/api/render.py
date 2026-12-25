@@ -1213,6 +1213,11 @@ def _strikes(session: Session, hits: tuple[int, ...]) -> str:
     return f". It strikes {'; '.join(said)}" if said else ""
 
 
+def one_thing(ways: list[Way]) -> bool:
+    """Whether these are one thing to do, by different skills."""
+    return len(ways) > 1 and len({way.what for way in ways}) == 1 and all(w.skill for w in ways)
+
+
 def _answer(session: Session, option: object) -> str:
     """An answer in words. A blank one is how the engine writes no to a reaction."""
     if option == "":
@@ -1221,7 +1226,13 @@ def _answer(session: Session, option: object) -> str:
         return "Yes" if option else "No"
     if isinstance(option, Way):
         roll = f", {option.skill.capitalize()}" if option.skill else ""
-        odds = f", works {round(option.odds * 100)} times in 100" if option.skill else ""
+        chance = round(option.odds * 100)
+        odds = "" if not option.skill else (
+            f", works {chance} times in 100" if chance else ", too hard: it almost never works")
+        q = session.gate.question
+        if q is not None and one_thing([w for w in q.options if isinstance(w, Way)]):
+            cost = "" if option.action == "free" else f", {option.action} action"
+            return f"{option.skill.capitalize()}{cost}{odds}{_strikes(session, option.hits)}"
         what = option.what[:1].upper() + option.what[1:]
         return f"{what} ({option.action} action{roll}{odds}){_strikes(session, option.hits)}"
     said = str(option)

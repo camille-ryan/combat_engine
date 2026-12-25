@@ -104570,6 +104570,19 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     out.that(shown is not None and shown.answers[0].label == "Speak up (free action)",
              "and its button says it is free", str(shown and shown.answers[0].label))
 
+    # One thing by two skills is said above, and the buttons are the skills.
+    seat.offer(sides[True][0], [Way("speak up, so they stay", "free", s, b, 23)
+                                for s, b in (("diplomacy", 1), ("intimidate", 7))])
+    fight.gate.question = asked[-1]
+    shown = render.pending(fight)
+    fight.gate.question = None
+    out.that(shown is not None and shown.prompt == "There is something else to do here: speak up,"
+             " so they stay. It costs no action. Will you?"
+             and [a.label for a in shown.answers] == [
+                 "Diplomacy, too hard: it almost never works",
+                 "Intimidate, works 25 times in 100", "Not this turn"],
+             "one thing by two skills is said once, and a hopeless one says so", str(shown))
+
 
 def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
     """The death of the player's last hero ends the story, for good. With the setting they

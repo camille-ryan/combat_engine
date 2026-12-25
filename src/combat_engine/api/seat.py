@@ -24,6 +24,7 @@ from combat_engine.story import Shape, corners_of, ways_through
 from combat_engine.story.seat import Way
 from combat_engine.story.table import characters
 
+from .render import one_thing
 from .session import SESSIONS, Question, Session
 from .wire import Wire
 
@@ -261,8 +262,10 @@ class Seat:
         free = [way.action == "free" for way in ways]
         ask = ("It costs no action. Will you?" if all(free) else "Will you?" if any(free)
                else "Spend an action on it?")
+        # One thing that several skills can do is said once, above them.
+        one = f": {ways[0].what}" if one_thing(ways) else ""
         said = self.fight.ask(Question(
-            "way", actor, f"There is something else to do here. {ask}", [*ways, LEAVE]))
+            "way", actor, f"There is something else to do here{one}. {ask}", [*ways, LEAVE]))
         return ways.index(said) if isinstance(said, Way) else None
 
     def show(self) -> None:
