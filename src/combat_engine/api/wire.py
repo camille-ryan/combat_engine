@@ -205,8 +205,14 @@ class Wire:
         wid = self.id(eid)
         if wid and name.strip() and self.show_names:
             self.callings[wid] = self.labels[wid]
-            self.labels[wid] = name.strip()
-            # The table's own form belongs to the class name.
+            self.known_as(eid, name.strip())
+
+    def known_as(self, eid: int, name: str) -> None:
+        """What an adventure calls a creature. Names off still shows the id."""
+        wid = self.id(eid)
+        if wid and self.show_names:
+            self.labels[wid] = name
+            # The table's own form belongs to the printed name.
             self.possessives.pop(wid, None)
 
     # -- lookups ------------------------------------------------------------

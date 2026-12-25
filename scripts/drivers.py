@@ -104434,6 +104434,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     from unittest.mock import patch
 
     from combat_engine.api import render
+    from combat_engine.api import seat as seat_mod
     from combat_engine.api import story as wire
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
@@ -104453,6 +104454,12 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             del encounter
             self.world = world
             return policy
+
+        def called(self, eid: int, name: str) -> None: ...
+
+        def holds(self, actor: int) -> bool:
+            del actor
+            return False
 
         def rise(self) -> None: ...
 
@@ -104518,6 +104525,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     with (patch.dict(wire.STORIES), patch.dict(SESSIONS),
           patch.object(wire, "keep", lambda _story: None),
           patch.object(saves, "save", lambda *_a, **_k: None)):
+        seen_as: dict[str, list[str]] = {}
         for scene, humans in (("cellar", (0,)), ("loft", (1, 2)), ("cellar_alarmed", (3,))):
             plain, eyes = begun(scene, humans), Watches()
             run.step(plain.campaign, plain.module, record=False, seat=eyes, owe=True)
@@ -104544,6 +104552,42 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                      and scene in story.campaign.visited,
                      "the story goes on, and the board is still there to look at",
                      f"{got['after']} {story.campaign.visited}")
+
+            shown = {a.id: a.label for a in render.state(fight).actors if a.id[:3] == "npc"}
+            seen_as[scene] = sorted(shown.values())
+        out.that(seen_as["cellar"] == [
+            "Sluice crawler 1", "Sluice crawler 2", "Sluice crawler 3", "Squatter"],
+                 "the board calls the foes what the story calls them", f"{seen_as}")
+
+        # The hero falls on their own turn, dying and then dead: nobody waits for them.
+        for hurt in ("dying", "dead"):
+            story = begun("cellar", (0,))
+            story.by_hand_fights = True
+            wire.advance(story)
+            fight = SESSIONS[story.gate.question.options[0]["id"]]
+            while fight.gate.question is not None:
+                fight.answer(len(fight.gate.question.options) - 1)
+            hero = fight.current
+            health = fight.world.need(hero, Health)
+            since, asked = len(fight.world.bus.log), 0
+
+            def falls(*_a: Any, health: Any = health, hurt: str = hurt) -> bool:
+                health.hp = -1 if hurt == "dying" else health.dying_at - 5
+                return True
+
+            with patch.object(seat_mod, "perform", falls):
+                fight.act(next(i for i, o in enumerate(fight.options()) if o.kind != "end"))
+            while not fight.over and asked < 60:
+                asked += 1
+                if fight.gate.question is not None:
+                    fight.answer(len(fight.gate.question.options) - 1)
+                else:
+                    fight.end_turn()
+            did = [e for e in fight.world.bus.log[since:] if type(e).__name__ in (
+                "AttackDeclared", "MoveStart") and getattr(e, "actor", None) == hero]
+            out.that(fight.over and asked < 60 and (hurt == "dying" or not (asked or did)),
+                     f"a fight goes on to its end with the player's hero {hurt}",
+                     f"{asked} {did[:2]}")
 
         kinds: list[str] = []
         for seed in range(1, 7):

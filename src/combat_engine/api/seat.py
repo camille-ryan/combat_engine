@@ -12,13 +12,14 @@ request, as a monster's does in a single fight.
 
 from __future__ import annotations
 
+import re
 import threading
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from combat_engine.engine import Action, Encounter, World, legal, perform
-from combat_engine.engine.query import alive
+from combat_engine.engine.components import Health
 from combat_engine.story.seat import Way
 from combat_engine.story.table import characters
 
@@ -137,7 +138,12 @@ class Hands:
         Played here and not one action at a time, because `take_turn` stops after a
         dozen: a guard for the computer, and no rule.
         """
-        while self._held(actor) and alive(world, actor) and encounter.winner is None:
+        while self._held(actor):
+            end = next(o for o in options if o.kind == "end")
+            down = world.need(actor, Health).hp <= 0 and len(options) == 1
+            # Won in the middle of the turn, or down or dead with nothing to choose.
+            if encounter.winner is not None or down:
+                return end
             choice = self._ask(None)
             if choice is FOR_ME:
                 break
@@ -145,8 +151,6 @@ class Hands:
                 return choice
             perform(world, encounter, actor, choice)
             options = legal(world, encounter, actor)
-        if self._held(actor) and alive(world, actor):
-            return next(o for o in options if o.kind == "end")
         return self.computer.act(world, encounter, actor, options)
 
     def decide(self, world: World, actor: int, kind: str, options: list[Any],
@@ -178,6 +182,19 @@ class Hands:
         return choice
 
 
+def _one_of(name: str, n: int) -> str:
+    """`the ash ghouls`, the second of them: `Ash ghoul 2`. Alone, `n` is 0."""
+    name = re.sub(r"^(the|its|a|an) ", "", name.split(",")[0], flags=re.IGNORECASE)
+    if n:
+        for end, one in (("ies", "y"), ("ves", "f"), ("ches", "ch"), ("shes", "sh"),
+                         ("sses", "ss"), ("xes", "x"), ("s", "")):
+            if name.endswith(end) and not name.endswith(("ss", "us", "is")):
+                name = name.removesuffix(end) + one
+                break
+        name = f"{name} {n}"
+    return name[:1].upper() + name[1:]
+
+
 class Seat:
     """The player's place at a story's table: one for each scene that is played."""
 
@@ -185,6 +202,8 @@ class Seat:
         self.story = story
         self.fight: StoryFight | None = None
         self._shown = False
+        #: The adventure's own names for its creatures.
+        self.names: dict[int, str] = {}
 
     def sit(self, world: World, encounter: Encounter, policy: Any) -> Any:
         campaign = self.story.campaign
@@ -200,8 +219,19 @@ class Seat:
             saved=dict(zip(party, campaign.party.sheets, strict=False)), mine=mine)
         for slot, eid in enumerate(party):
             self.fight.wire.call(eid, campaign.persona(slot).name)
-        self._shown = False
+        self._shown, self.names = False, {}
         return Hands(self.fight, self)
+
+    def called(self, eid: int, name: str) -> None:
+        """The board says what the story says. Several of a kind are numbered."""
+        if self.fight is None:
+            return
+        wire = self.fight.wire
+        wire.refresh(self.fight.world)
+        self.names[eid] = name
+        alike = [e for e, given in self.names.items() if given == name]
+        for n, each in enumerate(alike, 1):
+            wire.known_as(each, _one_of(name, n if len(alike) > 1 else 0))
 
     def holds(self, actor: int) -> bool:
         return (self.fight is not None and self.fight.by_hand
