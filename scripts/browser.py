@@ -989,6 +989,23 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: ways.count() == 2) and sent == [
                        {"to": "say", "pick": 1}, {"to": "raise", "at": 4}],
                    "and one who says no can think again between scenes", str(sent))
+
+        # An answer the server will not have, then the game not answering at all. #2217.
+        says = re.compile(rf"/api/story/{story}/say$")
+        told = page.locator("#refused")
+        for how, words in ((lambda r: r.fulfill(status=409, json={"detail": "Bo is gone."}),
+                            "That did not work: Bo is gone."),
+                           (lambda r: r.abort(), "did not answer")):
+            page.route(says, how)
+            ways.last.click()
+            check.that(_became(page, lambda w=words: told.is_visible() and w in told.inner_text())
+                       and _became(page, lambda: ways.count() == 2 and ways.last.is_enabled()),
+                       f"an answer that fails is told, and can be given again ({words[-12:]})",
+                       f"{told.inner_text()} {ways.count()}")
+            page.unroute(says, how)
+        ways.last.click()
+        check.that(_became(page, lambda: again.count() == 1 and not told.is_visible()),
+                   "and once one is taken the words are gone", told.inner_text())
         page.unroute_all(behavior="wait")
         page.goto(f"{base}/story.html?story={story}")
 

@@ -197,9 +197,8 @@ function drawChoices(asked) {
     $("choices").replaceChildren(...asked.options.map((o, i) => {
       if (o.make) {
         return button("Make a new hero", `Level ${o.make}. They join the others here.`, async () => {
-          const st = await call(`/api/story/${state.id}/say`, { pick: i });
-          if (st.asking?.kind === "hero") page();
-          else draw(st);
+          await answer({ pick: i });
+          if (state.asked === "hero") page();
         });
       }
       const said = heroSays(state.heroes[o.slot]);
@@ -295,7 +294,7 @@ function drawRests(rests, raisable) {
     b.addEventListener("click", async () => {
       b.disabled = true;
       state.rests = "";
-      draw(await call(`/api/story/${state.id}/raise`, { at }));
+      await go("raise", { at });
     });
     return b;
   }));
@@ -316,6 +315,7 @@ function draw(st) {
 
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
   drawTally(st.challenge);
+  state.asked = st.asking?.kind;
   state.fight = st.fight;
   state.heroes = st.heroes;
   state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
@@ -375,7 +375,7 @@ async function call(path, body) {
   const res = await fetch(path, body
     ? { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body) }
-    : { method: "POST" });
+    : { method: "POST" }).catch(() => { throw new Error("The game did not answer. Try again."); });
   if (!res.ok) {
     const said = await res.json().catch(() => ({}));
     throw new Error(typeof said.detail === "string" ? said.detail : `${path}: ${res.status}`);
@@ -419,7 +419,7 @@ async function start() {
     return;
   }
   open(st);
-  await call(`/api/story/${state.id}/advance`);
+  await advance();
 }
 
 /** Show this campaign from its first line. Its id goes in the address, to come back to. */
@@ -442,13 +442,34 @@ async function resume(id) {
   else $("settings").hidden = false;
 }
 
+/**
+ * Send the story on, and draw where it is then. Whether it went. #2217.
+ *
+ * Refused, the reason is told and every button is drawn again: the one that was pressed
+ * is grey by now, and would stay so.
+ */
+async function go(what, body) {
+  try {
+    const st = await call(`/api/story/${state.id}/${what}`, body);
+    $("refused").hidden = true;
+    draw(st);
+    return true;
+  } catch (no) {
+    $("refused").textContent = `That did not work: ${no.message}`;
+    $("refused").hidden = false;
+    state.choices = state.rests = "";
+    await poll();
+    return false;
+  }
+}
+
 async function answer(body) {
-  draw(await call(`/api/story/${state.id}/say`, body));
+  return go("say", body);
 }
 
 /** The hero takes the suggestions for the level. */
 async function leaveIt() {
-  draw(await call(`/api/story/${state.id}/hero`));
+  await go("hero");
 }
 
 /** List what this party could play next. The server leaves out what it has finished. */
@@ -476,7 +497,7 @@ async function playOn() {
 }
 
 async function rest(night) {
-  draw(await call(`/api/story/${state.id}/rest`, { night }));
+  await go("rest", { night });
 }
 
 async function send() {
@@ -484,7 +505,7 @@ async function send() {
   if (!said || !state.id) return;
   $("speech").value = "";
   $("asking").hidden = true;
-  await answer({ speech: said, doing: "" });
+  if (!await answer({ speech: said, doing: "" })) $("speech").value ||= said;
 }
 
 /** Answer with a button. What is in the box stays there, for the next turn. */
@@ -496,7 +517,7 @@ async function press(body) {
 async function advance() {
   if (!state.id) return;
   $("advance").hidden = true;
-  draw(await call(`/api/story/${state.id}/advance`));
+  await go("advance");
 }
 
 // -- wiring ----------------------------------------------------------------
