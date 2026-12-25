@@ -74,7 +74,8 @@ Made-up nights, 100 of each, put through the script's own reading. The noise is 
 | one, 6 end to end | 3 | 95 | 64 |
 | one, 10 end to end | 5 | 90 | 87 |
 
-**So a gain of 1 point is missed, 3 is found more often than not, 5 nearly always.**
+**So a gain of 1 point is mostly missed. One of 3 is found 30 to 95 times in 100. It is hardest when it is
+spread over two settings. One of 5 is found about 9 times in 10.**
 
 ## Pass marks
 
