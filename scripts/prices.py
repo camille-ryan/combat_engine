@@ -65,14 +65,25 @@ def _dailies(powers: Any) -> dict[str, list[str]]:
 def play(job: tuple[int, int]) -> dict:
     """One day, with supplies taken away, and what everybody had before each fight."""
     from combat_engine.engine.components import ActionPoints, Health, Ident, Powers
+    from combat_engine.engine.events import Died
 
     level, seed = job
     draw = random.Random(f"{seed}:{level}:prices")
     fights: list[dict[str, float]] = []
+    died: set[str] = set()
+    back: set[str] = set()
 
     def before(world: Any, n: int) -> None:
         heroes = [e for e, who in sorted(world.each(Ident), key=lambda one: one[0])
                   if who.ref.startswith("c:")]
+        # Who died must be gone from the next fight. #2193.
+        back.update(died & {world.need(e, Ident).ref for e in heroes})
+
+        def note(ev: Any) -> None:
+            if ev.actor in heroes:
+                died.add(world.need(ev.actor, Ident).ref)
+
+        world.bus.on(Died, note)
         had, took = dict.fromkeys(KINDS, 0), dict.fromkeys(KINDS, 0)
         share = {k: 0.0 if n == 1 or draw.random() < SPARED else draw.random()
                  for k in KINDS}
@@ -108,6 +119,7 @@ def play(job: tuple[int, int]) -> dict:
     dead = round(got["parts"]["deaths"] / selfplay.DEATH)
     return {"level": level, "seed": seed, "lost": got["lost"], "dead": dead,
             "score": 0.0 if got["lost"] else 0.5 ** dead, "fights": fights,
+            "died": sorted(died), "back": sorted(back),
             "seconds": got["seconds"]}
 
 
@@ -249,6 +261,9 @@ def main() -> int:
     print(f"{len(got)} days, {len(broke)} broke;"
           f" {sum(d['lost'] for d in got)} lost, {sum(d['dead'] > 0 for d in got)}"
           " with somebody dead")
+    marked = [d for d in got if "died" in d]
+    print(f"{sum(bool(d['back']) for d in marked)} days had a hero back after dying;"
+          f" {sum(len(d['died']) != d['dead'] for d in marked)} counted the dead wrong")
     for d in broke[:3]:
         print(d["broke"].strip().splitlines()[-1])
     if not args.read:
