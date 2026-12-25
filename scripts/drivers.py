@@ -144581,16 +144581,16 @@ def the_page_offers_the_fight_in_a_talk_once(out: Result) -> None:
             "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
                 {"id": "a", "kind": "skill_challenge", "complexity": 1, "on_failure": "b",
                  "exits": ["c"], **({"attack": attack} if attack else {}),
-                 "secondary": [{"skill": "insight", "dc": 1, "miss": "nothing",
+                 "secondary": [{"skill": "insight", "dc": 19, "miss": "nothing",
                                 "what": "watch his face"},
-                               {"skill": "nature", "dc": 1, "what": "look about"}],
-                 "primary": [{"skill": "arcana", "dc": 1, "what": "speak of the seal"},
-                             {"skill": "bluff", "dc": 1, "what": "tell a tale"}]},
+                               {"skill": "nature", "dc": 19, "what": "look about"}],
+                 "primary": [{"skill": "arcana", "dc": 19, "what": "speak of the seal"},
+                             {"skill": "bluff", "dc": 19, "what": "tell a tale"}]},
                 {"id": "b", "kind": "combat", "exits": ["c"], "foes": [
                     {"name": "zz", "role": "brute"}]},
                 {"id": "c", "kind": "roleplay", "exits": []}]}, Path("<driver>"))
         campaign = run_mod.begin(talk, seed=3)
-        campaign.control = ["human", "human", "ai", "ai"]
+        campaign.control = ["human"] * 4
         seen: list[list[dict]] = []
 
         def ask(_slot: int, _kind: str, _prompt: str, shown: list[dict]) -> int:
@@ -144603,14 +144603,22 @@ def the_page_offers_the_fight_in_a_talk_once(out: Result) -> None:
 
     shown, went = played("draw your swords")
     kinds = [o["kind"] for o in shown]
-    out.that(kinds.count("attack") == 1 and kinds[-1] == "attack" and kinds.count("lead") == 4,
-             "two heroes have their own skills, and one button for the fight, last",
+    out.that(kinds.count("attack") == 1 and kinds[-1] == "attack" and kinds.count("lead") == 8,
+             "four heroes have their own skills, and one button for the fight, last",
              str(kinds))
     out.that(shown[-1]["does"] == "draw your swords" and shown[0]["does"] == "speak of the seal",
              "each says what is done", f"{shown[0]} {shown[-1]}")
     miss = {o["ref"]: o["miss"] for o in shown if o["kind"] == "assist"}
     out.that(miss == {"insight": "nothing", "nature": ""},
              "and what a helping skill's failure costs", str(miss))
+    aid = [o for o in shown if o["kind"] == "help"]
+    own = {(o["who"], o["ref"]): o["odds"] for o in shown if o["kind"] in ("lead", "assist")}
+    known = [(o["theirs"], own[o["leads"], o["ref"]]) for o in aid
+             if (o["leads"], o["ref"]) in own]
+    out.that(len(aid) == 4 and all(o["theirs"] > 0 for o in aid)
+             and known and all(a == b for a, b in known)
+             and not any(o["theirs"] for o in shown if o["kind"] != "help"),
+             "helping says how likely the other one is to manage it", f"{known} {aid}")
     out.that(went == (1, "b"), "pressing it ends the talk at once, and the fight is next",
              str(went))
     plain, _ = played("")

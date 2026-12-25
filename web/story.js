@@ -240,15 +240,17 @@ function tryName(o, several) {
 /** What a choice in a skill challenge does, and how likely it is. The server works it out. */
 function trySays(o) {
   if (o.kind === "attack") return "The talk ends here, and a fight begins.";
+  if (o.kind === "help") {
+    return `${o.leads}'s try works about ${o.theirs} times in 100. Your help works ${o.odds} times in 100 and makes it easier. If you slip, it gets harder.`;
+  }
   const does = {
     lead: "",
     assist: `It only makes the next try easier, ${
       { nothing: "and a miss costs nothing", harder: "and a miss makes that harder" }[o.miss]
       || "but a miss still counts"}.`,
     together: "Everybody rolls, and enough of you must manage it.",
-    help: "Makes their try easier. If you slip, you make it harder.",
   }[o.kind];
-  const says = o.does && o.kind !== "help" ? `“${o.does.replace(/\.$/, "")}.”` : "";
+  const says = o.does ? `“${o.does.replace(/\.$/, "")}.”` : "";
   return [says, `Works ${o.odds} times in 100.`, does].filter(Boolean).join(" ");
 }
 

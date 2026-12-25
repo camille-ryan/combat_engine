@@ -483,6 +483,12 @@ def _chooser(story: Story) -> challenge_mod.Chooser | None:
             return challenge_mod.leading(run, table)
         asked = sorted(made.values(), key=lambda way: way[1].kind == challenge_mod.ATTACK)
         names = {campaign.persona(slot).name for slot, _ in asked}
+
+        def theirs(o: challenge_mod.Offer) -> int:
+            """How likely the one who is helped is to manage it."""
+            return next((round(100 * x.odds) for x in challenge_mod.offers(
+                run, table, o.pick.slot) if x.skill == o.skill and x.kind != "help"), 0)
+
         shown = [{"ref": o.skill, "kind": o.kind, "bonus": o.bonus, "dc": o.dc,
                   "odds": round(100 * o.odds), "who": campaign.persona(slot).name,
                   # What the hero would be doing, where the adventure says.
@@ -491,6 +497,7 @@ def _chooser(story: Story) -> challenge_mod.Chooser | None:
                   # What a helping skill's failure does, where it is not a miss.
                   "miss": run.scene.trying(o.skill).miss,
                   "leads": campaign.persona(o.pick.slot).name,
+                  "theirs": theirs(o) if o.kind == "help" else 0,
                   # So the same choices after another check are another question.
                   "turn": len(run.attempts)} for slot, o in asked]
         prompt = (f"What does {names.pop()} do?" if len(names) == 1

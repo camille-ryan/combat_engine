@@ -551,7 +551,8 @@ def _check_tries(page, check: Checks) -> None:  # noqa: ANN001
                "a skill challenge shows an empty score, and nothing before it does")
     says = buttons.all_inner_texts()
     check.that(any(s.startswith("Athletics") and "I brace" in s for s in says)
-               and any(s.startswith("Help ") for s in says)
+               and any(re.match(r"Help (\w+) with .*\n\1's try works about [1-9]\d* times", s)
+                       for s in says)
                and all("times in 100" in s for s in says),
                "each skill says what the hero does and how likely it is, and one is to help",
                str(says)[:300])
