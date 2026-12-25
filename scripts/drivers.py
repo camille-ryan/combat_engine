@@ -104984,6 +104984,12 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
                  and page["yours"] and not app.read_gear(story.id, 1)["yours"],
                  "every place is on the page, empty ones too, and whose hero it is",
                  str([(p["id"], p["ref"]) for p in page["places"]]))
+        warlock = wire.Party.of(["warlock"], level=3, seed=5).sheets[0]
+        sorts = [[*wire._plain_gear(s).values()] for s in (mine, warlock)]
+        out.that([places[p]["sort"] for p in ("weapon", "implement", "armor", "arms", "head")]
+                 == [*sorts[0], ""] == ["Longsword", "", "Scale armor", "Heavy shield", ""]
+                 and sorts[1] == ["", "Rod", "Leather armor", ""],
+                 "and what sort of thing is under the magic", str(sorts))
         goes = pack[neck]["goes"][0]
         out.that(goes["off"] == [places["neck"]["name"]]
                  and goes["changes"].get("Will", (0, 0))[1]

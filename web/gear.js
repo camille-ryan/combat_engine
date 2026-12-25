@@ -92,7 +92,10 @@ function rules(item) {
 function worn(place, yours) {
   const row = div("gear-place");
   row.dataset.place = place.id;
-  row.append(div("gear-where", place.label));
+  const where = div("gear-where", place.label);
+  // What it is under the magic: a longsword, scale armor.
+  if (place.sort) where.append(div("gear-sort", place.sort));
+  row.append(where);
   const what = div("gear-what");
   if (place.ref) {
     what.append(div("gear-name", called(place)), ...rules(place));

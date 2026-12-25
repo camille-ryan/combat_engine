@@ -855,6 +855,10 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
                    "a player's hero is told of something better, a companion is not", str(said))
         opens.first.click()
         _became(page, lambda: neck.count() == 1)
+        sorts = box.locator(".gear-sort").all_inner_texts()
+        check.that(sorts == [p["sort"] for p in before["places"] if p["sort"]] and len(sorts) > 1
+                   and "An implement is" in box.locator('[data-place="implement"]').inner_text(),
+                   "it says what is under the magic, and what an implement is", str(sorts))
         words = neck.inner_text() if neck.count() else ""
         now, then = item["goes"][0]["changes"]["Will"]
         check.that(old["name"] in worn.inner_text() and f"Takes off {old['name']}." in words

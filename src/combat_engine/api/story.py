@@ -48,8 +48,9 @@ from typing import Any
 
 from combat_engine import chargen
 from combat_engine.db import ROOT, game
+from combat_engine.engine.components import Gear
 from combat_engine.engine.dsl import get
-from combat_engine.story import Party, llm, maker, raising, tavern, wear
+from combat_engine.story import Party, fielded, llm, maker, raising, tavern, wear
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import run as run_mod
@@ -684,7 +685,9 @@ def rest(story: Story, *, night: bool) -> None:
 _WORN = {"weapon": "Weapon", "implement": "Implement", "armor": "Armor", "neck": "Neck",
          "arms": "Arms or shield", "head": "Head", "hands": "Hands", "feet": "Feet",
          "waist": "Waist", "ring": "Ring"}
-_ENCHANTED = ("weapon", "implement", "armor")
+_NONE = {"weapon": "Nothing magic", "armor": "Nothing magic", "arms": "Nothing magic",
+         "implement": "Nothing magic. An implement is what some spells and prayers are "
+                      "cast through: a wand, an orb, a holy symbol."}
 
 
 def dressing(story: Story) -> bool:
@@ -737,6 +740,21 @@ def _told(ref: str, plus: int, level: int = 0) -> dict[str, Any]:
     return {"name": printed_name(ref) or ref, "does": lines}
 
 
+def _plain_gear(sheet: Any) -> dict[str, str]:
+    """What sort of thing is under the magic: "longsword", "scale armor". Rules words,
+    so they are said with names off too."""
+    world, eid = fielded(sheet.character)
+    has = world.need(eid, Gear)
+
+    def sort(arm: Any) -> str:
+        return (arm.slug or arm.ref.removeprefix("w:")).replace("-", " ") if arm else ""
+
+    said = {"weapon": sort(has.main), "implement": sort(has.implement),
+            "armor": f"{has.armour} armor",
+            "arms": ("", "light shield", "heavy shield")[has.shield]}
+    return {place: words[:1].upper() + words[1:] for place, words in said.items()}
+
+
 def gear(story: Story, slot: int) -> dict[str, Any]:
     """What this hero wears and carries, with names and the printed rules. #2156."""
     if not dressing(story):
@@ -751,12 +769,13 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
              "goes": [{**way, "off": [printed_name(ref) or ref for ref in way["off"]]}
                       for way in item["goes"]]} for item in page["pack"]]
     who = story.campaign.persona(slot).name
+    plain = _plain_gear(story.campaign.party.sheets[slot])
     return {
         "name": who[:1].upper() + who[1:],
         "yours": story.campaign.controls(slot) == "human",
         "pack": pack,
         "places": [{**told(place), "label": _WORN[place["id"]],
-                    "empty": "Nothing magic" if place["id"] in _ENCHANTED else "Nothing"}
+                    "sort": plain.get(place["id"], ""), "empty": _NONE.get(place["id"], "Nothing")}
                    for place in page["places"]]}
 
 

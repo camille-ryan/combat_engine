@@ -2237,6 +2237,7 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .gear-both { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; }
 .gear-place { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid #453a30; }
 .gear-where { font-size: 0.85rem; line-height: 1.4; opacity: 0.75; }
+.gear-sort { font-style: italic; }
 .gear-none { font-size: 0.9rem; opacity: 0.6; }
 .gear-name { font-weight: 700; }
 .gear-does { margin-top: 0.25rem; font-size: 0.85rem; line-height: 1.4; white-space: pre-line; }
