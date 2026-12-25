@@ -139825,8 +139825,8 @@ def the_party_finds_the_monetary_treasure_it_is_owed(out: Result) -> None:
                 for sheet in campaign.party.sheets
                 for ref in sheet.carried),
         "and a found item is **carried, not worn** -- it is in "
-        "`Sheet.carried`, which nothing in a fight reads, so the party's "
-        "power is unchanged. That is the whole reason this owes no "
+        "`Sheet.carried`, and a fight reads only potions from there, so the "
+        "party's power is unchanged. That is the whole reason this owes no "
         "`winrate` run; equipping one is the part that would",
         f"{carried}",
     )
@@ -157916,6 +157916,87 @@ def a_scene_can_hand_the_party_something_that_survives_the_next_scene(
         "and the party line between scenes shows what is carried",
         run_mod.party_line(one),
     )
+
+
+def a_found_potion_can_be_drunk_once(out: Result) -> None:
+    """What a party finds can be used in a fight, and is then gone. #2238.
+
+    Through `table.lay` and `harvest`, as a fight does it.
+    """
+    from combat_engine.engine import dsl
+    from combat_engine.engine.components import Gear, Health, Powers
+    from combat_engine.story import Party, harvest, table
+
+    potion, other, ring = "i2072", "i1551", "i1"
+    row = potion + "p1"
+
+    def hero(cls: str = "fighter", level: int = 5, **piles: dict) -> Party:
+        party = Party.of([cls], level, seed=1)
+        for name, pile in piles.items():
+            setattr(party.sheets[0], name, dict(pile))
+        return party
+
+    def fight(party: Party, drinks: int = 0) -> tuple[list[str], bool, list[bool]]:
+        """What is on the belt, whether the potion is on offer, and each drink."""
+        board = table.lay(party, seed=3)
+        world, eid = board.world, board.eids[0]
+        gear, known = world.need(eid, Gear), world.need(eid, Powers)
+        had, offered = sorted(gear.carried), row in known.known
+        done = []
+        for _ in range(drinks):
+            world.need(eid, Health).hp = 5
+            known.used.clear()
+            done.append(dsl.use(world, eid, row, targets=[eid]))
+        harvest(world, party)
+        return had, offered, done
+
+    party = hero(consumables={other: 1}, carried={potion: 2, ring: 1})
+    sheet = party.sheets[0]
+    had, offered, done = fight(party, 1)
+    out.that(had.count(potion) == 2 and ring not in had and offered and done == [True],
+             "a potion found is on the belt in a fight and can be drunk; a thing to "
+             "wear is not", f"{had} {offered} {done}")
+    out.that(sheet.carried == {potion: 1, ring: 1} and sheet.consumables == {other: 1},
+             "one is gone after, and all the rest is where it was",
+             f"{sheet.carried} {sheet.consumables}")
+    fight(party, 1)
+    out.that(sheet.carried == {ring: 1}, "the last one leaves the pack",
+             f"{sheet.carried}")
+
+    both = hero(consumables={potion: 1}, carried={potion: 1})
+    had, _, done = fight(both, 1)
+    out.that(had.count(potion) == 2 and both.sheets[0].carried == {potion: 1}
+             and not both.sheets[0].consumables,
+             "one dealt and one found are two, and the dealt one goes first",
+             f"{had} {done} {both.sheets[0].carried} {both.sheets[0].consumables}")
+
+    # Nothing left is nothing left, after a save too. #2242.
+    from dataclasses import asdict
+
+    from combat_engine.story import save as save_mod
+
+    dry = hero(consumables={potion: 1}, carried={})
+    belts_ = [fight(dry, 1)[0]]
+    dry.sheets[0] = save_mod._sheet(asdict(dry.sheets[0]))
+    belts_ += [fight(dry)[0] for _ in range(2)]
+    new = hero()
+    out.that(potion in belts_[0] and not belts_[1] and not belts_[2]
+             and len(new.sheets[0].consumables) == 2,
+             "whoever drinks their last one has none in the next fight, and a "
+             "new hero still starts with two", f"{belts_} {new.sheets[0].consumables}")
+
+    # An assassin's vials are made for each fight. Kept too, they were 5, 8, 11.
+    maker = hero("assassin", 13)
+    belts = [len(fight(maker)[0]) for _ in range(3)]
+    out.that(len(set(belts)) == 1 and belts[0] > 2,
+             "what every fight deals anew does not pile up", f"{belts}")
+    # A story saved before holds the ones it piled up. They stay, and no more come.
+    old = hero("assassin", 13)
+    vials = set(fight(old)[0]) - set(old.sheets[0].consumables)
+    old.sheets[0].consumables = dict.fromkeys(vials, 2)
+    belts = [len(fight(old)[0]) for _ in range(3)]
+    out.that(bool(vials) and len(set(belts)) == 1,
+             "nor in a story saved while it did", f"{vials} {belts}")
 
 
 def forced_over_an_edge(out: Result) -> None:
@@ -196856,6 +196937,10 @@ DRIVERS = {
         two_encounters_make_a_milestone_and_the_board_is_told,
         "two encounters are a milestone in a story campaign, weighted, "
         "granted and told to the board (#968)",
+    ),
+    "found_potion": (
+        a_found_potion_can_be_drunk_once,
+        "a potion the party finds can be drunk in a fight, once (#2238)",
     ),
     "scene_grant": (
         a_scene_can_hand_the_party_something_that_survives_the_next_scene,
