@@ -88,6 +88,8 @@ game plays, or a change to a rule, still waits for Camille's word.
 
 1. **You**: commit on your branch, `git merge master` into it, settle any
    conflict there, and run your component's gate **after** the merge.
+   `git cc` only commits, so a merge made by `git merge` carries Camille as
+   author. Make it `GIT_AUTHOR_NAME='Claude (Camille)' git merge ...`.
 2. **You → `control`**: the branch, the commit, what ran and what it said,
    and anything still owed.
 3. **`control`**, in the main checkout: read the diff, then

@@ -800,7 +800,7 @@ def m3435a3(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.cure(Condition.INSUBSTANTIAL, on=c.me)
+    c.suspend_trait(Condition.INSUBSTANTIAL, on=c.me, until=When.EONT)
     c.mode("fly", 0, on=c.me, until=When.EONT)
     c.maximise(on=c.me, until=When.EOT, critical=True)
     c.basic(on=victim)

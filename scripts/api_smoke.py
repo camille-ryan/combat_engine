@@ -298,6 +298,12 @@ def play(
     # the seed"* -- the same argument applies to the party, which is as much
     # a part of this run's subject as the seed. `#1715` holds the gap the
     # drawn party exposed.
+    # A word nobody knows is answered, not a crash. #2171.
+    for path, body in (("/api/encounter", {"pcs": ["no-such-class"]}),
+                       ("/api/day", {"pcs": ["no-such-class"]}),
+                       ("/api/encounter", {"enemies": ["no-such-monster"]})):
+        code = server.post_status(path, {"level": 1, "seed": 3, **body})
+        check.that(code == 400, f"{path} says so when it does not know {body}", f"{code}")
     state = server.post(
         "/api/encounter",
         {"level": 1, "seed": 3, "pcs": ["fighter", "cleric", "rogue", "wizard"]},
@@ -811,6 +817,13 @@ def check_stream(server: Server, check: Checks, eid: str) -> list[dict]:
     check.that(
         all(n.get("text") for n in narration), "every sentence has words in it"
     )
+    # A page that is behind the fight was told every line in the round the fight had got to.
+    starts = [e["seq"] for e in events if e["kind"] == "round_start"]
+    late = [(n["seq"], n["round"]) for n in narration
+            if n["round"] != max(1, sum(s <= n["seq"] for s in starts))]
+    check.that(len(starts) > 1 and not late,
+               "every sentence is told in the round it happened in",
+               f"{len(starts)} rounds, {len(late)} wrong, {late[:3]}")
     if narration:
         print(f"        e.g. {narration[min(3, len(narration) - 1)]['text'][:66]}")
     return events

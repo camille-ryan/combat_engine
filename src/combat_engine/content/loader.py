@@ -95,15 +95,22 @@ def load(ref: str) -> Stock:
     return Stock(ref=ref, row=dict(row), abilities=[dict(a) for a in abilities])
 
 
+def _by_type(printed: str | None) -> dict[DamageType, int]:
+    """A `resist` or `vulnerable` column. "all" is every type not named. #2083."""
+    said = json.loads(printed or "{}")
+    every = dict.fromkeys(DamageType, said["all"]) if "all" in said else {}
+    named = {DamageType(k): v for k, v in said.items()
+             if k in DamageType._value2member_map_}
+    return {k: v for k, v in (every | named).items() if v}
+
+
 def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.ENEMY) -> int:
     stock = load(ref)
     row = stock.row
     scores = {Ability(k): v for k, v in json.loads(row["scores"] or "{}").items()}
     modes = json.loads(row["modes"] or "{}")
-    resist = {DamageType(k): v for k, v in json.loads(row["resist"] or "{}").items()
-              if k in DamageType._value2member_map_}
-    vulnerable = {DamageType(k): v for k, v in json.loads(row["vulnerable"] or "{}").items()
-                  if k in DamageType._value2member_map_}
+    resist = _by_type(row["resist"])
+    vulnerable = _by_type(row["vulnerable"])
     # **Split on `;` here too, which the keyword set fifteen lines below
     # has always done and this one never learned.** The importer crams a
     # whole printed line into one token -- `["disease", "poison; resist 10
@@ -220,6 +227,7 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
     place(world, eid, square)
     _lay_regeneration(world, eid, ref, row)
     _lay_saves(world, eid, ref, row)
+    _lay_standing(world, eid, ref, row)
     return eid
 
 
@@ -585,6 +593,58 @@ def _lay_saves(world: World, eid: int, ref: str, row) -> None:  # noqa: ANN001
         mods.append(Mod(
             what="save", value=total - plain, label=f"{ref}:saves",
             when=lambda ctx, total=total: best(ctx) == total))
+
+
+#: What a variable resistance may be to, by the glossary. #2202.
+_VARIES = (DamageType.ACID, DamageType.COLD, DamageType.FIRE,
+           DamageType.LIGHTNING, DamageType.THUNDER)
+
+
+def _lay_standing(world: World, eid: int, ref: str, row) -> None:  # noqa: ANN001
+    """What the `Resist` line prints beside types of damage. #2202.
+
+    **A variable resistance is taken up once a blow of such a type has landed**,
+    for that type. The glossary lets the creature choose at any time; this is
+    how the later cards print it, and nobody has to guess what is coming. The
+    next use replaces the last: only one type at a time.
+    """
+    if "standing" not in row:
+        raise RuntimeError(
+            "data/game.db is older than this code (no monster.standing):"
+            " rebuild it")
+    printed = json.loads(row["standing"] or "{}")
+    if not printed:
+        return
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.query import alive
+
+    if printed.get("insubstantial"):
+        Cast(world=world, me=eid, ref=f"{ref}:insubstantial").insubstantial(
+            on=eid, until=When.ENCOUNTER)
+    amount = printed.get("variable", 0)
+    if not amount:
+        return
+    left, now = printed["uses"], None
+    cast = Cast(world=world, me=eid, ref=f"{ref}:variable")
+
+    def struck(ev: DamageApplied) -> None:
+        nonlocal left, now
+        if ev.target != eid or ev.amount <= 0 or left <= 0 or not alive(world, eid):
+            return
+        held = world.need(eid, Defences)
+        kind = next((t for t in ev.types() if t in _VARIES and t not in held.immune
+                     and held.resist.get(t, 0) < amount and not held.vulnerable.get(t)),
+                    None)
+        if kind is None:
+            return
+        if now is not None:
+            world.effects.end(now, "another type")
+        left -= 1
+        now = cast.resist(amount, kind, until=When.ENCOUNTER)
+
+    world.bus.on(DamageApplied, struck, owner=eid)
 
 
 def _basic(stock: Stock) -> str:

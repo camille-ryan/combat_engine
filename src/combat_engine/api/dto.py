@@ -253,6 +253,8 @@ class OptionDTO(BaseModel):
     #: last square is its destination.
     dest: Square | None = None
     origin: Square | None = None
+    #: The weapon it is shot or thrown with, where the hero holds two that could.
+    weapon: str = ""
     affected: list[Square] = Field(default_factory=list)
     path: list[Square] = Field(default_factory=list)
     forecast: ForecastDTO | None = None

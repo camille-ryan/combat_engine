@@ -254,7 +254,6 @@ def _defiling_moment(world: World, me: int, ev: object) -> bool:
                events=(DamageRolled,)),
     dropped=(
         'c.reroll_damage(keep="new", ev=)',
-        "c.damage(unreducible=)",
     ),
 )
 def p16699(c: Cast) -> None:
@@ -279,12 +278,12 @@ def p16699(c: Cast) -> None:
     same daily used twice does not -- and `once_per_board` keys on the
     calling row's ref already, so this adds the only part that varies.
 
-    Two clauses are `dropped=` and both are named in the header. The
+    One clause is `dropped=` and named in the header. The
     damage-roll half of the trigger fires and finds no verb that rerolls
     one damage roll keeping the new number, so it reaches the reroll and
     does nothing; the allies still pay, which is the half of that sentence
-    the engine can say. And the damage is ordinary necrotic, where the
-    card says it ignores immunity and cannot be reduced.
+    the engine can say. The card says the damage ignores immunity and
+    cannot be reduced, so an insubstantial ally pays in full.
     """
     ev = c.trigger
     ref = getattr(ev, "power", "") or getattr(ev, "detail", "") or ""
@@ -334,5 +333,5 @@ def p16699(c: Cast) -> None:
     for ally in c.allies():
         if c.distance(ally) > 20:
             continue
-        c.damage(c.surge_value(of=ally) // 2,
-                 dtype=DamageType.NECROTIC, on=ally, detail=c.ref)
+        c.flat(c.surge_value(of=ally) // 2, dtype=DamageType.NECROTIC,
+               on=ally, unpreventable=True, from_attack=False)

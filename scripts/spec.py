@@ -1003,6 +1003,12 @@ def _stat_block(row) -> str:  # noqa: ANN001
         values = json.loads(row[key] or "{}")
         if values:
             lines.append(f"{label} " + ", ".join(f"{v} {k}" for k, v in values.items()))
+    besides = json.loads(row["standing"] or "{}")
+    if besides.get("insubstantial"):
+        lines.append("Insubstantial (the loader lays it)")
+    if besides.get("variable"):
+        lines.append(f"Resist {besides['variable']} variable, {besides['uses']}/encounter "
+                     "(the loader lays it)")
     immune = json.loads(row["immune"] or "[]")
     if immune:
         lines.append("Immune " + ", ".join(immune))

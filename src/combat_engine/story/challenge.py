@@ -935,6 +935,7 @@ def _best(
 
 def in_combat_pick(
     run: Running, table: Table, slot: int, affordable: frozenset[str],
+    spent: Collection[str] = (),
 ) -> str:
     """Which skill this character tries **on its own turn**, or `""`. `#922`.
 
@@ -946,7 +947,8 @@ def in_combat_pick(
 
     `affordable` is the set of `module.IN_COMBAT_ACTIONS` words this
     creature's budget can still cover this turn -- asked of the encounter by
-    the caller, because this module knows nothing about a board.
+    the caller, because this module knows nothing about a board. `spent` is
+    the skills with nothing left to work on.
 
     Returns `""` for every ordinary reason: the slot is not a character in
     the challenge, the challenge has no scoring moves left, this character
@@ -959,7 +961,7 @@ def in_combat_pick(
         return ""
     payable = [
         pair for pair in options
-        if run.scene.action_for(pair[0]) in affordable
+        if run.scene.action_for(pair[0]) in affordable and pair[0] not in spent
     ]
     if not payable:
         return ""

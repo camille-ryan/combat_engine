@@ -36,7 +36,7 @@ const $ = (id) => document.getElementById(id);
 
 // -- settings, beside the fight page's own localStorage keys ---------------
 
-const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted" };
+const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted", fights: "dnd4e.fights", death: "dnd4e.death" };
 
 /** What each choice at the inn is called on its button. A person's says who they are. */
 const INN = {
@@ -56,6 +56,8 @@ function writeSetting(key, on) {
 function loadSettings() {
   $("opt-god").checked = readSetting(KEYS.god);
   $("opt-scripted").checked = readSetting(KEYS.scripted);
+  $("opt-fights").checked = readSetting(KEYS.fights);
+  $("opt-death").value = localStorage.getItem(KEYS.death) === "companion" ? "companion" : "end";
 }
 
 // -- drawing ---------------------------------------------------------------
@@ -74,10 +76,21 @@ function addLines(lines) {
   box.scrollTop = box.scrollHeight;
 }
 
+const unhurt = (hero) => hero.hp === null || hero.hp >= hero.hp_max;
+
+/** How a hero is holding up, in words. */
+function heroSays(hero) {
+  const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  return hero.dead ? "dead" : [
+    unhurt(hero) ? "unhurt" : `${hero.hp} of ${hero.hp_max} hit points`,
+    hero.surges === null ? "all healing surges" : count(hero.surges, "healing surge"),
+    ...(hero.items ? [count(hero.items, "item")] : []),
+  ].join(", ");
+}
+
 /** One hero: a name, a bar, and the numbers in words. */
 function heroChip(hero) {
-  const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
-  const whole = hero.hp === null || hero.hp >= hero.hp_max;
+  const whole = unhurt(hero);
   const chip = document.createElement("div");
   chip.className = `hero${hero.dead ? " hero-dead" : ""}`;
   const name = document.createElement("b");
@@ -89,11 +102,7 @@ function heroChip(hero) {
   full.style.width = `${whole ? 100 : Math.max(0, (100 * hero.hp) / hero.hp_max)}%`;
   bar.append(full);
   const says = document.createElement("span");
-  says.textContent = hero.dead ? "dead" : [
-    whole ? "unhurt" : `${hero.hp} of ${hero.hp_max} hit points`,
-    hero.surges === null ? "all healing surges" : count(hero.surges, "healing surge"),
-    ...(hero.items ? [count(hero.items, "item")] : []),
-  ].join(", ");
+  says.textContent = heroSays(hero);
   chip.append(name, bar, says);
   return chip;
 }
@@ -103,14 +112,18 @@ function drawChoices(asked) {
   const hero = asked && asked.kind === "hero";
   const level = asked && asked.kind === "level";
   const check = asked && asked.kind === "try";
-  const on = Boolean(asked) && (hero || level || check || asked.kind === "choose");
+  const fight = asked && asked.kind === "fight";
+  const door = asked && asked.kind === "door";
+  const heir = asked && asked.kind === "heir";
+  const on = Boolean(asked) && (hero || level || check || fight || door || heir || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
-  const now = on ? JSON.stringify(asked) : "";
+  const now = on ? JSON.stringify([asked, state.fight]) : "";
   if (now === state.choices) return;
   state.choices = now;
   if (!on) return;
-  $("choosing-prompt").textContent = asked.prompt;
+  $("choosing-prompt").textContent = !fight ? asked.prompt
+    : state.fight.over ? "The fight is over." : `A fight! ${state.few ? "Your hero is" : "Your heroes are"} waiting for you.`;
   const button = (words, more, act, mini) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -131,6 +144,38 @@ function drawChoices(asked) {
     $("choices").replaceChildren(
       button("Choose what they learn", "Powers, feats and the rest, one at a time.", page),
       button("Pick for me", "They learn what suits them best.", () => leaveIt()));
+    return;
+  }
+  if (fight) {
+    const board = () => { location.href = `./index.html?fight=${state.fight.id}&story=${state.id}`; };
+    $("choices").replaceChildren(...(state.fight.over
+      ? [button("Go on with the story", "", () => answer({ pick: 0 })),
+        button("Look at the board", "See how it ended.", board)]
+      : [button("Play the fight", state.few ? "Move your hero on the board." : "Move your heroes on the board.", board),
+        button("Play it for me", "The computer fights the rest of it.", () => answer({ pick: 1 }))]));
+    return;
+  }
+  if (door) {
+    const ways = (back) => asked.options.map((o, i) => [o, i]).filter(([o]) => o.back === back)
+      .map(([o, i]) => button(o.says[0].toUpperCase() + o.says.slice(1), "", () => answer({ pick: i })));
+    const behind = ways(true);
+    if (behind.length) {
+      const head = document.createElement("h3");
+      head.textContent = "Go back to";
+      behind.unshift(head);
+    }
+    const hint = document.createElement("p");
+    hint.className = "choices-hint";
+    hint.textContent = "Pick first. You can still rest, or stop for the night, before you go in.";
+    $("choices").replaceChildren(...ways(false), ...behind, hint);
+    return;
+  }
+  if (heir) {
+    $("choices").replaceChildren(...asked.options.map((o, i) => {
+      const said = heroSays(state.heroes[o.slot]);
+      return button(o.name[0].toUpperCase() + o.name.slice(1),
+        `${said[0].toUpperCase()}${said.slice(1)}.`, () => answer({ pick: i }), o.mini);
+    }));
     return;
   }
   if (check) {
@@ -220,8 +265,11 @@ function draw(st) {
   $("party-line").replaceChildren(...(st.heroes || []).map(heroChip));
   addLines(st.lines || []);
 
-  state.playing = !st.gathering && !st.over && $("advance").hidden;
+  state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
   drawTally(st.challenge);
+  state.fight = st.fight;
+  state.heroes = st.heroes;
+  state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
   drawRests(st.rests);
   const asking = Boolean(st.asking);
@@ -238,14 +286,16 @@ function draw(st) {
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || st.asking.kind !== "say";
   $("over").hidden = !st.over || asking;
-  $("over").textContent = st.ended === "wiped"
-    ? "The adventure is over. None of the heroes lived." : "The adventure is over.";
+  $("over").textContent = {
+    wiped: "The adventure is over. None of the heroes lived.",
+    hero: "Your hero is dead. The story is over.",
+  }[st.ended] || "The adventure is over.";
   const onward = st.over && !asking && st.ended === "module";
   $("next").hidden = !onward;
   if (onward && !state.offered) offerNext(st);
   state.offered = onward;
   // "Continue" only when the server is idle and there is more to play.
-  $("advance").hidden = asking || st.over;
+  $("advance").hidden = asking || st.over || st.working;
   // An inn nobody came out of can be walked into again.
   $("advance").textContent = st.gathering ? "Find somebody to go" : "Continue";
   // Thinking: the model's own phase, not an inference. #931. The server
@@ -258,7 +308,7 @@ function draw(st) {
   // for it the honest indicator is still "the worker is busy" -- which
   // is every default role, since the local 7B has no such phase.
   const thinking = st.phase === "thinking";
-  const busy = !asking && !st.over && !st.rests;
+  const busy = st.working;
   $("waiting").hidden = !(st.phase ? thinking : busy);
   $("waiting").textContent = thinking ? "thinking\u2026" : "working\u2026";
   if (typing) $("speech").focus();
@@ -296,11 +346,15 @@ async function start() {
     seed: Number($("opt-seed").value) || 0,
     god: $("opt-god").checked,
     scripted: $("opt-scripted").checked,
+    fights: $("opt-fights").checked,
+    on_death: $("opt-death").value,
     heroes: $("opt-heroes").value === "ready" ? "ready" : "own",
     group: $("opt-heroes").value.startsWith("group:") ? $("opt-heroes").value.slice(6) : "",
   };
   writeSetting(KEYS.god, body.god);
   writeSetting(KEYS.scripted, body.scripted);
+  writeSetting(KEYS.fights, body.fights);
+  localStorage.setItem(KEYS.death, body.on_death);
   $("start-why").textContent = "";
   let st;
   try {
@@ -409,7 +463,7 @@ loadSettings();
 // file and the server should not open one on a page load.
 onRestart({
   loses: () => (state.playing
-    ? "You are in the middle of a scene. It would start over; everything before it is kept." : ""),
+    ? `You are in the middle of a ${state.fight ? "fight" : "scene"}. It would start over; everything before it is kept.` : ""),
 });
 const known = new URLSearchParams(location.search).get("story");
 if (known) resume(known);

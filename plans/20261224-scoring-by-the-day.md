@@ -85,10 +85,15 @@ used, and neither can the check they passed.
   by more than the margin.
 * **New seeds**: from 48,000,000, and the 500 from 49,000,000. None are added afterwards.
 * **What plays**: the code that is going live, with the AI that comes out of the odds days
-  (`plans/20261224-the-odds.md`). The commit is written here before the start.
+  (`plans/20261224-the-odds.md`). They cleared their line, so it is `cf8184fb`: `da0c2eb3`,
+  which goes live tonight, and the four fixes.
 * **A new database too.** Twelve monsters get back a printed "resist all" that the import
-  had dropped (#2083). The first 3,000 days had database 719ae719. So if a price moves, it
+  had dropped (#2083), about 40 a variable resistance and 67 half damage (#2202). It is
+  705eb5e0. The first 3,000 days had 719ae719. So if a price moves, it
   can be from the dead heroes, the monsters, or the AI, and this run can't say which.
+* **Level 5 is looked at apart.** In the odds days the new heroes lost more days there, by
+  just more than the margin. These days have one AI only, so they can't test that again.
+  They show how level 5 stands beside the others, and that is all.
 * **It also counts** the days where a hero who died is back in the next fight, and those
   where the dead are counted wrong. Both must be 0, or the prices are not read.
 

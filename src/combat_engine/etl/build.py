@@ -162,7 +162,10 @@ CREATE TABLE monster (
   -- The printed `Action Points` number, NULL where the card has no such line.
   -- It is not always what the rank gives: one elite prints 2 and four
   -- ordinary creatures print 1. `loader` says what a NULL plays as. #2054.
-  action_points INTEGER
+  action_points INTEGER,
+  -- What the `Resist` line prints that is no type of damage:
+  -- `{"insubstantial": 1, "variable": 10, "uses": 2}`. #2202.
+  standing TEXT
 );
 CREATE INDEX monster_book ON monster(book, level);
 CREATE INDEX monster_level ON monster(level, role);
@@ -2003,7 +2006,7 @@ def _book_creatures(
             "minion": int(rank == "minion"), "elite": int(rank == "elite"),
             "solo": int(rank == "solo"), "leader": 0, "regeneration": 0,
             "modes": {}, "resist": {}, "vulnerable": {}, "immune": [], "saves": {},
-            "action_points": None,
+            "action_points": None, "standing": {},
             "book": "", "dialect": "earlier", "score": 1.0, "conjuration": 0,
             "regen_unless_damaged_by": [], "regen_unless_struck_by": "",
         } | entry["row"] | {"ref": ref, "id": number}
@@ -2293,7 +2296,7 @@ def _write_monster(
         # `equipment` is NULL here and written by `_monster_equipment`
         # afterwards, because it needs the finished `weapon` table.
         "INSERT INTO monster VALUES "
-        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             m.ref_id, m.id, m.level, m.role,
             int(m.minion), int(m.leader), int(m.elite), int(m.solo),
@@ -2309,6 +2312,7 @@ def _write_monster(
             None,
             json.dumps(m.saves),
             m.action_points,
+            json.dumps(monster_parser.standing(m)),
         ),
     )
     names[m.ref_id] = {"name": m.name, "description": m.description}

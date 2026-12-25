@@ -186,6 +186,8 @@ def _magic_from(item: dict) -> Magic:
 
 #: What `Sheet.withheld` calls a surge lost until the adventure is over. #1948.
 ADVENTURE = "the adventure"
+#: And one lost to a night in a bad place, until they sleep somewhere better.
+POOR_SLEEP = "poor sleep"
 
 
 def fielded(who: chargen.Character) -> tuple[World, int]:

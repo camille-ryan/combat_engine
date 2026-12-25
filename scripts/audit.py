@@ -14570,6 +14570,29 @@ def _caster_keys() -> list[tuple[str, int]]:
     return sorted(out)
 
 
+def _caster_gear(cls: str, level: int, hand: list[str], leg) -> list[str]:  # noqa: ANN001
+    """What this caster wears, holds and has on the belt, spawned as the board does.
+
+    A sorted list, since a set prints in another order each run. #2148.
+    """
+    from random import Random
+
+    from combat_engine import chargen as _cg
+    from combat_engine.engine import Bus, Grid, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.rng import Rng
+
+    world = World(Grid(12, 12), Rng(1), Bus())
+    eid = _cg.spawn(world, _cg.Character(
+        cls, level, hand, build=leg, feats=[],
+        race=_cg.deal_race(Random(f"caster:{cls}:{level}:race"))), (6, 6))
+    gear = world.need(eid, Gear)
+    return [f"armour {gear.armour}", f"shield {gear.shield}", *sorted(
+        f"{'belt' if w.ref in gear.stowed else 'held'} {w.ref} {w.damage} "
+        f"{w.ranged or ''} {' '.join(sorted(w.properties))}".strip()
+        for w in gear.weapons)]
+
+
 @cache
 def _caster_prints() -> dict[str, dict]:
     """What the dealer makes for each key, as a readable record.
@@ -14622,6 +14645,7 @@ def _caster_prints() -> dict[str, dict]:
             chassis = _cg.deal_chassis(Random(f"{seed}:chassis"), cls)
             leg = _cg.deal_build(Random(f"{seed}:build"), cls,
                                  chassis=chassis)
+            hand = sorted(_cg.dealt_hand(seed, cls, lvl, leg, who_chassis=chassis))
             out[f"{cls}:{lvl}"] = {
                 "chassis": chassis,
                 "leg": leg.name,
@@ -14631,8 +14655,8 @@ def _caster_prints() -> dict[str, dict]:
                     Random(f"{seed}:background")),
                 "skills": sorted(_cg.class_training(
                     cls, "", Random(f"{seed}:skills"), chassis=chassis)),
-                "hand": sorted(_cg.dealt_hand(
-                    seed, cls, lvl, leg, who_chassis=chassis)),
+                "hand": hand,
+                "gear": _caster_gear(cls, lvl, hand, leg),
             }
     finally:
         _cg.SCORED_CHOICES = was_scored
