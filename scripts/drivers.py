@@ -104625,7 +104625,7 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
 
     from combat_engine.api import render
     from combat_engine.api import story as wire
-    from combat_engine.api.dangers import words
+    from combat_engine.api.dangers import made_of, words
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
     from combat_engine.api.wire import printed_rules
@@ -104634,11 +104634,11 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     from combat_engine.engine.types import DamageType, Forced
     from combat_engine.story import danger as danger_mod
 
-    def put(**more: Any) -> str:
+    def put(said: Any = words, **more: Any) -> str:
         problems: list[str] = []
         made = danger_mod.read({"name": "it", "says": "x", "size": 2, **more}, "x", problems)
         assert made is not None, problems
-        return words(made)
+        return said(made)
 
     said = put(when=["enter", "start"], damage="1d8", type="cold", ongoing=5, attack=11,
                against="fortitude", spares=["foes"])
@@ -104683,8 +104683,19 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
         fight = SESSIONS[asked.options[0]["id"]]
         fight.world.zones.create(0, "p1395", {(1, 1)}, When.ENCOUNTER)
         does = {z.label: z.does for z in render.board(fight).zones}
+        made = {z.label: z.made_of for z in render.board(fight).zones}
         wire.say(story, "", "", 1)
     card = printed_rules("p1395")
+    out.that(made.pop("the pit", "") == "hole" and [*made.values()] == [""],
+             "and it is painted as what it is, and a power's zone is not", str(made))
+    paint = [put(made_of, when=["start"], drift=1, toward="east", position="north"),
+             put(made_of, when=[], slow="water"), put(made_of, when=[], slow="stone"),
+             put(made_of, when=["enter"], damage="5", type="fire", prone=True),
+             put(made_of, when=["enter"], damage="5", prone=True),
+             put(made_of, when=["start"], damage="5", prone=True)]
+    out.that(paint == ["water", "water", "", "fire", "hole", ""],
+             "water, a sort of damage, or a hole, and nothing where the page doesn't say",
+             str(paint))
     out.that(does.pop("the pit", "") == "Whoever comes in here takes 2d10 damage and falls prone."
              and card in does.values(), "the board has it beside the name", str(does))
 

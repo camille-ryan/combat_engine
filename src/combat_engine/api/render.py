@@ -193,6 +193,7 @@ def board(session: Session) -> dto.BoardDTO:
                 label=wire.power(zone.label),
                 does=(session.dangers.get(zone.label)
                       or printed_rules(zone.label.removesuffix(" aura"))),
+                made_of=session.made_of.get(zone.label, ""),
             )
             for eid, zone in world.each(Zone)
         ],

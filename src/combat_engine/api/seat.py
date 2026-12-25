@@ -232,6 +232,7 @@ class Seat:
         scene = self.story.module.scenes.get(campaign.scene or "")
         if scene is not None:
             self.fight.dangers = {d.name: dangers.words(d) for d in scene.dangers}
+            self.fight.made_of = {d.name: dangers.made_of(d) for d in scene.dangers}
             self.fight.bars = dangers.gate(scene.bars, scene.obstacles) if scene.bars else ""
         for slot, eid in enumerate(party):
             self.fight.wire.call(eid, campaign.persona(slot).name)

@@ -4923,10 +4923,16 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         now = answer.json()
         if route.request.method == "POST" and now.get("board"):
             now["board"]["zones"] += [
-                {"id": "zone_900", "owner": None, "squares": [[4, 4]], "label": "a fire pit"},
+                {"id": "zone_900", "owner": None, "squares": [[4, 4]], "label": "a fire pit",
+                 "made_of": "fire"},
                 {"id": "zone_901", "owner": now["actors"][0]["id"], "squares": [[5, 5]],
                  "label": "an aura"},
-                {"id": "zone_902", "owner": None, "squares": [[6, 6]], "label": "a fire pit"}]
+                {"id": "zone_902", "owner": None, "squares": [[6, 6]], "label": "a fire pit",
+                 "made_of": "fire"},
+                {"id": "zone_903", "owner": None, "squares": [[8, 8]], "label": "a pool",
+                 "made_of": "water"},
+                {"id": "zone_904", "owner": None, "squares": [[8, 6]], "label": "a haze",
+                 "made_of": ""}]
         route.fulfill(response=answer, json=now)
 
     makes = re.compile(r"/api/encounter$")
@@ -4934,9 +4940,10 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     _restart(page, AURA_SEED, served)
     page.unroute(makes)
     pits = lambda: _table(page).get("named", "").split("|")  # noqa: E731
-    check.that(_became(page, lambda: len(pits()) == 2) and len(set(pits())) == 1
-               and pits()[0].startswith("a fire pit #"),
-               "a danger of the room is named on the 3D table, two alike in one colour, "
+    check.that(_became(page, lambda: len(pits()) == 4)
+               and pits()[:3] == ["a fire pit #ff5a1f"] * 2 + ["a pool #2f8fe0"]
+               and pits()[3].startswith("a haze #"),
+               "a danger of the room is named on the 3D table in the colour of what it is, "
                "and an aura is not",
                str(_table(page).get("named")))
 

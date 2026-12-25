@@ -20,6 +20,16 @@ def _and(things: list[str], last: str = "and") -> str:
     return " ".join([", ".join(things[:-1]), last, things[-1]]) if things[1:] else things[0]
 
 
+def made_of(danger: Danger) -> str:
+    """What to paint it as on the map: water, a sort of damage, or a hole. `""` where the
+    page's numbers don't say."""
+    if danger.drift or danger.slow == "water":
+        return "water"
+    if danger.type:
+        return danger.type
+    return "hole" if danger.prone and danger.when == ("enter",) else ""
+
+
 def water(dc: int) -> str:
     """What fighting in deep water does to everybody."""
     return ("This whole place is deep water. Whoever is no born swimmer rolls Athletics "
