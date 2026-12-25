@@ -91,6 +91,9 @@ used, and neither can the check they passed.
   had dropped (#2083), about 40 a variable resistance and 67 half damage (#2202). It is
   705eb5e0. The first 3,000 days had 719ae719. So if a price moves, it
   can be from the dead heroes, the monsters, or the AI, and this run can't say which.
+* **Two small faults are known and still in.** The AI counts all of a blow on a creature
+  that takes half (#2211), and may skip 18 rows that want one hit and one miss (#2168).
+  Both change what the AI picks, not what a hit or a dead hero costs, so the days stand.
 * **Level 5 is looked at apart.** In the odds days the new heroes lost more days there, by
   just more than the margin. These days have one AI only, so they can't test that again.
   They show how level 5 stands beside the others, and that is all.
