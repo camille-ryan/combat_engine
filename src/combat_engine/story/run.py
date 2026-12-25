@@ -94,6 +94,7 @@ from . import bars as bars_mod
 from . import beat as beat_mod
 from . import challenge as challenge_mod
 from . import danger as danger_mod
+from . import deadline as deadline_mod
 from . import doors as doors_mod
 from . import formation as formation_mod
 from . import table as table_mod
@@ -122,6 +123,7 @@ from .module import (
     Haul,
     Module,
     Obstacle,
+    Puzzle,
     Scene,
     Timed,
     Vignette,
@@ -490,6 +492,7 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
     if campaign.ended != "module":
         raise ValueError({
             "wiped": "the party died, so there is nobody to play on with",
+            "late": "time ran out, and the adventure was lost",
         }.get(campaign.ended, "this adventure is not finished, or the save "
               "does not say how it ended"))
     if module.id in {campaign.module, *_books(campaign)}:
@@ -512,7 +515,7 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         without={}, encounters=0, rests=0, parcels=0, looted=[], denied=False,
         aftermath="",
         # Each names a scene of the book, or counts its scenes.
-        camps=[], uneasy="", unquiet={}, put_off="", fork="",
+        camps=[], uneasy="", unquiet={}, due={}, put_off="", fork="",
     )
 
 
@@ -2083,6 +2086,19 @@ def _said(answer: str) -> str:
     return low
 
 
+#: Somebody who has had enough of a puzzle.
+_GIVES_UP = re.compile(r"\b(?:(?:give|gave) up|try (?:them |it )?(?:all|every)|"
+                       r"every (?:possible )?(?:way|combination))\b", re.IGNORECASE)
+
+
+def _steps(typed: str, puzzle: Puzzle) -> list[list[int]]:
+    """Where the player names each step of each order, -1 for not at all."""
+    low = typed.lower()
+    return [[min((m.start() for word in step
+                  for m in re.finditer(rf"\b{re.escape(word)}\b", low)), default=-1)
+             for step in order] for order in puzzle.orders]
+
+
 def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
             ask_human: beat_mod.AskHuman) -> None:
     """Pose a puzzle, take answers, and hand out hints. #960.
@@ -2128,14 +2144,29 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
     board = table_mod.lay(campaign.party, seed=seed)
     hard = dc(scene.level or module.party_level, "hard")
     skills = got.skills or _CLUE_SKILLS
-    spent = 0
+    spent = attempt = 0
+    # Whoever a person plays is asked, and the hero who is best at it thinks.
+    asked = next((i for i, who in enumerate(campaign.control[:len(campaign.party.sheets)])
+                  if who == "human"), 0)
     try:
-        for attempt in range(got.tries):
+        # A line that is no answer at all costs nothing, but not for ever.
+        for _ in range(got.tries * 4):
+            if attempt == got.tries:
+                break
             typed, _why = ask_human(
-                beat_mod.Actor(0, "", campaign.party.sheets[0].cls, "human"),
+                beat_mod.Actor(asked, "", campaign.party.sheets[asked].cls, "human"),
                 got.prompt,
             )
-            if typed and _said(typed) in {_said(a) for a in got.answers}:
+            if typed and _GIVES_UP.search(typed):
+                break
+            places = _steps(typed, got)
+            whole = bool(places) and all(at >= 0 for one in places for at in one)
+            if typed and got.orders and not whole and not got.answers:
+                step.say(f"  {typed!r} names no whole answer.", "note",
+                         f"That isn't a whole answer yet. {got.prompt}")
+                continue
+            if (whole and all(one == sorted(one) for one in places)) or (
+                    typed and _said(typed) in {_said(a) for a in got.answers}):
                 step.outcome = "solved"
                 step.say("Solved.", "note")
                 return
@@ -2145,14 +2176,17 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
             # answer, by the first skill the module names, and only a
             # success buys a clue -- which is the page's rule rather than
             # a consolation.
-            rolled = board.check(0, skills[attempt % len(skills)], hard)
+            skill = skills[attempt % len(skills)]
+            thinks = max(0, board.best(skill))
+            rolled = board.check(thinks, skill, hard)
             step.say(
-                f"  {skills[attempt % len(skills)]} vs the hard DC {hard}:"
+                f"  {skill} vs the hard DC {hard}:"
                 f" {rolled.total}", "roll",
-                f"  {_who(campaign, 0)} thinks it over with "
-                f"{skills[attempt % len(skills)]}, and "
+                f"  {_who(campaign, thinks)} thinks it over with "
+                f"{skill}, and "
                 + ("sees something." if rolled.total >= hard
                    else "nothing comes."))
+            attempt += 1
             if rolled.total >= hard and spent < len(got.clues):
                 step.say(f"  A hint: {got.clues[spent]}", "note")
                 spent += 1
@@ -2161,7 +2195,7 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
             "Stuck -- the party moves on, which is the ruling that a scene"
             " never stops the plot. The outcome is recorded.",
             "note",
-            "The party cannot work it out, and moves on.",
+            got.stuck or "The party cannot work it out, and moves on.",
         )
     finally:
         board.strike()
@@ -3738,7 +3772,8 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
                    if made.prevented else "")
                 + (f", and {len(made.armed)} trap(s)" if made.armed else ""),
         ))
-    elif scene.kind == "puzzle" and made.outcome == "solved":
+    elif scene.kind == "puzzle" and made.outcome == "solved" and (
+            scene.puzzle is None or scene.puzzle.worth):
         # **Priced as a SOLO monster, which is printed.** DMG chapter 7:
         # *"If a puzzle constitutes an encounter, treat it as a monster. If
         # the puzzle is the entire encounter, treat it as a solo monster."*
@@ -5043,7 +5078,7 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
         if why:
             step.say(f"No {asked} rest: {why}", "note", why)
             return REST_NO + why
-        if asked == "night" and (why := _warning(campaign, scene)):
+        if asked == "night" and (why := _warning(campaign, module, scene)):
             offered = asked
             step.say("Asked about a night rest: warned.", "note", why)
             return REST_MAY[asked]
@@ -5072,13 +5107,35 @@ def poor_night(campaign: Campaign, here: Scene) -> int:
     return 0 if _cleared(campaign, here) else here.night_costs
 
 
-def _warning(campaign: Campaign, here: Scene) -> str:
+def _warning(campaign: Campaign, module: Module, here: Scene) -> str:
     """The warning due before a bad night, and it is then given. Once a place."""
-    if not poor_night(campaign, here) or campaign.uneasy == here.id:
+    late = _too_late(campaign, module, more=1)
+    key = here.id + ("!" if late else "")
+    if not (late or poor_night(campaign, here)) or campaign.uneasy == key:
         return ""
-    campaign.uneasy = here.id
+    campaign.uneasy = key
+    if late:
+        return f"{late.warns} Ask again if you want to sleep all the same."
     return (f"{here.no_night} You could sleep here all the same, but you would "
             "wake up worn. Ask again if you want to.")
+
+
+def _too_late(campaign: Campaign, module: Module, *, more: int = 0,
+              ) -> deadline_mod.Deadline | None:
+    """What the party has missed, or would with `more` nights. #2206."""
+    return deadline_mod.tight(module.deadlines, campaign.due, campaign.visited,
+                              campaign.rests + more)
+
+
+def _lose_to_time(campaign: Campaign, module: Module, made: Step) -> bool:
+    """Is it over because the party slept too long? It is then said."""
+    missed = _too_late(campaign, module)
+    if missed is None or campaign.ended:
+        return False
+    campaign.scene, campaign.fork, campaign.ended = "", "", "late"
+    made.next_id = ""
+    made.say("Time ran out: the adventure is lost.", "scene", missed.lost)
+    return True
 
 
 def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
@@ -5124,7 +5181,7 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
     if made is None:
         made = Step(scene=here)
     if why := (why_not_rest(campaign, module, night=night)
-               or (_warning(campaign, here) if night else "")):
+               or (_warning(campaign, module, here) if night else "")):
         made.outcome = "refused"
         made.say(f"No {'night' if night else 'short'} rest: {why}", "note", why)
         return made
@@ -5168,6 +5225,8 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
         made.say("Short rest: encounter powers back, surges spent to heal.",
                  "note",
                  "The party takes a short rest, and patches itself up.")
+    if night:
+        _lose_to_time(campaign, module, made)
     return made
 
 
@@ -5225,6 +5284,7 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     if worn and not before and made.scene.kind == "combat" \
             and not campaign.told_worn \
             and not why_not_rest(campaign, module, night=True) \
+            and not _too_late(campaign, module, more=1) \
             and not poor_night(campaign, made.scene):
         campaign.told_worn = True
         made.say(f"{worn} at {WORN_AT} surges or fewer.", "note",
@@ -5691,6 +5751,10 @@ def step(
     if made.outcome in tension.DECIDED:
         campaign.record.append(made.outcome)
     campaign.visited.append(scene.id)
+    for one in deadline_mod.begin(module.deadlines, campaign.due,
+                                  campaign.visited, campaign.rests):
+        made.say(f"The clock starts: {one.nights} nights until {one.until}.",
+                 "scene", one.says)
     # **The timeline, after the tick and instead of the scene's own exit.**
     # `visited` is appended first because the scene just played is part of
     # the count an entry is due against.
@@ -5755,6 +5819,8 @@ def step(
     #
     # Set only on the transition, so a campaign already over is not
     # relabelled by a later call, and a running one keeps the empty string.
+    if campaign.party.sheets:
+        _lose_to_time(campaign, module, made)
     if not campaign.scene and not campaign.ended:
         campaign.ended = "wiped" if not campaign.party.sheets else "module"
         if campaign.ended == "wiped":

@@ -66,6 +66,8 @@ from .bars import Bars
 from .bars import read as read_bars
 from .danger import Danger
 from .danger import read as read_danger
+from .deadline import Deadline
+from .deadline import read as read_deadline
 from .doors import Door
 from .doors import read as read_doors
 from .objective import KINDS as OBJECTIVES
@@ -899,6 +901,16 @@ class Puzzle:
     #: printed concession is a *hint* per check rather than an unlimited
     #: retry, and an unbounded loop is what `#965`'s walk guard exists for.
     tries: int = 3
+    #: Solved by saying things in an order: each list is one order, each step
+    #: in it the words that name that step. **Every one of them has to be
+    #: right**, so a key and the hole it goes in are two lists. #2207.
+    orders: tuple[tuple[tuple[str, ...], ...], ...] = ()
+    #: What the players are told as they give up, where the page says how the
+    #: party gets on without the answer.
+    stuck: str = ""
+    #: Whether solving it earns XP. A page that prices its encounters and
+    #: gives this one no number says no.
+    worth: bool = True
 
 
 #: The printed five, DMG2 page 22, in the order the page bullets them. Kept
@@ -2131,6 +2143,8 @@ class Module:
     timeline: tuple[Timed, ...] = ()
     #: What may break a rest, and where. `unquiet.py`.
     unquiet: tuple[Unquiet, ...] = ()
+    #: What has to be reached in time. `deadline.py`.
+    deadlines: tuple[Deadline, ...] = ()
 
     def scene(self, scene_id: str) -> Scene:
         return self.scenes[scene_id]
@@ -3311,7 +3325,20 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # with no accepted answer can only ever end stuck, and a stuck
         # puzzle and an unsolvable one print the same thing -- which is
         # the silently-false shape this component is warned about.
-        if not answers:
+        raw_orders = raw_puzzle.get("orders") or []
+        good = isinstance(raw_orders, list) and all(
+            isinstance(o, list) and len(o) > 1 and all(
+                isinstance(s, list) and s and all(
+                    isinstance(w, str) and w.strip() for w in s) for s in o)
+            for o in raw_orders)
+        if not good:
+            problems.append(f"{where}: 'orders' is a list of orders, each at least "
+                            "two steps, each step the words that name it")
+        orders = tuple(tuple(tuple(w.strip().lower() for w in s) for s in o)
+                       for o in raw_orders) if good else ()
+        if not isinstance(raw_puzzle.get("worth", True), bool):
+            problems.append(f"{where}: a puzzle's 'worth' is true or false")
+        if not answers and not orders:
             problems.append(
                 f"{where}: a puzzle needs at least one accepted answer;"
                 f" with none it can only ever end stuck, which reads"
@@ -3323,7 +3350,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 f"{where}: a puzzle needs at least one try, not {got}")
         puzzle = Puzzle(
             prompt=prompt, answers=answers, clues=clues,
-            skills=skills, tries=max(1, got),
+            skills=skills, tries=max(1, got), orders=orders,
+            stuck=str(raw_puzzle.get("stuck", "")).strip(),
+            worth=raw_puzzle.get("worth", True) is not False,
         )
     elif raw_puzzle is not None:
         problems.append(f"{where}: 'puzzle' must be an object, not a list")
@@ -4313,6 +4342,9 @@ def parse(raw: dict, path: Path) -> Module:
             read_unquiet(r, f"unquiet {i + 1}", problems)
             for i, r in enumerate(raw.get("unquiet", ()) or ())
         ) if t is not None)
+    deadlines = tuple(
+        d for i, r in enumerate(raw.get("deadlines", ()) or ())
+        if (d := read_deadline(r, f"deadline {i + 1}", scenes, problems)))
     broken = [e.scene for t in unquiet for e in t.events if e.scene]
     for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after))}:
         if named not in scenes:
@@ -4508,7 +4540,7 @@ def parse(raw: dict, path: Path) -> Module:
         cast=cast_list,
         quests=quests,
         timeline=timeline,
-        unquiet=unquiet,
+        unquiet=unquiet, deadlines=deadlines,
     )
 
 

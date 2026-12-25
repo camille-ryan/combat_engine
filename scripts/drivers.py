@@ -153177,6 +153177,7 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     from combat_engine.dc import dc
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
+    from combat_engine.story import table
 
     SCENE = {
         "id": "p", "kind": "puzzle", "name": "P", "exits": ["after"],
@@ -153360,6 +153361,73 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
         "for",
         elsewhere[:90],
     )
+
+
+    # -- an answer that is an order, off one printed page. #2207 ------------
+    KEYS = {"prompt": "Which key goes where, and in what order?", "tries": 2,
+            "orders": [[["piety", "mithral"], ["strength", "gold"], ["knowledge"]],
+                       [["moon"], ["sun"], ["stars", "star"]]],
+            "clues": ["The gold key is second."], "worth": False,
+            "stuck": "Three hours later every way has been tried."}
+
+    def turns(answers: list[str], **over: Any) -> tuple[Any, Any, list[int]]:
+        built = mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 4, "start": "p",
+             "scenes": [{**SCENE, "puzzle": KEYS | over}, AFTER]}, Path("<driver>"))
+        campaign = run_mod.begin(built, seed=5)
+        campaign.control = ["ai", "ai", "human", "ai"]
+        said, who = iter(answers), []
+
+        def ask(actor: Any, _situation: str) -> tuple[str, str]:
+            who.append(actor.slot)
+            return (next(said, ""), "")
+
+        return campaign, run_mod.step(campaign, built, record=False, ask_human=ask), who
+
+    right = "Piety in the moon, then the GOLD key in the sun, then knowledge in the stars."
+    c, made, who = turns([right])
+    out.that(made.outcome == "solved" and who == [2],
+             "an order is read however it is typed, from the hero a person plays",
+             f"{made.outcome}, {who}")
+    paid = [turns(said, worth=w)[0].party.sheets[0].xp
+            for said, w in (([right], True), ([right], False), ([], True))]
+    out.that(paid[0] > paid[1] == paid[2], "and one whose page gives no XP pays none", f"{paid}")
+    wrong = [turns([x])[1].outcome for x in (
+        "gold in the sun, mithral in the moon, knowledge in the stars",
+        "gold in the moon, mithral in the sun, knowledge in the stars",
+        "mithral in the sun, gold in the moon, knowledge in the stars")]
+    out.that(wrong == ["stuck"] * 3,
+             "the right pairs in the wrong order are wrong, and so is the right "
+             "order in the wrong holes", f"{wrong}")
+    _c, made, who = turns(["what is on the gold key?", "the moon?", right])
+    out.that(made.outcome == "solved" and len(who) == 3
+             and not [x for x in made.lines if x.kind == "roll"],
+             "a question or half an answer costs no try", f"{made.outcome}, {len(who)}")
+    _c, made, who = turns(["we give up"])
+    out.that(made.outcome == "stuck" and len(who) == 1
+             and KEYS["stuck"] in [x.shown for x in made.lines],
+             "a party may give up at once, and is told what the page says of that",
+             f"{made.outcome}, {len(who)}")
+    _c, made, who = turns(["what?"] * 99)
+    out.that(made.outcome == "stuck" and len(who) == 8, "nobody can be asked for ever",
+             f"{len(who)}")
+    # The one who thinks is whoever is best at it, not whoever is first.
+    c, made, _who = turns([])
+    board = table.lay(c.party, seed=1)
+    want = {run_mod._who(c, board.best(s)) for s in run_mod._CLUE_SKILLS[:2]}
+    thought = {x.shown.split(" thinks")[0].strip() for x in made.lines if x.kind == "roll"}
+    out.that(thought == want and board.best(run_mod._CLUE_SKILLS[0]) != 0,
+             "a hint is thought up by whoever is best at it", f"{thought}, {want}")
+
+    def refused(**over: Any) -> bool:
+        try:
+            turns([], **over)
+        except mod.ModuleError:
+            return True
+        return False
+    out.that(all((refused(orders=[]), refused(orders=[[["a"]]]), refused(orders=[["a", "b"]]),
+                  refused(orders=[[["a"], []]]), refused(worth="no"))),
+             "an order of one step, or a step with no words, is refused", "")
 
 
 def _measured(monster: str) -> tuple[Any, int]:
@@ -159286,6 +159354,121 @@ def foes_start_where_the_page_says(out: Result) -> None:
              "or a place for a foe who is not here yet")
 
 
+def sleeping_past_a_deadline(out: Result) -> None:
+    """`Module.deadlines`. #2206.
+
+    From one printed page: once three scenes are done there are 8 hours to
+    reach the last. One night still fits, and it says so. Late, the villain is
+    gone and the party is trapped: the adventure is lost.
+    """
+    from itertools import pairwise
+
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import deadline as dl
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    LIMIT = {"after": ["b", "a"], "until": "e", "nights": 1, "says": "Eight hours.",
+             "warns": "Sleep again and he is gone.", "lost": "He got away."}
+
+    def book(limit: Any = None, *, third: dict | None = None) -> Any:
+        ids = ["a", "b", "c", "d", "e"]
+        rows = [{"id": s, "kind": "roleplay", "exits": [t], "sets": s}
+                for s, t in pairwise(ids)]
+        rows.append({"id": "e", "kind": "roleplay", "exits": []})
+        if third:
+            rows[2] = {"id": "c", "exits": ["d"]} | third
+        return mod.parse({"id": "p", "party_level": 3, "party_size": 4, "start": "a",
+                          "scenes": rows, "deadlines": [limit or LIMIT]}, "p")
+
+    def refused(**over: Any) -> bool:
+        try:
+            book({k: v for k, v in (LIMIT | over).items() if v is not None})
+        except mod.ModuleError:
+            return True
+        return False
+
+    def says(step: Any) -> list[str]:
+        return [ln.shown for ln in step.lines]
+
+    def night(c: Any, m: Any) -> Any:
+        c.encounters = 1                # a day has passed since the last
+        c.camps = [[-1, 1] for _ in c.camps]
+        return run_mod.rest(c, m, night=True)
+
+    m = book()
+
+    def begun(plays: int, first: int = 0) -> tuple[Any, list[str]]:
+        c = run_mod.begin(m, seed=5)
+        c.party = Party.of(PARTY[:4], 3, seed=5)
+        c.rests = first
+        heard: list[str] = []
+        for _ in range(plays):
+            heard += says(run_mod.step(c, m, record=False, god=True))
+        return c, heard
+
+    c, heard = begun(1, first=3)
+    out.that("Eight hours." not in heard and night(c, m).outcome != "refused"
+             and not c.ended, "it is not running until all of the scenes are done", "")
+    c, heard = begun(2, first=3)
+    out.that(heard.count("Eight hours.") == 1, "then the players are told, once",
+             f"{heard}")
+    one = night(c, m)
+    out.that(one.outcome != "refused" and not c.ended and c.rests == 4,
+             "the night that fits is slept with nothing said", f"{says(one)}")
+    c = save_mod.from_dict(save_mod.to_dict(c))
+    two = night(c, m)
+    out.that(two.outcome == "refused" and c.rests == 4 and not c.ended
+             and any("Sleep again and he is gone." in x for x in says(two)),
+             "the one after is warned of first, also after a save", f"{says(two)}")
+    three = night(c, m)
+    out.that(c.ended == "late" and c.finished and "He got away." in says(three)
+             and save_mod.from_dict(save_mod.to_dict(c)).ended == "late",
+             "asked for again, they sleep, and the adventure is lost",
+             f"{c.ended!r}, {says(three)}")
+    try:
+        run_mod.play_on(c, m)
+        went = ""
+    except ValueError as exc:
+        went = str(exc)
+    out.that("time ran out" in went, "a party that lost goes on to no other adventure", went)
+
+    c, _ = begun(5, first=3)
+    been = ["a", "b", "e"]
+    out.that(c.ended == "module" and dl.tight(m.deadlines, {"0": 3}, been, 9) is None
+             and dl.tight(m.deadlines, {"0": 3}, been[:2], 9) is not None,
+             "in time, it ends as it always did, however long they sleep after",
+             f"{c.ended}")
+
+    def third(limit: dict, **scene: Any) -> tuple[Any, list[str]]:
+        """Three scenes, the third of them this one, by a party worn out."""
+        m = book(limit, third=scene)
+        c = run_mod.begin(m, seed=5)
+        c.party = Party.of(PARTY[:4], 3, seed=5)
+        got = [run_mod.step(c, m, record=False, god=True) for _ in "ab"]
+        for sheet in c.party.sheets:
+            sheet.max_hp, sheet.max_surges, sheet.surges = 40, 8, 0
+        got.append(run_mod.step(c, m, record=False, god=True))
+        return c, says(got[-1])
+
+    none = LIMIT | {"nights": 0}
+    c, said = third(none, kind="rest", extended=True)
+    out.that(c.ended == "late" and "He got away." in said and c.finished,
+             "a night the book itself sets counts as well", f"{c.ended}, {said}")
+    fight = {"kind": "combat", "foes": [{"count": 1, "name": "zz", "level": 1}]}
+    hints = [any("stop for the night" in x for x in third(limit, **fight)[1])
+             for limit in (LIMIT, none)]
+    out.that(hints == [True, False],
+             "a worn-out party is not told to sleep when that would lose it", f"{hints}")
+
+    out.that(not refused() and all((
+        refused(after=[]), refused(after=["z"]), refused(until="z"), refused(until="a"),
+        refused(nights=-1), refused(nights=None), refused(says=None),
+        refused(warns=None), refused(lost=None), refused(hours=8))),
+             "one that names no scene, or leaves out what is said, is refused", "")
+
+
 def a_gate_holds_one_side_back(out: Result) -> None:
     """`Scene.bars`: shut until it is broken or opened, and seen through. #2053."""
     import copy
@@ -159301,11 +159484,12 @@ def a_gate_holds_one_side_back(out: Result) -> None:
         Position,
     )
     from combat_engine.engine.dsl import Cast
+    from combat_engine.engine.durations import When
     from combat_engine.engine.events import DamageApplied, Moved, TurnStart
     from combat_engine.engine.movement import Forced, _clear, forced, reachable
-    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.query import cover_between, is_
     from combat_engine.engine.resolve import deal_damage
-    from combat_engine.engine.types import Cover, DamageType, Defense
+    from combat_engine.engine.types import Condition, Cover, DamageType, Defense
     from combat_engine.story import module as mod
     from combat_engine.story import run
 
@@ -159448,6 +159632,17 @@ def a_gate_holds_one_side_back(out: Result) -> None:
              and w.grid.line_of_effect((5, 5), (9, 5)),
              "through it, both sides see and aim at -2; on one side of it, neither",
              f"{far}, {near}")
+    c.condition(Condition.PRONE, on=gate)
+    c.condition(Condition.DAZED, on=gate, until=When.SAVE_ENDS)
+    c.ongoing(5, DamageType.FIRE, on=gate)
+    left = [e.label for e in w.effects.of(gate)]
+    hurts = [deal_damage(w, foe, gate, 3, kind, "drivers:blow") for kind in (
+        DamageType.POISON, DamageType.PSYCHIC, DamageType.NECROTIC, DamageType.FIRE)]
+    out.that(not left and not any(is_(w, gate, x) for x in Condition)
+             and w.need(gate, Health).hp == 47
+             and w.need(gate, Defenses).values[Defense.WILL] > 50,
+             "it can't be knocked down, dazed or set burning, and poison, dread and "
+             "rot do nothing to a thing", f"{left}, {hurts}, {w.need(gate, Health).hp}")
     was = squares
     forced(w, foe, gate, Forced.PUSH, 2)
     out.that(w.need(gate, Position).squares == was == w.grid.squares_of(gate),
@@ -197336,6 +197531,10 @@ DRIVERS = {
     "foe_stands": (
         foes_start_where_the_page_says,
         "foes start where the page says they stand (#2056)",
+    ),
+    "deadline": (
+        sleeping_past_a_deadline,
+        "a page's hours to reach a scene are counted in nights, and can be lost (#2206)",
     ),
     "gate_across": (
         a_gate_holds_one_side_back,
