@@ -104461,6 +104461,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             del actor
             return False
 
+        def offer(self, actor: int, ways: list) -> int | None: ...
+
         def rise(self) -> None: ...
 
     def log(world) -> list[str]:  # noqa: ANN001
@@ -104565,9 +104567,11 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             story.by_hand_fights = True
             wire.advance(story)
             fight = SESSIONS[story.gate.question.options[0]["id"]]
+            assert isinstance(fight, StoryFight)
             while fight.gate.question is not None:
                 fight.answer(len(fight.gate.question.options) - 1)
             hero = fight.current
+            assert hero is not None
             health = fight.world.need(hero, Health)
             since, asked = len(fight.world.bus.log), 0
 

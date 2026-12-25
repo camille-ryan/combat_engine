@@ -594,7 +594,7 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
                "the board opens on the player's hero, and says it is a story's fight",
                turn.inner_text())
     seen = page.locator("#meta").inner_text()
-    page.locator("button", has_text="End turn").first.click()
+    page.locator("button:visible", has_text="End turn").first.click()
     check.that(_became(page, lambda: page.locator("#meta").inner_text() != seen
                        and ("your call" in turn.inner_text() or turn.inner_text() == ours),
                        60000),
