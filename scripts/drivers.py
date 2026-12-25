@@ -105824,6 +105824,724 @@ def an_area_attack_announces_the_squares_it_covered(out: Result) -> None:
              "nor does a fire attack that is not arcane", f"{godly}")
 
 
+def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
+    """A scene's `dangers`: a pit, a pillar, a brazier, by the page. #2052.
+
+    The claims, from three printed rooms: who *enters* or *starts* there takes
+    2d8 and is stunned (save ends); who starts *next to* one takes 4d6; who
+    starts in a part of the room is attacked, +16 against Will, and one foe is
+    left alone. Plus a covered pit, which takes one creature and is done.
+    """
+    from pathlib import Path
+    from random import Random
+
+    from combat_engine.engine.components import Conditions, Health, Position, Side
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import ConditionApplied, SavingThrow, TurnEnd, TurnStart
+    from combat_engine.engine.grid import distance, spread
+    from combat_engine.engine.movement import forced, walk
+    from combat_engine.engine.query import combatants
+    from combat_engine.engine.types import Condition, Defense, Forced, Team
+    from combat_engine.engine.zones import Zone
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import danger as dg
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    def raw(**over: Any) -> dict:
+        return {"name": "a pillar", "says": "A pillar of dark.", "when": ["enter"],
+                "size": 1, "damage": "7", **over}
+
+    def lone(named: Any = lambda _eid: "", *, crowd: bool = False,
+             **over: Any) -> tuple[Any, int, int]:
+        """A board with one danger on it, and somebody well clear of it."""
+        world, me, _ = _board()
+        for eid in list(combatants(world)):
+            if eid != me and not crowd:
+                world.despawn(eid)
+        why: list[str] = []
+        made = dg.read(raw(**over), "x", why)
+        zones = dg.lay(world, (made,), 3, named) if made else []
+        if not zones:
+            raise AssertionError(f"no danger on the board: {why}")
+        world.need(me, Health).hp = world.need(me, Health).max_hp = 200
+        return world, me, zones[0]
+
+    def stand(world: Any, eid: int, square: tuple[int, int]) -> None:
+        pos = world.need(eid, Position)
+        world.grid.occupants.pop(pos.square, None)
+        pos.square = square
+        world.grid.occupants[square] = eid
+        world.zones.refresh()
+
+    def at(world: Any, zone: int, off: int) -> tuple[int, int]:
+        """A free square exactly `off` from it."""
+        spot = world.need(zone, Zone).squares
+        ring = spread(spot, off) - (spread(spot, off - 1) if off else frozenset())
+        return min(sq for sq in ring if world.grid.occupant(sq) is None
+                   and sq not in world.grid.blocking
+                   and world.grid.inside(sq))
+
+    def lost(world: Any, eid: int) -> int:
+        return 200 - world.need(eid, Health).hp
+
+    def turn(world: Any, who: int, kind: Any = TurnStart) -> None:
+        world.round += 1
+        world.bus.emit(kind(actor=who, round=world.round))
+
+    # -- walking in ---------------------------------------------------------
+    world, me, zone = lone()
+    spot = at(world, zone, 0)
+    stand(world, me, at(world, zone, 2))
+    beside = min((sq for sq in spread(frozenset([spot]), 1)
+                  if sq != spot and world.grid.occupant(sq) is None),
+                 key=lambda sq: distance(sq, world.need(me, Position).square))
+    walk(world, me, [beside])
+    near = lost(world, me)
+    walk(world, me, [spot])
+    world.round += 1
+    world.zones.create(me, "a mist", {beside}, When.ENCOUNTER)
+    walk(world, me, [beside])
+    out.that(near == 0 and lost(world, me) == 7,
+             "walking in costs what the page says, once, and standing next to "
+             "it, or into some other zone, costs nothing", f"{near} beside, then {lost(world, me)}")
+    world, me, zone = lone()
+    stand(world, me, at(world, zone, 0))
+    turn(world, me)
+    turn(world, me, TurnEnd)
+    out.that(lost(world, me) == 7,
+             "one that strikes on entering does not strike again for staying",
+             f"{lost(world, me)}")
+
+    # -- starting and ending a turn -----------------------------------------
+    got = {}
+    for moment, kind in (("start", TurnStart), ("end", TurnEnd)):
+        for off in (0, 1, 2):
+            for wide in (0, 1, 3):
+                world, me, zone = lone(when=[moment], beside=wide)
+                stand(world, me, at(world, zone, off))
+                came = lost(world, me)
+                turn(world, me, TurnEnd if kind is TurnStart else TurnStart)
+                other = lost(world, me)
+                turn(world, me, kind)
+                got[moment, off, wide] = (came, other, lost(world, me))
+                area_ = len(world.need(zone, Zone).squares)
+                if not (area_ == (1 + 2 * wide) ** 2 or (wide == 3 and 25 < area_ < 50)):
+                    got[moment, off, wide] = area_
+    want = {(m, off, wide): (0, 0, 0 if off else 7)
+            for m in ("start", "end") for off in (0, 1, 2) for wide in (0, 1, 3)}
+    out.that(got == want,
+             "starting a turn there, or ending one, each strikes only at its own "
+             "moment; where the page says next to it, the map shows that too",
+             f"{ {k: v for k, v in got.items() if v != want[k]} }")
+    world, me, zone = lone(when=["enter", "start"])
+    stand(world, me, at(world, zone, 0))
+    turn_one = lost(world, me)
+    world.bus.emit(TurnStart(actor=me, round=world.round))
+    same = lost(world, me)
+    turn(world, me)
+    out.that((turn_one, same, lost(world, me)) == (7, 7, 14),
+             "it strikes a creature once a turn, and again on a later one",
+             f"{turn_one}, {same}, {lost(world, me)}")
+
+    # -- what it leaves -----------------------------------------------------
+    world, me, zone = lone(when=["start"], leaves=["stunned"], ongoing=5,
+                           type="necrotic", prone=True)
+    causes: list[Any] = []
+    world.bus.on(ConditionApplied, causes.append)
+    stand(world, me, at(world, zone, 0))
+    turn(world, me)
+    held = world.need(me, Conditions)
+    blames = {e.by for e in world.effects.of(me) if e.label == "a pillar"}
+    laid = [e for e in world.effects.of(me)
+            if e.when is When.SAVE_ENDS and e.label == "a pillar"]
+    out.that(held.has(Condition.STUNNED) and held.has(Condition.PRONE)
+             and len(laid) == 1 and laid[0].ongoing
+             and laid[0].ongoing[0] == 5
+             and laid[0].ongoing[1].value == "necrotic" and blames == {"a pillar"}
+             and {ev.power for ev in causes} == {"a pillar"},
+             "stunned and burning end on one save, and it is knocked prone, "
+             "and the log can name what did it",
+             f"{blames} {[(e.label, e.ongoing, e.conditions) for e in laid]}")
+    world, me, zone = lone(when=["start"], leaves=["dazed"], until="next")
+    stand(world, me, at(world, zone, 0))
+    turn(world, me)
+    out.that([e.when for e in world.effects.of(me)
+              if Condition.DAZED in e.conditions] == [When.EOTNT],
+             "or it lasts until the end of its next turn, when the page says so",
+             "dazed")
+    world, me, zone = lone(push=2)
+    stand(world, me, at(world, zone, 1))
+    walk(world, me, [at(world, zone, 0)])
+    far = min(distance(sq, world.need(me, Position).square)
+              for sq in world.need(zone, Zone).squares)
+    out.that(far == 2, "and it pushes", f"{far} squares off")
+
+    # -- the attack ---------------------------------------------------------
+    hits = {}
+    for bonus, half in ((99, False), (-99, False), (-99, True)):
+        n = []
+        for _ in range(12):
+            world, me, zone = lone(when=["start"], attack=bonus, against="will",
+                                   half=half, leaves=["dazed"])
+            for _ in n:
+                world.rng.roll("1d20")
+            stand(world, me, at(world, zone, 0))
+            turn(world, me)
+            n.append((lost(world, me),
+                      world.need(me, Conditions).has(Condition.DAZED)))
+        hits[bonus, half] = max(set(n), key=n.count)
+    out.that(hits == {(99, False): (7, True), (-99, False): (0, False),
+                      (-99, True): (3, False)},
+             "with an attack, a miss does nothing, or half where printed",
+             f"{hits}")
+
+    # -- who it leaves alone, and once only ---------------------------------
+    spared = {}
+    priced: dict[str, list[bool]] = {}
+    for name, spares in (("The Boss", ["the boss"]), ("A Guard", ["the boss"]),
+                         ("", ["beast"]), ("Any", ["foes"])):
+        world, me, zone = lone(lambda _eid, n=name: n, crowd=True, when=["start"], spares=spares)
+        foe = next(e for e in combatants(world)
+                   if world.need(e, Side).team is Team.ENEMY
+                   and "beast" in dg.kinds_of(world, e))
+        hero = next(e for e in combatants(world)
+                    if world.need(e, Side).team is Team.PC
+                    and "beast" not in dg.kinds_of(world, e))
+        harm = world.need(zone, Zone).harm
+        priced[name] = [foe in harm.spares, hero in harm.spares]
+        for who in (foe, hero):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 200
+            stand(world, who, at(world, zone, 0))
+            turn(world, who)
+            pos = world.need(who, Position)
+            world.grid.occupants.pop(pos.square, None)
+            spared.setdefault(name, []).append(lost(world, who))
+    out.that(priced == {k: [not cost for cost in v] for k, v in spared.items()},
+             "the zone says who is safe, and it is who is not struck",
+             f"{priced}")
+    world, me, zone = lone(when=["start"], spares=["foes"])
+    late = dg.combatants(world)
+    from combat_engine.content import loader
+
+    came_ = loader.spawn(world, "m145", at(world, zone, 0), team=Team.ENEMY)
+    turn(world, came_)
+    out.that(came_ not in late and came_ in world.need(zone, Zone).harm.spares,
+             "also for one who joins later", "a wave")
+    world, me, zone = lone(when=["start", "end"], attack=5, against="will",
+                           leaves=["dazed"], until="next", ongoing=3)
+    harm = world.need(zone, Zone).harm
+    out.that((harm.when, harm.attack, harm.against, harm.leaves, harm.until,
+              harm.ongoing) == (("start", "end"), 5, Defense.WILL,
+                                (Condition.DAZED,), When.EOTNT, 3),
+             "and it says when it strikes, how hard to hit and what it leaves, "
+             "for the AI to weigh", f"{harm}")
+    out.that(spared == {"The Boss": [0, 0], "A Guard": [7, 7], "": [0, 7],
+                        "Any": [0, 7]},
+             "it leaves alone the foe the page names, a printed sort of "
+             "creature, or every foe, and nobody else", f"{spared}")
+    world, me, zone = lone(once=True)
+    spot = at(world, zone, 0)
+    away = at(world, zone, 2)
+    stand(world, me, spot)
+    stand(world, me, away)
+    world.round += 1
+    stand(world, me, spot)
+    out.that(lost(world, me) == 7 and world.get(zone, Zone) is None,
+             "a covered pit takes one creature and is done", f"{lost(world, me)}")
+
+    world, me, _ = _board()
+    made = dg.read(raw(once=True, hidden=True), "x", [])
+    assert made is not None
+    before = len(list(world.each(Zone)))
+    world.need(me, Health).hp = world.need(me, Health).max_hp = 200
+    unseen = not dg.lay(world, (), 3) and len(dg.lay(world, (made,), 3)) == 1 \
+        and len(list(world.each(Zone))) == before
+    spot = min(next(iter(dg._spots(  # the same draw `lay` made
+        world, made, Random("3:dangers"),
+        {world.need(e, Position).square for e in combatants(world)}))))
+    stand(world, me, (spot[0] + 1, spot[1]))
+    costs = []
+    for step_ in (spot, (spot[0] + 1, spot[1]), spot):
+        world.round += 1
+        walk(world, me, [step_])
+        costs.append(lost(world, me))
+    out.that(unseen and costs == [7, 7, 7],
+             "one that is covered is not on the map, and still takes whoever "
+             "walks on it, once", f"unseen {unseen}, {costs}")
+
+    # -- shoved in: DMG p43 -------------------------------------------------
+    world, me, zone = lone()
+    spot = at(world, zone, 0)
+    saves: list[Any] = []
+    world.bus.on(SavingThrow, saves.append)
+    stand(world, me, (spot[0] + 1, spot[1]))
+    forced(world, me, me, Forced.SLIDE, 1, to=spot)
+    faces = lone(when=["start"], damage="", leaves=["dazed"])
+    air = lone(when=["start"], size=0, position="everywhere")
+    out.that(any("hindering" in str(s.against) for s in saves)
+             and bool(faces[0].need(faces[2], Zone).hindering)
+             and not air[0].need(air[2], Zone).hindering,
+             "a creature shoved into one saves first, and the ground reads as "
+             "harmful even where it only dazes", f"{len(saves)} saves")
+
+    # -- where they stand ---------------------------------------------------
+    world, me, _ = _board()
+    made = dg.read(raw(size=2, count=3, position="everywhere"), "x", [])
+    assert made is not None
+    # All wall but the top four rows.
+    world.grid.blocking |= {(x, y) for x in range(world.grid.width)
+                            for y in range(4, world.grid.height)}
+    laid_ = [world.need(z, Zone).squares for z in dg.lay(world, (made,), 3)]
+    taken = {world.need(e, Position).square for e in combatants(world)}
+    out.that(len(laid_) == 3 and all(len(sq) == 4 for sq in laid_)
+             and len(frozenset().union(*laid_)) == 12
+             and not taken & frozenset().union(*laid_)
+             and not world.grid.blocking & frozenset().union(*laid_),
+             "three of two squares a side stand apart, off everybody's own "
+             "square and out of the walls", f"{[sorted(sq)[0] for sq in laid_]}")
+
+    near = []
+    for seed in range(12):
+        world, me, _ = _board()
+        made = dg.read(raw(when=["end"], beside=1, count=4,
+                           position="everywhere"), "x", [])
+        assert made is not None
+        here = {world.need(e, Position).square for e in combatants(world)}
+        near += [z for z in dg.lay(world, (made,), seed)
+                 if here & world.need(z, Zone).squares]
+    out.that(not near, "nobody begins the fight next to one that strikes from "
+             "there", f"{len(near)} of 48")
+
+    # -- through the fight itself -------------------------------------------
+    def scene(**over: Any) -> dict:
+        return {"id": "p", "party_level": 3, "party_size": 4, "start": "f",
+                "scenes": [{"id": "f", "kind": "combat", "sets": "A room.",
+                            "foes": [{"count": 2, "role": "brute"}],
+                            "exits": [], **over}]}
+
+    def played(**over: Any) -> Any:
+        module = mod.parse(scene(**over), Path("<driver>"))
+        return run_mod.step(Campaign(
+            module="p", seed=7, party=Party.of(PARTY, 3, seed=7), scene="f"), module)
+
+    gas = raw(name="bad air", says="The air stings.", when=["start"], size=0,
+              position="everywhere", damage="1")
+    struck: list[int] = []
+    was = dg.hit
+
+    def counted(world: Any, danger: Any, zone: int, who: int, spot: Any) -> None:
+        struck.append(who)
+        was(world, danger, zone, who, spot)
+
+    dg.hit = counted
+    try:
+        made_ = played(dangers=[gas, raw(size=3, count=9)])
+        bare = played()
+        pit = played(dangers=[raw(once=True, hidden=True)])
+    finally:
+        dg.hit = was
+    told = [ln.shown for ln in made_.lines if "anger:" in str(ln)]
+    out.that(made_.dangers[:1] == ["bad air"] and len(set(struck)) >= 6
+             and "The air stings." in told and not bare.dangers,
+             "in a whole fight it is on the floor, strikes both sides, and the "
+             "players are told what they see", f"{len(set(struck))} struck, {told}")
+    out.that(pit.dangers == ["a pillar"]
+             and not any("pillar" in ln.shown.lower() for ln in pit.lines),
+             "a covered one is there and the players are not told", f"{pit.dangers}")
+    out.that(0 < made_.dangers.count("a pillar") < 9
+             and any("a pillar: room for" in n for n in made_.notes),
+             "and when there is no room for all of them, the notes say so",
+             f"{made_.dangers.count('a pillar')} of 9")
+
+    # -- what is refused ----------------------------------------------------
+    wrong = {
+        "a word it does not know": {"colour": "red"},
+        "no moment": {"when": []}, "a made-up moment": {"when": ["leave"]},
+        "nothing for the players": {"says": ""}, "does nothing": {"damage": ""},
+        "bad dice": {"damage": "lots"}, "a made-up type": {"type": "sad"},
+        "an attack against nothing": {"attack": 5},
+        "a made-up defence": {"attack": 5, "against": "luck"},
+        "hidden, and still there after": {"hidden": True},
+        "once, of no size": {"size": 0, "once": True},
+        "half of no attack": {"half": True},
+        "beside, on entering": {"beside": 1},
+        "beside, of no size": {"when": ["end"], "beside": 1, "size": 0},
+        "a made-up condition": {"leaves": ["grumpy"]},
+        "a made-up place": {"position": "upstairs"},
+        "many of no size": {"size": 0, "count": 2},
+        "a way into everywhere": {"size": 0, "position": "everywhere"},
+        "none of it": {"count": 0}, "a true number": {"push": True}}
+    let = []
+    for what, over in wrong.items():
+        try:
+            mod.parse(scene(dangers=[raw(**over)]), Path("<driver>"))
+            let.append(what)
+        except mod.ModuleError:
+            pass
+    talk = scene(dangers=[raw()])
+    talk["scenes"][0] |= {"kind": "roleplay", "foes": []}
+    for what, bad in (("two of one name", scene(dangers=[raw(), raw()])),
+                      ("in a talk", talk)):
+        try:
+            mod.parse(bad, Path("<driver>"))
+            let.append(what)
+        except mod.ModuleError:
+            pass
+    good = mod.parse(scene(dangers=[raw()]), Path("<driver>"))
+    out.that(not let and len(good.scene("f").dangers) == 1,
+             "a danger that could not work is refused when the module loads",
+             f"let through: {let}")
+
+
+def a_fire_spreads_and_a_challenge_puts_it_out(out: Result) -> None:
+    """A danger that `follows` a foe, from one printed room. #1998.
+
+    The claims: a fire starts in each carrier's square; as one ends its turn, a
+    free square next to it goes up, rather one that is also next to a hero.
+    Entering one or ending a turn in it costs 1d6, and ending a turn next to one
+    costs 2 for each. The carrier's own kind take nothing. Winning the challenge
+    in the same fight puts them all out for good; failing it does not.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine import movement
+    from combat_engine.engine.components import Health, Position, Side
+    from combat_engine.engine.events import TurnEnd, TurnStart
+    from combat_engine.engine.grid import spread
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.query import combatants
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Zone
+    from combat_engine.policy import doctrine
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import danger as dg
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    def raw(**over: Any) -> dict:
+        return {"name": "the burning floor", "says": "The floor is on fire.",
+                "when": ["enter", "end"], "follows": "a spark", "damage": "7",
+                "near": 2, "spares": ["a spark"], **over}
+
+    def put(world: Any, eid: int, square: tuple[int, int]) -> None:
+        pos = world.need(eid, Position)
+        world.grid.occupants.pop(pos.square, None)
+        pos.square = square
+        world.grid.occupants[square] = eid
+        world.zones.refresh()
+
+    def ends(world: Any, who: int, kind: Any = TurnEnd) -> None:
+        world.round += 1
+        world.bus.emit(kind(actor=who, round=world.round))
+
+    def lit(world: Any, zone: int) -> frozenset:
+        held = world.get(zone, Zone)
+        return held.squares if held else frozenset()
+
+    def blaze(seed: int = 3, **over: Any) -> tuple[Any, int, int, int]:
+        """A hero far off, and one foe that carries it, at (5, 5)."""
+        world, me, _ = _board()
+        foe = min(e for e in combatants(world) if e != me)
+        world.need(me, Side).team, world.need(foe, Side).team = Team.PC, Team.ENEMY
+        for eid in list(combatants(world)):
+            if eid not in (me, foe):
+                world.despawn(eid)
+        for eid in (me, foe):
+            world.need(eid, Health).hp = world.need(eid, Health).max_hp = 200
+        put(world, me, (1, 1))
+        put(world, foe, (5, 5))
+        made = dg.read(raw(**over), "x", [])
+        assert made is not None
+        (zone,) = dg.lay(world, (made,), seed, lambda e: "A Spark" if e == foe else "")
+        return world, me, foe, zone
+
+    def lost(world: Any, eid: int) -> int:
+        return 200 - world.need(eid, Health).hp
+
+    # -- it spreads ---------------------------------------------------------
+    world, me, foe, zone = blaze()
+    first = lit(world, zone)
+    ends(world, me)
+    ends(world, foe, TurnStart)
+    idle = lit(world, zone)
+    grew = []
+    for _ in range(8):
+        ends(world, foe)
+        grew.append(len(lit(world, zone)))
+    full = lit(world, zone)
+    ends(world, foe)
+    out.that(first == idle == {(5, 5)} and grew == [2, 3, 4, 5, 6, 7, 8, 9]
+             and full == spread(frozenset([(5, 5)]), 1) == lit(world, zone)
+             and lost(world, foe) == 0,
+             "it starts under the one that carries it, and one square beside it "
+             "goes up as that one's turn ends, until all are alight",
+             f"{sorted(first)} then {grew}")
+
+    toward = []
+    for seed in range(12):
+        world, me, foe, zone = blaze(seed)
+        put(world, me, (7, 5))
+        world.need(zone, Zone).squares |= {(4, 4 + seed % 3)}
+        before = lit(world, zone)
+        ends(world, foe)
+        toward += lit(world, zone) - before
+    out.that(len(toward) == 12 and set(toward) <= {(6, 4), (6, 5), (6, 6)},
+             "it goes toward a hero where it can", f"{sorted(set(toward))}")
+
+    world, me, foe, zone = blaze()
+    put(world, foe, (0, 0))
+    for _ in range(4):
+        ends(world, foe)
+    corner = lit(world, zone) - {(5, 5)}
+    world, me, foe, zone = blaze()
+    put(world, me, (6, 5))
+    world.grid.blocking |= {(x, y) for x in (4, 5, 6) for y in (4, 6)}
+    ends(world, foe)
+    ends(world, foe)
+    kept = lit(world, zone)
+    world.need(foe, Health).hp = -500
+    world.grid.blocking -= {(4, 4), (4, 6)}
+    ends(world, foe)
+    out.that(kept == {(5, 5), (4, 5)} == lit(world, zone)
+             and corner == {(0, 1), (1, 0)},
+             "never into a wall, off the map or under somebody, and not once its carrier is "
+             "dead, though what burns still burns",
+             f"{sorted(kept)}, in a corner {sorted(corner)}")
+
+    # -- what it costs ------------------------------------------------------
+    world, me, foe, zone = blaze()
+    world.need(zone, Zone).squares = frozenset({(5, 5), (5, 6), (5, 7)})
+    put(world, me, (6, 6))
+    ends(world, me, TurnStart)
+    start = lost(world, me)
+    ends(world, me)
+    beside = lost(world, me)
+    put(world, me, (8, 6))
+    ends(world, me)
+    away = lost(world, me) - beside
+    world.round += 1
+    put(world, me, (6, 7))
+    walk(world, me, [(5, 7)])
+    came = lost(world, me) - beside
+    put(world, me, (8, 6))
+    world.need(me, Health).hp = 200
+    put(world, me, (5, 6))
+    world.need(me, Health).hp = 200
+    ends(world, me)
+    inside = lost(world, me)
+    out.that((start, beside, away, came, inside) == (0, 6, 0, 7, 11),
+             "2 for each beside at a turn's end, 7 to come in, and both for "
+             "ending a turn in the middle of it",
+             f"start {start}, beside {beside}, away {away}, in {came}, inside {inside}")
+
+    harm = world.need(zone, Zone).harm
+    out.that(harm.near == 2 and foe in harm.spares and me not in harm.spares,
+             "the zone says what being beside it costs, for the AI", f"{harm}")
+
+    # -- in a whole fight ---------------------------------------------------
+    def scene(dc: int, **over: Any) -> dict:
+        return {"id": "p", "party_level": 3, "party_size": 4, "start": "f",
+                "scenes": [{
+                    "id": "f", "kind": "combat", "sets": "A room.", "exits": [],
+                    "foes": [{"count": 2, "role": "brute", "name": "A Spark"}],
+                    "dangers": [raw(damage="1", quenched=True),
+                                {"name": "a brazier", "says": "A brazier.",
+                                 "size": 1, "when": ["start"], "damage": "1"}],
+                    "complexity": 1, "level": 1,
+                    "primary": [{"skill": s, "dc": dc, "action": "minor",
+                                 "what": f"stop it with {s}"}
+                                for s in ("arcana", "athletics", "thievery")],
+                    **over}]}
+
+    def played(dc: int) -> tuple[Any, list[int]]:
+        sizes: list[int] = []
+        ended: list[str] = []
+        was = dg._spreads
+
+        def watched(world: Any, danger: Any, zone: int, *rest: Any) -> None:
+            was(world, danger, zone, *rest)
+            world.bus.on(TurnEnd, lambda _ev: sizes.append(len(lit(world, zone))))
+
+        dg._spreads = watched
+        try:
+            made = run_mod.step(Campaign(
+                module="p", seed=7, party=Party.of(PARTY, 3, seed=7), scene="f"),
+                mod.parse(scene(dc), Path("<driver>")))
+        finally:
+            dg._spreads = was
+        ended += [ln.shown for ln in made.lines if "puts out" in ln.shown]
+        return made, [*sizes, -len(ended)]
+
+    won, sizes = played(1)
+    # Nobody looks where they step here, or all nine are walked round. #2153.
+    saw = doctrine._burning, movement._burns_on_entry
+    doctrine._burning = lambda *_: []  # ty: ignore[invalid-assignment]
+    movement._burns_on_entry = lambda *_: []  # ty: ignore[invalid-assignment]
+    try:
+        spent = run_mod.step(Campaign(
+            module="p", seed=7, party=Party.of(PARTY, 3, seed=7), scene="f"),
+            mod.parse(scene(1, dangers=[{
+                "name": "a loose flagstone", "says": "One stone sits up.", "size": 1,
+                "count": 9, "position": "everywhere", "when": ["enter"], "damage": "1",
+                "once": True, "quenched": True}]), Path("<driver>")))
+    finally:
+        doctrine._burning, movement._burns_on_entry = saw
+    left = sum("puts out" in ln.shown for ln in spent.lines)
+    out.that(bool(spent.challenge) and spent.challenge[2]
+             and 0 < left < len(spent.dangers),
+             "one already spent when the challenge is won is not put out again",
+             f"{left} of {len(spent.dangers)}")
+    burnt, still = played(60)
+    out.that(bool(won.challenge) and won.challenge[2] and sizes[0] >= 2
+             and sizes[-1] == -1 and 0 in sizes
+             and not any(sizes[sizes.index(0):-1]),
+             "winning the challenge puts every one out, no more start, and the "
+             "players hear it once", f"{won.challenge} {sizes}")
+    out.that(bool(burnt.challenge) and not burnt.challenge[2]
+             and still[-1] == 0 and 0 not in still[:-1] and max(still) > still[0]
+             and burnt.outcome == "won"
+             and not any("needed both" in ln.shown for ln in burnt.lines),
+             "losing it leaves them burning and spreading, and that is all it "
+             "costs: the fight is still won",
+             f"{burnt.challenge} {still} {burnt.outcome}")
+
+    # -- what is refused ----------------------------------------------------
+    let = []
+    for what, bad in {
+        "nobody of that name": scene(9, dangers=[raw(follows="a cook")]),
+        "goes out with no challenge": scene(
+            9, dangers=[raw(quenched=True)], complexity=0, primary=[]),
+        "near, and does not spread": scene(9, dangers=[raw(follows="")]),
+        "follows, with a place": scene(9, dangers=[raw(position="centre")]),
+        "follows, with a size": scene(9, dangers=[raw(size=2)]),
+    }.items():
+        try:
+            mod.parse(bad, Path("<driver>"))
+            let.append(what)
+        except mod.ModuleError:
+            pass
+    fine = mod.parse(scene(9, dangers=[raw()], complexity=0, primary=[]),
+                     Path("<driver>"))
+    out.that(not let and len(fine.scene("f").dangers) == 1,
+             "one that could not work is refused when the module loads",
+             f"let through: {let}")
+
+
+def the_party_can_shut_the_way_in(out: Result) -> None:
+    """An obstacle that `stops` arrivals. #2018.
+
+    From one printed room: three more foes come each round until round 10. A
+    hero may spend a standard action, one hero a round, and no roll is asked.
+    After the second one nobody else comes. The page pays nothing for the ones
+    who keep coming.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    HOUSE = {"what": "a rock is thrown at the house", "action": "standard",
+             "needs": 2, "stops": True}
+    MORE = {"count": 1, "name": "a raider", "role": "brute", "rank": "minion",
+            "at": 2, "every": 1, "until": 10, "worth": False}
+
+    def scene(obstacles: list[dict], *later: dict) -> dict:
+        return {"id": "p", "party_level": 3, "party_size": 4, "start": "f",
+                "scenes": [{"id": "f", "kind": "combat", "sets": "A square.",
+                            "exits": [], "obstacles": obstacles,
+                            "foes": [{"count": 5, "role": "brute", "rank": "elite"}, *later]}]}
+
+    def play(raw: dict, seed: int = 7) -> Any:
+        return run_mod.step(Campaign(
+            module="p", seed=seed, party=Party.of(PARTY, 3, seed=seed),
+            scene="f"), mod.parse(raw, Path("<driver>")), record=False)
+
+    # -- shut ---------------------------------------------------------------
+    shut, open_ = play(scene([HOUSE], MORE)), play(scene([], MORE))
+    out.that(shut.obstacle_rolls and all(
+        r[1:] == (HOUSE["what"], "", True) for r in shut.obstacle_rolls)
+        and len(shut.obstacle_rolls) == 2
+        and [r for r, _who in shut.standard_spenders] == [1, 2]
+        and shut.obstacles_open == [HOUSE["what"]],
+             "two goes, one a round, a standard action each, and no roll",
+             f"{shut.obstacle_rolls} in rounds {shut.standard_spenders}")
+    out.that(len(shut.arrived) == 1 and len(open_.arrived) >= 3,
+             "then nobody else comes; left alone, they come every round",
+             f"{len(shut.arrived)} came, against {len(open_.arrived)}")
+    told = [ln.shown.strip() for ln in shut.lines]
+    out.that(sum("Nobody else is coming" in ln for ln in told) == 1
+             and "A rock is thrown at the house (1 of 2)." in told
+             and "A rock is thrown at the house." in told,
+             "the players hear each go, and that it worked, once",
+             f"{[ln for ln in told if 'house' in ln or 'coming' in ln]}")
+
+    # -- what is paid -------------------------------------------------------
+    once = {"count": 2, "name": "a captain", "role": "brute", "at": 6}
+    paid = play(scene([HOUSE], once))
+    out.that(len(paid.prevented) == 2 and not paid.arrived and not shut.prevented,
+             "a foe worth XP that is kept out is paid for as if beaten, and one "
+             "that keeps coming is not", f"{paid.prevented}, {shut.prevented}")
+
+    # -- not a turn wasted --------------------------------------------------
+    late = play(scene([{**HOUSE, "needs": 9}], {**once, "at": 2, "count": 1}))
+    out.that([r for r, _who in late.standard_spenders] == [1]
+             and late.arrived and not late.obstacles_open,
+             "nobody works at it once there is nobody left to stop",
+             f"{late.standard_spenders}")
+    bang = play(scene([{**HOUSE, "needs": 30}],
+                      {"count": 1, "name": "a scout", "role": "brute",
+                       "when": {"roll": 1}}))
+    rounds = [r for r, _who in bang.standard_spenders]
+    out.that(len(bang.arrived) == 1 and rounds == [1],
+             "nor once the one they waited for has been called in", f"{rounds}")
+    from combat_engine.engine.turns import Encounter
+
+    was, paid_for = Encounter.spend, []
+
+    def spend(self: Any, who: int, *args: Any, **kw: Any) -> bool:
+        before = self.can_spend(who, args[0])
+        did = was(self, who, *args, **kw)
+        if HOUSE["what"] in str(kw.get("purpose", "")):
+            paid_for.append((before, did, self.can_spend(who, args[0])))
+        return did
+
+    Encounter.spend = spend
+    try:
+        play(scene([HOUSE], MORE))
+    finally:
+        Encounter.spend = was
+    out.that(paid_for == [(True, True, False)] * 2,
+             "and whoever does it has no standard action left that turn",
+             f"{paid_for}")
+    rolled = play(scene([{**HOUSE, "skill": "athletics", "dc": 1, "needs": 1}], MORE))
+    out.that(len(rolled.obstacle_rolls) == 1 and rolled.obstacle_rolls[0][2] == "athletics"
+             and not rolled.arrived,
+             "one that asks for a roll does the same when it is made",
+             f"{rolled.obstacle_rolls}")
+
+    # -- what is refused ----------------------------------------------------
+    let = []
+    for what, raw in {
+        "nobody arrives": scene([HOUSE]),
+        "no skill, stops nobody": scene([{**HOUSE, "stops": False}], MORE),
+        "a dc with no skill": scene([{**HOUSE, "dc": 10}], MORE),
+        "a made-up skill": scene([{**HOUSE, "skill": "luck"}], MORE),
+        "not yes or no": scene([{**HOUSE, "stops": "yes"}], MORE),
+    }.items():
+        try:
+            mod.parse(raw, Path("<driver>"))
+            let.append(what)
+        except mod.ModuleError:
+            pass
+    out.that(not let, "one that could not work is refused when the module loads",
+             f"let through: {let}")
+
+
 def a_scene_places_a_terrain_power_on_its_floor(out: Result) -> None:
     """An author puts a usable feature in a room. `#1107`.
 
@@ -154079,6 +154797,189 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
              f" difficult={DOCTRINE['into_difficult']}")
 
 
+def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
+    """The AI walked everybody through fires in plain sight. #2153.
+
+    Each price is worked out here from the printed line, not read back.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Movement
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Defense, Team
+    from combat_engine.engine.zones import Harm, Zone
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    here, fire, past, clear = (5, 6), (6, 6), (7, 6), (5, 9)
+    world = World(Grid(20, 14), Rng(3), Bus())
+    me = loader.spawn(world, "m1000", here, team=Team.PC)
+    loader.spawn(world, "m1000", (14, 6), team=Team.ENEMY)
+    enc = Encounter(world)
+    enc.start()
+    while world.turn != me:
+        enc.advance()
+    zid = world.zones.create(0, "drv", frozenset({fire}), When.ENCOUNTER)
+    zone = world.need(zid, Zone)
+
+    def cost(dest: Any, *path: Any, harm: Any, dice: str = "2d6") -> float:
+        zone.hindering, zone.harm = dice, harm
+        return D._walk_burns(world, me, dest, path)
+
+    def same(a: float, b: float) -> bool:
+        return abs(a - b) < 1e-9
+
+    one = T.risked(world, me, 7.0)
+    enter, start, end = (Harm((w,)) for w in ("enter", "start", "end"))
+    out.that(one > 0 and same(cost(fire, harm=enter), one),
+             "stepping in costs the printed damage", f"{one:.2f}")
+    out.that(same(cost(past, fire, past, harm=enter), one),
+             "**and so does walking through one that burns whoever enters**")
+    out.that(cost(past, fire, past, harm=start) == cost(past, fire, past, harm=end) == 0,
+             "but not through one that waits for a turn to start or end there")
+    out.that(same(cost(fire, harm=start), one) and same(cost(fire, harm=end), one),
+             "stopping in either of those costs it")
+    out.that(same(cost(fire, harm=Harm(("enter", "end"))), one)
+             and same(cost(fire, harm=Harm(("enter", "start"))), 2 * one),
+             "**it strikes once a turn: in and end is one, in and start is two**")
+    out.that(cost(clear, harm=Harm(("enter", "start", "end"))) == 0,
+             "a square clear of it costs nothing")
+    out.that(cost(fire, harm=Harm(("enter",), spares=frozenset({me}))) == 0,
+             "**nor does it cost whoever the page spares**")
+
+    zone.squares = frozenset({here, fire})
+    out.that(same(cost(clear, harm=start), -one) and same(cost(fire, harm=start), 0),
+             "**getting out of one is worth what staying would cost, and shuffling "
+             "about in it nothing**", f"{cost(clear, harm=start):.2f}")
+    out.that(cost(clear, harm=enter) == 0,
+             "but one that only burns on the way in is no reason to leave")
+    zone.squares = frozenset({fire})
+
+    rolled = Harm(("enter",), attack=4, against=Defense.REF)
+    chance = (21 - (defence(world, me, Defense.REF) - 4)) / 20
+    out.that(0.05 < chance < 0.95 and same(cost(fire, harm=rolled), chance * one),
+             "one that has to hit costs that much less", f"{chance:.2f}")
+    dazes = Harm(("enter",), leaves=(Condition.DAZED,), until=When.SAVE_ENDS)
+    stuns = Harm(("enter",), leaves=(Condition.STUNNED,), until=When.SAVE_ENDS)
+    out.that(cost(fire, harm=stuns, dice="0") > 0,
+             "**one that only stuns still costs something**",
+             f"{cost(fire, harm=stuns, dice='0'):.2f}")
+    out.that(0 < cost(fire, harm=dazes, dice="0") < cost(fire, harm=stuns, dice="0"),
+             "**and one that only dazes, though less**",
+             f"{cost(fire, harm=dazes, dice='0'):.2f}")
+    burns = Harm(("enter",), ongoing=5)
+    after = T.risked(world, me, 5 / T.SAVE_CHANCE)
+    out.that(same(cost(fire, harm=burns, dice="5"), after),
+             "ongoing damage alone is counted once", f"{after:.2f}")
+    out.that(same(cost(fire, harm=burns), T.risked(world, me, 7 + 5 / T.SAVE_CHANCE)),
+             "and on top of what it does at once")
+    out.that(cost(fire, harm=enter, dice="") == 0, "a zone that hurts nobody costs nothing")
+
+    # Three squares of it. One is beside where it stands, and all three beside (6, 7).
+    zone.squares = frozenset({fire, past, (6, 8)})
+    heat = Harm(("enter", "end"), near=2)
+    two = T.risked(world, me, 2.0)
+    out.that(same(cost((8, 5), harm=heat), 0) and same(cost((6, 9), harm=heat), 0),
+             "ending beside one square of it costs as much as beside another")
+    out.that(same(cost((10, 9), harm=heat), -two),
+             "**and walking off from beside it saves that**", f"{two:.2f}")
+    out.that(same(cost((6, 7), harm=heat), T.risked(world, me, 6.0) - two),
+             "**each of its squares beside you is counted**")
+    out.that(same(cost(fire, harm=heat), one),
+             "and standing in one with another beside costs both")
+    out.that(cost((6, 7), harm=Harm(("enter", "end"))) == 0,
+             "one that only burns inside costs nothing beside it")
+    zone.squares = frozenset({fire})
+
+    moving = world.need(me, Movement)
+    was, moving.using = moving.using, "fly"
+    out.that(cost(past, fire, past, harm=enter) == 0 and same(cost(fire, harm=enter), one),
+             "a flier is burned where it stops and not on the way")
+    moving.using = was
+
+    # Through the choice itself.
+    zone.hindering, zone.harm = "2d6", enter
+    pol = D.DoctrinePolicy()
+    into = next(a for a in legal(world, enc, me) if a.kind == "move" and a.dest == fire)
+    hot = pol.score(world, enc, me, into)
+    zone.hindering = ""
+    out.that(same(pol.score(world, enc, me, into) - hot, one),
+             "**and the AI's score for that step falls by just that much**", f"{hot:.2f}")
+
+
+def a_route_goes_round_a_fire_when_that_is_as_short(out: Result) -> None:
+    """A click on a square walked the hero through a fire beside a clear way. #2157."""
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import EnterSquare
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Harm, Zone
+
+    here, fire, past = (5, 6), (6, 6), (7, 6)
+
+    def board(*foes: Any, walls: tuple[Any, ...] = ()) -> tuple[World, int, Zone]:
+        world = World(Grid(20, 14), Rng(3), Bus())
+        me = loader.spawn(world, "m1000", here, team=Team.PC)
+        for at in foes or ((14, 6),):
+            loader.spawn(world, "m1000", at, team=Team.ENEMY)
+        world.grid.blocking |= set(walls)
+        Encounter(world).start()
+        zid = world.zones.create(0, "drv", frozenset({fire}), When.ENCOUNTER)
+        return world, me, world.need(zid, Zone)
+
+    def way(world: World, me: int) -> list[Any]:
+        return world.reachable_paths(me, 6)[past]
+
+    world, me, zone = board()
+    plain = world.reachable_paths(me, 6)
+    out.that(plain[past] == [fire, past], "the straight way there is over that square",
+             f"{plain[past]}")
+    zone.hindering, zone.harm = "2d6", Harm(("enter",))
+    round_it = way(world, me)
+    out.that(len(round_it) == 2 and fire not in round_it,
+             "**with a fire on it, the way goes round, and is no longer**", f"{round_it}")
+    burning = world.reachable_paths(me, 6)
+    out.that({sq: len(p) for sq, p in burning.items()}
+             == {sq: len(p) for sq, p in plain.items()},
+             "**every square can still be reached, by as short a way as before**",
+             f"{len(burning)} squares")
+    out.that(burning[fire] == [fire], "and the fire itself can still be chosen")
+    zone.harm = Harm(("start", "end"))
+    out.that(way(world, me) == plain[past],
+             "one that waits for a turn's start or end is walked over as before")
+    zone.harm = Harm(("enter",), spares=frozenset({me}))
+    out.that(way(world, me) == plain[past], "and so is one that spares this creature")
+    zone.harm = None
+    out.that(fire not in way(world, me), "a burning zone with nothing written on it is avoided")
+
+    # A way picked by hand is walked as it was given.
+    zone.harm = Harm(("enter",))
+    went: list[Any] = []
+    world.bus.on(EnterSquare, lambda ev: went.append(ev.square))
+    walk(world, me, [fire, past])
+    out.that(went == [fire, past], "**a way that was picked is walked as it was picked**",
+             f"{went}")
+
+    world, me, zone = board(walls=((6, 5), (6, 7)))
+    zone.hindering, zone.harm = "2d6", Harm(("enter",))
+    out.that(way(world, me) == [fire, past],
+             "**where the way round is longer, it is not taken unasked**", f"{way(world, me)}")
+
+    # Either way round now ends a step out of an enemy's reach.
+    world, me, zone = board((6, 4), (6, 8))
+    zone.hindering, zone.harm = "2d6", Harm(("enter",))
+    out.that(way(world, me) == [fire, past],
+             "**and a free swing is avoided before a fire is**", f"{way(world, me)}")
+
+
 def a_creature_with_no_melee_gets_no_charge_bonus(out: Result) -> None:
     """The wizard charged, and the look-ahead was innocent. `#293`.
 
@@ -189378,6 +190279,20 @@ DRIVERS = {
         " target list -- and the class feature and feat that waited on it"
         " are finished (#1103)",
     ),
+    "shut_the_way_in": (
+        the_party_can_shut_the_way_in,
+        "a hero can stop a line of arrivals the way the page says (#2018)",
+    ),
+    "spreading_fire": (
+        a_fire_spreads_and_a_challenge_puts_it_out,
+        "a fire a foe carries spreads as printed, and winning the fight's own"
+        " challenge puts it out (#1998)",
+    ),
+    "room_dangers": (
+        a_room_that_hurts_strikes_by_the_page,
+        "a room's own danger strikes when, whom and as hard as its page says"
+        " (#2052)",
+    ),
     "scene_feature": (
         a_scene_places_a_terrain_power_on_its_floor,
         "a scene places a terrain power on its floor, and a creature"
@@ -191831,6 +192746,14 @@ DRIVERS = {
         a_party_wears_the_same_kit_all_day,
         "a party wears the same magic items all day, so a spent item daily"
         " stays spent -- it used to get a fresh kit every fight (#1101)",
+    ),
+    "round_a_fire": (
+        a_route_goes_round_a_fire_when_that_is_as_short,
+        "of two ways as short as each other, the one without a fire is taken (#2157)",
+    ),
+    "room_danger_priced": (
+        a_rooms_own_danger_is_priced_by_its_page,
+        "a danger the room has printed costs what its page says, when it says (#2153)",
     ),
     "into_hazard": (
         stepping_into_a_found_trap_costs_something,

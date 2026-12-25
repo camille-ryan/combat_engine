@@ -12,7 +12,7 @@ between all of them. The combat engine is a thing this drives.
 | | |
 |---|---|
 | `__init__.py` | fields **one** encounter: `field_encounter`, `opposition`, the XP budget, `Party`/`Sheet`/`harvest`. Predates everything else here. |
-| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle is tried unasked and costs an action. **A letter, map or confession found once it is over goes in `finds`.** |
+| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle is tried unasked and costs an action. **A letter, map or confession found once it is over goes in `finds`.** **What hurts whoever goes near it goes in `dangers`** (`danger.py`): the page's numbers, squares of our own. |
 | `importer.py` | an adventure you own, out of a PDF and into a draft worth filling in. |
 | `cast_list.py` | *four of something goblin-ish* → refs. Name, then theme, then shape. |
 | `reflavour.py` | wearing a stat block as something else. |
@@ -286,10 +286,10 @@ design.
   cannot afford it. One standard-action check per round; move and minor
   unbounded. That bound is this engine's reading and is named as policy, not
   dressed up as printed.
-* **A won fight with a lost challenge is a lost scene**, and it says so. An
-  unfinished challenge counts as lost. The narrowing sits *after* the
-  objective branch, so a scene may state an objective **and** run a
-  challenge.
+* **A won fight with a lost challenge is a lost scene**, and it says so,
+  unless a danger in it is `quenched`: burning on is then the whole price.
+  An unfinished challenge counts as lost. The narrowing sits *after* the
+  objective branch, so a scene may state an objective **and** run one.
 * **One skill cannot carry a whole challenge.** `Scene.cap_for` defaults to
   the complexity, and **withholds itself when it would make a challenge
   unwinnable** — a stated cap gets the same check. `leading` never picks a

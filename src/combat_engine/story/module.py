@@ -60,6 +60,8 @@ from combat_engine.engine.cast import TERRAIN_WORDS
 from combat_engine.engine.skills import SKILLS
 from combat_engine.story.journey import GOING
 
+from .danger import Danger
+from .danger import read as read_danger
 from .objective import KINDS as OBJECTIVES
 from .objective import POSITIONS, THING_KINDS, Objective
 from .objective import ROUNDS as OBJECTIVE_ROUNDS
@@ -1156,6 +1158,10 @@ class Obstacle:
     #: field that is never consulted, so it is **refused at parse** rather
     #: than ignored -- the drawable-and-inert fault.
     reach: int = 1
+    #: Done, nobody else arrives: the house they come out of is rubble. Such a
+    #: thing may have no `skill`, where the page asks for the action and no
+    #: roll. Nobody bothers once there is nobody left to stop. #2018.
+    stops: bool = False
 
 
 @dataclass(frozen=True)
@@ -1700,6 +1706,8 @@ class Scene:
     #: ruling is that terrain lives in modules and only in modules, and
     #: this is that ruling applied to the power half.
     features: tuple[Feature, ...] = ()
+    #: What in this room hurts whoever goes near it, by the page. #2052.
+    dangers: tuple[Danger, ...] = ()
     #: Things in this fight a character can work on with a skill --
     #: a lock, a wall, a pit. **Combat only**, and refused on every
     #: other kind: nothing outside a fight spends the action they
@@ -3798,7 +3806,17 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 f"in one room can be told apart")
             continue
         skill = str(item.get("skill", "")).strip().lower()
-        if skill not in SKILLS:
+        stops = item.get("stops", False)
+        if not isinstance(stops, bool):
+            problems.append(f"{at}: stops is true or false")
+            continue
+        if stops and all(f.arrives is False for f in foes):
+            problems.append(f"{at}: stops arrivals, and nobody arrives here")
+            continue
+        if not skill and "dc" in item:
+            problems.append(f"{at}: a dc needs the skill it is for")
+            continue
+        if skill not in SKILLS and not (stops and not skill):
             problems.append(
                 f"{at}: {skill!r} is not a skill. Known: "
                 f"{', '.join(sorted(SKILLS))}")
@@ -3853,7 +3871,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             continue
         obstacles.append(Obstacle(what=what, skill=skill, dc=obstacle_dc,
                                   action=costs, needs=needs,
-                                  position=spot, reach=near))
+                                  position=spot, reach=near, stops=stops))
     if obstacles and kind != "combat":
         # Belt and braces beside the `unused` table below, which catches the
         # field by name. This catches it having been *parsed*, so the two
@@ -3891,6 +3909,18 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         )
         readiness = "ready"
     ambush = _as_ambush(raw.get("ambush"), where, problems)
+    dangers = tuple(
+        d for i, r in enumerate(raw.get("dangers", ()) or ())
+        if (d := read_danger(r, f"{where} danger {i + 1}", problems)))
+    if len({d.name for d in dangers}) < len(dangers):
+        problems.append(f"{where}: two dangers share a name; use 'count'")
+    for d in dangers:
+        if d.follows and d.follows not in {f.name.lower() for f in foes}:
+            problems.append(f"{where}: {d.name} follows {d.follows!r}, and no "
+                            "foe here is called that")
+        if d.quenched and not in_combat:
+            problems.append(f"{where}: {d.name} goes out when this fight's own "
+                            "challenge is won, and it has none")
     if ambush and readiness in CAUGHT:
         problems.append(f"{where}: the opposition is {readiness} and in "
                         "ambush. Only one side can be caught out")
@@ -3918,7 +3948,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     unused = {
         "roleplay": ("foes", "terrain", "complexity", "primary", "secondary",
                      "objective", "readiness", "features", "obstacles", "notices",
-                     "ambush"),
+                     "ambush", "dangers"),
         # `details` belongs to the kinds that run beats to spend them, which
         # is roleplay **and rest** since #937 -- not roleplay alone, as this
         # comment said while a rest scene had no beats to run.
@@ -3927,7 +3957,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # challenge never reaches it. `#1793`.
         "skill_challenge": ("foes", "terrain", "affordances", "objective",
                             "readiness", "details", "features", "obstacles", "lore",
-                            "notices", "ambush"),
+                            "notices", "ambush", "dangers"),
         # **`complexity`, `primary` and `secondary` are no longer refused
         # here, and that is `#922`.** A combat scene carrying them is
         # DMG2's in-combat challenge: *"When a skill challenge occurs in a
@@ -3959,7 +3989,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # fight, which is what this whole check is about.
         "rest": ("foes", "terrain", "complexity", "primary", "secondary",
                  "objective", "readiness", "features", "obstacles", "notices",
-                 "ambush"),
+                 "ambush", "dangers"),
         # **A puzzle tests the player, not the character**, which is the
         # printed design constraint and decides this list: no foes, no
         # objective, no complexity, and none of the beat-loop fields. The
@@ -3968,7 +3998,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # are a skill challenge's tally and a puzzle has no tally. #960.
         "puzzle": ("foes", "terrain", "complexity", "primary", "secondary",
                    "objective", "readiness", "affordances", "npcs", "lore",
-                   "details", "features", "obstacles", "notices", "ambush"),
+                   "details", "features", "obstacles", "notices", "ambush", "dangers"),
         # **A vignette keeps every beat-loop field and loses every fight
         # field.** It is a conversation with stakes, so `affordances`,
         # `npcs`, `lore` and `details` all do their usual work -- an
@@ -3980,7 +4010,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # the same scene.
         "vignette": ("foes", "terrain", "complexity", "primary",
                      "secondary", "objective", "readiness", "features",
-                     "obstacles", "notices", "ambush"),
+                     "obstacles", "notices", "ambush", "dangers"),
     }[kind]
     # **And `puzzle` belongs to the one kind that runs one.** A block on any
     # other scene is written and never read, which is the fault the whole
@@ -4018,6 +4048,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         xp_if_lost=if_lost,
         learns=learns,
         features=tuple(features),
+        dangers=dangers,
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,

@@ -82,6 +82,7 @@ from . import (
 )
 from . import beat as beat_mod
 from . import challenge as challenge_mod
+from . import danger as danger_mod
 from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
@@ -105,6 +106,7 @@ from .module import (
     Cost,
     Haul,
     Module,
+    Obstacle,
     Scene,
     Vignette,
 )
@@ -351,6 +353,8 @@ class Step:
     #: one that did not. Four green plants in this component have been
     #: exactly that.
     features: list[str] = field(default_factory=list)
+    #: The dangers that found room on the floor, by name. #2052.
+    dangers: list[str] = field(default_factory=list)
     #: Every roll to notice something before a fight, hit or miss:
     #: `(slot, skill, dc, total)`. #1928.
     noticing: list[tuple[int, str, int, int]] = field(default_factory=list)
@@ -909,6 +913,30 @@ def _fight(
     # Returns 0 and does nothing for the five objectives that are about the
     # opposition rather than about a thing. #1099.
     field_thing(world, scene.objective, module.party_level)
+    #: What winning this fight's own challenge puts out. #1998.
+    quench: list[int] = []
+    if scene.dangers:
+        calls = {ref: wave.name or wave.flavour.name
+                 for wave in dressed.waves for ref in wave.refs} | named
+        for one in danger_mod.lay(world, scene.dangers, board_seed,
+                                  danger_mod.ref_name(calls, world)):
+            step.dangers.append(world.need(one, Ident).ref.removeprefix("z:"))
+            quench += [one] * any(d.quenched and d.name == step.dangers[-1]
+                                  for d in scene.dangers)
+        for danger in scene.dangers:
+            stands = step.dangers.count(danger.name)
+            where = (f"Danger: {danger.name}, from under: {danger.follows}."
+                     if danger.follows else
+                     f"Danger: {danger.name} x{stands}. Where it is, is ours, "
+                     "not the page's.")
+            if stands and danger.hidden:
+                step.notes.append(f"{scene.id}: {where} The players do not know.")
+            elif stands:
+                step.say(where, "note", danger.says)
+            if stands < danger.count:
+                step.notes.append(
+                    f"{scene.id}: {danger.name}: room for {stands} of "
+                    f"{danger.count}")
     watch = watcher(world, scene.objective, len(campaign.party.sheets),
                     named=named)
     # **How many milestones the party brings in.** A fact about the day, so
@@ -1040,6 +1068,19 @@ def _fight(
             step.say(f"{len(wave.refs)} will not come: whoever was to bring "
                      "them in is gone.", "note")
         return i not in off
+
+    def to_come() -> list[int]:
+        """The waves that may still walk on."""
+        return [i for i, w in enumerate(dressed.waves) if i not in off
+                and (i not in called if w.when is not None
+                     else max(w.at, w.until) > world.round)]
+
+    def nobody_else() -> None:
+        """The way in is shut. Paid as in `coming`."""
+        for i in to_come():
+            off.add(i)
+            if dressed.waves[i].worth and not dressed.waves[i].every:
+                step.prevented.extend(dressed.waves[i].refs)
 
     def call(which: list[int], why: str) -> None:
         """Bring in waves whose moment has come. #2015."""
@@ -1241,12 +1282,20 @@ def _fight(
         if fighting is not None and floor is not None and not fighting.over:
             _in_combat_try(encounter, fighting, floor, actor, step,
                            standards, challenge_said, campaign)
+            if fighting.won:
+                for one in quench:
+                    if (held := world.get(one, Ident)) is None:
+                        continue  # it struck its once, and is gone
+                    gone = held.ref.removeprefix("z:")
+                    world.zones.end(one, "the challenge was won")
+                    step.say(f"Out: {gone}.", "note", f"That puts out {gone}.")
         if scene.obstacles and floor is not None:
             # **After the challenge, deliberately.** When a fight holds
             # both, the challenge is what the scene is *about* and the
             # shared standard-action bound should go to it first.
             _obstacle_try(encounter, scene, floor, actor, step,
-                          standards, obstacle_run, obstacle_open)
+                          standards, obstacle_run, obstacle_open,
+                          still=bool(to_come()), nobody_else=nobody_else)
         if not quitting.go(actor):
             take_turn(world, encounter, actor, policy)
         encounter.advance()
@@ -1386,10 +1435,14 @@ def _fight(
     # rather than a convenience: the sample's failure case is the trap
     # *completing its cycle*, so a fight that ends with the party still
     # working the problem is one where the problem won.
+    #
+    # **Unless the scene says what losing it costs**, as a page does whose
+    # fires then burn on until the fight is over. That is the whole price. #1998.
     if fighting is not None:
         step.challenge = (fighting.successes, fighting.failures,
                           fighting.won)
-        if step.outcome == "won" and not fighting.won:
+        burns_on = any(d.quenched for d in scene.dangers)
+        if step.outcome == "won" and not fighting.won and not burns_on:
             step.outcome = "lost"
             step.say(
                 "The monsters are down and the challenge is not: "
@@ -2915,6 +2968,8 @@ def _obstacle_try(
     standards: dict[int, int],
     run_of: dict[int, int],
     opened: set[int],
+    still: bool,
+    nobody_else: Callable[[], None],
 ) -> None:
     """One character's go at an obstacle, paid in actions. `#1837`.
 
@@ -2953,7 +3008,7 @@ def _obstacle_try(
     if actor not in set(floor.eids) or not can_act(encounter.world, actor):
         return
     for i, obstacle in enumerate(scene.obstacles):
-        if i in opened:
+        if i in opened or (obstacle.stops and not still):
             continue
         # **A located obstacle is only workable from near it**, which is the
         # half `#1842` filed as missing: without this the party opens a
@@ -2988,7 +3043,7 @@ def _obstacle_try(
                 and standards.get(encounter.world.round, 0) >= 1):
             continue
         if not encounter.spend(actor, cost,
-                               purpose=f"obstacle:{obstacle.skill}"):
+                               purpose=f"obstacle:{obstacle.skill or obstacle.what}"):
             step.obstacle_unaffordable += 1
             continue
         if obstacle.action == "standard":
@@ -3001,6 +3056,16 @@ def _obstacle_try(
             # what first needed it.
             step.challenge_standards.append(encounter.world.round)
             step.standard_spenders.append((encounter.world.round, actor))
+        if not obstacle.skill:
+            run_of[i] = run_of.get(i, 0) + 1
+            step.obstacle_rolls.append((actor, obstacle.what, "", True))
+            done = run_of[i] >= obstacle.needs
+            tally = "" if done else f" ({run_of[i]} of {obstacle.needs})"
+            step.say(f"  {obstacle.what}: done, no roll{tally}", "roll",
+                     f"  {obstacle.what[:1].upper()}{obstacle.what[1:]}{tally}.")
+            if done:
+                _gives(obstacle, i, step, opened, nobody_else)
+            return
         want = obstacle.dc or printed_dc(
             scene.level or encounter.world.round)
         got = skills.check(encounter.world, actor, obstacle.skill, want,
@@ -3013,9 +3078,6 @@ def _obstacle_try(
             # Consecutive, so a slip puts it back to nothing.
             run_of[i] = 0
         done = run_of.get(i, 0) >= obstacle.needs
-        if done:
-            opened.add(i)
-            step.obstacles_open.append(obstacle.what)
         step.say(
             f"  {obstacle.skill.title()} DC {want} on {obstacle.what}: "
             f"{'success' if got.success else 'failure'}"
@@ -3027,9 +3089,22 @@ def _obstacle_try(
             + ("it gives." if done else "that helps, but it holds."
                if got.success else "it holds."),
         )
+        if done:
+            _gives(obstacle, i, step, opened, nobody_else)
         # **One obstacle per turn.** A character who has paid a minor for a
         # lock has not thereby earned a free go at the wall beside it.
         return
+
+
+def _gives(obstacle: Obstacle, i: int, step: Step, opened: set[int],
+           nobody_else: Callable[[], None]) -> None:
+    """It is done, and where it holds back arrivals nobody else comes. #2018."""
+    opened.add(i)
+    step.obstacles_open.append(obstacle.what)
+    if obstacle.stops:
+        nobody_else()
+        step.say(f"Nobody else will come: {obstacle.what}.", "note",
+                 "That stops them. Nobody else is coming.")
 
 
 def place_features(world: World, scene: Scene) -> list[str]:
