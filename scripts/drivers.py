@@ -102151,7 +102151,7 @@ def a_shop_has_common_items_and_only_where_the_page_has_one(out: Result) -> None
     passed = []
     bad: tuple[tuple[str, str, dict[str, Any]], ...] = (
             ("a fight", "roleplay or a rest", {"kind": "combat"}),
-            ("a level of 40", "1 to 30", {"top": 40}),
+            ("a level of 40", "0 to 30", {"top": 40}),
             ("a word it does not know", "a shop is", {"sells": 3}),
             ("no words", "a shop is", {"says": " "}),
             ("a rare thing", "common items only", {"also": [special]}))
@@ -102163,6 +102163,201 @@ def a_shop_has_common_items_and_only_where_the_page_has_one(out: Result) -> None
             if word not in str(exc):
                 passed.append(f"{label}: {exc}")
     out.that(not passed, "a shop that could not be right is refused", f"{passed}")
+
+
+def a_dealer_buys_a_rare_thing_or_sells_it_for_the_party(out: Result) -> None:
+    """An uncommon or a rare item, sold at the book's sale price or for more trouble.
+
+    #2244. The book: half its price if uncommon, all of it if rare. A dealer who
+    sells it for the party keeps a tenth, and needs one to three long rests.
+    """
+    from pathlib import Path
+
+    from combat_engine.db import game
+    from combat_engine.story import market, sale, shop, wear
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def book(*dealers: dict[str, Any]) -> mod.Module:
+        there = {"says": "A stall.", "top": 2, "dealers": list(dealers) or [
+            {"name": "Ada", "place": "at the mill"},
+            {"name": "Bo", "place": "at the ford", "ways": ["for you"]}]}
+        return mod.parse({
+            "id": "probe", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "sets": "A road.", "exits": ["b"]},
+                {"id": "b", "kind": "roleplay", "sets": "A town.", "exits": ["c"],
+                 "shop": there},
+                {"id": "c", "kind": "roleplay", "sets": "A hill.", "exits": ["d"]},
+                {"id": "d", "kind": "roleplay", "sets": "A cave.", "exits": ["e"]},
+                {"id": "e", "kind": "roleplay", "sets": "A town again.", "exits": ["f"],
+                 "shop": there},
+                {"id": "f", "kind": "roleplay", "sets": "A bridge.", "exits": ["g"]},
+                {"id": "g", "kind": "roleplay", "sets": "The end.", "exits": []}]},
+            Path("probe"))
+
+    built = book()
+
+    def at(scene: str, *control: str) -> save_mod.Campaign:
+        camp = run_mod.begin(built, seed=2)
+        camp.scene, camp.control = scene, list(control or ("human", "ai", "ai", "ai"))
+        for sheet in camp.party.sheets:
+            sheet.coins, sheet.carried, sheet.packed = 0, {}, {}
+        return camp
+
+    def one(rarity: str, more: str = "", *args: Any) -> tuple[str, int, int]:
+        got = game().execute(
+            "SELECT i.ref, s.level, s.cost FROM item i JOIN item_step s ON s.ref = i.ref "
+            f"WHERE i.rarity = ? AND s.cost > 0 {more} ORDER BY s.level, i.ref",
+            (rarity, *args)).fetchone()
+        return got["ref"], got["level"], got["cost"]
+
+    odd, rare = one("Uncommon", "AND i.slot = 'neck'"), one("Rare", "AND i.slot = 'neck'")
+    plain = one("Common", "AND i.slot = 'neck'")
+    camp = at("b")
+    me = camp.party.sheets[0]
+    for ref, level, _cost in (odd, rare, plain):
+        wear.pack(me, ref, level)
+    want = [(ref, level, who, way, gold * (90 if way == "for you" else 100) // 100, "")
+            for ref, level, gold in ((odd[0], odd[1], odd[2] // 2), rare)
+            for who, way in (("Ada", "now"), ("Ada", "for you"), ("Bo", "for you"))]
+    got = sale.bids(camp, built, 0)
+    out.that(got == want, "half its price for an uncommon item and all of it for a rare "
+             "one, a tenth less for selling it, and nothing for a common one", f"{got}")
+    away = at("c")
+    away.visited = ["a"]
+    wear.pack(away.party.sheets[0], odd[0], odd[1])
+    out.that(sale.bids(away, built, 0) == [] and sale.sell_rare(
+                 away, built, 0, odd[0], "Ada", "now") != ""
+             and odd[0] in away.party.sheets[0].carried,
+             "and nobody buys where the page has no dealer")
+
+    told = sale.sell_rare(camp, built, 0, rare[0], "Ada", "now")
+    out.that(told == "" and me.coins == rare[2] and rare[0] not in me.carried
+             and not camp.consigned, "sold now, the gold is there at once", f"{me.coins}")
+
+    # Handed over.
+    me.coins, before = 0, dict(me.packed[odd[0]])
+    told = sale.sell_rare(camp, built, 0, odd[0], "Bo", "for you")
+    camp = save_mod.from_dict(save_mod.to_dict(camp))
+    me, mine = camp.party.sheets[0], sale.out_for_sale(camp)
+    gold = odd[2] // 2 * 90 // 100
+    out.that(told == "" and odd[0] not in me.carried and me.coins == 0 and len(mine) == 1
+             and (mine[0]["gold"], mine[0]["slot"], mine[0]["dealer"], mine[0]["place"],
+                  mine[0]["rests"], mine[0]["sold"]) == (
+                      gold, 0, "Bo", "at the ford", 0, False),
+             "handed over, it leaves the pack and the page can show it, after a save too",
+             f"{mine}")
+    camp.scene, camp.visited = "c", ["a"]
+    far = sale.ask_back(camp, built, mine[0]["id"])
+    camp.scene = "b"
+    near = sale.ask_back(camp, built, mine[0]["id"])
+    out.that("at the ford" in far and near == "" and me.carried.get(odd[0]) == 1
+             and me.packed.get(odd[0]) == before and not camp.consigned,
+             "it can be asked back, from who has it, and is what it was",
+             f"{far!r} {near!r} {me.packed}")
+
+    nights = set()
+    for seed in range(1, 31):
+        camp.seed = seed
+        sale.sell_rare(camp, built, 0, odd[0], "Ada", "for you")
+        nights.add(camp.consigned[0]["night"] - camp.rests)
+        sale.ask_back(camp, built, camp.consigned[0]["id"])
+    out.that(nights == {1, 2, 3}, "it takes one to three long rests", f"{nights}")
+
+    def walk(rests: int, *, die: bool = False) -> tuple[list[int], list[str], str]:
+        """Hand it over at the first town, sleep, and walk on: what comes when."""
+        camp = at("b")
+        wear.pack(camp.party.sheets[0], odd[0], odd[1])
+        sale.sell_rare(camp, built, 0, odd[0], "Ada", "for you")
+        camp.consigned[0]["night"] = 2
+        purse, lines = [], []
+        for n in range(6):
+            if n == 1:
+                camp.rests = rests
+                if die:
+                    camp.party.sheets[0].hp, camp.party.sheets[0].max_hp = -99, 30
+                    camp.bury()
+            made = run_mod.step(camp, built, record=False)
+            lines += [str(getattr(x, "shown", x)) for x in made.lines]
+            purse.append(sum(s.coins for s in camp.party.sheets))
+        late = sale.ask_back(camp, built, 1)
+        return purse, [x for x in lines if "has sold what" in x], late
+
+    early, soon = walk(2), walk(1)
+    out.that(early[0] == [0, 0, gold, gold, gold, gold] and len(early[1]) == 1
+             and f"{gold:,} gold" in early[1][0],
+             "the gold comes at the next place with a dealer, once, and the player is "
+             "told", f"{early}")
+    out.that(soon[0] == [0, 0, 0, 0, 0, gold] and len(soon[1]) == 1,
+             "or when the adventure is over", f"{soon}")
+    gone = walk(2, die=True)
+    out.that(gone[0][-1] == gold and "the party" in "".join(gone[1]),
+             "and a dead hero's gold is shared", f"{gone}")
+    camp = at("b")
+    wear.pack(camp.party.sheets[0], odd[0], odd[1])
+    sale.sell_rare(camp, built, 0, odd[0], "Ada", "for you")
+    camp.rests = 3
+    out.that("sold already" in sale.ask_back(camp, built, 1)
+             and sale.out_for_sale(camp)[0]["sold"],
+             "what is sold can't be asked back")
+
+    # What nobody can use, in the pack of a hero the computer plays.
+    def hoard(*control: str) -> tuple[save_mod.Campaign, str, str]:
+        camp = at("b", *control)
+        sheets = camp.party.sheets
+        gear = [wear._bare(s) for s in sheets]
+        fits: dict[bool, str] = {}
+        for r in game().execute(
+                "SELECT ref FROM item WHERE rarity = 'Uncommon' AND slot = 'weapon' "
+                "ORDER BY ref"):
+            use = any(not wear.refusal(s, r["ref"], g)
+                      for s, g in zip(sheets, gear, strict=True))
+            if market.price(r["ref"]):
+                fits.setdefault(use, r["ref"])
+        for ref in fits.values():
+            wear.pack(sheets[1], ref, 1)
+        wear.pack(sheets[1], plain[0], plain[1])
+        return camp, fits[False], fits[True]
+
+    camp, useless, useful = hoard()
+    out.that(sale.spare(camp, built) == [(1, useless)]
+             and sale.sell_rare(camp, built, 1, useful, "Ada", "now") != ""
+             and sale.sell_rare(camp, built, 1, useless, "Ada", "now") == "",
+             "a player can sell for a computer's hero only what nobody could use",
+             f"{sale.spare(camp, built)}")
+    camp, useless, useful = hoard()
+    run_mod.step(camp, built, record=False)
+    kept = dict(camp.party.sheets[1].carried)
+    alone, useless, useful = hoard("ai", "ai", "ai", "ai")
+    alone.scene = "a"
+    made = run_mod.step(alone, built, record=False)
+    left = alone.party.sheets[1].carried
+    out.that(useless in kept and useless not in left and useful in left
+             and plain[0] in left and alone.party.sheets[1].coins > 0
+             and any("nobody can use" in str(getattr(x, "shown", x)) for x in made.lines),
+             "nothing is sold by itself beside a player, and a party with none sells it",
+             f"{kept} {left}")
+
+    passed = []
+    for label, bad in (
+            ("no place", {"name": "Ada"}), ("a way of its own", {
+                "name": "Ada", "place": "here", "ways": ["by post"]}),
+            ("no way", {"name": "Ada", "place": "here", "ways": []})):
+        try:
+            book(bad)
+            passed.append(label)
+        except mod.ModuleError as exc:
+            if "a dealer is" not in str(exc):
+                passed.append(f"{label}: {exc}")
+    try:
+        book({"name": "Ada", "place": "x"}, {"name": "Ada", "place": "y"})
+        passed.append("two of one name")
+    except mod.ModuleError as exc:
+        if "one name" not in str(exc):
+            passed.append(str(exc))
+    out.that(not passed and shop.Shop("x", 0).stock == (),
+             "a dealer who could not be right is refused", f"{passed}")
 
 
 def a_challenge_can_run_inside_a_fight(out: Result) -> None:
@@ -196426,6 +196621,10 @@ DRIVERS = {
         a_shop_has_common_items_and_only_where_the_page_has_one,
         "a shop between two scenes: common items, and only where the page has one"
         " (#2215)",
+    ),
+    "dealer": (
+        a_dealer_buys_a_rare_thing_or_sells_it_for_the_party,
+        "a dealer buys what is not common, or sells it for the party (#2244)",
     ),
     "ritual_table": (
         a_ritual_carries_its_level_cost_and_key_skills,

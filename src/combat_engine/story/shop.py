@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 from combat_engine.db import game
 
 from . import market
+from .sale import Dealer
+from .sale import read as read_dealers
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from combat_engine.engine.components import Gear
@@ -27,10 +29,13 @@ class Shop:
     """What the page says of it. It is open just before its scene and just after."""
 
     says: str
-    #: The highest level of item it has. 30 where the page gives none.
+    #: The highest level of item it has: 30 where the page gives none, and 0 for a
+    #: place that sells nothing.
     top: int = 30
     #: Refs it has besides, each at its lowest level.
     also: tuple[str, ...] = ()
+    #: Who deals in what is not common. `sale.py`.
+    dealers: tuple[Dealer, ...] = ()
 
     @property
     def stock(self) -> tuple[tuple[str, int, int], ...]:
@@ -49,19 +54,20 @@ class Shop:
 
 def read(raw: Any, where: str, problems: list[str]) -> Shop | None:
     """A shop off the page, or `None` with the reason in `problems`."""
-    if (not isinstance(raw, dict) or set(raw) - {"says", "top", "also"}
+    if (not isinstance(raw, dict) or set(raw) - {"says", "top", "also", "dealers"}
             or not str(raw.get("says", "")).strip()
-            or type(raw.get("top", 30)) is not int or not 1 <= raw.get("top", 30) <= 30
+            or type(raw.get("top", 30)) is not int or not 0 <= raw.get("top", 30) <= 30
             or not isinstance(raw.get("also", []), list)):
         problems.append(
-            f"{where}: a shop is 'says', and maybe 'top' (a level, 1 to 30) and "
+            f"{where}: a shop is 'says', and maybe 'top' (a level, 0 to 30), 'dealers' and "
             f"'also' (a list of refs); got {raw!r}")
         return None
     also = tuple(raw.get("also", ()))
     if bad := [ref for ref in also if _rarity(ref) != "Common"]:
         problems.append(f"{where}: a shop has common items only, and not {bad}")
         return None
-    return Shop(str(raw["says"]).strip(), raw.get("top", 30), also)
+    return Shop(str(raw["says"]).strip(), raw.get("top", 30), also,
+                read_dealers(raw.get("dealers", []), where, problems))
 
 
 def _rarity(ref: Any) -> str:
@@ -97,7 +103,7 @@ def why_not(sheet: Sheet, ref: str, level: int, gear: Gear | None = None) -> str
     return ""
 
 
-def _held_at(sheet: Sheet, ref: str) -> int:
+def held_at(sheet: Sheet, ref: str) -> int:
     """The level it is sold at: the lowest with the bonus it has. 0 for no price."""
     plus = sheet.packed.get(ref, {}).get("plus", 0)
     steps = game().execute("SELECT level, plus FROM item_step WHERE ref = ? AND cost > 0 "
@@ -111,7 +117,7 @@ def offers(sheet: Sheet) -> list[tuple[str, int, int, str]]:
     for ref, count in sheet.carried.items():
         if count < 1:
             continue
-        level = _held_at(sheet, ref)
+        level = held_at(sheet, ref)
         if not level:
             out.append((ref, 0, 0, "No shop buys this."))
         elif _rarity(ref) != "Common":

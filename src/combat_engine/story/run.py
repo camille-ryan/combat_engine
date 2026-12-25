@@ -87,6 +87,7 @@ from . import (
     plain,
     raising,
     reached,
+    sale,
     tension,
     treasure,
     ways_through,
@@ -5423,6 +5424,7 @@ def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
                  "The party takes a short rest, and patches itself up.")
     if night:
         _lose_to_time(campaign, module, made)
+        _dealers(campaign, module, made)
 
 
 def bring_back(campaign: Campaign, module: Module, at: int) -> Step:
@@ -5710,7 +5712,17 @@ def take(campaign: Campaign, module: Module, to: str = "", *,
         campaign.scene = made.next_id = to or ways[0].to
         campaign.fork = ""
         cross_chapter(campaign, module, left, made, owe)
+        _dealers(campaign, module, made)
     return made
+
+
+def _dealers(campaign: Campaign, module: Module, made: Step) -> None:
+    """What happens by itself where somebody buys rare things. #2244."""
+    def say(log: str, shown: str) -> None:
+        made.say(log, "note", shown)
+
+    sale.settle(campaign, module, say)
+    sale.sell_spare(campaign, module, say)
 
 
 def step(
@@ -6111,6 +6123,7 @@ def step(
                 if paragraph.strip():
                     made.say(paragraph.strip(), "scene")
     _breather(campaign, module, made)
+    _dealers(campaign, module, made)
     if whither is not None and (ways := ways_on(campaign, module)):
         to = whither(ways)
         take(campaign, module, to if to in {d.to for d in ways} else "",
