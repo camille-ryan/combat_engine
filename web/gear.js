@@ -216,8 +216,9 @@ let sell = () => {};
 function dealt(item, offer) {
   const box = div("shop-offer");
   const go = (more = {}) => sell(item, { dealer: offer.dealer, way: offer.way, ...more });
+  box.append(div("shop-dealer", offer.dealer + (offer.way === "auction" ? ": an auction" : "")));
   if (offer.way === "now") {
-    box.append(div("gear-does", `${offer.dealer} buys it now.`), button(`Sell it for ${gold(offer.gold)}`, item.name, () => go()));
+    box.append(div("gear-does", offer.terms), button(`Sell it for ${gold(offer.gold)}`, item.name, () => go()));
   } else if (offer.way === "auction") {
     const least = document.createElement("input");
     least.type = "number";
@@ -227,12 +228,12 @@ function dealt(item, offer) {
     const label = document.createElement("label");
     label.append("Sell for no less than ", least);
     box.append(
-      div("gear-does", `${offer.dealer} puts it up for auction after the next long rest. It brings ${offer.least.toLocaleString("en-US")} to ${gold(offer.most)}. If nobody bids your lowest price, you get it back.`),
+      div("gear-does", `${offer.terms} For this one you end up with ${offer.least.toLocaleString("en-US")} to ${gold(offer.most)}. If nobody bids your lowest price, you get it back.`),
       label, button("Hand it over for the auction", item.name, () => go({ least: Math.max(0, Math.round(Number(least.value) || 0)) })),
     );
   } else {
     box.append(
-      div("gear-does", `${offer.dealer} finds a buyer for you, within one to three long rests. Until then you can come and ask for it back.`),
+      div("gear-does", `${offer.terms} Until then you can come and ask for it back.`),
       button(`Hand it over, for ${gold(offer.gold)} later`, item.name, () => go()),
     );
   }

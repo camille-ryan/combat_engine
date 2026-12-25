@@ -963,7 +963,7 @@ def _dealers_offer(story: Story, slot: int, ref: str) -> list[dict[str, Any]]:
     least, most = sale.auction(sale.worth(story.campaign.party.sheets[slot], ref))
     return [{"dealer": who, "way": way, "gold": gold,
              "least": least if way == "auction" else gold,
-             "most": most if way == "auction" else gold}
+             "most": most if way == "auction" else gold, "terms": sale.terms(way)}
             for item, _level, who, way, gold, _why
             in sale.bids(story.campaign, story.module, slot) if item == ref]
 
@@ -986,9 +986,10 @@ def for_sale(story: Story) -> list[dict[str, Any]]:
             state = (f"Nobody bid enough. The best bid was {one['gold']:,} gold.{least} It "
                      "comes back at the next place with a dealer.")
         elif at_auction:
-            state = f"The auction is after the next long rest.{least}"
+            state = f"The auction is still to come.{least} {sale.terms('auction')}"
         else:
-            state = f"It sells within one to three long rests, for {one['gold']:,} gold."
+            state = (f"Not sold yet. It brings {one['gold']:,} gold when it is. "
+                     f"{sale.terms('for you')}")
         since = ("since the last long rest" if not one["rests"] else "one long rest ago"
                  if one["rests"] == 1 else f"{one['rests']} long rests ago")
         out.append({

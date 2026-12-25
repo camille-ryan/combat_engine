@@ -6,8 +6,9 @@ does to whoever goes in.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 
+from combat_engine.engine.grid import Square, spread
 from combat_engine.story.bars import PARTY, Bars
 from combat_engine.story.danger import FOES, SWIMMERS, Danger
 from combat_engine.story.module import Obstacle
@@ -47,6 +48,18 @@ def prop(name: str) -> str:
     flat, like a pool, and for what is all over the room."""
     return next((model for word, model in _PROPS.items()
                  if name.lower().endswith(" " + word)), "")
+
+
+def stands(danger: Danger, squares: Collection[Square], floor: Collection[Square]
+           ) -> list[Square]:
+    """The thing's own squares, of all those it reaches: a pillar that chills the squares
+    beside it is one square big."""
+    reached, n = frozenset(squares), range(danger.size or 0)
+    if len(reached) <= len(n) ** 2 or not danger.beside:
+        return sorted(reached)
+    blocks = (frozenset((x + i, y + j) for i in n for j in n) for x, y in sorted(reached))
+    return next((sorted(b) for b in blocks
+                 if b <= reached and spread(b, danger.beside) & set(floor) == reached), [])
 
 
 def place(way: Way) -> str:

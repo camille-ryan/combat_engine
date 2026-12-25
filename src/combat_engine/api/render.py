@@ -162,6 +162,10 @@ def initiative(session: Session) -> list[int]:
 
 def board(session: Session) -> dto.BoardDTO:
     world, wire = session.world, session.wire
+    floor = [(x, y) for x in range(world.grid.width) for y in range(world.grid.height)
+             if (x, y) not in world.grid.blocking]
+    stand = {zone.label: session.props[zone.label] for _eid, zone in world.each(Zone)
+             if zone.label in session.props}
     return dto.BoardDTO(
         width=world.grid.width,
         height=world.grid.height,
@@ -194,7 +198,9 @@ def board(session: Session) -> dto.BoardDTO:
                 does=(session.dangers.get(zone.label)
                       or printed_rules(zone.label.removesuffix(" aura"))),
                 made_of=session.made_of.get(zone.label, ""),
-                prop=session.props.get(zone.label, ""),
+                prop=stand[zone.label][0] if zone.label in stand else "",
+                prop_at=stand[zone.label][1](zone.squares, floor)
+                if zone.label in stand else [],
             )
             for eid, zone in world.each(Zone)
         ] + [

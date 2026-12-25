@@ -105216,7 +105216,7 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
 
     from combat_engine.api import render
     from combat_engine.api import story as wire
-    from combat_engine.api.dangers import _PROPS, made_of, prop, words
+    from combat_engine.api.dangers import _PROPS, made_of, prop, stands, words
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
     from combat_engine.api.wire import printed_rules
@@ -105277,7 +105277,8 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
                               "damage": "2d10", "prone": True,
                               "spares": ["big x"]},
                              {"name": "an iron statue", "says": "A statue.", "when": ["start"],
-                              "size": 1, "damage": "1"}]}]}))
+                              "size": 1, "beside": 1, "damage": "1",
+                              "position": "everywhere"}]}]}))
         story = wire.start(str(path), seed=5)
         story.by_hand_fights = True
         wire.advance(story)
@@ -105288,6 +105289,8 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
         does = {z.label: z.does for z in render.board(fight).zones}
         made = {z.label: z.made_of for z in render.board(fight).zones}
         stand = {z.label: z.prop for z in render.board(fight).zones}
+        on = [(sorted(map(tuple, z.squares)), [tuple(s) for s in z.prop_at])
+              for z in render.board(fight).zones if z.prop]
         # Not simply the first in the order: that can be the room's trap.
         burns = next(e for e in fight.encounter.order if fight.wire.id(e))
         fight.world.effects.end(fight.world.effects.apply(
@@ -105308,6 +105311,14 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
              and set(built) == set(_PROPS.values()),
              "a statue has its model on the table and a pit has none, and the page can "
              "build every model that is asked for", str((stand, built)))
+    reach = [max(abs(x - at[0][0]), abs(y - at[0][1])) for over, at in on if at for x, y in over]
+    corner = put(lambda d: stands(d, [(0, 0), (0, 1), (1, 0), (1, 1)],
+                                  [(x, y) for x in range(9) for y in range(9)]),
+                 when=["start"], damage="3", size=1, beside=1)
+    out.that([len(at) for _over, at in on] == [1] and max(reach, default=0) == 1
+             and corner == [(0, 0)],
+             "the model has the thing's own size and place, not all that it reaches",
+             str((on, corner)))
     paint = [put(made_of, when=["start"], drift=1, toward="east", position="north"),
              put(made_of, when=[], slow="water"), put(made_of, when=[], slow="stone"),
              put(made_of, when=["enter"], damage="5", type="fire", prone=True),
@@ -105752,11 +105763,16 @@ def the_shop_page_sells_rare_things(out: Result) -> None:
         have = {i["ref"]: i for i in page["pack"]}
         ways = [(o["dealer"], o["way"]) for o in have[rare]["offers"]]
         full = sale.worth(mine, rare)
+        brings = {b[2:4]: b[4] for b in sale.bids(story.campaign, story.module, 0)
+                  if b[0] == rare}
         out.that([d["name"] for d in page["dealers"]] == ["Old Tom", "Old Bet"]
                  and ways == [("Old Tom", "now"), ("Old Bet", "for you"), ("Old Bet", "auction")]
                  and not have[rare]["why_not"]
+                 and [o["gold"] for o in have[rare]["offers"]] == [brings[w] for w in ways]
                  and [(o["least"], o["most"]) for o in have[rare]["offers"]]
-                 == [(full, full), (have[rare]["offers"][1]["gold"],) * 2, sale.auction(full)],
+                 == [(brings[ways[0]],) * 2, (brings[ways[1]],) * 2, sale.auction(full)]
+                 and [o["terms"] for o in have[rare]["offers"]] == [
+                     sale.terms(way) for _who, way in ways],
                  "each dealer's offer for a rare thing is on the page, with its gold",
                  str(have[rare]["offers"]))
         out.that([(i["slot"], i["ref"], len(i["offers"])) for i in page["spare"]]
@@ -105783,9 +105799,9 @@ def the_shop_page_sells_rare_things(out: Result) -> None:
         kept = [json.loads(p.read_text()) for p in (Path(tmp) / "open").rglob("*.json")]
         out.that(greedy.startswith("409 No auction here") and wire.state(story)["for_sale"] == 2
                  and [t["ref"] for t in left] == [rare, some]
-                 and "after the next long rest" in left[0]["state"]
+                 and sale.terms("auction") in left[0]["state"]
                  and "at least 500 gold" in left[0]["state"]
-                 and "one to three long rests" in left[1]["state"]
+                 and sale.terms("for you") in left[1]["state"]
                  and all(t["where"] == "Old Bet has it, at the well." and not t["why_not"]
                          and t["since"] == "Handed over since the last long rest." for t in left)
                  and any('"consigned"' in json.dumps(k) and rare in json.dumps(k) for k in kept),

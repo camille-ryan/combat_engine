@@ -21,7 +21,7 @@ from __future__ import annotations
 import queue
 import threading
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,6 +36,7 @@ from combat_engine.engine import (
     perform,
 )
 from combat_engine.engine.events import OpportunityWindow
+from combat_engine.engine.grid import Square
 from combat_engine.engine.query import alive
 from combat_engine.policy import take_turn
 from combat_engine.policy.doctrine import DoctrinePolicy
@@ -199,8 +200,9 @@ class Session:
     dangers: dict[str, str] = field(default_factory=dict)
     #: And what it is made of, for its colour: "water", "fire".
     made_of: dict[str, str] = field(default_factory=dict)
-    #: And the small model that stands there.
-    props: dict[str, str] = field(default_factory=dict)
+    #: And the small model that stands there, with which of a zone's squares it is on.
+    props: dict[str, tuple[str, Callable[[Collection[Square], Collection[Square]],
+                                         list[Square]]]] = field(default_factory=dict)
     #: True while  is running somebody else's turn, so a
     #: character's triggered row asks the policy rather than parking a
     #: question the player has no way to answer.

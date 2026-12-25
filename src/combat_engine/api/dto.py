@@ -31,6 +31,8 @@ class ZoneDTO(BaseModel):
     made_of: str = ""
     #: The small model that stands there on the 3D table, as `web/props.js` spells it.
     prop: str = ""
+    #: The squares it stands on. The zone's own are all that it reaches.
+    prop_at: list[Square] = Field(default_factory=list)
 
 
 class ThingDTO(BaseModel):

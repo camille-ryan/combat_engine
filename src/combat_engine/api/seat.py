@@ -16,6 +16,7 @@ import re
 import threading
 import uuid
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from combat_engine.engine import Action, Encounter, World, legal, perform
@@ -234,7 +235,9 @@ class Seat:
             foes = [f.name for f in scene.foes]
             self.fight.dangers = {d.name: dangers.words(d, foes) for d in scene.dangers}
             self.fight.made_of = {d.name: dangers.made_of(d) for d in scene.dangers}
-            self.fight.props = {d.name: dangers.prop(d.name) for d in scene.dangers}
+            self.fight.props = {
+                d.name: (model, partial(dangers.stands, d)) for d in scene.dangers
+                if (model := dangers.prop(d.name))}
             self.fight.bars = dangers.gate(scene.bars, scene.obstacles) if scene.bars else ""
         for slot, eid in enumerate(party):
             self.fight.wire.call(eid, campaign.persona(slot).name)

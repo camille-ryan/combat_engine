@@ -5131,12 +5131,14 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         now = answer.json()
         if route.request.method == "POST" and now.get("board"):
             now["board"]["zones"] += [
-                {"id": "zone_900", "owner": None, "squares": [[4, 4]], "label": "a fire pit",
-                 "made_of": "fire", "prop": "campfire"},
+                {"id": "zone_900", "owner": None, "label": "a fire pit",
+                 "squares": [[x, y] for x in (4, 5) for y in (4, 5)],
+                 "made_of": "fire", "prop": "campfire", "prop_at": [[4, 4]]},
                 {"id": "zone_901", "owner": now["actors"][0]["id"], "squares": [[5, 5]],
                  "label": "an aura"},
                 {"id": "zone_902", "owner": None, "squares": [now["actors"][0]["square"]],
-                 "label": "a fire pit", "made_of": "fire", "prop": "campfire"},
+                 "label": "a fire pit", "made_of": "fire", "prop": "campfire",
+                 "prop_at": [now["actors"][0]["square"]]},
                 {"id": "zone_903", "owner": None, "squares": [[8, 8]], "label": "a pool",
                  "made_of": "water"},
                 {"id": "zone_904", "owner": None, "squares": [[8, 6]], "label": "a haze",

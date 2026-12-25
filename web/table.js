@@ -943,10 +943,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       }
       // A danger of the room itself says what it is. An aura has its hover card. #2155.
       if (!zone.owner && zone.label && squares.length) {
-        const high = setUp(zone, squares, board, colour);
+        const at = zone.prop_at?.length ? zone.prop_at : [];
+        const high = at.length ? setUp(zone, at, board, colour) : 0;
         const wide = Math.max(320, 90 + zone.label.length * 46);
         const name = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(zone.label, "#fff4dc", wide), transparent: true, depthWrite: false }));
-        const { x, z } = squaresToWorld(squares);
+        const { x, z } = squaresToWorld(high ? at : squares);
         name.scale.set((0.6 * wide) / 128, 0.6, 1);
         name.position.set(x, high ? high + 0.25 : 0.4, z);
         // The pointer goes through the words to what is under them.
