@@ -3106,7 +3106,10 @@ def _obstacle_try(
             continue
         if obstacle.breaks and (working is None or working.over):
             continue
-        if obstacle.ends and (seat is None or not seat.holds(actor)):
+        # The computer only works at what the page gives something for. To end
+        # the fight, or for its own sake, is for a player to choose. #1929.
+        if not (obstacle.stops or obstacle.throws or obstacle.breaks) and (
+                seat is None or not seat.holds(actor)):
             continue
         # **A located obstacle is only workable from near it**, which is the
         # half `#1842` filed as missing: without this the party opens a

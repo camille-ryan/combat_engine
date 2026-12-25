@@ -107433,6 +107433,9 @@ def a_foe_is_busy_with_a_rite(out: Result) -> None:
              and len(broke.obstacle_rolls) == 2 and max(after) <= 2 < broke.rounds,
              "two actions free the captives, and the foe has no more use for it",
              f"{after} of {broke.rounds}, {broke.obstacle_rolls}")
+    by_ai, _c, told = play(book(RITE | {"dc": 60}, obstacles=[FREE]))
+    out.that(by_ai.rite_broken and FREE["breaks"] in told,
+             "the computer's heroes free the captives too")
     late = Mine(lambda _w: None)
     late.all = True
     done, _c, _t = play(book(RITE | {"dc": 1}, obstacles=[FREE], xp=9000, foes=[
@@ -189422,6 +189425,30 @@ def a_lone_named_creature_is_fielded_as_a_boss_not_a_mook(
              "did not")
 
 
+class _Willing:
+    """A player in every seat who takes whatever is offered, and leaves the
+    fighting to the computer. With `only`, one hero's player, who takes those."""
+
+    def __init__(self, only: tuple[str, ...] = ()) -> None:
+        self.only = only
+        self.me = 0
+
+    def sit(self, _world: Any, _encounter: Any, policy: Any) -> Any:
+        return policy
+
+    def called(self, _eid: int, _name: str) -> None: ...
+
+    def holds(self, actor: int) -> bool:
+        self.me = self.me or actor
+        return not self.only or actor == self.me
+
+    def offer(self, _actor: int, ways: list) -> int | None:
+        return next((i for i, w in enumerate(ways)
+                     if not self.only or w.what in self.only), None)
+
+    def rise(self) -> None: ...
+
+
 def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
     out: Result,
 ) -> None:
@@ -189492,8 +189519,13 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
              f"{[(o.what, o.skill, o.dc) for o in scene.obstacles]}")
 
     campaign = run_mod.begin(module, seed=7)
-    step = run_mod.step(campaign, module, record=False)
+    step = run_mod.step(campaign, module, record=False, seat=_Willing())
 
+    alone = run_mod.step(run_mod.begin(module, seed=7), module, record=False)
+    out.that(not alone.obstacle_rolls and not alone.standard_spenders
+             and not alone.obstacle_unreachable,
+             "the computer's heroes leave alone what the page gives nothing for, "
+             "and it costs them nothing (#1929)", f"{alone.obstacle_rolls}")
     rolled = step.obstacle_rolls
     out.that(bool(rolled),
              "**the checks are actually made in the fight** -- recorded on "
@@ -189521,7 +189553,7 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
     no_dc = mod.parse(fight([{"what": "a stuck grate", "skill": "athletics",
                               "action": "move"}]), Path("<driver>"))
     c2 = run_mod.begin(no_dc, seed=7)
-    s2 = run_mod.step(c2, no_dc, record=False)
+    s2 = run_mod.step(c2, no_dc, record=False, seat=_Willing())
     grate = [str(ln) for ln in s2.lines if "stuck grate" in str(ln)]
     out.that(grate and not any("DC 15" in ln for ln in grate),
              "THE CONTROL: an obstacle that prints NO DC is rolled against "
@@ -189540,7 +189572,7 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
     runs_at: dict[int, tuple[list[bool], bool, bool]] = {}
     for seed in SEEDS:
         c = run_mod.begin(module, seed=seed)
-        s = run_mod.step(c, module, record=False)
+        s = run_mod.step(c, module, record=False, seat=_Willing())
         rolls = [ok for _who, what, _s, ok in s.obstacle_rolls
                  if what == "a metal hatch"]
         b2b = any(rolls[i] and rolls[i + 1] for i in range(len(rolls) - 1))
@@ -189601,7 +189633,10 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
         primary=[{"skill": "thievery", "action": "standard"}]),
         Path("<driver>"))
     c3 = run_mod.begin(both, seed=7)
-    s3 = run_mod.step(c3, both, record=False)
+    # One hero is played by a person, who works at the obstacles. The bound is
+    # the computer's: a player may spend whoever they like.
+    s3 = run_mod.step(c3, both, record=False, seat=_Willing(
+        tuple(o["what"] for o in OBSTACLES)))
     by_round: dict[int, int] = {}
     for n in s3.challenge_standards:
         by_round[n] = by_round.get(n, 0) + 1
@@ -189653,7 +189688,9 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
              "action -- `_obstacle_try` runs before `take_turn`, so the "
              "creature still has its whole budget",
              f"{step.obstacle_unaffordable}")
-    out.that(s3.obstacle_unaffordable > 0,
+    c4 = run_mod.begin(both, seed=7)
+    s4 = run_mod.step(c4, both, record=False, seat=_Willing())
+    out.that(s4.obstacle_unaffordable > 0,
              "**but add a challenge that wants the same action and the "
              "obstacle IS refused** -- the challenge spends first, so the "
              "budget is gone and the check is not rolled free. This is the "
@@ -189661,7 +189698,7 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
              "firing, and it is the half of `#1841` that turned out to be "
              "observable: measured 0 against 2-4 over six seeds, which is "
              "a property and not a dice outcome",
-             f"{s3.obstacle_unaffordable} refusal(s) with a challenge, "
+             f"{s4.obstacle_unaffordable} refusal(s) with a challenge, "
              f"{step.obstacle_unaffordable} without")
 
     # -- and it belongs to a fight
@@ -189738,7 +189775,7 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     def played(obstacles: list[dict], seed: int = 7) -> tuple[set[str], int, list[str]]:
         module = mod.parse(fight(obstacles), Path("<driver>"))
         campaign = run_mod.begin(module, seed=seed)
-        step = run_mod.step(campaign, module, record=False)
+        step = run_mod.step(campaign, module, record=False, seat=_Willing())
         worked = {what for _who, what, _skill, _ok in step.obstacle_rolls}
         return (worked, step.obstacle_unreachable,
                 [str(ln) for ln in step.lines])
