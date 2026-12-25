@@ -851,24 +851,36 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
             now = answer.json()
             now["heroes"][2].update(hp=7, hp_max=30, surges=1)
             now["asking"] = {"slot": 1, "kind": "heir", "options": [
-                {"slot": 1, "name": "ada", "mini": None}, {"slot": 2, "name": "bo", "mini": None}],
+                {"slot": 1, "name": "ada", "mini": None}, {"slot": 2, "name": "bo", "mini": None},
+                {"make": 3}],
                 "prompt": "Your hero is dead. Who will you play now?"}
+            if sent[-1:] == [{"pick": 2}]:
+                now["asking"] = {"slot": 0, "kind": "hero", "prompt": "Make the hero.",
+                                 "options": [{"level": 3}]}
             route.fulfill(response=answer, json=now)
 
         mine = re.compile(rf"/api/story/{story}(/say)?$")
         page.route(mine, bereft)
         page.reload()
-        _became(page, lambda: doors.count() == 2)
+        _became(page, lambda: doors.count() == 3)
         said = doors.all_inner_texts()
-        if said:
-            doors.last.click()
-        check.that(len(said) == 2 and said[0].startswith("Ada\nUnhurt")
+        if len(said) == 3:
+            doors.nth(1).click()
+        check.that(len(said) == 3 and said[0].startswith("Ada\nUnhurt")
                    and said[1] == "Bo\n7 of 30 hit points, 1 healing surge."
+                   and said[2].startswith("Make a new hero\nLevel 3.")
                    and "hero is dead" in page.locator("#choosing-prompt").inner_text()
                    and _became(page, lambda: sent == [{"pick": 1}]),
-                   "a player whose hero is dead picks another by name and health",
+                   "a player whose hero is dead picks another by name and health, or makes one",
                    f"{said} {sent}")
+        page.reload()
+        _became(page, lambda: doors.count() == 3)
+        doors.last.click()
+        check.that(_became(page, lambda: page.url.endswith(f"/hero.html?story={story}")),
+                   "and one who makes a new hero is taken to the page for it",
+                   f"{page.url} {sent}")
         page.unroute_all(behavior="wait")
+        page.goto(f"{base}/story.html?story={story}")
 
 
 def _check_rests(page, check: Checks) -> None:  # noqa: ANN001

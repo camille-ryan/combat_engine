@@ -202,6 +202,9 @@ def reopen(story_id: str, *,
         elif (story.bereft or run_mod.owing(story.campaign) is not None
               or run_mod.ways_on(story.campaign, story.module)):
             story.gate.run(lambda: _between(story))
+            asked = story.gate.question
+            if raw["making"] and asked is not None and asked.kind == "heir":
+                story.gate.answer_free(len(asked.options) - 1)  # back to the hero maker
         STORIES[story_id] = story
         return story
 
@@ -327,6 +330,31 @@ def _brought_back(story: Story) -> bool:
     return False
 
 
+def _newcomer(story: Story, level: int) -> bool:
+    """A new hero of the player's, who joins the party where it stands. #2198.
+
+    They come with what a hero of that level has, and as far towards the next one as
+    whoever in the party has the least.
+    """
+    campaign = story.campaign
+    keep(story, making=True)
+    came = story.gate.ask_free(0, "hero", "Make the hero you will play now.",
+                               [{"level": level}])
+    if not isinstance(came, tavern.Comer):
+        keep(story)
+        return False
+    came.sheet.xp = max(came.sheet.xp, min(
+        s.xp for s in campaign.party.sheets if s.level == level and not s.down))
+    came.how = "made"
+    tavern.join(campaign, came)
+    campaign.told.remember(
+        came.who.name, f"{came.who.name} is new here, and joined the party after one of "
+        "them died.", where=campaign.scene or "")
+    story.seen(run_mod.Line(f"{came.who.name} joins the party. You play them from now on.",
+                            "note"), campaign.scene or "")
+    return True
+
+
 def _bereaved(story: Story) -> None:
     """What the death of the player's last hero does. Unsettled, nobody is asked
     anything and the computer plays the adventure to its end. #2197, #2198."""
@@ -348,8 +376,15 @@ def _bereaved(story: Story) -> None:
         left = [i for i, sheet in enumerate(campaign.party.sheets) if not sheet.down]
         shown = [{"slot": i, "name": campaign.persona(i).name,
                   "mini": face(campaign.party.sheets[i]).model_dump()} for i in left]
+        level = max(campaign.party.sheets[i].level for i in left)
         at = story.gate.ask_free(
-            left[0], "heir", "Your hero is dead. Who will you play now?", shown)
+            left[0], "heir", "Your hero is dead. Who will you play now?",
+            [*shown, {"make": level}])
+        if at == len(left):
+            if _newcomer(story, level):
+                story.bereft = False
+                keep(story)
+            continue
         if not isinstance(at, int) or not 0 <= at < len(left):
             continue
         campaign.control[left[at]] = "human"
@@ -601,7 +636,9 @@ def _heroes(campaign: Campaign) -> list[dict[str, Any]]:
     control = campaign.control
     return [{
         "name": (f"{campaign.personas[i].name}, {sheet.cls}"
-                 if i < len(campaign.personas) else sheet.cls),
+                 if i < len(campaign.personas)
+                 # One nobody named is called what they are.
+                 and campaign.personas[i].name.lower() != sheet.cls else sheet.cls),
         "yours": i < len(control) and control[i] == "human",
         "hp": sheet.hp,
         "hp_max": sheet.max_hp,
