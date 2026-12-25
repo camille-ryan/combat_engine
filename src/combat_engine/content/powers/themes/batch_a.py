@@ -85,6 +85,7 @@ from combat_engine.engine import (
     hits_me,
     my_check,
     power,
+    query,
     spread,
     targets_me,
 )
@@ -457,8 +458,10 @@ def p15895(c: Cast) -> None:
         if standing.by == c.ref:
             c.end_effect(standing, on=c.me, why="called again")
     plus = 2 if c.level >= 6 else 1
+    kind = c.chosen_option(c.ref)
+    shape = next((row[1] for row in query.conjurable_weapons() if row[0] == kind), "")
     hold = c.conjure_weapon(
-        enhancement=plus, crit=f"{plus}d8", until=When.ENCOUNTER,
+        shape=shape, enhancement=plus, crit=f"{plus}d8", until=When.ENCOUNTER,
     )
     if hold is not None:
         c.endable(hold, FREE)

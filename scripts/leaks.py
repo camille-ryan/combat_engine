@@ -472,8 +472,8 @@ def _type_words() -> set[str]:
     return out
 
 
-#: A name the build made from a theme's: `x7_872f0`, `x7_915f0b`. #2010.
-_MADE_FROM_A_THEME = re.compile(r"^(x7_\d+)f0[a-z]?$")
+#: A name the build made from a theme's: `x7_872f0`, `x7_915f0b`, `x7_872f5`. #2010.
+_MADE_FROM_A_THEME = re.compile(r"^(x7_\d+)f\d+[a-z]?$")
 
 
 def _components(names: dict, rules: set[str]) -> dict[str, list[str]]:
