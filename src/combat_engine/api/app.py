@@ -866,11 +866,10 @@ def create_story(body: NewStory | None = None) -> dict:
     ask = body or NewStory()
     try:
         made = story_mode.start(ask.module, seed=ask.seed, god=ask.god,
-                                heroes=ask.heroes, group=ask.group)
+                                heroes=ask.heroes, group=ask.group,
+                                scripted=ask.scripted, fights=ask.fights)
     except (OSError, ModuleError, SaveError) as exc:
         raise HTTPException(400, str(exc)) from exc
-    made.scripted = ask.scripted
-    made.by_hand_fights = ask.fights
     return story_mode.state(made)
 
 

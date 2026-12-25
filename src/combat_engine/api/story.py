@@ -203,7 +203,8 @@ _REOPENING = threading.Lock()
 
 
 def start(module_path: str, *, seed: int = 0, god: bool = False,
-          streaming: str = "", heroes: str = "ready", group: str = "") -> Story:
+          streaming: str = "", heroes: str = "ready", group: str = "",
+          scripted: bool = False, fights: bool = False) -> Story:
     """Open a module and stand a party up at its first scene.
 
     `heroes` is `ready` for a dealt party or `own` for the player's, which
@@ -220,7 +221,7 @@ def start(module_path: str, *, seed: int = 0, god: bool = False,
         ["human"] + ["ai"] * (len(campaign.party.sheets) - 1))
     made = Story(id=uuid.uuid4().hex[:12], module=module,
                  campaign=campaign, god=god, streaming=streaming, path=str(path),
-                 gathering=own, by_hand=own)
+                 gathering=own, by_hand=own, scripted=scripted, by_hand_fights=fights)
     if own:
         campaign.party, campaign.control = Party(), []
         if group:

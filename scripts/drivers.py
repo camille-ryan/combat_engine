@@ -104527,6 +104527,8 @@ def the_page_asks_which_door(out: Result) -> None:
         path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
                                     "start": "room-a", "scenes": rooms}))
 
+        nobody: Any = lambda _story: None  # noqa: E731
+
         def to_a_door(story: Any) -> dict[str, Any] | None:
             for _ in range(30):
                 now = wire.state(story)["asking"]
@@ -104538,10 +104540,17 @@ def the_page_asks_which_door(out: Result) -> None:
                     wire.say(story, "I look around.", "")
             return None
 
+        # Straight away, before anything is played: what the player asked for is kept.
+        fresh = wire.start(str(path), seed=5, scripted=True, fights=True)
+        del wire.STORIES[fresh.id]
+        opened = wire.reopen(fresh.id, director=nobody)
+        out.that(opened.by_hand_fights and opened.scripted,
+                 "a story opened again after a restart still lets the player fight",
+                 f"{opened.by_hand_fights} {opened.scripted}")
+
         before = wire.start(str(path), seed=5, god=True)
         question = to_a_door(before)
         del wire.STORIES[before.id]
-        nobody: Any = lambda _story: None  # noqa: E731
         after = wire.reopen(before.id, director=nobody)
         same = wire.state(after)["asking"]
         out.that(question is not None and same == question
