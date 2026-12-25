@@ -298,6 +298,12 @@ def play(
     # the seed"* -- the same argument applies to the party, which is as much
     # a part of this run's subject as the seed. `#1715` holds the gap the
     # drawn party exposed.
+    # A word nobody knows is answered, not a crash. #2171.
+    for path, body in (("/api/encounter", {"pcs": ["no-such-class"]}),
+                       ("/api/day", {"pcs": ["no-such-class"]}),
+                       ("/api/encounter", {"enemies": ["no-such-monster"]})):
+        code = server.post_status(path, {"level": 1, "seed": 3, **body})
+        check.that(code == 400, f"{path} says so when it does not know {body}", f"{code}")
     state = server.post(
         "/api/encounter",
         {"level": 1, "seed": 3, "pcs": ["fighter", "cleric", "rogue", "wizard"]},
