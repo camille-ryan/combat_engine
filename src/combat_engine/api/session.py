@@ -23,7 +23,7 @@ import threading
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any
 
 from combat_engine import story
 from combat_engine.engine import (
@@ -558,8 +558,9 @@ class Session:
         finally:
             self._theirs = False
 
-    #: A story's words between the events. A single fight has none.
-    told: ClassVar[list[tuple[int, str]]] = []
+    #: What a story said during the fight: after how many events, and the words. A
+    #: single fight has none.
+    told: list[tuple[int, str]] = field(default_factory=list)
 
     def settled(self) -> None:
         """A single fight only moves inside a request. A story's does not. #2161."""

@@ -104807,7 +104807,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                 return bool(frames) and frames[-1].startswith(":")
 
         async def listen() -> None:
-            async for frame in app_mod._stream(fight, 0, Reads()):  # type: ignore[arg-type]
+            page: Any = Reads()
+            async for frame in app_mod._stream(fight, 0, page):
                 frames.append(frame)
 
         frames: list[str] = []

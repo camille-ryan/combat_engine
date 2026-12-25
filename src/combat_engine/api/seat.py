@@ -46,8 +46,6 @@ class StoryFight(Session):
     over: bool = False
     #: True while the story plays and the player waits.
     playing: bool = True
-    #: What the story said during the fight: after how many events, and the words.
-    told: list[tuple[int, str]] = field(default_factory=list)
     _said: Any = None
     _baton: threading.Condition = field(default_factory=threading.Condition)
 
