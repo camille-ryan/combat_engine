@@ -87,6 +87,7 @@ let stream = null;
 let starts = 0;
 let lastSeq = -1;
 let lastNarration = -1;
+let lastTold = -1;
 let shownRound = null;
 let busy = false;
 // The newest state the server has sent, held back while the animator is
@@ -1522,6 +1523,17 @@ function connect() {
     }
   });
 
+  stream.addEventListener("told", (e) => {
+    try {
+      const { n, text } = JSON.parse(e.data);
+      if (n <= lastTold) return; // said again on a reconnect
+      lastTold = n;
+      appendLog(div("narration told", text));
+    } catch (err) {
+      console.warn("bad story line", err, e.data);
+    }
+  });
+
   stream.addEventListener("state", (e) => {
     try {
       commit(JSON.parse(e.data));
@@ -1693,7 +1705,7 @@ async function openEncounter(encounterId) {
     return;
   }
   lastSeq = -1;
-  lastNarration = -1;
+  lastNarration = lastTold = -1;
   shownRound = null;
   // Everything already in the log happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one
@@ -1785,7 +1797,7 @@ async function start(again = null) {
     return;
   }
   lastSeq = -1;
-  lastNarration = -1;
+  lastNarration = lastTold = -1;
   shownRound = null;
   // Everything already in the log happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one

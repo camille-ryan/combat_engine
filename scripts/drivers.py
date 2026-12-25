@@ -104430,11 +104430,15 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     Proved with a player who always picks what the computer would have. Then every
     event of the fight has to be the same, and anything that moved is a fault.
     """
+    import asyncio
+    import json
     from dataclasses import replace
     from unittest.mock import patch
 
+    from combat_engine.api import app as app_mod
     from combat_engine.api import render
     from combat_engine.api import seat as seat_mod
+    from combat_engine.api import session as session_mod
     from combat_engine.api import story as wire
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
@@ -104628,6 +104632,38 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             True, True, True, False],
                  "a no costs nothing, and a yes costs the action", f"{asks}"[-200:])
         wire.say(story, "", "", 1)
+
+        class Reads:
+            """A page that listens until it has caught up."""
+
+            async def is_disconnected(self) -> bool:
+                return bool(frames) and frames[-1].startswith(":")
+
+        async def listen() -> None:
+            async for frame in app_mod._stream(fight, 0, Reads()):  # type: ignore[arg-type]
+                frames.append(frame)
+
+        frames: list[str] = []
+        asyncio.run(listen())
+        kinds_of = [f.split("event: ")[1].split("\n")[0] for f in frames if "event: " in f]
+        heard = [json.loads(f.split("data: ")[1])["text"] for f in frames if "event: told" in f]
+        first, last = (kinds_of.index("told"),
+                       len(kinds_of) - 1 - kinds_of[::-1].index("told")) if heard else (0, 0)
+        out.that(any("gate" in h for h in heard) and len(heard) == len(fight.told)
+                 and "encounter_event" in kinds_of[first:last],
+                 "the board's log has the story's lines, once each, among the blows",
+                 f"{heard} {first} {last} {len(kinds_of)}")
+
+        # Somebody else's fight, while this one waits for its player.
+        waits = begun("cellar", (0,))
+        waits.by_hand_fights = True
+        wire.advance(waits)
+        other = played("loft", (1, 2))
+        single = session_mod.Session.create(seed=3)
+        out.that(waits.gate.busy and other["fight"].over and bool(single.options()),
+                 "a story that waits for its player holds up no other fight",
+                 f"{waits.gate.busy} {other['fight'].over}")
+        wire.say(waits, "", "", 1)
 
         half = played("cellar", (0,), stop=3)
         out.that(half["fight"].over and half["after"] is None

@@ -293,9 +293,24 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
         }
         return f"event: narration\ndata: {json.dumps(payload)}\n\n"
 
+    said = 0
+
+    def lines(upto: int) -> list[str]:
+        """The story's lines from before that event, after the sentence in hand."""
+        nonlocal said
+        out: list[str] = []
+        while said < len(session.told) and session.told[said][0] <= upto:
+            out += [f for f in [sentence()] if f]
+            payload = {"n": said, "text": session.told[said][1]}
+            out.append(f"event: told\ndata: {json.dumps(payload)}\n\n")
+            said += 1
+        return out
+
     while True:
         if await request.is_disconnected():
             return
+        for frame in lines(cursor):
+            yield frame
         log = session.world.bus.log
         if cursor >= len(log):
             # Caught up. Close whatever sentence is open, so the last thing
@@ -318,6 +333,8 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
             # never reaches network idle.
             if await request.is_disconnected():
                 return
+            for frame in lines(cursor):
+                yield frame
             event = log[cursor]
             cursor += 1
             if span and render.starts_span(event):

@@ -414,6 +414,11 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
 
     seat = Seat(story) if story.by_hand_fights else None
 
+    def narrate(line: run_mod.Line) -> None:
+        story.seen(line, scene)
+        if seat is not None:
+            seat.tell(story.lines[-1]["text"])
+
     def body() -> None:
         try:
             played()
@@ -447,7 +452,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             choose=_chooser(story),
             may_end=may_end,
             watch=watch,
-            narrate=lambda line: story.seen(line, scene),
+            narrate=narrate,
             held=held,
             owe=True,
         )
