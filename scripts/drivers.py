@@ -152678,6 +152678,40 @@ def a_page_s_list_of_foes_is_read_whole(out: Result) -> None:
         "something was read",
     )
 
+    cards = ("Mill Hands, Level 9 Encounter (XP 950)\n3 Mill Hands (H)\nLevel 2 Brute\n"
+             "Brannick (B) Level 4 Elite Soldier (Leader)\nYard Dog Level 1 Minion\n"
+             "Wat, Miller\u2019s Man Level 3 Lurker\nTam, Miller\u2019s Man Level 5 Skirmisher\n"
+             "The Mill Hand is a Level of its own.\nCave Wolf Level 6 Skirmisher\n")
+
+    def card(name: str, **more: Any) -> tuple:
+        got = intake.carded({"count": 1, "name": name, **more}, cards)
+        return got.get("level"), got.get("role"), got.get("rank")
+
+    out.that(card("mill hands") == (2, "brute", None),
+             "the level and the role come off a creature's own card, on the line "
+             "below its name too, and not off the whole fight's", f"{card('mill hands')}")
+    out.that(card("Brannick, mill boss") == (4, "soldier", "elite")
+             and card("yard dogs") == (1, None, "minion")
+             and card("cave wolves") == (6, "skirmisher", None),
+             "a rank as well, whatever stands after the name, one or many",
+             f"{card('Brannick, mill boss')}, {card('yard dogs')}, {card('cave wolves')}")
+    out.that(card("Tam, Miller's Man")[0] == 5 and card("Ned, Miller's Man")[0] is None,
+             "two who share the second half of a name are not each other",
+             str([card(f"{n}, Miller's Man") for n in ("Tam", "Ned")]))
+    out.that(card("mill hands", role="lurker", level=7)[:2] == (7, "lurker")
+             and card("heron") == (None, None, None),
+             "what is already known stays, and no card gives nothing",
+             f"{card('mill hands', role='lurker', level=7)}, {card('heron')}")
+    from unittest.mock import patch
+    with patch.object(intake, "page_text", lambda *_a: "The Mill\nSetup\n3 mill hands  (H)\n"
+                      "Brannick (B)\nThe hands sleep until\nnoon.\n" + cards), \
+            patch.object(intake, "read_aloud_for", lambda *_a: ""):
+        made, _ = intake.enrich_scene("probeC", {"id": "a", "name": "A", "kind": "roleplay",
+                                                 "_pages": "1-1"}, classify=lambda _b: "combat")
+    out.that([(f["count"], f.get("level"), f.get("rank")) for f in made.get("foes", [])]
+             == [(3, 2, None), (1, 4, "elite")],
+             "and the importer writes them into the fight", f"{made.get('foes')}")
+
 
 def an_extended_rest_is_once_per_day_and_a_refusal_is_printed(
     out: Result,
