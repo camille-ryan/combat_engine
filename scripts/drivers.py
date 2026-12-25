@@ -106599,7 +106599,7 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
         and len(list(world.each(Zone))) == before
     spot = min(next(iter(dg._spots(  # the same draw `lay` made
         world, made, Random("3:dangers"),
-        {world.need(e, Position).square for e in combatants(world)}))))
+        {world.need(e, Position).square for e in combatants(world)})))[1])
     stand(world, me, (spot[0] + 1, spot[1]))
     costs = []
     for step_ in (spot, (spot[0] + 1, spot[1]), spot):
@@ -107079,6 +107079,108 @@ def the_party_can_shut_the_way_in(out: Result) -> None:
             pass
     out.that(not let, "one that could not work is refused when the module loads",
              f"let through: {let}")
+
+
+def a_thing_that_fire_sets_off(out: Result) -> None:
+    """A danger that is `lit`, and one that `smokes`. #2178.
+
+    From one printed page: a table does nothing until a fire attack's area
+    takes it in. Then the squares above and next to it are lightly obscured,
+    and whoever starts a turn in one takes 3 poison damage.
+    """
+    from combat_engine.engine import use
+    from combat_engine.engine.components import Health, Side
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.grid import spread
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import combatants
+    from combat_engine.engine.types import Light, Team
+    from combat_engine.engine.zones import Zone
+    from combat_engine.story import danger as dg
+
+    TABLE = {"name": "a table", "says": "Books and bottles.", "when": ["start"],
+             "size": 1, "beside": 1, "damage": "3", "type": "poison", "lit": "fire",
+             "smokes": True}
+    FIRE, COLD = "p16233", "p16232"
+
+    def laid(ref: str = FIRE, **over: Any) -> tuple[Any, int, int, tuple[int, int]]:
+        world, me, _ = _board(ref)
+        foe = next(e for e in combatants(world) if world.need(e, Side).team is Team.ENEMY)
+        for eid in list(combatants(world)):
+            if eid not in (me, foe):
+                world.despawn(eid)
+        for eid, _zone in list(world.each(Zone)):
+            world.zones.end(eid)
+        why: list[str] = []
+        made = dg.read({k: v for k, v in (TABLE | over).items() if v is not None}, "x", why)
+        zones = dg.lay(world, (made,), 3) if made else []
+        if not zones:
+            raise AssertionError(f"no table on the board: {why}")
+        at = min(world.need(zones[0], Zone).squares)
+        world.need(me, Health).hp = world.need(me, Health).max_hp = 200
+        return world, me, foe, at
+
+    def fog(world: Any) -> list[Any]:
+        return [z for _e, z in world.each(Zone) if z.obscured]
+
+    def begins(world: Any, who: int, square: tuple[int, int]) -> int:
+        place(world, who, square)
+        world.zones.refresh()
+        world.round += 1
+        world.need(who, Health).temp = 0
+        before = world.need(who, Health).hp
+        world.bus.emit(TurnStart(actor=who, round=world.round))
+        return before - world.need(who, Health).hp
+
+    def blast(world: Any, me: int, foe: int, at: tuple[int, int], ref: str, off: int) -> None:
+        """A real spell, its middle `off` squares from the table."""
+        place(world, me, (at[0], at[1] + 6 if at[1] < 8 else at[1] - 6))
+        spot = (at[0] + (off if at[0] < 12 else -off), at[1])
+        place(world, foe, spot)
+        if not use(world, me, ref, targets=[foe], origin=spot, spend=False):
+            raise AssertionError(f"{ref} could not be used")
+        for eid, zone in list(world.each(Zone)):
+            if zone.label != TABLE["name"]:
+                world.zones.end(eid)        # what the spell itself left behind
+
+    world, me, foe, at = laid()
+    before = begins(world, me, at)
+    quiet = [z.squares for _e, z in world.each(Zone)]
+    out.that(before == 0 and quiet == [{at}] and not fog(world),
+             "until it is lit it is a thing on the map that hurts nobody", f"{before} {quiet}")
+    chill, mage, target, there = laid(COLD)
+    blast(chill, mage, target, there, COLD, 1)
+    out.that(not fog(chill), "cold over it does nothing")
+    blast(world, me, foe, at, FIRE, 4)
+    out.that(not fog(world), "nor fire that falls short of it")
+    blast(world, me, foe, at, FIRE, 1)
+    after = fog(world)
+    ring = spread(frozenset([at]), 1)
+    out.that(len(after) == 1 and after[0].squares == ring and after[0].obscured == Light.DIM
+             and len(list(world.each(Zone))) == 1,
+             "a fire spell over it, and fog lies on it and all round it", f"{after}")
+    side = next(sq for sq in sorted(ring) if sq != at and world.grid.occupant(sq) is None)
+    within, outside = begins(world, me, side), begins(world, me, (at[0], at[1] - 3))
+    out.that(within == 3 and outside == 0,
+             "starting a turn in it is 3 poison, and outside it nothing",
+             f"{within} {outside}")
+    blast(world, me, foe, at, FIRE, 1)
+    out.that(len(fog(world)) == 1, "a second fire makes no second fog")
+    plain, who, _f, spot = laid(lit=None, smokes=None)
+    out.that(begins(plain, who, spot) == 3 and not fog(plain),
+             "one that needs no lighting hurts from the start, and clears the air")
+
+    def refused(**over: Any) -> str:
+        why: list[str] = []
+        made = dg.read({k: v for k, v in (TABLE | over).items() if v is not None}, "x", why)
+        return "" if made else " ".join(why)
+    bad = [refused(lit="matches"), refused(lit="untyped"), refused(size=0, beside=0),
+           refused(once=True), refused(quenched=True),
+           refused(lit=None, hidden=True, once=True, when=["enter"], beside=0)]
+    out.that(all(w in b for w, b in zip(
+                 ("'matches'", "'untyped'", "has to be 'lit'", "has to be 'lit'",
+                  "has to be 'lit'", "cannot smoke"), bad, strict=True)) and not refused(),
+             "one that could not be played is refused", f"{bad}")
 
 
 def a_river_carries_whoever_is_in_it(out: Result) -> None:
@@ -192380,6 +192482,10 @@ DRIVERS = {
     "shut_the_way_in": (
         the_party_can_shut_the_way_in,
         "a hero can stop a line of arrivals the way the page says (#2018)",
+    ),
+    "set_alight": (
+        a_thing_that_fire_sets_off,
+        "a thing does nothing until fire touches it, and then its fog hurts (#2178)",
     ),
     "river": (
         a_river_carries_whoever_is_in_it,

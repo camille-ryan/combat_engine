@@ -24,16 +24,25 @@ from random import Random
 from typing import Any
 
 from combat_engine.engine.components import Ident, Movement, Position, Side
+from combat_engine.engine.dsl import get, keywords_of
 from combat_engine.engine.durations import When
 from combat_engine.engine.ecs import World
-from combat_engine.engine.events import EnterSquare, TurnEnd, TurnStart, ZoneEntered
+from combat_engine.engine.events import EnterSquare, PowerUsed, TurnEnd, TurnStart, ZoneEntered
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.movement import forced, place
 from combat_engine.engine.query import alive, combatants, kinds_of, squares
 from combat_engine.engine.resolve import attack, deal_damage
 from combat_engine.engine.rng import dice_or_flat
 from combat_engine.engine.skills import SKILLS, check
-from combat_engine.engine.types import Condition, DamageType, Defense, Forced, Team
+from combat_engine.engine.types import (
+    Condition,
+    DamageType,
+    Defense,
+    Forced,
+    Keyword,
+    Light,
+    Team,
+)
 from combat_engine.engine.zones import Harm, Zone
 
 from .objective import POSITIONS, area
@@ -106,11 +115,16 @@ class Danger:
     #: The damage of being carried over its last square: a waterfall. Whoever
     #: goes over comes to rest beside the water, for the map has no floor below.
     falls: str = ""
+    #: A sort of damage: harmless until the area of such an attack touches the
+    #: thing itself, and then it hurts wherever it reaches. #2178.
+    lit: str = ""
+    #: Fog or smoke: its squares are lightly obscured.
+    smokes: bool = False
 
 
 _WORDS = ("name", "says", "position", "against", "damage", "type", "until", "follows",
-          "skill", "toward", "falls")
-_FLAGS = ("half", "prone", "once", "hidden", "quenched")
+          "skill", "toward", "falls", "lit")
+_FLAGS = ("half", "prone", "once", "hidden", "quenched", "smokes")
 _COUNTS = ("size", "count", "beside", "ongoing", "push", "near",
            "dc", "drift")
 _LISTS = ("when", "leaves", "spares")
@@ -212,19 +226,27 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
         bad("'drift' and 'toward' go together")
     if made.falls and not made.drift:
         bad("'falls' is for water that carries: it needs 'drift'")
+    if (made.lit and made.lit not in KINDS) or made.lit == "untyped":
+        bad(f"lit {made.lit!r} is not a sort of damage")
+    if made.lit and (not made.size or made.once or made.hidden or made.quenched):
+        bad("one that has to be 'lit' is a thing with a 'size', seen from the "
+            "start, and nothing here puts it out")
+    if made.hidden and made.smokes:
+        bad("a hidden one cannot smoke")
     return made if len(problems) == before else None
 
 
 def _spots(world: World, danger: Danger, pick: Random,
-           taken: set[tuple[int, int]]) -> list[frozenset[tuple[int, int]]]:
-    """The squares of each one, off everybody and off each other."""
+           taken: set[tuple[int, int]],
+           ) -> list[tuple[frozenset[tuple[int, int]], frozenset[tuple[int, int]]]]:
+    """Each one: its own squares, and those it reaches. Off everybody and each other."""
     wide, high = world.grid.width, world.grid.height
     floor = frozenset((x, y) for x in range(wide) for y in range(high)
                       ) - world.grid.blocking
     room = floor if danger.position == EVERYWHERE else (
         area(world, danger.position) & floor)
     if not danger.size:
-        return [room] if room else []
+        return [(room, room)] if room else []
     out = []
     n = range(danger.size)
     for _ in range(danger.count):
@@ -235,8 +257,8 @@ def _spots(world: World, danger: Danger, pick: Random,
         if not fits:
             break
         chosen = pick.choice(fits)
-        out.append(spread(chosen, danger.beside) & floor)
-        taken |= spread(out[-1], 1)
+        out.append((chosen, spread(chosen, danger.beside) & floor))
+        taken |= spread(out[-1][1], 1)
     return out
 
 
@@ -249,14 +271,35 @@ def lay(world: World, dangers: tuple[Danger, ...], seed: int,
     for danger in dangers:
         if danger.follows:
             carry = [e for e in combatants(world) if named(e).lower() == danger.follows]
-            spots = [frozenset(sq for e in carry for sq in squares(world, e))]
+            under = frozenset(sq for e in carry for sq in squares(world, e))
+            spots = [(under, under)]
         else:
             carry, spots = [], _spots(world, danger, pick, taken)
-        for spot in filter(None, spots):
-            out.append(_arm(world, danger, spot, named))
+        for thing, spot in spots:
+            if not spot:
+                continue
+            out.append(_wait(world, danger, thing, spot, named) if danger.lit
+                       else _arm(world, danger, spot, named))
             if carry:
                 _spreads(world, danger, out[-1], named, pick)
     return out
+
+
+def _wait(world: World, danger: Danger, thing: frozenset[tuple[int, int]],
+          spot: frozenset[tuple[int, int]], named: Callable[[int], str]) -> int:
+    """A thing that does nothing until it is set off. It is on the map as it is."""
+    zone = world.zones.create(0, danger.name, thing, When.ENCOUNTER)
+
+    def touched(ev: PowerUsed) -> None:
+        power = get(ev.power)
+        if (power is None or not ev.area & thing or world.get(zone, Zone) is None
+                or Keyword(danger.lit) not in keywords_of(world, ev.actor, power)):
+            return
+        world.zones.end(zone)
+        _arm(world, danger, spot, named)
+
+    world.bus.on(PowerUsed, touched)
+    return zone
 
 
 def _spreads(world: World, danger: Danger, zone: int,
@@ -286,7 +329,8 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
     if danger.hidden:
         zone = world.spawn(Ident(ref=f"z:{danger.name}"))
     else:
-        zone = world.zones.create(0, danger.name, spot, When.ENCOUNTER)
+        zone = world.zones.create(0, danger.name, spot, When.ENCOUNTER,
+                                  obscured=Light.DIM if danger.smokes else "")
         held = world.need(zone, Zone)
         # Set after it is made: given to `create`, the zone would burn as well.
         # "0" says it harms, for one that only dazes: the AI steers by this.
