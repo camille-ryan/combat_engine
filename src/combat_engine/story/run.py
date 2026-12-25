@@ -85,6 +85,7 @@ from . import (
     over_the_wall,
     pillars_of,
     plain,
+    raising,
     reached,
     tension,
     treasure,
@@ -520,6 +521,8 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         aftermath="",
         # Each names a scene of the book, or counts its scenes.
         camps=[], uneasy="", unquiet={}, due={}, put_off="", fork="",
+        # The time between two adventures is longer than the dead can wait.
+        dead=[],
     )
 
 
@@ -5253,6 +5256,13 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
         return made
     if night and here.asleep:
         made.say(here.asleep, "scene")
+    _sleep(campaign, module, here, made, night=night)
+    return made
+
+
+def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
+           night: bool) -> None:
+    """What a rest gives back, and the night it takes."""
     cost = poor_night(campaign, here) if night else 0
     if night:
         _out_of_the_cold(campaign, here, made)
@@ -5282,6 +5292,36 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
                  "The party takes a short rest, and patches itself up.")
     if night:
         _lose_to_time(campaign, module, made)
+
+
+def bring_back(campaign: Campaign, module: Module, at: int) -> Step:
+    """The party has a dead hero back: `at` is a place in `raising.offers`. #2201.
+
+    It takes eight hours, so the party sleeps while it is done, wherever it is:
+    they carry the body somewhere quiet first. If they have slept today already
+    the night passes and gives them nothing more. Raises `ValueError` with the
+    reason if it cannot be done.
+    """
+    here = next((module.scenes[s] for s in reversed(campaign.visited)
+                 if s in module.scenes), module.scenes[module.start])
+    made = Step(scene=here)
+    cost, slept = raising.price(), _already_rested(campaign, module)
+    slot = raising.back_in(campaign, at)
+    name = _who(campaign, slot)
+    made.say(f"{name} is back: {cost} gp and a scroll, and -1 for "
+             f"{raising.WEAK_FOR} milestones.", "scene",
+             f"The party carries {name} somewhere quiet and works through the "
+             f"night. It costs {cost} gold and uses up the scroll. By morning {name} "
+             "opens their eyes.")
+    campaign.told.remember(
+        name, f"{name} died, and the party brought them back to life.",
+        where=campaign.scene or here.id)
+    campaign.camps.append([len(campaign.visited), 1])
+    if slept:
+        campaign.rests += 1
+        _lose_to_time(campaign, module, made)
+    else:
+        _sleep(campaign, module, here, made, night=True)
     return made
 
 
@@ -5324,6 +5364,15 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
             or module.scene(campaign.scene).kind == "rest":
         return
     outcome = made.outcome
+    # With no player to ask, the party does it as soon as it can. #2201.
+    if not before and "human" not in {
+            *(campaign.controls(i) for i in range(len(campaign.party.sheets))),
+            *(d.control for d in campaign.dead)}:
+        while (at := next((o["at"] for o in raising.offers(campaign) if o["ask"]),
+                          None)) is not None and not campaign.ended:
+            made.lines += bring_back(campaign, module, at).lines
+        if campaign.finished:
+            return
     slept = False
     if wants == "night":
         slept = rest(campaign, module, night=True, made=made).outcome != "refused"
@@ -5729,8 +5778,11 @@ def step(
     before = campaign.milestones
     campaign.encounters += scene.counts_toward(module.party_level)
     if campaign.milestones > before:
-        for sheet in campaign.party.sheets:
+        for i, sheet in enumerate(campaign.party.sheets):
             sheet.action_points += campaign.milestones - before
+            was, sheet.weak = sheet.weak, max(0, sheet.weak - campaign.milestones + before)
+            if was and not sheet.weak:
+                made.say(f"{_who(campaign, i)} is no longer weak from being dead.", "note")
         made.say(
             f"Milestone {campaign.milestones}: an action point each, "
             f"{campaign.encounters} encounters since the last extended rest.",
