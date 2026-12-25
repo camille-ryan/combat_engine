@@ -154917,7 +154917,7 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     out.that(arms_for(world, me, row) == (bow.ref, knife.ref),
              "and one that asks for something else of the hands refuses neither")
 
-    sword = chargen.SHORTSWORD
+    sword = replace(chargen.SHORTSWORD, damage="1d10")
     gear.weapons.append(sword)
     gear.stowed = {knife.ref}
     blast = get("p1481")
@@ -154944,6 +154944,11 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     swing, throw = slot(0, ""), slot(1, knife.ref)
     out.that(mind.score(world, enc, me, swing) > mind.score(world, enc, me, throw),
              "**beside a foe it swings the dagger**, since a throw gives a free swing")
+    sees = [mind.weighed(world, enc, me, a) for a in (swing, throw)]
+    out.that([bool(f.get("provokes_now")) for f in sees] == [False, True]
+             and [bool(f.get("threat_conceded")) for f in sees] == [False, True],
+             "and both counts of that free swing know the throw from the swing",
+             f"{[(f.get('provokes_now'), f.get('threat_conceded')) for f in sees]}")
     place(world, foe, (8, 5))
 
     spare = replace(knife, ref="w:drivers-spare")

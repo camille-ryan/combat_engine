@@ -4120,8 +4120,6 @@ class Gear:
         `ranged` alone is silent about a net or a dagger, and a caller falling
         back to `main` had the net in one hand rolling the sword in the other.
         """
-        if self.aiming and self.aiming in [w.ref for w in self.swingable]:
-            return self._shoots()[0]
         main = self.main
         return self.ranged or (main if main is not None and main.thrown
                                else self.thrown)
