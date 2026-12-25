@@ -73,6 +73,10 @@ RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
 
 
+def _squares(some: list) -> str:
+    return f"{len(some)} square{'' if len(some) == 1 else 's'}"
+
+
 def _wet(world: Any) -> bool:
     return "aquatic" in getattr(world, "terrain", ())
 
@@ -183,7 +187,8 @@ def board(session: Session) -> dto.BoardDTO:
                 owner=wire.id(zone.owner),
                 squares=sorted(zone.squares),
                 label=wire.power(zone.label),
-                does=session.dangers.get(zone.label) or printed_rules(zone.label),
+                does=(session.dangers.get(zone.label)
+                      or printed_rules(zone.label.removesuffix(" aura"))),
             )
             for eid, zone in world.each(Zone)
         ],
@@ -1685,8 +1690,10 @@ def narrate_span(session: Session, events: list[Event],
                 f"{_name(session, d['actor'])} "
                 + ("saves" if d["saved"] else f"fails a save ({d['natural']})")
             )
-        elif kind == "ZoneCreated" and d["label"] not in session.dangers:
-            lines.append(f"{wire.power(d['label'])} covers {len(d['squares'])} squares")
+        # An aura goes where its owner goes: how many squares it has says nothing.
+        elif kind == "ZoneCreated" and d["label"] not in session.dangers and not (
+                (zone := session.world.get(d["zone"], Zone)) is not None and zone.aura):
+            lines.append(f"{wire.power(d['label'])} covers {_squares(d['squares'])}")
         elif kind == "MoveEnd":
             lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
@@ -1795,7 +1802,7 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "OpportunityWindow":
         return f"{who('actor')} gets an opportunity attack on {who('provoker')}"
     if kind == "ZoneCreated":
-        return f"{wire.power(d['label'])} covers {len(d['squares'])} squares"
+        return f"{wire.power(d['label'])} covers {_squares(d['squares'])}"
     if kind == "EffectExpired":
         return f"{who('actor')}: {_effect_name(wire, d['what'])} ends ({wire.in_text(d['why'])})"
     if kind == "Note":

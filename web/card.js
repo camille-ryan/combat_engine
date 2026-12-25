@@ -236,7 +236,6 @@ export function zoneCard(zone, ownerLabel) {
   card.appendChild(head);
   if (ownerLabel) card.appendChild(div("card-lead", ownerLabel));
   if (zone.does) card.appendChild(div("card-does", zone.does));
-  card.appendChild(div("card-kind", `${(zone.squares || []).length} squares`));
   return card;
 }
 

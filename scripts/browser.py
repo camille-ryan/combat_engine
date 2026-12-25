@@ -4259,6 +4259,12 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
     out = [w[1] for w in _bar_icons(page) if not w[0]]
     check.that(any("Basic Attack" in w for w in out),
                "a hero with only a plain attack has it on the bar", str(out))
+    drawn = page.evaluate("""async () => {
+        const { drawBar } = await import("./bar.js"), box = document.createElement("div");
+        drawBar(box, { entries: [], spent: [], onLight() {}, choices: {
+            prompt: "Attack?", answers: [{ label: "Yes" }, { label: "No" }] } });
+        return [...box.children].map(n => n.className); }""")
+    check.that(drawn == ["bar-choices"], "under a question there is no empty box", str(drawn))
 
 
 def _check_bar_waits(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001

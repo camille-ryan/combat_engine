@@ -888,7 +888,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     (board.zones || []).forEach((zone, i) => {
       const squares = onBoard(zone.squares, board);
       const colour = ZONES[sorts.indexOf(sort(zone)) % ZONES.length];
-      const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: 0.24, roughness: 0.2, depthWrite: false });
+      // One that takes most of the room would hide the map. Its rim and its card are enough.
+      const vast = squares.length * 2 > board.width * board.height;
+      const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: vast ? 0.05 : 0.24, roughness: 0.2, depthWrite: false });
       const rim = new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.5 });
       const lift = 0.012 + i * 0.006;
       for (const sq of squares) {

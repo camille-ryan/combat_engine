@@ -104675,9 +104675,11 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     from combat_engine.api import render
     from combat_engine.api.dangers import gate
     from combat_engine.api.session import Session
+    from combat_engine.api.wire import printed_rules
     from combat_engine.engine.actions import Action
     from combat_engine.engine.components import Mod, Movement, Side, Team
     from combat_engine.engine.durations import When
+    from combat_engine.engine.events import ZoneCreated
     from combat_engine.engine.movement import swim_dc
     from combat_engine.engine.types import ActionType, Defense, Relation
     from combat_engine.story.bars import Bars
@@ -104731,6 +104733,20 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     out.that(asked == ["frighten a foe into giving up",
                        f"hang up {wire.power('i1321x1')}, still lit"],
              "a button says what it does", str(asked))
+
+    # A row may call its aura by its ref and the word.
+    aura = world.zones.aura(foe, "p1395 aura", 10)
+    seen = next(z for z in render.board(fight).zones if z.id == wire.zone(aura))
+    born = [e for e in world.bus.log if isinstance(e, ZoneCreated) and e.zone == aura]
+    still = world.zones.create(foe, "p1395", {(1, 1)}, When.ENCOUNTER)
+    laid = [e for e in world.bus.log if isinstance(e, ZoneCreated) and e.zone == still]
+    told = [render.narrate_span(fight, many) for many in (born, laid)]
+    out.that(seen.label == name and seen.does == printed_rules("p1395") and len(born) == 1
+             and told == ["", f"{name} covers 1 square"],
+             "an aura goes by its name, and the log does not count its squares",
+             f"{seen.label} {told}")
+    world.zones.end(aura)
+    world.zones.end(still)
 
     # In deep water the page says so, and why a hero who failed to swim stays put.
     hero = next(e for e in heroes if fight.current == e)

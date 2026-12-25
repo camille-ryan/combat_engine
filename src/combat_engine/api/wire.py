@@ -271,6 +271,7 @@ class Wire:
         this method gets a name instead of a ref -- the event log and the
         option label included, which is where `i3152p1` was showing up.
         """
+        ref = ref.removesuffix(" aura")  # some rows name their aura so
         if not self.show_names:
             return ref
         entry = localisation().get(ref) or {}
