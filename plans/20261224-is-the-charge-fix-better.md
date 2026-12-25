@@ -128,6 +128,7 @@ take 3.5, so theirs is played again.
 
 * **300 monster moments**, 10 plays each way, on the same two AIs. The only change to the
   game is the fix for #2193. New seeds, from 50,000,000. None are added afterwards.
+* It uses a kept copy of the old database, 719ae719, so that nothing else has moved.
 * It runs on the desktop, after the new price days (#314).
 * **The same words as before**: better or worse is outside the range, anything else is
   "can't tell".

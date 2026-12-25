@@ -86,6 +86,9 @@ used, and neither can the check they passed.
 * **New seeds**: from 48,000,000, and the 500 from 49,000,000. None are added afterwards.
 * **What plays**: the code that is going live, with the AI that comes out of the odds days
   (`plans/20261224-the-odds.md`). The commit is written here before the start.
+* **A new database too.** Twelve monsters get back a printed "resist all" that the import
+  had dropped (#2083). The first 3,000 days had database 719ae719. So if a price moves, it
+  can be from the dead heroes, the monsters, or the AI, and this run can't say which.
 * **It also counts** the days where a hero who died is back in the next fight, and those
   where the dead are counted wrong. Both must be 0, or the prices are not read.
 
