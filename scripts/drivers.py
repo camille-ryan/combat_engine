@@ -104070,6 +104070,178 @@ def the_party_can_shut_the_way_in(out: Result) -> None:
              f"let through: {let}")
 
 
+def a_rest_is_broken_by_the_pages_table(out: Result) -> None:
+    """`Module.unquiet`. #2029.
+
+    From one printed page: each rest there throws a d20, and from 11 up
+    something happens. Each thing happens once, and one that has is thrown
+    again. A quiet rest adds 2 to the next throw, until something happens. The
+    rest it breaks gives nothing.
+    """
+    import json as js
+    from collections import Counter
+    from dataclasses import replace
+
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+    from combat_engine.story import unquiet as un
+    from combat_engine.story.save import Campaign
+
+    # -- the table alone ----------------------------------------------------
+    TWO = un.Unquiet(where=("a",), add=2, events=(
+        un.Event(11, "A wail."), un.Event(16, "A beast.", "beast")))
+
+    def throws(table: Any, seed: int, times: int, **over: Any) -> list[tuple]:
+        kept: dict[str, Any] = {}
+        how = {"night": False, "been": [], "seed": seed} | over
+        return [un.throw(table, kept, "a", **how) for _ in range(times)]
+
+    first = Counter(throws(TWO, seed, 1)[0][0] for seed in range(2000))
+    out.that(all(abs(first[e] / 2000 - want) < 0.04 for e, want in (
+                 (None, 0.5), (TWO.events[0], 0.25), (TWO.events[1], 0.25))),
+             "the first throw is quiet up to 10, and each line comes up as "
+             "often as the page's numbers say", f"{first}")
+    rows = [throws(TWO, seed, 30) for seed in range(200)]
+    out.that(all(sorted(e.least for e, _n in row if e) == [11, 16] for row in rows),
+             "each thing happens, and happens once", "")
+    out.that(max(n for row in rows for _e, n in row[:2]) == 22
+             and all(n <= 20 + 2 * i for row in rows for i, (_e, n) in enumerate(row)),
+             "a quiet rest adds two to the next throw", "")
+    after = [row[i + 1][1] for row in rows for i in range(3)
+             if row[i][0] and not any(e for e, _n in row[:i])]
+    out.that(after and max(after) <= 20, "and that is gone once something happens",
+             f"{max(after)}")
+    out.that(throws(TWO, 1, 1, been=["z"]) != [(None, 0)]
+             and throws(replace(TWO, where=("b",)), 1, 1) == [(None, 0)]
+             and throws(replace(TWO, night=True), 1, 1) == [(None, 0)]
+             and throws(replace(TWO, night=True), 1, 1, night=True) != [(None, 0)]
+             and throws(replace(TWO, after=("z",)), 1, 1) == [(None, 0)]
+             and throws(replace(TWO, after=("z", "y")), 1, 1, been=["z"]) != [(None, 0)],
+             "nothing is thrown elsewhere, by day where only nights count, or "
+             "before anybody knows the party is there", "")
+
+    out.that(un.throw(TWO, {}, "beast", night=False, been=[], seed=1)[1] > 0,
+             "a rest taken where the thing happened is in the same place")
+
+    # -- in play ------------------------------------------------------------
+    def talk(sid: str, *exits: str, **over: Any) -> dict:
+        return {"id": sid, "kind": "roleplay", "exits": list(exits)} | over
+
+    def start(table: Any, *more: dict, **top: Any) -> tuple[Any, Any]:
+        m = mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "a",
+            "scenes": [talk("a", "b"), talk("b", "c"), talk("c"), *more,
+                       *([talk("beast", sets="It leaps.")]
+                         if '"beast"' in js.dumps(table) else [])],
+            "unquiet": [table], **top}, "p")
+        c = Campaign(module="p", seed=5, scene="a", party=Party.of(PARTY[:4], 3, seed=5))
+        run_mod.step(c, m, record=False, god=True)
+        for sheet in c.party.sheets:
+            sheet.hp, sheet.max_hp, sheet.max_surges, sheet.surges = 1, 40, 8, 8
+        return m, c
+
+    def sure(**over: Any) -> dict:
+        return {"where": ["a"], "events": [{"least": 2, "says": "It stirs.",
+                                            "scene": "beast"} | over]}
+
+    seed_ok = [n for n in range(1, 40)]
+    m, c = start(sure())
+    broke = None
+    for _ in seed_ok:       # a 1 is quiet, and this seed may throw it
+        broke = run_mod.rest(c, m)
+        if broke.outcome == "broken":
+            break
+    hurt = [s.hp for s in c.party.sheets]
+    out.that(broke is not None and broke.outcome == "broken" and hurt == [1] * 4
+             and c.scene == "beast"
+             and [ln.shown for ln in broke.lines].count("It stirs.") == 1,
+             "a broken rest gives nothing, the players hear why, and what broke "
+             "it is played next", f"{broke and broke.outcome} {hurt} {c.scene}")
+    out.that(run_mod.why_not_rest(c, m, night=False) != ""
+             and run_mod.rest(c, m).outcome == "refused",
+             "nobody lies down again with that waiting")
+    c = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+    run_mod.step(c, m, record=False, god=True)
+    out.that(c.scene == "b" and c.visited[-1] == "beast" and not c.put_off
+             and not c.finished,
+             "then the party goes on to where it was going, a saved game too",
+             f"{c.visited} then {c.scene}")
+    calm = run_mod.rest(c, m)
+    out.that(calm.outcome not in ("broken", "refused")
+             and all(s.hp is None or s.hp > 1 for s in c.party.sheets),
+             "and can rest where it lies, now that it has happened",
+             f"{calm.outcome} {[s.hp for s in c.party.sheets]}")
+
+    m, c = start(sure(scene=""))
+    told = [run_mod.rest(c, m) for _ in range(6)]
+    out.that(sum(ln.shown == "It stirs." for t in told for ln in t.lines) == 1
+             and all(t.outcome != "broken" for t in told) and c.scene == "b"
+             and all(s.hp is None or s.hp > 1 for s in c.party.sheets),
+             "what is only told breaks the sleep once, and they lie down again",
+             f"{[t.outcome for t in told]}")
+
+    m, c = start(sure() | {"night": True})
+    day = run_mod.rest(c, m)
+    for sheet in c.party.sheets:
+        sheet.hp = 1
+    for _ in seed_ok:
+        if (dark := run_mod.rest(c, m, night=True)).outcome == "broken":
+            break
+        c.visited.append("a")
+        c.camps.clear()
+    nights = c.rests
+    run_mod.step(c, m, record=False, god=True)
+    out.that(day.outcome != "broken" and dark.outcome == "broken"
+             and c.visited[-1] == "beast" and c.rests == nights + 1
+             and c.scene == "b" and all(s.hp in (None, s.max_hp) for s in c.party.sheets),
+             "a night that was broken goes on after it", f"{c.rests} {c.visited}")
+
+    m, c = start(sure(), timeline=[{"when": 2, "scene": "c"}])
+    for _ in seed_ok:
+        if run_mod.rest(c, m).outcome == "broken":
+            break
+    run_mod.step(c, m, record=False, god=True)
+    was = c.scene
+    run_mod.step(c, m, record=False, god=True)
+    out.that(was == "b" and c.scene == "c" and "b" in c.visited,
+             "an event with a time set for it waits for the scene that was put "
+             "off", f"{was} then {c.scene}")
+
+    m, c = start(sure())
+    low = mod.parse({
+        "id": "p", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+            talk(sid, *to, level=at) for sid, to, at in (
+                ("a", "b", 3), ("b", "c", 4), ("c", "", 4), ("beast", "", 2))],
+        "unquiet": [sure()]}, "p")
+    for _ in seed_ok:
+        if run_mod.rest(c, low).outcome == "broken":
+            break
+    levels = [s.level for s in c.party.sheets]
+    run_mod.step(c, low, record=False, god=True)
+    out.that(low.by_chapter and c.scene == "b"
+             and [s.level for s in c.party.sheets] == levels,
+             "and nobody gains a level by going back to it", f"{levels}")
+
+    def refused(table: Any, *more: dict) -> str:
+        try:
+            start(table, *more)
+        except mod.ModuleError as why:
+            return str(why)
+        return ""
+    bad = [refused(sure(least=1)), refused(sure(says="")), refused({"where": ["a"]}),
+           refused(sure(scene="lost")), refused(sure() | {"where": ["lost"]}),
+           refused(sure() | {"after": ["lost"]}), refused(sure() | {"add": -1}),
+           refused(sure(scene="b")), refused("a table"),
+           refused({"where": ["a"], "events": [{"least": 9, "says": "x"}] * 2})]
+    out.that(all(word in why for word, why in zip(
+                 ("from 2 to 20", "'says'", "'events'", "'lost'", "'lost'", "'lost'",
+                  "'add'", "no exits", "an object", "start at 9"),
+                 bad, strict=True)),
+             "a table that could not be played is refused", f"{bad}")
+
+
 def the_party_chooses_the_next_room(out: Result) -> None:
     """`Scene.doors` and `run.step(whither=)`. #1795.
 
@@ -187913,6 +188085,11 @@ DRIVERS = {
     "shut_the_way_in": (
         the_party_can_shut_the_way_in,
         "a hero can stop a line of arrivals the way the page says (#2018)",
+    ),
+    "broken_rest": (
+        a_rest_is_broken_by_the_pages_table,
+        "in some places a rest is broken by the page's own table, and the party"
+        " goes on as it was (#2029)",
     ),
     "ways_on": (
         the_party_chooses_the_next_room,

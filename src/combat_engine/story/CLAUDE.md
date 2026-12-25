@@ -23,7 +23,7 @@ between all of them. The combat engine is a thing this drives.
 | `standing.py` | where the foes start, when the page says. **The page gives words and never squares**, so the notes say the squares are ours. |
 | `loot.py` | what a scene hands the party, and the item refs they carry away. |
 | `formation.py` | where the party is standing when a fight starts. |
-| `tension.py` | the party's recent record, read back into the next scene's numbers. |
+| `tension.py`, `unquiet.py` | the party's recent record, read back into the next scene's numbers; what may break a rest, by the page's table. |
 | `dc.py` | what a check has to beat, by level and band. |
 | `beat.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they already know, what it changes. |
 | `graph.py` | what a campaign knows: entities, facts, and where each fact came from. `docs/STORY_GRAPH.md` is the design. |

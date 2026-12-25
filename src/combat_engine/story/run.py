@@ -87,6 +87,7 @@ from . import danger as danger_mod
 from . import doors as doors_mod
 from . import formation as formation_mod
 from . import table as table_mod
+from . import unquiet as unquiet_mod
 from . import xp as xp_mod
 from .beat import asks_to_rest
 from .cast_list import biggest, resolve
@@ -4969,6 +4970,8 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
     """
     if campaign.finished or not campaign.party.sheets:
         return "There is nobody left to rest."
+    if here is None and campaign.put_off:
+        return "Not now. Something else comes first."
     if here is None:
         here = next((module.scenes[s] for s in reversed(campaign.visited)
                      if s in module.scenes), None)
@@ -5005,6 +5008,9 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
                or (_warning(campaign, here) if night else "")):
         made.outcome = "refused"
         made.say(f"No {'night' if night else 'short'} rest: {why}", "note", why)
+        return made
+    if not campaign.denied and _broken(campaign, module, here, made, night=night):
+        made.outcome = "broken"
         return made
     campaign.camps.append([len(campaign.visited), int(night)])
     if campaign.denied:
@@ -5046,6 +5052,30 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
     return made
 
 
+def _broken(campaign: Campaign, module: Module, here: Scene, made: Step, *,
+            night: bool) -> bool:
+    """Does something the page prints break this rest? #2029.
+
+    One that is only told leaves the party to lie down again, and that is
+    another throw. One that is played comes next: what the party was on its
+    way to waits in `put_off`, and so does a night it was having.
+    """
+    for i, table in enumerate(module.unquiet):
+        kept = campaign.unquiet.setdefault(str(i), {})
+        while True:
+            event, got = unquiet_mod.throw(
+                table, kept, here.id, night=night, been=campaign.visited,
+                seed=seed_for(campaign, here, "unquiet"))
+            if event is None:
+                break
+            made.say(f"Threw {got}: the rest is broken.", "note", event.says)
+            if event.scene:
+                campaign.put_off, campaign.scene = campaign.scene, event.scene
+                campaign.wants_rest = "night" if night else ""
+                return True
+    return False
+
+
 def _breather(campaign: Campaign, module: Module, made: Step, *,
               before: bool = False) -> None:
     """Whatever rest is owed between two scenes. #1981.
@@ -5054,6 +5084,8 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     when the party could not rest. That one is silent if it is refused: it
     was said as the last scene ended.
     """
+    if campaign.put_off and (before or made.outcome == "broken"):
+        return      # what broke the last one is still to be played
     wants, campaign.wants_rest = campaign.wants_rest, ""
     if campaign.finished or not campaign.party.sheets \
             or module.scene(campaign.scene).kind == "rest":
@@ -5477,7 +5509,12 @@ def step(
     hidden = _unfound(campaign, module)
     # Where next. A challenge routes on its result when the module says so;
     # everything else takes the named exit or the first one.
-    if made.next_id:
+    broke_a_rest = bool(campaign.put_off)
+    if broke_a_rest:
+        # And the party goes on as it was. #2029.
+        made.next_id, campaign.put_off = campaign.put_off, ""
+        free = False
+    elif made.next_id:
         # A roleplay scene left through an affordance's `leads_to`, which the
         # module wrote and the model could not have chosen.
         free = False
@@ -5508,7 +5545,8 @@ def step(
     # the displaced exit would need another piece of campaign state and a
     # rule for what happens when the timed scene has exits of its own,
     # which is more than the first version of this should decide. #965.
-    timed = _due(campaign, module, made)
+    # Not over what a broken rest put off, or that would be lost.
+    timed = "" if broke_a_rest else _due(campaign, module, made)
     if timed:
         made.next_id = timed
     elif whither is not None and free and not choice and campaign.party.sheets:
@@ -5546,7 +5584,8 @@ def step(
         made.next_id = None
     # **Before the scene moves**, so the party that walks into the
     # chapter is the party the chapter was written for. `#1836`.
-    cross_chapter(campaign, module, scene, made, owe)
+    if not broke_a_rest:
+        cross_chapter(campaign, module, scene, made, owe)
     campaign.scene = made.next_id
     # **Say why it ended, not just that it did.** `finished` is `not scene`,
     # so a module played out and a party wiped out were the same answer --

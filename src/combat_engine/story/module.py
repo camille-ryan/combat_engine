@@ -70,6 +70,8 @@ from .objective import KINDS as OBJECTIVES
 from .objective import POSITIONS, THING_KINDS, Objective
 from .objective import ROUNDS as OBJECTIVE_ROUNDS
 from .objective import SHARE as OBJECTIVE_SHARE
+from .unquiet import Unquiet
+from .unquiet import read as read_unquiet
 
 #: The shape a printed terrain ref takes. `#458`.
 #:
@@ -2103,6 +2105,8 @@ class Module:
     #: Empty for every module converted so far, which is why nothing plays
     #: differently until one states an entry. See `Timed` and `run._due`.
     timeline: tuple[Timed, ...] = ()
+    #: What may break a rest, and where. `unquiet.py`.
+    unquiet: tuple[Unquiet, ...] = ()
 
     def scene(self, scene_id: str) -> Scene:
         return self.scenes[scene_id]
@@ -4229,6 +4233,18 @@ def parse(raw: dict, path: Path) -> Module:
             for i, r in enumerate(raw.get("timeline", ()) or ())
         ) if t is not None
     )
+    unquiet = tuple(
+        t for t in (
+            read_unquiet(r, f"unquiet {i + 1}", problems)
+            for i, r in enumerate(raw.get("unquiet", ()) or ())
+        ) if t is not None)
+    broken = [e.scene for t in unquiet for e in t.events if e.scene]
+    for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after))}:
+        if named not in scenes:
+            problems.append(f"unquiet: {named!r} is not a scene")
+        elif named in broken and scenes[named].exits:
+            problems.append(f"scene {named!r}: breaks a rest, so it has no "
+                            "exits: the party goes on as it was")
     for one in scenes.values():
         for item in one.learns:
             if item.at > one.needs:
@@ -4278,7 +4294,8 @@ def parse(raw: dict, path: Path) -> Module:
     # this every timed event reported "nothing leads to it" and the one
     # genuine orphan would be lost among them.
     if start in scenes:
-        roots = [start, *(t.scene for t in timeline if t.scene in scenes)]
+        roots = [start, *(t.scene for t in timeline if t.scene in scenes),
+                 *(s for s in broken if s in scenes)]
         seen, stack = set(roots), list(roots)
         while stack:
             here = scenes[stack.pop()]
@@ -4415,6 +4432,7 @@ def parse(raw: dict, path: Path) -> Module:
         cast=cast_list,
         quests=quests,
         timeline=timeline,
+        unquiet=unquiet,
     )
 
 
