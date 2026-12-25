@@ -90,6 +90,7 @@ function heroSays(hero) {
       : hero.surges_max ? `${hero.surges} of ${count(hero.surges_max, "healing surge")}`
         : count(hero.surges, "healing surge"),
     ...(hero.items ? [count(hero.items, "item")] : []),
+    ...(hero.weak ? ["still weak from being dead: -1 to attack, to save and to use a skill"] : []),
   ].join(", ");
 }
 

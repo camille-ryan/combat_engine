@@ -1284,14 +1284,16 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     def hurt(route) -> None:  # noqa: ANN001
         answer = route.fetch()
         body = answer.json()
-        body["heroes"][0] |= {"hp": 5, "hp_max": 30, "surges": 1, "surges_max": 9, "items": 2}
+        body["heroes"][0] |= {"hp": 5, "hp_max": 30, "surges": 1, "surges_max": 9, "items": 2,
+                              "weak": True}
         body["heroes"][1] |= {"hp": -20, "hp_max": 30, "dead": True}
         body["heroes"][2] |= {"hp": None, "surges": None, "items": 0}
         route.fulfill(response=answer, json=body)
 
     where = re.compile(r"/api/story/[0-9a-f]+$")
     page.route(where, hurt)
-    want = ["5 of 30 hit points, 1 of 9 healing surges, 2 items", "dead",
+    want = ["5 of 30 hit points, 1 of 9 healing surges, 2 items, "
+            "still weak from being dead: -1 to attack, to save and to use a skill", "dead",
             "unhurt, all healing surges"]
     says = page.locator("#party-line .hero-says")
     check.that(_became(page, lambda: says.all_inner_texts()[:3] == want),

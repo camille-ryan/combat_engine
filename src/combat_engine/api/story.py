@@ -852,6 +852,8 @@ def _heroes(campaign: Campaign) -> list[dict[str, Any]]:
         "surges_max": sheet.max_surges,
         "items": sum(sheet.carried.values()),
         "dead": sheet.down,
+        # Raised from the dead, and not over it. #2201.
+        "weak": bool(sheet.weak),
     } for i, sheet in enumerate(campaign.party.sheets)]
 
 

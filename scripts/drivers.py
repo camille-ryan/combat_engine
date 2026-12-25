@@ -105273,6 +105273,8 @@ def the_page_brings_back_the_dead(out: Result) -> None:
                  and not kept["bereft"] and not kept["campaign"]["dead"],
                  "the player's last hero is brought back at once, and the story goes on",
                  f"{yours(story)} {story.over} {asking(story)['kind']}")
+        out.that([h["weak"] for h in wire.state(story)["heroes"]] == [True, False, False, False],
+                 "and the page is told that this one is weak for now", "")
 
         story = played(0, scroll=False)
         why = "a ritual that could bring"
