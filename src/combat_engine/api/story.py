@@ -52,7 +52,18 @@ from combat_engine import chargen
 from combat_engine.db import ROOT, game
 from combat_engine.engine.components import Gear
 from combat_engine.engine.dsl import get
-from combat_engine.story import Party, _one_use, fielded, llm, maker, raising, shop, tavern, wear
+from combat_engine.story import (
+    Party,
+    _one_use,
+    fielded,
+    llm,
+    maker,
+    raising,
+    sale,
+    shop,
+    tavern,
+    wear,
+)
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import run as run_mod
@@ -915,27 +926,107 @@ def shop_page(story: Story, slot: int) -> dict[str, Any]:
     stock.sort(key=lambda i: (bool(i["why_not"]), not i["better"],
                               i["helps"].startswith("Nothing"), i["level"], i["name"]))
     once = _one_use(sheet.carried)
+    pack = []
+    for ref, _level, pays, why in shop.offers(sheet):
+        asked = _dealers_offer(story, slot, ref)
+        pack.append({**_packed(sheet, ref, "Works once" if ref in once else "Not worn"),
+                     "pays": pays, "why_not": "" if asked else why, "offers": asked})
+    # What the others carry and nobody can use. It goes only on the player's word. #2244.
+    spare = []
+    for other, ref in sale.spare(campaign, story.module):
+        theirs = campaign.party.sheets[other]
+        pays = next((o[2] for o in shop.offers(theirs) if o[0] == ref), 0)
+        who = campaign.persona(other).name
+        spare.append({**_packed(theirs, ref, "Not worn"), "slot": other, "pays": pays,
+                      "who": who[:1].upper() + who[1:], "why_not": "",
+                      "offers": _dealers_offer(story, other, ref)})
     return {
+        "dealers": [{"name": d.name, "place": d.place, "says": d.says}
+                    for d in sale.dealers(campaign, story.module)],
+        "spare": spare,
         "says": says, "slot": slot, "gold": sheet.coins, "stock": stock,
         "heroes": [{"slot": i, "name": who[:1].upper() + who[1:]} for i in _shoppers(story)
                    if (who := campaign.persona(i).name)],
-        "pack": [{"ref": ref, "pays": pays, "why_not": why,
-                  "label": _WORN.get(_slot_of(ref), _ONCE if ref in once else "Not worn"),
-                  "count": sheet.carried[ref],
-                  "plus": (plus := sheet.packed.get(ref, {}).get("plus", 0)),
-                  **_told(ref, plus, level)}
-                 for ref, level, pays, why in shop.offers(sheet)]}
+        "pack": pack}
 
 
-def trade(story: Story, slot: int, ref: str, level: int, sells: bool) -> None:
-    """Buy one thing, or sell one out of the pack. Refused, the `ValueError` says why."""
+def _packed(sheet: Any, ref: str, otherwise: str) -> dict[str, Any]:
+    """One kind of thing in a pack, for the page of a shop."""
+    plus = sheet.packed.get(ref, {}).get("plus", 0)
+    return {"ref": ref, "label": _WORN.get(_slot_of(ref), otherwise),
+            "count": sheet.carried[ref], "plus": plus,
+            **_told(ref, plus, shop.held_at(sheet, ref))}
+
+
+def _dealers_offer(story: Story, slot: int, ref: str) -> list[dict[str, Any]]:
+    """What each dealer here would do for one rare thing, and for how much gold."""
+    least, most = sale.auction(sale.worth(story.campaign.party.sheets[slot], ref))
+    return [{"dealer": who, "way": way, "gold": gold,
+             "least": least if way == "auction" else gold,
+             "most": most if way == "auction" else gold}
+            for item, _level, who, way, gold, _why
+            in sale.bids(story.campaign, story.module, slot) if item == ref]
+
+
+def for_sale(story: Story) -> list[dict[str, Any]]:
+    """What is with a dealer: who has it and where, since when, how it stands, and what
+    stops the player from asking for it back. #2244."""
+    if not dressing(story):
+        raise ValueError("That is for between two scenes.")
+    near = {d.name for d in sale.dealers(story.campaign, story.module)}
+    out = []
+    for one in sale.out_for_sale(story.campaign):
+        where = f"{one['dealer']} has it, {one['place']}."
+        at_auction = one["way"] == "auction"
+        least = f" You asked for at least {one['least']:,} gold." if one["least"] else ""
+        if one["sold"]:
+            state = (f"Sold for {one['gold']:,} gold. You get it at the next place with a "
+                     "dealer, or when the adventure ends.")
+        elif one["unsold"]:
+            state = (f"Nobody bid enough. The best bid was {one['gold']:,} gold.{least} It "
+                     "comes back at the next place with a dealer.")
+        elif at_auction:
+            state = f"The auction is after the next long rest.{least}"
+        else:
+            state = f"It sells within one to three long rests, for {one['gold']:,} gold."
+        since = ("since the last long rest" if not one["rests"] else "one long rest ago"
+                 if one["rests"] == 1 else f"{one['rests']} long rests ago")
+        out.append({
+            "id": one["id"], "ref": one["ref"], "plus": one["plus"], "sold": one["sold"],
+            "who": one["who"][:1].upper() + one["who"][1:], "where": where,
+            "since": f"Handed over {since}.", "state": state,
+            "why_not": "It is sold already." if one["sold"] else ""
+                       if one["dealer"] in near else f"{where} Go there to ask for it back.",
+            **_told(one["ref"], one["plus"], _level(story))})
+    return out
+
+
+def ask_back(story: Story, ident: int) -> None:
+    """Have something back from a dealer. Refused, the `ValueError` says why."""
+    if not dressing(story):
+        raise ValueError("That is for between two scenes.")
+    _trade(story, lambda: sale.ask_back(story.campaign, story.module, ident))
+
+
+def trade(story: Story, slot: int, ref: str, level: int, sells: bool, dealer: str = "",
+          way: str = "", least: int = 0) -> None:
+    """Buy one thing, or sell one out of the pack: to the shop, or to a dealer if one is
+    named. Refused, the `ValueError` says why."""
     if not shopping(story):
         raise ValueError("There is no shop here now.")
+    campaign, module = story.campaign, story.module
+    _trade(story, lambda: (
+        sale.sell_rare(campaign, module, slot, ref, dealer, way, least) if dealer
+        else shop.sell(campaign, module, slot, ref) if sells
+        else shop.buy(campaign, module, slot, ref, level)))
+
+
+def _trade(story: Story, deal: Callable[[], str]) -> None:
+    """Make one deal and save it. `deal` says why not."""
     why: list[str] = []
 
     def body() -> None:
-        why.append(shop.sell(story.campaign, story.module, slot, ref) if sells
-                   else shop.buy(story.campaign, story.module, slot, ref, level))
+        why.append(deal())
         if not why[0]:
             keep(story)
 
@@ -1141,6 +1232,7 @@ def state(story: Story) -> dict[str, Any]:
         "dressing": dressing(story),
         "raisable": raisable(story),
         "shop": shopping(story),
+        "for_sale": len(story.campaign.consigned) if dressing(story) else 0,
         "shopper": next(iter(_shoppers(story)), 0),
         "finds": finds(story),
         "challenge": story.challenge,

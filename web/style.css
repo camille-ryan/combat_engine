@@ -2251,6 +2251,9 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .gear-box button:disabled { opacity: 0.5; cursor: default; }
 .gear-box .gear-item .gear-act { background: #4d6d33; }
 .gear-act { margin-top: 0.5rem; }
+.shop-offer { margin-top: 0.7rem; padding-top: 0.6rem; border-top: 1px solid #cbbd9f; font-size: 0.9rem; }
+.shop-offer input { width: 6.5rem; padding: 0.2rem 0.4rem; font: inherit; }
+.shop-offer label { display: block; margin-top: 0.3rem; }
 .gear-both { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; }
 .gear-place { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid #453a30; }
 .gear-where { font-size: 0.85rem; line-height: 1.4; opacity: 0.75; }

@@ -1040,6 +1040,75 @@ def _check_shop(page, check: Checks) -> None:  # noqa: ANN001
         page.keyboard.press("Escape")
 
 
+def _check_dealers(page, check: Checks) -> None:  # noqa: ANN001
+    """A player sells a rare thing: hands it over, sees it is out, and asks it back. #2244."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "r", "party_level": 5, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}],
+                 # One for each hero in turn, and then a second for the player's.
+                 "grants": [{"what": RARE}] * 5},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": [],
+                 "shop": {"says": "A stall by the road.", "top": 1, "dealers": [
+                     {"name": "Old Tom", "place": "at the mill", "ways": ["now"]},
+                     {"name": "Old Bet", "place": "at the well",
+                      "ways": ["for you", "auction"]}]}}]}))
+        story = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={story}")
+        go = page.get_by_role("button", name="Go to the shop")
+        out = page.get_by_role("button", name="Out for sale")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        page.click("#advance")
+        _became(page, lambda: go.count() == 1, 15000)
+        read = lambda: page.request.get(  # noqa: E731
+            f"{base}/api/story/{story}/heroes/0/shop").json()
+        mine = next((i for i in read()["pack"] if i["ref"] == RARE), None)
+        if not mine or mine["count"] != 2:
+            check.that(False, "the hero has two rare things to sell", str(mine))
+            return
+        go.click()
+        box = page.locator("#gear")
+        offers = box.locator(f'.gear-pack [data-ref="{RARE}"] .shop-offer')
+        _became(page, lambda: offers.count() == 3)
+        says = offers.all_inner_texts()
+        now, later, held = mine["offers"]
+        check.that(len(says) == 3 and f"Sell it for {now['gold']:,} gold" in says[0]
+                   and f"{later['gold']:,} gold later" in says[1]
+                   and f"{held['least']:,} to {held['most']:,} gold" in says[2]
+                   and box.locator("[data-dealer]").count() == 2,
+                   "each dealer's offer has a button, with the gold on it", str(says))
+        if len(says) != 3:
+            return
+        offers.nth(0).locator(".gear-act").click()
+        sold = _became(page, lambda: f"{now['gold']:,} gold" in box.locator("h2").inner_text())
+        offers.nth(2).locator("input").fill("700")
+        offers.nth(2).locator(".gear-act").click()
+        check.that(sold and _became(page, lambda: offers.count() == 0),
+                   "one is sold at once, and the other goes to the auction",
+                   box.locator("h2").inner_text())
+        page.locator(".gear-close").click()
+        there = _became(page, lambda: out.count() == 1 and "1" in out.inner_text())
+        check.that(there, "what is out for sale stands on the page of the story")
+        if not there:
+            return
+        out.click()
+        back = box.locator(".gear-act")
+        _became(page, lambda: back.count() == 1)
+        told = box.inner_text()
+        back.click()
+        check.that("at least 700 gold" in told and "Old Bet has it, at the well." in told
+                   and _became(page, lambda: "Nothing is out" in box.inner_text())
+                   and [i["count"] for i in read()["pack"] if i["ref"] == RARE] == [1],
+                   "it says who has it and the lowest price, and gives it back", told[:400])
+        page.keyboard.press("Escape")
+        check.that(_became(page, lambda: out.count() == 0),
+                   "and then nothing is out for sale any more")
+
+
 def _check_find(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks what a find is, where the book leaves it open. #2216."""
     base = page.url.split("/story.html")[0]
@@ -1511,6 +1580,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_puzzle(page, check)
     _check_gear(page, check)
     _check_shop(page, check)
+    _check_dealers(page, check)
     _check_find(page, check)
     _check_doors(page, check)
     _check_attack(page, check)
@@ -3755,6 +3825,9 @@ AURA_SEED = 7
 #: any change to chargen or the dealer deals them a different fight. Pick another then;
 #: do not leave the skip standing.
 START_SEED = 4
+
+# An uncommon belt, worth 900 gold to a dealer.
+RARE = "i2659"
 
 #: A hero whose shift can be paid for by the move action or by a minor one. #2172.
 PRICES_SEED = 6

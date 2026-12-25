@@ -47,6 +47,13 @@ export async function openShop(story, slot) {
   await opened("Going to the shop\u2026");
 }
 
+/** What is with a dealer to be sold. */
+export async function openForSale(story) {
+  at = `/api/story/${story}/for-sale`;
+  show = (page) => drawForSale(page.things);
+  await opened("Asking the dealers\u2026");
+}
+
 async function opened(wait = "Opening the pack\u2026") {
   clear(box);
   box.append(div("gear-wait", wait));
@@ -195,15 +202,66 @@ function toSell(item) {
     div("gear-name", called(item) + (item.count > 1 ? `, ${item.count} of them` : "")),
     div("gear-where", item.label), ...rules(item),
   );
+  if (item.who) card.append(div("gear-off", `${item.who} carries it, and nobody in the party can use it.`));
   if (item.why_not) card.append(div("gear-why", item.why_not));
-  else card.append(button(`Sell one for ${gold(item.pays)}`, item.name, () => ask({ ref: item.ref, sells: true })));
+  else if (item.offers.length) card.append(...item.offers.map((offer) => dealt(item, offer)));
+  else card.append(button(`Sell one for ${gold(item.pays)}`, item.name, () => sell(item, { sells: true })));
   return card;
+}
+
+/** Sell one thing. A companion's goes from their pack, and the page stays the player's. */
+let sell = () => {};
+
+/** One dealer's offer for a rare thing: what they do, what it brings, and when. */
+function dealt(item, offer) {
+  const box = div("shop-offer");
+  const go = (more = {}) => sell(item, { dealer: offer.dealer, way: offer.way, ...more });
+  if (offer.way === "now") {
+    box.append(div("gear-does", `${offer.dealer} buys it now.`), button(`Sell it for ${gold(offer.gold)}`, item.name, () => go()));
+  } else if (offer.way === "auction") {
+    const least = document.createElement("input");
+    least.type = "number";
+    least.min = 0;
+    least.max = offer.most;
+    least.placeholder = "any price";
+    const label = document.createElement("label");
+    label.append("Sell for no less than ", least);
+    box.append(
+      div("gear-does", `${offer.dealer} puts it up for auction after the next long rest. It brings ${offer.least.toLocaleString("en-US")} to ${gold(offer.most)}. If nobody bids your lowest price, you get it back.`),
+      label, button("Hand it over for the auction", item.name, () => go({ least: Math.max(0, Math.round(Number(least.value) || 0)) })),
+    );
+  } else {
+    box.append(
+      div("gear-does", `${offer.dealer} finds a buyer for you, within one to three long rests. Until then you can come and ask for it back.`),
+      button(`Hand it over, for ${gold(offer.gold)} later`, item.name, () => go()),
+    );
+  }
+  return box;
+}
+
+function drawForSale(things) {
+  clear(box);
+  const [top, shut] = heading("Out for sale");
+  box.append(top, ...things.map((item) => {
+    const card = div("gear-item");
+    card.dataset.id = item.id;
+    card.append(
+      div("gear-name", called(item)), div("gear-where", `${item.who}'s. ${item.since}`), ...rules(item),
+      div("gear-change", item.state),
+    );
+    if (!item.why_not) card.append(div("gear-does", item.where), button("Ask for it back", item.name, () => ask({ id: item.id })));
+    else if (!item.sold) card.append(div("gear-why", item.why_not));
+    return card;
+  }));
+  if (!things.length) box.append(div("gear-none", "Nothing is out for sale."));
+  shut.focus({ preventScroll: true });
 }
 
 /** The shop. Only what this hero can buy is listed at first: it may have a thousand things. */
 function drawShop(page, story) {
   const from = box.scrollTop;
   clear(box);
+  at = `/api/story/${story}/heroes/${page.slot}/shop`;
   const me = page.heroes.find((h) => h.slot === page.slot);
   const [top, shut] = heading(`The shop: ${me.name} has ${gold(page.gold)}`);
   const bar = div("gear-bar");
@@ -251,8 +309,23 @@ function drawShop(page, story) {
   mine.textContent = "In the pack";
   pack.append(mine);
   if (page.pack.length) pack.append(div("gear-note", "To put something on, close the shop and press Gear."));
+  sell = (item, deal) => {
+    // Their own pack, and then this page again.
+    at = `/api/story/${story}/heroes/${item.slot ?? page.slot}/shop`;
+    return ask({ ref: item.ref, page: page.slot, ...deal });
+  };
+  for (const d of page.dealers) {
+    const line = div("gear-note", `${d.name} deals in rare things, ${d.place}. ${d.says}`.trim());
+    line.dataset.dealer = d.name;
+    pack.append(line);
+  }
   pack.append(...page.pack.map(toSell));
   if (!page.pack.length) pack.append(div("gear-none", "Nothing to sell. To sell something worn, take it off first, under Gear."));
+  if (page.spare.length) {
+    const others = document.createElement("h3");
+    others.textContent = "What the others can't use";
+    pack.append(others, div("gear-note", "It is sold only if you say so. The gold goes to whoever carries it."), ...page.spare.map(toSell));
+  }
   const both = div("gear-both");
   both.append(stock, pack);
   box.append(top, div("gear-note", page.says), both);

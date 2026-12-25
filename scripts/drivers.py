@@ -105674,6 +105674,124 @@ def the_shop_page_says_what_a_hero_can_buy(out: Result) -> None:
                  str((nobody, gone)))
 
 
+def the_shop_page_sells_rare_things(out: Result) -> None:
+    """Three ways to sell what is not common, on the shop's page: now, by a dealer, or at
+    an auction. And what is out for sale, wherever the party is. #2244."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.db import game
+    from combat_engine.story import sale, wear
+
+    def refused(call: Any) -> str:
+        try:
+            call()
+        except app.HTTPException as exc:
+            return f"{exc.status_code} {exc.detail}"
+        return ""
+
+    def first(rarity: str, slot: str, ok: Any = lambda _ref: True) -> str:
+        return next(r["ref"] for r in game().execute(
+            "SELECT i.ref FROM item i JOIN item_step s ON s.ref = i.ref WHERE i.rarity = ? "
+            "AND i.slot = ? AND s.cost > 1000 ORDER BY i.ref", (rarity, slot)) if ok(r["ref"]))
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "x", "party_level": 3, "party_size": 3, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "sets": "A town.", "exits": ["b"],
+                 "shop": {"says": "A stall.", "top": 1, "dealers": [
+                     {"name": "Old Tom", "place": "at the mill", "ways": ["now"]},
+                     {"name": "Old Bet", "place": "at the well", "says": "She knows people.",
+                      "ways": ["for you", "auction"]}]}},
+                {"id": "b", "kind": "roleplay", "name": "B", "sets": "A road.", "exits": ["c"]},
+                {"id": "c", "kind": "roleplay", "name": "C", "sets": "A hill.",
+                 "exits": []}]}))
+        story = wire.start(str(path), seed=5)
+        sheets = story.campaign.party.sheets
+        mine = sheets[0]
+        rare = first("Rare", "neck")
+        some = first("Uncommon", "waist")
+        no_use = first("Uncommon", "weapon", lambda r: all(wear.refusal(s, r) for s in sheets))
+        for s in sheets:
+            s.coins, s.carried, s.packed = 0, {}, {}
+        for ref in (rare, some):
+            wear.pack(mine, ref, 5)
+        wear.pack(sheets[1], no_use, 5)
+        page: Any = app.read_shop(story.id, 0)
+        have = {i["ref"]: i for i in page["pack"]}
+        ways = [(o["dealer"], o["way"]) for o in have[rare]["offers"]]
+        full = sale.worth(mine, rare)
+        out.that([d["name"] for d in page["dealers"]] == ["Old Tom", "Old Bet"]
+                 and ways == [("Old Tom", "now"), ("Old Bet", "for you"), ("Old Bet", "auction")]
+                 and not have[rare]["why_not"]
+                 and [(o["least"], o["most"]) for o in have[rare]["offers"]]
+                 == [(full, full), (have[rare]["offers"][1]["gold"],) * 2, sale.auction(full)],
+                 "each dealer's offer for a rare thing is on the page, with its gold",
+                 str(have[rare]["offers"]))
+        out.that([(i["slot"], i["ref"], len(i["offers"])) for i in page["spare"]]
+                 == [(1, no_use, 3)] and page["spare"][0]["who"] != page["heroes"][0]["name"],
+                 "what a companion carries and nobody can use is there to be asked about",
+                 str([(i["slot"], i["who"]) for i in page["spare"]]))
+
+        def deal(slot: int, ref: str, dealer: str, way: str, least: int = 0) -> Any:
+            try:
+                return app.trade(story.id, slot, app.Trading(
+                    ref=ref, dealer=dealer, way=way, least=least, page=0))
+            except app.HTTPException as exc:
+                return {"why": f"{exc.status_code} {exc.detail}"}
+
+        after = deal(1, no_use, "Old Tom", "now")
+        out.that(after.get("slot") == 0 and after.get("spare") == [] and sheets[1].coins > 0
+                 and mine.coins == 0,
+                 "sold on the player's word, the gold is the companion's, and the page stays",
+                 str((after.get("slot"), after.get("why"), sheets[1].coins)))
+        greedy = deal(0, rare, "Old Bet", "auction", 10**9).get("why", "")
+        deal(0, rare, "Old Bet", "auction", 500)
+        deal(0, some, "Old Bet", "for you")
+        left: Any = app.read_for_sale(story.id)["things"]
+        kept = [json.loads(p.read_text()) for p in (Path(tmp) / "open").rglob("*.json")]
+        out.that(greedy.startswith("409 No auction here") and wire.state(story)["for_sale"] == 2
+                 and [t["ref"] for t in left] == [rare, some]
+                 and "after the next long rest" in left[0]["state"]
+                 and "at least 500 gold" in left[0]["state"]
+                 and "one to three long rests" in left[1]["state"]
+                 and all(t["where"] == "Old Bet has it, at the well." and not t["why_not"]
+                         and t["since"] == "Handed over since the last long rest." for t in left)
+                 and any('"consigned"' in json.dumps(k) and rare in json.dumps(k) for k in kept),
+                 "what is out for sale says who has it, since when and how it stands",
+                 str((greedy, left)))
+        app.ask_back(story.id, app.AskBack(id=left[1]["id"]))
+        out.that(mine.carried == {some: 1} and wire.state(story)["for_sale"] == 1,
+                 "and can be asked back where the dealer is", str(mine.carried))
+
+        story.campaign.visited, story.campaign.scene = ["a", "b"], "c"
+        far: Any = app.read_for_sale(story.id)["things"][0]
+        told = refused(lambda: app.ask_back(story.id, app.AskBack(id=far["id"])))
+        away = wire.state(story)
+        out.that(away["shop"] == "" and away["for_sale"] == 1 and "at the well" in far["why_not"]
+                 and told == f"409 {far['why_not']}",
+                 "far from there the page says where to go, in the words of the rule",
+                 str((told, far["why_not"])))
+        seen = {}
+        for least in (0, 10**6):
+            story.campaign.consigned[0]["least"] = least
+            story.campaign.rests += 1
+            one: Any = app.read_for_sale(story.id)["things"][0]
+            seen[least] = (one["state"][:8], one["sold"], one["why_not"][:7], one["since"])
+        best = f"{story.campaign.consigned[0]['gold']:,} gold"
+        out.that(seen == {0: ("Sold for", True, "It is s", "Handed over one long rest ago."),
+                          10**6: ("Nobody b", False, "Old Bet", "Handed over 2 long rests ago.")}
+                 and best in one["state"],
+                 "after the auction it says what it brought, or that nobody bid enough",
+                 str(seen))
+
+
 def the_page_says_what_a_hero_may_wear(out: Result) -> None:
     """The page about a hero's gear: names, printed rules, what comes off and what cannot
     go on, for the player's own hero to change and between two scenes only. #2156."""
@@ -197390,6 +197508,10 @@ DRIVERS = {
     "shop_page": (
         the_shop_page_says_what_a_hero_can_buy,
         "a shop's page: what the hero can buy first, and why not for the rest (#2215)",
+    ),
+    "sale_page": (
+        the_shop_page_sells_rare_things,
+        "three ways to sell a rare thing, and what is out for sale (#2244)",
     ),
     "gear_page": (
         the_page_says_what_a_hero_may_wear,

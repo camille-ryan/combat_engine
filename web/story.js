@@ -19,7 +19,7 @@
 // existed: who wrote a line governs how much a reader should trust it, and
 // the page is where that has to be visible.
 
-import { openFind, openGear, openShop } from "./gear.js";
+import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onRestart } from "./restart.js";
 
@@ -336,9 +336,9 @@ function drawRests(rests, raisable) {
 }
 
 /** A shop, between scenes, where the book has one. #2215. */
-function drawShop(says, slot) {
-  $("shop").hidden = !says;
-  const now = JSON.stringify([state.id, says, slot]);
+function drawShop(says, slot, waits) {
+  $("shop").hidden = !says && !waits;
+  const now = JSON.stringify([state.id, says, slot, waits]);
   if (now === state.shop) return;
   state.shop = now;
   const b = document.createElement("button");
@@ -348,7 +348,15 @@ function drawShop(says, slot) {
   const line = document.createElement("span");
   line.className = "rest-gives";
   line.textContent = says;
-  $("shop").replaceChildren(...(says ? [b, line] : []));
+  // What a dealer has can be looked at anywhere, not only in a shop. #2244.
+  const look = document.createElement("button");
+  look.type = "button";
+  look.textContent = `Out for sale: ${waits}`;
+  look.addEventListener("click", () => openForSale(state.id));
+  const has = document.createElement("span");
+  has.className = "rest-gives";
+  has.textContent = "What the dealers have of yours, and how it stands.";
+  $("shop").replaceChildren(...(says ? [b, line] : []), ...(waits ? [look, has] : []));
 }
 
 function draw(st) {
@@ -375,7 +383,7 @@ function draw(st) {
   drawChoices(st.asking);
   drawFinds(st.finds || []);
   drawRests(st.rests, st.raisable || []);
-  drawShop(st.shop || "", st.shopper || 0);
+  drawShop(st.shop || "", st.shopper || 0, st.for_sale || 0);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);
   const mayEnd = typing && st.asking.options.length > 0;

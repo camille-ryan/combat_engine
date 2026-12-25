@@ -834,11 +834,22 @@ class Wearing(BaseModel):
 
 
 class Trading(BaseModel):
-    """Buy one `ref` of that `level`, or sell one out of the pack."""
+    """Buy one `ref` of that `level`, or sell one out of the pack: to the shop, or with a
+    `dealer` to them. `page` is the hero whose page is asked for after, if not the same."""
 
     ref: str
     level: int = 0
     sells: bool = False
+    dealer: str = ""
+    way: str = ""
+    least: int = 0
+    page: int | None = None
+
+
+class AskBack(BaseModel):
+    """Which of the things out for sale."""
+
+    id: int
 
 
 class Raise(BaseModel):
@@ -1001,8 +1012,28 @@ def read_shop(story_id: str, slot: int) -> dict:
 def trade(story_id: str, slot: int, body: Trading) -> dict:
     made = _hero_of(story_id, slot)
     try:
-        story_mode.trade(made, slot, body.ref, body.level, body.sells)
-        return story_mode.shop_page(made, slot)
+        story_mode.trade(made, slot, body.ref, body.level, body.sells, body.dealer,
+                         body.way, body.least)
+        return story_mode.shop_page(made, slot if body.page is None else body.page)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/story/{story_id}/for-sale")
+def read_for_sale(story_id: str) -> dict:
+    """What waits with a dealer to be sold. #2244."""
+    try:
+        return {"things": story_mode.for_sale(_story(story_id))}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/story/{story_id}/for-sale")
+def ask_back(story_id: str, body: AskBack) -> dict:
+    made = _story(story_id)
+    try:
+        story_mode.ask_back(made, body.id)
+        return {"things": story_mode.for_sale(made)}
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 
