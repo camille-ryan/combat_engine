@@ -209,10 +209,12 @@ SEEN = "seen"
 VS = "vs"
 ROUND_OF = "round_of"
 DENIED = "denied"
+INCOMING = "incoming"
+BEST_HIT = "best_hit"
 VERDICT = "verdict"
 #: What depends on where everybody is, so it is forgotten when somebody moves, comes
 #: or drops. `doctrine` adds its own. #1988.
-PLACED = {VS, ROUND_OF, BEST_CASE, DENIED}
+PLACED = {VS, ROUND_OF, BEST_CASE, DENIED, INCOMING, BEST_HIT}
 
 
 #: The modifiers a row's estimate reads. The last two say whether its owner has combat
@@ -639,8 +641,8 @@ def scrub(w: Any, me: int, foe: int) -> None:
     # it off, and every row after it would be measured without. #1923.
     kept = w.get(me, _Unspent)
     if kept is not None:
-        w.add(me, copy.deepcopy(kept.powers))
-        for c in kept.rest:
+        for c in (kept.powers, *kept.rest):
+            # Nine tries in ten spend nothing, and a copy is slow. #2047.
             if w.get(me, type(c)) != c:
                 w.add(me, copy.deepcopy(c))
         # Blanked and not cut: some rows remember an event by its number, and a cut
@@ -1843,6 +1845,10 @@ def _best_hit(world: Any, eid: int, target: int) -> float | None:
     """This creature's best chance to hit that one, over the rows it has."""
     from combat_engine.engine.dsl import get
 
+    store = memo(world, BEST_HIT)
+    key = (getattr(world, "round", 0), eid, target)
+    if key in store:
+        return store[key]
     known = world.get(eid, Powers)
     if known is None:
         return None
@@ -1854,6 +1860,7 @@ def _best_hit(world: Any, eid: int, target: int) -> float | None:
         got = p.hit_chance(world, eid, target)
         if got is not None and (best is None or got > best):
             best = got
+    store[key] = best
     return best
 
 
@@ -1933,10 +1940,14 @@ def _survives(world: Any, eid: int) -> float:
     mine = world.get(eid, Side)
     if mine is None:
         return float(ROUNDS)
-    incoming = sum(
-        per_round(world, a) for a in creatures(world)
-        if alive(world, a) and (s := world.get(a, Side)) is not None
-        and s.team is not mine.team)
+    store = memo(world, INCOMING)
+    key = (getattr(world, "round", 0), mine.team)
+    if key not in store:
+        store[key] = sum(
+            per_round(world, a) for a in creatures(world)
+            if alive(world, a) and (s := world.get(a, Side)) is not None
+            and s.team is not mine.team)
+    incoming = store[key]
     if incoming <= 0:
         return float(ROUNDS)
     return max(1.0, min(float(ROUNDS), left / incoming))
