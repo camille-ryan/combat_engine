@@ -33,7 +33,7 @@ from combat_engine.engine.query import alive, combatants, kinds_of, squares
 from combat_engine.engine.resolve import attack, deal_damage
 from combat_engine.engine.rng import dice_or_flat
 from combat_engine.engine.types import Condition, DamageType, Defense, Forced, Team
-from combat_engine.engine.zones import Zone
+from combat_engine.engine.zones import Harm, Zone
 
 from .objective import POSITIONS, area
 
@@ -65,9 +65,9 @@ class Danger:
     #: Squares on a side. 0 is all of `position`.
     size: int = 0
     count: int = 1
-    #: Starting or ending a turn next to it is enough. The squares around it
-    #: are then part of the zone, so the map shows where it hurts.
-    beside: bool = False
+    #: Starting or ending a turn this near is enough: 1 is next to it. Those
+    #: squares are then part of the zone, so the map shows where it hurts.
+    beside: int = 0
     #: The attack bonus. `None` strikes without a roll.
     attack: int | None = None
     against: str = ""
@@ -90,8 +90,8 @@ class Danger:
 
 
 _WORDS = ("name", "says", "position", "against", "damage", "type", "until")
-_FLAGS = ("beside", "half", "prone", "once", "hidden")
-_COUNTS = ("size", "count", "ongoing", "push")
+_FLAGS = ("half", "prone", "once", "hidden")
+_COUNTS = ("size", "count", "beside", "ongoing", "push")
 _LISTS = ("when", "leaves", "spares")
 
 
@@ -191,11 +191,11 @@ def _spots(world: World, danger: Danger, pick: Random,
         fits = [
             here for x, y in sorted(room)
             if (here := frozenset((x + i, y + j) for i in n for j in n)) <= room
-            and not (spread(here, 1) if danger.beside else here) & taken]
+            and not spread(here, danger.beside) & taken]
         if not fits:
             break
         chosen = pick.choice(fits)
-        out.append((spread(chosen, 1) & floor) if danger.beside else chosen)
+        out.append(spread(chosen, danger.beside) & floor)
         taken |= spread(out[-1], 1)
     return out
 
@@ -226,14 +226,32 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
     struck: dict[int, tuple[int, int]] = {}
     done: list[int] = []
 
+    def spared(who: int) -> bool:
+        sorts = {named(who).lower(), *kinds_of(world, who)}
+        if world.need(who, Side).team is Team.ENEMY:
+            sorts.add(FOES)
+        return bool(sorts & set(danger.spares))
+
+    def price(_: TurnStart | None = None) -> None:
+        """Write down what it does. Each turn, for whoever joined since."""
+        held = world.get(zone, Zone)
+        if held is not None:
+            held.harm = Harm(
+                danger.when,
+                frozenset(e for e in combatants(world) if spared(e)),
+                danger.attack, DEFENCES.get(danger.against),
+                tuple(Condition(w) for w in danger.leaves),
+                UNTIL[danger.until] if danger.leaves else None, danger.ongoing)
+
+    price()
+    if danger.spares and not danger.hidden:
+        world.bus.on(TurnStart, price)
+
     def strike(who: int) -> None:
         turn = (world.round, getattr(world.encounter, "index", 0))
         if struck.get(who) == turn or not alive(world, who):
             return
-        sorts = {named(who).lower(), *kinds_of(world, who)}
-        if world.need(who, Side).team is Team.ENEMY:
-            sorts.add(FOES)
-        if sorts & set(danger.spares):
+        if spared(who):
             return
         struck[who] = turn
         hit(world, danger, zone, who, spot)
@@ -288,12 +306,12 @@ def hit(world: World, danger: Danger, zone: int, who: int,
                power=danger.name)
     if danger.prone:
         world.effects.apply(who, zone, When.ENCOUNTER, label=danger.name,
-                            conditions=[Condition.PRONE])
+                            conditions=[Condition.PRONE], by=danger.name)
     if danger.leaves or danger.ongoing:
         world.effects.apply(
             who, zone, UNTIL[danger.until], label=danger.name,
             ongoing=(danger.ongoing, dtype) if danger.ongoing else None,
-            conditions=[Condition(w) for w in danger.leaves])
+            conditions=[Condition(w) for w in danger.leaves], by=danger.name)
 
 
 def ref_name(names: dict[str, str], world: World) -> Callable[[int], str]:

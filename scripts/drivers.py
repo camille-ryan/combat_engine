@@ -103374,11 +103374,11 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
 
     from combat_engine.engine.components import Conditions, Health, Position, Side
     from combat_engine.engine.durations import When
-    from combat_engine.engine.events import SavingThrow, TurnEnd, TurnStart
+    from combat_engine.engine.events import ConditionApplied, SavingThrow, TurnEnd, TurnStart
     from combat_engine.engine.grid import distance, spread
     from combat_engine.engine.movement import forced, walk
     from combat_engine.engine.query import combatants
-    from combat_engine.engine.types import Condition, Forced, Team
+    from combat_engine.engine.types import Condition, Defense, Forced, Team
     from combat_engine.engine.zones import Zone
     from combat_engine.story import PARTY, Party
     from combat_engine.story import danger as dg
@@ -103390,9 +103390,13 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
         return {"name": "a pillar", "says": "A pillar of dark.", "when": ["enter"],
                 "size": 1, "damage": "7", **over}
 
-    def lone(named: Any = lambda _eid: "", **over: Any) -> tuple[Any, int, int]:
+    def lone(named: Any = lambda _eid: "", *, crowd: bool = False,
+             **over: Any) -> tuple[Any, int, int]:
         """A board with one danger on it, and somebody well clear of it."""
         world, me, _ = _board()
+        for eid in list(combatants(world)):
+            if eid != me and not crowd:
+                world.despawn(eid)
         why: list[str] = []
         made = dg.read(raw(**over), "x", why)
         zones = dg.lay(world, (made,), 3, named) if made else []
@@ -103433,9 +103437,14 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
     walk(world, me, [beside])
     near = lost(world, me)
     walk(world, me, [spot])
+    world.round += 1
+    world.zones.create(me, "a mist", {beside}, When.ENCOUNTER)
+    walk(world, me, [beside])
     out.that(near == 0 and lost(world, me) == 7,
              "walking in costs what the page says, once, and standing next to "
-             "it costs nothing", f"{near} beside, then {lost(world, me)}")
+             "it, or into some other zone, costs nothing", f"{near} beside, then {lost(world, me)}")
+    world, me, zone = lone()
+    stand(world, me, at(world, zone, 0))
     turn(world, me)
     turn(world, me, TurnEnd)
     out.that(lost(world, me) == 7,
@@ -103446,7 +103455,7 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
     got = {}
     for moment, kind in (("start", TurnStart), ("end", TurnEnd)):
         for off in (0, 1, 2):
-            for wide in (False, True):
+            for wide in (0, 1, 3):
                 world, me, zone = lone(when=[moment], beside=wide)
                 stand(world, me, at(world, zone, off))
                 came = lost(world, me)
@@ -103455,10 +103464,10 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
                 turn(world, me, kind)
                 got[moment, off, wide] = (came, other, lost(world, me))
                 area_ = len(world.need(zone, Zone).squares)
-                if area_ != (9 if wide else 1):
+                if not (area_ == (1 + 2 * wide) ** 2 or (wide == 3 and 25 < area_ < 50)):
                     got[moment, off, wide] = area_
     want = {(m, off, wide): (0, 0, 0 if off else 7)
-            for m in ("start", "end") for off in (0, 1, 2) for wide in (False, True)}
+            for m in ("start", "end") for off in (0, 1, 2) for wide in (0, 1, 3)}
     out.that(got == want,
              "starting a turn there, or ending one, each strikes only at its own "
              "moment; where the page says next to it, the map shows that too",
@@ -103476,17 +103485,22 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
     # -- what it leaves -----------------------------------------------------
     world, me, zone = lone(when=["start"], leaves=["stunned"], ongoing=5,
                            type="necrotic", prone=True)
+    causes: list[Any] = []
+    world.bus.on(ConditionApplied, causes.append)
     stand(world, me, at(world, zone, 0))
     turn(world, me)
     held = world.need(me, Conditions)
+    blames = {e.by for e in world.effects.of(me) if e.label == "a pillar"}
     laid = [e for e in world.effects.of(me)
             if e.when is When.SAVE_ENDS and e.label == "a pillar"]
     out.that(held.has(Condition.STUNNED) and held.has(Condition.PRONE)
              and len(laid) == 1 and laid[0].ongoing
              and laid[0].ongoing[0] == 5
-             and laid[0].ongoing[1].value == "necrotic",
-             "stunned and burning end on one save, and it is knocked prone",
-             f"{[(e.label, e.ongoing, e.conditions) for e in laid]}")
+             and laid[0].ongoing[1].value == "necrotic" and blames == {"a pillar"}
+             and {ev.power for ev in causes} == {"a pillar"},
+             "stunned and burning end on one save, and it is knocked prone, "
+             "and the log can name what did it",
+             f"{blames} {[(e.label, e.ongoing, e.conditions) for e in laid]}")
     world, me, zone = lone(when=["start"], leaves=["dazed"], until="next")
     stand(world, me, at(world, zone, 0))
     turn(world, me)
@@ -103522,15 +103536,18 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
 
     # -- who it leaves alone, and once only ---------------------------------
     spared = {}
+    priced: dict[str, list[bool]] = {}
     for name, spares in (("The Boss", ["the boss"]), ("A Guard", ["the boss"]),
                          ("", ["beast"]), ("Any", ["foes"])):
-        world, me, zone = lone(lambda _eid, n=name: n, when=["start"], spares=spares)
+        world, me, zone = lone(lambda _eid, n=name: n, crowd=True, when=["start"], spares=spares)
         foe = next(e for e in combatants(world)
                    if world.need(e, Side).team is Team.ENEMY
                    and "beast" in dg.kinds_of(world, e))
         hero = next(e for e in combatants(world)
                     if world.need(e, Side).team is Team.PC
                     and "beast" not in dg.kinds_of(world, e))
+        harm = world.need(zone, Zone).harm
+        priced[name] = [foe in harm.spares, hero in harm.spares]
         for who in (foe, hero):
             world.need(who, Health).hp = world.need(who, Health).max_hp = 200
             stand(world, who, at(world, zone, 0))
@@ -103538,6 +103555,25 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
             pos = world.need(who, Position)
             world.grid.occupants.pop(pos.square, None)
             spared.setdefault(name, []).append(lost(world, who))
+    out.that(priced == {k: [not cost for cost in v] for k, v in spared.items()},
+             "the zone says who is safe, and it is who is not struck",
+             f"{priced}")
+    world, me, zone = lone(when=["start"], spares=["foes"])
+    late = dg.combatants(world)
+    from combat_engine.content import loader
+
+    came_ = loader.spawn(world, "m145", at(world, zone, 0), team=Team.ENEMY)
+    turn(world, came_)
+    out.that(came_ not in late and came_ in world.need(zone, Zone).harm.spares,
+             "also for one who joins later", "a wave")
+    world, me, zone = lone(when=["start", "end"], attack=5, against="will",
+                           leaves=["dazed"], until="next", ongoing=3)
+    harm = world.need(zone, Zone).harm
+    out.that((harm.when, harm.attack, harm.against, harm.leaves, harm.until,
+              harm.ongoing) == (("start", "end"), 5, Defense.WILL,
+                                (Condition.DAZED,), When.EOTNT, 3),
+             "and it says when it strikes, how hard to hit and what it leaves, "
+             "for the AI to weigh", f"{harm}")
     out.that(spared == {"The Boss": [0, 0], "A Guard": [7, 7], "": [0, 7],
                         "Any": [0, 7]},
              "it leaves alone the foe the page names, a printed sort of "
@@ -103606,7 +103642,7 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
     near = []
     for seed in range(12):
         world, me, _ = _board()
-        made = dg.read(raw(when=["end"], beside=True, count=4,
+        made = dg.read(raw(when=["end"], beside=1, count=4,
                            position="everywhere"), "x", [])
         assert made is not None
         here = {world.need(e, Position).square for e in combatants(world)}
@@ -103667,8 +103703,8 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
         "hidden, and still there after": {"hidden": True},
         "once, of no size": {"size": 0, "once": True},
         "half of no attack": {"half": True},
-        "beside, on entering": {"beside": True},
-        "beside, of no size": {"when": ["end"], "beside": True, "size": 0},
+        "beside, on entering": {"beside": 1},
+        "beside, of no size": {"when": ["end"], "beside": 1, "size": 0},
         "a made-up condition": {"leaves": ["grumpy"]},
         "a made-up place": {"position": "upstairs"},
         "many of no size": {"size": 0, "count": 2},
