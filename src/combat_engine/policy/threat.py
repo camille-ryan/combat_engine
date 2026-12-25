@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -1391,7 +1392,8 @@ def expected_vs(world: Any, eid: int, ref: str, target: int,
     `row_damage` prices a row against the baseline, which is what makes two rows
     comparable and is not what the target in front of you is. Rescaling by the
     ratio of live to baseline hit chance gives the live figure without a second
-    Ledger run, because expected damage is proportional to the chance of landing.
+    Ledger run. Each way the attack can go is rescaled by itself, since a better
+    chance to land is a worse one of doing what the row does on a miss. #2170.
 
     `attack` shifts the attacker's roll, which is how a penalty is priced -- a
     point is a twentieth of the die. Clamped, because a hit chance does not go on
@@ -1427,7 +1429,28 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
         return dmg
     if attack:
         live = min(0.95, max(0.05, live + attack / 20))
-    return dmg * live / base
+    return _over_the_ways(world, eid, ref, target, arm, dmg, live, base)
+
+
+def _over_the_ways(world: Any, eid: int, ref: str, target: int, arm: Arm, dmg: float,
+                   live: float, base: float, left: float = math.inf) -> float:
+    """The row's average at `live` to hit, each way it can go cut at `left`.
+
+    `dmg` is that average at `base`, on the measuring board but against this target's
+    defences.
+    """
+    from combat_engine.engine.query import is_minion
+
+    paths = memo(world, ROWS).get((eid, _with(ref, arm), "paths"), ())
+    if not paths or not 0 < base < 1:
+        return min(dmg * live / base, left)
+    scale = dmg / row_damage(world, eid, ref, arm)
+    # A miss does nothing to a minion, whatever the row prints for one.
+    spared = is_minion(world, target)
+    return sum(
+        odds * (live / base) ** hits * ((1 - live) / (1 - base)) ** misses
+        * min(dealt * scale, left)
+        for odds, hits, misses, dealt in paths if hits or not (misses and spared))
 
 
 def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> float:
@@ -1438,37 +1461,33 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
     more often is worth more, though both average over 2. #2168.
     """
     from combat_engine.engine.dsl import get
-    from combat_engine.engine.query import is_minion
 
-    whole = expected_vs(world, eid, ref, target, arm=arm)
     left = float(effective_hp(world, target))
-    on_bench = row_damage(world, eid, ref, arm)
-    if whole <= 0 or left <= 0 or on_bench <= 0:
-        return max(0.0, min(whole, left))
+    whole = expected_vs(world, eid, ref, target, arm=arm)
     paths = memo(world, ROWS).get((eid, _with(ref, arm), "paths"), ())
-    scale = _against(world, eid, ref, target, arm) / on_bench
-    if not paths or max(dealt for *_, dealt in paths) * scale <= left:
+    if whole <= 0 or left <= 0 or not paths:
+        return max(0.0, min(whole, left))
+    dmg = _against(world, eid, ref, target, arm)
+    if max(dealt for *_, dealt in paths) * dmg <= left * row_damage(world, eid, ref, arm):
         return min(whole, left)
     live = _chance(world, eid, target, get(ref), arm)
     base = _baseline_hit(world, eid, ref, arm)
-    if live is None or base is None or not 0 < base < 1:
+    if live is None or base is None:
         live = base = 0.5
-    # A miss does nothing to a minion, whatever the row prints for one.
-    spared = is_minion(world, target)
-    return min(left, sum(
-        odds * (live / base) ** hits * ((1 - live) / (1 - base)) ** misses
-        * min(dealt * scale, left)
-        for odds, hits, misses, dealt in paths if hits or not (misses and spared)))
+    return min(left, _over_the_ways(world, eid, ref, target, arm, dmg, live, base, left))
 
 
 def _at_most(world: Any, eid: int, ref: str, target: int) -> float:
-    """What `expected_vs` could not beat: the same row if it never missed. It skips the
-    chance to hit, which is most of the cost. #2047."""
+    """What `expected_vs` could not beat: the same row if it hit, or missed, as often as
+    a die allows. It skips the chance to hit, which is most of the cost. #2047."""
     dmg = _against(world, eid, ref, target)
     if dmg <= 0:
         return 0.0
     base = _baseline_hit(world, eid, ref)
-    return dmg if base is None or base <= 0 else max(dmg, dmg / base)
+    if base is None or base <= 0:
+        return dmg
+    return max(_over_the_ways(world, eid, ref, target, None, dmg, live, base)
+               for live in (0.05, 0.95))
 
 
 def _against(world: Any, eid: int, ref: str, target: int,

@@ -154811,6 +154811,7 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     from combat_engine.engine import query as Q
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import get
+    from combat_engine.engine.expect import expected
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.types import Team
     from combat_engine.policy import threat as T
@@ -154853,6 +154854,26 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     out.that(all(off(ref, full) == min(T.expected_vs(world, me, ref, foe), full)
                  for ref in (one, two, half)) and full > 40,
              "THE CONTROL: on an enemy at full health nothing changes", f"{full}")
+    made = T._bench(world, me)
+    missed: list[Any] = []
+    T._afresh(*made)
+    expected(made[0], made[1], half, made[2], paths=missed)
+    miss = next(dealt for _, hits, _, dealt in missed if not hits)
+    out.that(odds(half) < 0.3 and T.expected_vs(world, me, half, foe) > miss * 0.9,
+             "**a power that hurts on a miss still does against somebody hard to hit** (#2170)",
+             f"{T.expected_vs(world, me, half, foe)}, {miss} on a miss")
+    out.that(T._at_most(world, me, half, foe) >= T.expected_vs(world, me, half, foe)
+             and T._at_most(world, me, two, foe) >= T.expected_vs(world, me, two, foe),
+             "and the quick look at what it could do at most is no lower")
+    whole, against = T.expected_vs(world, me, two, foe), T._against
+    try:
+        T._against = lambda *a, **k: against(*a, **k) / 2
+        T.memo(world, T.VS).clear()
+        out.that(near(T.expected_vs(world, me, two, foe), whole / 2),
+                 "an enemy that shrugs off half of it takes half", f"{whole}")
+    finally:
+        T._against = against
+        T.memo(world, T.VS).clear()
     world.need(foe, Health).hp = 2
     out.that(T.taken_from(world, me, one, foe)
              < T.output(world, foe) * (odds(one) + 0.05),
