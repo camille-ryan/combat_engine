@@ -1219,7 +1219,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     page.route(where, hurt)
     want = ["5 of 30 hit points, 1 healing surge, 2 items", "dead",
             "unhurt, all healing surges"]
-    says = page.locator("#party-line .hero > span:last-child")
+    says = page.locator("#party-line .hero-says")
     check.that(_became(page, lambda: says.all_inner_texts()[:3] == want),
                "each hero's line says how they are in words", str(says.all_inner_texts()))
     page.unroute(where)

@@ -1593,7 +1593,7 @@ body.tabletop:not(.replay-page) main {
 .party-line { display: flex; flex-wrap: wrap; gap: .8rem; order: 1; flex: 1 0 100%; font-size: .75rem; }
 .scene-line { flex: 1; }
 .hero { flex: 1 1 8rem; display: grid; gap: .2rem; align-content: start; }
-.hero > span:last-child { opacity: .7; }
+.hero-says { opacity: .7; }
 .hero-bar { height: .3rem; background: #333; border-radius: .2rem; overflow: hidden; }
 .hero-bar > i { display: block; height: 100%; background: #6fae6a; }
 .hero-dead { opacity: .5; }

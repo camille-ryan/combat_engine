@@ -105,6 +105,7 @@ function heroChip(hero, gear) {
   full.style.width = `${whole ? 100 : Math.max(0, (100 * hero.hp) / hero.hp_max)}%`;
   bar.append(full);
   const says = document.createElement("span");
+  says.className = "hero-says";
   says.textContent = heroSays(hero);
   chip.append(name, bar, says);
   if (gear) {
