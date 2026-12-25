@@ -160894,6 +160894,52 @@ def nobody_wastes_an_attack_on_a_gate(out: Result) -> None:
              "an attack on a foe is left alone", str(both[:2]))
 
 
+def an_attack_on_up_to_two_takes_the_best_two(out: Result) -> None:
+    """It took the first two in the list, however good a third was. #2226."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+
+    pol = D.DoctrinePolicy()
+    world = World(Grid(30, 12), Rng(3), Bus())
+    heroes = [chargen.spawn(world, chargen.Character(cls, 5, [], race="r7"), at)
+              for cls, at in (("fighter", (4, 4)), ("cleric", (4, 5)), ("wizard", (4, 6)))]
+    foe = loader.spawn(world, "m78", (5, 5), team=Team.ENEMY)
+    enc = Encounter(world)
+    install(world, enc, {}, default=pol)
+    enc.start()
+    for _ in range(6):
+        if world.turn == foe:
+            break
+        enc.end_turn()
+        enc.advance()
+    last = world.need(heroes[2], Health)
+    last.hp = 6
+    world.bus.log.append(world.bus.log[-1])     # `keep_up` looks when something happened
+    menu = [a for a in legal(world, enc, foe) if a.ref == "m78a1" and a.available]
+    out.that(world.turn == foe and len(menu) == 1 and menu[0].targets == tuple(heroes[:2]),
+             "THE CONTROL: three are in reach, and the menu offers the first two",
+             str(menu))
+    worth = {h: pol.score(world, enc, foe, replace(menu[0], targets=(h,))) for h in heroes}
+    best = set(sorted(heroes, key=lambda h: -worth[h])[:2])
+    out.that(heroes[2] in best, "THE CONTROL: the nearly dead third is among the best two",
+             str(worth))
+    went = pol.act(world, enc, foe, menu)
+    out.that(set(went.targets) == best and len(went.targets) == 2,
+             "**it goes for the best two**", f"{went.targets} of {worth}")
+    out.that(went == replace(menu[0], targets=went.targets),
+             "and it is the same attack in every other way", str(went))
+
+
 def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     """Every attack that could finish an enemy was worth the same to the AI. #2168."""
     from combat_engine import chargen
@@ -199749,6 +199795,10 @@ DRIVERS = {
     "halves_by_the_ai": (
         the_ai_halves_what_the_target_halves,
         "a blow on a creature that takes half is priced and shown at half (#2211)",
+    ),
+    "best_two": (
+        an_attack_on_up_to_two_takes_the_best_two,
+        "an attack on up to two goes for the two it is worth most on (#2226)",
     ),
     "leaves_the_fallen": (
         a_monster_leaves_the_fallen_for_somebody_standing,

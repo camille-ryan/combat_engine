@@ -773,26 +773,31 @@ def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
     return up or options
 
 
-def aimed_at_the_standing(world: Any, actor: int, action: Action) -> Action:
-    """The same attack on "up to N" enemies, without the fallen among them.
+def aimed_at_the_best(policy: Any, world: Any, encounter: Any, actor: int,
+                      action: Action) -> Action:
+    """The same attack on "up to N" creatures, aimed at those it is worth most on.
 
-    The menu offers such a row once, with whoever comes first in the list. #2205; which
-    of the standing is #2226.
+    The menu offers such a row once, with whoever comes first in the list. #2226. Each
+    is weighed alone, and the fallen are left out (#2205).
     """
-    if action.kind != "power" or len(action.targets) < 2:
+    if action.kind != "power" or not action.targets:
         return action
     p = get(action.ref)
-    if p is None or p.target.everyone or not (
+    if p is None or p.target.everyone or max(p.target.count, len(action.targets)) < 2 or not (
             _is_attack(action.ref) or T.row_damage(world, actor, action.ref) > 0):
         return action
     up = foes(world, actor)
-    if not set(enemies(world, actor)).intersection(action.targets).difference(up):
-        return action
     pool = [e for e in candidates(world, actor, p, action.origin, action.branch,
                                   action.augment) if e in up]
     n = len(action.targets)
+    if not pool or (len(pool) <= n and set(pool) == set(action.targets)):
+        return action
+    if len(pool) > n:
+        worth = {e: policy.score(world, encounter, actor, replace(action, targets=(e,)))
+                 for e in pool}
+        pool.sort(key=lambda e: -worth[e])
     got = pick_targets(world, pool, replace(p.target, count=max(n, p.target.count)))[:n]
-    return replace(action, targets=tuple(got)) if got else action
+    return replace(action, targets=tuple(got))
 
 
 def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
@@ -2700,7 +2705,7 @@ class DoctrinePolicy:
             keep = set(map(id, worth_standing(world, actor, moves)))
             options = [a for a in options
                        if a.kind not in _STEPS or a.dest is None or id(a) in keep]
-        usable = [aimed_at_the_standing(world, actor, a)
+        usable = [aimed_at_the_best(self, world, encounter, actor, a)
                   for a in options if a.available] or options
         # Emptying a hand is worth something only as half of a swap, so it is not
         # weighed by itself: near enough to ending the turn, a training run that
