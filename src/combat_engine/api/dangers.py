@@ -77,6 +77,11 @@ def words(danger: Danger) -> str:
     if danger.lit:
         said[0] = (f"Harmless until an attack that does {danger.lit} damage touches it. After "
                    f"that, w{said[0][1:]}")
+        if danger.beside:
+            far = f"{danger.beside} square{'s'[:danger.beside > 1]}"
+            said.append(f"By then it reaches {far} further on every side.")
+    if danger.smokes:
+        said.append("Whoever stands in its smoke is harder to hit: -2.")
     if danger.follows:
         said.append("It spreads as the fight goes on.")
     if danger.once:

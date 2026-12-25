@@ -104623,7 +104623,11 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     said = put(when=["end"], damage="3", type="poison", lit="fire", spares=["demon"])
     out.that(said.startswith("Harmless until an attack that does fire damage touches it. After "
                              "that, whoever ends a turn here takes 3 poison damage")
-             and said.endswith("nothing to demon."), "and one that has to be lit", said)
+             and said.endswith("nothing to demon.") and "further" not in said
+             and "smoke" not in said, "and one that has to be lit", said)
+    said = put(when=["start"], damage="3", type="poison", lit="fire", beside=1, smokes=True)
+    out.that("1 square further on every side" in said and "in its smoke is harder to hit" in said,
+             "how far it reaches once it burns, and its smoke", said)
 
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "module.json"
