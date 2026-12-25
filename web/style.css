@@ -1778,8 +1778,12 @@ body.tabletop:not(.replay-page) main {
 .list-toggle {
   display: none;
 }
+/* In a low window the page scrolls, and the bar with "End turn" stays in sight. */
 body.tabletop:not(.replay-page) .bar {
   display: block;
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
   margin-top: 0.4rem;
 }
 body.tabletop:not(.replay-page) .list-toggle {
@@ -1909,6 +1913,13 @@ body.tabletop:not(.replay-page):not(.with-list) main {
 }
 body.tabletop:not(.replay-page) .table-stage {
   height: calc(100vh - 23.5rem);
+}
+/* Here the bar needs a second row. */
+@media (max-width: 1390px) {
+  body.tabletop:not(.replay-page) .table-stage {
+    height: calc(100vh - 28rem);
+    min-height: 20rem;
+  }
 }
 .list-toggle {
   margin-right: 1rem;

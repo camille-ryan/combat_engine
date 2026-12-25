@@ -41,7 +41,7 @@ from combat_engine.engine.dsl import (
     unmet_requirement,
 )
 from combat_engine.engine.durations import When
-from combat_engine.engine.events import Event, PowerResolved, PowerUsed
+from combat_engine.engine.events import Died, Dropped, Event, PowerResolved, PowerUsed
 from combat_engine.engine.movement import risk_along
 from combat_engine.engine.query import (
     alive,
@@ -1470,7 +1470,7 @@ def _effect_name(wire: Wire, what: str) -> str:
     return wire.power(label)
 
 
-#: What the rules put on anything that falls. A gate has broken, and that is all.
+#: What the rules put on anything that falls, and so not worth a word of its own.
 _FALLEN = {"dead", "dying", "unconscious", "prone"}
 
 #: What a trait leaves in the log when it looked and had nothing to do.
@@ -1530,6 +1530,10 @@ def narrate_span(session: Session, events: list[Event],
         return ""
 
     lines: list[str] = []
+    fell = {e.actor for e in events if isinstance(e, Dropped | Died)}
+    died = {e.actor for e in events if isinstance(e, Died)}
+    #: Where in `lines` what each one took is told: where the first of it landed.
+    at: dict[int, int] = {}
     damage: dict[int, int] = {}
     less: dict[int, list[str]] = {}
     for event in events:
@@ -1553,6 +1557,9 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "Miss":
             lines.append("miss")
         elif kind == "DamageApplied" and d["amount"]:
+            if d["target"] not in at:
+                at[d["target"]] = len(lines)
+                lines.append("")
             damage[d["target"]] = damage.get(d["target"], 0) + d["amount"]
             less.setdefault(d["target"], []).append(_less(d))
         elif kind in ("Healed", "TempHP") and d["amount"]:
@@ -1560,14 +1567,14 @@ def narrate_span(session: Session, events: list[Event],
             what = "" if kind == "Healed" else " temporary hit points"
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
         elif kind == "ConditionApplied" and not (
-                d["target"] in wire.built and d["condition"] in _FALLEN):
+                d["target"] in {*wire.built, *fell} and d["condition"] in _FALLEN):
             lines.append(f"{_name(session, d['target'])} is {d['condition']}")
         elif kind == "ForcedMove":
             lines.append(f"{_name(session, d['target'])} is {_FORCED[d['how']]} {d['squares']}")
         elif kind == "Bloodied":
             lines.append(f"{_name(session, d['actor'])} is "
                          + ("half broken" if d["actor"] in wire.built else "bloodied"))
-        elif kind == "Dropped":
+        elif kind == "Dropped" and (d["actor"] in wire.built or d["actor"] not in died):
             lines.append(f"{_name(session, d['actor'])} "
                          + ("breaks" if d["actor"] in wire.built else "goes down"))
         elif kind == "Died" and d["actor"] not in wire.built:
@@ -1602,7 +1609,7 @@ def narrate_span(session: Session, events: list[Event],
         whys = less[who]
         why = (whys[0] if len(whys) == 1 else
                "each halved: insubstantial" if all("insubstantial" in w for w in whys) else "")
-        lines.append(f"{_name(session, who)} takes {amount}" + (f" ({why})" if why else ""))
+        lines[at[who]] = f"{_name(session, who)} takes {amount}" + (f" ({why})" if why else "")
     if lines and within is not None:
         whose, which = _name(session, within[0]), wire.power(within[1])
         # A class's own rule can have no printed name, and its ref is no word to read.

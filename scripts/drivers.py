@@ -104842,6 +104842,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     from combat_engine.api.wire import Wire
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Grid, World
+    from combat_engine.engine.components import Health
     from combat_engine.engine.events import (
         DamageApplied,
         Forced,
@@ -104850,6 +104851,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
         PowerUsed,
         TurnStart,
     )
+    from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.rng import Rng
     from combat_engine.engine.types import DamageType
 
@@ -104902,6 +104904,19 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     out.that(shoved(True) == ([f"{she} is pushed 2"], f"{she} is pushed 2 by {he}")
              and shoved(False) == ([], f"{she} is not moved"),
              "a push that is refused is not told as one", f"{shoved(True)} {shoved(False)}")
+
+    def struck(who: int, amount: int) -> list[str]:
+        since = len(world.bus.log)
+        deal_damage(world, hero if who == foe else foe, who, amount, DamageType.UNTYPED)
+        return told(*world.bus.log[since:])
+
+    health = world.need(hero, Health)
+    down, dead = struck(hero, health.hp + 2), struck(foe, 900)
+    out.that(len(down) == 1 and down[0].endswith(f", {she} goes down")
+             and down[0].startswith(f"{she} takes ") and "dying" not in down[0]
+             and "unconscious" not in down[0]
+             and dead == [f"{he} takes 900, {he} dies"],
+             "who falls is said to once, after what they took", f"{down} {dead}")
 
 
 def the_page_lets_a_player_pick_a_find(out: Result) -> None:

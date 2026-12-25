@@ -4596,6 +4596,17 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
             f"{spot} {said!r} {calls[:2]}",
         )
 
+    before = page.viewport_size
+    for wide, high in ((1280, 540), (1300, 1000)):
+        page.set_viewport_size({"width": wide, "height": high})
+        page.evaluate("scrollTo(0, 0)")
+        page.wait_for_timeout(300)
+        box = page.locator("#bar .bar-end").bounding_box() or {"y": 9999, "height": 0}
+        check.that(box["y"] + box["height"] <= high,
+                   f"End turn is in sight without scrolling, at {wide} by {high}",
+                   f"it ends at {box['y'] + box['height']:.0f}")
+    page.set_viewport_size(before)
+
     _check_looks(page, check, served)
     _check_counters(page, check, served)
 
