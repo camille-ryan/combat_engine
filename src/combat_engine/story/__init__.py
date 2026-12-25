@@ -2009,6 +2009,10 @@ def wall_at(shape: Shape) -> int:
     return shape.width // 2 - 1
 
 
+#: The kinds with a wall across them. A `gated` one has a single way through,
+#: in the middle, for `bars.py` to stand in. #2053.
+WALLED = ("divided", "gated")
+
 #: How wide each way through a divided room's wall is, in squares.
 WAY = 3
 
@@ -2020,9 +2024,12 @@ def ways_through(shape: Shape) -> list[list[tuple[int, int]]]:
     fit through less and a foe that starts cut off is not in the fight. Two
     of them, and a third in a room tall enough to leave wall between.
     """
-    if shape.kind != "divided":
+    if shape.kind not in WALLED:
         return []
     x, high = wall_at(shape), shape.height
+    if shape.kind == "gated":
+        top = (high - WAY) // 2
+        return [[(x, y) for y in range(top, top + WAY)]]
     tops = [1, high - WAY - 1]
     if high >= 16:
         tops.insert(1, high // 2 - 1)
@@ -2040,7 +2047,7 @@ def corners_of(shape: Shape) -> set[tuple[int, int]]:
     """
     if shape.kind == "rectangle":
         return set()
-    if shape.kind == "divided":
+    if shape.kind in WALLED:
         x = wall_at(shape)
         ways = {sq for way in ways_through(shape) for sq in way}
         return {(x, y) for y in range(shape.height)} - ways
@@ -2074,7 +2081,7 @@ def pillars_of(
     gap = max(2, across) + 1
     solid = corners_of(shape)
     # `field_encounter` clears the ground beside a dividing wall.
-    clear = set() if shape.kind != "divided" else {
+    clear = set() if shape.kind not in WALLED else {
         x for x in range(shape.width) if abs(x - wall_at(shape)) <= 3}
     free = [(x, y) for x in range(4, shape.width - 4)
             for y in range(shape.height) if x not in clear]
@@ -2213,6 +2220,16 @@ def arrival_squares(
     return free
 
 
+def over_the_wall(world: World, how_many: int) -> list[tuple[int, int]]:
+    """Free squares at the foot of a `gated` room's wall, on the party's side."""
+    grid = world.grid
+    wall = wall_at(Shape(grid.width, grid.height))
+    middle = grid.height // 2
+    return [(x, y) for x in range(wall - 1, wall - 4, -1)
+            for y in sorted(range(grid.height), key=lambda y: -abs(y - middle))
+            if grid.passable((x, y)) and grid.occupant((x, y)) is None][:how_many]
+
+
 def field_encounter(
     seed: int,
     level: int = 1,
@@ -2290,7 +2307,7 @@ def field_encounter(
     # **`level=` matters**: `dress` takes it to decide what a trap on this board
     # is worth, and one of the two copies this replaces did not pass it.
     terrain.dress(world, seed, level=level, traps=traps, solid=solid)
-    if room.kind == "divided":
+    if room.kind in WALLED:
         # No pillar near the wall, or a big creature can't get to a way through.
         wall = corners_of(room)
         world.grid.blocking -= {
@@ -2367,7 +2384,7 @@ def field_encounter(
         for eid in list(world.entities)
         if (spot := world.get(eid, Position)) is not None
     }
-    if room.kind == "divided":
+    if room.kind in WALLED:
         # Their own side of the wall, however many of them there are.
         standing_now |= {(x, y) for x in range(wall_at(room) + 1)
                          for y in range(room.height)}

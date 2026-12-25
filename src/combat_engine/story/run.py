@@ -46,7 +46,14 @@ from typing import Any, Protocol
 from combat_engine import chargen
 from combat_engine.content.terrain import lay_named
 from combat_engine.engine import Ident, Side, Team
-from combat_engine.engine.components import Condition, Conditions, Health, Position, Trap
+from combat_engine.engine.components import (
+    Barrier,
+    Condition,
+    Conditions,
+    Health,
+    Position,
+    Trap,
+)
 from combat_engine.engine.ecs import World
 from combat_engine.engine.events import Hit, TurnEnd
 from combat_engine.engine.query import alive, bloodied
@@ -61,6 +68,7 @@ from . import (
     FLOOR,
     PARTY,
     POOR_SLEEP,
+    WALLED,
     WAY,
     Party,
     Shape,
@@ -74,6 +82,7 @@ from . import (
     journey,
     line_up,
     loot,
+    over_the_wall,
     pillars_of,
     plain,
     reached,
@@ -81,6 +90,7 @@ from . import (
     treasure,
     ways_through,
 )
+from . import bars as bars_mod
 from . import beat as beat_mod
 from . import challenge as challenge_mod
 from . import danger as danger_mod
@@ -106,12 +116,14 @@ from .module import (
     EXPOSURE_HOURS,
     IN_COMBAT_ACTIONS,
     LATER,
+    OVER,
     SHELTERED,
     Cost,
     Haul,
     Module,
     Obstacle,
     Scene,
+    Timed,
     Vignette,
 )
 from .module import (
@@ -555,6 +567,7 @@ def _enemy_eids(world: World) -> list[int]:
     """
     return sorted(
         eid for eid, side in world.each(Side) if side.team is Team.ENEMY
+        and world.get(eid, Barrier) is None
     )
 
 
@@ -717,7 +730,7 @@ def _fight(
     room = Shape(*scene.room) if scene.room else FLOOR
     everybody = [*dressed.refs, *dressed.allies,
                  *(ref for wave in dressed.waves for ref in wave.refs)]
-    if room.kind == "divided" and biggest(everybody) > WAY:
+    if room.kind in WALLED and biggest(everybody) > WAY:
         room = Shape(room.width, room.height)
         step.notes.append(
             f"{scene.id}: somebody here is too big for a way through a wall, "
@@ -862,8 +875,9 @@ def _fight(
     step.notes += [
         f"{scene.id}: {said}" for said in stand(
             world, _enemy_eids(world), dressed.flavours, step.stood,
-            ways_through(room))]
-    if room.kind == "divided":
+            # Nobody starts where the bars are.
+            [] if room.kind == "gated" else ways_through(room))]
+    if room.kind in WALLED:
         step.notes.append(
             f"{scene.id}: a wall crosses this room; where it stands is ours, "
             "not the page's")
@@ -936,9 +950,20 @@ def _fight(
     field_thing(world, scene.objective, module.party_level)
     #: What winning this fight's own challenge puts out. #1998.
     quench: list[int] = []
+    shut = 0
+    calls = {ref: wave.name or wave.flavour.name
+             for wave in dressed.waves for ref in wave.refs} | named
+    if scene.bars is not None and room.kind == "gated":
+        kept = scene.bars
+        shut = bars_mod.lay(
+            world, kept, ways_through(room)[0],
+            lambda: step.say(f"Broken: {kept.what}.", "scene", kept.broken),
+            danger_mod.ref_name(calls, world))
+        step.say(f"Shut: {kept.what}. It holds back the {kept.holds}.", "scene",
+                 kept.says)
+        if seat is not None:
+            seat.called(shut, kept.what)
     if scene.dangers:
-        calls = {ref: wave.name or wave.flavour.name
-                 for wave in dressed.waves for ref in wave.refs} | named
         for one in danger_mod.lay(world, scene.dangers, board_seed,
                                   danger_mod.ref_name(calls, world)):
             step.dangers.append(world.need(one, Ident).ref.removeprefix("z:"))
@@ -1326,7 +1351,7 @@ def _fight(
                           standards, obstacle_run, obstacle_open,
                           still=bool(to_come()), nobody_else=nobody_else,
                           all_stop=quitting.all_stop,
-                          seat=seat, working=working)
+                          seat=seat, working=working, shut=shut)
         if not quitting.go(actor):
             part = world.get(actor, Part)
             if working is not None and part is not None:
@@ -3063,6 +3088,7 @@ def _obstacle_try(
     all_stop: Callable[[str, str], None],
     seat: Seat | None = None,
     working: Working | None = None,
+    shut: int = 0,
 ) -> None:
     """One character's go at an obstacle, paid in actions. `#1837`.
 
@@ -3105,7 +3131,12 @@ def _obstacle_try(
             continue
         if obstacle.breaks and (working is None or working.over):
             continue
-        if obstacle.ends and (seat is None or not seat.holds(actor)):
+        if obstacle.opens and encounter.world.get(shut, Barrier) is None:
+            continue
+        # The computer only works at what the page gives something for. To end
+        # the fight, or for its own sake, is for a player to choose. #1929.
+        if not (obstacle.stops or obstacle.throws or obstacle.breaks or obstacle.opens) and (
+                seat is None or not seat.holds(actor)):
             continue
         # **A located obstacle is only workable from near it**, which is the
         # half `#1842` filed as missing: without this the party opens a
@@ -3163,6 +3194,8 @@ def _obstacle_try(
                 _lets_go(encounter.world, obstacle.throws, aim, step)
             else:
                 _gives(obstacle, i, step, opened, nobody_else, all_stop, working)
+                if obstacle.opens and bars_mod.away(encounter.world, shut):
+                    step.say(f"Opened: {obstacle.what}.", "scene", obstacle.opens)
 
         if not encounter.spend(actor, cost,
                                purpose=f"obstacle:{obstacle.skill or obstacle.what}"):
@@ -3353,13 +3386,16 @@ def turned_up(
     points it ran with.
     """
     out, whence = Dressed(), []
-    for one in scene.warned.by if scene.warned and scene.warned.join else ():
+    warned = scene.warned
+    if warned is None or not warned.join:
+        return out, whence
+    for one in warned.by:
         away = campaign.fled.get(one, {})
         came = module.scene(one)
         lines = []
         for spec in came.foes:
             many = min(spec.count, len(away.get(spec.name, ())))
-            if many and scene.warned.brings(spec.name):
+            if many and warned.brings(spec.name):
                 lines.append(replace(
                     spec, count=many, at=1, every=0, until=0, when=None,
                     needs=(), stands=None))
@@ -3408,7 +3444,8 @@ def reinforce(
         return arrived
     beside = next(iter(_enemy_eids(world)), None)
     for wave in due:
-        squares = arrival_squares(world, len(wave.refs))
+        over = wave.flavour.stands == (OVER, "")
+        squares = (over_the_wall if over else arrival_squares)(world, len(wave.refs))
         for ref, square in zip(wave.refs, squares, strict=False):
             eid = loader.spawn(world, ref, square, team=Team.ENEMY)
             if not make_room(world, eid):
@@ -5217,7 +5254,7 @@ def _due(campaign: Campaign, module: Module, made: Step) -> str:
       module's timeline can be written in any order.
     """
     clock = campaign.clock
-    ready: list[tuple[int, int, object]] = []
+    ready: list[tuple[int, int, Timed]] = []
     for i, entry in enumerate(module.timeline):
         key = f"{entry.when}{entry.unit}:{entry.scene}"
         if key in campaign.fired:
