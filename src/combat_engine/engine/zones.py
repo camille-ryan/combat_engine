@@ -33,7 +33,7 @@ from .events import (
 )
 from .grid import Square, spread
 from .query import creatures, squares, team
-from .types import ActionType, Light
+from .types import ActionType, Condition, Defense, Light
 
 if TYPE_CHECKING:
     from .durations import Effect
@@ -91,6 +91,27 @@ def _checked_refusal(
             f"{sorted(EXTRA_COST_FOR)} or 'kind:<word>'"
         )
     return bars
+
+
+@dataclass(frozen=True)
+class Harm:
+    """What a room's own danger does, for whoever has to price it. #2153.
+
+    A zone a power made has that power to read; one that comes with the room
+    has nothing behind it. The damage stays in `hindering`. Whoever lays it does
+    the striking: writing this down strikes nobody.
+    """
+
+    #: Any of "enter", "start" and "end": coming in, and a turn's two ends.
+    when: tuple[str, ...]
+    #: Who it leaves alone.
+    spares: frozenset[int] = frozenset()
+    #: The printed bonus, or `None` for one that strikes without a roll.
+    attack: int | None = None
+    against: Defense | None = None
+    leaves: tuple[Condition, ...] = ()
+    until: When | None = None
+    ongoing: int = 0
 
 
 @dataclass
@@ -209,6 +230,8 @@ class Zone:
     #: rather than the enum for the reason `difficult` is one: this module
     #: holds geometry and should not import the rules vocabulary.
     hindering_type: str = ""
+    #: Set on a room's own danger and on nothing else. #2153.
+    harm: Harm | None = None
     #: How well lit the zone's squares are, when it darkens them -- a
     #: `Light` value, or `""` for a zone that does not touch the light.
     #:
