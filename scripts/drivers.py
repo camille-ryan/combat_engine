@@ -64181,7 +64181,7 @@ def the_kit_a_character_needs_for_its_job(out: Result) -> None:
         # then there is rightly none in the kit.
         world = World(Grid(24, 16), Rng(3), Bus())
         eid = spawn(world, Character(cls=cls, level=1, race=race,
-                                     feats=("f171",)), (2, 2))
+                                     feats=["f171"]), (2, 2))
         held = world.get(eid, Gear)
         return sorted(held.carried) if held is not None else []
 
