@@ -644,6 +644,74 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.evaluate("localStorage.removeItem('dnd4e.death')")
 
 
+def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
+    """A gate across a room is a gate, not somebody standing there. #2053."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "g", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+                "xp": 2000, "foes": [{"count": 3, "name": "zz first", "role": "brute",
+                                      "level": 3}],
+                "room": {"width": 16, "height": 12, "kind": "gated"},
+                "bars": {"what": "an iron gate", "holds": "foes", "hp": 12, "ac": 12,
+                         "fortitude": 10, "reflex": 11, "says": "An iron gate is shut.",
+                         "broken": "The gate comes down."}}]}))
+        made = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "fights": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={made}")
+        offer = page.locator("#choices button", has_text="Play the fight")
+        on = page.locator("#advance")
+        for _ in range(60):
+            if offer.count():
+                break
+            if on.is_visible() and on.is_enabled():
+                on.click()
+            page.wait_for_timeout(250)
+        if not offer.count():
+            check.that(False, "a gated fight is offered on the board", page.url)
+            return
+        offer.click()
+        end = page.locator("button:visible:enabled", has_text="End turn")
+        page.locator("#tabletop").check()
+        _became(page, lambda: end.count() > 0 and _table(page).get("barriers", ""), 30000)
+        _set_speed(page, "instant")
+        fight = page.url.split("fight=")[1].split("&")[0]
+        now = page.request.get(f"{base}/api/encounter/{fight}").json()
+        gate = next((a for a in now["actors"] if a["mini"]["shape"] == "gate"), None)
+        chips = [c.get_attribute("data-actor") for c in page.locator("#order .unit").all()]
+        check.that(gate is not None and len(gate["squares"]) == 3
+                   and _table(page).get("barriers") == gate["id"]
+                   and int(_table(page)["stands"]) == len(now["actors"]) - 1,
+                   "a gate stands across its gap, and is no mini", str(_table(page))[:300])
+        check.that(gate is not None and gate["id"] not in chips
+                   and len(chips) == len(now["actors"]) - 1,
+                   "and has no place in the turn order", str(chips))
+
+        def fell() -> bool:
+            asked = page.request.get(f"{base}/api/encounter/{fight}").json()
+            if all(a["mini"]["shape"] != "gate" for a in asked["actors"]):
+                return True
+            if asked["pending"]:
+                page.request.post(f"{base}/api/encounter/{fight}/decide", data={
+                    "actor_id": asked["pending"]["chooser"], "answer_index": 0})
+            elif end.count():
+                end.first.click()
+            return False
+
+        broke = _became(page, fell, 60000)
+        log = page.locator("#log")
+        check.that(broke and _became(page, lambda: _table(page).get("barriers") == ""
+                                     and "gate breaks" in log.inner_text(), 20000)
+                   and not re.search("gate (dies|is (dead|dying|prone|unconscious))",
+                                     log.inner_text()),
+                   "a gate that is broken is gone from the table, and the log says it broke",
+                   f"{broke} {_table(page).get('barriers')} {log.inner_text()[-300:]}")
+        page.locator("#tabletop").uncheck()
+        page.goto(f"{base}/story.html")
+
+
 def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks which door to take once a room is over. #1795."""
     base = page.url.split("/story.html")[0]
@@ -949,6 +1017,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
                "there is no going on while a scene is being played")
     page.unroute(working)
     _check_own_fight(page, check)
+    _check_gate(page, check)
     _check_doors(page, check)
     for look in (_check_ending, _check_tries):
         _open_story(page, page.url.split("/story.html")[0])

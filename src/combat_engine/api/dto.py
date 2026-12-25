@@ -156,7 +156,8 @@ class MiniDTO(BaseModel):
     """The parts of a creature's paper mini. `api/mini.py` fills it, `web/minis.js` draws it."""
 
     #: An outline from `mini_shapes.tsv`. Empty when nobody has said, which the page draws
-    #: as a lettered counter.
+    #: as a lettered counter. `gate` and `wall` are no creature: they stand still across
+    #: their squares and take no turn.
     shape: str = ""
     head: str = ""
     #: Empty is "not known to wear any", which is most monsters.

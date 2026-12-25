@@ -1419,6 +1419,9 @@ def _effect_name(wire: Wire, what: str) -> str:
     return wire.power(label)
 
 
+#: What the rules put on anything that falls. A gate has broken, and that is all.
+_FALLEN = {"dead", "dying", "unconscious", "prone"}
+
 #: What a trait leaves in the log when it looked and had nothing to do.
 _IDLE = {"PowerUsed", "PowerResolved", "ActionSpent"}
 
@@ -1499,15 +1502,18 @@ def narrate_span(session: Session, events: list[Event]) -> str:
             verb = "heals" if kind == "Healed" else "gains"
             what = "" if kind == "Healed" else " temporary hit points"
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
-        elif kind == "ConditionApplied":
+        elif kind == "ConditionApplied" and not (
+                d["target"] in wire.built and d["condition"] in _FALLEN):
             lines.append(f"{_name(session, d['target'])} is {d['condition']}")
         elif kind == "ForcedMove":
             lines.append(f"{_name(session, d['target'])} is {_FORCED[d['how']]} {d['squares']}")
         elif kind == "Bloodied":
-            lines.append(f"{_name(session, d['actor'])} is bloodied")
+            lines.append(f"{_name(session, d['actor'])} is "
+                         + ("half broken" if d["actor"] in wire.built else "bloodied"))
         elif kind == "Dropped":
-            lines.append(f"{_name(session, d['actor'])} goes down")
-        elif kind == "Died":
+            lines.append(f"{_name(session, d['actor'])} "
+                         + ("breaks" if d["actor"] in wire.built else "goes down"))
+        elif kind == "Died" and d["actor"] not in wire.built:
             lines.append(f"{_name(session, d['actor'])} dies")
         elif kind == "SavingThrow":
             lines.append(
