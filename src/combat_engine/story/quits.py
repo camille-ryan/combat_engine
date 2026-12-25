@@ -136,12 +136,16 @@ class Quitting:
                 self._yield(eid, part)
         foes = self._foes()
         if foes and not self._fighting():
-            for eid in foes:
-                self.ran.append(self._who(eid))
-                self.left[eid] = self._who(eid)
-                self.world.add(eid, Side(Team.NEUTRAL))
-            self.say(f"Only {len(foes)} left, and they have given up.",
-                     "Nobody is left who wants to fight.")
+            self.all_stop(f"Only {len(foes)} left, and they have given up.",
+                          "Nobody is left who wants to fight.")
+
+    def all_stop(self, note: str, told: str) -> None:
+        """Everybody still here is out of the fight, and paid for like the dead."""
+        for eid in self._foes():
+            self.ran.append(self._who(eid))
+            self.left[eid] = self._who(eid)
+            self.world.add(eid, Side(Team.NEUTRAL))
+        self.say(note, told)
 
     def _who(self, eid: int) -> str:
         return self.world.need(eid, Ident).ref

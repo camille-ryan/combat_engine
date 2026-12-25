@@ -368,6 +368,13 @@ class Campaign:
     told_worn: bool = False
     #: The place they were last warned not to sleep in, by scene id. #2029.
     uneasy: str = ""
+    #: What each of the module's `unquiet` tables has thrown. #2029.
+    unquiet: dict[str, dict] = field(default_factory=dict)
+    #: The scene a broken rest put off, while what broke it is played.
+    put_off: str = ""
+    #: The room just finished, while which door to take is still to be asked.
+    #: `run.ways_on`, `run.take`. #2180.
+    fork: str = ""
     #: Timeline entries already fired or cancelled, by `<when><unit>:<scene>`.
     #: **Without this an entry fires every transition once its tick passes**,
     #: because "due" is a comparison against a counter that only goes up.
@@ -605,6 +612,9 @@ def to_dict(campaign: Campaign) -> dict:
         "wants_rest": campaign.wants_rest,
         "told_worn": campaign.told_worn,
         "uneasy": campaign.uneasy,
+        "unquiet": campaign.unquiet,
+        "put_off": campaign.put_off,
+        "fork": campaign.fork,
         # **The one field that was missing, and it was the whole class above
         # rather than a near miss**: `without` was declared, read and written
         # by `deprive`, and in neither direction here, so a party three days
@@ -668,7 +678,8 @@ def from_dict(raw: dict) -> Campaign:
     return Campaign(
         module=str(raw.get("module", "")),
         seed=int(raw.get("seed", 0)),
-        scene=str(raw.get("scene", "")),
+        # `or`: a wiped party's save used to say null here.
+        scene=str(raw.get("scene") or ""),
         # The other direction of `to_dict`'s `ended`. Defaults empty, so a
         # save written before this field existed loads as "still running",
         # which is the only honest answer for one that never recorded why.
@@ -717,6 +728,9 @@ def from_dict(raw: dict) -> Campaign:
         wants_rest=str(raw.get("wants_rest", "")),
         told_worn=bool(raw.get("told_worn", False)),
         uneasy=str(raw.get("uneasy", "")),
+        unquiet={str(k): dict(v) for k, v in (raw.get("unquiet") or {}).items()},
+        put_off=str(raw.get("put_off", "")),
+        fork=str(raw.get("fork", "")),
         behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},
         harder={str(k): int(v) for k, v in (raw.get("harder") or {}).items()},
         quests={str(k): str(v)
