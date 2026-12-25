@@ -1173,11 +1173,14 @@ def _triggered(session: Session, q: Any) -> str:
     """What would be used, why now, and who it is about. The card's own words name nobody,
     and a strike is easily thrown away on a foe with one hit point left."""
     ref = next((str(o).partition("#")[0] for o in q.options if o), "")
-    why = session.wire.in_text(q.prompt)
+    # Two triggers may share one printed line, and it is said once.
+    row = get(ref)
+    texts = list(dict.fromkeys(t.text for t in row.triggers if t.text)) if row else []
+    why = session.wire.in_text(", ".join(texts) or q.prompt)
     said = f"Use {session.wire.power(ref)}? {why[:1].upper()}{why[1:]}"
     world = session.world
     now = world.bus.log[-1] if world.bus.log else None
-    who = next((e for name in ("target", "attacker", "source", "actor")
+    who = next((e for name in ("target", "attacker", "provoker", "source", "actor")
                 if (e := getattr(now, name, None)) is not None and e != q.chooser
                 and world.get(e, Health) is not None), None)
     if who is None:

@@ -104426,8 +104426,11 @@ def going_on_twice_plays_one_scene(out: Result) -> None:
 def a_players_fight_is_told_plainly(out: Result) -> None:
     """A strike offered on a hit says whom it hit and what they have left, and the last
     line of a fight is the last blow, not a list of all that ends with it."""
+    from types import SimpleNamespace
+
     from combat_engine.api import render
     from combat_engine.api.session import Session
+    from combat_engine.engine import REGISTRY
     from combat_engine.engine.components import Health
     from combat_engine.engine.events import EffectExpired, Event, Hit
 
@@ -104465,6 +104468,17 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
     out.that(asked > 2 and not vague,
              "a strike offered on a hit names the one hit, and what they have left",
              f"{asked} asked, {vague[:2]}")
+    # Two triggers under one printed line are one line to a reader.
+    twins = [p for p in REGISTRY.values()
+             if len(lines := [t.text for t in p.triggers if t.text]) > len(set(lines))]
+    said = [(p, render._asks(fight, SimpleNamespace(
+        kind="trigger", options=[p.ref, ""], chooser=0,
+        prompt=", ".join(t.text for t in p.triggers if t.text)))) for p in twins]
+    again = [(p.ref, words) for p, words in said
+             if any(words.lower().count(fight.wire.in_text(t.text).lower()) > 1
+                    for t in p.triggers if t.text)]
+    out.that(bool(twins) and not again, "a line printed for two triggers is said once",
+             f"{len(twins)} such rows, {again[:1]}")
     out.that(over > 0 and not ended,
              "what ends only because the fight does is not told",
              f"{over} fights over, {[e[:120] for e in ended[:1]]}")

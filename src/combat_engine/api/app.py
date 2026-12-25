@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from combat_engine.chargen import CLASSES, class_word
+from combat_engine.engine.events import RoundStart
 from combat_engine.story import Party, llm, tavern
 from combat_engine.story import beat as beat_mod
 from combat_engine.story.module import ModuleError
@@ -287,6 +288,9 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
     resumes where it left off rather than replaying the fight.
     """
     span: list = []
+    # The round as of the line being told. The fight itself may be a round ahead.
+    at = next((e.round for e in reversed(session.world.bus.log[:cursor])
+               if isinstance(e, RoundStart)), 1)
 
     def sentence() -> str | None:
         """Close the open span and turn it into one readable line."""
@@ -298,7 +302,7 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
         if not text:
             return None
         payload = {
-            "round": getattr(last, "round", session.world.round),
+            "round": at,
             "seq": last.seq + 1,
             "text": text,
         }
@@ -352,6 +356,8 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
                 frame = sentence()
                 if frame:
                     yield frame
+            if isinstance(event, RoundStart):
+                at = event.round
             span.append(event)
             payload = render.event_dto(session, event).model_dump()
             yield (
