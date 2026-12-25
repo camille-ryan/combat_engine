@@ -17,8 +17,8 @@ Plan only. No code yet. Camille, 2026-12-25, on #2198:
 | roll | none | the card |
 | who can learn it | a hero with `f159`, of the ritual's level or higher. Seven class features give it: cleric, wizard, druid, bard, invoker, psion, artificer | our database |
 | others | some feats do for its kind of ritual; `f3710` counts the hero as two levels higher | our database |
-| learning it | own a book with it (680 gp), study it for 8 hours, and keep the book at hand | compendium, table Glossary, "Rituals" and "Ritual Book" |
-| a scroll | anybody may use it, whatever the ritual's level; half the time; the 500 gp is still paid; used up once done, and nobody can learn from it | the same, "Ritual Scroll" |
+| learning it | own a book with it (680 gp), study it for 8 hours, and keep the book at hand | compendium, table Glossary, the entries on rituals and on the book they go in |
+| a scroll | anybody may use it, whatever the ritual's level; half the time; the 500 gp is still paid; used up once done, and nobody can learn from it | the same, the entry on scrolls |
 | broken off | nothing is spent but the time, and the scroll is not used up | the same |
 
 So a party below level 8 has two ways, and our adventures print both:
