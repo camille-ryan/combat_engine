@@ -292,10 +292,10 @@ design.
   challenge.
 * **One skill cannot carry a whole challenge.** `Scene.cap_for` defaults to
   the complexity, and **withholds itself when it would make a challenge
-  unwinnable** — a stated cap gets the same check. Enforced in **two**
-  places: `taking_turns` stops offering a capped skill and `attempt` refuses
-  one. The first keeps the challenge moving, the second is for a chooser
-  that knows nothing about caps, which is every model.
+  unwinnable** — a stated cap gets the same check. `leading` never picks a
+  capped skill and `attempt` refuses one, for a model that knows no caps.
+  **What a player may pick comes from `offers`**, never from `_options`,
+  which holds only what is sensible.
 * **Each sentence is said once.** The text is a fact and a fact does not
   become true again on the second success with the same skill.
 * **A phrasing that is just the skill name is refused**, and it is **all of

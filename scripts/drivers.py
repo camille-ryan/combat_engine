@@ -137677,6 +137677,148 @@ def the_party_works_a_challenge_together(out: Result) -> None:
     out.that(not refused, "what it cannot read it refuses", f"{refused}")
 
 
+def a_player_chooses_in_a_challenge(out: Result) -> None:
+    """The player picks their hero's skill, or helps; nobody asked changes nothing.
+
+    #1957. The compendium's aid another entry lets anybody help, so a hero whose
+    player says so helps at any odds. What is offered is what is rolled: the
+    same number, and as likely as it says.
+    """
+    import copy
+
+    from combat_engine.story import challenge as ch
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
+
+    module = mod.parse({
+        "id": "probe", "party_level": 1, "party_size": 5, "start": "a",
+        "scenes": [{
+            "id": "a", "kind": "skill_challenge", "sets": "A door.",
+            "complexity": 2, "exits": [],
+            "primary": [
+                {"skill": "arcana", "dc": 17}, "bluff",
+                {"skill": "endurance", "group": "half"}, "athletics"],
+            "secondary": [{"skill": "insight", "grants": "bonus"},
+                          {"skill": "heal", "grants": "reroll"}],
+            "caps": {"athletics": 1}}]}, Path("<driver>"))
+    scene = module.scene("a")
+
+    def laid() -> tuple[Any, Any]:
+        table = table_mod.lay(run_mod.begin(module, seed=2).party, seed=5)
+        return ch.open_challenge(scene, party_level=1), table
+
+    # -- what is offered is what is rolled
+    run, table = laid()
+    mine = 0
+    kinds = {o.skill: o.kind for o in ch.offers(run, table, mine)
+             if o.kind != "help"}
+    out.that(kinds == {"arcana": "lead", "bluff": "lead", "athletics": "lead",
+                       "endurance": "together", "insight": "assist",
+                       "heal": "assist"},
+             "every open skill is offered, and what it does", f"{kinds}")
+    off = []
+    for state in ({}, {"pending_bonus": 2}, {"rerolls": 1}):
+        run = ch.open_challenge(scene, party_level=1)
+        for name, value in state.items():
+            setattr(run, name, value)
+        for offer in ch.offers(run, table, mine):
+            if offer.kind == "help":
+                continue
+            made = []
+            for _ in range(800):
+                one = ch.resolve(copy.deepcopy(run), table, *offer.pick[:2])
+                made.append(one)
+            share = sum(m.counted in ("success", "assist") for m in made) / 800
+            if abs(share - offer.odds) > 0.065 or {m.dc for m in made} != {offer.dc}:
+                off.append((state, offer.skill, offer.odds, share,
+                            offer.dc, made[0].dc))
+    out.that(not off, "at the number it is then rolled against, and as likely "
+             "as it says, with help, a bonus and a reroll counted", f"{off}")
+    run.won_with["athletics"], run.spent = 1, {"insight"}
+    left = {o.skill for o in ch.offers(run, table, mine) if o.kind != "help"}
+    out.that(left == {"arcana", "bluff", "endurance", "heal"},
+             "a skill that has given all it can is not", f"{left}")
+
+    # -- helping, at poor odds
+    run, table = laid()
+    table.modifier = lambda slot, skill: (
+        -6 if slot == mine else 9 if slot == 3 else 4)
+    aid = [o for o in ch.offers(run, table, mine) if o.kind == "help"]
+    lead = ch.leading(run, table)
+    out.that(len(aid) == 1 and aid[0].pick.slot == lead[0] == 3
+             and aid[0].pick.asked == (mine,) and aid[0].odds == 0.25,
+             "helping is offered once, behind the best of the others, at the "
+             "helper's own odds", f"{aid}, {lead}")
+    asked = [ch.play(scene, table, choose=lambda r, t: next(
+        (o.pick for o in ch.offers(r, t, mine) if o.kind == "help"),
+        ch.Pick(mine, "endurance"))) for _ in range(3)]
+    unasked = ch.play(scene, table)
+    out.that(all(mine in {i for i, _ in a.helped} and a.slot != mine
+                 for r in asked for a in r.attempts if a.counted != "over"
+                 and not a.rolled_by)
+             and not any(mine in {i for i, _ in a.helped}
+                         for a in unasked.attempts),
+             "who asks to help does, however bad at it, and unasked does not",
+             f"{[str(a) for r in asked for a in r.attempts][:3]}")
+    kept = ch.play(scene, table, choose=lambda r, t: ch.Pick(
+        *ch.leading(r, t), busy=(1, 2)))
+    out.that({i for a in kept.attempts for i, _ in a.helped} == {4},
+             "and one whose player keeps them out of it stays out")
+    late = ch.open_challenge(scene, party_level=1)
+    late.won_with, late.spent = {"bluff": 2, "athletics": 1}, {"insight", "heal"}
+    out.that([o.kind for o in ch.offers(late, table, mine)]
+             == ["lead", "together"] and ch.leading(late, table)[1] == "endurance",
+             "where the whole party would roll there is nobody to help",
+             f"{ch.offers(late, table, mine)}")
+    table.modifier = lambda slot, _skill: 12 if slot == mine else 1
+    behind = next(o for o in ch.offers(run, table, mine) if o.kind == "help")
+    out.that(behind.pick.slot != mine,
+             "even the best of them, if they would rather help",
+             f"{behind.pick}")
+    sheet = table.party.sheets[mine]
+    sheet.max_hp, sheet.hp = 30, -40
+    out.that(ch.offers(run, table, mine) == [],
+             "one who is down is offered nothing")
+
+    # -- through a whole scene
+    def told(choose: Any, seed: int) -> tuple[Any, list, list, list]:
+        camp = run_mod.begin(module, seed=seed)
+        heard: list[Any] = []
+        counts: list[tuple[int, int]] = []
+        seen: list[tuple[int, int]] = []
+
+        def ask(run: Any, table: Any) -> Any:
+            seen.append((len(run.attempts),
+                         sum(ln.kind == "roll" for ln in heard)))
+            return choose(run, table)
+
+        step = run_mod.step(
+            camp, module, record=False, choose=choose and ask,
+            narrate=heard.append,
+            watch=lambda r: counts.append((r.successes, r.failures)))
+        return step, [str(ln) for ln in heard], counts, seen
+
+    def own(run: Any, table: Any) -> Any:
+        return max((o for o in ch.offers(run, table, mine)),
+                   key=lambda o: o.odds).pick
+
+    step, _h, counts, seen = told(own, 4)
+    out.that(len(seen) > 3 and all(a == b for a, b in seen),
+             "each check is told before the next is asked for", f"{seen}")
+    out.that(all(a.rolled for a in step.challenge_tries),
+             "nothing offered is refused",
+             f"{[str(a) for a in step.challenge_tries]}")
+    out.that(counts[:1] == [(0, 0)] and counts[-1:] == [step.challenge[:2]]
+             and len(counts) == len(step.challenge_tries) + 1,
+             "the count can be read from the first check to the last",
+             f"{counts}, {step.challenge}")
+    apart = [s for s in range(4)
+             if told(None, s)[1:3] != told(lambda r, t: ch.leading(r, t), s)[1:3]]
+    out.that(not apart, "and with nobody asked it plays as it always did",
+             f"{apart}")
+
+
 def in_a_talked_challenge_only_the_free_help(out: Result) -> None:
     """A hero trying something of their own is not also helping. #1931.
 
@@ -186873,6 +187015,11 @@ DRIVERS = {
         in_a_talked_challenge_only_the_free_help,
         "in a talked challenge nobody helps while busy, nor the player's own "
         "hero unasked (#1931)",
+    ),
+    "challenge_player_picks": (
+        a_player_chooses_in_a_challenge,
+        "a player picks their hero's skill in a challenge or has them help, "
+        "at the odds shown, and with nobody asked nothing changes (#1957)",
     ),
     "challenge_loss": (
         a_challenge_is_lost_the_way_its_page_says,
