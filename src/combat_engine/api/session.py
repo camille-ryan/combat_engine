@@ -187,6 +187,8 @@ class Session:
     gate: Turnstile = field(default_factory=Turnstile)
     #: Every event of this fight, written to `logs/<id>.jsonl` as it happens.
     transcript: Transcript | None = None
+    #: The ways through a wall across the room, for the page to draw. #2149.
+    doorways: list[list[tuple[int, int]]] = field(default_factory=list)
     #: True while  is running somebody else's turn, so a
     #: character's triggered row asks the policy rather than parking a
     #: question the player has no way to answer.

@@ -645,22 +645,25 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
 
 
 def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
-    """A gate across a room is a gate, not somebody standing there. #2053, #2208."""
+    """A gate across a room is a gate, not somebody standing there, and a wall across one
+    is a wall with doorways. #2053, #2208, #2149."""
     base = page.url.split("/story.html")[0]
     end = page.locator("button:visible:enabled", has_text="End turn")
 
-    def gated(tmp: str, hp: int, foes: int) -> str:
-        """A fight with a gate in it, on the 3D table at the player's first turn."""
+    def gated(tmp: str, hp: int, foes: int, kind: str = "gated") -> str:
+        """A fight with a gate or a wall across the room, on the 3D table at the player's
+        first turn."""
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({
             "id": "g", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
                 "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
                 "xp": 2000, "foes": [{"count": foes, "name": "zz first", "role": "brute",
                                       "level": 3}],
-                "room": {"width": 16, "height": 12, "kind": "gated"},
-                "bars": {"what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
-                         "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
-                         "broken": "The gate comes down."}}]}))
+                "room": {"width": 16, "height": 12, "kind": kind},
+                **({} if kind != "gated" else {"bars": {
+                    "what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
+                    "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
+                    "broken": "The gate comes down."}})}]}))
         made = page.request.post(f"{base}/api/story", data={
             "module": str(path), "seed": 5, "scripted": True, "fights": True}).json()["id"]
         page.goto(f"{base}/story.html?story={made}")
@@ -676,7 +679,7 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         page.wait_for_url("**fight=*")
         page.locator("#tabletop").check()
         _set_speed(page, "instant")
-        _became(page, lambda: end.count() > 0 and "barriers" in _table(page), 30000)
+        _became(page, lambda: end.count() > 0 and "doorways" in _table(page), 30000)
         return page.url.split("fight=")[1].split("&")[0]
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -691,6 +694,21 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         check.that(gate is not None and gate["id"] not in chips
                    and len(chips) == len(now["actors"]) - 1,
                    "and has no place in the turn order", str(chips))
+        check.that(gate is not None and now["board"]["doorways"] == [gate["squares"]]
+                   and _table(page)["doorways"] == "1",
+                   "and the doorway it fills is drawn", str(now["board"]["doorways"]))
+        page.locator("#tabletop").uncheck()
+
+        fight = gated(tmp, 1, 3, "divided")
+        room = page.request.get(f"{base}/api/encounter/{fight}").json()["board"]
+        ways = [tuple(sq) for way in room["doorways"] for sq in way]
+        wall = {tuple(sq) for sq in room["blocking"]}
+        line = {(x, y) for x in {x for x, _ in ways} for y in range(room["height"])}
+        check.that(len(room["doorways"]) == 2 and _table(page)["doorways"] == "2"
+                   and len({x for x, _ in ways}) == 1
+                   and not wall & set(ways) and line - set(ways) <= wall,
+                   "a wall across a room is drawn with its two doorways, open and in line",
+                   f"{room['doorways']} {_table(page).get('doorways')}")
         page.locator("#tabletop").uncheck()
 
         fight = gated(tmp, 1, 6)

@@ -147,6 +147,7 @@ def board(session: Session) -> dto.BoardDTO:
         width=world.grid.width,
         height=world.grid.height,
         blocking=sorted(world.grid.blocking),
+        doorways=session.doorways,
         difficult=sorted(world.difficult()),
         # **The rule existed for nine days before anything served it.**
         # `Zone.blocks_sight` landed in `3905bae`, `query.py` reads it inside

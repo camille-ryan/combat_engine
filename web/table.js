@@ -317,6 +317,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   const view = { yaw: Math.PI / 4, zoom: 1, panX: 0, panZ: 0 };
   let size = { width: 0, height: 0 };
   let walls = [];
+  let doorways = 0;
   let groundKey = "";
   let turn = 0;
 
@@ -782,13 +783,14 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   // -------------------------------------------------------------- the ground
 
   function buildGround(board) {
-    const key = JSON.stringify([board.width, board.height, board.blocking, board.difficult, board.obscuring]);
+    const key = JSON.stringify([board.width, board.height, board.blocking, board.doorways, board.difficult, board.obscuring]);
     if (key === groundKey) return false;
     groundKey = key;
     for (const o of [...ground.children]) throwAway(o);
     const { width, height } = board;
     size = { width, height };
     walls = board.blocking || [];
+    doorways = 0;
 
     const edge = new THREE.MeshStandardMaterial({ color: "#3a2c22", roughness: 0.9 });
     const face = new THREE.MeshStandardMaterial({
@@ -814,6 +816,25 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       // Low enough to see over: a mini behind one still shows its head.
       wall(new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.8, 0.98), new THREE.MeshStandardMaterial({ map: brick, roughness: 0.9 })), 0.4);
       wall(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.12, 1.04), new THREE.MeshStandardMaterial({ color: "#9b9382", roughness: 0.9 })), 0.86);
+    }
+    // A way through: a stone sill where the wall would run, and a post on each side. With
+    // them the pieces read as one wall, and nothing stands in front of a mini. #2149.
+    for (const gap of board.doorways || []) {
+      const { x, z } = squaresToWorld(gap);
+      const deep = gap.length > 1 && gap[0][0] === gap[1][0];
+      const long = gap.length;
+      const stone = () => new THREE.MeshStandardMaterial({ color: "#9b9382", roughness: 0.9 });
+      put(new THREE.Mesh(new THREE.BoxGeometry(deep ? 0.8 : long, 0.03, deep ? long : 0.8), stone()), x, 0.015, z);
+      doorways += 1;
+      for (const end of [-1, 1]) {
+        const at = end * (long / 2 + 0.17);
+        const [px, pz] = deep ? [x, z + at] : [x + at, z];
+        const post = (mesh, y) => {
+          put(mesh, px, y, pz).userData.wall = worldToSquare(px, pz).join();
+        };
+        post(new THREE.Mesh(new THREE.BoxGeometry(deep ? 1.12 : 0.34, 1.3, deep ? 0.34 : 1.12), new THREE.MeshStandardMaterial({ map: brick, roughness: 0.9 })), 0.65);
+        post(new THREE.Mesh(new THREE.BoxGeometry(deep ? 1.2 : 0.42, 0.1, deep ? 0.42 : 1.2), stone()), 1.35);
+      }
     }
     for (const sq of board.difficult || []) {
       const { x, z } = squaresToWorld([sq]);
@@ -921,6 +942,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
   function report() {
     host.dataset.stands = String([...stands.values()].filter((s) => !s.still).length);
+    host.dataset.doorways = String(doorways);
     host.dataset.barriers = [...stands.values()].filter((s) => s.still && !s.down).map((s) => s.id).join(" ");
     host.dataset.down = String([...stands.values()].filter((s) => s.down).length);
     host.dataset.where = [...stands.values()]

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from combat_engine.engine import Action, Encounter, World, legal, perform
 from combat_engine.engine.components import Health
+from combat_engine.story import Shape, corners_of, ways_through
 from combat_engine.story.seat import Way
 from combat_engine.story.table import characters
 
@@ -205,6 +206,14 @@ class Seat:
         #: The adventure's own names for its creatures.
         self.names: dict[int, str] = {}
 
+    def _doorways(self, world: World) -> list[list[tuple[int, int]]]:
+        """The ways through a wall this scene's room has, if it was built with one."""
+        scene = self.story.module.scenes.get(self.story.campaign.scene or "")
+        if scene is None or not scene.room:
+            return []
+        room = Shape(world.grid.width, world.grid.height, scene.room[2])
+        return ways_through(room) if corners_of(room) <= world.grid.blocking else []
+
     def sit(self, world: World, encounter: Encounter, policy: Any) -> Any:
         campaign = self.story.campaign
         party = characters(world)
@@ -217,6 +226,7 @@ class Seat:
             wire=Wire.of(world), policy=policy, seed=campaign.seed,
             level=min(s.level for s in campaign.party.sheets), scaling="full",
             saved=dict(zip(party, campaign.party.sheets, strict=False)), mine=mine)
+        self.fight.doorways = self._doorways(world)
         for slot, eid in enumerate(party):
             self.fight.wire.call(eid, campaign.persona(slot).name)
         self._shown, self.names = False, {}
