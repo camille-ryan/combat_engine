@@ -106834,14 +106834,18 @@ def the_party_chooses_the_next_room(out: Result) -> None:
             "id": "p", "party_level": 3, "party_size": 4, "start": "gate",
             "scenes": rooms, **over.get("top", {})}, "p")
 
+    behind: dict[str, list[str]] = {}
+
     def walk(module: Any, pick: Any = None, party: bool = True) -> Any:
         camp = Campaign(module="p", seed=5, scene=module.start,
                         party=Party.of(PARTY[:4], 3, seed=5) if party else Party([]))
         asked: list[tuple[str, list[str], list[str]]] = []
+        behind.clear()
 
         def whither(ways: Any) -> str:
             asked.append((camp.visited[-1], [d.to for d in ways],
                           [d.says for d in ways]))
+            behind[camp.visited[-1]] = [d.to for d in ways if d.back]
             return pick([d.to for d in ways])
         while not camp.finished and len(camp.visited) < 20:
             run_mod.step(camp, module, record=False,
@@ -106878,6 +106882,10 @@ def the_party_chooses_the_next_room(out: Result) -> None:
     out.that(back == ["gate", "a", "d", "b", "c", "town", "e", "end"],
              "it can go back for it, nothing is played twice, and from a scene "
              "outside the walls the book goes on to what is left", f"{back}")
+    out.that(behind.get("a") == [] and behind.get("d") == ["b", "c"]
+             and behind.get("c") == ["e"],
+             "each way says if its door is here or in a room further back",
+             f"{behind}")
     town = {at: to for at, to, _says in trail}
     out.that(town.get("b") == ["c", "e"],
              "and where the book's next room is done, the first way is the "
