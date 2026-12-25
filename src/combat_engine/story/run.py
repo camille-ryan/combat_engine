@@ -82,6 +82,7 @@ from . import (
 )
 from . import beat as beat_mod
 from . import challenge as challenge_mod
+from . import danger as danger_mod
 from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
@@ -351,6 +352,8 @@ class Step:
     #: one that did not. Four green plants in this component have been
     #: exactly that.
     features: list[str] = field(default_factory=list)
+    #: The dangers that found room on the floor, by name. #2052.
+    dangers: list[str] = field(default_factory=list)
     #: Every roll to notice something before a fight, hit or miss:
     #: `(slot, skill, dc, total)`. #1928.
     noticing: list[tuple[int, str, int, int]] = field(default_factory=list)
@@ -909,6 +912,30 @@ def _fight(
     # Returns 0 and does nothing for the five objectives that are about the
     # opposition rather than about a thing. #1099.
     field_thing(world, scene.objective, module.party_level)
+    #: What winning this fight's own challenge puts out. #1998.
+    quench: list[int] = []
+    if scene.dangers:
+        calls = {ref: wave.name or wave.flavour.name
+                 for wave in dressed.waves for ref in wave.refs} | named
+        for one in danger_mod.lay(world, scene.dangers, board_seed,
+                                  danger_mod.ref_name(calls, world)):
+            step.dangers.append(world.need(one, Ident).ref.removeprefix("z:"))
+            quench += [one] * any(d.quenched and d.name == step.dangers[-1]
+                                  for d in scene.dangers)
+        for danger in scene.dangers:
+            stands = step.dangers.count(danger.name)
+            where = (f"Danger: {danger.name}, from under: {danger.follows}."
+                     if danger.follows else
+                     f"Danger: {danger.name} x{stands}. Where it is, is ours, "
+                     "not the page's.")
+            if stands and danger.hidden:
+                step.notes.append(f"{scene.id}: {where} The players do not know.")
+            elif stands:
+                step.say(where, "note", danger.says)
+            if stands < danger.count:
+                step.notes.append(
+                    f"{scene.id}: {danger.name}: room for {stands} of "
+                    f"{danger.count}")
     watch = watcher(world, scene.objective, len(campaign.party.sheets),
                     named=named)
     # **How many milestones the party brings in.** A fact about the day, so
@@ -1241,6 +1268,11 @@ def _fight(
         if fighting is not None and floor is not None and not fighting.over:
             _in_combat_try(encounter, fighting, floor, actor, step,
                            standards, challenge_said, campaign)
+            if fighting.won:
+                for one in quench:
+                    gone = world.need(one, Ident).ref.removeprefix("z:")
+                    world.zones.end(one, "the challenge was won")
+                    step.say(f"Out: {gone}.", "note", f"That puts out {gone}.")
         if scene.obstacles and floor is not None:
             # **After the challenge, deliberately.** When a fight holds
             # both, the challenge is what the scene is *about* and the
@@ -1386,10 +1418,14 @@ def _fight(
     # rather than a convenience: the sample's failure case is the trap
     # *completing its cycle*, so a fight that ends with the party still
     # working the problem is one where the problem won.
+    #
+    # **Unless the scene says what losing it costs**, as a page does whose
+    # fires then burn on until the fight is over. That is the whole price. #1998.
     if fighting is not None:
         step.challenge = (fighting.successes, fighting.failures,
                           fighting.won)
-        if step.outcome == "won" and not fighting.won:
+        burns_on = any(d.quenched for d in scene.dangers)
+        if step.outcome == "won" and not fighting.won and not burns_on:
             step.outcome = "lost"
             step.say(
                 "The monsters are down and the challenge is not: "
