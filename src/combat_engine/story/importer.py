@@ -1086,6 +1086,9 @@ Also set `difficulty` ({difficulty}) from how the page pitches the fight, or
 `xp` if it states a number outright. `terrain` takes only: {terrain}.
 `tactics` is the page's own guidance and is carried for the DM to read.
 
+**Aquatic terrain is a rule and not a mood: the whole fight is under water**, and
+everybody swims. Leave it out for a room with a pool, a stream or shallow water.
+
 **`objective`, only when the page states a goal other than winning the
 fight.** Leave it out otherwise -- most fights have none, and a scene with no
 objective is judged exactly as it always was. `kind` takes only:

@@ -45,12 +45,16 @@ from combat_engine.engine.types import (
 )
 from combat_engine.engine.zones import Harm, Zone
 
-from .objective import POSITIONS, area
+from .objective import BAND, POSITIONS, area
 
 ENTER, START, END = "enter", "start", "end"
 MOMENTS = (ENTER, START, END)
 EVERYWHERE = "everywhere"
 FOES = "foes"
+#: Whoever has a swim speed, for `spares`.
+SWIMMERS = "swimmers"
+#: A strip from the party's side of the floor to the foes', for `position`.
+MIDDLE = "middle"
 #: What one can leave on a creature. Prone is `prone`, which no save ends.
 LEAVES = ("blinded", "dazed", "deafened", "immobilized", "restrained",
           "slowed", "stunned", "weakened")
@@ -120,10 +124,14 @@ class Danger:
     lit: str = ""
     #: Fog or smoke: its squares are lightly obscured.
     smokes: bool = False
+    #: What the going is there: "water", "mud", "furs". Each square costs one
+    #: more to enter. Swimmers wade through water and fliers over anything for
+    #: nothing, and so does whoever is in `spares`. #2228.
+    slow: str = ""
 
 
 _WORDS = ("name", "says", "position", "against", "damage", "type", "until", "follows",
-          "skill", "toward", "falls", "lit")
+          "skill", "toward", "falls", "lit", "slow")
 _FLAGS = ("half", "prone", "once", "hidden", "quenched", "smokes")
 _COUNTS = ("size", "count", "beside", "ongoing", "push", "near",
            "dc", "drift")
@@ -175,12 +183,16 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
     for key in ("name", "says"):
         if not getattr(made, key):
             bad(f"a danger needs {key!r}")
-    if not made.when:
+    strikes = bool(made.damage or made.ongoing or made.leaves or made.prone
+                   or made.push or made.drift)
+    if made.when and made.slow and not strikes:
+        bad("ground that is only slow has no 'when'")
+    if not made.when and (strikes or not made.slow):
         bad(f"a danger needs 'when': {', '.join(MOMENTS)}")
     for word, known, what in (
             *((w, MOMENTS, "when") for w in made.when),
             *((w, LEAVES, "leaves") for w in made.leaves),
-            (made.position, (*POSITIONS, EVERYWHERE), "position"),
+            (made.position, (*POSITIONS, MIDDLE, EVERYWHERE), "position"),
             (made.until, tuple(UNTIL), "until")):
         if word not in known:
             bad(f"{what} {word!r} is not one of {', '.join(known)}")
@@ -196,8 +208,7 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
             bad(f"{key} {said!r} is not dice or a number")
     if made.half and (made.attack is None or not made.damage):
         bad("'half' needs an attack that can miss and damage to halve")
-    if not (made.damage or made.ongoing or made.leaves or made.prone or made.push
-            or made.drift):
+    if not strikes and not made.slow:
         bad("a danger that does nothing is not one")
     if made.beside and ENTER in made.when:
         bad("'beside' is about starting or ending a turn there")
@@ -232,6 +243,8 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
     if made.lit and (not made.size or made.once or made.hidden or made.quenched):
         bad("one that has to be 'lit' is a thing with a 'size', seen from the "
             "start, and nothing here puts it out")
+    if made.slow and (made.hidden or made.lit or made.follows):
+        bad("slow ground is seen from the start and stays where it is")
     if made.hidden and made.smokes:
         bad("a hidden one cannot smoke")
     return made if len(problems) == before else None
@@ -244,8 +257,15 @@ def _spots(world: World, danger: Danger, pick: Random,
     wide, high = world.grid.width, world.grid.height
     floor = frozenset((x, y) for x in range(wide) for y in range(high)
                       ) - world.grid.blocking
-    room = floor if danger.position == EVERYWHERE else (
-        area(world, danger.position) & floor)
+    strip = high // 2 - BAND // 2
+    room = floor if danger.position == EVERYWHERE else frozenset(
+        sq for sq in floor if strip <= sq[1] < strip + BAND
+    ) if danger.position == MIDDLE else area(world, danger.position) & floor
+    if danger.drift or (danger.slow and danger.position != EVERYWHERE):
+        # A party comes to a river on its bank or its bridge. #2227.
+        room -= spread({sq for eid in combatants(world)
+                        if world.need(eid, Side).team is Team.PC
+                        for sq in squares(world, eid)}, 1)
     if not danger.size:
         return [(room, room)] if room else []
     out = []
@@ -331,12 +351,13 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
         zone = world.spawn(Ident(ref=f"z:{danger.name}"))
     else:
         zone = world.zones.create(0, danger.name, spot, When.ENCOUNTER,
-                                  obscured=Light.DIM if danger.smokes else "")
+                                  obscured=Light.DIM if danger.smokes else "",
+                                  difficult=danger.slow or False)
         held = world.need(zone, Zone)
         # Set after it is made: given to `create`, the zone would burn as well.
         # "0" says it harms, for one that only dazes: the AI steers by this.
         # Not where it fills the room, or no push would ever land there.
-        if danger.size or danger.position != EVERYWHERE:
+        if danger.when and (danger.size or danger.position != EVERYWHERE):
             held.hindering = danger.damage or str(danger.ongoing)
             held.hindering_type = danger.type
     def ground() -> frozenset[tuple[int, int]]:
@@ -351,7 +372,27 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
         sorts = {named(who).lower(), *kinds_of(world, who)}
         if world.need(who, Side).team is Team.ENEMY:
             sorts.add(FOES)
+        if modes(who).get("swim"):
+            sorts.add(SWIMMERS)
         return bool(sorts & set(danger.spares))
+
+    def modes(who: int) -> dict[str, int]:
+        moves = world.get(who, Movement)
+        return moves.modes if moves is not None else {}
+
+    def wade(_: TurnStart | None = None) -> None:
+        """Whom it does not slow. Each turn, for whoever joined since."""
+        for who in combatants(world):
+            moves = world.get(who, Movement)
+            if moves is not None and (spared(who) or modes(who).get("fly") or (
+                    danger.slow == "water" and modes(who).get("swim"))):
+                moves.ignores.add(danger.slow)
+
+    if danger.slow:
+        wade()
+        world.bus.on(TurnStart, wade)
+    if not danger.when:
+        return zone
 
     def price(_: TurnStart | None = None) -> None:
         """Write down what it does. Each turn, for whoever joined since."""

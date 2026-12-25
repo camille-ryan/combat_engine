@@ -374,6 +374,18 @@ STOPS = ("runs", "yields")
 
 
 @dataclass(frozen=True)
+class Talk:
+    """What it takes to make a foe give up that would not by itself."""
+
+    #: What a player is offered: "tell her that she has lost".
+    what: str
+    skills: tuple[str, ...]
+    dc: int
+    #: Only from somebody who is not bloodied.
+    unbloodied: bool = False
+
+
+@dataclass(frozen=True)
 class Quits:
     """When a foe stops fighting, by the page. The first of `when` that is so."""
 
@@ -384,6 +396,9 @@ class Quits:
     #: up are back in the fight. Else it takes a wound, and wakes only that
     #: one. #2067.
     together: bool = False
+    #: It gives up only if a hero wins this roll, for a standard action. They may
+    #: try again.
+    talk: Talk | None = None
 
 
 @dataclass(frozen=True)
@@ -454,6 +469,13 @@ class FoeSpec:
     #: The page's own words as they arrive, to the players.
     says: str = ""
     #: When it runs or gives up. None fights to the death. #1873.
+    #: The page's own hit points, for one the book makes tougher or weaker than
+    #: the creature it is.
+    hp: int = 0
+    #: What it has left as it comes in, where the page has it hurt already.
+    hurt: int = 0
+    #: Powers it has used already, by ref, where the page says so.
+    spent: tuple[str, ...] = ()
     quits: Quits | None = None
     #: Where it starts, in the page's sense: a word, and a name for `beside`.
     #: None keeps the row everybody is dealt into. #2056.
@@ -2418,9 +2440,9 @@ def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
     if raw is None:
         return None
     if not isinstance(raw, dict) or set(raw) - {
-            "when", "how", "says", "together"}:
+            "when", "how", "says", "together", "talk"}:
         problems.append(
-            f"{where}: quits takes when, how, says and together, got {raw!r}")
+            f"{where}: quits takes when, how, says, together and talk, got {raw!r}")
         return None
     how = raw.get("how", "runs")
     if how not in STOPS:
@@ -2465,7 +2487,23 @@ def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
             f"{where}: quits together is true or false, and only for one that "
             "gives up")
         return None
-    return Quits(tuple(whens), str(raw.get("says", "")).strip(), together)
+    talk = None
+    if (said := raw.get("talk")) is not None:
+        from combat_engine.engine.skills import SKILLS
+
+        if (not isinstance(said, dict) or set(said) - {"unbloodied"}
+                != {"what", "skills", "dc"} or not str(said["what"]).strip()
+                or not isinstance(said["skills"], list) or not said["skills"]
+                or not set(said["skills"]) <= set(SKILLS) or not count(said["dc"])
+                or not isinstance(said.get("unbloodied", False), bool)
+                or any(w.how != "yields" for w in whens)):
+            problems.append(
+                f"{where}: quits talk is for one that yields: 'what' a hero does, "
+                f"its 'skills' and 'dc', and maybe 'unbloodied', got {said!r}")
+            return None
+        talk = Talk(str(said["what"]).strip(), tuple(said["skills"]), said["dc"],
+                    said.get("unbloodied", False))
+    return Quits(tuple(whens), str(raw.get("says", "")).strip(), together, talk)
 
 
 def _as_stands(
@@ -2539,29 +2577,33 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
     # told rather than silently fielding a creature with nothing added --
     # `reflavour.apply` would drop an unresolvable ref in silence, which is
     # the right behaviour there and the wrong place to find out.
-    powers: tuple[str, ...] = ()
-    said = raw.get("powers", ())
-    if said:
+    def cards(key: str) -> tuple[str, ...]:
+        said, got = raw.get(key, ()), ()
+        if not said:
+            return ()
         if isinstance(said, str) or not isinstance(said, (list, tuple)):
             problems.append(
-                f"{where}: `powers` is a list of refs, not {type(said).__name__}")
-        else:
-            for one in said:
-                ref = str(one).strip()
-                if not _REF_SHAPED.match(ref):
-                    problems.append(
-                        f"{where}: `powers` takes a ref like `m1234a5`,"
-                        f" not {ref!r} -- a card has no name fallback")
-                    continue
-                powers += (ref,)
+                f"{where}: `{key}` is a list of refs, not {type(said).__name__}")
+            return ()
+        for one in said:
+            ref = str(one).strip()
+            if not _REF_SHAPED.match(ref):
+                problems.append(
+                    f"{where}: `{key}` takes a ref like `m1234a5`,"
+                    f" not {ref!r} -- a card has no name fallback")
+                continue
+            got += (ref,)
+        return got
+
     return FoeSpec(
         count=count, name=str(raw.get("name", "")).strip(),
         words=words, role=role, rank=rank, level=whole("level"),
+        hp=whole("hp"), hurt=whole("hurt"),
         at=at, every=every, until=until,
         worth=bool(raw.get("worth", True)),
         per_hero=bool(raw.get("per_hero", False)),
         lived=str(raw.get("lived", "")).strip(),
-        powers=powers,
+        powers=cards("powers"), spent=cards("spent"),
         when=_as_when(raw, where, problems),
         needs=_as_needs(raw.get("needs"), where, problems),
         quits=_as_quits(raw.get("quits"), where, problems),
@@ -4393,6 +4435,10 @@ def parse(raw: dict, path: Path) -> Module:
         elif named in broken and scenes[named].exits:
             problems.append(f"scene {named!r}: breaks a rest, so it has no "
                             "exits: the party goes on as it was")
+    for named in {to for t in unquiet for e in t.events if e.calls
+                  for _at, to in e.calls.rooms}:
+        if named not in scenes or scenes[named].kind != "combat":
+            problems.append(f"unquiet: {named!r} is called out and is not a fight")
     for one in scenes.values():
         for item in one.learns:
             if item.at > one.needs:

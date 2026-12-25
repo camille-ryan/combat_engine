@@ -98,7 +98,7 @@ from dataclasses import dataclass, field
 
 from combat_engine.content import loader
 from combat_engine.engine.cast import Cast
-from combat_engine.engine.components import Defences, Ident, Stats
+from combat_engine.engine.components import Defences, Health, Ident, Powers, Stats
 from combat_engine.engine.durations import When
 from combat_engine.engine.ecs import World
 from combat_engine.engine.types import DamageType
@@ -204,6 +204,11 @@ class Reflavour:
     #: 0 means the printed level, which is what every module line that
     #: names a creature in its own tier gets.
     levels: int = 0
+    #: Hit points the page prints for this one, and what it comes in with.
+    hp: int = 0
+    hurt: int = 0
+    #: Powers it has used already, by ref.
+    spent: tuple[str, ...] = ()
     #: Powers this creature also has, by ref. #985.
     #:
     #: **DMG2 defines a theme as exactly this and `Reflavour` could not do
@@ -317,6 +322,21 @@ def _dtype(word: str) -> DamageType | None:
         return None
 
 
+def _wounds(world: World, eid: int, flavour: Reflavour) -> int:
+    """The page's hit points, after its level has moved them, and what it has
+    used up."""
+    if not (flavour.hp or flavour.hurt or flavour.spent):
+        return 0
+    for ref in flavour.spent:
+        world.need(eid, Powers).used[ref] = 1
+    health = world.need(eid, Health)
+    if flavour.hp:
+        health.max_hp = health.hp = flavour.hp
+    if flavour.hurt:
+        health.hp = min(health.max_hp, flavour.hurt)
+    return 1
+
+
 def apply(world: World, eid: int, flavour: Reflavour) -> int:
     """Lay a reflavour on a creature already on the board. Returns effects laid.
 
@@ -325,9 +345,9 @@ def apply(world: World, eid: int, flavour: Reflavour) -> int:
     """
     if flavour.name or flavour.quits:
         world.add(eid, Part(flavour.name, flavour.quits))
-    if not flavour.mechanical:
-        return 0
     laid = 0
+    if not flavour.mechanical:
+        return _wounds(world, eid, flavour)
     cast = Cast(world, eid, REF)
 
     # **The level first, because everything below reads the creature as it
@@ -343,6 +363,7 @@ def apply(world: World, eid: int, flavour: Reflavour) -> int:
         from combat_engine.engine.monster_math import adjust_level
 
         laid += bool(adjust_level(world, eid, flavour.levels))
+    laid += _wounds(world, eid, flavour)
 
     # **The powers next, before the words.** #985. A granted card is part
     # of the stat block DMG2's step 4 adds to, so it goes on while the
@@ -357,7 +378,6 @@ def apply(world: World, eid: int, flavour: Reflavour) -> int:
     # what landed is what makes `apply`'s return value honest, and it is
     # the same reason `adjust_level`'s refusal is recorded as 0 above.
     if flavour.powers:
-        from combat_engine.engine.components import Powers
         from combat_engine.engine.dsl import get as get_row
 
         known = world.get(eid, Powers)

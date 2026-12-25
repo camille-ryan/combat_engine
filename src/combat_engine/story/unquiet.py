@@ -17,6 +17,29 @@ DIE = 20
 
 
 @dataclass(frozen=True)
+class Grips:
+    """A spirit that gets into a hero, and strikes at a friend through them."""
+
+    #: Its bonus against Will.
+    attack: int
+    #: What the players hear when it strikes, and not a word before that.
+    says: str
+
+
+@dataclass(frozen=True)
+class Calls:
+    """A noise that brings out whoever is in a room close by."""
+
+    #: Where the party lies, and the room that hears it from there.
+    rooms: tuple[tuple[str, str], ...]
+    #: Read as they come, in place of what is seen on walking into their room.
+    says: str
+
+    def heard(self, at: str) -> str:
+        return dict(self.rooms).get(at, "")
+
+
+@dataclass(frozen=True)
 class Event:
     """One line of the table, from `least` up to where the next begins."""
 
@@ -24,6 +47,10 @@ class Event:
     says: str
     #: Played there and then. It has no exits: the party goes on as it was.
     scene: str = ""
+    #: Something tries to get into the hero with the lowest Will.
+    grips: Grips | None = None
+    #: The creatures of a room nearby come, and are fought where the party lay.
+    calls: Calls | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +105,26 @@ def throw(
     return event, got
 
 
+def _read_grips(raw: Any, at: str, problems: list[str]) -> Grips | None:
+    if not isinstance(raw, dict) or set(raw) != {"attack", "says"} \
+            or type(raw["attack"]) is not int or not str(raw["says"]).strip():
+        problems.append(f"{at}: 'grips' is its 'attack' against Will, and what it "
+                        "'says' when it strikes")
+        return None
+    return Grips(raw["attack"], str(raw["says"]).strip())
+
+
+def _read_calls(raw: Any, at: str, problems: list[str]) -> Calls | None:
+    if not isinstance(raw, dict) or set(raw) != {"rooms", "says"} \
+            or not isinstance(raw["rooms"], dict) or not raw["rooms"] \
+            or not str(raw["says"]).strip():
+        problems.append(f"{at}: 'calls' is its 'rooms', each room with the one that "
+                        "hears it from there, and what it 'says' as they come")
+        return None
+    return Calls(tuple((str(k), str(v)) for k, v in raw["rooms"].items()),
+                 str(raw["says"]).strip())
+
+
 def read(raw: Any, where: str, problems: list[str]) -> Unquiet | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: must be an object")
@@ -96,12 +143,18 @@ def read(raw: Any, where: str, problems: list[str]) -> Unquiet | None:
         elif least in {e.least for e in events}:
             problems.append(f"{at}: two events start at {least}")
         else:
-            events.append(Event(least, says, str(one.get("scene", "")).strip()))
+            events.append(Event(least, says, str(one.get("scene", "")).strip(),
+                                _read_grips(one["grips"], at, problems)
+                                if "grips" in one else None,
+                                _read_calls(one["calls"], at, problems)
+                                if "calls" in one else None))
     add, places = raw.get("add", 0), raw.get("where") or ()
     if type(add) is not int or add < 0:
         problems.append(f"{where}: 'add' is a whole number")
     if not isinstance(places, list) or not places or not raw.get("events"):
         problems.append(f"{where}: needs 'where', a list of scenes, and 'events'")
+    elif astray := {r for e in events if e.calls for r, _ in e.calls.rooms} - set(places):
+        problems.append(f"{where}: 'calls' from {sorted(astray)}, where it is not thrown")
     if len(problems) > before:
         return None
     return Unquiet(
