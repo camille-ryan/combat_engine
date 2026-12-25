@@ -3928,7 +3928,11 @@ class Character:
     #: worn items, because a drunk one would come back. `story.Party.of`
     #: deals them once onto `Sheet.carried` and `harvest` writes back what
     #: survived, so a spent potion stays spent for the rest of the day.
-    carried: tuple[str, ...] = ()
+    #:
+    #: **`None` is "nobody keeps track", and `()` is "nothing left".** They were
+    #: one value, so whoever drank their last potion was dealt two more by the
+    #: next fight, every time. #2242.
+    carried: tuple[str, ...] | None = None
     #: The weapons this character chose to start with, by ref, in place of the
     #: leg's own. Empty is the leg's. An implement is never named here, and
     #: `EMPTY_HAND` among them is a hand kept free of a shield, and
@@ -9711,7 +9715,7 @@ def _stock_consumables(
     powers: Powers | None,
     level: int,
     rng: Random,
-    pinned: tuple[str, ...] = (),
+    pinned: tuple[str, ...] | None = None,
 ) -> None:
     """Put two consumables of this character's level or lower on its person.
 
@@ -9790,9 +9794,9 @@ def _stock_consumables(
     # **A pin is a record, so it is put back rather than re-dealt.** The
     # `#1101` argument, one field over: a party dealt fresh potions each
     # fight walks into every encounter with different ones, and a drunk
-    # one comes back. An empty pin means nobody is tracking this character
+    # one comes back. No pin means nobody is tracking this character
     # across a day, which is every single-encounter caller.
-    if pinned:
+    if pinned is not None:
         gear.carried.extend(pinned)
         _offer_carried(gear, powers, pinned)
         return
