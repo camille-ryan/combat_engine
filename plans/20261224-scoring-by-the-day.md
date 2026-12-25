@@ -106,3 +106,37 @@ Tried on 60 days from seed 37,700,000, the same days each time:
 |---|---|---|
 | without the fix | 4 | 10 |
 | with it | 0 | 0 |
+
+### Result
+
+2,500 days and 500 new ones, on `cf8184fb` and database 705eb5e0. **None broke, and no hero
+came back from the dead.** Four days counted the dead wrong, where the line above said 0.
+So the cause was looked for before the prices were used.
+
+**The cause:** some items and powers give a few extra hit points for the fight. When the
+fight ends they go, and the death line moves up with them. A hero who was only dying can
+then be past it, and is written down as dead (#2212). Two of the four days were lost anyway
+and score 0. The other two got half a point where they earned a whole one.
+
+**What that does:** scored right, no price moves by more than 0.03. So the prices below are
+used, with those days scored right. That is a step away from the line as it was written,
+and it was taken after the prices had been seen.
+
+| what one is worth, in points of day score | now | first days (#2193 in them) |
+|---|---|---|
+| a healing surge | 1.1, give or take 0.1 | 0.9, 0.1 |
+| a daily power | 0.7, give or take 0.5 | 0.8, 0.5 |
+| a daily use of an item | 0.0, give or take 0.4 | 0.2, 0.4 |
+| an action point | 3.7, give or take 1.3 | 2.7, 1.2 |
+| a hero, when all four stand | 40, give or take 4 | 45, 4 |
+| a tenth of the party's hit points | 11, give or take 1 | 9, 1 |
+
+The last two were not taken away by chance, so a hard day is mixed up in them.
+
+**The check:** on the new days the guess misses by 0.161 with what is left known, and by
+0.196 without. Better by 0.067 a day, give or take 0.022. Passed.
+
+**Level 5, looked at apart:** its day score is 34, against 58 at level 1 and 42 at level 10.
+Its prices are like the others': a surge 1.3, a daily 0.3, an action point 3.5, all inside
+each other's margins. It is just the hardest day dealt. This says nothing about whether the
+four fixes hurt it.
