@@ -1,5 +1,7 @@
 # Teaching the AI where the wizard should stand (#1883)
 
+**Not run. `plans/20261225-which-mistakes-cost-most.md` takes its place.**
+
 Written 2026-12-25, after the small test passed
 (`plans/20261225-one-choice-on-the-side.md`). **Nothing is built or run until Camille says
 yes.** Camille's yes so far covered the small test only.
