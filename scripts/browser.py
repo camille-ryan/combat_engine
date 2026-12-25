@@ -271,6 +271,7 @@ def main() -> int:
         # counted anywhere from 40 to 48 checks. A count that moves hides
         # both a skip and a failure -- one run in five failed here and the
         # next one passed, which is worse than either answer.
+        _check_top_bar(page, check)
         _restart(page, START_SEED, served)
         _play(page, check, problems, served, calls)
 
@@ -3821,6 +3822,12 @@ def _point_until(page, wanted: set[str]):  # noqa: ANN001, ANN202
         if over in wanted:
             return x, y, over
     return None
+
+
+def _check_top_bar(page, check: Checks) -> None:  # noqa: ANN001
+    """The settings button is an icon and no wider: a panel elsewhere once shared its class."""
+    wide = page.locator("#settings-btn").bounding_box()["width"]
+    check.that(0 < wide < 45, "the settings button is as small as its icon", f"{wide:.0f} px")
 
 
 def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
