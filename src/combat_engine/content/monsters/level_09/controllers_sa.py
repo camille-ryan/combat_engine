@@ -2505,7 +2505,7 @@ def m5626a2(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=CloseBurst(3),
-    target=EACH_ENEMY,
+    target=UpTo(3),
     keywords=[Keyword.FORCE, Keyword.CLOSE],
     attack=Attack(vs=REF, printed=12),
     damage=Damage("2d8", 4, dtype=DamageType.FORCE),
