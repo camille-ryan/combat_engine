@@ -157457,6 +157457,16 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     out.that(odds(half) < 0.3 and T.expected_vs(world, me, half, foe) > miss * 0.9,
              "**a power that hurts on a miss still does against somebody hard to hit** (#2170)",
              f"{T.expected_vs(world, me, half, foe)}, {miss} on a miss")
+    mixed = "p10492"
+    worth, base = T._against(world, me, mixed, foe), T._baseline_hit(world, me, mixed)
+    ways = [T._over_the_ways(world, me, mixed, foe, None, worth, n / 20, base or 0.5)
+            for n in range(1, 20)]
+    out.that(max(ways) > max(ways[0], ways[-1]) > 0,
+             "THE CONTROL: a row that wants one hit and one miss is best in the middle",
+             f"{max(ways)}, {ways[0]} and {ways[-1]} at the ends")
+    out.that(T._at_most(world, me, mixed, foe) >= max(ways),
+             "**and the most it could do is not put lower than that**",
+             f"{T._at_most(world, me, mixed, foe)}")
     out.that(T._at_most(world, me, half, foe) >= T.expected_vs(world, me, half, foe)
              and T._at_most(world, me, two, foe) >= T.expected_vs(world, me, two, foe),
              "and the quick look at what it could do at most is no lower")
