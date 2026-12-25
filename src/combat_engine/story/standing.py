@@ -42,13 +42,13 @@ def stand(
 
     `ways` are the gaps in a wall, if the room has one.
     """
-    told = [(eid, f) for eid, f in zip(eids, flavours, strict=False)
+    told = [(eid, f, f.stands) for eid, f in zip(eids, flavours, strict=False)
             if f.stands and world.get(eid, Position) is not None]
     if not told:
         return []
     grid = world.grid
     front = max((x for x, _ in party), default=0)
-    moving = {eid for eid, _ in told}
+    moving = {eid for eid, *_ in told}
     dealt = {eid: world.need(eid, Position).square for eid in eids
              if world.get(eid, Position) is not None}
     # Lifted together, so nobody is kept off a square its neighbour is leaving.
@@ -76,8 +76,7 @@ def stand(
 
     order = {SPREAD: 0, WAY: 1, BESIDE: 2}
     # The rest first, then those in front of them, then whoever stays by one.
-    for eid, f in sorted(told, key=lambda one: order[one[1].stands[0]]):
-        how, whom = f.stands
+    for eid, _f, (how, whom) in sorted(told, key=lambda one: order[one[2][0]]):
         home = dealt[eid]
         if how == SPREAD:
             put(eid, sorted(ours, key=lambda sq: (
@@ -100,8 +99,8 @@ def stand(
         return ["there is no room to stand them where the page says, so they "
                 "start in a row"]
     said: dict[tuple[str, tuple[str, str]], int] = {}
-    for _eid, f in told:
-        line = (f.name or "a foe", f.stands)
+    for _eid, f, stands in told:
+        line = (f.name or "a foe", stands)
         said[line] = said.get(line, 0) + 1
     return [
         f"{n}x {name} start {' '.join(w for w in how if w)}, as the page says; "

@@ -887,6 +887,10 @@ def opens_to(world: World, mover: int, occupant: int, *,
     return not stop and abs(me.size.order - them.size.order) >= 2
 
 
+#: `blocks_entry` at this much keeps out its own side as well: a gate. #2053.
+FAST = 2
+
+
 def blocks_entry(world: World, eid: int, mover: int) -> bool:
     """"An enemy cannot enter this creature's space by any means."
 
@@ -918,8 +922,11 @@ def blocks_entry(world: World, eid: int, mover: int) -> bool:
     from .query import team as side_of
 
     mods = world.get(eid, Mods)
-    if not (mods and mods.items and mods.total("blocks_entry", {}) > 0):
+    shut = mods.total("blocks_entry", {"mover": mover}) if mods and mods.items else 0
+    if shut <= 0:
         return False
+    if shut >= FAST:
+        return True
     # **Two `team` reads and not `query.enemies`**, which walks every
     # creature on the board. This sits inside `_clear`, which runs per
     # square of every candidate destination -- the same cost argument

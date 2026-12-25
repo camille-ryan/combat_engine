@@ -62,8 +62,12 @@ from combat_engine.engine.skills import SKILLS
 from combat_engine.story.journey import GOING
 
 from . import doors as doors_mod
+from .bars import Bars
+from .bars import read as read_bars
 from .danger import Danger
 from .danger import read as read_danger
+from .deadline import Deadline
+from .deadline import read as read_deadline
 from .doors import Door
 from .doors import read as read_doors
 from .objective import KINDS as OBJECTIVES
@@ -103,7 +107,7 @@ KINDS = ("roleplay", "skill_challenge", "combat", "rest", "puzzle", "vignette")
 #: need nothing new -- a cut corner is blocking squares, the same
 #: mechanism a pillar already uses. #974.
 #: `divided` has a wall across it with ways through. #2056.
-ROOM_KINDS = ("rectangle", "octagon", "irregular", "divided")
+ROOM_KINDS = ("rectangle", "octagon", "irregular", "divided", "gated")
 
 #: The smallest room a wall can cross with both sides still able to stand and
 #: a way through for the biggest creatures.
@@ -358,6 +362,8 @@ class Until:
 
 #: Where a line of foes starts. `beside` takes a name from the scene. #2056.
 SPREAD, WAY, BESIDE = "spread", "in the way", "beside"
+#: For a line that comes later, over the wall of a `gated` room. #2053.
+OVER = "over the wall"
 
 #: How a foe stops.
 STOPS = ("runs", "yields")
@@ -895,6 +901,16 @@ class Puzzle:
     #: printed concession is a *hint* per check rather than an unlimited
     #: retry, and an unbounded loop is what `#965`'s walk guard exists for.
     tries: int = 3
+    #: Solved by saying things in an order: each list is one order, each step
+    #: in it the words that name that step. **Every one of them has to be
+    #: right**, so a key and the hole it goes in are two lists. #2207.
+    orders: tuple[tuple[tuple[str, ...], ...], ...] = ()
+    #: What the players are told as they give up, where the page says how the
+    #: party gets on without the answer.
+    stuck: str = ""
+    #: Whether solving it earns XP. A page that prices its encounters and
+    #: gives this one no number says no.
+    worth: bool = True
 
 
 #: The printed five, DMG2 page 22, in the order the page bullets them. Kept
@@ -1185,6 +1201,8 @@ class Obstacle:
     once: bool = False
     #: Done, the scene's `rite` comes to nothing more: what the players are told.
     breaks: str = ""
+    #: Done, the scene's `bars` are out of the way: what the players are told.
+    opens: str = ""
 
 
 @dataclass(frozen=True)
@@ -1737,6 +1755,8 @@ class Scene:
     features: tuple[Feature, ...] = ()
     #: What in this room hurts whoever goes near it, by the page. #2052.
     dangers: tuple[Danger, ...] = ()
+    #: What keeps one side out until it is broken or opened. `bars.py`.
+    bars: Bars | None = None
     #: What one of the foes works at while the others fight. `rite.py`.
     rite: Rite | None = None
     #: Things in this fight a character can work on with a skill --
@@ -2123,6 +2143,8 @@ class Module:
     timeline: tuple[Timed, ...] = ()
     #: What may break a rest, and where. `unquiet.py`.
     unquiet: tuple[Unquiet, ...] = ()
+    #: What has to be reached in time. `deadline.py`.
+    deadlines: tuple[Deadline, ...] = ()
 
     def scene(self, scene_id: str) -> Scene:
         return self.scenes[scene_id]
@@ -2291,10 +2313,10 @@ def _as_room(
             f"{where}: room kind {kind!r} is not one of "
             f"{', '.join(ROOM_KINDS)}")
         return None
-    if kind == "divided" and (size[0] < DIVIDED_MIN[0]
-                              or size[1] < DIVIDED_MIN[1]):
+    if kind in ("divided", "gated") and (size[0] < DIVIDED_MIN[0]
+                                         or size[1] < DIVIDED_MIN[1]):
         problems.append(
-            f"{where}: a divided room is at least {DIVIDED_MIN[0]} wide and "
+            f"{where}: a {kind} room is at least {DIVIDED_MIN[0]} wide and "
             f"{DIVIDED_MIN[1]} high, got {size[0]}x{size[1]}")
         return None
     return (size[0], size[1], kind)
@@ -2432,13 +2454,13 @@ def _as_stands(
     """Where this line starts, or None for the row it is dealt into. #2056."""
     if raw is None:
         return None
-    if raw in (SPREAD, WAY):
+    if raw in (SPREAD, WAY, OVER):
         return (raw, "")
     if (isinstance(raw, dict) and set(raw) == {BESIDE}
             and isinstance(raw[BESIDE], str) and raw[BESIDE].strip()):
         return (BESIDE, raw[BESIDE].strip())
     problems.append(
-        f"{where}: stands is {SPREAD!r}, {WAY!r} or {{{BESIDE!r}: a name}}, "
+        f"{where}: stands is {SPREAD!r}, {WAY!r}, {OVER!r} or {{{BESIDE!r}: a name}}, "
         f"got {raw!r}")
     return None
 
@@ -3303,7 +3325,20 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # with no accepted answer can only ever end stuck, and a stuck
         # puzzle and an unsolvable one print the same thing -- which is
         # the silently-false shape this component is warned about.
-        if not answers:
+        raw_orders = raw_puzzle.get("orders") or []
+        good = isinstance(raw_orders, list) and all(
+            isinstance(o, list) and len(o) > 1 and all(
+                isinstance(s, list) and s and all(
+                    isinstance(w, str) and w.strip() for w in s) for s in o)
+            for o in raw_orders)
+        if not good:
+            problems.append(f"{where}: 'orders' is a list of orders, each at least "
+                            "two steps, each step the words that name it")
+        orders = tuple(tuple(tuple(w.strip().lower() for w in s) for s in o)
+                       for o in raw_orders) if good else ()
+        if not isinstance(raw_puzzle.get("worth", True), bool):
+            problems.append(f"{where}: a puzzle's 'worth' is true or false")
+        if not answers and not orders:
             problems.append(
                 f"{where}: a puzzle needs at least one accepted answer;"
                 f" with none it can only ever end stuck, which reads"
@@ -3315,7 +3350,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 f"{where}: a puzzle needs at least one try, not {got}")
         puzzle = Puzzle(
             prompt=prompt, answers=answers, clues=clues,
-            skills=skills, tries=max(1, got),
+            skills=skills, tries=max(1, got), orders=orders,
+            stuck=str(raw_puzzle.get("stuck", "")).strip(),
+            worth=raw_puzzle.get("worth", True) is not False,
         )
     elif raw_puzzle is not None:
         problems.append(f"{where}: 'puzzle' must be an object, not a list")
@@ -3550,7 +3587,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 problems.append(
                     f"{where}: needs {most} {name!r}, and fewer than that "
                     "are here from the start")
-        if f.stands and f.arrives:
+        if f.stands and f.stands[0] == OVER:
+            if not f.arrives or "gated" not in str(raw.get("room")):
+                problems.append(f"{where}: {f.name or 'a foe'} comes {OVER!r}, so it "
+                                "comes later and the room is 'gated'")
+        elif f.stands and f.arrives:
             problems.append(
                 f"{where}: {f.name or 'a foe'} arrives later, so stands does "
                 "not place it")
@@ -3889,8 +3930,14 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(f"{at}: breaks is what the players are told when it "
                             "puts an end to the rite, and it does nothing else")
             continue
+        opens = item.get("opens", "")
+        if not isinstance(opens, str) or (
+                opens and (stops or ends or throws or breaks)):
+            problems.append(f"{at}: opens is what the players are told when the "
+                            "bars are out of the way, and it does nothing else")
+            continue
         if skill not in SKILLS and not (
-                (stops or ends or throws or breaks) and not skill):
+                (stops or ends or throws or breaks or opens) and not skill):
             problems.append(
                 f"{at}: {skill!r} is not a skill. Known: "
                 f"{', '.join(sorted(SKILLS))}")
@@ -3948,7 +3995,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                                   position=spot, reach=near, stops=stops,
                                   ends=ends.strip(),
                                   throws=throws, once=once,
-                                  breaks=breaks.strip()))
+                                  breaks=breaks.strip(), opens=opens.strip()))
     if obstacles and kind != "combat":
         # Belt and braces beside the `unused` table below, which catches the
         # field by name. This catches it having been *parsed*, so the two
@@ -3998,6 +4045,12 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         if (d := read_danger(r, f"{where} danger {i + 1}", problems)))
     rite = read_rite(raw["rite"], where, tuple(f.name for f in foes), problems
                      ) if raw.get("rite") else None
+    bars = read_bars(raw["bars"], where, tuple(f.name for f in foes), problems
+                     ) if raw.get("bars") else None
+    if bool(raw.get("bars")) != (room is not None and room[2] == "gated"):
+        problems.append(f"{where}: 'bars' and a 'gated' room come together")
+    if any(o.opens for o in obstacles) and bars is None:
+        problems.append(f"{where}: an obstacle opens the 'bars', and there are none")
     if any(o.breaks for o in obstacles) and rite is None:
         problems.append(f"{where}: an obstacle breaks a 'rite', and there is none")
     if len({d.name for d in dangers}) < len(dangers):
@@ -4036,7 +4089,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     unused = {
         "roleplay": ("foes", "terrain", "complexity", "primary", "secondary",
                      "objective", "readiness", "features", "obstacles", "notices",
-                     "ambush", "dangers", "rite"),
+                     "ambush", "dangers", "rite", "bars"),
         # `details` belongs to the kinds that run beats to spend them, which
         # is roleplay **and rest** since #937 -- not roleplay alone, as this
         # comment said while a rest scene had no beats to run.
@@ -4045,7 +4098,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # challenge never reaches it. `#1793`.
         "skill_challenge": ("foes", "terrain", "affordances", "objective",
                             "readiness", "details", "features", "obstacles", "lore",
-                            "notices", "ambush", "dangers", "rite"),
+                            "notices", "ambush", "dangers", "rite", "bars"),
         # **`complexity`, `primary` and `secondary` are no longer refused
         # here, and that is `#922`.** A combat scene carrying them is
         # DMG2's in-combat challenge: *"When a skill challenge occurs in a
@@ -4077,7 +4130,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # fight, which is what this whole check is about.
         "rest": ("foes", "terrain", "complexity", "primary", "secondary",
                  "objective", "readiness", "features", "obstacles", "notices",
-                 "ambush", "dangers", "rite"),
+                 "ambush", "dangers", "rite", "bars"),
         # **A puzzle tests the player, not the character**, which is the
         # printed design constraint and decides this list: no foes, no
         # objective, no complexity, and none of the beat-loop fields. The
@@ -4086,7 +4139,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # are a skill challenge's tally and a puzzle has no tally. #960.
         "puzzle": ("foes", "terrain", "complexity", "primary", "secondary",
                    "objective", "readiness", "affordances", "npcs", "lore",
-                   "details", "features", "obstacles", "notices", "ambush", "dangers", "rite"),
+                   "details", "features", "obstacles", "notices", "ambush", "dangers",
+                   "rite", "bars"),
         # **A vignette keeps every beat-loop field and loses every fight
         # field.** It is a conversation with stakes, so `affordances`,
         # `npcs`, `lore` and `details` all do their usual work -- an
@@ -4098,7 +4152,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # the same scene.
         "vignette": ("foes", "terrain", "complexity", "primary",
                      "secondary", "objective", "readiness", "features",
-                     "obstacles", "notices", "ambush", "dangers", "rite"),
+                     "obstacles", "notices", "ambush", "dangers", "rite", "bars"),
     }[kind]
     # **And `puzzle` belongs to the one kind that runs one.** A block on any
     # other scene is written and never read, which is the fault the whole
@@ -4138,7 +4192,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         learns=learns,
         features=tuple(features),
         dangers=dangers,
-        rite=rite,
+        rite=rite, bars=bars,
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,
@@ -4288,6 +4342,9 @@ def parse(raw: dict, path: Path) -> Module:
             read_unquiet(r, f"unquiet {i + 1}", problems)
             for i, r in enumerate(raw.get("unquiet", ()) or ())
         ) if t is not None)
+    deadlines = tuple(
+        d for i, r in enumerate(raw.get("deadlines", ()) or ())
+        if (d := read_deadline(r, f"deadline {i + 1}", scenes, problems)))
     broken = [e.scene for t in unquiet for e in t.events if e.scene]
     for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after))}:
         if named not in scenes:
@@ -4434,9 +4491,10 @@ def parse(raw: dict, path: Path) -> Module:
         if scene.warned and (scene.kind != "combat" or scene.id in scene.warned.by):
             problems.append(f"scene {scene.id!r}: warned is for a fight, and by "
                             "an earlier one")
-        for one in scene.warned.by if scene.warned else ():
+        warned = scene.warned
+        for one in warned.by if warned else ():
             if one not in scenes or not any(
-                    w.how == "runs" and scene.warned.brings(f.name)
+                    w.how == "runs" and warned.brings(f.name)
                     for f in scenes[one].foes if f.quits
                     for w in f.quits.when):
                 problems.append(f"scene {scene.id!r}: warned by {one!r}, where "
@@ -4482,7 +4540,7 @@ def parse(raw: dict, path: Path) -> Module:
         cast=cast_list,
         quests=quests,
         timeline=timeline,
-        unquiet=unquiet,
+        unquiet=unquiet, deadlines=deadlines,
     )
 
 
