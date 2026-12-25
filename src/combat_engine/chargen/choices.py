@@ -1001,7 +1001,8 @@ def legal_feats(
                              worships, tuple(sorted(options)),
                              tuple(sorted(like.scores.items())) if like else (),
                              like.race_up if like else "",
-                             like.rises if like else ()))
+                             like.rises if like else (),
+                             like.chassis if like else ""))
 
 
 def _build_of(cls: str):  # noqa: ANN202
@@ -1016,7 +1017,7 @@ def _legal_feats(
     skills: tuple[str, ...] = (), worships: str = "",
     options: tuple[str, ...] = (),
     scores: tuple[tuple[str, int], ...] = (), race_up: str = "",
-    rises: tuple[str, ...] = (),
+    rises: tuple[str, ...] = (), chassis: str = "",
 ) -> tuple[str, ...]:
     """The cached body of `legal_feats`. See its docstring for the key.
 
@@ -1043,7 +1044,7 @@ def _legal_feats(
     who = Character(cls=cls, level=level, build=leg_name, race=race,
                     skills=skills, worships=worships,
                     line_options=options, scores=dict(scores), race_up=race_up,
-                    rises=rises)
+                    rises=rises, chassis=chassis)
     held = list(taken)
     return tuple(
         ref

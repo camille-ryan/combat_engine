@@ -101174,6 +101174,89 @@ def a_hero_is_trained_from_their_own_kinds_list(out: Result) -> None:
     out.that(not short, "the hero page offers each its own list", f"{short[:2]}")
 
 
+def a_hero_is_trained_with_their_own_kinds_weapons(out: Result) -> None:
+    """A kind of a class prints its own weapon training, and that is what its heroes
+    know: on the hero page, in a fight and for a feat that asks. #2096."""
+    import sqlite3
+
+    from combat_engine import chargen, db
+    from combat_engine.api import hero as page
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+
+    if not db.SOURCE.exists():
+        out.skip("no compendium on this machine to read the pages from")
+        return
+    with sqlite3.connect(f"file:{db.SOURCE}?mode=ro", uri=True) as book:
+        text = {re.sub(r"[^a-z]", "", name.lower()): " ".join((body or "").split())
+                for name, body in book.execute("SELECT Name, PlainTxt FROM Class")}
+    printed: dict[tuple[str, str], list[str]] = {}
+    for cls in chargen.CLASSES:
+        for kind in chargen.declared_chassis(cls):
+            said = re.search(r"Weapon Proficienc(?:ies|y)\s*:?\s*([^.]+)\.",
+                             text.get(re.sub(r"[^a-z]", "", cls + kind), ""))
+            if said:
+                printed[cls, kind] = [t.strip().lower() for t in said[1].split(",")]
+
+    def covers(term: str, w) -> bool:  # noqa: ANN001
+        """One printed term, asked of one weapon."""
+        cat, _, rest = term.partition(" ")
+        if cat not in ("simple", "military"):
+            return w.slug == term.replace(" ", "-")
+        if w.category != cat:
+            return False
+        if rest.endswith(("melee", "ranged")):
+            return ((w.ranged is not None) == rest.endswith("ranged")
+                    and (not rest.startswith("one-handed") or w.hands == "one-handed"))
+        return w.group == rest
+
+    bought = [chargen.PRINTED[r] for r in sorted(chargen._bought_weapons())
+              if r in chargen.PRINTED and not chargen.PRINTED[r].natural]
+    known = {k: {w.ref for w in bought if any(covers(t, w) for t in terms)}
+             for k, terms in printed.items()}
+    apart = {k for k in known
+             if known[k] != {w.ref for w in bought
+                             if Gear(bands=chargen.CLASSES[k[0]].bands).proficient_with(w)}}
+    out.that(len(printed) >= 20 and len(apart) >= 6,
+             "six kinds and more print training that is not the class's",
+             f"{len(printed)} pages, {sorted(apart)}")
+
+    fights, offers = [], []
+    for (cls, kind), want in known.items():
+        leg = chargen.legs_for(cls, kind)[0]
+        w = World(Grid(12, 12), Rng(3), Bus())
+        eid = chargen.spawn(w, chargen.Character(cls, 1, build=leg.name, chassis=kind,
+                                                 race="r1"), (3, 3))
+        bands = Gear(bands=w.need(eid, Gear).bands)
+        has = {a.ref for a in bought if bands.proficient_with(a)}
+        if has != want:
+            fights.append((cls, kind, sorted(has ^ want)))
+        if (cls, kind) not in apart:
+            continue
+        got = page.draft(1, 3, "none", {"class:0": cls, "chassis:0": kind, "race:0": "r1"})
+        shown = {o.ref for step in got.steps if step.key == "arms" for g in step.groups
+                 for s in g.slots for o in s.options if not o.asks}
+        # What a build starts with is on the list too, whatever its page says.
+        own = {a.ref for a in chargen.starting_arms(chargen.CLASSES[cls], leg, "r1")}
+        if (shown & {a.ref for a in bought}) - own != want - own:
+            offers.append((cls, kind, sorted((shown & {a.ref for a in bought}) ^ want)))
+    out.that(not fights, "in a fight each is trained with what its page prints", f"{fights[:3]}")
+    out.that(not offers, "the hero page offers each those weapons", f"{offers[:3]}")
+
+    # f3616 asks for the kind itself; f978 for a superior weapon, which one rogue's
+    # page prints and the other's does not.
+    def open_to(cls: str, kind: str) -> set[str]:
+        leg = chargen.legs_for(cls, kind)[0]
+        who = chargen.Character(cls, 1, build=leg.name, chassis=kind, race="r1")
+        return set(choices.legal_feats(cls, 1, leg, "r1", like=who))
+
+    for feat, cls, knows, not_told in (("f3616", "assassin", "executioner", "original"),
+                                       ("f978", "rogue", "scoundrel", "thief")):
+        out.that(feat in open_to(cls, knows) and feat not in open_to(cls, not_told),
+                 f"{feat} is open to the {knows} and not to the {not_told}")
+
+
 def the_powers_offered_follow_the_skills_picked(out: Result) -> None:
     """PHB3 p.164: a skill power is for somebody trained in the skill. And skills are
     picked before powers, so the hero page goes by the player's. #2026."""
@@ -186770,6 +186853,10 @@ DRIVERS = {
     "own_skills": (
         a_hero_is_trained_from_their_own_kinds_list,
         "a kind of a class with its own skill list is trained from it (#2086)",
+    ),
+    "own_weapons": (
+        a_hero_is_trained_with_their_own_kinds_weapons,
+        "a kind of a class is trained with the weapons its own page prints (#2096)",
     ),
     "skills_first": (
         the_powers_offered_follow_the_skills_picked,

@@ -1651,6 +1651,23 @@ def class_word(key: str) -> str:
     return _BY_REF.get(key, key)
 
 
+#: The weapons a kind of a class is trained with, where its own page prints another
+#: line than the class's. The other kinds print the same. #2096.
+KIND_BANDS: dict[tuple[str, str], frozenset[str]] = {
+    ("assassin", "executioner"): _bands(
+        "simple one-handed melee, military one-handed melee, simple ranged,"
+        " blowgun, bola, garrote, shortbow"),
+    ("paladin", "blackguard"): _bands(
+        "simple melee, military melee, simple ranged, military ranged"),
+    ("paladin", "cavalier"): _bands(
+        "simple melee, military melee, simple ranged, military ranged"),
+    ("rogue", "thief"): _bands("dagger, hand crossbow, short sword, shortbow, sling"),
+    ("warlock", "hexblade"): _bands("simple melee, military melee, simple ranged"),
+    ("wizard", "bladesinger"): _bands(
+        "simple melee, military melee, simple ranged, military ranged"),
+}
+
+
 def class_line(key: str) -> ClassLine | None:
     """One class's chassis, by word or by ref. `None` if it is neither."""
     return CLASSES.get(class_word(key))
@@ -4103,7 +4120,10 @@ class Character:
         Narrowed only when `line_options` is set, so every caller that
         does not know its options keeps the old answer.
         """
-        printed = CLASSES[class_word(self.cls)]
+        word = class_word(self.cls)
+        printed = CLASSES[word]
+        if own := KIND_BANDS.get((word, self.chassis)):
+            printed = replace(printed, bands=own)
         if not self.line_options:
             return printed
         return narrowed_line(printed, self.line_options)
@@ -10343,10 +10363,11 @@ def advance(who: Character, *, seed: int | str = 0,
     key = f"{seed}:{who.cls}:{build.name}:feats"
     # The feats a dealt character has at a level hold every lower level's, so
     # the difference is the dealer's pick for the new slots.
+    kind = Character(who.cls, chassis=who.chassis)
     had = feats_for(who.cls, who.level, build, Random(key),
-                    list(who.powers), who.race, skills=who.skills)
+                    list(who.powers), who.race, skills=who.skills, like=kind)
     now = feats_for(who.cls, at, build, Random(key),
-                    list(who.powers), who.race, skills=who.skills)
+                    list(who.powers), who.race, skills=who.skills, like=kind)
     dealt = [f for f in now if f not in set(had) and f not in who.feats]
     feats = list(who.feats)
     for _ in range(feat_slots(at, who.race) - feat_slots(who.level, who.race)):
@@ -12752,6 +12773,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # marshal's option: that is why Camille's *"reorder"* needed no
         # reorder. The ordering exists; nothing read it.
         options=tuple(sorted(from_hand)),
+        # Which kind, for the training its own page prints. #2096.
+        like=Character(who.cls, chassis=who.chassis),
         # **The pin when there is one, and the fresh draw otherwise.**
         # `#1113` answered this off a pinned set only, so a character dealt
         # from scratch passed nothing and 67 skill-gated feats could never

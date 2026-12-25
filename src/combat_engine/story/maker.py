@@ -553,7 +553,7 @@ def interview(
     # `race=` for the reason `Party.of` passes it: the hand now depends on
     # the pre-feat trained set, and `drivers.chargen_defaults` asserts this
     # dealer and that one produce the identical `Sheet`. #1162.
-    line = chargen.Character(cls=cls, level=level, build=build.name).line
+    line = chargen.Character(cls=cls, level=level, build=build.name, chassis=chassis).line
     said: set[str] = set()
     arms = ask_arms(answer, line, build, race, said)
 
@@ -617,7 +617,7 @@ def interview(
         chose[took] = value
         left = [a for a in left if a.value != took]
     like = chargen.Character(cls, level, build=build.name, race=race,
-                             scores=chose, race_up=race_up)
+                             chassis=chassis, scores=chose, race_up=race_up)
 
     # -- feats -------------------------------------------------------------
     meant_feats: list[str] = []
