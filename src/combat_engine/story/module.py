@@ -4177,7 +4177,7 @@ def parse(raw: dict, path: Path) -> Module:
     for scene in scenes.values():
         edges = [*scene.exits, scene.on_success, scene.on_failure]
         edges += [a.leads_to for a in scene.affordances]
-        edges += [d.to for d in scene.doors]
+        edges += [s for d in scene.doors for s in (d.to, *d.needs)]
         for exit_id in edges:
             if exit_id and exit_id not in scenes:
                 problems.append(f"scene {scene.id!r}: exit {exit_id!r} is not a scene")
