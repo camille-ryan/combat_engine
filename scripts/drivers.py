@@ -112838,6 +112838,97 @@ def a_loss_can_ask_for_one_more_success_later(out: Result) -> None:
              f"{wrong}")
 
 
+def a_note_told_again_is_no_worse(out: Result) -> None:
+    """`Director.answer` and `_retell`. #2199.
+
+    From 15 notes told again in 240 test questions. A true answer in the note's
+    own words was refused and became "You are the lord of the keep", and "my
+    clan came through the pass" became "you are blocking my clan's road".
+    """
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import llm
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    AGAINST, RECORDED = bt._COMPARED[1], bt._COMPARED[0]
+
+    def told(note: str, first: str, again: str, *, verdict: str = RECORDED,
+             knows: tuple[str, ...] = (), asks: str = "Halvard, what do you know of it?",
+             ) -> tuple[str, int]:
+        """What is said, and how often the note was told again."""
+        module = mod.parse({
+            "id": "probeR", "party_level": 1, "party_size": 2, "start": "t",
+            "scenes": [{"id": "t", "kind": "roleplay", "name": "T", "sets": "Dinner.",
+                        "exits": [], "npcs": [{
+                            "name": "Halvard", "wants": "peace", "looks": "a cook",
+                            "knows": list(knows)}]}]}, "p")
+        playing = bt.Playing(
+            scene=module.scene("t"), canon=gr.Graph(), told=gr.Graph(),
+            may_say=run_mod._may_say(run_mod.Campaign(
+                module="probeR", scene="t", party=run_mod.Party.of(["fighter"], 1, seed=3)),
+                module))
+        times: list[str] = []
+
+        def chat(_role: Any, messages: list[dict], *_a: Any, **_k: Any) -> str:
+            if messages[0]["content"] == bt._RETELL:
+                times.append(messages[-1]["content"])
+                return again
+            return first
+        dm = bt.Director(roles=llm.ROLES)
+        intent = bt.Intent(slot=0, name="Sten", speech=asks,
+                           wondered=asks, note=note)
+        with patch.object(llm, "chat", chat), \
+                patch.object(bt.Director, "_fits", lambda *_a: bool(note)), \
+                patch.object(bt.Director, "_which", lambda *_a: 0), \
+                patch.object(bt.Director, "own", lambda *_a: False), \
+                patch.object(bt.Director, "_compare", lambda *_a: verdict):
+            return dm.answer(playing, intent, [], ()).says, len(times)
+
+    LORD = "Odrick is the keep's lord and a man of faith"
+    YOU = "You are Odrick, the keep's lord and a man of faith."
+    kept = told(LORD, LORD + ".", YOU, verdict=AGAINST)
+    out.that(kept == (LORD + ".", 0),
+             "the note's own words are never refused as going against the record", f"{kept}")
+    twisted = told(LORD, "Odrick is not the keep's lord and a man of faith.", YOU,
+                   verdict=AGAINST)
+    out.that(twisted[1] == 1 and "not" not in twisted[0] and "You are" not in twisted[0]
+             and "Odrick is the keep's lord" in twisted[0],
+             "one word more and it is refused, and the players are never told they are him",
+             f"{twisted}")
+    CLAN = "Halvard knows: his clan came out through the pass only days ago"
+    mine = told(CLAN, "My clan came out through the pass only days ago.",
+                "You are blocking my clan's road.")
+    out.that(mine == ("My clan came out through the pass only days ago.", 0),
+             "an answer that already says \"my\" is not told again", f"{mine}")
+    third = told(CLAN, "His clan came out through the pass only days ago.",
+                 "My clan came out of the pass days ago.")
+    out.that(third == ("My clan came out of the pass days ago.", 1),
+             "one that says \"his\" of the speaker is", f"{third}")
+    ROOMS = "Halvard knows: the rooms are theirs for as long as they like"
+    ours = told(ROOMS, "The rooms are theirs for as long as they like.",
+                "The rooms are yours for as long as you like.")
+    out.that(ours == ("The rooms are yours for as long as you like.", 1),
+             "a fact about the players still turns to \"you\"", f"{ours}")
+    bad = told(CLAN, "His clan came out through the pass only days ago.",
+               "You are blocking my clan's road.")
+    out.that(bad[0].startswith("Halvard tells you this: ")
+             and "through the pass" in bad[0],
+             "one that isn't never does, and the fact is still told", f"{bad}")
+    yours = told("Halvard knows: he means to give you the key", "He means to give you the key.",
+                 "I mean to give you the key.")
+    out.that(yours == ("I mean to give you the key.", 1),
+             "and a note that says \"you\" may be told so", f"{yours}")
+    unsure = told("", "Perhaps it rains.", "You will have no say in it.",
+                  knows=("he means to break the stone in his ritual",),
+                  asks="Halvard, how long will your ritual take?",
+                  verdict="nothing in the record about it")
+    out.that(unsure == ("I do not know.", 1),
+             "not knowing is said once", f"{unsure}")
+
+
 def a_question_gets_the_note_that_answers_it(out: Result) -> None:
     """Asked something, the person asked answers it from a note, or puts it off.
 
@@ -192915,6 +193006,10 @@ DRIVERS = {
     "one_more_success": (
         a_loss_can_ask_for_one_more_success_later,
         "a loss can make a later challenge want one more success (#1947)",
+    ),
+    "told_again": (
+        a_note_told_again_is_no_worse,
+        "a note told a second time does not drag the players into it (#2199)",
     ),
     "question_answered": (
         a_question_gets_the_note_that_answers_it,

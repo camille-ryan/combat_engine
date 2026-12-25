@@ -907,6 +907,16 @@ _DID_THEY = re.compile(r"\byour (?:own )?(?:doing|idea|work|plan|fault)\b"
 _BE = {"is": "am", "was": "was", "has": "have", "does": "do"}
 
 
+def _drags_them_in(says: str, note: str) -> bool:
+    """Is a fact with nothing about the players in it told as if it were?
+
+    "The lord of the keep" was told as "You are the lord of the keep". #2199.
+    """
+    them = r"\b(?:you|your|yours|yourself)\b"
+    return bool(re.search(them, says, re.I)) and not re.search(
+        rf"{them}|\b(?:they|them|their|theirs|the party)\b", note, re.I)
+
+
 def _as_me(says: str) -> str:
     """A note about the speaker, "the attack was his", in their own mouth.
 
@@ -956,6 +966,11 @@ def _same(one: str, two: str) -> bool:
     """The same question, give or take a word?"""
     a, b = set(_bare(one)), set(_bare(two))
     return bool(a) and len(a & b) / len(a | b) >= 0.8
+
+
+def _to_the_word(one: str, two: str) -> bool:
+    a, b = (re.findall(r"[a-z0-9']+", x.lower()) for x in (one, two))
+    return bool(a) and a == b
 
 
 def _reads_out(says: str, voice: str) -> bool:
@@ -2395,7 +2410,9 @@ class Director:
                         kept.append(x.strip())
                 says = " ".join(kept) or "I do not know."
                 if near and not self._any_same(says, near):
-                    says = f"I am not sure. {self._retell(who, replace(intent, note=near[0]))}"
+                    says = self._retell(who, replace(intent, note=near[0]))
+                    if not _NOT_SURE.search(says):
+                        says = f"I am not sure. {says}"
             elif intent.note:
                 # The first sentence answers. A later one about the world has
                 # to be on record; one about themselves may be their own.
@@ -2440,7 +2457,9 @@ class Director:
                 if again:
                     break
                 continue
-            if not says or (not (
+            # The note's own words cannot go against the record, and were
+            # refused for it. asked: who is the lord here? #2199.
+            if not says or (intent.note and _to_the_word(says, bare)) or (not (
                     intent.note and _stretched(says, known)) and not self.clash(
                     says, nearest(f"{intent.wondered} {says}", record))):
                 break
@@ -2448,7 +2467,10 @@ class Director:
             # those still went against the record.
             if again:
                 says = self._retell(who, intent)
-        if intent.note and (_LABEL.match(says) or (_same(says, bare) and (
+        # One that already says "my" is not read out. asked: why did your clan
+        # leave? #2199.
+        if intent.note and (_LABEL.match(says) or (_same(says, bare) and not (
+                _OWN_LINE.search(says) and not _OWN_LINE.search(bare)) and (
                 _ABOUT_THEM.search(bare) or npc.name.split()[0] in bare))):
             told_ = _LABEL.sub("", self._retell(who, replace(intent, note=bare)))
             # About the speaker in the third person is worse than read out.
@@ -2489,7 +2511,7 @@ class Director:
         known = f"{who} {intent.note}"
         says = _unspoken(says)
         if not says or _new_names(says, known) or _times(says, known) \
-                or self.clash(says, [intent.note]):
+                or _drags_them_in(says, intent.note) or self.clash(says, [intent.note]):
             return "I do not know."
         return says
 
