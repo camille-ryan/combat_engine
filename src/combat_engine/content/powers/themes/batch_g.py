@@ -1525,7 +1525,7 @@ def p16113(c: Cast) -> None:
     c.move(pace)
     if c.attack(_best(c), AC):
         c.damage(c.w(), _best_mod(c))
-        c.slide(1)
+        c.slide(c.squares_for(c.ref, 1))
 
 
 @power(
@@ -1868,9 +1868,18 @@ def p16525(c: Cast) -> None:
     """
     shape = c.form(until=When.ENCOUNTER, revert=None, label=c.ref,
                    name="beast")
-    c.endable(shape, MINOR, then=lambda: c.shift(1))
-    c.low_light(until=When.ENCOUNTER, on=c.me)
-    c.forbid(lacking=Keyword.BEAST_FORM, on=c.me, until=When.ENCOUNTER)
+    eyes = c.low_light(until=When.ENCOUNTER, on=c.me)
+    # `x7_992f10` takes a shape that is not barred.
+    barred = c.instead_of("beast", lambda: c.forbid(
+        lacking=Keyword.BEAST_FORM, on=c.me, until=When.ENCOUNTER))
+
+    def back() -> None:
+        for held in (eyes, barred):
+            if held is not None:
+                c.end_effect(held, on=c.me, why="left the form")
+        c.shift(1)
+
+    c.endable(shape, MINOR, then=back)
 
 
 @power(

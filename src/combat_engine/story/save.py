@@ -40,6 +40,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from random import Random
 
+from combat_engine import chargen
+from combat_engine.chargen import themes
 from combat_engine.db import ROOT
 
 from . import Party, Sheet
@@ -548,12 +550,29 @@ def _sheet(raw: dict) -> Sheet:
     """
     known = {f for f in Sheet.__dataclass_fields__}
     sheet = Sheet(**{k: v for k, v in raw.items() if k in known})
-    # A feat taken at a level-up used to train nothing. #2130.
+    _catch_up(sheet)
+    # A hero who still owes a level goes back to `before`, so that needs it too.
+    if sheet.owed:
+        was = sheet.before
+        _catch_up(was)
+        sheet.owed = was.choosable()
+    return sheet
+
+
+def _catch_up(sheet: Sheet) -> None:
+    """Give a saved hero what was written after they passed its level."""
     from .maker import train
 
+    # A theme's features, and the usual answer to a choice on one. #2011.
+    sheet.powers = themes.caught_up(sheet.theme, sheet.level, sheet.powers)
+    who = sheet.character
+    open_ = [p for p in sheet.powers if themes.asks(p)
+             and not any(c.startswith(f"option:{p}:") for c in sheet.choices)]
+    sheet.choices = [*sheet.choices, *sorted(chargen._build_options(
+        open_, None, who.chosen.name, key=f"{sheet.cls}:caught-up"))]
+    # A feat taken at a level-up used to train nothing. #2130.
     who = train(sheet.character, None)
     sheet.skills, sheet.choices = list(who.skills), list(who.choices_pinned)
-    return sheet
 
 
 def to_dict(campaign: Campaign) -> dict:

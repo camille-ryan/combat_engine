@@ -61,7 +61,7 @@ from combat_engine.engine.movement import place
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
-from .themes import deal_theme, later, starts_with
+from .themes import deal_theme, gives, later
 
 #: The printed armour table lives **below** chargen now, in
 #: `combat_engine/armour.py`. Five other readers wanted it and one was the
@@ -4766,10 +4766,10 @@ def loadout(
     # board, because nothing held the choice. `Character.theme` holds it
     # now and this is the half that hands the rows over.
     #
-    # **Only what it gives at the start.** Its later powers are picked in place
+    # **Only what it gives by this level.** Its later powers are picked in place
     # of a class power, so `deal` offers them to a player and the dealer leaves
     # them. Handing over every row gave a level 10 hero three utilities over. #1740.
-    out += starts_with(theme)
+    out += gives(theme, level)
     return out + sorted(r for ref in out for r in riders.get(ref, []))
 
 
@@ -7794,19 +7794,29 @@ BUILD_OPTIONS: dict[
     # here and eleven there. #642.
     "cf:cleric-warpriest-f1": tuple(
         f"cf:cleric-warpriest-f1s{i}" for i in range(9)),
-    # **Four themes whose first feature is a choice.** #2011.
+    # **Five themes whose first feature is a choice.** #2011.
     # The first-level alchemical item whose formula the hero knows.
     "x7_849f0": ("i1564", "i3309", "i3314", "i3323", "i3482", "i470", "i471",
                  "i472", "i521", "i898", "i899"),
+    # Which of its three small tricks.
+    "x7_876f0": ("x7_876f0a", "x7_876f0b", "x7_876f0c"),
     # Which of the four printed beasts.
     "x7_915f0": ("x10_53", "x10_54", "x10_55", "x10_56"),
     # Which skill is rolled twice.
     "x7_917f0": ("endurance", "athletics"),
+    # What a second wind brings.
+    "x7_917f5": ("x7_917f5a", "x7_917f5b"),
+    "x7_936f10": ("bluff", "intimidate"),
     # *"One military melee weapon of your choice."*
     "x7_940f0": lambda: tuple(sorted(
         ref for ref, arm in PRINTED.items()
         if arm.category == "military" and arm.ranged is None)),
 }
+
+
+#: Choices whose list hangs on the hero, so none is drawn for one nobody asked: the row
+#: takes the usual one. `maker.theme_offer` makes the list. #2011.
+OPEN_PICKS = ("p15895", "x7_854f5", "x7_876f10", "x7_917f10", "x7_935f10", "x7_989f5")
 
 
 #: How many of its options a fork deals, where the card says more than one.
@@ -12354,7 +12364,9 @@ def skills_due(who: Character) -> list[str]:
     """
     if not who.skills:
         return []
-    has = {s.lower() for s in who.skills}
+    # What a theme taught pays for no feat.
+    has = {s.lower() for s in who.skills} - {
+        c.split(":")[2] for c in who.choices_pinned if c.startswith("trained:x7_")}
     paid = {c.split(":")[1] for c in who.choices_pinned if c.startswith("trained:")}
     open_, fixed = [], set()
     for ref in who.feats:
@@ -13212,7 +13224,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 # anything could act on the answer. #1085.
                 *took_options,
                 # A power a racial trait borrows, picked by a player. #1950.
-                *(c for c in who.choices_pinned if c.startswith("option:rt:")),
+                *(c for c in who.choices_pinned if c.startswith(
+                    ("option:rt:", *(f"option:{ref}:" for ref in OPEN_PICKS)))),
                 # Which spell of two in the book a mage has ready. #2008.
                 *(c for c in who.choices_pinned if c.startswith("ready:")),
                 # The pool draw above, under the same `option:` key, so

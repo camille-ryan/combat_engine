@@ -681,8 +681,13 @@ def p15890(c: Cast) -> None:
     barred = c.cannot_attack(on=c.me, until=When.ENCOUNTER)
     small = c.resize(Size.TINY, until=When.ENCOUNTER)
 
+    # `x7_917f10a` lets it be a shape that flies.
+    fast = c.amount_for(c.ref, 0)
+    wings = (c.mode("fly", fast, until=When.ENCOUNTER, on=c.me)
+             if fast and c.may("take a shape that flies", who=c.me) else None)
+
     def back(*_: Any) -> None:
-        for hold in (barred, small):
+        for hold in (barred, small, wings):
             if hold is not None:
                 c.end_effect(hold, on=c.me, why="left the form")
 
@@ -1557,13 +1562,18 @@ def p16366(c: Cast) -> None:
     def each_turn(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != c.me:
             return
-        pick = c.choose(["offence", "defence", "tactics"], "which benefit")
-        if pick == "offence":
-            offence()
-        elif pick == "defence":
-            defence()
-        elif pick == "tactics":
-            tactics()
+        left = {"offence": offence, "defence": defence, "tactics": tactics}
+        pick = c.choose(list(left), "which benefit")
+        if pick is None:
+            return
+        left.pop(pick)()
+        # `x7_973f10` gives a second one, once an encounter.
+        if c.amount_for(c.ref, 1) > 1 and c.charge_left(f"{c.ref}:second") \
+                and c.may("take a second benefit", who=c.me) \
+                and c.spend_charge(f"{c.ref}:second"):
+            more = c.choose(list(left), "which second benefit")
+            if more is not None:
+                left[more]()
 
     c.watch(TurnStart, each_turn, until=When.STANCE)
 
@@ -1763,7 +1773,10 @@ def p16530(c: Cast) -> None:
     """
     beast = c.form(until=When.ENCOUNTER, revert=None, label=c.ref,
                    name="beast")
-    c.forbid(lacking=Keyword.BEAST_FORM, on=c.me, until=When.ENCOUNTER)
+    # `x7_993f10` takes a shape that is not barred.
+    barred = c.instead_of("beast", lambda: c.forbid(
+        lacking=Keyword.BEAST_FORM, on=c.me, until=When.ENCOUNTER))
+    eyes = c.low_light(until=When.ENCOUNTER)
     small = c.resize(Size.SMALL, until=When.ENCOUNTER)
     claws = c.grant_row("p16530b", on=c.me, until=When.ENCOUNTER)
     instead = c.as_basic("p16530b", until=When.ENCOUNTER)
@@ -1771,13 +1784,12 @@ def p16530(c: Cast) -> None:
     def back() -> None:
         if small is not None:
             c.end_effect(small, on=c.me, why="left the form")
-        for held in (claws, instead):
+        for held in (claws, instead, eyes, barred):
             if held is not None:
                 c.end_effect(held, why="left the form")
         c.shift(1)
 
     c.endable(beast, MINOR, then=back)
-    c.low_light(until=When.ENCOUNTER)
 
 
 @power(

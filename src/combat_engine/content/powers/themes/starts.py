@@ -1,4 +1,4 @@
-"""What seventeen themes give at first level, on pages that print it as prose.
+"""What twenty themes give at first level, on pages that print it as prose.
 
 The other themes start with a printed power, which has a ref. These have none, so
 a row here is named after its theme: `x7_872f0` belongs to `x7_872`. #2011.
@@ -132,6 +132,36 @@ def x7_869f0(c: Cast) -> None:
        action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def x7_872f0(c: Cast) -> None:
     c.resist(5 + c.level // 2, DamageType.POISON, on=c.me, until=When.ENCOUNTER)
+
+
+# -- x7_876: one of three ----------------------------------------------------
+
+
+@power("x7_876f0", level=0, cls="x7_876", usage=AT_WILL,
+       action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
+def x7_876f0(c: Cast) -> None:
+    """The one picked when the theme is taken. Each is a card of its own below."""
+    c.grant_row(c.chosen_option(c.ref) or "x7_876f0a", on=c.me)
+
+
+@power("x7_876f0a", level=0, usage=ENCOUNTER, action=MINOR, reach=PERSONAL,
+       target=NO_TARGET, keywords=[Keyword.TELEPORTATION])
+def x7_876f0a(c: Cast) -> None:
+    c.teleport(2, who=c.me)
+
+
+@power("x7_876f0b", level=0, usage=ENCOUNTER, action=ActionType.NONE, reach=PERSONAL,
+       target=NO_TARGET, trigger="you fail a saving throw",
+       on=Trigger(SavingThrow, lambda w, me, ev: ev.actor == me and not ev.saved,
+                  "you fail a saving throw"))
+def x7_876f0b(c: Cast) -> None:
+    c.reroll_save(keep="new")
+
+
+@power("x7_876f0c", level=0, usage=ENCOUNTER, action=MINOR, reach=PERSONAL,
+       target=NO_TARGET)
+def x7_876f0c(c: Cast) -> None:
+    c.invisible(on=c.me, until=When.SONT)
 
 
 # -- x7_889 -----------------------------------------------------------------
@@ -405,6 +435,17 @@ def x7_940f0(c: Cast) -> None:
     c.grant_row("f30", on=c.me)
 
 
+# -- x7_982 -----------------------------------------------------------------
+
+
+@power("x7_982f0", level=0, cls="x7_982", usage=ENCOUNTER,
+       action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET,
+       todo=("c.immune(disease=)",))
+def x7_982f0(c: Cast) -> None:
+    """No ageing, which nothing here does, and no disease of the hero's level or
+    lower. `c.contract` and `c.expose` ask nobody before one is caught."""
+
+
 # -- x7_997 -----------------------------------------------------------------
 
 
@@ -569,3 +610,14 @@ def x7_1016f0(c: Cast) -> None:
        action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def x7_1017f0(c: Cast) -> None:
     c.roll_twice("diplomacy", on=c.me)
+
+
+# -- x7_1019 ----------------------------------------------------------------
+
+
+@power("x7_1019f0", level=0, cls="x7_1019", usage=ENCOUNTER,
+       action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET,
+       out_of_combat=True)
+def x7_1019f0(c: Cast) -> None:
+    """+5 to Intimidate against those who know the hero for what the theme is.
+    Only a story knows who does, and it does not tell a check."""

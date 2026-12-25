@@ -2086,9 +2086,18 @@ def p16535(c: Cast) -> None:
     modifier + 3 vs. AC" is `Pick.HIGHEST` in its header rather than the
     `c.best_ability()` this row was waiting on."""
     shape = c.form(until=When.ENCOUNTER, revert=None, label=c.ref, name="beast")
-    c.endable(shape, MINOR, then=lambda: c.shift(1, who=c.me))
-    c.low_light(until=When.ENCOUNTER)
-    c.forbid(lacking=Keyword.BEAST_FORM, on=c.me, until=When.ENCOUNTER)
+    eyes = c.low_light(until=When.ENCOUNTER)
+    # `x7_994f10` takes a shape that is not barred.
+    barred = c.instead_of("beast", lambda: c.forbid(
+        lacking=Keyword.BEAST_FORM, on=c.me, until=When.ENCOUNTER))
+
+    def back() -> None:
+        for held in (eyes, barred):
+            if held is not None:
+                c.end_effect(held, on=c.me, why="left the form")
+        c.shift(1, who=c.me)
+
+    c.endable(shape, MINOR, then=back)
 
 
 @power(

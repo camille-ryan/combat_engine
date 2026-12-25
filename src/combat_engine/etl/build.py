@@ -1545,7 +1545,7 @@ class Report:
     theme_pages: int = 0
     #: How many of them say who may take the theme.
     theme_needs: int = 0
-    #: First-level features printed as prose, and the cards that go with them.
+    #: Features printed as prose, at levels 1, 5 and 10, and the cards that go with them.
     theme_starts: int = 0
     theme_cards: int = 0
     background_skills: int = 0
@@ -1660,7 +1660,7 @@ class Report:
             f"none, which is the page and not a parse failure)",
             f"theme pages   {self.theme_pages:6d}  (their text, for the hero page;"
             f" {self.theme_needs} say who may take it)",
-            f"theme starts  {self.theme_starts:6d}  (a first feature printed as prose,"
+            f"theme starts  {self.theme_starts:6d}  (a feature printed as prose,"
             f" and {self.theme_cards} cards beside one)",
             f"backgrounds   {self.backgrounds:6d}  "
             f"({self.background_skills} name at least one of the "
@@ -5149,48 +5149,88 @@ def _theme_needs(text: str) -> str:
     return found[1].strip() if found else ""
 
 
-def _theme_start(name: str, text: str) -> str:
-    """The first-level feature off a theme's page, or `""`. It may run over lines."""
+def _theme_feature(name: str, text: str, at: str) -> str:
+    """The feature a theme's page prints for a level, `"1st"`, or `""`.
+
+    It may run over lines. Asked by level and not by label: one page has two of its
+    labels swapped, and one leaves the theme's name out of a label.
+    """
     found = re.search(
-        r"(?ms)^[^\n]*Starting Feature \([^)\n]*\) ?: ?(.+?)"
-        rf"(?=^{re.escape(name)} (?:Level|Utility|Attack|Feature)\b|\Z)", text)
+        rf"(?ms)^[^\n]*Features? \({at} level\) ?: ?(.+?)"
+        rf"(?=^{re.escape(name)} (?:Starting|Level|Utility|Attack|Feature)\b"
+        r"|^[^\n]*Features? \(\d+\w\w level\) ?:|\Z)", text)
     return found[1].strip() if found else ""
 
 
+#: A feature that is a card and nothing else. The card has a ref and a text already.
+_GIVES_A_CARD = re.compile(r"(?:You g|G)ain the [^.]+ power\.?")
+
+
 #: Cards that `content/` made out of a feature's prose: the row, what follows the
-#: theme's name in its name, and the pages its text is cut from.
+#: theme's name in its name, and the pages its text is cut from. Where the page
+#: names the card itself, `name` finds it.
 _THEME_CARDS: tuple[tuple[str, str, str, tuple[int, ...], str], ...] = (
+    ("x7_876f0a", "", "Theme", (876,), r"(?m)^(?P<name>[^:\n]+): (?P<text>.*\bteleport\b.*)$"),
+    ("x7_876f0b", "", "Theme", (876,), r"(?m)^(?P<name>[^:\n]+): (?P<text>.*\breroll\b.*)$"),
+    ("x7_876f0c", "", "Theme", (876,), r"(?m)^(?P<name>[^:\n]+): (?P<text>.*\binvisible\b.*)$"),
     ("x7_915f0a", "companion attack", "Associate", (53, 54, 55, 56),
      r"(?m)^Attack ?:.*\nHit ?:.*$"),
     ("x7_915f0b", "companion recall", "Theme", (915,), r"(?m)^Minor Action: ?(?P<text>.+)$"),
     ("x7_915f0c", "companion aura", "Associate", (53,), r"(?m)(?<=Aura 1\n).+$"),
     ("x7_999f0b", "familiar action", "Companion", (113,),
      r"Minor Action \(At-Will\): ?(?P<text>.+)"),
+    ("x7_917f5a", "", "Theme", (917,),
+     r"(?m)^(?P<name>[^:\n]+)\n(?P<text>.*\bcover or concealment\b.*)$"),
+    ("x7_917f5b", "", "Theme", (917,),
+     r"(?m)^(?P<name>[^:\n]+)\n(?P<text>.*\benemy flanking you\b.*)$"),
+    ("x7_917f10a", "", "Theme", (917,),
+     r"(?m)^(?P<name>[^:\n]+)\n(?P<text>.*\bfly speed\b.*)$"),
+    ("x7_917f10b", "", "Theme", (917,),
+     r"(?m)^(?P<name>[^:\n]+)\n(?P<text>.*\bdeath saving throw\b.*)$"),
+    ("x7_940f10a", "level 10 feature: second wind", "Theme", (940,),
+     r"(?P<text>You can use the Diplomacy.+)"),
+    ("x7_940f10b", "level 10 feature: saving throw", "Theme", (940,),
+     r"(?P<text>You can use the Diplomacy.+)"),
+    ("x7_941f10a", "level 10 feature: feint", "Theme", (941,),
+     r"(?P<text>You can use a minor action in place.+)"),
+    ("x7_941f10b", "level 10 feature: diversion", "Theme", (941,),
+     r"(?P<text>You can use a minor action in place.+)"),
+    ("x7_1000f10a", "level 10 feature: feint", "Theme", (1000,),
+     r"(?P<text>You can use the Bluff skill to feint[^.]+\.)"),
 )
 
 
 def _theme_starts(source: sqlite3.Connection, out: sqlite3.Connection,
                   names: dict[str, dict[str, str]]) -> tuple[int, int]:
-    """A name and a text for a first feature that is prose and not a power. #2010.
+    """A name and a text for a feature that is prose and not a power. #2010, #2011.
 
     The page gives such a feature no id and no name, so `content/` calls its row
-    `x7_<id>f0` and the name is made here from the theme's. A theme whose first
-    feature is a power has a level 0 card already and gets nothing.
+    `x7_<id>f0`, `f5` or `f10`, and the name is made here from the theme's. A theme
+    whose first feature is a power has a level 0 card already and gets no `f0`. A
+    card that comes with a later feature is level 0 too, and is not the first one.
     """
     n = _ALIAS_TABLES.index("Theme")
-    has_a_card = {ref for (ref,) in out.execute(
-        "SELECT DISTINCT class FROM power WHERE level = 0")}
+    level_0: dict[str, list[str]] = {}
+    for theme, card in out.execute("SELECT class, ref FROM power WHERE level = 0"):
+        level_0.setdefault(theme, []).append(names.get(card, {}).get("name", "").lower())
     written = cards = 0
     themes: dict[str, str] = {}
     for tid, name, plain in source.execute("SELECT ID, Name, PlainTxt FROM Theme ORDER BY ID"):
         ref, title = f"x{n}_{tid}", " ".join((name or "").split())
         themes[ref] = title
-        text = _theme_start(title, _page_lines(name, plain))
-        if text and ref not in has_a_card:
-            names[f"{ref}f0"] = {"name": f"{title} starting feature", "rules_text": text}
+        page = _page_lines(name, plain)
+        first, *later = (_theme_feature(title, page, at) for at in ("1st", "5th", "10th"))
+        given = [t.lower() for t in later if _GIVES_A_CARD.fullmatch(t)]
+        if first and all(any(card in t for t in given) for card in level_0.get(ref, [])):
+            names[f"{ref}f0"] = {"name": f"{title} starting feature", "rules_text": first}
             written += 1
+        for level, text in zip((5, 10), later, strict=True):
+            if text and not _GIVES_A_CARD.fullmatch(text):
+                names[f"{ref}f{level}"] = {
+                    "name": f"{title} level {level} feature", "rules_text": text}
+                written += 1
     for ref, what, table, pages, pattern in _THEME_CARDS:
-        parts = []
+        parts, called = [], ""
         for page in pages:
             row = source.execute(
                 f"SELECT Name, PlainTxt FROM {table} WHERE ID = ?", (page,)).fetchone()
@@ -5198,10 +5238,11 @@ def _theme_starts(source: sqlite3.Connection, out: sqlite3.Connection,
             if found:
                 text = (found.groupdict().get("text") or found[0]).strip()
                 title = " ".join(row[0].split())
+                called = found.groupdict().get("name") or ""
                 parts.append(f"{title}\n{text}" if len(pages) > 1 else text)
-        theme = themes.get(ref.split("f0")[0])
+        theme = themes.get(ref.partition("f")[0])
         if theme and len(parts) == len(pages):
-            names[ref] = {"name": f"{theme} {what}", "rules_text": "\n".join(parts)}
+            names[ref] = {"name": called or f"{theme} {what}", "rules_text": "\n".join(parts)}
             cards += 1
     return written, cards
 

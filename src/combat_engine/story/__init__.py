@@ -780,6 +780,7 @@ class Party:
             power_swap,
             scores_for,
             superiors_for,
+            themes,
             treasure,
         )
 
@@ -983,6 +984,12 @@ class Party:
                 race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
             ))
+            if due := themes.lessons(theme, kept):
+                from combat_engine.story import maker
+
+                who = maker.train(sheets[-1].character, maker.take_default, seed=seed, due=due)
+                sheets[-1].skills = sorted(who.skills)
+                sheets[-1].choices = sorted(who.choices_pinned)
         return cls(sheets=sheets)
 
     def doomed(self) -> list[int]:
