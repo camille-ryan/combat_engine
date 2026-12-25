@@ -567,8 +567,11 @@ def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
             page.click("#end-scene")
         elif page.locator("#asking").is_visible():
             while_asked.append(page.locator("#rests").is_visible())
-            page.fill("#speech", "I look around.")
-            page.click("#send")
+            if page.locator("#end-scene").is_visible():
+                page.click("#end-scene")
+            else:
+                page.fill("#speech", "I look around.")
+                page.click("#send")
         page.wait_for_timeout(250)
     check.that(bool(while_asked) and not any(while_asked)
                and button("Rest").count() == 1 and button("Sleep for the night").count() == 1,
@@ -1052,8 +1055,10 @@ def _level_story(base: str, page, level: int, answers: dict[str, str]) -> tuple[
         asking = st["asking"]
         if asking and asking["kind"] == "level":
             break
-        st = page.request.post(f"{where}/{'say' if asking else 'advance'}", data=(
-            {"speech": "I look around"} if asking else {})).json()
+        # A talk goes on until the player ends it, where it may end. #1765.
+        said = {"pick": 0} if asking and asking["options"] else {"speech": "I look around"}
+        st = page.request.post(f"{where}/{'say' if asking else 'advance'}",
+                               data=said if asking else {}).json()
     return where, st
 
 
