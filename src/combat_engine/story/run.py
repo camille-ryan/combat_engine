@@ -4119,6 +4119,18 @@ def search(campaign: Campaign, scene: Scene, made: Step) -> None:
                        told_by=tuple(saw))
 
 
+def _unfound(campaign: Campaign, module: Module) -> set[tuple[str, str]]:
+    """Every secret door the party has not found: its room, where it goes."""
+    out = set()
+    for scene in module.scenes.values():
+        for item in scene.finds:
+            held = campaign.told.find(item.about) if item.opens else None
+            if item.opens and not (
+                    held and item.says in [f.text for f in held.facts]):
+                out.add((scene.id, item.opens))
+    return out
+
+
 def _put_on_record(campaign: Campaign, scene: Scene, about: str, says: str,
                    *, told_by: tuple[str, ...] = ()) -> None:
     """Put something the party found out on record, once."""
@@ -5454,6 +5466,7 @@ def step(
     for note in loot.hand_over(campaign.party.sheets, scene.grants):
         made.say(note, "note")
 
+    hidden = _unfound(campaign, module)
     # Where next. A challenge routes on its result when the module says so;
     # everything else takes the named exit or the first one.
     if made.next_id:
@@ -5462,10 +5475,12 @@ def step(
         free = False
     elif scene.kind == "skill_challenge" and (scene.on_success or scene.on_failure):
         wanted = scene.on_success if made.outcome == "won" else scene.on_failure
-        made.next_id = wanted or module.next_of(scene, choice, campaign.visited)
+        made.next_id = wanted or module.next_of(
+            scene, choice, campaign.visited, hidden)
         free = not wanted
     else:
-        made.next_id = module.next_of(scene, choice, campaign.visited)
+        made.next_id = module.next_of(
+            scene, choice, campaign.visited, hidden)
         free = True
 
     # **The record the next scene is pitched from.** Appended after the
@@ -5489,9 +5504,10 @@ def step(
     if timed:
         made.next_id = timed
     elif whither is not None and free and not choice and campaign.party.sheets:
-        ways = doors_mod.ways(module.scenes, scene, campaign.visited)
+        ways = doors_mod.ways(module.scenes, scene, campaign.visited, hidden)
         if len(ways) > 1:
-            made.next_id = module.next_of(scene, whither(ways), campaign.visited)
+            made.next_id = module.next_of(
+                scene, whither(ways), campaign.visited, hidden)
     # **A wiped party ends the campaign, and it did not.** `finished` is
     # `not campaign.scene`, and a *lost* fight still has exits -- so the
     # runner walked on to the next scene with nobody left, and the next

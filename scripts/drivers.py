@@ -104112,7 +104112,7 @@ def the_party_chooses_the_next_room(out: Result) -> None:
             behind[camp.visited[-1]] = [d.to for d in ways if d.back]
             return pick([d.to for d in ways])
         while not camp.finished and len(camp.visited) < 20:
-            run_mod.step(camp, module, record=False,
+            run_mod.step(camp, module, record=False, god=True,
                          whither=whither if pick else None)
         return camp.visited, asked
 
@@ -104193,6 +104193,39 @@ def the_party_chooses_the_next_room(out: Result) -> None:
              "a door that needs two rooms done is not offered before both are",
              f"{shut} {trail}")
 
+    def secret(dc: int, **joins: Any) -> Any:
+        return book({**JOINS, **joins}, a={
+            "kind": "combat", "foes": [{"count": 1, "words": ["humanoid"],
+                                        "role": "brute", "rank": "minion"}],
+            "finds": [{"says": "A stone turns.", "about": "the loose stone",
+                       "skill": "perception", "dc": dc, "opens": "b"}]})
+    missed, trail = walk(secret(60), lambda _ways: "")
+    alone, _ = walk(secret(60))
+    out.that(missed == alone == ["gate", "a", "c", "town", "d", "e", "end"]
+             and trail[0][1] == ["c", "d"] and not any("b" in to for _a, to, _s in trail),
+             "a secret door nobody finds is not offered, and the book's own "
+             "order goes past the room behind it", f"{missed} {alone} {trail}")
+    known, _ = walk(secret(1))
+    far, trail = walk(secret(1), lambda ways: "d" if "d" in ways else "")
+    out.that(known == ORDER and trail[0][1] == ["b", "c", "d"]
+             and trail[1][1] == ["e", "b", "c"],
+             "once found it is a door like any other, now and later",
+             f"{known} {trail}")
+    round_, trail = walk(
+        secret(60, c="ab"), lambda ways: "b" if "b" in ways else "")
+    out.that("b" in dict((at, to) for at, to, _s in trail).get("c", [])
+             and round_ == ["gate", "a", "c", "b", "d", "e", "end"],
+             "and a room with another way in can be reached by that",
+             f"{round_} {trail}")
+
+    past, _ = walk(secret(60, a="b"))
+    twice, trail = walk(secret(60, gate="b", a=["b", "gate", "c"]), lambda _ways: "")
+    out.that(past[:3] == ["gate", "a", "c"]
+             and trail[1:2] == [("a", ["b", "c"], ["from gate, way b", "from a, way c"])]
+             and twice[:4] == ["gate", "a", "b", "c"],
+             "with no other door the book goes on past it, and a room seen by "
+             "an open door is the book's next even so", f"{past} {twice} {trail}")
+
     wild, _ = walk(book(), lambda _ways: "end")
     out.that(wild == ORDER, "an answer that was not offered takes the first way",
              f"{wild}")
@@ -104230,8 +104263,15 @@ def the_party_chooses_the_next_room(out: Result) -> None:
            refused(a={"doors": [{"to": "b", "says": "x"}, {"to": "b", "says": "y"}]}),
            refused(a={"doors": {"b": "x"}}),
            refused(a={"doors": [{"to": "b", "says": "x", "needs": ["lost"]}]})]
+    fight = {"kind": "combat", "foes": [
+        {"count": 1, "words": ["humanoid"], "role": "brute"}]}
+    find = {"says": "x", "about": "y"}
+    bad += [refused(a={**fight, "finds": [{**find, "opens": "e"}]}),
+            refused(e={**fight, "finds": [{**find, "opens": "end"}],
+                       "doors": [{"to": "end", "says": "x"}]})]
     out.that(all(word in why for word, why in zip(
-                 ("'says'", "'nowhere'", "two doors", "must be a list", "'lost'"), bad,
+                 ("'says'", "'nowhere'", "two doors", "must be a list", "'lost'",
+                  "no door here", "ends the adventure"), bad,
                  strict=True)),
              "a door with no words, to no scene or listed twice is refused",
              f"{bad}")

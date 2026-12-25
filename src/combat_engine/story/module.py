@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import dataclass, field, fields, replace
 from functools import cache
 from pathlib import Path
@@ -1011,6 +1011,9 @@ class Found:
     #: Both only when the page makes somebody look for it.
     skill: str = ""
     dc: int = 0
+    #: The room this lets the party into: a secret door. Until it is found the
+    #: door there is not a way on, not even as the book's next step. #2167.
+    opens: str = ""
 
 
 @dataclass(frozen=True)
@@ -2111,7 +2114,8 @@ class Module:
             > len(self.scenes)
 
     def next_of(self, scene: Scene, chose: str = "",
-                been: Sequence[str] = ()) -> str:
+                been: Sequence[str] = (),
+                hidden: Set[tuple[str, str]] = frozenset()) -> str:
         """Where play goes from here. `""` ends the module.
 
         A choice is honoured only if the scene actually lists it, which is the
@@ -2120,7 +2124,7 @@ class Module:
         """
         if chose and chose in scene.exits:
             return chose
-        open_ = doors_mod.ways(self.scenes, scene, been)
+        open_ = doors_mod.ways(self.scenes, scene, been, hidden)
         if chose and any(d.to == chose for d in open_):
             return chose
         return open_[0].to if open_ else ""
@@ -2733,7 +2737,8 @@ def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: must be an object with 'says' and 'about'")
         return None
-    said = {k: str(raw.get(k, "")).strip() for k in ("says", "about", "skill")}
+    said = {k: str(raw.get(k, "")).strip()
+            for k in ("says", "about", "skill", "opens")}
     before = len(problems)
     dc = _stated_dc(raw, where, "it", problems)
     for name in ("says", "about"):
@@ -2748,7 +2753,7 @@ def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
     if len(problems) > before:
         return None
     return Found(says=said["says"], about=said["about"],
-                 skill=said["skill"].lower(), dc=dc)
+                 skill=said["skill"].lower(), dc=dc, opens=said["opens"])
 
 
 _AMBUSH = ("passive", "warns", "turns", "safe")
@@ -4178,6 +4183,13 @@ def parse(raw: dict, path: Path) -> Module:
         edges = [*scene.exits, scene.on_success, scene.on_failure]
         edges += [a.leads_to for a in scene.affordances]
         edges += [s for d in scene.doors for s in (d.to, *d.needs)]
+        for item in scene.finds:
+            if item.opens and item.opens not in {d.to for d in scene.doors}:
+                problems.append(f"scene {scene.id!r}: finding {item.about!r} "
+                                f"opens {item.opens!r}, and no door here goes there")
+            elif item.opens in scenes and not scenes[item.opens].exits:
+                problems.append(f"scene {scene.id!r}: {item.opens!r} ends the "
+                                "adventure, so it cannot be behind a secret door")
         for exit_id in edges:
             if exit_id and exit_id not in scenes:
                 problems.append(f"scene {scene.id!r}: exit {exit_id!r} is not a scene")
