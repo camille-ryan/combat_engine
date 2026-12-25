@@ -104726,6 +104726,112 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
                      f"{now['over']} {now['ended']}")
 
 
+def the_page_says_what_a_hero_may_wear(out: Result) -> None:
+    """The page about a hero's gear: names, printed rules, what comes off and what cannot
+    go on, for the player's own hero to change and between two scenes only. #2156."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.api.wire import names_enabled
+    from combat_engine.db import game
+    from combat_engine.story import wear
+
+    def refused(call: Any) -> str:
+        try:
+            call()
+        except app.HTTPException as exc:
+            return f"{exc.status_code} {exc.detail}"
+        return ""
+
+    def first(where: str) -> str:
+        return next(r["ref"] for r in game().execute(
+            f"SELECT ref FROM item WHERE {where} AND COALESCE(requires_trait, '') = '' "
+            "ORDER BY ref") if wear.chargen._blocks_of(r["ref"]))
+
+    neck, waist = first("slot = 'neck'"), first("slot = 'waist'")
+    leather = first("slot = 'armor' AND base = '[\"leather\"]'")
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "exits": []}]}))
+        story = wire.start(str(path), seed=5, god=True)
+        mine, theirs = story.campaign.party.sheets[:2]
+        for sheet in (mine, theirs):
+            for ref in (neck, waist, leather):
+                wear.pack(sheet, ref, 9)
+        old = next(k["ref"] for k in mine.kit if k["slot"] == "neck")
+        page: Any = app.read_gear(story.id, 0)
+        places = {p["id"]: p for p in page["places"]}
+        pack = {i["ref"]: i for i in page["pack"]}
+        out.that([p["id"] for p in page["places"]] == list(wear.PLACES)
+                 and places["neck"]["ref"] == old and places["waist"]["ref"] == ""
+                 and page["yours"] and not app.read_gear(story.id, 1)["yours"],
+                 "every place is on the page, empty ones too, and whose hero it is",
+                 str([(p["id"], p["ref"]) for p in page["places"]]))
+        goes = pack[neck]["goes"][0]
+        out.that(goes["off"] == [places["neck"]["name"]]
+                 and goes["changes"].get("Will", (0, 0))[1]
+                 - goes["changes"].get("Will", (0, 0))[0] == 1
+                 and not pack[neck]["why_not"],
+                 "an item says what it takes off and which numbers it changes", str(goes))
+        out.that(pack[leather]["goes"] == [] and "armour" in pack[leather]["why_not"],
+                 "one that cannot go on is there with the reason", str(pack[leather])[:200])
+        out.that(not names_enabled() or (
+                     pack[neck]["name"] not in ("", neck) and bool(pack[neck]["does"][0])),
+                 "and each has its name and its printed rules", pack[neck]["name"])
+        with patch.dict("os.environ", {"CE_NAMES": "off"}):
+            bare = json.dumps(app.read_gear(story.id, 0))
+            shown = {i["ref"]: i for i in json.loads(bare)["pack"]}
+        out.that(shown[neck]["name"] == neck and shown[neck]["does"] == []
+                 and shown[neck]["goes"][0]["off"] == [old],
+                 "with names off there are refs and no printed words", bare[:300])
+
+        put = app.Wearing(ref=neck, place="neck")
+        after: Any = app.change_gear(story.id, 0, put)
+        now = {p["id"]: p["ref"] for p in after["places"]}
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(now["neck"] == neck and {i["ref"] for i in after["pack"]} == {
+                     old, waist, leather} and neck in json.dumps(
+                     [k for s in kept["campaign"]["party"][:1] for k in s["kit"]]),
+                 "put on, it is worn, the old one is in the pack, and it is written down",
+                 f"{now['neck']} {[i['ref'] for i in after['pack']]}")
+        after = app.change_gear(story.id, 0, app.Wearing(place="neck"))
+        out.that({p["id"]: p["ref"] for p in after["places"]}["neck"] == ""
+                 and neck in {i["ref"] for i in after["pack"]},
+                 "taken off, the place is empty", str(after["places"][3])[:200])
+
+        said = [refused(lambda s=slot, b=body: app.change_gear(story.id, s, b))
+                for slot, body in ((1, put), (0, app.Wearing(ref=leather, place="armor")),
+                                   (0, app.Wearing(ref=neck, place="ring")),
+                                   (0, app.Wearing(place="ring")))]
+        out.that(all(s.startswith("409 ") and s.endswith(".") for s in said)
+                 and "their own gear" in said[0] and len(set(said)) == 4,
+                 "a companion's gear, or what does not fit, is refused in words", str(said))
+        out.that(refused(lambda: app.read_gear(story.id, 9)).startswith("404"),
+                 "a hero who is not there is nobody", "")
+
+        story.gate.run(lambda: story.gate.ask_free(0, "say", ""))
+        during = [refused(lambda: app.read_gear(story.id, 0)),
+                  refused(lambda: app.change_gear(story.id, 0, put))]
+        busy = wire.state(story)["dressing"]
+        story.gate.answer_free("")
+        out.that(all("between two scenes" in s for s in during) and busy is False
+                 and wire.state(story)["dressing"] is True,
+                 "in the middle of a scene nobody changes", f"{during} {busy}")
+        ended = {}
+        for how in ("module", "wiped"):
+            story.over, story.campaign.ended = True, how
+            ended[how] = wire.state(story)["dressing"]
+        out.that(ended == {"module": True, "wiped": False},
+                 "between two adventures they may, and not once all is lost", str(ended))
+
+
 def the_page_asks_which_door(out: Result) -> None:
     """A player is asked which way to go once a room is over, by what is seen of each
     door. The room it leads to is not told, and a restart asks again. #1795, #2180."""
@@ -194246,6 +194352,10 @@ DRIVERS = {
     "spent_strike": (
         a_spent_strike_leaves_the_forecast,
         "the damage shown forgets a strike that has been used (#2174)",
+    ),
+    "gear_page": (
+        the_page_says_what_a_hero_may_wear,
+        "a player sees what an item would change and puts it on between scenes (#2156)",
     ),
     "own_fight": (
         a_player_plays_their_own_hero_in_a_story,

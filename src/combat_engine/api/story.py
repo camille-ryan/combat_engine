@@ -47,8 +47,8 @@ from pathlib import Path
 from typing import Any
 
 from combat_engine import chargen
-from combat_engine.db import ROOT
-from combat_engine.story import Party, llm, maker, tavern
+from combat_engine.db import ROOT, game
+from combat_engine.story import Party, llm, maker, tavern, wear
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import run as run_mod
@@ -60,7 +60,7 @@ from combat_engine.story.table import Table
 from .hero import face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
-from .wire import names_enabled, printed_name
+from .wire import names_enabled, printed_name, printed_rules
 
 
 @dataclass
@@ -627,6 +627,66 @@ def rest(story: Story, *, night: bool) -> None:
     story.gate.run(body)
 
 
+#: What each place is called, and what is said of an empty one. #2156.
+_WORN = {"weapon": "Weapon", "implement": "Implement", "armor": "Armor", "neck": "Neck",
+         "arms": "Arms or shield", "head": "Head", "hands": "Hands", "feet": "Feet",
+         "waist": "Waist", "ring": "Ring"}
+_ENCHANTED = ("weapon", "implement", "armor")
+
+
+def dressing(story: Story) -> bool:
+    """Whether anybody may change what they wear: between scenes, or between two
+    adventures, and while nothing is being worked out."""
+    return not (story.gate.busy or story.gate.working or story.gathering
+                or (story.over and story.campaign.ended != "module"))
+
+
+def gear(story: Story, slot: int) -> dict[str, Any]:
+    """What this hero wears and carries, with names and the printed rules. #2156."""
+    if not dressing(story):
+        raise ValueError("Gear is for between two scenes.")
+    page = wear.page(story.campaign, slot)
+
+    def told(item: dict[str, Any]) -> dict[str, Any]:
+        lines = map(printed_rules, chargen._blocks_of(item["ref"]))
+        return {**item, "name": printed_name(item["ref"]) or item["ref"],
+                "does": [line for line in lines if line]}
+
+    pack = [{**told(item), "label": _WORN[game().execute(
+                 "SELECT slot FROM item WHERE ref = ?", (item["ref"],)).fetchone()["slot"]],
+             "goes": [{**way, "off": [printed_name(ref) or ref for ref in way["off"]]}
+                      for way in item["goes"]]} for item in page["pack"]]
+    who = story.campaign.persona(slot).name
+    return {
+        "name": who[:1].upper() + who[1:],
+        "yours": story.campaign.controls(slot) == "human",
+        "pack": pack,
+        "places": [{**told(place), "label": _WORN[place["id"]],
+                    "empty": "Nothing magic" if place["id"] in _ENCHANTED else "Nothing"}
+                   for place in page["places"]]}
+
+
+def change_gear(story: Story, slot: int, ref: str, place: str) -> None:
+    """Put `ref` on in `place`, or with no ref take off what is there. Refused, the
+    `ValueError` says why."""
+    if not dressing(story):
+        raise ValueError("Gear is for between two scenes.")
+    why = []
+
+    def body() -> None:
+        why.append(wear.swap_in(story.campaign, slot, ref, place) if ref
+                   else wear.swap_out(story.campaign, slot, place))
+        if not why[0]:
+            keep(story)
+
+    try:
+        story.gate.run(body)  # one at a time, and never while a scene is played
+    except RuntimeError as exc:
+        raise ValueError("Gear is for between two scenes.") from exc
+    if why[0]:
+        raise ValueError(why[0])
+
+
 def _level(story: Story) -> int:
     return max((s.level for s in story.campaign.party.sheets), default=0)
 
@@ -744,6 +804,7 @@ def state(story: Story) -> dict[str, Any]:
         "working": story.gate.working,
         "heroes": _heroes(story.campaign),
         "rests": rests(story),
+        "dressing": dressing(story),
         "challenge": story.challenge,
         "moment": story.moment,
         "fight": _fight_now(question),

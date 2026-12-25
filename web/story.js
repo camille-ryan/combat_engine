@@ -1,8 +1,8 @@
 // The story page. Vanilla ES module, no build step, like the rest of web/.
 //
 // The server holds the campaign and plays one scene at a time on a worker
-// thread; this polls it. Eight endpoints, all hardcoded here the way
-// `app.js` hardcodes its nine:
+// thread; this polls it. The endpoints are all hardcoded here, the way
+// `app.js` hardcodes its own; `gear.js` has the one for what a hero wears:
 //
 //   POST /api/story                start a campaign
 //   GET  /api/story/{id}           where it is, and every line so far
@@ -18,6 +18,7 @@
 // existed: who wrote a line governs how much a reader should trust it, and
 // the page is where that has to be visible.
 
+import { openGear } from "./gear.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onRestart } from "./restart.js";
 
@@ -29,6 +30,7 @@ const state = {
   timer: null,
   choices: "",    // the question whose buttons are on the page
   rests: "",      // the rests whose buttons are on the page
+  party: "",      // the heroes drawn at the top of the page
   offered: false, // whether this ending's next adventures are already listed
 };
 
@@ -88,8 +90,8 @@ function heroSays(hero) {
   ].join(", ");
 }
 
-/** One hero: a name, a bar, and the numbers in words. */
-function heroChip(hero) {
+/** One hero: a name, a bar, the numbers in words, and between scenes what they wear. */
+function heroChip(hero, gear) {
   const whole = unhurt(hero);
   const chip = document.createElement("div");
   chip.className = `hero${hero.dead ? " hero-dead" : ""}`;
@@ -104,6 +106,15 @@ function heroChip(hero) {
   const says = document.createElement("span");
   says.textContent = heroSays(hero);
   chip.append(name, bar, says);
+  if (gear) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "hero-gear";
+    b.textContent = "Gear";
+    b.setAttribute("aria-label", `Gear: ${hero.name}`);
+    b.addEventListener("click", gear);
+    chip.append(b);
+  }
   return chip;
 }
 
@@ -271,7 +282,13 @@ function draw(st) {
   $("module-name").textContent = st.module || "Story";
   $("scene-line").textContent = st.scene_name
     ? `${st.scene_name} (${st.scene_kind})` : "";
-  $("party-line").replaceChildren(...(st.heroes || []).map(heroChip));
+  // Drawn only when it changes: a poll must not swap a button under a click.
+  const party = JSON.stringify([st.id, st.dressing, st.heroes]);
+  if (party !== state.party) {
+    state.party = party;
+    $("party-line").replaceChildren(...(st.heroes || []).map((hero, slot) =>
+      heroChip(hero, st.dressing && !hero.dead && (() => openGear(st.id, slot)))));
+  }
   addLines(st.lines || []);
 
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));

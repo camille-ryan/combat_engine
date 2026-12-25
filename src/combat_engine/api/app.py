@@ -828,6 +828,13 @@ class PlayOn(BaseModel):
     module: str
 
 
+class Wearing(BaseModel):
+    """Put `ref` on in `place`. With no `ref`, take off what is there."""
+
+    ref: str = ""
+    place: str
+
+
 class Rest(BaseModel):
     night: bool = False
 
@@ -902,6 +909,33 @@ def rest_story(story_id: str, body: Rest) -> dict:
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return story_mode.state(made)
+
+
+def _hero_of(story_id: str, slot: int) -> story_mode.Story:
+    made = _story(story_id)
+    if not 0 <= slot < len(made.campaign.party.sheets):
+        raise HTTPException(404, "no such hero")
+    return made
+
+
+@app.get("/api/story/{story_id}/heroes/{slot}/gear")
+def read_gear(story_id: str, slot: int) -> dict:
+    """What a hero wears, and what in the pack could go on. #2156."""
+    try:
+        return story_mode.gear(_hero_of(story_id, slot), slot)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/story/{story_id}/heroes/{slot}/gear")
+def change_gear(story_id: str, slot: int, body: Wearing) -> dict:
+    """Put something on, or with no `ref` take off what is in `place`."""
+    made = _hero_of(story_id, slot)
+    try:
+        story_mode.change_gear(made, slot, body.ref, body.place)
+        return story_mode.gear(made, slot)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.get("/api/story/{story_id}/next")
