@@ -265,7 +265,7 @@ export function renderOrder(s) {
     bar.appendChild(fill);
     chip.appendChild(bar);
 
-    chip.appendChild(div("unit-name", a.label || a.id));
+    chip.appendChild(div("unit-name", a.calling || a.label || a.id));
     // One dot per effect *and* condition, added rather than `||` -- see `app.js`.
     const marks = (a.effects || []).length + (a.conditions || []).length;
     if (marks) {

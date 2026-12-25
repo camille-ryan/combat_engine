@@ -28,6 +28,7 @@ from combat_engine.story import Party, Sheet, fielded, maker
 from combat_engine.story import save as saves
 
 from . import dto, hero_gear, hero_names
+from . import looks as looks_mode
 from .mini import HEAD_OF, mini
 from .wire import Wire, names_enabled
 
@@ -653,8 +654,18 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
         facts = ("What it gives at level 1 is not in the game yet. "
                  "Its later powers can take the place of a class power.")
         brief = "Nothing at level 1 yet."
-    return dto.HeroOptionDTO(ref=ref, label=wire.power(ref), facts=facts, brief=brief,
-                             powers=powers, why=" ".join(why))
+    unseen = themes.UNSEEN.get(ref)
+    return dto.HeroOptionDTO(
+        ref=ref, label=wire.power(ref), facts=facts, brief=brief,
+        powers=powers, why=" ".join(why), wants=_wants(ref),
+        unchecked=f"It asks for a certain {unseen}. The game does not keep that, "
+                  "so it is up to you." if unseen else "")
+
+
+def _wants(ref: str) -> str:
+    """What the page itself asks for, or `""` with names off or none on this machine."""
+    row = localisation().get(ref) if names_enabled() else None
+    return str((row or {}).get("prerequisite") or "").strip()
 
 
 def _either(words: list[str]) -> str:
@@ -677,6 +688,7 @@ def _hero(sheet: Sheet, wire: Wire) -> tuple[dto.HeroSheetDTO, Gear]:
     return dto.HeroSheetDTO(
         title=title[0].upper() + title[1:],
         mini=mini(world, eid),
+        looks=sheet.looks,
         numbers=[
             ("Hit points", health.max_hp),
             ("Healing surges", health.max_surges),
@@ -1067,21 +1079,23 @@ def _who(cls: str, before: list[Sheet], name: str = "") -> saves.Persona:
 
 
 def made(level: int, seed: int, party: Party, answers: dict[str, str],
-         name: str) -> tuple[Sheet, saves.Persona]:
+         name: str, looks: looks_mode.Looks | None = None) -> tuple[Sheet, saves.Persona]:
     """The finished hero, and who they are."""
     sheet, _ = _run(level, seed, party, answers)
+    sheet.looks = looks_mode.clean(looks or {})
     return sheet, _who(sheet.cls, party.sheets, name)
 
 
 def save(level: int, seed: int, group: str, answers: dict[str, str],
-         name: str) -> dict[str, object]:
+         name: str, looks: looks_mode.Looks | None = None) -> dict[str, object]:
     """Add the hero to a saved group, making the group if there is none."""
-    party, personas = _group(group)
-    for at in range(len(personas), len(party.sheets)):
-        personas.append(_who(party.sheets[at].cls, party.sheets[:at]))
-    sheet, who = made(level, seed, party, answers, name)
-    party.sheets.append(sheet)
-    personas.append(who)
-    saves.save_party(party, group, personas)
+    with looks_mode.WRITING:
+        party, personas = _group(group)
+        for at in range(len(personas), len(party.sheets)):
+            personas.append(_who(party.sheets[at].cls, party.sheets[:at]))
+        sheet, who = made(level, seed, party, answers, name, looks)
+        party.sheets.append(sheet)
+        personas.append(who)
+        saves.save_party(party, group, personas)
     return {"group": group, "name": personas[-1].name,
             "heroes": [p.name for p in personas]}

@@ -93,6 +93,15 @@ NEEDS: dict[str, dict[str, tuple[str, ...]]] = {
     "x7_1017": {"skill": ("diplomacy",)},
 }
 
+#: What a theme's page also asks for and no sheet holds, so nobody can check it.
+UNSEEN: dict[str, str] = {
+    "x7_973": "alignment",
+    "x7_974": "alignment",
+    "x7_998": "gender",
+    "x7_999": "gender",
+    "x7_1001": "gender",
+}
+
 
 def lacks(theme: str, race: str, cls: str, skills: list[str]) -> dict[str, tuple[str, ...]]:
     """What this hero is missing for a theme, in the shape of `NEEDS`."""

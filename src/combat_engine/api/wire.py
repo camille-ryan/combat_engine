@@ -136,6 +136,8 @@ class Wire:
     #: `labels` in the possessive, read from the localisation rather than built
     #: with `+ "'s"`. See `possessive`.
     possessives: dict[str, str] = field(default_factory=dict)
+    #: The class of each hero the player named, by wire id.
+    callings: dict[str, str] = field(default_factory=dict)
     zones: dict[int, str] = field(default_factory=dict)
     things: dict[int, str] = field(default_factory=dict)
     show_names: bool = True
@@ -197,6 +199,15 @@ class Wire:
         # first version tried to undo it with `rstrip("'s")`, which strips a
         # character *set* and turned a name ending in s into one that did not.
         return by_rule(shown)
+
+    def call(self, eid: int, name: str) -> None:
+        """A name the player gave their own hero. Names off still shows the id."""
+        wid = self.id(eid)
+        if wid and name.strip() and self.show_names:
+            self.callings[wid] = self.labels[wid]
+            self.labels[wid] = name.strip()
+            # The table's own form belongs to the class name.
+            self.possessives.pop(wid, None)
 
     # -- lookups ------------------------------------------------------------
 

@@ -110,7 +110,7 @@ export function creatureCard(a, names = (t) => t) {
   const rank = a.rank && a.rank !== "standard" ? ` (${a.rank})` : "";
   // A creature with no role sends null, one way, for all three spellings the
   // books use — so there is nothing to work around here any more (#340).
-  card.appendChild(div("card-lead", `${sentence([`Level ${a.level ?? "?"}`, a.role])}${rank}`));
+  card.appendChild(div("card-lead", `${sentence([`Level ${a.level ?? "?"}`, a.calling || a.role])}${rank}`));
 
   const kind = sentence([a.origin, a.mtype]);
   const sub = a.subtypes ? ` (${a.subtypes})` : "";

@@ -111,6 +111,16 @@ header button:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.config select {
+  max-width: 10rem;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.15rem 0.3rem;
+  font: inherit;
+}
+
 .config input[type="number"]:focus {
   outline: none;
   border-color: var(--pc);
@@ -1656,6 +1666,18 @@ body.tabletop:not(.replay-page) main {
 }
 
 /* How the heroes look. */
+#hero-looks {
+  display: block;
+  margin: 0.4rem auto 0;
+  padding: 0.3rem 0.9rem;
+  color: inherit;
+  background: #55463a;
+  border: 0;
+  border-radius: 6px;
+}
+#hero-looks[hidden] {
+  display: none;
+}
 .looks-panel {
   max-width: 62rem;
   padding: 1rem;
@@ -2008,6 +2030,8 @@ body.tabletop:not(.replay-page) .table-stage {
 .pick-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; font-size: 1.05rem; font-weight: 700; }
 .pick-tag { flex: none; padding: 0.05rem 0.5rem; font-size: 0.75rem; color: #fff; background: #4d6d33; border-radius: 9px; }
 .pick-facts { font-size: 0.85rem; color: #5d4b3a; }
+.pick-wants { font-size: 0.9rem; font-weight: 700; }
+.pick-unchecked { font-size: 0.85rem; font-style: italic; color: #5d4b3a; }
 .pick-text { font-size: 0.9rem; white-space: pre-line; }
 .leave { padding: 0.5rem 1rem; background: #55463a; color: inherit; border: 0; border-radius: 6px; }
 .leave[hidden] { display: none; }

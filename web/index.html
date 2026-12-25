@@ -18,7 +18,12 @@
            four per-encounter multipliers appear only when it is a day, because
            on their own they are four boxes that mean nothing. -->
       <form id="config" class="config">
-        <label class="field">
+        <!-- Only there once a group is saved. It brings its own level. -->
+        <label class="field" id="group-field" hidden>
+          heroes
+          <select id="group"><option value="">new ones</option></select>
+        </label>
+        <label class="field" id="level-field">
           level
           <input id="level" type="number" min="1" max="10" step="1" value="1" />
         </label>
@@ -26,7 +31,7 @@
              for. All three are blank-means-default, which is what keeps the
              names of the default fight out of this file (#325): the server
              owns them, and an empty box sends no key at all. -->
-        <label class="field wide">
+        <label class="field wide" id="party-field">
           party
           <input id="party" type="text" placeholder="Ancestry Class, Ancestry Class" />
         </label>

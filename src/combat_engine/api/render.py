@@ -257,6 +257,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
     return dto.ActorDTO(
         id=wire.id(eid) or str(eid),
         label=wire.label(eid),
+        calling=wire.callings.get(wire.id(eid) or "", ""),
         side="pc" if side and side.team is Team.PC else "npc",
         square=pos.square,
         squares=sorted(pos.squares),
@@ -304,6 +305,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         threat=_threat(session, eid),
         subtypes=None,
         mini=mini(world, eid),
+        looks=sheet.looks if (sheet := session.saved.get(eid)) else None,
     )
 
 

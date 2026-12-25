@@ -1356,6 +1356,16 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
             odd.append((seed, word, guess["hero"]["holds"]))
     check.that(not odd, "a guessed fighter holds the weapon the page suggests", str(odd[:3]))
 
+    # What a theme's page asks for, as printed, and the part no sheet can answer.
+    asked = [o for o in options("theme") if o["wants"]]
+    check.that(len(asked) == (23 if names else 0),
+               "a theme that prints what it asks for says so, and only with names on",
+               f"{len(asked)} {[o['ref'] for o in asked][:3]}")
+    blind = {o["ref"]: o["unchecked"] for o in options("theme") if o["unchecked"]}
+    check.that(len(blind) == 5 and "alignment" in blind.get("x7_973", "")
+               and "gender" in blind.get("x7_998", "") and "x7_1017" not in blind,
+               "and what the game keeps on no hero is said to be unchecked", str(sorted(blind)))
+
     # A theme's later powers are on the Powers step, in a slot of their own kind.
     grown = server.post("/api/hero/draft", {"level": 3, "seed": 3, "answers": {
         "class:0": "fighter", "chassis:0": "weaponmaster", "theme:0": "x7_918"}})
@@ -1510,6 +1520,52 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
         and [p.name for p in save.load_personas(HERO_GROUP)] == ["Ash", "Birch"],
         "two heroes saved to one group are both in it, by name, with their weapon",
         str(saved))
+    # The group goes to a fight on the table, and its file is only read. #2147.
+    before = save.party_path(HERO_GROUP).read_bytes()
+    fight = server.post("/api/encounter", {"seed": 5, "level": 9, "group": HERO_GROUP})
+    ours = [a for a in fight["actors"] if a["side"] == "pc"]
+    check.that([(a["level"], a["hp_max"] > 0) for a in ours] == [(1, True)] * 2
+               and (sorted(a["label"] for a in ours) == ["Ash", "Birch"]) == names,
+               "a saved group fights under its own names, at its own level",
+               str([(a["label"], a["level"]) for a in ours]))
+    long = server.post("/api/day", {"seed": 5, "group": HERO_GROUP})
+    first = server.get(f"/api/encounter/{long['encounter']}")
+    check.that((sorted(a["label"] for a in first["actors"] if a["side"] == "pc")
+                == ["Ash", "Birch"]) == names, "and so in a day of fights")
+    check.that(save.party_path(HERO_GROUP).read_bytes() == before,
+               "and the saved group is as it was")
+    many = {n: sum(a["side"] != "pc" for a in server.post("/api/encounter", {
+        "seed": 5, "level": 1, "pcs": ["fighter"] * n} if n > 2 else {
+        "seed": 5, "group": HERO_GROUP})["actors"]) for n in (2, 4)}
+    check.that(0 < many[2] < many[4], "and two heroes do not meet the foes of four", str(many))
+
+    # How a saved hero looks is kept in the group's file, and nothing else there moves. #1900.
+    def file() -> list[dict]:
+        return json.loads(save.party_path(HERO_GROUP).read_text())["party"]
+
+    def bare(sheets: list[dict]) -> list[dict]:
+        return [{k: v for k, v in s.items() if k != "looks"} for s in sheets]
+
+    was = file()
+    whose = next(a for a in ours if a["id"] == "pc_2")
+    worn = {"hair": "#b0508f", "style": 2, "beard": True}
+    sent = {"actor_id": whose["id"], "looks": {**worn, "skin": "url(x)", "hat": "#ffffff"}}
+    said = server.post(f"/api/encounter/{fight['id']}/looks", sent)
+    check.that(said == {"kept": True} and [s["looks"] for s in file()] == [{}, worn]
+               and bare(file()) == bare(was),
+               "a look picked on the table is kept with that hero, and junk is not",
+               str([s["looks"] for s in file()]))
+    again = server.post("/api/encounter", {"seed": 6, "group": HERO_GROUP})
+    check.that({a["id"]: a["looks"] for a in again["actors"] if a["side"] == "pc"}
+               == {"pc_1": {}, "pc_2": worn}
+               and all(a["looks"] is None for a in again["actors"] if a["side"] != "pc"),
+               "and is worn in the next fight")
+    dealt = server.post("/api/encounter", {"seed": 6})
+    check.that(server.post_status(f"/api/encounter/{dealt['id']}/looks",
+                                  {"actor_id": "pc_1", "looks": worn}) == 409,
+               "a hero nobody saved has nowhere to keep one")
+    check.that(server.post_status("/api/encounter", {"group": "no-such-group"}) == 404,
+               "a group that is not there is refused")
     save.party_path(HERO_GROUP).unlink(missing_ok=True)
 
 

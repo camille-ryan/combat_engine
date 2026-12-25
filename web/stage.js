@@ -41,9 +41,9 @@ function lit() {
 /**
  * `onSwitch(table)` is told when the boards swap, with null for the flat one, and has to
  * draw. `onPoint(square)` and `onPick(square)` are the pointer; leave them out on a page
- * that only watches.
+ * that only watches. `onLook(actor)` is told when the player changes how one looks.
  */
-export function createStage({ onSwitch, onPoint, onPick, onFail = () => {} }) {
+export function createStage({ onSwitch, onPoint, onPick, onLook = () => {}, onFail = () => {} }) {
   const host = at("table");
   const box = at("tabletop");
   let table = null;
@@ -95,7 +95,10 @@ export function createStage({ onSwitch, onPoint, onPick, onFail = () => {} }) {
   // Only the page that is played on has this button.
   at("looks")?.addEventListener("click", () => {
     const heroes = [...actorsById().values()].filter((a) => a.side === "pc" && a.mini?.shape === "person");
-    openLooks(at("looks-panel"), heroes, () => onSwitch(table));
+    openLooks(at("looks-panel"), heroes, (actor) => {
+      onSwitch(table);
+      onLook(actor);
+    });
   });
   document.addEventListener("keydown", (ev) => {
     if (/^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName) || ev.ctrlKey || ev.metaKey) return;

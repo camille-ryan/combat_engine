@@ -895,7 +895,8 @@ def _arms(weapons: str, implements: str) -> tuple[Weapon, ...]:
     if "monk unarmed" in text:
         held.append(MONK_STRIKE)
     elif "longspear" in text:
-        held.append(LONGSPEAR)
+        # The one-handed kind, where the other hand has a totem to hold. #1968.
+        held.append(PRINTED["w3598"] if implements and "simple melee" in text else LONGSPEAR)
     # Blades before the generic lines, because three classes print a
     # blade proficiency *and* a simple-melee one, and falling through to
     # the simple line handed them a mace. That made `warding()` -- which
@@ -9296,8 +9297,9 @@ def outfit(
                 and any("two-handed" not in w.properties for w in own_arms)):
             belt.append(arm)
             continue
-        # Fists need no hand, so they put no weapon away. #1966.
-        if own_arms and arm.natural and arm.ref not in wanted:
+        # Fists need no hand, so they put no weapon away. #1966. Nor does a symbol or a
+        # ki focus, which is worn and works from the belt as well. #1968.
+        if own_arms and (arm.natural or arm.worn) and arm.ref not in wanted:
             belt.append(arm)
             continue
         if (job != "implement" and own_arms and arm.ref not in wanted
@@ -11933,18 +11935,36 @@ def lead_with(carried: list[Weapon], belt: Sequence[Weapon],
         and ((p.level > 0 and p.attack is not None) or p.requires is not None))]
     waived = tuple(counts_as)
 
-    def dead(first: Weapon) -> tuple[int, bool]:
+    def dead(order: list[Weapon]) -> tuple[int, bool]:
         """How many powers it cannot make, and on a tie the basic attack."""
-        arms = [first, *(w for w in carried if w is not first)]
-        lost = [_probe_gear(p, arms, belt, shield, waived, draws=False) > 0
+        lost = [_probe_gear(p, order, belt, shield, waived, draws=False) > 0
                 for p in rows]
         return sum(lost[1:]), lost[0]
 
+    def first(*those: Weapon) -> list[Weapon]:
+        return [*those, *(w for w in carried if all(w is not x for x in those))]
+
     if len({w.ref for w in arms}) > 1:
-        best = min(arms, key=dead)
-        if dead(best) < dead(arms[0]):
-            carried.remove(best)
-            carried.insert(0, best)
+        best = min(arms, key=lambda w: dead(first(w)))
+        if dead(first(best)) < dead(first(arms[0])):
+            carried[:] = first(best)
+
+    # A hero whose attacks are mostly made through an implement holds it, beside a
+    # weapon that leaves a hand for it, if no power is lost that way. #1968.
+    from .choices import _shares
+
+    tool = next((w for w in carried if w.group == "implement"), None)
+
+    def casts(order: list[Weapon]) -> bool:
+        gear = Gear(weapons=[replace(w) for w in order], shield=shield)
+        return any((w.group == "implement" or w.as_implement)
+                   and w is not gear.in_shield_hand for w in gear.held)
+
+    if tool and not casts(carried) and _shares(list(known)).get("implement", 0) > 0.5:
+        ways = [way for w in arms if casts(way := first(w, tool))
+                and dead(way)[0] <= dead(carried)[0]]
+        if ways:
+            carried[:] = min(ways, key=dead)
 
 
 def _needs_a_shield(ref: str) -> bool:
