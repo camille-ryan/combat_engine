@@ -176,8 +176,11 @@ def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
         nonlocal meant
         options = [Option(ref=w.ref) for w in arms]
         if kind == "off" and line.shield and not build.free_hand:
-            options.insert(0, Option(ref=chargen.EMPTY_HAND))
-            if line.shield > 1:
+            # A shield that nobody hands this hero may still be picked up. #2150.
+            dealt_one = chargen._shield_for(line, [first])
+            if dealt_one:
+                options.insert(0, Option(ref=chargen.EMPTY_HAND))
+            if line.shield > 1 or not dealt_one:
                 options.insert(0, Option(ref=chargen.LIGHT_SHIELD))
         # Only where the build starts without one: an empty list means its own.
         if kind == "off" or not dealt:
@@ -611,7 +614,7 @@ def interview(
     # `race=` for the reason `Party.of` passes it: the hand now depends on
     # the pre-feat trained set, and `drivers.chargen_defaults` asserts this
     # dealer and that one produce the identical `Sheet`. #1162.
-    line = chargen.Character(cls=cls, level=level, build=build.name).line
+    line = chargen.Character(cls=cls, level=level, build=build.name, chassis=chassis).line
     said: set[str] = set()
     arms = ask_arms(answer, line, build, race, said)
 
@@ -676,7 +679,7 @@ def interview(
         chose[took] = value
         left = [a for a in left if a.value != took]
     like = chargen.Character(cls, level, build=build.name, race=race,
-                             scores=chose, race_up=race_up)
+                             chassis=chassis, scores=chose, race_up=race_up)
 
     # -- feats -------------------------------------------------------------
     meant_feats: list[str] = []

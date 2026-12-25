@@ -103357,6 +103357,183 @@ def a_hero_is_trained_from_their_own_kinds_list(out: Result) -> None:
     out.that(not short, "the hero page offers each its own list", f"{short[:2]}")
 
 
+def a_hero_is_trained_with_their_own_kinds_weapons(out: Result) -> None:
+    """A kind of a class prints its own weapon training, and that is what its heroes
+    know: on the hero page, in a fight and for a feat that asks. #2096."""
+    import sqlite3
+
+    from combat_engine import chargen, db
+    from combat_engine.api import hero as page
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+
+    if not db.SOURCE.exists():
+        out.skip("no compendium on this machine to read the pages from")
+        return
+    with sqlite3.connect(f"file:{db.SOURCE}?mode=ro", uri=True) as book:
+        text = {re.sub(r"[^a-z]", "", name.lower()): " ".join((body or "").split())
+                for name, body in book.execute("SELECT Name, PlainTxt FROM Class")}
+    printed: dict[tuple[str, str], list[str]] = {}
+    for cls in chargen.CLASSES:
+        for kind in chargen.declared_chassis(cls):
+            said = re.search(r"Weapon Proficienc(?:ies|y)\s*:?\s*([^.]+)\.",
+                             text.get(re.sub(r"[^a-z]", "", cls + kind), ""))
+            if said:
+                printed[cls, kind] = [t.strip().lower() for t in said[1].split(",")]
+
+    def covers(term: str, w) -> bool:  # noqa: ANN001
+        """One printed term, asked of one weapon."""
+        cat, _, rest = term.partition(" ")
+        if cat not in ("simple", "military"):
+            return w.slug == term.replace(" ", "-")
+        if w.category != cat:
+            return False
+        if rest.endswith(("melee", "ranged")):
+            return ((w.ranged is not None) == rest.endswith("ranged")
+                    and (not rest.startswith("one-handed") or w.hands == "one-handed"))
+        return w.group == rest
+
+    bought = [chargen.PRINTED[r] for r in sorted(chargen._bought_weapons())
+              if r in chargen.PRINTED and not chargen.PRINTED[r].natural]
+    known = {k: {w.ref for w in bought if any(covers(t, w) for t in terms)}
+             for k, terms in printed.items()}
+    apart = {k for k in known
+             if known[k] != {w.ref for w in bought
+                             if Gear(bands=chargen.CLASSES[k[0]].bands).proficient_with(w)}}
+    out.that(len(printed) >= 20 and len(apart) >= 6,
+             "six kinds and more print training that is not the class's",
+             f"{len(printed)} pages, {sorted(apart)}")
+
+    fights, offers = [], []
+    for (cls, kind), want in known.items():
+        leg = chargen.legs_for(cls, kind)[0]
+        w = World(Grid(12, 12), Rng(3), Bus())
+        eid = chargen.spawn(w, chargen.Character(cls, 1, build=leg.name, chassis=kind,
+                                                 race="r1"), (3, 3))
+        bands = Gear(bands=w.need(eid, Gear).bands)
+        has = {a.ref for a in bought if bands.proficient_with(a)}
+        if has != want:
+            fights.append((cls, kind, sorted(has ^ want)))
+        if (cls, kind) not in apart:
+            continue
+        got = page.draft(1, 3, "none", {"class:0": cls, "chassis:0": kind, "race:0": "r1"})
+        shown = {o.ref for step in got.steps if step.key == "arms" for g in step.groups
+                 for s in g.slots for o in s.options if not o.asks}
+        # What a build starts with is on the list too, whatever its page says.
+        own = {a.ref for a in chargen.starting_arms(chargen.CLASSES[cls], leg, "r1")}
+        if (shown & {a.ref for a in bought}) - own != want - own:
+            offers.append((cls, kind, sorted((shown & {a.ref for a in bought}) ^ want)))
+    out.that(not fights, "in a fight each is trained with what its page prints", f"{fights[:3]}")
+    out.that(not offers, "the hero page offers each those weapons", f"{offers[:3]}")
+
+    # f3616 asks for the kind itself; f978 for a superior weapon, which one rogue's
+    # page prints and the other's does not.
+    def open_to(cls: str, kind: str) -> set[str]:
+        leg = chargen.legs_for(cls, kind)[0]
+        who = chargen.Character(cls, 1, build=leg.name, chassis=kind, race="r1")
+        return set(choices.legal_feats(cls, 1, leg, "r1", like=who))
+
+    for feat, cls, knows, not_told in (("f3616", "assassin", "executioner", "original"),
+                                       ("f978", "rogue", "scoundrel", "thief")):
+        out.that(feat in open_to(cls, knows) and feat not in open_to(cls, not_told),
+                 f"{feat} is open to the {knows} and not to the {not_told}")
+
+
+def a_hero_wears_what_their_own_page_prints(out: Result) -> None:
+    """The armour and shield a class or a kind of one is trained in, off its page, and
+    a rogue's crossbow. Better or worse for the hero. #2150, #2151, #2152."""
+    import sqlite3
+
+    from combat_engine import chargen, db
+    from combat_engine.api import hero as page
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.story import maker
+
+    if not db.SOURCE.exists():
+        out.skip("no compendium on this machine to read the pages from")
+        return
+    with sqlite3.connect(f"file:{db.SOURCE}?mode=ro", uri=True) as book:
+        text = {re.sub(r"[^a-z]", "", name.lower()): " ".join((body or "").split())
+                for name, body in book.execute("SELECT Name, PlainTxt FROM Class")}
+    kinds = [(cls, kind) for cls in chargen.CLASSES
+             for kind in chargen.declared_chassis(cls)]
+    wrong, read, worn, handed = [], 0, [], {}
+    for cls, kind in kinds:
+        own = re.sub(r"[^a-z]", "", cls + kind)
+        said = re.search(r"Armor Proficienc(?:ies|y)\s*:?\s*([^.]+)\.",
+                         text.get(own) or text.get(cls, ""))
+        if said is None:
+            continue
+        read += 1
+        words = said[1].lower()
+        suit = next(a for a, w in (("plate", "plate"), ("scale", "scale"), ("chain", "chain"),
+                                   ("hide", "hide"), ("leather", "leather"), ("cloth", "cloth"))
+                    if w in words)
+        shield = 2 if "heavy shield" in words else 1 if "light shield" in words else 0
+        line = chargen.Character(cls, 1, chassis=kind).line
+        if (line.armour, line.shield) != (suit, shield):
+            wrong.append((cls, kind, (line.armour, line.shield), (suit, shield)))
+        for leg in chargen.legs_for(cls, kind):
+            w = World(Grid(12, 12), Rng(3), Bus())
+            who = chargen.Character(cls, 1, build=leg.name, chassis=kind, race="r1",
+                                    feats=["f1"])
+            gear = w.need(chargen.spawn(w, who, (3, 3)), Gear)
+            arms = chargen.starting_arms(line, leg, "r1")
+            swung = [a for a in arms if not a.ranged and a.group != "implement"]
+            full = (len(swung) > 1 or leg.free_hand
+                    or any(a.hands == "two-handed" for a in swung)
+                    or bool(swung and [a for a in arms
+                                       if a.group == "implement" and not a.worn]))
+            handed[cls, kind, leg.name] = (gear.shield, full)
+            if gear.armour != suit or gear.shield != (0 if full else shield):
+                worn.append((cls, kind, leg.name, gear.armour, gear.shield, full))
+    out.that(read == len(kinds) and not wrong,
+             "each is trained in the armour and shield their page prints",
+             f"{read} of {len(kinds)} read, {wrong[:3]}")
+    out.that(not worn, "and wears them, with no shield where both hands are full",
+             f"{worn[:3]}")
+    out.that(any(full and chargen.Character(c, 1, chassis=k).line.shield
+                 for (c, k, _), (_, full) in handed.items()),
+             "THE CONTROL: some of them know a shield and have no hand for it")
+
+    # A bard casts through a wand, so the shield is theirs to pick and not dealt.
+    def hands(off: str) -> tuple[int, str]:
+        who = chargen.Character("bard", 1, chassis="original", race="r1", feats=["f1"],
+                                arms=("w3610", *([off] if off else [])))
+        w = World(Grid(12, 12), Rng(3), Bus())
+        gear = w.need(chargen.spawn(w, who, (3, 3)), Gear)
+        return gear.shield, gear.implement.slug if gear.implement else ""
+
+    out.that(hands("") == (0, "wand") and hands(chargen.LIGHT_SHIELD)[0] == 1,
+             "a bard has the wand at hand, or the shield where the player says so",
+             f"{hands('')} {hands(chargen.LIGHT_SHIELD)}")
+    twice, short = [], []
+    for cls, kind in kinds:
+        got = page.draft(1, 3, "none", {"class:0": cls, "chassis:0": kind, "race:0": "r1",
+                                        "arms:main:0": "w3596"})
+        for slot in (s for step in got.steps for g in step.groups for s in g.slots
+                     if s.id == "arms:off:0"):
+            said = [o.label for o in slot.options if o.ref in
+                    (maker.NONE, chargen.LIGHT_SHIELD, chargen.EMPTY_HAND)]
+            know = chargen.Character(cls, 1, chassis=kind).line.shield
+            if len(set(said)) != len(said):
+                twice.append((cls, kind, said))
+            if {"Heavy shield", "Light shield"} & set(said) != set(
+                    ("Light shield", "Heavy shield")[:know]):
+                short.append((cls, kind, said))
+    out.that(not twice and not short, "the hero page offers each shield they know, once",
+             f"{twice[:2]} {short[:2]}")
+
+    bows = {(kind, leg.name): [a.slug for a in chargen.starting_arms(
+                chargen.CLASSES["rogue"], leg, "r1") if a.ranged]
+            for kind in chargen.declared_chassis("rogue")
+            for leg in chargen.legs_for("rogue", kind)}
+    out.that(bool(bows) and all(b == ["hand-crossbow"] for b in bows.values()),
+             "a rogue starts with the one crossbow their page prints", f"{bows}")
+
+
 def the_powers_offered_follow_the_skills_picked(out: Result) -> None:
     """PHB3 p.164: a skill power is for somebody trained in the skill. And skills are
     picked before powers, so the hero page goes by the player's. #2026."""
@@ -104114,6 +104291,92 @@ def a_level_gives_all_that_its_feat_prints(out: Result) -> None:
     out.that(not wrong and dict(page._hero(whole, page.Wire(show_names=False))[0].numbers)
              ["Hit points"] == now, "the page shows the numbers a fight's board has",
              f"{wrong[:3]}")
+
+
+def the_page_says_whose_moment_it_is(out: Result) -> None:
+    """The companion about to speak is named while the player is asked, so listening
+    or speaking first is a real choice. #1776."""
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import beat
+
+    class Turns(beat.Director):
+        """One companion a turn, or all of them, with nothing asked of a model."""
+
+        everybody = False
+        leave = False
+        turn = 0
+
+        def joins(self, playing, actors) -> list[int]:  # noqa: ANN001
+            slots = [a.slot for a in actors if a.played]
+            self.turn += 1
+            return slots if self.everybody else [slots[self.turn % len(slots)]]
+
+        def match(self, playing, intents) -> dict:  # noqa: ANN001
+            return ({i.slot: "go-down" for i in intents} if self.leave
+                    else super().match(playing, intents))
+
+    def seen(everybody: bool, leave: bool = False) -> tuple[list, list, list[str], list[str]]:
+        """What the page is told at each ask, at each offer to end, and afterwards."""
+        director = Turns(scripted=True)
+        director.everybody, director.leave = everybody, leave
+        with patch.dict(wire.STORIES), patch.object(wire, "keep", lambda _story: None):
+            story = wire.start("scripts/fixtures/modules/sunken-mill.json", seed=7, god=True)
+            names = [story.campaign.persona(i).name for i in range(len(story.campaign.control))]
+            asks, offers = [], []
+            wire.advance(story, director=director)
+            for _ in range(12):
+                now = wire.state(story)
+                if now["asking"] is None or now["asking"]["kind"] != "say":
+                    break
+                ending = bool(now["asking"]["options"])
+                (offers if ending else asks).append(now["moment"])
+                # Go on once past the first offer, so an old name could linger.
+                story.gate.answer_free(0 if len(offers) == 2 else {"speech": "Hm.", "doing": ""})
+            return asks, offers, wire.state(story)["moment"], names
+
+    asks, offers, after, names = seen(everybody=False)
+    others = names[1:]
+    want = [[others[(n + 1) % len(others)]] for n in range(len(asks))]
+    out.that(len(asks) >= 2 and asks == want,
+             "each turn names the companion about to speak", f"{asks} {want}")
+    out.that(len(offers) == 2 and not any(offers) and not after,
+             "nobody is named where the scene may end, nor once it has",
+             f"{offers} {after}")
+    asks, offers, after, _ = seen(everybody=False, leave=True)
+    out.that(any(asks) and not offers and not after,
+             "and the name goes when they walk out of the scene mid-talk",
+             f"{asks} {offers} {after}")
+    asks, *_ = seen(everybody=True)
+    out.that(len(asks) >= 2 and not any(asks),
+             "and nobody when they all join in", f"{asks}")
+
+
+def a_zone_nobody_owns_has_its_name(out: Result) -> None:
+    """A danger in the room itself reaches the page under its own words, on the map and
+    in the log. #2154, for #2052."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.query import combatants
+    from combat_engine.engine.resolve import attack
+    from combat_engine.engine.types import Defense
+
+    session = Session.create(seed=3)
+    world, says = session.world, "a fire pit"
+    zone = world.zones.create(0, says, frozenset({(4, 4), (4, 5)}), When.ENCOUNTER)
+    sent = [z for z in render.board(session).zones if z.label == says]
+    out.that(len(sent) == 1 and sent[0].owner is None and len(sent[0].squares) == 2,
+             "the map is sent its words and squares, and no owner", f"{sent}")
+    lines = []
+    world.bus.on(AttackRolled, lambda ev: lines.append(render.narrate(session, ev)))
+    who = next(iter(combatants(world)))
+    attack(world, zone, who, 30, Defense.REF, power=says, advantage=False,
+           ignore_cover=True, dying=True)
+    out.that(len(lines) == 1 and lines[0].startswith(f"{says} rolls"),
+             "and the log says what attacked", f"{lines}")
 
 
 def a_level_is_asked_for_once_the_scene_is_kept(out: Result) -> None:
@@ -145578,13 +145841,17 @@ def armour_prereq(out: Result) -> None:
     # **92 -> 96, and all four are #1989.** `f1839` for three classes and `f114`
     # for one ask for Constitution 15. Each starts with 14 and gains a point at
     # level 4, so at level 5 they have it. `meets` used to read the 14.
-    out.that(pairs == 96 and classes == 20,
-             "**96 (class, feat) pairs are legal across 20 of 26 classes,"
+    # **96 -> 104, and all eight are #2150 and #2152**: a class now knows the
+    # armour and shield its page prints. `f2566`, `f3601` for battlemind and
+    # warden, `f161` for warden and runepriest, `f3597`, `f3600` for the ranger's
+    # hide. None closed.
+    out.that(pairs == 104 and classes == 20,
+             "**104 (class, feat) pairs are legal across 20 of 26 classes,"
              " where every one was 0 before `045878ee`** -- the assertion"
              " that this is a gate answering rather than a column being"
              " written. A count of atoms says the parse changed; this says"
-             " `meets` changed its mind. 41 of the 96 are the seven rows"
-             " #568 un-marked; 51 are older, 4 are #1989",
+             " `meets` changed its mind. 41 of the 104 are the seven rows"
+             " #568 un-marked; 51 are older, 4 are #1989, 8 are #2152",
              f"{pairs} pairs, {classes} classes")
 
 
@@ -189896,6 +190163,14 @@ DRIVERS = {
         a_hero_is_trained_from_their_own_kinds_list,
         "a kind of a class with its own skill list is trained from it (#2086)",
     ),
+    "own_armour": (
+        a_hero_wears_what_their_own_page_prints,
+        "a class and each kind of it wears the armour its own page prints (#2150)",
+    ),
+    "own_weapons": (
+        a_hero_is_trained_with_their_own_kinds_weapons,
+        "a kind of a class is trained with the weapons its own page prints (#2096)",
+    ),
     "skills_first": (
         the_powers_offered_follow_the_skills_picked,
         "the powers a player is offered follow the skills they picked (#2026)",
@@ -189927,6 +190202,14 @@ DRIVERS = {
     "level_trains": (
         a_level_gives_all_that_its_feat_prints,
         "a level gives the training, hit points and numbers it prints (#2130, #2131, #2132)",
+    ),
+    "moment_shown": (
+        the_page_says_whose_moment_it_is,
+        "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "zone_named": (
+        a_zone_nobody_owns_has_its_name,
+        "a zone nobody owns is called by its own words, on the map and in the log (#2154)",
     ),
     "level_owed": (
         a_level_is_asked_for_once_the_scene_is_kept,

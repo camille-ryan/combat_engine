@@ -552,6 +552,7 @@ function levelling() {
     const row = div("gain");
     row.append(div("gain-what", gain.what), div("gain-name", gain.name));
     if (gain.guess) row.append(div("pick-tag", "Suggested"));
+    if (gain.text) row.append(div("gain-text", gain.text));
     list.append(row);
   }
   const table = document.createElement("table");

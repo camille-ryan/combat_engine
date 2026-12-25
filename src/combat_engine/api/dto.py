@@ -690,6 +690,8 @@ class GainDTO(BaseModel):
     #: A suggestion the player has not looked at. What they picked, and what the
     #: class gives with nothing to pick, is not one.
     guess: bool = False
+    #: What it does, where no step has shown it.
+    text: str = ""
 
 
 class HeroDraftDTO(BaseModel):

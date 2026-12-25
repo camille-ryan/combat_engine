@@ -1353,7 +1353,7 @@ def _idle_trait(events: list[Event]) -> bool:
 
 
 def _name(session: Session, eid: int | None) -> str:
-    """What to call anything on the board. A trap is no creature, so `label` has no word."""
+    """What to call anything on the board. `label` has a word only for a creature."""
     from combat_engine.engine.components import Conjuration, Scenery, Trap
 
     world, wire = session.world, session.wire
@@ -1362,6 +1362,8 @@ def _name(session: Session, eid: int | None) -> str:
     for part in (Trap, Conjuration):
         if (found := world.get(eid, part)) is not None:
             return wire.power(found.ref)
+    if (zone := world.get(eid, Zone)) is not None:
+        return wire.power(zone.label)
     prop = world.get(eid, Scenery)
     return (prop.kind or "object") if prop is not None else wire.label(eid)
 

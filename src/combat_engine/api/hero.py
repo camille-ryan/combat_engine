@@ -22,7 +22,7 @@ from combat_engine.engine.components import Gear, Health, Skills
 from combat_engine.engine.dsl import REGISTRY, get
 from combat_engine.engine.query import defence, speed
 from combat_engine.engine.skills import SKILLS
-from combat_engine.engine.types import Ability, Defense
+from combat_engine.engine.types import Ability, ActionType, Defense
 from combat_engine.ratings import UNRATED, rating
 from combat_engine.story import Party, Sheet, fielded, maker
 from combat_engine.story import save as saves
@@ -323,7 +323,10 @@ def _power(ref: str) -> tuple[str, str]:
         facts.append(
             f"{ABILITIES.get(by.value, '')} against {row.attack.vs.value.upper()}".strip()
             if isinstance(by, Ability) else f"against {row.attack.vs.value.upper()}")
-    facts.append(f"{str(row.action).replace('_', ' ')} action")
+    if row.action is ActionType.NONE:
+        facts = [f for f in facts if f != "Personal"]
+    else:
+        facts.append(f"{str(row.action).replace('_', ' ')} action")
     return ", ".join(facts), _printed(ref)
 
 
@@ -436,8 +439,11 @@ def _comes_with(item: str) -> list[str]:
 
 
 def _usage(ref: str) -> str:
+    """How often, for a power. A theme's feature is always there."""
     row = get(ref)
-    return str(row.usage) if row is not None else ""
+    if row is None or (ref.startswith("x7_") and row.action is ActionType.NONE):
+        return ""
+    return str(row.usage)
 
 
 def _powers(refs: Iterable[str], wire: Wire) -> list[dto.HeroPowerDTO]:
@@ -487,6 +493,10 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         label = "Nothing"
         known = max(sheet.character.line.shield, chargen.armour_opened(sheet.feats)[1])
         leg = chargen.build_of(cls, sheet.build, sheet.chassis)
+        # What this hero is handed: nothing, where an implement has that hand.
+        line = sheet.character.line
+        if known == line.shield:
+            known = chargen._shield_for(line, [w for w in line.weapons if not w.ranged])
         if q.kind == "off" and known and not leg.free_hand:
             label = "Heavy shield" if known > 1 else "Light shield"
             facts = f"+{known} to Armor and Reflex."
@@ -655,9 +665,9 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
         why.append(f"Needs training in {_either([_title(s) for s in short['skill']])}.")
     if first:
         start = "one of the first two powers" if pair else "the first power"
-        facts = (f"You start with {start}. A feature comes by itself at its level. "
-                 "The later powers can take the place of a class power.")
-        brief = _does(first[0], powers[0].text)
+        facts = (f"You start with {start}. Features come by themselves. "
+                 "Later powers can replace a class power.")
+        brief = _does(first[0], powers[0].text) or powers[0].text.partition("\n")[0]
     else:
         facts = ("What it gives at level 1 is not in the game yet. "
                  "Its later powers can take the place of a class power.")
@@ -1065,11 +1075,13 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
               "known": "You learn", "ready": "Ready for a fight"}[q.key],
         name=_said(slot, picked[slot], wire), guess=slot not in standing)
         for slot, q, _, _ in asked.slots if q.key not in ("out", "in")]
-    # What the class gives with nothing to pick.
+    # What the class and the theme give with nothing to pick.
     asked_of = {q.kind for q in questions.values()}
     came = [p for p in after.powers if p not in sheet.powers]
-    gains += [dto.GainDTO(what="Your class gives you", name=wire.power(ref)) for ref in came
-              if ref.startswith("cf:")
+    ours = set(themes.gives(after.theme, after.level))
+    gains += [dto.GainDTO(what=f"Your {'theme' if ref in ours else 'class'} gives you",
+                          name=wire.power(ref), text=_printed(ref) if ref in ours else "")
+              for ref in came if (ref.startswith("cf:") or ref in ours)
               and not asked_of & {ref, chargen.EXTRA_PICKS.get(ref, ref)}
               and not any(p.startswith(f"{ref}s") for p in came)]
     if into != maker.NONE:
