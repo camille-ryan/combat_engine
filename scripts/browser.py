@@ -1171,6 +1171,29 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                    "a level that asks something marks what is only suggested" if asks else
                    "a level that asks nothing says so, and calls nothing suggested",
                    f"{note} {tags.count()} {wrong[:2]}")
+
+    # What a theme gives at level 5: one asks something, and one only gives. #2011.
+    for theme, asks in (("x7_917", True), ("x7_936", False)):
+        where, _ = _level_story(base, page, 4, {
+            "class:0": "fighter", "race:0": "r7", "theme:0": theme})
+        page.goto(f"{base}/story.html?story={where.rsplit('/', 1)[1]}")
+        page.locator(".choice-button").first.click()
+        page.wait_for_selector(".pick")
+        ready()
+        names = page.locator("#steps button").all_inner_texts()
+        marked = True
+        if asks and "Theme" in names:
+            step("Theme")
+            marked = (page.locator(".pick").count() == 2
+                      and page.locator(".pick .pick-tag").count() == 1
+                      and page.locator(".pick[aria-pressed=true]").count() == 0)
+        step("Level up")
+        row = page.locator(".gain", has_text="Your theme gives you")
+        check.that(("Theme" in names) == asks and marked and row.count() == 1
+                   and row.locator(".gain-text").count() == (not asks) and not wrong,
+                   "a theme's feature is asked about where it leaves a choice" if asks else
+                   "and one that asks nothing is named, with what it does",
+                   f"{names} {row.all_inner_texts()} {wrong[:2]}")
     page.close()
 
 
@@ -1418,8 +1441,11 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.locator(".more", has_text="Show all").click()
     pick("x7_918")
     bands = page.locator("#detail .band").all_inner_texts()
-    check.that(len(bands) == 6 and "level" not in bands[0] and "(level 2)" in bands[1],
-               "a theme shows the power it starts with, then the later ones", str(bands))
+    order = [int(n) for b in bands for n in re.findall(r"level (\d+)", b)[:1]]
+    check.that(len(bands) == 8 and "level" not in bands[0] and order == sorted(order)
+               and [b for b in bands if "\n" not in b] == [bands[3], bands[6]],
+               "a theme shows what it starts with, then the rest by level, and only a "
+               "power says how often", str(bands))
     pick("x7_877")
     told = page.locator(".warning").all_inner_texts()
     check.that(len(told) == 1 and "Only for" in told[0]
@@ -1432,6 +1458,23 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and len(free) == 1 and "gender" in free[0],
                "a theme's card has what it asks for, and which part nobody checks",
                f"{len(asks)} {free}")
+    # What a theme leaves to the player is asked right under it. #2011.
+    left = page.locator("#steps button", has_text="Theme")
+    for theme, many in (("x7_853", 2), ("x7_915", 4)):
+        pick(theme)
+        own = page.locator(".hero-group").nth(1).locator(".pick")
+        fresh = own.count() == many and own.locator(".pick-tag").count() == 1 and not any(
+            own.nth(i).get_attribute("aria-pressed") == "true" for i in range(own.count()))
+        step("Skills")
+        owed = left.inner_text()
+        step("Theme")
+        if fresh:
+            own.last.click()
+            ready()
+        check.that(fresh and "1 to pick" in owed and "done" in (left.get_attribute("class") or "")
+                   and own.last.get_attribute("aria-pressed") == "true",
+                   f"{theme} asks its own question, suggests one, and ticks when it is picked",
+                   f"{own.count()} {owed!r}")
     pick("x7_918")
     check.that(page.locator("#detail .pick-wants, #detail .pick-unchecked").count() == 0,
                "and one that asks for nothing has neither line")
