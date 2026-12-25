@@ -50,10 +50,12 @@ from combat_engine import chargen
 from combat_engine.db import ROOT
 from combat_engine.story import Party, llm, maker, tavern
 from combat_engine.story import beat as beat_mod
+from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
+from combat_engine.story.table import Table
 
 from .hero import face
 from .session import Turnstile
@@ -123,6 +125,8 @@ class Story:
     #: The party was put together by hand, so an inn comes before every
     #: adventure it plays.
     by_hand: bool = False
+    #: How the skill challenge being played stands, for the page's counter. #1957.
+    challenge: dict[str, int] | None = None
 
     def seen(self, line: run_mod.Line, scene: str) -> None:
         """A line, the moment it happens. Wired to `Step.echo`."""
@@ -302,6 +306,45 @@ def _levels(story: Story) -> None:
         keep(story)
 
 
+def _chooser(story: Story) -> challenge_mod.Chooser | None:
+    """Ask the player what their hero does in a skill challenge. #1957.
+
+    `None` with nobody to ask. What is open and how likely it is are `offers`' to say.
+    """
+    campaign = story.campaign
+    mine = [i for i, who in enumerate(campaign.control) if who == "human"]
+    if not mine:
+        return None
+
+    def choose(run: challenge_mod.Running,
+               table: Table) -> tuple[int, str] | challenge_mod.Pick:
+        made: dict[tuple, tuple[int, challenge_mod.Offer]] = {}
+        for slot in mine:
+            for offer in challenge_mod.offers(run, table, slot):
+                # A check the whole party rolls is one choice, whoever asks for it.
+                key = (offer.skill, "" if offer.kind == "together" else slot, offer.kind)
+                made.setdefault(key, (slot, offer))
+        if not made:
+            return challenge_mod.leading(run, table)
+        asked = list(made.values())
+        names = {campaign.persona(slot).name for slot, _ in asked}
+        shown = [{"ref": o.skill, "kind": o.kind, "bonus": o.bonus, "dc": o.dc,
+                  "odds": round(100 * o.odds), "who": campaign.persona(slot).name,
+                  # What the hero would be doing, where the adventure says.
+                  "does": run.scene.trying(o.skill).what,
+                  "leads": campaign.persona(o.pick.slot).name,
+                  # So the same choices after another check are another question.
+                  "turn": len(run.attempts)} for slot, o in asked]
+        prompt = (f"What does {names.pop()} do?" if len(names) == 1
+                  else "What do your heroes do?")
+        while True:
+            at = story.gate.ask_free(asked[0][0], "try", prompt, shown)
+            if isinstance(at, int) and 0 <= at < len(asked):
+                return asked[at][1].pick
+
+    return choose
+
+
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     """Play the scene the campaign is on. Returns when it parks or ends.
 
@@ -333,8 +376,13 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             return str(said.get("speech", "")), str(said.get("doing", ""))
         return str(said), ""
 
+    def watch(run: challenge_mod.Running) -> None:
+        story.challenge = {"done": run.successes, "needs": run.needs,
+                           "failed": run.failures, "limit": run.limit}
+
     def body() -> None:
         held = None
+        story.challenge = None
         if story.streaming:
             # **Swapped on the worker thread, before the scene starts.**
             # `state()` runs on the request thread and reads
@@ -355,6 +403,8 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             record=True, god=story.god,
             director=director,
             ask_human=ask,
+            choose=_chooser(story),
+            watch=watch,
             narrate=lambda line: story.seen(line, scene),
             held=held,
             owe=True,
@@ -494,12 +544,13 @@ def state(story: Story) -> dict[str, Any]:
         "phase": story.phase,
         "heroes": _heroes(story.campaign),
         "rests": rests(story),
+        "challenge": story.challenge,
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
             {"slot": question.chooser, "prompt": question.prompt,
              # `say` for a hero's line, `tell` for a plain one, `choose` for
              # one of `options`, `hero` to make somebody, `level` to pick what
-             # hero `slot` gains.
+             # hero `slot` gains, `try` for one of a skill challenge's `options`.
              "kind": question.kind, "options": question.options}
             if question else None
         ),

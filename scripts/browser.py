@@ -446,6 +446,8 @@ def _play_story(page) -> None:  # noqa: ANN001
         if page.locator("#asking").is_visible():
             page.fill("#speech", "I look around.")
             page.click("#send")
+        elif page.locator("#choices button:enabled").count():
+            page.locator("#choices button:enabled").first.click()
         elif page.locator("#advance").is_visible():
             page.click("#advance")
         page.wait_for_timeout(250)
@@ -466,6 +468,40 @@ def _open_story(page, base: str) -> None:  # noqa: ANN001
     page.select_option("#opt-heroes", "ready")
     page.click("#start")
     page.wait_for_selector(".line", timeout=30000)
+
+
+def _check_tries(page, check: Checks) -> None:  # noqa: ANN001
+    """A skill challenge asks what the player's hero does, and keeps score. #1957."""
+    buttons = page.locator("#choices button:enabled")
+    early = []
+    for _ in range(120):
+        if buttons.count():
+            break
+        early.append(page.locator("#tally").is_visible())
+        if page.locator("#asking").is_visible():
+            page.fill("#speech", "I look around.")
+            page.click("#send")
+        elif page.locator("#advance").is_visible():
+            page.click("#advance")
+        page.wait_for_timeout(250)
+    marks = lambda tone: page.locator(f"#tally .tally-{tone}").count()  # noqa: E731
+    check.that(bool(early) and not any(early) and page.locator("#tally").is_visible()
+               and page.locator("#tally i").count() == 7 and marks("won") + marks("lost") == 0,
+               "a skill challenge shows an empty score, and nothing before it does")
+    says = buttons.all_inner_texts()
+    check.that(any(s.startswith("Athletics") and "I brace" in s for s in says)
+               and any(s.startswith("Help ") for s in says)
+               and all("times in 100" in s for s in says),
+               "each skill says what the hero does and how likely it is, and one is to help",
+               str(says)[:300])
+    rolls = page.locator(".line-roll")
+    seen, was = rolls.count(), page.locator("#choices").inner_text()
+    buttons.filter(has_text="I brace").click()
+    check.that(_became(page, lambda: rolls.count() > seen and marks("won") + marks("lost") == 1
+                       and page.locator("#choices").inner_text() != was
+                       and buttons.count() > 0),
+               "the check is told, the score has a mark, and the page asks again",
+               str(rolls.all_inner_texts()[seen:]))
 
 
 def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
@@ -677,6 +713,8 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     # A story of its own: the names are read by playing one twice the same way.
     _open_story(page, page.url.split("/story.html")[0])
     _check_rests(page, check)
+    _open_story(page, page.url.split("/story.html")[0])
+    _check_tries(page, check)
 
     if len(problems) == before:
         print("  story page ok")

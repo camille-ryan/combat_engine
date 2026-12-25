@@ -102,7 +102,8 @@ function heroChip(hero) {
 function drawChoices(asked) {
   const hero = asked && asked.kind === "hero";
   const level = asked && asked.kind === "level";
-  const on = Boolean(asked) && (hero || level || asked.kind === "choose");
+  const check = asked && asked.kind === "try";
+  const on = Boolean(asked) && (hero || level || check || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
   const now = on ? JSON.stringify(asked) : "";
@@ -132,6 +133,12 @@ function drawChoices(asked) {
       button("Pick for me", "They learn what suits them best.", () => leaveIt()));
     return;
   }
+  if (check) {
+    const several = new Set(asked.options.map((o) => o.who)).size > 1;
+    $("choices").replaceChildren(...asked.options.map((o, i) =>
+      button(tryName(o, several), trySays(o), () => answer({ pick: i }))));
+    return;
+  }
   $("choices").replaceChildren(...(hero
     ? [button("Make a hero", `Level ${asked.options[0].level}.`, page)]
     : asked.options.map((o, i) => {
@@ -142,6 +149,45 @@ function drawChoices(asked) {
         person ? about[0].toUpperCase() + about.slice(1) : o.ref === "set out" ? o.text[0].toUpperCase() + o.text.slice(1) : "",
         () => answer({ pick: i }), o.mini);
     })));
+}
+
+function tryName(o, several) {
+  const does = o.kind === "help" ? `help ${o.leads} with ${o.ref}`
+    : o.kind === "together" ? `${o.ref}, all together` : o.ref;
+  const said = several && o.kind !== "together" ? `${o.who}: ${does}` : does;
+  return said[0].toUpperCase() + said.slice(1);
+}
+
+/** What a choice in a skill challenge does, and how likely it is. The server works it out. */
+function trySays(o) {
+  const does = {
+    lead: "",
+    assist: "It only makes the next try easier, but a miss still counts.",
+    together: "Everybody rolls, and enough of you must manage it.",
+    help: "Makes their try easier. If you slip, you make it harder.",
+  }[o.kind];
+  const says = o.does && o.kind !== "help" ? `“${o.does.replace(/\.$/, "")}.”` : "";
+  return [says, `Works ${o.odds} times in 100.`, does].filter(Boolean).join(" ");
+}
+
+/** A skill challenge's score: a mark for every success it needs and every miss it allows. */
+function drawTally(now) {
+  $("tally").hidden = !now;
+  if (!now) return;
+  const row = (name, got, of, tone) => {
+    const line = document.createElement("div");
+    const marks = document.createElement("span");
+    marks.className = "tally-marks";
+    marks.setAttribute("aria-hidden", "true");
+    marks.append(...Array.from({ length: of }, (_, i) => {
+      const mark = document.createElement("i");
+      mark.className = i < got ? `tally-${tone}` : "";
+      return mark;
+    }));
+    line.append(`${name}: ${got} of ${of}`, marks);
+    return line;
+  };
+  $("tally").replaceChildren(row("Successes", now.done, now.needs, "won"), row("Misses", now.failed, now.limit, "lost"));
 }
 
 /** The two rests, between scenes. What stops one is written beside it. */
@@ -175,6 +221,7 @@ function draw(st) {
   addLines(st.lines || []);
 
   state.playing = !st.gathering && !st.over && $("advance").hidden;
+  drawTally(st.challenge);
   drawChoices(st.asking);
   drawRests(st.rests);
   const asking = Boolean(st.asking);

@@ -1153,6 +1153,64 @@ def check_party_swaps(server: Server, check: Checks, *, names: bool) -> None:
 STORY_FIXTURE = "scripts/fixtures/modules/sunken-mill.json"
 
 
+def _play_challenge(server: Server, check: Checks, sid: str) -> None:
+    """The player says what their hero does in a skill challenge. #1957."""
+    where = f"/api/story/{sid}"
+
+    def go(asking: dict | None) -> dict:
+        if asking is None:
+            return server.post(f"{where}/advance")
+        return server.post(f"{where}/say", {"speech": "I look around.", "doing": ""})
+
+    st = server.get(where)
+    for _ in range(60):
+        if st["over"] or (st["asking"] or {}).get("kind") == "try":
+            break
+        st = go(st["asking"])
+    asked = st["asking"] or {}
+    check.that(asked.get("kind") == "try"
+               and st["challenge"] == {"done": 0, "needs": 4, "failed": 0, "limit": 3},
+               "a skill challenge asks the player before the first check, and says the score",
+               f"{asked.get('kind')} {st['challenge']}")
+    if asked.get("kind") != "try":
+        return
+    check.that({"lead", "assist", "help"} == {o["kind"] for o in asked["options"]}
+               and all(0 <= o["odds"] <= 100 for o in asked["options"])
+               and all(o["does"] for o in asked["options"]),
+               "it offers to lead, to make a try easier and to help, with the odds and the"
+               " adventure's own words", str(asked["options"])[:300])
+    check.that(server.post_status(f"{where}/say", {"speech": "hello"}) == 400
+               and server.post(f"{where}/say", {"pick": 99})["asking"] == asked
+               and server.get(where)["challenge"] == st["challenge"],
+               "words, or a choice that is not there, roll nothing and are asked again")
+    me = asked["options"][0]["who"]
+    said: dict[str, str] = {}
+    moved = True
+    for kind in ("help", "lead", "help", "lead", "lead", "lead", "lead"):
+        asked = st["asking"] or {}
+        if asked.get("kind") != "try":
+            break
+        at = next((i for i, o in enumerate(asked["options"]) if o["kind"] == kind), 0)
+        one = asked["options"][at]
+        was, seen = st["challenge"], len(st["lines"])
+        st = server.post(f"{where}/say", {"pick": at})
+        line = next((n["text"] for n in st["lines"][seen:] if n["kind"] == "roll"), "")
+        said.setdefault(one["kind"], f"{one['leads']} tries {one['ref']}|{line.strip()}")
+        now = st["challenge"]
+        moved = moved and now is not None and (
+            one["kind"] != "lead"
+            or now["done"] + now["failed"] == was["done"] + was["failed"] + 1)
+    want, line = said.get("lead", "|").split("|", 1)
+    check.that(bool(want) and want.startswith(me) and line.startswith(want),
+               "the hero who leads is the player's, with the skill they picked", str(said))
+    want, line = said.get("help", "|").split("|", 1)
+    check.that(bool(want) and not want.startswith(me) and line.startswith(want)
+               and me in line, "or another leads, and the player's hero helps", str(said))
+    check.that(moved and (st["asking"] or {}).get("kind") != "try",
+               "every check is told and moves the score as it happens, until it is over",
+               str(st["challenge"]))
+
+
 def check_story(server: Server, check: Checks, *, show: bool) -> None:
     """Play a campaign over HTTP. `#1769`.
 
@@ -1232,6 +1290,8 @@ def check_story(server: Server, check: Checks, *, show: bool) -> None:
                    "the first beat did not park for one -- a scripted "
                    "director can resolve a scene without asking, so there "
                    "was nothing to answer")
+
+    _play_challenge(server, check, sid)
 
     # -- playing on, #1933 -------------------------------------------------
     code = server.post_status(f"/api/story/{sid}/play-on",
