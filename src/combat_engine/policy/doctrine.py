@@ -1499,46 +1499,43 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
     return worst
 
 
-def _burning(world: Any, actor: int) -> list[tuple[frozenset[Any], frozenset[str], float]]:
+def _burning(world: Any, actor: int) -> list[tuple[frozenset[Any], tuple[str, ...], float]]:
     """The room's own dangers this creature knows of and is not spared by: where each
     is, when it strikes, and what one strike costs. #2153.
 
     In hit points of its own output, like a found trap: the printed damage by its
-    chance to hit, and the turns lost to whatever it leaves. `harm` says the rest of
-    the printed line. A zone without one burns as `Zones._burns` does.
+    chance to hit, and the turns lost to whatever it leaves.
     """
     from combat_engine.engine.query import defence
     from combat_engine.engine.rng import average, dice_or_flat
     from combat_engine.engine.types import DamageType
+    from combat_engine.engine.zones import Harm
 
     out = []
     for eid, zone in world.zones.all():
         if not zone.hindering or not notices(world, actor, eid):
             continue
-        harm = getattr(zone, "harm", None)
-        if harm is not None and actor in harm.spares:
+        # With nothing written on it, it burns as `Zones._burns` does.
+        harm = zone.harm or Harm(("enter", "end"))
+        if actor in harm.spares:
             continue
         try:
             dmg = average(dice_or_flat(zone.hindering))
             kinds = (DamageType(zone.hindering_type),) if zone.hindering_type else ()
         except ValueError:
             continue
-        lands, lost = 1.0, 0.0
-        if harm is not None:
-            if harm.attack is not None:
-                need = defence(world, actor, harm.against) - harm.attack
-                lands = min(0.95, max(0.05, (21 - need) / 20))
-            if harm.leaves:
-                lost = T.potential(world, actor) * T.denial(
-                    world, actor, (T.Laid(when=harm.until, conditions=tuple(harm.leaves)),))
-            # The same damage may be all there is, and then it is in `hindering` too.
-            if harm.ongoing:
-                dmg = 0.0 if dmg == harm.ongoing else dmg
-                dmg += harm.ongoing / T.SAVE_CHANCE
-        dmg = T.after_defences(world, actor, kinds, dmg)
-        out.append((frozenset(zone.squares),
-                    frozenset(harm.when if harm is not None else ("enter", "end")),
-                    lands * (T.risked(world, actor, dmg) + lost)))
+        if harm.ongoing:
+            # One that only burns on has that number in `hindering` as well.
+            at_once = 0.0 if zone.hindering == str(harm.ongoing) else dmg
+            dmg = at_once + harm.ongoing / T.SAVE_CHANCE
+        cost = T.risked(world, actor, T.after_defences(world, actor, kinds, dmg))
+        if harm.leaves and harm.until is not None:
+            cost += T.potential(world, actor) * T.denial(
+                world, actor, (T.Laid(when=harm.until, conditions=harm.leaves),))
+        if harm.attack is not None and harm.against is not None:
+            need = defence(world, actor, harm.against) - harm.attack
+            cost *= min(0.95, max(0.05, (21 - need) / 20))
+        out.append((frozenset(zone.squares), harm.when, cost))
     return out
 
 
