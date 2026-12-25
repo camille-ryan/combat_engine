@@ -57,5 +57,10 @@ It changes the monsters only: a monster at 0 is dead, so heroes have nobody to l
      Heroes who are down die less often. I expect fewer dead heroes and a party that is
      worn down more, and can't say which weighs more.
 
+   The days are 600 from seed 53,000,000 up, 200 at each of levels 1, 5 and 10, each played
+   twice: monsters with today's AI (`0b238f9a`) and with this one (`97c990eb`). Both have the
+   `m194a1` row put right. None are added afterwards. It also counts, over all of them, how
+   many of the monsters' attacks go at somebody fallen while others stand.
+
 Camille has ruled on how it should play, so a small loss for the monsters doesn't stop it.
 A day score up by more than 5 for the party does: then we ask first.
