@@ -1169,11 +1169,31 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     )
 
 
+def _triggered(session: Session, q: Any) -> str:
+    """What would be used, why now, and who it is about. The card's own words name nobody,
+    and a strike is easily thrown away on a foe with one hit point left."""
+    ref = next((str(o).partition("#")[0] for o in q.options if o), "")
+    why = session.wire.in_text(q.prompt)
+    said = f"Use {session.wire.power(ref)}? {why[:1].upper()}{why[1:]}"
+    world = session.world
+    now = world.bus.log[-1] if world.bus.log else None
+    who = next((e for name in ("target", "attacker", "source", "actor")
+                if (e := getattr(now, name, None)) is not None and e != q.chooser
+                and world.get(e, Health) is not None), None)
+    if who is None:
+        return said
+    left = max(0, world.need(who, Health).hp)
+    return f"{said}: {_name(session, who)}, {left} hit point{'' if left == 1 else 's'} left"
+
+
 def _asks(session: Session, q: Any) -> str:
     """The question in words. Which weapon is asked with only the power's ref. #2160."""
     if q.kind == "weapon":
         return f"Which weapon for {session.wire.power(q.prompt)}?"
-    return session.wire.in_text(q.prompt)
+    if q.kind == "trigger":
+        return _triggered(session, q)
+    said = session.wire.in_text(q.prompt)
+    return said[:1].upper() + said[1:]
 
 
 def _strikes(session: Session, hits: tuple[int, ...]) -> str:
@@ -1500,7 +1520,8 @@ def narrate_span(session: Session, events: list[Event]) -> str:
                 f"{_name(session, d['actor'])} gets an opportunity attack on "
                 f"{_name(session, d['provoker'])}"
             )
-        elif kind == "EffectExpired" and d["why"] != "died":
+        # Everything ends with the fight. Told, it buries the last blow.
+        elif kind == "EffectExpired" and d["why"] not in ("died", "encounter over"):
             # One hold can be several effects, all ending at once under one name.
             line = f"{_name(session, d['actor'])}: {_effect_name(wire, d['what'])} ends"
             if line not in lines:

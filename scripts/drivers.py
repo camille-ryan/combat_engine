@@ -104423,6 +104423,53 @@ def going_on_twice_plays_one_scene(out: Result) -> None:
              "and no rest is offered in the middle of it", f"{during['rests']}")
 
 
+def a_players_fight_is_told_plainly(out: Result) -> None:
+    """A strike offered on a hit says whom it hit and what they have left, and the last
+    line of a fight is the last blow, not a list of all that ends with it."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import EffectExpired, Event, Hit
+
+    strike, asked, vague, ended = "p12668", 0, [], []
+    over = 0
+    for seed in range(1, 5):
+        fight = Session.create(seed=seed, level=1, pcs=["fighter"] * 4)
+        for _ in range(400):
+            q = fight.gate.question
+            if q is not None:
+                now = fight.world.bus.log[-1]
+                if q.kind == "trigger" and strike in q.options and isinstance(now, Hit):
+                    asked += 1
+                    said = render.pending(fight)
+                    left = max(0, fight.world.need(now.target, Health).hp)
+                    want = (f"{fight.wire.label(now.target)}, {left} hit "
+                            f"point{'' if left == 1 else 's'} left")
+                    if said is None or not (
+                            said.prompt.startswith(f"Use {fight.wire.power(strike)}? You hit")
+                            and said.prompt.endswith(want)):
+                        vague.append((said and said.prompt, want))
+                fight.answer(0)
+                continue
+            if fight.encounter.finished or fight.current is None:
+                break
+            options, actor = fight.options(), fight.current
+            scores = [fight.policy.score(fight.world, fight.encounter, actor, o)
+                      for o in options]
+            fight.act(scores.index(max(scores)))
+        last: list[Event] = [e for e in fight.world.bus.log
+                if isinstance(e, EffectExpired) and e.why == "encounter over"]
+        over += bool(last)
+        if told := render.narrate_span(fight, last):
+            ended.append(told)
+    out.that(asked > 2 and not vague,
+             "a strike offered on a hit names the one hit, and what they have left",
+             f"{asked} asked, {vague[:2]}")
+    out.that(over > 0 and not ended,
+             "what ends only because the fight does is not told",
+             f"{over} fights over, {[e[:120] for e in ended[:1]]}")
+
+
 def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     """Before a player turns a thing in the room on somebody, the page names everybody
     it would strike, friends first. #2165."""
@@ -192061,6 +192108,10 @@ DRIVERS = {
     "going_on": (
         going_on_twice_plays_one_scene,
         "Continue pressed while a scene is played does nothing (#2163)",
+    ),
+    "told_plainly": (
+        a_players_fight_is_told_plainly,
+        "a strike offered says on whom, and a fight ends on its last blow (#2161)",
     ),
     "strikes_whom": (
         a_thrown_thing_says_whom_it_strikes,
