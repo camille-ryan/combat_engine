@@ -1,12 +1,13 @@
 #!/usr/bin/env python
 """One choice, played on many times each way: which left the party better off? #1883.
 
-    uv run scripts/choices.py --out logs/c.jsonl --moments 20 --plays 200 50 --jobs 10
+    uv run scripts/choices.py --out logs/c.jsonl --moments 8 --plays 140 40 --jobs 10
     uv run scripts/choices.py --out logs/c.jsonl --read --prices logs/prices.jsonl
 
 A moment is the start of a wizard's turn where standing back is a real choice: today's
 AI would end within reach of a foe, and a square that fewer foes can reach is within its
-move, with somebody to attack from there. One moment from a day, drawn by chance.
+move, with somebody to attack from there. One moment from a day, drawn by chance from one
+fight of it: the first in one day, the second in the next, and so on.
 
 * **a**: what today's AI does.
 * **b**: to the safest square first, no more steps this turn, and the AI does the rest.
@@ -46,6 +47,10 @@ FIGHTS = 3
 #: Seconds one play may take before it is called broken.
 LONGEST = 600
 STEPS = ("move", "run", "shift", "teleport", "charge")
+#: A moment is played on in so many parts, and a restart loses no more than a part.
+PARTS = 2
+#: Spread, in points, under which a moment has nothing left to decide.
+QUIET = 1.0
 #: Shuffles for the odds that chance alone does as well.
 AGAIN = 10_000
 
@@ -127,8 +132,9 @@ class Day:
     """One day. With no `stop` it lists the moments; with one, it plays on from there."""
 
     def __init__(self, level: int, seed: int, stop: dict | None = None,
-                 plays: tuple[int, int] = (0, 0)) -> None:
-        self.level, self.seed, self.stop, self.plays = level, seed, stop, plays
+                 plays: tuple[int, int] = (0, 0), part: int = 0) -> None:
+        self.level, self.seed, self.stop = level, seed, stop
+        self.plays, self.part = plays, part
         self.fight = self.turn = 0
         self.found: list[dict] = []
         self.got: dict[str, list[dict]] = {}
@@ -224,9 +230,9 @@ class Day:
             raise RuntimeError(f"not the same day: {moment} for {self.stop}")
         self.got = {way: [] for way in WAYS}
         many, few = self.plays
-        for i in range(max(many, few)):
+        for i in range(many):
             for way in WAYS:
-                if i >= (few if way == "c" else many):
+                if i % PARTS != self.part or (way == "c" and i >= few):
                     continue
                 played = self.branch(world, me, way, i,
                                      (step.kind, step.dest) if step else None)
@@ -289,7 +295,8 @@ def find(job: tuple[int, int]) -> dict:
     try:
         day = Day(level, seed)
         day.run()
-        pick = random.Random(f"{seed}:{level}:moment").choice(day.found) if day.found else None
+        some = [m for m in day.found if m["fight"] == seed // 100 % FIGHTS + 1]
+        pick = random.Random(f"{seed}:{level}:moment").choice(some) if some else None
         return {"what": "find", "level": level, "seed": seed, "many": len(day.found),
                 "turns": day.turn, "moment": pick}
     except Exception:
@@ -297,18 +304,19 @@ def find(job: tuple[int, int]) -> dict:
                 "broke": traceback.format_exc()[-1500:]}
 
 
-def play(job: tuple[int, int, dict, tuple[int, int]]) -> dict:
-    level, seed, moment, plays = job
+def play(job: tuple[int, int, dict, tuple[int, int], int]) -> dict:
+    level, seed, moment, plays, part = job
     began = time.perf_counter()
     try:
-        day = Day(level, seed, moment, plays)
+        day = Day(level, seed, moment, plays, part)
         day.run()
         if not day.got:
             raise RuntimeError("the moment never came")
-        return {"what": "play", "level": level, "seed": seed, "moment": moment,
-                "plays": day.got, "seconds": round(time.perf_counter() - began, 1)}
+        return {"what": "play", "level": level, "seed": seed, "part": part,
+                "moment": moment, "plays": day.got,
+                "seconds": round(time.perf_counter() - began, 1)}
     except Exception:
-        return {"what": "play", "level": level, "seed": seed,
+        return {"what": "play", "level": level, "seed": seed, "part": part,
                 "broke": traceback.format_exc()[-1500:]}
 
 
@@ -351,29 +359,39 @@ def _mean(name: str, xs: Any) -> None:
           f"{'' if abs(np.mean(xs)) > off else '   can not tell'}")
 
 
-def together(one: Any, two: Any, group: Any) -> tuple[float, float]:
-    """How far two halves go together within their groups, and how often chance, which
-    keeps to the groups as well, does as much."""
+def together(one: Any, two: Any, own: Any, group: Any) -> tuple[float, float, int]:
+    """How far two halves go together, and how often a shuffle does as well.
+
+    Each moment counts in its own spread, or the wild ones decide it all: shuffled as
+    they are, nothing at all passed 10 times in 100. Its group's mean comes off first and
+    the shuffles stay in the group, since a level or a fight is not a single choice.
+    """
     np = importlib.import_module("numpy")
-    one, two = one.copy(), two.copy()
+    live = own >= QUIET
+    one, two, group = one[live] / own[live], two[live] / own[live], group[live]
     places = [np.flatnonzero(group == g) for g in np.unique(group)]
     for at in places:
         one[at] -= one[at].mean()
         two[at] -= two[at].mean()
-    size = (one @ one * (two @ two)) ** 0.5
     rng, beat = np.random.default_rng(1), 0
     for _ in range(AGAIN):
         mixed = two.copy()
         for at in places:
             mixed[at] = two[rng.permutation(at)]
         beat += one @ mixed >= one @ two
-    return float(one @ two / size), beat / AGAIN
+    return (float(one @ two / (one @ one * (two @ two)) ** 0.5), beat / AGAIN,
+            int(live.sum()))
 
 
 def whole(rows: list[dict]) -> list[dict]:
-    """The moments with no broken play."""
-    return [r for r in rows if "broke" not in r
-            and not any("broke" in p for ps in r["plays"].values() for p in ps)]
+    """The moments with every part there and no broken play, the parts put together."""
+    by: dict[tuple[int, int], list[dict]] = {}
+    for r in rows:
+        by.setdefault((r["level"], r["seed"]), []).append(r)
+    return [{**parts[0], "plays": {w: [p for r in parts for p in r["plays"][w]] for w in WAYS}}
+            for _, parts in sorted(by.items())
+            if len(parts) == PARTS and not any("broke" in r for r in parts)
+            and not any("broke" in p for r in parts for ps in r["plays"].values() for p in ps)]
 
 
 def spread(rows: list[dict], of: Any) -> None:
@@ -390,23 +408,24 @@ def spread(rows: list[dict], of: Any) -> None:
 
 def show(rows: list[dict], of: Any) -> None:
     np = importlib.import_module("numpy")
-    kept = whole(rows)
-    print(f"{len(rows)} moments, {len(rows) - len(kept)} with a play that broke")
+    kept, many = whole(rows), len({(r["level"], r["seed"]) for r in rows})
+    print(f"{many} moments, {many - len(kept)} not whole or with a play that broke")
     v = [{w: of(r["level"], r["plays"][w]) for w in WAYS} for r in kept]
-    few = [len(one["c"]) for one in v]
     half = [len(one["a"]) // 2 for one in v]
     print("\n1. The mistake on purpose")
-    _mean("c less a, the same dice", np.array(
-        [(o["c"] - o["a"][:n]).mean() for o, n in zip(v, few, strict=True)]))
+    _mean("c less a", np.array([o["c"].mean() - o["a"].mean() for o in v]))
     print("2. Nothing where there is nothing")
     _mean("a's second half less its first", np.array(
         [o["a"][h:].mean() - o["a"][:h].mean() for o, h in zip(v, half, strict=True)]))
     print("3. Single choices")
     d = [o["b"] - o["a"] for o in v]
     group = np.array([10 * r["level"] + r["moment"]["fight"] for r in kept])
-    r, p = together(np.array([x[:h].mean() for x, h in zip(d, half, strict=True)]),
-                    np.array([x[h:].mean() for x, h in zip(d, half, strict=True)]), group)
-    print(f"  the halves go together by {r:+.2f}; chance does as well {100 * p:.1f} in 100")
+    own = np.array([((o["a"].var(ddof=1) + o["b"].var(ddof=1)) / 2) ** 0.5 for o in v])
+    r, p, live = together(np.array([x[:h].mean() for x, h in zip(d, half, strict=True)]),
+                          np.array([x[h:].mean() for x, h in zip(d, half, strict=True)]),
+                          own, group)
+    print(f"  the halves go together by {r:+.2f} in {live} moments;"
+          f" chance does as well {100 * p:.1f} in 100")
     print("\nWhere should the wizard stand?")
     _mean("b less a", np.array([x.mean() for x in d]))
     for lv in selfplay.LEVELS:
@@ -432,9 +451,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True, type=Path, help="the moments, one a line")
-    ap.add_argument("--moments", type=int, default=0, help="how many at each level")
+    ap.add_argument("--moments", type=int, default=0,
+                    help="how many from each fight of the day at each level")
     ap.add_argument("--look", type=int, default=0,
-                    help="days to look in at each level; 1.5 times the moments if left out")
+                    help="days to look in at each level; 6 times the moments if left out")
     ap.add_argument("--plays", type=int, nargs=2, default=(10, 10), metavar=("AB", "C"))
     ap.add_argument("--from-seed", type=int, default=SEEDS)
     ap.add_argument("--jobs", type=int, default=1)
@@ -451,7 +471,7 @@ def main() -> int:
     if args.jobs > 1:
         heavy.take("cpu", "choices.py " + " ".join(sys.argv[1:]))
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    look = args.look or args.moments * 3 // 2
+    look = args.look or args.moments * 6
     pool = multiprocessing.get_context("spawn").Pool(args.jobs, maxtasksperchild=4)
     with pool, args.out.open("a") as f:
 
@@ -468,14 +488,19 @@ def main() -> int:
         do(find, [j for i in range(look) for level in selfplay.LEVELS
                   if (j := (level, args.from_seed + 100 * i)) not in done])
         jobs: list[Any] = []
-        done = {(r["level"], r["seed"]) for r in rows if r["what"] == "play"}
-        found = sorted((r for r in rows if r["what"] == "find"), key=lambda r: r["seed"])
+        done = {(r["level"], r["seed"], r["part"]) for r in rows if r["what"] == "play"}
+        found = sorted((r for r in rows if r["what"] == "find" and r.get("moment")),
+                       key=lambda r: r["seed"])
         for level in selfplay.LEVELS:
-            some = [r for r in found if r["level"] == level and r.get("moment")]
-            print(f"level {level}: {len(some)} of {look} days have a moment")
-            jobs += [(level, r["seed"], r["moment"], tuple(args.plays))
-                     for r in some[:args.moments] if (level, r["seed"]) not in done]
-        do(play, sorted(jobs, key=lambda j: j[1]))
+            for n in range(1, FIGHTS + 1):
+                some = [r for r in found if (r["level"], r["moment"]["fight"]) == (level, n)]
+                print(f"level {level}, fight {n}: {len(some)} days have a moment,"
+                      f" {len(some[:args.moments])} taken")
+                jobs += [(level, r["seed"], r["moment"], tuple(args.plays), part)
+                         for r in some[:args.moments] for part in range(PARTS)
+                         if (level, r["seed"], part) not in done]
+        # The slowest first, so that none is left over at the end.
+        do(play, sorted(jobs, key=lambda j: (-j[0], j[1], j[4])))
     broke = sum("broke" in r for r in rows)
     plays = [p for r in rows if "plays" in r for ps in r["plays"].values() for p in ps]
     print(f"{len(plays)} plays, {sum('broke' in p for p in plays)} broke;"
