@@ -828,6 +828,19 @@ class PlayOn(BaseModel):
     module: str
 
 
+class Wearing(BaseModel):
+    """Put `ref` on in `place`. With no `ref`, take off what is there."""
+
+    ref: str = ""
+    place: str
+
+
+class Raise(BaseModel):
+    """Which of the dead, as `raisable` numbers them."""
+
+    at: int
+
+
 class Rest(BaseModel):
     night: bool = False
 
@@ -904,6 +917,71 @@ def rest_story(story_id: str, body: Rest) -> dict:
     return story_mode.state(made)
 
 
+@app.post("/api/story/{story_id}/raise")
+def raise_story(story_id: str, body: Raise) -> dict:
+    """Ask again about one of the dead whom the player had left. #2201."""
+    made = _story(story_id)
+    try:
+        story_mode.raise_dead(made, body.at)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
+class Picked(BaseModel):
+    """What a find is, who carries it, and how many finds were open on the page."""
+
+    ref: str
+    slot: int
+    open: int
+
+
+@app.get("/api/story/{story_id}/finds/{at}")
+def read_find(story_id: str, at: int) -> dict:
+    """All that an open find may be. #2216."""
+    try:
+        return story_mode.pick_page(_story(story_id), at)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/story/{story_id}/finds/{at}")
+def pick_find(story_id: str, at: int, body: Picked) -> dict:
+    made = _story(story_id)
+    try:
+        story_mode.pick_find(made, at, body.ref, body.slot, body.open)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
+def _hero_of(story_id: str, slot: int) -> story_mode.Story:
+    made = _story(story_id)
+    if not 0 <= slot < len(made.campaign.party.sheets):
+        raise HTTPException(404, "no such hero")
+    return made
+
+
+@app.get("/api/story/{story_id}/heroes/{slot}/gear")
+def read_gear(story_id: str, slot: int) -> dict:
+    """What a hero wears, and what in the pack could go on. #2156."""
+    try:
+        return story_mode.gear(_hero_of(story_id, slot), slot)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/story/{story_id}/heroes/{slot}/gear")
+def change_gear(story_id: str, slot: int, body: Wearing) -> dict:
+    """Put something on, or with no `ref` take off what is in `place`."""
+    made = _hero_of(story_id, slot)
+    try:
+        story_mode.change_gear(made, slot, body.ref, body.place)
+        return story_mode.gear(made, slot)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.get("/api/story/{story_id}/next")
 def next_stories(story_id: str) -> list[dict]:
     return story_mode.next_up(_story(story_id))
@@ -927,7 +1005,7 @@ def say_story(story_id: str, body: Said) -> dict:
     asked = made.gate.question
     if asked is None or asked.kind == "hero":
         raise HTTPException(409, "nothing is waiting for a line")
-    picks = asked.kind in ("choose", "try", "fight", "door", "heir")
+    picks = asked.kind in ("choose", "try", "fight", "door", "heir", "raise")
     ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
     if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")

@@ -104726,6 +104726,334 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
                      f"{now['over']} {now['ended']}")
 
 
+def the_page_says_what_a_hero_may_wear(out: Result) -> None:
+    """The page about a hero's gear: names, printed rules, what comes off and what cannot
+    go on, for the player's own hero to change and between two scenes only. #2156."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.api.wire import names_enabled
+    from combat_engine.db import game
+    from combat_engine.story import wear
+
+    def refused(call: Any) -> str:
+        try:
+            call()
+        except app.HTTPException as exc:
+            return f"{exc.status_code} {exc.detail}"
+        return ""
+
+    def first(where: str) -> str:
+        return next(r["ref"] for r in game().execute(
+            f"SELECT ref FROM item WHERE {where} AND COALESCE(requires_trait, '') = '' "
+            "ORDER BY ref") if wear.chargen._blocks_of(r["ref"]))
+
+    neck, waist = first("slot = 'neck'"), first("slot = 'waist'")
+    leather = first("slot = 'armor' AND base = '[\"leather\"]'")
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "exits": []}]}))
+        story = wire.start(str(path), seed=5, god=True)
+        mine, theirs = story.campaign.party.sheets[:2]
+        for sheet in (mine, theirs):
+            for ref in (neck, waist, leather):
+                wear.pack(sheet, ref, 9)
+        old = next(k["ref"] for k in mine.kit if k["slot"] == "neck")
+        page: Any = app.read_gear(story.id, 0)
+        places = {p["id"]: p for p in page["places"]}
+        pack = {i["ref"]: i for i in page["pack"]}
+        out.that([p["id"] for p in page["places"]] == list(wear.PLACES)
+                 and places["neck"]["ref"] == old and places["waist"]["ref"] == ""
+                 and page["yours"] and not app.read_gear(story.id, 1)["yours"],
+                 "every place is on the page, empty ones too, and whose hero it is",
+                 str([(p["id"], p["ref"]) for p in page["places"]]))
+        goes = pack[neck]["goes"][0]
+        out.that(goes["off"] == [places["neck"]["name"]]
+                 and goes["changes"].get("Will", (0, 0))[1]
+                 - goes["changes"].get("Will", (0, 0))[0] == 1
+                 and not pack[neck]["why_not"],
+                 "an item says what it takes off and which numbers it changes", str(goes))
+        out.that(pack[leather]["goes"] == [] and "armor" in pack[leather]["why_not"],
+                 "one that cannot go on is there with the reason", str(pack[leather])[:200])
+        out.that(not names_enabled() or (
+                     pack[neck]["name"] not in ("", neck) and bool(pack[neck]["does"][0])),
+                 "and each has its name and its printed rules", pack[neck]["name"])
+        with patch.dict("os.environ", {"CE_NAMES": "off"}):
+            bare = json.dumps(app.read_gear(story.id, 0))
+            shown = {i["ref"]: i for i in json.loads(bare)["pack"]}
+        out.that(shown[neck]["name"] == neck and shown[neck]["does"] == []
+                 and shown[neck]["goes"][0]["off"] == [old],
+                 "with names off there are refs and no printed words", bare[:300])
+
+        put = app.Wearing(ref=neck, place="neck")
+        after: Any = app.change_gear(story.id, 0, put)
+        now = {p["id"]: p["ref"] for p in after["places"]}
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(now["neck"] == neck and {i["ref"] for i in after["pack"]} == {
+                     old, waist, leather} and neck in json.dumps(
+                     [k for s in kept["campaign"]["party"][:1] for k in s["kit"]]),
+                 "put on, it is worn, the old one is in the pack, and it is written down",
+                 f"{now['neck']} {[i['ref'] for i in after['pack']]}")
+        after = app.change_gear(story.id, 0, app.Wearing(place="neck"))
+        out.that({p["id"]: p["ref"] for p in after["places"]}["neck"] == ""
+                 and neck in {i["ref"] for i in after["pack"]},
+                 "taken off, the place is empty", str(after["places"][3])[:200])
+
+        said = [refused(lambda s=slot, b=body: app.change_gear(story.id, s, b))
+                for slot, body in ((1, put), (0, app.Wearing(ref=leather, place="armor")),
+                                   (0, app.Wearing(ref=neck, place="ring")),
+                                   (0, app.Wearing(place="ring")))]
+        out.that(all(s.startswith("409 ") and s.endswith(".") for s in said)
+                 and "their own gear" in said[0] and len(set(said)) == 4,
+                 "a companion's gear, or what does not fit, is refused in words", str(said))
+        out.that(refused(lambda: app.read_gear(story.id, 9)).startswith("404"),
+                 "a hero who is not there is nobody", "")
+
+        story.gate.run(lambda: story.gate.ask_free(0, "say", ""))
+        during = [refused(lambda: app.read_gear(story.id, 0)),
+                  refused(lambda: app.change_gear(story.id, 0, put))]
+        busy = wire.state(story)["dressing"]
+        story.gate.answer_free("")
+        out.that(all("between two scenes" in s for s in during) and busy is False
+                 and wire.state(story)["dressing"] is True,
+                 "in the middle of a scene nobody changes", f"{during} {busy}")
+        ended = {}
+        for how in ("module", "wiped"):
+            story.over, story.campaign.ended = True, how
+            ended[how] = wire.state(story)["dressing"]
+        out.that(ended == {"module": True, "wiped": False},
+                 "between two adventures they may, and not once all is lost", str(ended))
+
+
+def the_page_lets_a_player_pick_a_find(out: Result) -> None:
+    """Where the book leaves a find open, the player picks it between scenes, for whom they
+    like. It waits for them, over a restart too, and one pick takes one find. #2216."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.api.wire import names_enabled
+
+    nobody: Any = lambda _story: None  # noqa: E731
+
+    def refused(call: Any) -> str:
+        try:
+            call()
+        except app.HTTPException as exc:
+            return f"{exc.status_code} {exc.detail}"
+        return ""
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "p", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}],
+                 "treasure": {"finds": [{"level": 7, "of": ["weapon", "implement"],
+                                         "rarity": "Common", "count": 2}]}},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+        story = wire.start(str(path), seed=5, god=True)
+        sheets = story.campaign.party.sheets
+        for sheet in sheets[1:]:
+            sheet.finds = 9
+        out.that(wire.state(story)["finds"] == [], "with nothing found there is none to pick", "")
+        wire.advance(story)
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        sheets = story.campaign.party.sheets
+        now = wire.state(story)["finds"]
+        out.that([(f["at"], f["slot"]) for f in now] == [(0, 0), (1, 0)]
+                 and "up to level 7" in now[0]["says"] and not story.gate.busy,
+                 "two open finds wait for the player, and hold nothing up", str(now))
+        page: Any = app.read_find(story.id, 0)
+        items = page["items"]
+        best = items[0]
+        cannot = next(i for i in items if i["why_not"])
+        out.that(len(items) > 20 and best["helps"][0] == page["name"]
+                 and page["heroes"][0] == {"slot": 0, "name": page["name"]}
+                 and len(page["heroes"]) == 4 and page["open"] == 2
+                 and best["label"] in ("Weapon", "Implement")
+                 and (not names_enabled() or (best["name"] != best["ref"]
+                      and any(i["does"] for i in items)))
+                 and next(i for i in items if i["ref"] == "i2988")["does"][-1:]
+                 == ["Critical hit: +1d12 damage per plus"]
+                 and not any("None" in line for i in items for line in i["does"]),
+                 "the page has all it may be, by name, with its rules and whom it helps",
+                 f"{len(items)} {best}")
+        with patch.object(type(story.gate), "working", True):
+            out.that(wire.state(story)["finds"] == []
+                     and refused(lambda: app.read_find(story.id, 0)).startswith("409"),
+                     "none is picked while a scene is played", "")
+
+        def pick(ref: str, slot: int, count: int, at: int = 0) -> str:
+            return refused(lambda: app.pick_find(
+                story.id, at, app.Picked(ref=ref, slot=slot, open=count)))
+
+        lines = len(story.lines)
+        bad = [pick("i1052", 0, 2), pick(best["ref"], 9, 2), pick(best["ref"], 0, 2, at=5)]
+        out.that(all(b.startswith("409 ") for b in bad) and len(story.campaign.picks) == 2
+                 and len(story.lines) == lines and not any(s.carried for s in sheets),
+                 "what is not on the list, and a hero who is not there, are refused", str(bad))
+        why = pick(best["ref"], 0, 2)
+        again = pick(best["ref"], 0, 2)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())["campaign"]
+        out.that(why == "" and "picked already" in again and len(kept["picks"]) == 1
+                 and sheets[0].carried.get(best["ref"]) == 1 and len(story.lines) == lines + 1
+                 and best["ref"] in [i["ref"] for i in app.read_gear(story.id, 0)["pack"]],
+                 "a pick goes in the pack and is written down, and a second click takes no other",
+                 f"{why} | {again} | {sheets[0].carried}")
+        out.that(pick(cannot["ref"], 2, 1) == ""
+                 and sheets[2].carried.get(cannot["ref"], 0)
+                 + sum(k["ref"] == cannot["ref"] for k in sheets[2].kit) == 1
+                 and cannot["ref"] not in sheets[0].carried
+                 and wire.state(story)["finds"] == [],
+                 "one the hero can't use may be given to a friend", str(sheets[2].carried))
+
+
+def the_page_brings_back_the_dead(out: Result) -> None:
+    """The player's last hero is raised at once by a party that can, or the story says why
+    not. About a companion the player is asked, once. #2198, #2201."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.story import raising
+
+    rooms = [{"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+              "doors": [{"to": "b", "says": "the red door"}, {"to": "c", "says": "the blue door"}]},
+             {"id": "b", "kind": "roleplay", "name": "B", "exits": ["c"]},
+             {"id": "c", "kind": "roleplay", "name": "C", "exits": []}]
+    step, bring_back = wire.run_mod.step, wire.run_mod.bring_back
+    nobody: Any = lambda _story: None  # noqa: E731
+
+    def played(slot: int, *, scroll: bool = True, then: str = "end") -> Any:
+        """The story after a first room in which this hero died, with 800 gold."""
+        def deadly(campaign: Any, *args: Any, **kwargs: Any) -> Any:
+            made = step(campaign, *args, **kwargs)
+            campaign.party.sheets[slot].max_hp = 30
+            campaign.party.sheets[slot].hp = -30
+            campaign.bury()
+            return made
+
+        story = wire.start(str(path), seed=5, god=True, on_death=then)
+        for sheet in story.campaign.party.sheets:
+            sheet.coins = 200
+        if scroll:
+            story.campaign.party.sheets[2].carried[raising.RITUAL] = 1
+        with patch.object(wire.run_mod, "step", deadly):
+            wire.advance(story)
+            for _ in range(20):
+                now = asking(story)
+                if now["kind"] != "say":
+                    break
+                wire.say(story, "I look around.", "")
+        return story
+
+    def asking(story: Any) -> dict[str, Any]:
+        return wire.state(story)["asking"] or {"kind": "", "prompt": "", "options": [{}]}
+
+    def yours(story: Any) -> list[bool]:
+        return [h["yours"] for h in wire.state(story)["heroes"]]
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "a", "scenes": rooms}))
+        story = played(0)
+        said = " ".join(line["text"] for line in story.lines)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(yours(story) == [True, False, False, False] and not story.over
+                 and asking(story)["kind"] == "door" and "opens their eyes" in said
+                 and sum(s.coins for s in story.campaign.party.sheets) == 300
+                 and not kept["bereft"] and not kept["campaign"]["dead"],
+                 "the player's last hero is brought back at once, and the story goes on",
+                 f"{yours(story)} {story.over} {asking(story)['kind']}")
+
+        story = played(0, scroll=False)
+        why = "a ritual that could bring"
+        out.that(story.over and story.campaign.ended == "hero" and why in story.lines[-1]["text"],
+                 "where nobody can, the story ends and says what was missing",
+                 story.lines[-1]["text"])
+        ask = asking(played(0, scroll=False, then="companion"))
+        out.that(ask["kind"] == "heir" and why in ask["prompt"],
+                 "or it says so where it asks whom to play now", ask["prompt"])
+
+        def late(campaign: Any, *args: Any) -> Any:
+            made = bring_back(campaign, *args)
+            campaign.scene, campaign.ended = "", "late"
+            return made
+
+        with patch.object(wire.run_mod, "bring_back", late):
+            story = played(0)
+        out.that(story.over and story.campaign.ended == "late" and asking(story)["kind"] == "",
+                 "a night too many for it ends the adventure as any other does",
+                 f"{story.over} {story.campaign.ended} {asking(story)['kind']}")
+
+        story = played(1)
+        ask = asking(story)
+        one = ask["options"][0]
+        out.that(ask["kind"] == "raise" and one["name"] in ask["prompt"]
+                 and (one["price"], one["purse"]) == (500, 800) and bool(one["by"])
+                 and "milestones" in one["penalty"] and len(yours(story)) == 3,
+                 "about a dead companion the player is asked, with the price and the penalty",
+                 str(ask))
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        out.that(asking(story) == ask, "a restart asks the same again", str(asking(story)))
+        # With doors the question about them would have brought this one along.
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "b", "scenes": rooms[1:]}))
+        plain = played(1)
+        before = asking(plain)
+        del wire.STORIES[plain.id]
+        out.that(before["kind"] == "raise"
+                 and asking(wire.reopen(plain.id, director=nobody)) == before,
+                 "in a room without doors as well", before["kind"])
+        app.say_story(story.id, app.Said(pick=7))
+        out.that(asking(story) == ask, "and so does an answer that is none", "")
+        app.say_story(story.id, app.Said(pick=1))
+        out.that(asking(story)["kind"] == "door" and story.campaign.dead[0].left,
+                 "left, the story goes on", asking(story)["kind"])
+        out.that(refused_raise(app, story) and wire.state(story)["raisable"] == [],
+                 "nobody is raised while another question waits", "")
+        app.say_story(story.id, app.Said(pick=0))
+        now = wire.state(story)
+        out.that(now["asking"] is None and [r["name"] for r in now["raisable"]] == [one["name"]],
+                 "nobody asks again, but it can still be done", f"{now['raisable']}")
+        app.raise_story(story.id, app.Raise(at=0))
+        out.that(asking(story) == ask, "who thinks again is asked the same", str(asking(story)))
+        app.say_story(story.id, app.Said(pick=0))
+        now = wire.state(story)
+        out.that(len(now["heroes"]) == 4 and yours(story) == [True, False, False, False]
+                 and now["raisable"] == [] and not story.over
+                 and refused_raise(app, story),
+                 "brought back, they stand with the others", f"{yours(story)}")
+
+
+def refused_raise(app: Any, story: Any) -> bool:
+    """Whether the page's call to raise the first of the dead is refused in words."""
+    try:
+        app.raise_story(story.id, app.Raise(at=0))
+    except app.HTTPException as exc:
+        return exc.status_code == 409 and "Nobody can be brought back" in exc.detail
+    return False
+
+
 def the_page_asks_which_door(out: Result) -> None:
     """A player is asked which way to go once a room is over, by what is seen of each
     door. The room it leads to is not told, and a restart asks again. #1795, #2180."""
@@ -194773,6 +195101,18 @@ DRIVERS = {
     "spent_strike": (
         a_spent_strike_leaves_the_forecast,
         "the damage shown forgets a strike that has been used (#2174)",
+    ),
+    "find_page": (
+        the_page_lets_a_player_pick_a_find,
+        "a player picks what an open find is, once, and who carries it (#2216)",
+    ),
+    "raise_page": (
+        the_page_brings_back_the_dead,
+        "the player's hero is raised if it can be done, and a companion if they say so (#2201)",
+    ),
+    "gear_page": (
+        the_page_says_what_a_hero_may_wear,
+        "a player sees what an item would change and puts it on between scenes (#2156)",
     ),
     "own_fight": (
         a_player_plays_their_own_hero_in_a_story,

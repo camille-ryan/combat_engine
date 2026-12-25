@@ -47,8 +47,8 @@ from pathlib import Path
 from typing import Any
 
 from combat_engine import chargen
-from combat_engine.db import ROOT
-from combat_engine.story import Party, llm, maker, tavern
+from combat_engine.db import ROOT, game
+from combat_engine.story import Party, llm, maker, raising, tavern, wear
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import run as run_mod
@@ -60,7 +60,7 @@ from combat_engine.story.table import Table
 from .hero import face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
-from .wire import names_enabled, printed_name
+from .wire import names_enabled, printed_name, printed_rules
 
 
 @dataclass
@@ -200,6 +200,7 @@ def reopen(story_id: str, *,
                 story.gate.answer_free(
                     next(i for i, o in enumerate(asked.options) if o["ref"] == "make"))
         elif (story.bereft or run_mod.owing(story.campaign) is not None
+              or _to_raise(story) is not None
               or run_mod.ways_on(story.campaign, story.module)):
             story.gate.run(lambda: _between(story))
             asked = story.gate.question
@@ -319,15 +320,62 @@ def _playing(campaign: Campaign) -> bool:
                zip(campaign.control, campaign.party.sheets, strict=False))
 
 
-def _brought_back(story: Story) -> bool:
-    """Whether the party raises the player's hero. #2198.
+def _bring_back(story: Story, at: int) -> None:
+    """The night it takes to raise a dead hero, which can be one night too many."""
+    for line in run_mod.bring_back(story.campaign, story.module, at).lines:
+        story.seen(line, story.campaign.scene or "")
+    story.over = story.over or bool(story.campaign.ended)
+    keep(story)
 
-    Story's to fill in: who holds the ritual, what it costs and the penalty. Nobody can
-    hold it yet. The hero's sheet has left the party by now (`Campaign.bury`). One that
-    comes back needs its place in the party and its `human` mark again.
-    """
-    del story
-    return False
+
+def _brought_back(story: Story) -> str:
+    """The party raises the player's last hero if it can. `""`, or why not. #2198."""
+    lost = [o for o in raising.offers(story.campaign) if o["control"] == "human"]
+    able = next((o for o in reversed(lost) if not o["missing"]), None)
+    if able is None:
+        return lost[-1]["missing"] if lost else "Nobody can bring them back."
+    story.bereft = False
+    _bring_back(story, able["at"])
+    return ""
+
+
+def _ask_to_raise(story: Story, one: dict[str, Any]) -> None:
+    """Whether to bring this one back. A no is kept, and nobody asks again. #2201."""
+    while True:
+        at = story.gate.ask_free(
+            0, "raise", f"{one['name']} is dead. Bring them back to life?",
+            [{k: one[k] for k in ("name", "by", "price", "purse", "takes", "penalty")}])
+        if at == 0:
+            _bring_back(story, one["at"])
+            return
+        if at == 1:
+            raising.leave(story.campaign, one["at"])
+            keep(story)
+            return
+
+
+def _to_raise(story: Story) -> dict[str, Any] | None:
+    """The next of the dead a player is to be asked about."""
+    if story.campaign.ended not in ("", "module") or not _playing(story.campaign):
+        return None
+    return next((o for o in raising.offers(story.campaign) if o["ask"]), None)
+
+
+def raisable(story: Story) -> list[dict[str, Any]]:
+    """Whom the player once said no about and may still bring back, between scenes."""
+    if rests(story) is None or not _playing(story.campaign):
+        return []
+    return [{"at": o["at"], "name": o["name"]}
+            for o in raising.offers(story.campaign) if not o["missing"]]
+
+
+def raise_dead(story: Story, at: int) -> None:
+    """The player thought again about one of the dead."""
+    one = next((o for o in raising.offers(story.campaign)
+                if o["at"] == at and any(r["at"] == at for r in raisable(story))), None)
+    if one is None:
+        raise ValueError("Nobody can be brought back now.")
+    story.gate.run(lambda: _ask_to_raise(story, one))
 
 
 def _newcomer(story: Story, level: int) -> bool:
@@ -361,12 +409,11 @@ def _bereaved(story: Story) -> None:
     campaign = story.campaign
     if not story.bereft or not any(not s.down for s in campaign.party.sheets):
         return  # with nobody alive the adventure has its own ending
-    if _brought_back(story):
-        story.bereft = False
-        keep(story)
+    if not (why := _brought_back(story)):
         return
     if story.on_death != "companion":
-        story.seen(run_mod.Line("Your hero is dead, and the story ends here.", "note"),
+        story.seen(run_mod.Line(
+            f"Your hero is dead, and the story ends here. {why}", "note"),
                    campaign.scene or "")
         campaign.scene, campaign.ended = "", "hero"
         story.over, story.bereft = True, False
@@ -378,7 +425,7 @@ def _bereaved(story: Story) -> None:
                   "mini": face(campaign.party.sheets[i]).model_dump()} for i in left]
         level = max(campaign.party.sheets[i].level for i in left)
         at = story.gate.ask_free(
-            left[0], "heir", "Your hero is dead. Who will you play now?",
+            left[0], "heir", f"Your hero is dead. {why} Who will you play now?",
             [*shown, {"make": level}])
         if at == len(left):
             if _newcomer(story, level):
@@ -454,6 +501,10 @@ def _between(story: Story) -> None:
     The page is sent what is seen of each door and never the room it leads to.
     """
     _bereaved(story)
+    while (one := _to_raise(story)) is not None:
+        _ask_to_raise(story, one)
+    if story.campaign.ended == "late":
+        return
     _levels(story)
     campaign = story.campaign
     while ways := run_mod.ways_on(campaign, story.module):
@@ -575,6 +626,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             ask_human=ask,
             choose=_chooser(story),
             later=True,
+            picks=True,
             may_end=may_end,
             watch=watch,
             narrate=narrate,
@@ -625,6 +677,124 @@ def rest(story: Story, *, night: bool) -> None:
         keep(story)
 
     story.gate.run(body)
+
+
+#: What each place is called, and what is said of an empty one. #2156.
+_WORN = {"weapon": "Weapon", "implement": "Implement", "armor": "Armor", "neck": "Neck",
+         "arms": "Arms or shield", "head": "Head", "hands": "Hands", "feet": "Feet",
+         "waist": "Waist", "ring": "Ring"}
+_ENCHANTED = ("weapon", "implement", "armor")
+
+
+def dressing(story: Story) -> bool:
+    """Whether anybody may change what they wear: between scenes, or between two
+    adventures, and while nothing is being worked out."""
+    return not (story.gate.busy or story.gate.working or story.gathering
+                or (story.over and story.campaign.ended != "module"))
+
+
+def _told(ref: str) -> dict[str, Any]:
+    """An item's name and what it does: its printed rules, and what a critical hit adds."""
+    row = game().execute("SELECT crit FROM item WHERE ref = ?", (ref,)).fetchone()
+    lines = [line for line in map(printed_rules, chargen._blocks_of(ref)) if line]
+    if row and row["crit"] and row["crit"] != "None":
+        lines.append(f"Critical hit: {row['crit']}")
+    return {"name": printed_name(ref) or ref, "does": lines}
+
+
+def gear(story: Story, slot: int) -> dict[str, Any]:
+    """What this hero wears and carries, with names and the printed rules. #2156."""
+    if not dressing(story):
+        raise ValueError("Gear is for between two scenes.")
+    page = wear.page(story.campaign, slot)
+
+    def told(item: dict[str, Any]) -> dict[str, Any]:
+        return {**item, **_told(item["ref"])}
+
+    pack = [{**told(item), "label": _WORN[game().execute(
+                 "SELECT slot FROM item WHERE ref = ?", (item["ref"],)).fetchone()["slot"]],
+             "goes": [{**way, "off": [printed_name(ref) or ref for ref in way["off"]]}
+                      for way in item["goes"]]} for item in page["pack"]]
+    who = story.campaign.persona(slot).name
+    return {
+        "name": who[:1].upper() + who[1:],
+        "yours": story.campaign.controls(slot) == "human",
+        "pack": pack,
+        "places": [{**told(place), "label": _WORN[place["id"]],
+                    "empty": "Nothing magic" if place["id"] in _ENCHANTED else "Nothing"}
+                   for place in page["places"]]}
+
+
+def change_gear(story: Story, slot: int, ref: str, place: str) -> None:
+    """Put `ref` on in `place`, or with no ref take off what is there. Refused, the
+    `ValueError` says why."""
+    if not dressing(story):
+        raise ValueError("Gear is for between two scenes.")
+    why = []
+
+    def body() -> None:
+        why.append(wear.swap_in(story.campaign, slot, ref, place) if ref
+                   else wear.swap_out(story.campaign, slot, place))
+        if not why[0]:
+            keep(story)
+
+    try:
+        story.gate.run(body)  # one at a time, and never while a scene is played
+    except RuntimeError as exc:
+        raise ValueError("Gear is for between two scenes.") from exc
+    if why[0]:
+        raise ValueError(why[0])
+
+
+def finds(story: Story) -> list[dict[str, Any]]:
+    """What the player may still pick, between scenes. It can wait: the save keeps it."""
+    return wear.waiting(story.campaign) if dressing(story) else []
+
+
+def _find(story: Story, at: int) -> dict[str, Any]:
+    one = next((f for f in finds(story) if f["at"] == at), None)
+    if one is None:
+        raise ValueError("There is nothing to pick now.")
+    return one
+
+
+def pick_page(story: Story, at: int) -> dict[str, Any]:
+    """Everything this find may be, best first, with names and the printed rules. #2216."""
+    one = _find(story, at)
+    heroes = [who[:1].upper() + who[1:] for who in (
+        story.campaign.persona(i).name for i in range(len(story.campaign.party.sheets)))]
+    return {**one, "name": heroes[one["slot"]], "open": len(story.campaign.picks),
+            "heroes": [{"slot": i, "name": who} for i, who in enumerate(heroes)
+                       if not story.campaign.party.sheets[i].down],
+            "items": [{**item, **_told(item["ref"]),
+                       "label": _WORN[item["place"]],
+                       "helps": [heroes[i] for i in item["helps"]]}
+                      for item in wear.pick_list(story.campaign, at)]}
+
+
+def pick_find(story: Story, at: int, ref: str, slot: int, count: int) -> None:
+    """The player picks what a find is, and who carries it. `count` is how many were open
+    on the page: numbers move up after a pick, and a second click must not take the next."""
+    _find(story, at)
+    if count != len(story.campaign.picks):
+        raise ValueError("That one has been picked already.")
+    why: list[str] = []
+
+    def body() -> None:
+        try:
+            line = run_mod.pick(story.campaign, at, ref, slot)
+        except ValueError as exc:
+            why.append(str(exc))
+            return
+        story.seen(line, story.campaign.scene or "")
+        keep(story)
+
+    try:
+        story.gate.run(body)
+    except RuntimeError as exc:
+        raise ValueError("There is nothing to pick now.") from exc
+    if why:
+        raise ValueError(why[0])
 
 
 def _level(story: Story) -> int:
@@ -744,6 +914,9 @@ def state(story: Story) -> dict[str, Any]:
         "working": story.gate.working,
         "heroes": _heroes(story.campaign),
         "rests": rests(story),
+        "dressing": dressing(story),
+        "raisable": raisable(story),
+        "finds": finds(story),
         "challenge": story.challenge,
         "moment": story.moment,
         "fight": _fight_now(question),
@@ -754,7 +927,8 @@ def state(story: Story) -> dict[str, Any]:
              # here instead, `tell` for a plain one, `choose` for
              # one of `options`, `hero` to make somebody, `level` to pick what
              # hero `slot` gains, `try` for one of a skill challenge's `options`,
-             # `heir` for whom to play now that their hero is dead, `puzzle` for a
+             # `heir` for whom to play now that their hero is dead, `raise` for whether
+             # to bring back one who is, `puzzle` for a
              # typed answer to `prompt`,
              # `door` for the way out of a room, `back` when it is in another one.
              "kind": question.kind, "options": question.options}

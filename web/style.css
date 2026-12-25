@@ -1593,7 +1593,7 @@ body.tabletop:not(.replay-page) main {
 .party-line { display: flex; flex-wrap: wrap; gap: .8rem; order: 1; flex: 1 0 100%; font-size: .75rem; }
 .scene-line { flex: 1; }
 .hero { flex: 1 1 8rem; display: grid; gap: .2rem; align-content: start; }
-.hero > span:last-child { opacity: .7; }
+.hero-says { opacity: .7; }
 .hero-bar { height: .3rem; background: #333; border-radius: .2rem; overflow: hidden; }
 .hero-bar > i { display: block; height: 100%; background: #6fae6a; }
 .hero-dead { opacity: .5; }
@@ -2186,3 +2186,34 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .story-bar button { padding: 0.4rem 0.9rem; font: inherit; color: #f1e7d3; background: #55463a; border: 2px solid transparent; border-radius: 6px; cursor: pointer; }
 .story-bar button:hover, .story-bar button:focus-visible { border-color: #a89272; }
 .story-bar button:disabled { opacity: 0.5; cursor: default; }
+
+/* ------------------------------------------------ what a hero wears (#2156) */
+.hero-gear { justify-self: start; padding: 0.1rem 0.6rem; font: inherit; color: inherit; background: #2e2620; border: 1px solid #7a6652; border-radius: 4px; cursor: pointer; }
+.gear { width: min(56rem, 94vw); max-height: 88vh; padding: 1rem 1.2rem 1.4rem; overflow: auto; color: #f1e7d3; background: #2e2620; border: 1px solid #55463a; border-radius: 10px; }
+.gear::backdrop { background: rgb(0 0 0 / 0.6); }
+.gear-head { display: flex; justify-content: space-between; align-items: center; }
+.gear h2, .gear h3 { margin: 0 0 0.6rem; color: inherit; letter-spacing: 0; text-transform: none; }
+.gear h2 { font-size: 1.2rem; }
+.gear h3 { font-size: 1rem; }
+.gear button { padding: 0.3rem 0.9rem; font: inherit; color: #f1e7d3; background: #55463a; border: 0; border-radius: 6px; cursor: pointer; }
+.gear button:disabled { opacity: 0.5; cursor: default; }
+.gear .gear-item .gear-act { background: #4d6d33; }
+.gear-act { margin-top: 0.5rem; }
+.gear-both { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; }
+.gear-place { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid #453a30; }
+.gear-where { font-size: 0.85rem; line-height: 1.4; opacity: 0.75; }
+.gear-none { font-size: 0.9rem; opacity: 0.6; }
+.gear-name { font-weight: 700; }
+.gear-does { margin-top: 0.25rem; font-size: 0.85rem; line-height: 1.4; white-space: pre-line; }
+.gear-item { margin-bottom: 0.7rem; padding: 0.7rem 0.8rem; color: #2c241d; background: #f1e7d3; border-radius: 8px; }
+.gear-not { opacity: 0.65; }
+.gear-why { margin-top: 0.3rem; font-size: 0.9rem; font-weight: 700; color: #6e2f1c; }
+.gear-off { margin-top: 0.3rem; font-size: 0.85rem; font-style: italic; }
+.gear-change { font-size: 0.9rem; line-height: 1.4; font-weight: 700; color: #3d5a26; }
+.gear-change.down { color: #8a2f1c; }
+.gear-note, .gear-said { margin-bottom: 0.7rem; font-size: 0.9rem; }
+.gear-said { padding: 0.5rem 0.7rem; background: #5a3a1c; border-left: 4px solid var(--gold); }
+.gear-bar { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; align-items: center; margin-bottom: 0.9rem; }
+.gear-bar input, .gear-bar select { padding: 0.3rem 0.5rem; font: inherit; }
+.finds { margin: 0.8rem 0; display: flex; flex-wrap: wrap; gap: 0.7rem; }
+@media (max-width: 700px) { .gear-both { grid-template-columns: 1fr; } }

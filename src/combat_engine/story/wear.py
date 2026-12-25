@@ -68,7 +68,7 @@ def refusal(sheet: Sheet, ref: str, gear: Gear | None = None) -> str:
         return "This is not something to wear."
     who = sheet.character
     if not chargen._has_trait(who, row["requires_trait"]):
-        return "Only a hero of another people can use this."
+        return "Only a hero of another ancestry can use this."
     gear = gear or _bare(sheet)
     if row["slot"] in ("weapon", "implement"):
         arm = (gear.implement if row["slot"] == "implement" else
