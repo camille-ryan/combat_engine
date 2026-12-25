@@ -1236,6 +1236,9 @@ main {
   color: var(--ink);
 }
 
+/* A story's own words, in the log of its fight. */
+.told { margin: 0.3rem 0; padding-left: 0.6rem; border-left: 3px solid var(--warn); font-style: italic; }
+
 /* Round headings come off the narration frame's `round`, because the raw
    `round_started` line is hidden with the rest of them and it was the only
    structure the panel had. No `:first-child` exception: the hidden raw lines

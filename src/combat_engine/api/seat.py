@@ -46,6 +46,8 @@ class StoryFight(Session):
     over: bool = False
     #: True while the story plays and the player waits.
     playing: bool = True
+    #: What the story said during the fight: after how many events, and the words.
+    told: list[tuple[int, str]] = field(default_factory=list)
     _said: Any = None
     _baton: threading.Condition = field(default_factory=threading.Condition)
 
@@ -232,6 +234,12 @@ class Seat:
         alike = [e for e, given in self.names.items() if given == name]
         for n, each in enumerate(alike, 1):
             wire.known_as(each, _one_of(name, n if len(alike) > 1 else 0))
+
+    def tell(self, words: str) -> None:
+        """A line of the story's, put in the board's log where it belongs."""
+        fight = self.fight
+        if fight is not None and not fight.over and words.strip():
+            fight.told.append((len(fight.world.bus.log), words.strip()))
 
     def holds(self, actor: int) -> bool:
         return (self.fight is not None and self.fight.by_hand
