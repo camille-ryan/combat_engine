@@ -2826,7 +2826,7 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     if scene.attack:
         step.say("If the talk goes wrong, it comes to a fight.", "note")
     if scene.gift:
-        step.say(f"Agreeing will cost the party up to {scene.gift.gp} gold. They have "
+        step.say(f"Agreeing will cost the party up to {scene.gift.gp:,} gold. They have "
                  f"{_purse(campaign)}.", "note")
     if narrated:
         run = _challenge_beats(campaign, module, scene, step, table,
@@ -2876,11 +2876,11 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
         owed_ = scene.gift.price(run.won_with)
         if owed_ > _purse(campaign):
             step.outcome = "lost"
-            step.say(f"The price is {owed_} gold, and the party does not have it. "
+            step.say(f"The price is {owed_:,} gold, and the party does not have it. "
                      "There is no deal.", "note")
         else:
             raising.pay(campaign, owed_)
-            step.say(f"The party gives up {owed_} gold for it.", "note")
+            step.say(f"The party gives up {owed_:,} gold for it.", "note")
 
 
 def _purse(campaign: Campaign) -> int:
@@ -3773,7 +3773,7 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
         if quest.coins:
             each = _share(campaign, quest.coins)
             made.say(f"Paid for {quest.id}: {quest.coins} gp, {each} each.", "note",
-                     f"The party is paid {quest.coins} gold for it. That is {each} "
+                     f"The party is paid {quest.coins:,} gold for it. That is {each:,} "
                      "gold each.")
         for other in quest.fails:
             if campaign.quests.get(other) == "open":
@@ -4085,7 +4085,7 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
             f"{campaign.found - extra:.0f} gp worth and the book has "
             f"{later:.0f} more ahead, where {want:.0f} is expected at level "
             f"{ahead.level}.", "note",
-            f"The party finds {extra} more gold pieces: {each} each.")
+            f"The party finds {extra:,} more gold pieces: {each:,} each.")
 
 
 def _share(campaign: Campaign, gold: float) -> int:
@@ -4101,7 +4101,7 @@ def _share(campaign: Campaign, gold: float) -> int:
 
 
 def _gold(amount: float) -> str:
-    return f"{amount:g}"
+    return f"{amount:,.12g}"
 
 
 def _find(campaign: Campaign, ref: str, level: int, otherwise: int) -> tuple[int, str]:
@@ -4186,7 +4186,7 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step,
             f"Treasure, as printed: {_gold(gold)} gp, {each} each, "
             f"{_gold(campaign.change)} left over.", "note",
             f"The party finds {plain.listed(got)}. "
-            + (f"That is {each} gold each." if each else
+            + (f"That is {each:,} gold each." if each else
                "It is too little to share out yet, so they keep it together."))
     for f in haul.finds:
         if f.gp:
@@ -4357,7 +4357,7 @@ def _parcel(campaign: Campaign, module: Module, scene: Scene,
         f"(parcel {campaign.parcels} of {len(found) + len(purse)} for "
         f"level {level}).",
         "note",
-        f"The party finds {parcel} gold pieces: {each} each.",
+        f"The party finds {parcel:,} gold pieces: {each:,} each.",
     )
 
 
@@ -5736,8 +5736,8 @@ def take(campaign: Campaign, module: Module, to: str = "", *,
 
 def _dealers(campaign: Campaign, module: Module, made: Step) -> None:
     """What happens by itself where somebody buys rare things. #2244."""
-    def say(log: str, shown: str) -> None:
-        made.say(log, "note", shown)
+    def say(line: Line) -> None:
+        made.say(line, "note")
 
     sale.settle(campaign, module, say)
     sale.sell_spare(campaign, module, say)

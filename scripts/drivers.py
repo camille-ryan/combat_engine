@@ -101881,6 +101881,18 @@ def a_module_gets_the_party_size_it_asked_for(out: Result) -> None:
     )
 
 
+def _with_prices(**numbers: Any) -> Any:
+    """Run a rule with these selling numbers, whatever `prices.py` has now.
+
+    They are Camille's to change (#2244), so a rule checks that each one is read,
+    and not what it is.
+    """
+    from unittest import mock
+
+    return mock.patch.multiple("combat_engine.story.prices", **numbers)
+
+
+@_with_prices(COMMON=20)
 def a_party_can_buy_and_sell_against_the_printed_price(out: Result) -> None:
     """The market: a price, a purchase, a sale at one-fifth. `#1081`.
 
@@ -101905,14 +101917,6 @@ def a_party_can_buy_and_sell_against_the_printed_price(out: Result) -> None:
     """
     from combat_engine import db
     from combat_engine.story import Sheet, market
-
-    out.that(market.SALE == 5,
-             "a sale returns one-FIFTH, which the page states in words --"
-             " pinned to a literal here because every assertion below that"
-             " reads `market.SALE` instead would shrink with a plant on it,"
-             " which is how the first version of this rule stayed green"
-             " when the divisor was changed to 1",
-             f"SALE={market.SALE}")
 
     con = db.game()
     rungs = list(con.execute(
@@ -102051,10 +102055,11 @@ def a_party_can_buy_and_sell_against_the_printed_price(out: Result) -> None:
              f" level {steps[0][0]} costs {steps[0][1]}")
 
 
+@_with_prices(COMMON=30)
 def a_shop_has_common_items_and_only_where_the_page_has_one(out: Result) -> None:
     """Buying and selling between scenes, by the later printed rules. #2215.
 
-    Common items only, at their price, and bought back for a fifth.
+    Common items only, at their price, and bought back for a share: here 30 hundredths.
     """
     from pathlib import Path
 
@@ -102114,10 +102119,10 @@ def a_shop_has_common_items_and_only_where_the_page_has_one(out: Result) -> None
                  ref) == 1,
              "a hero buys with their own gold, and has it in the pack",
              f"{told!r} {me.coins}")
-    out.that((ref, level, cost // 5, "") in shop.offers(me)
+    out.that((ref, level, cost * 30 // 100, "") in shop.offers(me)
              and shop.sell(camp, built, 0, ref) == "" and ref not in me.carried
-             and me.coins == 10_000 - cost + cost // 5,
-             "and gets a fifth of it back", f"{me.coins}, {me.carried}")
+             and me.coins == 10_000 - cost + cost * 30 // 100,
+             "and gets the share in `prices.py` back", f"{me.coins}, {me.carried}")
 
     me.coins = cost - 1
     poor = shop.buy(camp, built, 0, ref, level)
@@ -102155,7 +102160,7 @@ def a_shop_has_common_items_and_only_where_the_page_has_one(out: Result) -> None
         "(SELECT ref FROM item_step WHERE plus = 1 AND cost > 0) ORDER BY s.ref"))
     me.carried, me.packed = {}, {}
     wear.pack(me, pair[0], pair[1])
-    out.that(shop.offers(me) == [(pair[0], pair[1], pair[2] // 5, "")],
+    out.that(shop.offers(me) == [(pair[0], pair[1], pair[2] * 30 // 100, "")],
              "what is sold is priced by its own bonus", f"{shop.offers(me)}, {pair}")
 
     passed = []
@@ -102175,11 +102180,12 @@ def a_shop_has_common_items_and_only_where_the_page_has_one(out: Result) -> None
     out.that(not passed, "a shop that could not be right is refused", f"{passed}")
 
 
+@_with_prices(UNCOMMON=40, RARE=80, NOW_PAYS=60, FOR_YOU_KEEPS=20,
+              FOR_YOU_SHORTEST=2, FOR_YOU_LONGEST=4)
 def a_dealer_buys_a_rare_thing_or_sells_it_for_the_party(out: Result) -> None:
-    """An uncommon or a rare item, sold at the book's sale price or for more trouble.
+    """An uncommon or a rare item, sold at once or after some long rests. #2244.
 
-    #2244. The book: half its price if uncommon, all of it if rare. A dealer who
-    sells it for the party keeps a tenth, and needs one to three long rests.
+    The numbers are made up, to show that each one is read.
     """
     from pathlib import Path
 
@@ -102228,12 +102234,13 @@ def a_dealer_buys_a_rare_thing_or_sells_it_for_the_party(out: Result) -> None:
     me = camp.party.sheets[0]
     for ref, level, _cost in (odd, rare, plain):
         wear.pack(me, ref, level)
-    want = [(ref, level, who, way, gold * (90 if way == "for you" else 100) // 100, "")
-            for ref, level, gold in ((odd[0], odd[1], odd[2] // 2), rare)
+    want = [(ref, level, who, way, gold * (80 if way == "for you" else 60) // 100, "")
+            for ref, level, gold in ((odd[0], odd[1], odd[2] * 40 // 100),
+                                     (rare[0], rare[1], rare[2] * 80 // 100))
             for who, way in (("Ada", "now"), ("Ada", "for you"), ("Bo", "for you"))]
     got = sale.bids(camp, built, 0)
-    out.that(got == want, "half its price for an uncommon item and all of it for a rare "
-             "one, a tenth less for selling it, and nothing for a common one", f"{got}")
+    out.that(got == want, "a share of its price for an uncommon item and another for a "
+             "rare one, less what the dealer takes, and nothing for a common one", f"{got}")
     away = at("c")
     away.visited = ["a"]
     wear.pack(away.party.sheets[0], odd[0], odd[1])
@@ -102243,15 +102250,16 @@ def a_dealer_buys_a_rare_thing_or_sells_it_for_the_party(out: Result) -> None:
              "and nobody buys where the page has no dealer")
 
     told = sale.sell_rare(camp, built, 0, rare[0], "Ada", "now")
-    out.that(told == "" and me.coins == rare[2] and rare[0] not in me.carried
-             and not camp.consigned, "sold now, the gold is there at once", f"{me.coins}")
+    out.that(told == "" and me.coins == rare[2] * 80 // 100 * 60 // 100
+             and rare[0] not in me.carried and not camp.consigned,
+             "sold now, the gold is there at once", f"{me.coins}")
 
     # Handed over.
     me.coins, before = 0, dict(me.packed[odd[0]])
     told = sale.sell_rare(camp, built, 0, odd[0], "Bo", "for you")
     camp = save_mod.from_dict(save_mod.to_dict(camp))
     me, mine = camp.party.sheets[0], sale.out_for_sale(camp)
-    gold = odd[2] // 2 * 90 // 100
+    gold = odd[2] * 40 // 100 * 80 // 100
     out.that(told == "" and odd[0] not in me.carried and me.coins == 0 and len(mine) == 1
              and (mine[0]["gold"], mine[0]["slot"], mine[0]["dealer"], mine[0]["place"],
                   mine[0]["rests"], mine[0]["sold"]) == (
@@ -102273,7 +102281,9 @@ def a_dealer_buys_a_rare_thing_or_sells_it_for_the_party(out: Result) -> None:
         sale.sell_rare(camp, built, 0, odd[0], "Ada", "for you")
         nights.add(camp.consigned[0]["night"] - camp.rests)
         sale.ask_back(camp, built, camp.consigned[0]["id"])
-    out.that(nights == {1, 2, 3}, "it takes one to three long rests", f"{nights}")
+    out.that(nights == {2, 3, 4}, "it takes from the fewest long rests to the most", f"{nights}")
+
+    named: list[str] = []
 
     def walk(rests: int, *, die: bool = False) -> tuple[list[int], list[str], str]:
         """Hand it over at the first town, sleep, and walk on: what comes when."""
@@ -102290,24 +102300,26 @@ def a_dealer_buys_a_rare_thing_or_sells_it_for_the_party(out: Result) -> None:
                     camp.bury()
             made = run_mod.step(camp, built, record=False)
             lines += [str(getattr(x, "shown", x)) for x in made.lines]
+            named.extend(t.ref for x in made.lines if "has sold" in getattr(
+                x, "shown", "") for t in x.things)
             purse.append(sum(s.coins for s in camp.party.sheets))
         late = sale.ask_back(camp, built, 1)
-        return purse, [x for x in lines if "has sold what" in x], late
+        return purse, [x for x in lines if "has sold" in x], late
 
     early, soon = walk(2), walk(1)
     out.that(early[0] == [0, 0, gold, gold, gold, gold] and len(early[1]) == 1
-             and f"{gold:,} gold" in early[1][0],
+             and f"{gold:,} gold" in early[1][0] and set(named) == {odd[0]},
              "the gold comes at the next place with a dealer, once, and the player is "
              "told", f"{early}")
     out.that(soon[0] == [0, 0, 0, 0, 0, gold] and len(soon[1]) == 1,
              "or when the adventure is over", f"{soon}")
     gone = walk(2, die=True)
-    out.that(gone[0][-1] == gold and "the party" in "".join(gone[1]),
+    out.that(gone[0][-1] == gold and "The party" in "".join(gone[1]),
              "and a dead hero's gold is shared", f"{gone}")
     camp = at("b")
     wear.pack(camp.party.sheets[0], odd[0], odd[1])
     sale.sell_rare(camp, built, 0, odd[0], "Ada", "for you")
-    camp.rests = 3
+    camp.rests = 4
     out.that("sold already" in sale.ask_back(camp, built, 1)
              and sale.out_for_sale(camp)[0]["sold"],
              "what is sold can't be asked back")
@@ -102370,11 +102382,13 @@ def a_dealer_buys_a_rare_thing_or_sells_it_for_the_party(out: Result) -> None:
              "a dealer who could not be right is refused", f"{passed}")
 
 
+@_with_prices(RARE=80, NOW_PAYS=60, AUCTION_LOW=50, AUCTION_HIGH=170, AUCTION_KEEPS=20,
+              AUCTION_WAIT=2, AUCTION_BIDDERS=4)
 def an_auction_brings_more_or_less_than_the_book(out: Result) -> None:
     """The third way to sell what is not common: after a long rest, to the best bid.
 
-    #2244. From 70 to 130 hundredths of the book's sale price, less a tenth. The
-    player may name the least they want, and gets the thing back if it isn't bid.
+    #2244. The numbers are made up, to show that each one is read. The player may name
+    the least they want, and gets the thing back if it isn't bid.
     """
     from copy import deepcopy
     from pathlib import Path
@@ -102398,7 +102412,7 @@ def an_auction_brings_more_or_less_than_the_book(out: Result) -> None:
         "SELECT i.ref, s.level, s.cost FROM item i JOIN item_step s ON s.ref = i.ref "
         "WHERE i.rarity = 'Rare' AND i.slot = 'neck' AND s.cost > 0 "
         "ORDER BY s.level, i.ref").fetchone()
-    ref, book = row["ref"], int(row["cost"])
+    ref, book = row["ref"], int(row["cost"]) * 80 // 100
 
     fresh = save_mod.to_dict(run_mod.begin(built, seed=2))
 
@@ -102413,33 +102427,35 @@ def an_auction_brings_more_or_less_than_the_book(out: Result) -> None:
 
     def held(camp: save_mod.Campaign) -> tuple[int, dict[str, int], str]:
         said: list[str] = []
-        camp.rests += 1
-        sale.settle(camp, built, lambda _log, shown: said.append(shown))
+        camp.rests += 2
+        sale.settle(camp, built, lambda line: said.append(line.shown))
         me = camp.party.sheets[0]
         return me.coins, dict(me.carried), " ".join(said)
 
     camp, said = handed(1)
     before = sale.out_for_sale(camp)[0]
     early: list[str] = []
-    sale.settle(camp, built, lambda _log, shown: early.append(shown))
+    sale.settle(camp, built, lambda line: early.append(line.shown))
+    camp.rests += 1
+    sale.settle(camp, built, lambda line: early.append(line.shown))
     camp.rests += 1
     after = sale.out_for_sale(camp)[0]
     out.that(said == "" and not early and before["gold"] == 0 and before["bids"] == []
-             and not before["sold"] and after["sold"] and len(after["bids"]) == 3
+             and not before["sold"] and after["sold"] and len(after["bids"]) == 4
              and after["gold"] == max(after["bids"]) > 0,
              "it is held after the next long rest, and what was bid is not shown before",
              f"{before} {after}")
 
     low, high = sale.auction(book)
     got = [held(handed(seed)[0])[0] for seed in range(1, 201)]
-    out.that((low, high) == (book * 63 // 100, book * 117 // 100)
-             and min(got) == low and max(got) == high
-             and abs(sum(got) / len(got) - book * 0.9) < book * 0.04,
-             "the best bid is from 70 to 130 hundredths of the book's price, less a "
-             "tenth, and the book's price on the whole", f"{min(got)} to {max(got)}, "
+    out.that((low, high) == (book * 40 // 100, book * 136 // 100)
+             and low <= min(got) < book * 0.44 and book * 1.32 < max(got) <= high
+             and abs(sum(got) / len(got) - book * 0.88) < book * 0.08,
+             "the best bid is between the lowest and the highest, less what the house "
+             "keeps, and in the middle on the whole", f"{min(got)} to {max(got)}, "
              f"{sum(got) / len(got):.0f} on the whole, book {book}")
 
-    floor = book * 90 // 100
+    floor = book * 88 // 100
     ends = [held(handed(seed, floor)[0]) for seed in range(1, 41)]
     sold = [e for e in ends if e[0]]
     back = [e for e in ends if not e[0]]
@@ -102449,12 +102465,21 @@ def an_auction_brings_more_or_less_than_the_book(out: Result) -> None:
              "player is told", f"{len(sold)} sold, {len(back)} back")
     seed = next(n for n in range(1, 41) if not held(handed(n, floor)[0])[0])
     camp, _said = handed(seed, floor)
-    camp.rests += 1
+    camp.rests += 2
     unsold = sale.out_for_sale(camp)[0]
     out.that(unsold["unsold"] and not unsold["sold"]
              and sale.ask_back(camp, built, unsold["id"]) == ""
              and camp.party.sheets[0].carried == {ref: 1},
              "and the page can show that, and fetch it", f"{unsold}")
+    says = " ".join(map(sale.terms, sale.WAYS))
+    camp = save_mod.from_dict(deepcopy(fresh))
+    camp.scene, camp.control = "b", ["human", "ai", "ai", "ai"]
+    camp.party.sheets[0].carried, camp.party.sheets[0].packed = {}, {}
+    wear.pack(camp.party.sheets[0], ref, row["level"])
+    out.that([b[4] for b in sale.bids(camp, built, 0)] == [book * 88 // 100],
+             "a bid shows what one brings on the whole", f"{sale.bids(camp, built, 0)}")
+    out.that(all(n in says for n in ("50%", "170%", "20%", "2 long rests")),
+             "and what the player reads has the same numbers", says)
     camp, said = handed(1, high + 1)
     out.that("more than" in said and not camp.consigned
              and camp.party.sheets[0].carried == {ref: 1},
