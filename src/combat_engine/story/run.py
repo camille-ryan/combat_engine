@@ -4032,6 +4032,12 @@ def _find(campaign: Campaign, ref: str, level: int, otherwise: int) -> tuple[int
     return slot, ", and puts it to use."
 
 
+def _given(campaign: Campaign, ref: str, otherwise: int) -> str:
+    """The same, for something a scene hands over: at its lowest level."""
+    slot, use = _find(campaign, ref, 0, otherwise)
+    return f"{_who(campaign, slot)} is given {plain.item(ref)}{use}"
+
+
 def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
     """Hand over what the page prints, once per place."""
     sheets = campaign.party.sheets
@@ -5769,7 +5775,9 @@ def step(
     # not print. #935.
     if campaign.party.sheets:
         campaign.found += treasure.given(scene)
-    for note in loot.hand_over(campaign.party.sheets, scene.grants):
+    for note in loot.hand_over(
+            campaign.party.sheets, scene.grants,
+            lambda ref, turn: _given(campaign, ref, turn)):
         made.say(note, "note")
 
     hidden = _unfound(campaign, module)
