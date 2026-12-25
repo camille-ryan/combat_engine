@@ -825,7 +825,9 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
         out, paths = 0.0, []
     store[key] = out
     store[eid, _with(ref, arm), "burns"] = frozenset(kinds)
+    # One roll that does nothing on a miss is what most rows are, and needs no paths.
     store[*key, "paths"] = tuple(paths)
+    store[*key, "plain"] = all((h, m) == (1, 0) for _, h, m, _ in paths)
     return out
 
 
@@ -1441,12 +1443,14 @@ def _over_the_ways(world: Any, eid: int, ref: str, target: int, arm: Arm, dmg: f
     """
     from combat_engine.engine.query import is_minion
 
-    paths = memo(world, ROWS).get((eid, _with(ref, arm), "paths"), ())
-    if not paths or not 0 < base < 1:
+    store, key = memo(world, ROWS), (eid, _with(ref, arm))
+    paths = store.get((*key, "paths"), ())
+    if (left == math.inf and store.get((*key, "plain"), True)) or not 0 < base < 1:
         return min(dmg * live / base, left)
     scale = dmg / row_damage(world, eid, ref, arm)
     # A miss does nothing to a minion, whatever the row prints for one.
-    spared = is_minion(world, target)
+    spared = any(not hits and misses for _, hits, misses, _ in paths
+                 ) and is_minion(world, target)
     return sum(
         odds * (live / base) ** hits * ((1 - live) / (1 - base)) ** misses
         * min(dealt * scale, left)
