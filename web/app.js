@@ -490,6 +490,11 @@ function highlightSquares(squares) {
  * turn is still a button, because there is no square to point at for it.
  */
 function renderFreeform(s) {
+  // The bar asks this under the 3D table. Here there is no bar.
+  if (offered) {
+    el.actions.appendChild(div("pending-prompt", askWhich(s)));
+    for (const i of offered) el.actions.appendChild(optionButton(s, s.options[i]));
+  }
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   if (ending) el.actions.appendChild(optionButton(s, ending));
 
@@ -956,6 +961,12 @@ function settle(indices, none = "Not available now.") {
   }
 }
 
+/** What to ask when a click could mean several things. */
+function askWhich(s) {
+  const arms = new Set(offered.map((i) => s.options[i].weapon));
+  return arms.size > 1 ? "Which weapon?" : "Which way?";
+}
+
 /** Light the board for what is picked. */
 function relight() {
   if (typeof aiming === "number") showAimable((state.roster || [])[aiming]);
@@ -1037,10 +1048,11 @@ function renderBar(s) {
       })),
     };
   } else if (offered && mine) {
+    const odds = (o) => (o.forecast?.summary ? `: ${o.forecast.summary}` : "");
     choices = {
-      prompt: "Which way?",
+      prompt: askWhich(s),
       answers: offered.map((i) => ({
-        label: s.options[i].label, squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
+        label: s.options[i].label + odds(s.options[i]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
       })),
     };
   }

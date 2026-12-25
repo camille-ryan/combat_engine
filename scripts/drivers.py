@@ -104423,6 +104423,66 @@ def going_on_twice_plays_one_scene(out: Result) -> None:
              "and no rest is offered in the middle of it", f"{during['rests']}")
 
 
+def two_weapons_are_told_apart(out: Result) -> None:
+    """Each way to shoot or throw says its weapon and its own odds, and so does the
+    question asked outside the hero's turn. #2160."""
+    from collections import Counter
+
+    from combat_engine.api import render
+    from combat_engine.api.session import Question, Session
+    from combat_engine.engine import get
+    from combat_engine.engine.components import Gear
+    from combat_engine.policy.threat import expected_vs
+
+    alike, wrong, pairs, apart = [], [], 0, 0
+    ref = ""
+    session = None
+    for seed in range(1, 5):
+        session = Session.create(seed=seed, level=5, pcs=["rogue"] * 4)
+        while session.gate.busy:
+            session.answer(0)
+        actor, world = session.current, session.world
+        assert actor is not None
+        shown = render.state(session).options
+        alike += [w for w, n in Counter(
+            o.label for o in shown if o.forecast).items() if n > 1]
+        seen: dict[tuple, list] = {}
+        for action, said in zip(session.options(), shown, strict=True):
+            p = get(action.ref) if action.kind == "power" else None
+            if not action.weapon or p is None or not said.forecast:
+                continue
+            ref = action.ref
+            word = next(w.slug for w in world.need(actor, Gear).weapons
+                        if w.ref == action.weapon).replace("-", " ")
+            arm = (action.weapon, action.branch)
+            odds = [p.hit_chance(world, actor, t, action.branch, weapon=action.weapon) or 0
+                    for t in action.targets]
+            deals = sum(expected_vs(world, actor, ref, t, arm=arm) for t in action.targets)
+            if (f" with the {word} -> " not in said.label or said.weapon != word
+                    or said.forecast.hit_chance != round(sum(odds) / len(odds), 3)
+                    or said.forecast.expected_damage != round(deals, 1)):
+                wrong.append((said.label, said.forecast.summary, odds, deals))
+            seen.setdefault((ref, action.branch, action.targets), []).append(said.forecast)
+        twos = [v for v in seen.values() if len(v) == 2]
+        pairs += len(twos)
+        apart += sum(a.summary != b.summary for a, b in twos)
+    out.that(pairs > 5 and not alike, "no two attacks on the page read the same",
+             f"{pairs} pairs, {alike[:3]}")
+    out.that(not wrong and apart > 0,
+             "each says its weapon, its chance to hit and its damage, and they differ",
+             f"{wrong[:2]} {apart} of {pairs}")
+    assert session is not None and session.current is not None
+    arms = [w.ref for w in session.world.need(session.current, Gear).weapons][:2]
+    session.gate.question = Question("weapon", session.current, ref, arms)
+    asked = render.pending(session)
+    session.gate.question = None
+    assert asked is not None
+    out.that([a.label for a in asked.answers] == ["Dagger", "Hand crossbow"]
+             and asked.prompt == f"Which weapon for {session.wire.power(ref)}?",
+             "and asked outside their turn, both weapons go by name",
+             f"{asked.prompt} {[a.label for a in asked.answers]}")
+
+
 def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     """A story's fight asks the player for their own hero and nobody else, and is
     otherwise the fight it was. #2161.
@@ -191092,6 +191152,10 @@ DRIVERS = {
     "going_on": (
         going_on_twice_plays_one_scene,
         "Continue pressed while a scene is played does nothing (#2163)",
+    ),
+    "weapon_words": (
+        two_weapons_are_told_apart,
+        "two weapons one attack could use are told apart on the page (#2160)",
     ),
     "own_fight": (
         a_player_plays_their_own_hero_in_a_story,
