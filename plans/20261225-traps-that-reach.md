@@ -77,7 +77,7 @@ the wire. I ask UI first.
 
 * 2 and 3 first, on hand-set shapes, so that they can be checked without a rebuild.
 * Then 1, on a copy of the database in my scratch folder. The real one is Control's to rebuild.
-* `stonefang` 3 and 6 have the earthquake as its own part of the scene now. If the trap is still on
+* The two scenes that list t:475 have the earthquake as its own part of the scene now. If the trap is still on
   their lists, it would then hit twice. Story checks that before it lands.
 
 ## How it is checked
@@ -107,3 +107,23 @@ the wire. I ask UI first.
 
 * How hard fights get. No play has been tried with the shapes on.
 * Whether the 51 unread shapes can be read. I would leave them as today.
+
+## Changed on 25 December, after the code and before the fights
+
+Story read the cards of our adventures and found that most traps with a turn of their own wait for
+a trigger. Ours acted from round one. So now:
+
+* **A trap sleeps until its trigger**: somebody within the distance its card says, or on its own
+  square. A trigger we don't play (a door, a lever) reads as its own square. Late, never early.
+* **The new columns** `spares`, `wakes` and `woken_by` hold the kinds left out, the distance, and
+  whether only heroes set it off. A hero has no kind, so one of a spared kind is still hit.
+* **A scene can say otherwise**: `traps.wake` and `traps.spare_foes`. #2250.
+
+**The first mark no longer fits**, because a trap nobody wakes can't attack. The new one, written
+before any of the fights was played: *of the traps with their own turn that woke, at least half
+attack.* How many never woke is reported beside it.
+
+**One adventure fight is played as well**, the one with t:131, t:135 and t:137, 60 seeds, three
+ways: before; with the general rule; with those three awake from the start and sparing the
+monsters, which is how its page has it. No mark: harder because the page says so is fine. Our one
+board has no separate rooms, so the last way may be harder than the page.
