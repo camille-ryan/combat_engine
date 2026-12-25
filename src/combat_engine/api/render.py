@@ -54,7 +54,7 @@ from combat_engine.engine.query import (
 from combat_engine.engine.types import ActionType, Condition, Defense, Usage
 from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
-from combat_engine.policy.threat import expected_vs
+from combat_engine.policy.threat import expected_vs, keep_up
 from combat_engine.story.seat import Way
 
 from . import dto
@@ -762,6 +762,7 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
     # What the computer's heroes go by: the row tried out on a scratch board, with this
     # weapon, and priced against this target. The chance to hit is in it.
     arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+    keep_up(world)  # or a strike spent since is still counted
     deals = [expected_vs(world, actor, action.ref, t, arm=arm) for t in action.targets]
     # A blast that catches friends does not count what they take as gain.
     team = world.need(actor, Side).team

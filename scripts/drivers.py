@@ -104505,6 +104505,91 @@ def two_weapons_are_told_apart(out: Result) -> None:
              f"{asked.prompt} {[a.label for a in asked.answers]}")
 
 
+def a_spent_strike_leaves_the_forecast(out: Result) -> None:
+    """The damage shown for a swing drops once the strike that added to it is used, for
+    a second swing in the same turn. Every attack on the page is read: scoring one asks
+    anew for those after it, so only the first in the list can be old. #2174."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Powers
+    from combat_engine.policy import threat
+
+    strike, stale, looked, drops = "p12668", [], 0, 0
+
+    def swing(fight: Any) -> tuple[int, float] | None:
+        offered = fight.options()
+        return next(((i, o.forecast.expected_damage)
+                     for i, o in enumerate(render.state(fight).options)
+                     if offered[i].ref == "mba" and o.forecast), None)
+
+    def told(fight: Any) -> list[str]:
+        return [f"{o.label}: {o.forecast.summary}" for o in render.state(fight).options
+                if o.forecast]
+
+    def settle(fight: Any) -> None:
+        while fight.gate.question is not None:
+            asked = [str(o) for o in fight.gate.question.options]
+            fight.answer(asked.index(strike) if strike in asked else 0)
+
+    for seed in range(1, 12):
+        fight = Session.create(seed=seed, level=1, pcs=["fighter"] * 4)
+        for _ in range(60):
+            settle(fight)
+            me = fight.current
+            if fight.encounter.finished or me is None:
+                break
+            shown = swing(fight)
+            if shown is None or fight.world.need(me, Powers).used.get(strike):
+                fight.end_turn()
+                continue
+            fight.act(shown[0])
+            settle(fight)
+            if fight.current != me or not fight.world.need(me, Powers).used.get(strike):
+                continue
+            again = next((i for i, a in enumerate(fight.options())
+                          if a.kind == "action_point"), None)
+            if again is None:
+                continue
+            fight.act(again)
+            settle(fight)
+            if fight.current != me:
+                continue
+            page = told(fight)
+            if (after := swing(fight)) is None:
+                continue
+            threat.clear()
+            looked += 1
+            drops += after[1] < shown[1]
+            stale += [(seed, a, b) for a, b in zip(page, told(fight), strict=True) if a != b]
+    out.that(looked > 0 and drops > 0 and not stale,
+             "a strike once used is no longer in the damage shown",
+             f"{drops} of {looked} lower after it, stale {stale[:3]}")
+
+    # A rogue's list opens with an attack, and a fighter's does not.
+    old, asked = [], 0
+    for seed in range(1, 7):
+        fight = Session.create(seed=seed, level=3, pcs=["rogue"] * 4)
+        for turn in range(40):
+            settle(fight)
+            if fight.encounter.finished or fight.current is None:
+                break
+            offered = [i for i, a in enumerate(fight.options()) if a.kind != "end"]
+            if not offered:
+                fight.end_turn()
+                continue
+            fight.act(offered[turn * 7 % len(offered)])
+            settle(fight)
+            if fight.encounter.finished or fight.current is None:
+                break
+            page = told(fight)
+            threat.clear()
+            asked += len(page)
+            old += [(seed, turn, a, b) for a, b in zip(page, told(fight), strict=True) if a != b]
+    out.that(asked > 500 and not old,
+             "whatever a hero has just done, no attack shows an old figure",
+             f"{len(old)} of {asked}: {old[:3]}")
+
+
 def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     """A story's fight asks the player for their own hero and nobody else, and is
     otherwise the fight it was. #2161.
@@ -191178,6 +191263,10 @@ DRIVERS = {
     "weapon_words": (
         two_weapons_are_told_apart,
         "two weapons one attack could use are told apart on the page (#2160)",
+    ),
+    "spent_strike": (
+        a_spent_strike_leaves_the_forecast,
+        "the damage shown forgets a strike that has been used (#2174)",
     ),
     "own_fight": (
         a_player_plays_their_own_hero_in_a_story,
