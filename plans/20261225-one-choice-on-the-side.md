@@ -57,8 +57,8 @@ All three must hold:
 
 1. **It sees the mistake put in on purpose.** C is worse than A by more than its margin. I
    guess 2 to 3 points, with a margin of about 1.
-2. **It sees nothing where there is nothing.** A's first half of the plays against its second half: no
-   difference outside the margin.
+2. **It sees nothing where there is nothing.** One half of A's plays against the other half:
+   no difference outside the margin.
 3. **It can tell single choices apart, and not only the average.** Moments where B looks
    good in one half of the plays also look good in the other. The two halves go together
    (correlation), and chance does as well in fewer than 5 of 100 shuffles.
@@ -110,7 +110,7 @@ often a fight was lost, and how many heroes died.
 * **Checked on the Mac already**, on 6 moments from other seeds: the same dice give the same
   day twice, B ends the turn on its square, C does nothing, and a restart plays nothing twice.
   A few raw results of those 6, with 2 or 3 plays each, were seen while building. Their
-  seeds, 38,900,000 and 38,900,100, are not used again.
+  seeds, 38,900,000 to 38,900,200, are not used again.
 * **Time:** about 3 hours and 40 minutes on the desktop with 10 processes, from the trial.
 * **It can carry on.** A moment is played in two parts, each a line in the file when it is
   done. A restart skips those. Stopping loses at most the 10 parts being played, about 10
