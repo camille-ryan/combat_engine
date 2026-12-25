@@ -104630,7 +104630,12 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     from combat_engine.api.session import SESSIONS
     from combat_engine.api.wire import printed_rules
     from combat_engine.engine.durations import When
-    from combat_engine.engine.events import DamageApplied, ForcedMove, ZoneCreated
+    from combat_engine.engine.events import (
+        DamageApplied,
+        EffectExpired,
+        ForcedMove,
+        ZoneCreated,
+    )
     from combat_engine.engine.types import DamageType, Forced
     from combat_engine.story import danger as danger_mod
 
@@ -104684,7 +104689,15 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
         fight.world.zones.create(0, "p1395", {(1, 1)}, When.ENCOUNTER)
         does = {z.label: z.does for z in render.board(fight).zones}
         made = {z.label: z.made_of for z in render.board(fight).zones}
+        # Not simply the first in the order: that can be the room's trap.
+        burns = next(e for e in fight.encounter.order if fight.wire.id(e))
+        fight.world.effects.end(fight.world.effects.apply(
+            burns, burns, When.SAVE_ENDS, label="the pit", ongoing=(5, DamageType.COLD)))
+        over = [e for e in fight.world.bus.log if isinstance(e, EffectExpired)][-1:]
+        told, whose = render.narrate_span(fight, [*over]), fight.wire.label(burns)
         wire.say(story, "", "", 1)
+    out.that(told == f"{whose}: the pit ends",
+             "what it leaves on somebody ends under its whole name", told)
     card = printed_rules("p1395")
     out.that(made.pop("the pit", "") == "hole" and [*made.values()] == [""],
              "and it is painted as what it is, and a power's zone is not", str(made))

@@ -4470,6 +4470,18 @@ def _check_changes_sides(page, check: Checks, served: list[dict]) -> None:  # no
     check.that(page.evaluate(look, turned | {"side": "npc"}) == looked,
                "and looks like the same person", looked[:200])
     page.unroute(acts)
+    foe = {"id": "npc_1", "side": "npc", "role": "brute"}
+    drawn = [json.loads(page.evaluate(look, foe | {"label": label, "mini": {
+        "shape": shape, "head": "lizard"}})) for label, shape in (
+            ("Old White Beast 2", "dragon"), ("Redscale Thug", "person"), ("Red Thug", "person"))]
+    plain = json.loads(page.evaluate(look, turned | {"label": "Red", "mini": {
+        "shape": "dragon", "head": "lizard"}}))
+    white, scaled, dressed = drawn
+    check.that([white[k] for k in ("skin", "cloth", "trim")] == ["#e6ebee", "#e6ebee", "#a9c3d4"]
+               and scaled["skin"] == "#b3352b" != dressed["skin"]
+               and scaled["cloth"] != "#b3352b" and plain["cloth"] != "#b3352b",
+               "a monster with a colour in its name has it, and nobody's clothes or hero do",
+               str([white, scaled, dressed, plain])[:600])
 
 
 def _check_two_prices(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001

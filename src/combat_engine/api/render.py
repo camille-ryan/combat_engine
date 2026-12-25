@@ -1552,12 +1552,17 @@ def _moved(d: dict) -> str:
 _SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]")
 
 
-def _effect_name(wire: Wire, what: str) -> str:
+def _effect_name(session: Session, what: str) -> str:
     """The name of an effect, out of `Effect.__str__`, which is written for debugging.
 
     That reads `e7[<label> <what it does>, <how long>]`, and the label opens with the ref
     of the row that laid it, or a plain word for one no row did.
     """
+    wire = session.wire
+    # What a danger of the room leaves is under its name, which can be several words.
+    for floor in session.dangers:
+        if re.match(rf"e\d+\[{re.escape(floor)}\b", what):
+            return floor
     found = re.match(r"e\d+\[([^\s,\]]+)", what)
     if not found:
         return wire.in_text(what)
@@ -1723,7 +1728,7 @@ def narrate_span(session: Session, events: list[Event],
         elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
               and not _SLOW.search(d["what"])):
             # One hold can be several effects, all ending at once under one name.
-            who, what = _name(session, d["actor"]), _effect_name(wire, d["what"])
+            who, what = _name(session, d["actor"]), _effect_name(session, d["what"])
             # A conjured thing or a zone is off the board by now, and has no name left.
             line = f"{who}: {what} ends" if who != "?" else f"{what} ends"
             if line not in lines and line != "zone ends":
@@ -1824,7 +1829,7 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "ZoneCreated":
         return f"{wire.power(d['label'])} covers {_squares(d['squares'])}"
     if kind == "EffectExpired":
-        return f"{who('actor')}: {_effect_name(wire, d['what'])} ends ({wire.in_text(d['why'])})"
+        return f"{who('actor')}: {_effect_name(session, d['what'])} ends ({wire.in_text(d['why'])})"
     if kind == "Note":
         return wire.in_text(d.get("text", ""))
     return ""
