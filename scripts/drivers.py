@@ -143151,12 +143151,13 @@ def every_other_roll_shows_a_player_words_too(out: Result) -> None:
         for seed in seeds:
             campaign = run_mod.begin(module, seed=seed)
             campaign.control = ["ai"] * 4
+            # The computer leaves alone what gives nothing. #1929.
+            seat: Any = _Willing()
             made = run_mod.step(
                 campaign, module, record=False,
                 director=Tries(scripted=False)
                 if scene["kind"] == "roleplay" else None,
-                # The computer leaves alone what gives nothing. #1929.
-                seat=_Willing() if scene["kind"] == "combat" else None)
+                seat=seat if scene["kind"] == "combat" else None)
             got += [ln for ln in made.lines if ln.kind == "roll"]
         return got
 
