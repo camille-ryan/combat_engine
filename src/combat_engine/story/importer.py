@@ -1189,7 +1189,8 @@ carries on regardless.
 goes wrong, is two scenes.** The talk is a skill challenge: `on_failure` is the
 fight, `exits` go past it, and `xp` is what the page prints for the encounter.
 What he gives a party that wins him over is the talk's `treasure`, not the
-fight's.
+fight's. `attack` is what the party does if it would rather fight: "draw your
+swords and rush him". Leave it out where the page does not let them.
 
 **A roleplay scene** -- this is where the adventure actually gets played, so
 it needs two things the page will give you if you look for them.

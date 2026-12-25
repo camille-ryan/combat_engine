@@ -2395,7 +2395,8 @@ def _challenge_options(scene: Scene) -> tuple:
     return tuple(
         Affordance(id=t.skill, what=t.what, skill=t.skill, once=False)
         for t in scene.tries
-    )
+    ) + ((Affordance(id=challenge_mod.ATTACK, what=scene.attack,
+                     leads_to=scene.on_failure),) if scene.attack else ())
 
 
 def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
@@ -2440,6 +2441,13 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
 
     def resolve(playing: Any, tbl: Any, intent: Any, chosen: Any,
                 party_level: int) -> beat_mod.Ruling:
+        if chosen.id == ch.ATTACK:
+            # Not once he is talked round. After it, the challenge is over and
+            # `resolve` takes no more answers.
+            run.attacked = not run.over
+            return beat_mod.Ruling(slot=intent.slot, name=intent.name,
+                                   affordance=chosen.id, won=run.attacked,
+                                   exit=run.attacked)
         # A person decides what their own hero does, so theirs never helps
         # unasked. Neither does anybody already doing something this beat.
         mine = {n for n, a in enumerate(people) if not a.played}
@@ -2765,6 +2773,8 @@ def _owed(campaign: Campaign, scene: Scene, step: Step) -> dict[str, int]:
 
 def told_end(run: challenge_mod.Running) -> str:
     """How a challenge came out, with no count in it. #1767."""
+    if run.attacked:
+        return "The talk is over. The party attacks."
     if run.won:
         if not run.failures:
             return "The party gets through it without a slip."
@@ -2807,6 +2817,8 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     # flag nothing clears is this component's own recorded failure shape.
     # #1851.
     carried = _carried(campaign)
+    if scene.attack:
+        step.say("If the talk goes wrong, it comes to a fight.", "note")
     if narrated:
         run = _challenge_beats(campaign, module, scene, step, table,
                                director, ask_human or beat_mod.silent,

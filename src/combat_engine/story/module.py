@@ -1867,6 +1867,9 @@ class Scene:
     ahead: int = 0
     #: The page pays this challenge's XP even to a party that loses it. #1931.
     xp_if_lost: bool = False
+    #: What a party does that stops talking and starts the fight `on_failure` leads
+    #: to: "draw your swords". Only a player ever chooses it. #2237.
+    attack: str = ""
     #: Per-skill prose: what is now true because a check went that way.
     #: **The gap that blocked the beat loop on a challenge** (#932): an
     #: `Affordance` carries `win`/`lose` and `Director.react` is handed
@@ -3576,6 +3579,12 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if (failures or if_lost) and not rolls:
         problems.append(f"{where}: a {kind} scene says how a challenge is "
                         "lost, but only a scene that rolls one loses one")
+    attack = raw.get("attack", "")
+    if not isinstance(attack, str) or (
+            attack and (kind != "skill_challenge" or not raw.get("on_failure"))):
+        problems.append(f"{where}: attack is words, on a skill challenge whose "
+                        "on_failure is the fight they start")
+        attack = ""
     if in_combat and if_lost:
         # Its fight pays, and the challenge inside it pays nothing yet.
         problems.append(f"{where}: xp_if_lost is only read on a standalone "
@@ -4273,6 +4282,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         failures=failures,
         ahead=ahead,
         xp_if_lost=if_lost,
+        attack=attack.strip(),
         learns=learns,
         features=tuple(features),
         dangers=dangers,
@@ -4382,6 +4392,9 @@ def parse(raw: dict, path: Path) -> Module:
                 f"scene")
 
     for scene in scenes.values():
+        if scene.attack and (to := scenes.get(scene.on_failure)) and to.kind != "combat":
+            problems.append(f"scene {scene.id!r}: attack starts the fight that "
+                            f"on_failure names, and {to.id!r} is not a fight")
         edges = [*scene.exits, scene.on_success, scene.on_failure]
         edges += [a.leads_to for a in scene.affordances]
         edges += [s for d in scene.doors for s in (d.to, *d.needs)]
