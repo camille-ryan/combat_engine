@@ -107081,6 +107081,121 @@ def the_party_can_shut_the_way_in(out: Result) -> None:
              f"let through: {let}")
 
 
+def a_river_carries_whoever_is_in_it(out: Result) -> None:
+    """A danger with `skill`, `drift` and `falls`. #2178.
+
+    From two printed pages. In the river, a character who fails a DC 15
+    Athletics check at the start of their turn moves 3 squares toward the
+    waterfall, takes 1d10 and is dazed until the start of their next turn. Over
+    the falls is 2d10. In the stream, whoever starts there slides 2 squares.
+    """
+    from combat_engine.engine.components import Health, Position, Side
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import combatants, is_
+    from combat_engine.engine.types import Condition, Team
+    from combat_engine.engine.zones import Zone
+    from combat_engine.story import danger as dg
+
+    RIVER = {"name": "the river", "says": "It runs fast.", "when": ["start"],
+             "position": "north", "toward": "east", "drift": 3, "skill": "athletics",
+             "dc": 15, "damage": "6", "leaves": ["dazed"], "until": "start",
+             "falls": "11", "spares": ["foes"]}
+
+    def wade(square: tuple[int, int], dc: int | None, crowd: bool = False,
+             **over: Any) -> tuple[Any, int, Any]:
+        """Somebody in the water, and what they roll is a sure thing."""
+        world, *_ = _board()
+        me, foe = (next(e for e in combatants(world) if world.need(e, Side).team is team)
+                   for team in (Team.PC, Team.ENEMY))
+        for eid in list(combatants(world)):
+            if eid != me and not (crowd and eid == foe):
+                world.despawn(eid)
+        world.need(me, Health).hp = world.need(me, Health).max_hp = 200
+        why: list[str] = []
+        made = dg.read({k: v for k, v in (RIVER | {"dc": dc} | over).items()
+                        if v is not None}, "x", why)
+        zones = dg.lay(world, (made,), 3) if made else []
+        if not zones:
+            raise AssertionError(f"no river on the board: {why}")
+        put(world, me, square)
+        return world, me, (foe, zones[0])
+
+    def put(world: Any, eid: int, square: tuple[int, int]) -> None:
+        place(world, eid, square)
+        world.zones.refresh()
+
+    def begins(world: Any, who: int) -> tuple[tuple[int, int], int]:
+        """Where they are once their turn has begun, and the hit points gone."""
+        world.round += 1
+        before = world.need(who, Health).hp
+        world.bus.emit(TurnStart(actor=who, round=world.round))
+        return world.need(who, Position).square, before - world.need(who, Health).hp
+
+    world, me, _ = wade((2, 1), 99)
+    swept = begins(world, me)
+    dazed = is_(world, me, Condition.DAZED)
+    put(world, me, (2, 7))
+    dry = begins(world, me)
+    out.that(swept == ((5, 1), 6) and dazed,
+             "failing the check, three squares down the river, hurt and dazed", f"{swept}")
+    out.that(dry == ((2, 7), 0) and not is_(world, me, Condition.DAZED),
+             "the daze is over as their next turn starts, and dry land is safe", f"{dry}")
+    world, me, _ = wade((2, 1), 1)
+    swam = begins(world, me)
+    out.that(swam == ((2, 1), 0) and not is_(world, me, Condition.DAZED),
+             "making it, nothing happens", f"{swam}")
+    world, me, (foe, _z) = wade((2, 7), 99, crowd=True)
+    put(world, foe, (2, 2))
+    out.that(begins(world, foe) == ((2, 2), 0), "whoever lives in it is left alone")
+
+    # -- the falls ----------------------------------------------------------
+    world, me, (_f, zone) = wade((2, 1), 99)
+    edge = world.grid.width - 1
+    water = world.need(zone, Zone).squares
+    put(world, me, (edge - 3, 1))
+    brink = begins(world, me)
+    prone = is_(world, me, Condition.PRONE)
+    over = begins(world, me)
+    out.that(world.need(zone, Zone).hindering == "6",
+             "and the water still counts as ground that hurts")
+    out.that(brink == ((edge, 1), 6) and not prone,
+             "carried to the last square is not over it", f"{brink} of {edge}")
+    out.that(over[1] == 17 and over[0] not in water and is_(world, me, Condition.PRONE)
+             and distance(over[0], (edge, 1)) <= 4,
+             "carried past it is the drop as well, and flat beside the water", f"{over}")
+    world, me, _ = wade((edge, 1), 99, falls=None)
+    out.that(begins(world, me) == ((edge, 1), 6),
+             "water with no falls stops them at its end")
+
+    # -- the stream, and what is in the way ---------------------------------
+    plain = {"damage": None, "leaves": None, "skill": None, "falls": None,
+             "until": None, "spares": None, "drift": 2}
+    went = []
+    for way, start in (("east", (4, 1)), ("west", (4, 1)), ("south", (4, 0)), ("north", (4, 3))):
+        world, me, _ = wade(start, None, **plain, toward=way)
+        went.append(begins(world, me))
+    out.that(went == [((6, 1), 0), ((2, 1), 0), ((4, 2), 0), ((4, 1), 0)],
+             "a stream with no check slides whoever starts there, the way it runs", f"{went}")
+    world, me, (foe, _z) = wade((2, 1), None, crowd=True, **plain)
+    put(world, foe, (4, 1))
+    out.that(begins(world, me)[0] == (3, 1), "somebody in the way stops them",
+             f"{world.need(me, Position).square}")
+
+    def refused(**over: Any) -> str:
+        why: list[str] = []
+        made = dg.read(RIVER | over, "x", why)
+        return "" if made else " ".join(why)
+    bad = [refused(skill="swimming"), refused(dc=0), refused(skill=""), refused(toward="down"),
+           refused(drift=0), refused(toward=""), refused(falls="a lot"),
+           refused(drift=0, toward="")]
+    out.that(all(w in b for w, b in zip(
+                 ("'swimming'", "'dc' go", "'dc' go", "'down'", "'toward' go", "'toward' go",
+                  "falls 'a lot'", "'falls' is"), bad, strict=True)) and not refused(),
+             "one that could not be played is refused", f"{bad}")
+
+
 def a_foe_is_busy_with_a_rite(out: Result) -> None:
     """`Scene.rite`. #2177.
 
@@ -192265,6 +192380,10 @@ DRIVERS = {
     "shut_the_way_in": (
         the_party_can_shut_the_way_in,
         "a hero can stop a line of arrivals the way the page says (#2018)",
+    ),
+    "river": (
+        a_river_carries_whoever_is_in_it,
+        "a river carries off whoever fails to swim, and over the falls (#2178)",
     ),
     "foe_with_a_rite": (
         a_foe_is_busy_with_a_rite,

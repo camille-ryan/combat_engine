@@ -27,11 +27,12 @@ from combat_engine.engine.components import Ident, Movement, Position, Side
 from combat_engine.engine.durations import When
 from combat_engine.engine.ecs import World
 from combat_engine.engine.events import EnterSquare, TurnEnd, TurnStart, ZoneEntered
-from combat_engine.engine.grid import spread
-from combat_engine.engine.movement import forced
+from combat_engine.engine.grid import distance, spread
+from combat_engine.engine.movement import forced, place
 from combat_engine.engine.query import alive, combatants, kinds_of, squares
 from combat_engine.engine.resolve import attack, deal_damage
 from combat_engine.engine.rng import dice_or_flat
+from combat_engine.engine.skills import SKILLS, check
 from combat_engine.engine.types import Condition, DamageType, Defense, Forced, Team
 from combat_engine.engine.zones import Harm, Zone
 
@@ -44,7 +45,9 @@ FOES = "foes"
 #: What one can leave on a creature. Prone is `prone`, which no save ends.
 LEAVES = ("blinded", "dazed", "deafened", "immobilized", "restrained",
           "slowed", "stunned", "weakened")
-UNTIL = {"save": When.SAVE_ENDS, "next": When.EOTNT}
+UNTIL = {"save": When.SAVE_ENDS, "next": When.EOTNT, "start": When.SOTNT}
+#: Which way water runs, by the side of the map it makes for.
+WAYS = {"west": (-1, 0), "east": (1, 0), "north": (0, -1), "south": (0, 1)}
 DEFENCES = {"ac": Defense.AC, "fortitude": Defense.FORT,
             "reflex": Defense.REF, "will": Defense.WILL}
 KINDS = tuple(k.value for k in DamageType)
@@ -94,11 +97,22 @@ class Danger:
     near: int = 0
     #: Winning the challenge that runs in this fight puts it out.
     quenched: bool = False
+    #: Making this check, and it does nothing: a swimmer against a river. #2178.
+    skill: str = ""
+    dc: int = 0
+    #: Water that carries whoever it strikes this many squares, and which way.
+    drift: int = 0
+    toward: str = ""
+    #: The damage of being carried over its last square: a waterfall. Whoever
+    #: goes over comes to rest beside the water, for the map has no floor below.
+    falls: str = ""
 
 
-_WORDS = ("name", "says", "position", "against", "damage", "type", "until", "follows")
+_WORDS = ("name", "says", "position", "against", "damage", "type", "until", "follows",
+          "skill", "toward", "falls")
 _FLAGS = ("half", "prone", "once", "hidden", "quenched")
-_COUNTS = ("size", "count", "beside", "ongoing", "push", "near")
+_COUNTS = ("size", "count", "beside", "ongoing", "push", "near",
+           "dc", "drift")
 _LISTS = ("when", "leaves", "spares")
 
 
@@ -161,11 +175,14 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
         bad("'attack' and 'against' go together")
     elif made.against and made.against not in DEFENCES:
         bad(f"against {made.against!r} is not one of {', '.join(DEFENCES)}")
-    if made.damage and not re.fullmatch(r"\d+(d\d+)?([+-]\d+)?", made.damage):
-        bad(f"damage {made.damage!r} is not dice or a number")
+    for key in ("damage", "falls"):
+        if (said := getattr(made, key)) and not re.fullmatch(
+                r"\d+(d\d+)?([+-]\d+)?", said):
+            bad(f"{key} {said!r} is not dice or a number")
     if made.half and (made.attack is None or not made.damage):
         bad("'half' needs an attack that can miss and damage to halve")
-    if not (made.damage or made.ongoing or made.leaves or made.prone or made.push):
+    if not (made.damage or made.ongoing or made.leaves or made.prone or made.push
+            or made.drift):
         bad("a danger that does nothing is not one")
     if made.beside and ENTER in made.when:
         bad("'beside' is about starting or ending a turn there")
@@ -185,6 +202,16 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
             "place, size or count of its own")
     if made.near and not made.follows:
         bad("'near' counts the squares of one that spreads: it needs 'follows'")
+    if made.skill and made.skill not in SKILLS:
+        bad(f"skill {made.skill!r} is not one")
+    if bool(made.skill) != bool(made.dc):
+        bad("'skill' and 'dc' go together")
+    if made.toward and made.toward not in WAYS:
+        bad(f"toward {made.toward!r} is not one of {', '.join(WAYS)}")
+    if bool(made.drift) != bool(made.toward):
+        bad("'drift' and 'toward' go together")
+    if made.falls and not made.drift:
+        bad("'falls' is for water that carries: it needs 'drift'")
     return made if len(problems) == before else None
 
 
@@ -303,6 +330,9 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
         if spared(who):
             return
         struck[who] = turn
+        if danger.skill and check(world, who, danger.skill, danger.dc,
+                                  purpose=danger.name).success:
+            return
         hit(world, danger, zone, who, ground())
         if danger.once:
             done.append(who)
@@ -344,9 +374,49 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
     return zone
 
 
+def _carry(world: World, danger: Danger, zone: int, who: int,
+           spot: frozenset[tuple[int, int]]) -> bool:
+    """Move them along with the water, a square at a time. Did they go over?"""
+    dx, dy = WAYS[danger.toward]
+    # The throw to stop short is for being shoved *into* it. They are in it,
+    # and swimming was their chance.
+    held = world.need(zone, Zone)
+    harms, held.hindering = held.hindering, ""
+    try:
+        for _ in range(danger.drift):
+            x, y = world.need(who, Position).square
+            ahead = (x + dx, y + dy)
+            if ahead not in spot:
+                return bool(danger.falls)
+            if not forced(world, zone, who, Forced.SLIDE, 1, to=ahead,
+                          power=danger.name):
+                break
+        return False
+    finally:
+        held.hindering = harms
+
+
+def _over(world: World, danger: Danger, zone: int, who: int,
+          spot: frozenset[tuple[int, int]]) -> None:
+    """Over the falls: the damage of the drop, flat on their back, and out of it."""
+    here = world.need(who, Position).square
+    dry = [sq for x in range(world.grid.width) for y in range(world.grid.height)
+           if (sq := (x, y)) not in spot and sq not in world.grid.blocking
+           and world.grid.occupant(sq) is None]
+    if dry:
+        place(world, who, min(dry, key=lambda sq: (distance(sq, here), sq)))
+        world.zones.refresh()
+    deal_damage(world, zone, who, world.rng.roll(dice_or_flat(danger.falls)).total,
+                DamageType.UNTYPED, danger.name)
+    if alive(world, who):
+        world.effects.apply(who, zone, When.ENCOUNTER, label=danger.name,
+                            conditions=[Condition.PRONE], by=danger.name)
+
+
 def hit(world: World, danger: Danger, zone: int, who: int,
         spot: frozenset[tuple[int, int]]) -> None:
     """Strike one creature: the roll if there is one, then what it does."""
+    over = bool(danger.drift) and _carry(world, danger, zone, who, spot)
     dtype = DamageType(danger.type) if danger.type else DamageType.UNTYPED
     # `dying`: it has no hit points, and without this an attacker that cannot
     # act has its attack dropped with nothing said.
@@ -357,6 +427,8 @@ def hit(world: World, danger: Danger, zone: int, who: int,
         rolled = world.rng.roll(dice_or_flat(danger.damage)).total
         deal_damage(world, zone, who, rolled if lands else rolled // 2, dtype,
                     danger.name, from_attack=danger.attack is not None)
+    if over and alive(world, who):
+        _over(world, danger, zone, who, spot)
     if not lands or not alive(world, who):
         return
     if danger.push:
