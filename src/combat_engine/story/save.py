@@ -301,9 +301,9 @@ class Campaign:
     #: "did everybody die" from a party that no longer has sheets.
     #:
     #: A string rather than an enum deliberately: the vocabulary is not
-    #: settled, and the two words it holds today (`"module"` and `"wiped"`)
-    #: are the two states that exist. An enum would invite a third before
-    #: anybody has decided what it means.
+    #: settled, and the words it holds today (`"module"`, `"wiped"`,
+    #: `"late"`, #2206, and `"hero"`, #2198) are the states that exist. An
+    #: enum would invite one more before anybody has decided what it means.
     ended: str = ""
     #: Adventures this party finished and then played on from, oldest first,
     #: each with the scenes it saw there. **Being in here is what opens an
@@ -370,6 +370,8 @@ class Campaign:
     uneasy: str = ""
     #: What each of the module's `unquiet` tables has thrown. #2029.
     unquiet: dict[str, dict] = field(default_factory=dict)
+    #: The nights slept as each of the module's `deadlines` began. #2206.
+    due: dict[str, int] = field(default_factory=dict)
     #: The scene a broken rest put off, while what broke it is played.
     put_off: str = ""
     #: The room just finished, while which door to take is still to be asked.
@@ -395,6 +397,9 @@ class Campaign:
     #: rebuilt every time a scene is entered, so anything tracked there is
     #: re-decided by walking back into the room. #970.
     cleared: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: Who fought beside the party and lived, by fight: the page's name, and
+    #: how many. The last time it was fought is the one that counts. #2017.
+    beside: dict[str, dict[str, int]] = field(default_factory=dict)
     #: Who ran from which fight, by scene id: the page's name, and the hit
     #: points of each who has not been met again, 0 for one that has had a
     #: night to heal. **A name stays listed with
@@ -613,6 +618,7 @@ def to_dict(campaign: Campaign) -> dict:
         "told_worn": campaign.told_worn,
         "uneasy": campaign.uneasy,
         "unquiet": campaign.unquiet,
+        "due": campaign.due,
         "put_off": campaign.put_off,
         "fork": campaign.fork,
         # **The one field that was missing, and it was the whole class above
@@ -626,6 +632,7 @@ def to_dict(campaign: Campaign) -> dict:
         "without": dict(campaign.without),
         "fired": list(campaign.fired),
         "cleared": {k: dict(v) for k, v in campaign.cleared.items()},
+        "beside": {k: dict(v) for k, v in campaign.beside.items()},
         "fled": {k: {n: list(hp) for n, hp in v.items()}
                  for k, v in campaign.fled.items()},
         "denied": campaign.denied,
@@ -667,6 +674,13 @@ class SaveError(Exception):
     """
 
 
+def _fitted(party: Party, seed: int) -> Party:
+    """A save from before #2213 may hold a grown hero with no magic items."""
+    for sheet in party.sheets:
+        sheet.fit_out(seed)
+    return party
+
+
 def from_dict(raw: dict) -> Campaign:
     got = raw.get("version", 0)
     if got != VERSION:
@@ -693,7 +707,8 @@ def from_dict(raw: dict) -> Campaign:
         flags={str(k): int(v) for k, v in (raw.get("flags") or {}).items()},
         log=[str(line) for line in raw.get("log", ())],
         recalled=[str(k) for k in raw.get("recalled", ())],
-        party=Party(sheets=[_sheet(s) for s in raw.get("party", ())]),
+        party=_fitted(Party(sheets=[_sheet(s) for s in raw.get("party", ())]),
+                      int(raw.get("seed", 0))),
         told=(graph_mod.from_dict(raw["told"]) if raw.get("told")
               else graph_mod.Graph()),
         personas=[
@@ -719,6 +734,10 @@ def from_dict(raw: dict) -> Campaign:
             str(k): {str(r): int(n) for r, n in (v or {}).items()}
             for k, v in (raw.get("cleared") or {}).items()
         },
+        beside={
+            str(k): {str(n): int(c) for n, c in (v or {}).items()}
+            for k, v in (raw.get("beside") or {}).items()
+        },
         fled={
             str(k): {str(n): [int(x) for x in hp] for n, hp in (v or {}).items()}
             for k, v in (raw.get("fled") or {}).items()
@@ -729,6 +748,7 @@ def from_dict(raw: dict) -> Campaign:
         told_worn=bool(raw.get("told_worn", False)),
         uneasy=str(raw.get("uneasy", "")),
         unquiet={str(k): dict(v) for k, v in (raw.get("unquiet") or {}).items()},
+        due={str(k): int(v) for k, v in (raw.get("due") or {}).items()},
         put_off=str(raw.get("put_off", "")),
         fork=str(raw.get("fork", "")),
         behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},

@@ -101,8 +101,8 @@ const COAT = {
 };
 
 /** A monster stands the way it fights. Heroes keep the plain stance their looks are picked in. */
-function poseOf({ side, role, mini }) {
-  if (side === "pc") return "";
+function poseOf({ role, mini }, hero) {
+  if (hero) return "";
   return mini.head === "corpse" ? "shamble" : POSES[role] ? role : "";
 }
 
@@ -114,11 +114,13 @@ export function recipeFor(actor) {
   const mini = actor.mini;
   if (!mini || !DRAW[mini.shape]) return { letters: letters(actor.label), side: actor.side };
   // By label and not id, less its number: three of one monster look like a set.
-  const roll = dice(seedOf(actor.side === "pc" ? actor.id + actor.label : String(actor.label).replace(/\s*\d+$/, "")));
+  // The side they came in on, which is in the id. One who changes sides keeps their clothes.
+  const hero = /^n?pc_/.test(actor.id) ? actor.id.startsWith("pc") : actor.side === "pc";
+  const roll = dice(seedOf(hero ? actor.id + actor.label : String(actor.label).replace(/\s*\d+$/, "")));
   const pick = (list) => list[Math.floor(roll() * list.length)];
   return {
     ...mini,
-    pose: poseOf(actor),
+    pose: poseOf(actor, hero),
     role: actor.role,
     hair: pick(HAIR),
     cloth: pick(CLOTH),

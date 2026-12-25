@@ -23,7 +23,7 @@ import {
   thingCard,
   zoneCard,
 } from "./card.js";
-import { onBoard, boardPixelSize, place, squareRect, squaresRect } from "./coords.js";
+import { onBoard, boardPixelSize, place, squareRect, squaresRect, standsStill } from "./coords.js";
 import { clear, div } from "./dom.js";
 
 /**
@@ -249,6 +249,7 @@ export function renderOrder(s) {
   const boardLayer = layer("board");
   clear(orderLayer);
   for (const a of s.actors || []) {
+    if (standsStill(a)) continue;
     const down = isDown(a);
     const chip = div(`unit side-${a.side || "npc"}`);
     chip.dataset.actor = a.id;

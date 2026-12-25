@@ -55,6 +55,8 @@ class BoardDTO(BaseModel):
     width: int
     height: int
     blocking: list[Square]
+    #: Each way through a wall that crosses the room, as its squares in a line. #2149.
+    doorways: list[list[Square]] = Field(default_factory=list)
     difficult: list[Square]
     obscuring: list[Square] = Field(default_factory=list)
     zones: list[ZoneDTO]
@@ -156,7 +158,8 @@ class MiniDTO(BaseModel):
     """The parts of a creature's paper mini. `api/mini.py` fills it, `web/minis.js` draws it."""
 
     #: An outline from `mini_shapes.tsv`. Empty when nobody has said, which the page draws
-    #: as a lettered counter.
+    #: as a lettered counter. `gate` and `wall` are no creature: they stand still across
+    #: their squares and take no turn.
     shape: str = ""
     head: str = ""
     #: Empty is "not known to wear any", which is most monsters.

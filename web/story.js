@@ -9,7 +9,7 @@
 //   POST /api/story/{id}/advance   play the next scene
 //   POST /api/story/{id}/rest      stop between two scenes, for a while or a night
 //   POST /api/story/{id}/say       the line the person typed
-//   POST /api/story/{id}/hero      a hero the inn waits for (hero.js sends it)
+//   POST /api/story/{id}/hero      a hero the story waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
 //   POST /api/story/{id}/play-on   go on to one of them
 //
@@ -172,6 +172,13 @@ function drawChoices(asked) {
   }
   if (heir) {
     $("choices").replaceChildren(...asked.options.map((o, i) => {
+      if (o.make) {
+        return button("Make a new hero", `Level ${o.make}. They join the others here.`, async () => {
+          const st = await call(`/api/story/${state.id}/say`, { pick: i });
+          if (st.asking?.kind === "hero") page();
+          else draw(st);
+        });
+      }
       const said = heroSays(state.heroes[o.slot]);
       return button(o.name[0].toUpperCase() + o.name.slice(1),
         `${said[0].toUpperCase()}${said.slice(1)}.`, () => answer({ pick: i }), o.mini);
@@ -248,6 +255,8 @@ function drawRests(rests) {
     b.disabled = Boolean(why);
     b.addEventListener("click", () => {
       for (const each of $("rests").querySelectorAll("button")) each.disabled = true;
+      // One refused comes back just as it was, and has to be drawn again to be pressed.
+      state.rests = "";
       rest(night);
     });
     if (!why) return [b];
@@ -273,11 +282,15 @@ function draw(st) {
   drawChoices(st.asking);
   drawRests(st.rests);
   const asking = Boolean(st.asking);
-  const typing = asking && ["say", "tell"].includes(st.asking.kind);
+  const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);
   const mayEnd = typing && st.asking.options.length > 0;
   $("asking").hidden = !typing;
-  $("asking-prompt").textContent = asking && st.asking.kind === "tell"
-    ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
+  // A puzzle is kept in sight: guesses and hints push it up the page. #2207.
+  const puzzle = typing && st.asking.kind === "puzzle";
+  const fresh = puzzle && (st.lines || []).at(-1)?.text.trim() === st.asking.prompt.trim();
+  $("speech").placeholder = puzzle ? "type your answer" : "say something, or describe what you do";
+  $("asking-prompt").textContent = puzzle ? (fresh ? "What is your answer?" : st.asking.prompt)
+    : asking && st.asking.kind === "tell" ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
       : "What would you like to do?";
   $("end-scene").hidden = !mayEnd;
   const theirs = typing && st.asking.kind === "say" ? st.moment || [] : [];
@@ -285,10 +298,12 @@ function draw(st) {
   $("moment").textContent = `This is a moment for ${theirs.join(" and ")}. Speak first, or let them go on.`;
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || st.asking.kind !== "say";
+  $("give-up").hidden = !puzzle;
   $("over").hidden = !st.over || asking;
   $("over").textContent = {
     wiped: "The adventure is over. None of the heroes lived.",
     hero: "Your hero is dead. The story is over.",
+    late: "Time ran out. The adventure is over.",
   }[st.ended] || "The adventure is over.";
   const onward = st.over && !asking && st.ended === "module";
   $("next").hidden = !onward;
@@ -452,6 +467,7 @@ $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
 $("end-scene").addEventListener("click", () => { press({ pick: 0 }); });
 $("listen").addEventListener("click", () => { press({ speech: "", doing: "" }); });
+$("give-up").addEventListener("click", () => { press({ speech: "we give up", doing: "" }); });
 $("advance").addEventListener("click", () => { advance(); });
 $("play-on").addEventListener("click", () => { playOn(); });
 $("speech").addEventListener("keydown", (ev) => {

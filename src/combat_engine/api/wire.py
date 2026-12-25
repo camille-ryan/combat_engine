@@ -25,6 +25,7 @@ from functools import lru_cache
 
 from combat_engine.db import localisation
 from combat_engine.engine import Ident, Side, Team, World
+from combat_engine.engine.components import Barrier
 from combat_engine.engine.zones import Zone
 
 
@@ -131,6 +132,9 @@ class Wire:
     """One encounter's translation table, both ways."""
 
     to_wire: dict[int, str] = field(default_factory=dict)
+    #: The gates and walls among them, which break and do not die. Kept here because one
+    #: is off the board before its last lines are told.
+    built: set[int] = field(default_factory=set)
     to_eid: dict[str, int] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     #: `labels` in the possessive, read from the localisation rather than built
@@ -153,6 +157,8 @@ class Wire:
             counts[prefix] = counts.get(prefix, 0) + 1
             wid = f"{prefix}_{counts[prefix]}"
             w.to_wire[eid] = wid
+            if world.get(eid, Barrier) is not None:
+                w.built.add(eid)
             w.to_eid[wid] = eid
             w.labels[wid] = w._label(ident, table, counts)
             w.possessives[wid] = w._possessive(ident, table, w.labels[wid])
@@ -475,6 +481,8 @@ class Wire:
             counts[prefix] += 1
             wid = f"{prefix}_{counts[prefix]}"
             self.to_wire[eid] = wid
+            if world.get(eid, Barrier) is not None:
+                self.built.add(eid)
             self.to_eid[wid] = eid
             self.labels[wid] = self._label(ident, table, counts)
 

@@ -1503,8 +1503,12 @@ def _at_most(world: Any, eid: int, ref: str, target: int) -> float:
     base = _baseline_hit(world, eid, ref)
     if base is None or base <= 0:
         return dmg
-    return max(_over_the_ways(world, eid, ref, target, None, dmg, live, base)
-               for live in (0.05, 0.95))
+    # Best at one end or the other, unless it can go one hit *and* one miss: that is
+    # likeliest in the middle.
+    paths = memo(world, ROWS).get((eid, ref, "paths"), ())
+    both = any(hits and misses for _, hits, misses, _ in paths)
+    return max(_over_the_ways(world, eid, ref, target, None, dmg, live / 20, base)
+               for live in (range(1, 20) if both else (1, 19)))
 
 
 def _against(world: Any, eid: int, ref: str, target: int,

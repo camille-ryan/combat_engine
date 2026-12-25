@@ -494,7 +494,11 @@ function renderFreeform(s) {
   // The bar asks this under the 3D table. Here there is no bar.
   if (offered) {
     el.actions.appendChild(div("pending-prompt", askWhich(s)));
-    for (const i of offered) el.actions.appendChild(optionButton(s, s.options[i]));
+    for (const i of offered) {
+      const b = optionButton(s, s.options[i]);
+      if (priced(s, i)) b.appendChild(div("option-cost", priced(s, i)));
+      el.actions.appendChild(b);
+    }
   }
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   if (ending) el.actions.appendChild(optionButton(s, ending));
@@ -942,13 +946,18 @@ function standsOn(ids, at) {
   return (state.actors || []).some((a) => (ids || []).includes(a.id) && a.squares.some((sq) => key(sq) === at));
 }
 
-/** One option for each label, the one the server scores best. */
+/**
+ * One option for each label and each action that would pay, the one the server scores
+ * best. Which action goes is the player's to say, so two prices stay two. #2172.
+ */
 function distinct(indices) {
   const best = new Map();
   for (const i of indices) {
     const o = state.options[i];
-    const had = best.get(o.label);
-    if (had === undefined || o.score > state.options[had].score) best.set(o.label, i);
+    if (o.affordable === false) continue;
+    const way = `${o.label}|${o.pays}`;
+    const had = best.get(way);
+    if (had === undefined || o.score > state.options[had].score) best.set(way, i);
   }
   return [...best.values()];
 }
@@ -965,8 +974,15 @@ function settle(indices, none = "Not available now.") {
   }
 }
 
+/** The action that would pay, where the same thing is offered at another price as well. */
+function priced(s, i) {
+  const { label, pays } = s.options[i];
+  return offered.some((j) => s.options[j].label === label && s.options[j].pays !== pays) ? `${pays} action` : "";
+}
+
 /** What to ask when a click could mean several things. */
 function askWhich(s) {
+  if (offered.every((i) => priced(s, i) && s.options[i].label === s.options[offered[0]].label)) return "Which action pays for it?";
   const arms = new Set(offered.map((i) => s.options[i].weapon));
   return arms.size > 1 ? "Which weapon?" : "Which way?";
 }
@@ -1064,7 +1080,7 @@ function renderBar(s) {
     choices = {
       prompt: askWhich(s),
       answers: offered.map((i) => ({
-        label: s.options[i].label + odds(s.options[i]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
+        label: s.options[i].label + (priced(s, i) && `, ${priced(s, i)}`) + odds(s.options[i]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
       })),
     };
   }
@@ -1945,10 +1961,10 @@ function pick([x, y]) {
     // to live only inside the label ("move to (3, 4)") and at `path[-1]`, so
     // this could not be written without parsing prose.
     const kind = MOVE_MODES[aiming];
-    const option = (state.options || []).find(
-      (o) => o.kind === kind && o.dest && o.dest[0] === x && o.dest[1] === y,
-    );
-    if (!option) {
+    const ways = distinct((state.options || []).flatMap(
+      (o, i) => (o.kind === kind && o.dest && o.dest[0] === x && o.dest[1] === y ? [i] : []),
+    ));
+    if (!ways.length) {
       say(
         aiming === "shift"
           ? "A shift is one square, and not onto somebody else."
@@ -1957,8 +1973,8 @@ function pick([x, y]) {
       );
       return;
     }
-    if (freeform) aimAt(square, null, aiming);
-    else act(state.current, option.index);
+    if (freeform && ways.length === 1) aimAt(square, null, aiming);
+    else settle(ways);
     return;
   }
   if (typeof aiming === "object") {
