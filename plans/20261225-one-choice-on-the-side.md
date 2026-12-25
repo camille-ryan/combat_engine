@@ -69,9 +69,12 @@ All three must hold:
      moment where that is under 1 point is left out: nothing is left to decide there.
      Without this, days made up with nothing in them passed 10 times in 100, not 5.
 
-**Failed** is any of these not holding. If 1 or 2 fails, no other number is used. If only 3
-fails, the average answer about the wizard stands, but learning choice by choice is out at
-this size, and I say how many plays it would need.
+**Failed** is any of these not holding. If 1 or 2 fails, no other number is used.
+
+**If only 3 fails, that means "too small to see at this size", and not "doesn't work".** The
+odds that it holds are about even, and that was said before the run. The average answer
+about the wizard stands, nothing is learned choice by choice from this run, and I say how
+many plays it would need.
 
 **Where the wizard should stand is a result, not a pass line.** The test can pass with
 "better", "worse" or "can't tell". Also shown, for each way: how often the wizard fell, how
