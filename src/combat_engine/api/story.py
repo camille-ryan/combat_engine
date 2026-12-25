@@ -169,7 +169,7 @@ def keep(story: Story, *, making: bool = False) -> None:
 
 
 _FIELDS = ("streaming", "lines", "notes", "god", "scripted", "over", "outcome",
-           "gathering", "by_hand")
+           "gathering", "by_hand", "by_hand_fights")
 
 
 def reopen(story_id: str, *,
@@ -183,7 +183,7 @@ def reopen(story_id: str, *,
         raw = json.loads((KEPT / f"{story_id}.json").read_text())
         story = Story(id=story_id, path=raw["path"], module=load(Path(raw["path"])),
                       campaign=saves.from_dict(raw["campaign"]),
-                      **{name: raw[name] for name in _FIELDS})
+                      **{name: raw[name] for name in _FIELDS if name in raw})
         if story.gathering and (raw["making"] or story.campaign.party.sheets):
             # Back to the question the inn was asking.
             story.told = len(story.lines)
@@ -567,6 +567,15 @@ def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
     story.gate.answer_free({"speech": speech, "doing": doing})
 
 
+def _fight_now(question: Any) -> dict[str, Any] | None:
+    """The fight the player has a place in: where to find it, and whether it is done."""
+    if question is None or question.kind != "fight":
+        return None
+    fight = SESSIONS.get(question.options[0]["id"])
+    return {"id": question.options[0]["id"],
+            "over": not isinstance(fight, StoryFight) or fight.over}
+
+
 def state(story: Story) -> dict[str, Any]:
     """What the page needs to draw. The hand-maintained wire contract."""
     # **`.scenes.get` rather than `.scene()`**, which is a bare dict index
@@ -599,6 +608,7 @@ def state(story: Story) -> dict[str, Any]:
         "rests": rests(story),
         "challenge": story.challenge,
         "moment": story.moment,
+        "fight": _fight_now(question),
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
             {"slot": question.chooser, "prompt": question.prompt,

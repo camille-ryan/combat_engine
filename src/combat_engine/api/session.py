@@ -550,6 +550,9 @@ class Session:
         finally:
             self._theirs = False
 
+    def settled(self) -> None:
+        """A single fight only moves inside a request. A story's does not. #2161."""
+
     def end_turn(self) -> None:
         try:
             self._advance()

@@ -104498,11 +104498,12 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
 
         kinds: list[str] = []
         for seed in range(1, 7):
-            if "opening" in kinds and len(set(kinds)) >= 2:
+            if {"opening", "trigger", "choose"} <= set(kinds):
                 break
             kinds += [k for k, _ in played("cellar", (0, 1, 2, 3), seed=seed)["kinds"]]
-        out.that("opening" in kinds and len(set(kinds)) >= 2,
-                 "the player is asked in other people's turns too", f"{sorted(set(kinds))}")
+        out.that({"opening", "trigger", "choose"} <= set(kinds),
+                 "the player is asked about openings, reactions and choices in a power",
+                 f"{sorted(set(kinds))}")
 
         half = played("cellar", (0,), stop=3)
         out.that(half["fight"].over and half["after"] is None
