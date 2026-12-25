@@ -104449,9 +104449,228 @@ def going_on_twice_plays_one_scene(out: Result) -> None:
              "and no rest is offered in the middle of it", f"{during['rests']}")
 
 
+def a_players_fight_is_told_plainly(out: Result) -> None:
+    """A strike offered on a hit says whom it hit and what they have left, and the last
+    line of a fight is the last blow, not a list of all that ends with it."""
+    from types import SimpleNamespace
+
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine import REGISTRY
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import EffectExpired, Event, Hit
+
+    strike, asked, vague, ended = "p12668", 0, [], []
+    over = 0
+    for seed in range(1, 5):
+        fight = Session.create(seed=seed, level=1, pcs=["fighter"] * 4)
+        for _ in range(400):
+            q = fight.gate.question
+            if q is not None:
+                now = fight.world.bus.log[-1]
+                if q.kind == "trigger" and strike in q.options and isinstance(now, Hit):
+                    asked += 1
+                    said = render.pending(fight)
+                    left = max(0, fight.world.need(now.target, Health).hp)
+                    want = (f"{fight.wire.label(now.target)}, {left} hit "
+                            f"point{'' if left == 1 else 's'} left")
+                    if said is None or not (
+                            said.prompt.startswith(f"Use {fight.wire.power(strike)}? You hit")
+                            and said.prompt.endswith(want)):
+                        vague.append((said and said.prompt, want))
+                fight.answer(0)
+                continue
+            if fight.encounter.finished or fight.current is None:
+                break
+            options, actor = fight.options(), fight.current
+            scores = [fight.policy.score(fight.world, fight.encounter, actor, o)
+                      for o in options]
+            fight.act(scores.index(max(scores)))
+        last: list[Event] = [e for e in fight.world.bus.log
+                if isinstance(e, EffectExpired) and e.why == "encounter over"]
+        over += bool(last)
+        if told := render.narrate_span(fight, last):
+            ended.append(told)
+    out.that(asked > 2 and not vague,
+             "a strike offered on a hit names the one hit, and what they have left",
+             f"{asked} asked, {vague[:2]}")
+    # Two triggers under one printed line are one line to a reader.
+    twins = [p for p in REGISTRY.values()
+             if len(lines := [t.text for t in p.triggers if t.text]) > len(set(lines))]
+    said = [(p, render._asks(fight, SimpleNamespace(
+        kind="trigger", options=[p.ref, ""], chooser=0,
+        prompt=", ".join(t.text for t in p.triggers if t.text)))) for p in twins]
+    again = [(p.ref, words) for p, words in said
+             if any(words.lower().count(fight.wire.in_text(t.text).lower()) > 1
+                    for t in p.triggers if t.text)]
+    out.that(bool(twins) and not again, "a line printed for two triggers is said once",
+             f"{len(twins)} such rows, {again[:1]}")
+    may = [render._asks(fight, SimpleNamespace(kind="may", options=[], chooser=0, prompt=p))
+           for p in ("mark it", "mark it?")]
+    out.that(may == ["Mark it?"] * 2, "a yes or no question reads as a question", str(may))
+    # What a conjured thing was holding ends after the thing itself has gone.
+    gone = [render.narrate_span(fight, [EffectExpired(actor=10**6, what=what, why="dismissed")])
+            for what in (strike, "zone")]
+    out.that(gone == [f"{fight.wire.power(strike)} ends", ""],
+             "what ends on a thing no longer there names no '?'", str(gone))
+    out.that(over > 0 and not ended,
+             "what ends only because the fight does is not told",
+             f"{over} fights over, {[e[:120] for e in ended[:1]]}")
+
+
+def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
+    """Before a player turns a thing in the room on somebody, the page names everybody
+    it would strike, friends first. #2165."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Question, Session
+    from combat_engine.engine.components import Side, Team
+    from combat_engine.story.seat import Way
+
+    fight = Session.create(seed=3, level=1, pcs=["fighter", "cleric", "rogue", "wizard"])
+    while fight.gate.busy:
+        fight.answer(0)
+    sides: dict[bool, list[int]] = {True: [], False: []}
+    for eid in fight.encounter.order:
+        sides[fight.world.need(eid, Side).team is Team.PC].append(eid)
+    friend, foes = sides[True][1], sides[False][:2]
+    names = {e: fight.wire.label(e) for e in (friend, *foes)}
+
+    def said(hits: tuple[int, ...]) -> str:
+        fight.gate.question = Question(
+            "way", sides[True][0], "", [Way("tip the brazier", "standard", hits=hits)])
+        asked = render.pending(fight)
+        fight.gate.question = None
+        return asked.answers[0].label if asked is not None else ""
+
+    both, none = said((*foes, friend)), said(())
+    out.that(both.endswith(f"It strikes your friends: {names[friend]}; "
+                           f"foes: {names[foes[0]]}, {names[foes[1]]}"),
+             "the page names whom it would strike, friends first", both)
+    out.that("your friends" not in said(tuple(foes)) and "strikes" not in none,
+             "and names no friend when none is in the way", f"{said(tuple(foes))} / {none}")
+
+
+def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
+    """The death of the player's last hero ends the story, for good. With the setting they
+    are asked whom to play now instead. With neither, the computer played on alone."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+
+    rooms = [{"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+              "doors": [{"to": "b", "says": "the red door"}, {"to": "c", "says": "the blue door"}]},
+             {"id": "b", "kind": "roleplay", "name": "B", "exits": ["c"]},
+             {"id": "c", "kind": "roleplay", "name": "C", "exits": []}]
+    step = wire.run_mod.step
+    nobody: Any = lambda _story: None  # noqa: E731
+
+    def played(dead: tuple[int, ...], humans: int = 1, then: str = "companion") -> Any:
+        """The story after a first room in which these heroes died."""
+        def deadly(campaign: Any, *args: Any, **kwargs: Any) -> Any:
+            made = step(campaign, *args, **kwargs)
+            for slot in dead:
+                campaign.party.sheets[slot].max_hp = 30
+                campaign.party.sheets[slot].hp = -30
+            campaign.bury()
+            if not campaign.party.sheets:  # as `run.step` ends it
+                campaign.scene, campaign.ended = "", "wiped"
+            return made
+
+        story = (wire.start(str(path), seed=5, god=True, on_death=then) if then
+                 else wire.start(str(path), seed=5, god=True))
+        story.campaign.control = ["human"] * humans + ["ai"] * (4 - humans)
+        with patch.object(wire.run_mod, "step", deadly):
+            wire.advance(story)
+            for _ in range(20):
+                now = wire.state(story)["asking"]
+                if now is None or now["kind"] != "say":
+                    break
+                wire.say(story, "I look around.", "")
+        return story
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "a", "scenes": rooms}))
+        story = played((0,))
+        living = [story.campaign.persona(i).name for i in range(len(story.campaign.party.sheets))]
+        first: dict[str, Any] = wire.state(story)["asking"] or {"kind": "", "options": []}
+        out.that(first["kind"] == "heir" and len(living) == 3
+                 and [o["name"] for o in first["options"]] == living,
+                 "a player whose hero is dead is asked whom of the living they play now",
+                 f"{first['kind']} {[o['name'] for o in first['options']]} {living}")
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        again = wire.state(story)["asking"]
+        out.that(first["kind"] == "heir" and again == first,
+                 "a restart asks the same again", str(again and again["kind"]))
+        if again is not None and again["kind"] == "heir":
+            app.say_story(story.id, app.Said(pick=1))
+        then = wire.state(story)
+        out.that([h["yours"] for h in then["heroes"]] == [False, True, False]
+                 and any(living[1] in line["text"] for line in story.lines[-1:]),
+                 "the one picked is theirs, and the story says so",
+                 f"{[h['yours'] for h in then['heroes']]} {story.lines[-1:]}")
+        out.that((then["asking"] or {}).get("kind") == "door",
+                 "and the story asks them which way to go", str(then["asking"]))
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(kept["campaign"]["control"].count("human") == 1 and not kept["bereft"],
+                 "and it is written down", f"{kept['campaign']['control']}")
+        for dead, humans, what in ((0,), 2, "with another hero of theirs alive"), (
+                (1,), 1, "when a companion dies"), ((0, 1, 2, 3), 1, "with nobody left alive"):
+            for how in ("companion", ""):
+                now = wire.state(played(dead, humans, how))
+                kind = (now["asking"] or {}).get("kind")
+                out.that(kind != "heir" and now["ended"] != "hero"
+                         and now["over"] == (len(dead) == 4),
+                         f"nothing of the kind {what}{'' if how else ', by default'}",
+                         f"{now['over']} {now['ended']} {kind}")
+
+        # Nothing said about it, the story is over, and stays so.
+        story = played((0,), then="")
+        now = wire.state(story)
+        out.that(now["over"] and now["ended"] == "hero" and now["asking"] is None
+                 and now["rests"] is None and len(now["heroes"]) == 3
+                 and "hero is dead" in story.lines[-1]["text"],
+                 "by default the death of the player's hero ends the story, and it says so",
+                 f"{now['over']} {now['ended']} {now['asking']} {story.lines[-1:]}")
+        before = len(story.lines)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(kept["over"] and kept["campaign"]["ended"] == "hero" and not kept["bereft"],
+                 "and the save says it is over", f"{kept['over']} {kept['campaign']['ended']}")
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        wire.advance(story)
+        now = wire.state(story)
+        out.that(now["over"] and now["ended"] == "hero" and now["asking"] is None
+                 and len(story.lines) == before,
+                 "opened again after a restart it is over, and nothing more is played",
+                 f"{now['over']} {now['ended']} {now['asking']} {len(story.lines)} {before}")
+
+        # Saves from before there was a choice: one with its hero, and one long without.
+        gone: tuple[int, ...]
+        for gone, ends in ((), False), ((0,), True):
+            story = played(gone)
+            where = wire.KEPT / f"{story.id}.json"
+            raw = json.loads(where.read_text())
+            del raw["on_death"], raw["bereft"]
+            where.write_text(json.dumps(raw))
+            del wire.STORIES[story.id]
+            now = wire.state(wire.reopen(story.id, director=nobody))
+            out.that(now["over"] == ends and (now["ended"] == "hero") == ends,
+                     "an older save " + ("without its player's hero is over"
+                                         if ends else "with its hero alive goes on"),
+                     f"{now['over']} {now['ended']}")
+
+
 def the_page_asks_which_door(out: Result) -> None:
     """A player is asked which way to go once a room is over, by what is seen of each
-    door. The room it leads to is not told. #1795."""
+    door. The room it leads to is not told, and a restart asks again. #1795, #2180."""
     import json
     import tempfile
     from pathlib import Path
@@ -104514,6 +104733,50 @@ def the_page_asks_which_door(out: Result) -> None:
     then = asked[1][1]["options"] if len(asked) > 1 else []
     out.that([o["back"] for o in then] == [False, True, True],
              "a door passed by is still offered, as one in a room further back", f"{then}")
+    # The server stops while the question waits. What is on disk is opened again.
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "room-a", "scenes": rooms}))
+
+        nobody: Any = lambda _story: None  # noqa: E731
+
+        def to_a_door(story: Any) -> dict[str, Any] | None:
+            for _ in range(30):
+                now = wire.state(story)["asking"]
+                if story.over or (now is not None and now["kind"] == "door"):
+                    return now
+                if now is None:
+                    wire.advance(story)
+                else:
+                    wire.say(story, "I look around.", "")
+            return None
+
+        # Straight away, before anything is played: what the player asked for is kept.
+        fresh = wire.start(str(path), seed=5, scripted=True, fights=True)
+        del wire.STORIES[fresh.id]
+        opened = wire.reopen(fresh.id, director=nobody)
+        out.that(opened.by_hand_fights and opened.scripted,
+                 "a story opened again after a restart still lets the player fight",
+                 f"{opened.by_hand_fights} {opened.scripted}")
+
+        before = wire.start(str(path), seed=5, god=True)
+        question = to_a_door(before)
+        del wire.STORIES[before.id]
+        after = wire.reopen(before.id, director=nobody)
+        same = wire.state(after)["asking"]
+        out.that(question is not None and same == question
+                 and after.campaign.visited == before.campaign.visited == ["room-a"]
+                 and [x["text"] for x in after.lines] == [x["text"] for x in before.lines],
+                 "after a restart the same question waits, and no room is played again",
+                 f"{question} {same} {after.campaign.visited}")
+        if same is not None:
+            wire.say(after, "", "", 2)
+            to_a_door(after)
+        out.that(after.campaign.visited[:2] == ["room-a", "room-d"],
+                 "and the party goes through the door picked", f"{after.campaign.visited}")
+
     alone, theirs = played([], mine=False)
     out.that(not alone and theirs.campaign.visited == [r["id"] for r in rooms],
              "with nobody to ask, the party goes the book's way",
@@ -151475,6 +151738,46 @@ def after_a_fight_the_standing_try_to_save_the_dying(out: Result) -> None:
     )
 
 
+def a_resist_line_prints_more_than_types_of_damage(out: Result) -> None:
+    """Resist all, a variable resistance, and insubstantial. #2083, #2202.
+
+    The import knew only the names of damage types and dropped the rest of the
+    line, so 119 monsters fought without a defence their cards print.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import DamageType as T
+
+    def taken(ref: str, *types: T) -> list[int]:
+        """What each blow of 40 takes off, one after the other."""
+        world = World(Grid(20, 20), Rng(1), Bus())
+        foe = loader.spawn(world, ref, (5, 5))
+        hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (9, 9))
+        health, got = world.need(foe, Health), []
+        for kind in types:
+            health.max_hp = health.hp = 400
+            deal_damage(world, hero, foe, 40, kind)
+            got.append(400 - health.hp)
+        return got
+
+    for ref, types, want, why in (
+        ("m884", (T.UNTYPED, T.FIRE), [35, 35], "resist 5 all is to every blow"),
+        ("m5615", (T.COLD, T.RADIANT), [25, 40], "resist 15 all except radiant"),
+        ("m194", (T.UNTYPED, T.FIRE, T.FIRE, T.COLD, T.COLD), [40, 40, 30, 40, 40],
+         "10 variable, once: to the first such type that lands, from the next blow on"),
+        ("m1745", (T.FIRE, T.FIRE, T.COLD, T.COLD, T.FIRE, T.ACID, T.ACID),
+         [40, 30, 40, 30, 40, 40, 40],
+         "twice: the second type takes the place of the first, and there is no third"),
+        ("m3436", (T.UNTYPED, T.FORCE), [20, 20], "insubstantial halves everything"),
+    ):
+        got = taken(ref, *types)
+        out.that(got == want, f"{ref}: {why}", f"{got} of 40 each")
+
+
 def a_dying_ally_can_be_stabilised_with_a_heal_check(out: Result) -> None:
     """The printed DC 15 Heal check, and the state it sets. #1074.
 
@@ -193031,6 +193334,18 @@ DRIVERS = {
         going_on_twice_plays_one_scene,
         "Continue pressed while a scene is played does nothing (#2163)",
     ),
+    "heir": (
+        a_player_goes_on_after_their_hero_dies,
+        "a dead hero ends their player's story, or by choice they play another (#2197, #2198)",
+    ),
+    "told_plainly": (
+        a_players_fight_is_told_plainly,
+        "a strike offered says on whom, and a fight ends on its last blow (#2161)",
+    ),
+    "strikes_whom": (
+        a_thrown_thing_says_whom_it_strikes,
+        "a thing turned on the foes says who else it would strike (#2165)",
+    ),
     "which_door": (
         the_page_asks_which_door,
         "the player picks which way to go, and is not told what is there (#1795)",
@@ -193806,6 +194121,10 @@ DRIVERS = {
     "rally": (
         after_a_fight_the_standing_try_to_save_the_dying,
         "after a fight the standing try to stabilise the dying (#1075)",
+    ),
+    "resist_line": (
+        a_resist_line_prints_more_than_types_of_damage,
+        "resist all, variable and insubstantial are laid as the line prints them (#2202)",
     ),
     "stabilise": (
         a_dying_ally_can_be_stabilised_with_a_heal_check,
