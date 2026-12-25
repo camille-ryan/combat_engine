@@ -1086,6 +1086,9 @@ Also set `difficulty` ({difficulty}) from how the page pitches the fight, or
 `xp` if it states a number outright. `terrain` takes only: {terrain}.
 `tactics` is the page's own guidance and is carried for the DM to read.
 
+**Aquatic terrain is a rule and not a mood: the whole fight is under water**, and
+everybody swims. Leave it out for a room with a pool, a stream or shallow water.
+
 **`objective`, only when the page states a goal other than winning the
 fight.** Leave it out otherwise -- most fights have none, and a scene with no
 objective is judged exactly as it always was. `kind` takes only:
@@ -1181,6 +1184,13 @@ and still rolls exactly as it always did.
 
 `on_success` and `on_failure` are scene ids. Leave both empty if the adventure
 carries on regardless.
+
+**A page that has somebody ask, listen or bargain first, and fight only if that
+goes wrong, is two scenes.** The talk is a skill challenge: `on_failure` is the
+fight, `exits` go past it, and `xp` is what the page prints for the encounter.
+What he gives a party that wins him over is the talk's `treasure`, not the
+fight's. `attack` is what the party does if it would rather fight: "draw your
+swords and rush him". Leave it out where the page does not let them.
 
 **A roleplay scene** -- this is where the adventure actually gets played, so
 it needs two things the page will give you if you look for them.

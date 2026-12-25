@@ -92,7 +92,10 @@ function rules(item) {
 function worn(place, yours) {
   const row = div("gear-place");
   row.dataset.place = place.id;
-  row.append(div("gear-where", place.label));
+  const where = div("gear-where", place.label);
+  // What it is under the magic: a longsword, scale armor.
+  if (place.sort) where.append(div("gear-sort", place.sort));
+  row.append(where);
   const what = div("gear-what");
   if (place.ref) {
     what.append(div("gear-name", called(place)), ...rules(place));
@@ -149,7 +152,10 @@ function drawFind(page) {
   };
   seek.addEventListener("input", sift);
   sift();
-  box.append(top, div("gear-note", `${page.says} The best for ${page.name} come first.`), bar, ...cards, none);
+  const better = page.items.some((item) => item.helps.includes(page.name));
+  const best = better ? `The best for ${page.name} come first.`
+    : `By the numbers nothing here beats what ${page.name} wears now, but it may do something new.`;
+  box.append(top, div("gear-note", `${page.says} ${best}`), bar, ...cards, none);
   shut.focus({ preventScroll: true });
 }
 
@@ -176,7 +182,18 @@ function draw(page) {
   const title = document.createElement("h3");
   title.textContent = "In the pack";
   pack.append(title, ...page.pack.map((i) => packed(i, page.yours)));
-  if (!page.pack.length) pack.append(div("gear-none", "Nothing to wear in here."));
+  if (!page.pack.length) pack.append(div("gear-none", "Nothing to wear in here. Magic things you find go in the pack, and you put them on here."));
+  if (page.others.length) {
+    const more = document.createElement("h3");
+    more.textContent = "Not worn";
+    pack.append(more, ...page.others.map((i) => {
+      const card = div(`gear-item${i.why_not ? " gear-not" : ""}`);
+      card.dataset.ref = i.ref;
+      card.append(div("gear-name", i.name + (i.count > 1 ? `, ${i.count} of them` : "")), ...rules(i));
+      card.append(i.why_not ? div("gear-why", i.why_not) : div("gear-where", "Use it in a fight."));
+      return card;
+    }));
+  }
   const both = div("gear-both");
   both.append(wearing, pack);
   box.append(top);

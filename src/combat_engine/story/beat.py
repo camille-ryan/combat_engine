@@ -850,9 +850,20 @@ def nearest(text: str, record: list[str]) -> list[str]:
     return [lines[-n] for s, n in sorted(scored, reverse=True)[:NEAREST] if s]
 
 
-def _sentence(text: str) -> str:
+def sentence(text: str) -> str:
     text = text.strip()
     return text[:1].upper() + text[1:] + ("" if text[-1:] in ".!?" else ".")
+
+
+_QUESTION = re.compile(
+    r"(?:is|are|was|were|do|does|did|has|have|can|could|will|would|how|why|what|who|where"
+    r"|when|which)\b", re.IGNORECASE)
+
+
+def deed(what: str) -> str:
+    """The first thing an affordance's words say somebody does, `""` if they only ask."""
+    return next((part for one in what.split(";") if (part := one.strip())
+                 and not _QUESTION.match(part)), "")
 
 
 def _besides(playing: Playing, beat: Beat) -> list[str]:
@@ -863,10 +874,10 @@ def _besides(playing: Playing, beat: Beat) -> list[str]:
         if not r.fact or r.exit:
             continue
         chosen = playing.affordance(r.affordance)
-        tried = chosen.what.split(";")[0].strip() if chosen else ""
+        tried = deed(chosen.what) if chosen else ""
         if tried and r.slot not in typed:
             out.append(f"{r.name} tries to {tried}.")
-        out.append(_sentence(r.fact))
+        out.append(sentence(r.fact))
     return out
 
 
@@ -1228,7 +1239,7 @@ _OWNS = ("the person asked", "something else")
 PUT_OFFS = (
     "Why do you want to know that?",
     "I will not talk about that here.",
-    "That is worth something to me. What would you do for it?",
+    "Let us speak of something else.",
     "I would rather not talk about that. It worries me.",
 )
 
@@ -2350,6 +2361,9 @@ class Director:
             # asked: what are you so afraid of? 38.
             lines = PUT_OFFS if any(self._fits(h, intent.speech)
                                     for h in npc.hides) else NOT_YET
+            # One not yet used here, while there is one: the same words twice sound canned.
+            used = {i.says for b in playing.beats for i in b.intents}
+            lines = [x for x in lines if x not in used] or lines
             return replace(intent, answered_by=npc.name, says=lines[
                 zlib.crc32(intent.wondered.encode()) % len(lines)])
         notes = [" ".join(n.split()) for n in re.findall(
@@ -2493,7 +2507,7 @@ class Director:
             # three in 40 were. #1917.
             # asked: how do you know where it is? 3.
             says = _from_page(npc.name, bare, intent.speech)
-        return replace(intent, says=_sentence(says), answered_by=npc.name)
+        return replace(intent, says=sentence(says), answered_by=npc.name)
 
     def _retell(self, who: str, intent: Intent) -> str:
         """The note itself, said aloud, when both answers were refused.

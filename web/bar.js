@@ -221,5 +221,6 @@ export function drawBar(host, options) {
     side.append(left, b);
     strip.appendChild(side);
   }
-  host.appendChild(strip);
+  // Under a question there is nothing to press, and an empty box looks broken.
+  if (strip.childElementCount) host.appendChild(strip);
 }

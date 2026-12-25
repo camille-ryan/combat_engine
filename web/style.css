@@ -32,8 +32,9 @@ body {
 header {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 1rem;
+  gap: 0.4rem 1rem;
   padding: 0.6rem 1rem;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
@@ -49,6 +50,9 @@ header h1 {
 
 .turn {
   font-weight: 700;
+}
+.turn, .meta {
+  white-space: nowrap;
 }
 .turn.yours {
   color: var(--good);
@@ -605,6 +609,13 @@ main {
   box-shadow: inset 0 0 0 2px var(--warn);
 }
 
+.ground-note {
+  margin: 0 0 0.5rem;
+  padding-left: 0.6rem;
+  border-left: 3px solid #3f86b5;
+  font-size: 0.85rem;
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -665,8 +676,10 @@ main {
 }
 
 .unit {
-  flex: 0 0 auto;
-  width: 4.6rem;
+  /* A big fight gets narrower ones, so that all are in sight. */
+  flex: 1 1 0;
+  min-width: 3rem;
+  max-width: 4.6rem;
   border: 1px solid var(--line);
   border-top: 3px solid var(--npc);
   border-radius: 4px;
@@ -1184,6 +1197,7 @@ main {
 }
 .effect {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: baseline;
   font-size: 0.74rem;
@@ -1209,6 +1223,12 @@ main {
   color: var(--ink-dim);
   white-space: nowrap;
   font-size: 0.68rem;
+}
+
+.effect-from {
+  flex: 1 0 100%;
+  color: var(--ink-dim);
+  font-size: 0.66rem;
 }
 
 .card-note {
@@ -1634,18 +1654,36 @@ body.tabletop:not(.replay-page) main {
 
 .asking { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
 .asking label { flex: 1 0 100%; }
+.asking input, .settings-panel select, .settings-panel input[type="number"], .next-adventure select,
+.asking button, .advance, .settings-buttons button, .next-adventure button {
+  padding: .4rem .8rem; font: inherit; color: var(--ink); background: var(--panel-2);
+  border: 1px solid var(--line); border-radius: 5px;
+}
+.asking button, .advance, .settings-buttons button, .next-adventure button { cursor: pointer; }
+.asking button:hover, .advance:hover, .settings-buttons button:hover,
+.next-adventure button:hover { border-color: var(--pc); }
+#send, .advance, #start, #play-on { background: #2f5d3f; border-color: #4f8f63; }
 .moment { flex: 1 0 100%; margin: 0; font-style: italic; }
 .asking input { flex: 1; min-width: 12rem; padding: .4rem; }
 .waiting { opacity: .6; font-style: italic; margin: .5rem 0; }
 .over { font-weight: bold; margin: .5rem 0; }
-.rests { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
+.rests { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: .5rem; margin: .5rem 0; }
 .rests[hidden] { display: none; }
-.rest-why { font-size: .85rem; }
+.rest-why, .rest-gives { font-size: .85rem; }
+.rest-gives { opacity: .7; }
+.rest-raise { grid-column: 1 / -1; justify-self: start; }
 .next-adventure { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .next-adventure[hidden] { display: none; }
 .next-adventure .settings-note { flex-basis: 100%; margin-left: 0; }
 .settings-panel { border: 1px solid #444; padding: 1rem; margin: 1rem 0; }
 .settings-panel label { display: block; margin: .4rem 0; }
+.kept-list { display: grid; gap: .4rem; max-height: 17rem; overflow-y: auto; }
+.kept-list a {
+  display: grid; gap: .15rem; padding: .5rem .8rem; color: var(--ink); text-decoration: none;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
+}
+.kept-list a:hover, .kept-list a:focus-visible { border-color: var(--pc); }
+.kept-list span { font-size: .85rem; opacity: .75; }
 .settings-note { opacity: .7; font-size: .8rem; margin: .2rem 0 .8rem 1.4rem; }
 .settings-buttons { margin-top: .8rem; display: flex; gap: .5rem; }
 
@@ -1774,8 +1812,12 @@ body.tabletop:not(.replay-page) main {
 .list-toggle {
   display: none;
 }
+/* In a low window the page scrolls, and the bar with "End turn" stays in sight. */
 body.tabletop:not(.replay-page) .bar {
   display: block;
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
   margin-top: 0.4rem;
 }
 body.tabletop:not(.replay-page) .list-toggle {
@@ -1905,6 +1947,13 @@ body.tabletop:not(.replay-page):not(.with-list) main {
 }
 body.tabletop:not(.replay-page) .table-stage {
   height: calc(100vh - 23.5rem);
+}
+/* Here the bar needs a second row. */
+@media (max-width: 1390px) {
+  body.tabletop:not(.replay-page) .table-stage {
+    height: calc(100vh - 28rem);
+    min-height: 20rem;
+  }
 }
 .list-toggle {
   margin-right: 1rem;
@@ -2182,6 +2231,7 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 #before-after .moved td:last-child { font-weight: 700; color: #a8d08a; }
 .story-bar { display: flex; align-items: center; gap: 0.8rem; margin: 0.4rem 0; padding: 0.5rem 1rem; color: #f1e7d3; background: #2e2620; border-radius: 8px; }
 .story-bar[hidden], .config[hidden] { display: none; }
+.config[hidden] + .gear { margin-left: auto; }
 .story-bar span { flex: 1; }
 .story-bar button { padding: 0.4rem 0.9rem; font: inherit; color: #f1e7d3; background: #55463a; border: 2px solid transparent; border-radius: 6px; cursor: pointer; }
 .story-bar button:hover, .story-bar button:focus-visible { border-color: #a89272; }
@@ -2189,6 +2239,7 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 
 /* ------------------------------------------------ what a hero wears (#2156) */
 .hero-gear { justify-self: start; padding: 0.1rem 0.6rem; font: inherit; color: inherit; background: #2e2620; border: 1px solid #7a6652; border-radius: 4px; cursor: pointer; }
+.hero-gear.hero-better { text-align: left; background: #3f6b2c; border-color: #7fae63; }
 .gear-box { width: min(56rem, 94vw); max-height: 88vh; padding: 1rem 1.2rem 1.4rem; overflow: auto; color: #f1e7d3; background: #2e2620; border: 1px solid #55463a; border-radius: 10px; }
 .gear-box::backdrop { background: rgb(0 0 0 / 0.6); }
 .gear-head { display: flex; justify-content: space-between; align-items: center; }
@@ -2202,6 +2253,7 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .gear-both { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; }
 .gear-place { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid #453a30; }
 .gear-where { font-size: 0.85rem; line-height: 1.4; opacity: 0.75; }
+.gear-sort { font-style: italic; }
 .gear-none { font-size: 0.9rem; opacity: 0.6; }
 .gear-name { font-weight: 700; }
 .gear-does { margin-top: 0.25rem; font-size: 0.85rem; line-height: 1.4; white-space: pre-line; }

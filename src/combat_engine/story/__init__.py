@@ -441,6 +441,9 @@ class Sheet:
     weak: int = 0
     #: How many magic items this hero was given, so that nobody gets them all.
     finds: int = 0
+    #: A spirit is in this hero, and this is what the players hear when it strikes.
+    #: Theirs to find out, so no page and no prompt may have it. #2029.
+    gripped: str = ""
     #: One-use items `chargen` **dealt** this character, `ref -> count`.
     #: Camille's ruling on `#1233`: two per generated character, random
     #: from any consumable.
@@ -466,11 +469,9 @@ class Sheet:
     #: a visible inventory wants. `Sheet.character` expands it to one entry
     #: per copy, which is what `Gear.carried` holds.
     #:
-    #: What this does **not** fix: `carried`'s own gap, that a potion a
-    #: module hands the party still cannot be drunk (`#935`). The two piles
-    #: want merging and that is a separate question -- `harvest` writes
-    #: this one back off the board, and it could not tell which pile a
-    #: survivor came from if both were fielded.
+    #: A found potion stays in `carried` and goes into a fight beside these.
+    #: The dealt ones are taken to go first, so `harvest` can tell which pile
+    #: is short. #2238.
     consumables: dict[str, int] = field(default_factory=dict)
     #: Alternative rewards, `ref -> the level it was gained at`. **Not in
     #: `carried`, and that separation is the whole point of the field.**
@@ -738,10 +739,20 @@ class Sheet:
             # refs where `Character.gear` holds whole `Magic` records.
             carried=tuple(
                 ref
-                for ref, count in sorted(self.consumables.items())
+                for ref, count in sorted(
+                    [*self.consumables.items(), *_one_use(self.carried).items()])
                 for _ in range(max(0, count))
             ),
         )
+
+
+def _one_use(carried: dict[str, int]) -> dict[str, int]:
+    """Which of what is in a pack is used up by using it: potions and the like."""
+    from combat_engine.db import game
+
+    return {ref: count for ref, count in carried.items() if count > 0 and game().execute(
+        "SELECT 1 FROM item WHERE ref = ? "
+        "AND category IN ('Consumable', 'Alchemical Item')", (ref,)).fetchone()}
 
 
 @dataclass
@@ -1450,10 +1461,20 @@ def harvest(world: World, party: Party) -> None:
         # simply be filed under `kit`.
         gear = world.get(eid, Gear)
         if gear is not None:
-            left: dict[str, int] = {}
-            for ref in gear.carried:
-                left[ref] = left.get(ref, 0) + 1
-            sheet.consumables = left
+            # Only what this hero came with: a holy symbol and an assassin's
+            # vials are dealt anew by every fight, and piled up. #2238.
+            dealt: dict[str, int] = {}
+            pack = _one_use(sheet.carried)
+            for ref in {*sheet.consumables, *pack}:
+                left = gear.carried.count(ref)
+                kept = min(pack.get(ref, 0), left)
+                if ref in pack:
+                    sheet.carried[ref] = kept
+                    if not kept:
+                        del sheet.carried[ref]
+                if rest := min(sheet.consumables.get(ref, 0), left - kept):
+                    dealt[ref] = rest
+            sheet.consumables = dealt
         health = world.get(eid, Health)
         if health is not None:
             sheet.hp = health.hp

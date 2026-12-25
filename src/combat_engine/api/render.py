@@ -41,8 +41,15 @@ from combat_engine.engine.dsl import (
     unmet_requirement,
 )
 from combat_engine.engine.durations import When
-from combat_engine.engine.events import Event
-from combat_engine.engine.movement import risk_along
+from combat_engine.engine.events import (
+    ConditionApplied,
+    Died,
+    Dropped,
+    Event,
+    PowerResolved,
+    PowerUsed,
+)
+from combat_engine.engine.movement import risk_along, swim_dc
 from combat_engine.engine.query import (
     alive,
     creatures,
@@ -51,19 +58,31 @@ from combat_engine.engine.query import (
     speed,
     squares,
 )
-from combat_engine.engine.types import ActionType, Condition, Defense, Usage
+from combat_engine.engine.types import ActionType, Condition, Defense, Relation, Usage
 from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
 from combat_engine.story.seat import Way
 
-from . import dto
+from . import dangers, dto
 from .mini import mini
 from .session import Session
-from .wire import Wire
+from .wire import Wire, printed_rules
 
 RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
+
+
+def _points(n: int) -> str:
+    return "point" if n == 1 else "points"
+
+
+def _squares(some: list) -> str:
+    return f"{len(some)} square{'' if len(some) == 1 else 's'}"
+
+
+def _wet(world: Any) -> bool:
+    return "aquatic" in getattr(world, "terrain", ())
 
 
 def _speed(world: Any, eid: int) -> int:
@@ -73,7 +92,7 @@ def _speed(world: Any, eid: int) -> int:
     the first: a roll can set off a hero's reaction, and there is nobody to ask. #2161.
     """
     mv = world.get(eid, Movement)
-    if (mv is not None and "aquatic" in getattr(world, "terrain", ())
+    if (mv is not None and _wet(world)
             and not mv.modes.get("swim") and mv.swim_round != world.round):
         return mv.speed
     return speed(world, eid)
@@ -172,10 +191,19 @@ def board(session: Session) -> dto.BoardDTO:
                 owner=wire.id(zone.owner),
                 squares=sorted(zone.squares),
                 label=wire.power(zone.label),
+                does=(session.dangers.get(zone.label)
+                      or printed_rules(zone.label.removesuffix(" aura"))),
+                made_of=session.made_of.get(zone.label, ""),
             )
             for eid, zone in world.each(Zone)
+        ] + [
+            dto.ZoneDTO(id=f"place_{n}", owner=None, squares=sorted(squares),
+                        label=what, does=how, made_of="task")
+            for n, (who, when, what, how, squares) in enumerate(session.places)
+            if (who, when) == (session.current, world.round)
         ],
         things=_things(session),
+        water=dangers.water(swim_dc(world)) if _wet(world) else "",
     )
 
 
@@ -275,6 +303,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         id=wire.id(eid) or str(eid),
         label=wire.label(eid),
         calling=wire.callings.get(wire.id(eid) or "", ""),
+        does=session.bars if eid in wire.built else "",
         side="pc" if side and side.team is Team.PC else "npc",
         square=pos.square,
         squares=sorted(pos.squares),
@@ -300,11 +329,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         ref=defence(world, eid, Defense.REF),
         will=defence(world, eid, Defense.WILL),
         conditions=[c.value for c in (conds.active if conds else [])],
-        effects=[
-            condition_dto(session, e)
-            for e in [*world.effects.of(eid), *world.effects.sustaining(eid)]
-            if not _armed_trait(e)
-        ],
+        effects=_effects(session, eid),
         traits=_traits(session, eid),
         is_current=eid == session.current,
         level=stats.level if stats else 1,
@@ -355,28 +380,78 @@ def _armed_trait(effect) -> bool:  # noqa: ANN001
     )
 
 
+#: What a bonus is to, in words. One with no line here is how a rule is wired up inside,
+#: not something to read: the row that gave it is named instead.
+_BONUS_TO = {
+    "attack": "to hit", "damage": "damage", "ac": "to Armor", "fort": "to Fortitude",
+    "ref": "to Reflex", "will": "to Will", "save": "to saving throws", "speed": "speed",
+    "reach": "reach", "range": "range", "skill": "to skill checks", "escape": "to escape",
+    "surge_value": "hit points from each healing surge", "resist": "resistance",
+    "temp_hp": "temporary hit points", "concealment": "cover from sight",
+}
+#: The same, for what somebody simply has.
+_HAS = {"darkvision": "sees in the dark", "unflankable": "cannot be flanked",
+        "ignore_cover": "ignores cover", "ignore_concealment": "ignores concealment"}
+_TIES = {Relation.GRANTS_CA_TO: "gives combat advantage to"}
+
+
+def _bonus(value: int, what: str) -> str:
+    if what in _HAS:
+        return _HAS[what]
+    if what.startswith(("immune to ", "ignore resist ")):
+        return what.replace("ignore resist", "ignores resistance to")
+    to = f"to {what[6:].capitalize()}" if what.startswith("skill:") else _BONUS_TO.get(what, "")
+    return f"{value:+d} {to}" if to else ""
+
+
 def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
     wire = session.wire
     bits = [c.value for c in effect.conditions]
     if effect.ongoing:
         bits.append(f"ongoing {effect.ongoing[0]} {effect.ongoing[1].value}")
-    for _eid, mod in effect.mods:
-        bits.append(f"{mod.value:+d} {mod.what}")
-    for kind, source, _target in effect.relations:
-        bits.append(f"{kind.value.replace('_', ' ')} {_name(session, source)}")
+    bits += [said for _eid, mod in effect.mods if (said := _bonus(mod.value, mod.what))]
+    ties: dict[Relation, list[str]] = {}
+    for kind, source, target in effect.relations:
+        # Some ties run from whoever bears it and some to them. Name the other one.
+        other = target if source == effect.owner else source
+        ties.setdefault(kind, []).append(_name(session, other))
+    for kind, names in ties.items():
+        whom = ", ".join(dict.fromkeys(names)) if len(names) < 4 else f"{len(names)} others"
+        bits.append(f"{_TIES.get(kind) or kind.value.replace('_', ' ')} {whom}")
     if effect.sustain_cost is not None:
         # Said plainly, because the rule here is not the printed one: this
         # keeps itself going unless the action it names goes elsewhere.
         bits.append(f"holds unless you spend your {effect.sustain_cost.value}")
+    label = effect.label.split()[0] if effect.label else ""
+    by = wire.power(label) if label else ""
+    if wire.show_names and by == label and get(label) is not None:
+        by = ""  # a class's own rule with no printed name
     return dto.ConditionDTO(
-        name=wire.power(effect.label) if effect.label else "effect",
-        text=", ".join(bits) or "-",
+        name=by,
+        text=", ".join(dict.fromkeys(bits)) or by or "something is at work here",
         duration=_duration_text(session, effect),
         source=wire.id(effect.source),
         ongoing=effect.ongoing[0] if effect.ongoing else 0,
         ongoing_type=effect.ongoing[1].value if effect.ongoing else None,
         save_ends=effect.when is When.SAVE_ENDS,
     )
+
+
+def _effects(session: Session, eid: int) -> list[dto.ConditionDTO]:
+    """What is on a creature. One rule that gives three bonuses is one line."""
+    out: list[dto.ConditionDTO] = []
+    for effect in (*session.world.effects.of(eid), *session.world.effects.sustaining(eid)):
+        if _armed_trait(effect):
+            continue
+        new = condition_dto(session, effect)
+        same = next((o for o in out if new.name and not (o.ongoing or new.ongoing)
+                     and (o.name, o.duration, o.source) == (new.name, new.duration, new.source)),
+                    None)
+        if same is None:
+            out.append(new)
+        elif new.text != new.name and new.text not in same.text:
+            same.text = new.text if same.text == same.name else f"{same.text}, {new.text}"
+    return out
 
 
 def _duration_text(session: Session, effect) -> str:  # noqa: ANN001
@@ -651,6 +726,7 @@ def _worn_base(owner: str, gear: Any) -> str:
 _KIND_WORDS = {
     "stand": "stand up",
     "end": "end turn",
+    "cow": "frighten a foe into giving up",
     "aid_attack": "aid an ally's attack",
     "aid_defence": "aid an ally's defence",
     "diversion": "create a diversion",
@@ -713,6 +789,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"take up {_weapon_word(session, actor, action.ref)}"
     if action.kind == "let_go":
         return f"drop {_weapon_word(session, actor, action.ref)}"
+    if action.kind == "hang_up":
+        return f"hang up {session.wire.power(action.ref)}, still lit"
     if action.kind == "sheathe":
         return f"put away {_weapon_word(session, actor, action.ref)}"
     if action.kind == "action_point":
@@ -1160,7 +1238,12 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
         else:
             free.append(square)
 
+    mv = world.get(actor, Movement)
+    # Only whoever has rolled this round: asking is not to roll. See `_speed`.
+    sank = (mv is not None and _wet(world) and not mv.modes.get("swim")
+            and mv.swim_round == world.round and not mv.swim_squares)
     return dto.MovementDTO(
+        why_not=f"{_name(session, actor)} could not swim this round" if sank else "",
         free=sorted(free),
         risky=sorted(risky),
         shift=sorted(shift),
@@ -1213,6 +1296,11 @@ def _strikes(session: Session, hits: tuple[int, ...]) -> str:
     return f". It strikes {'; '.join(said)}" if said else ""
 
 
+def one_thing(ways: list[Way]) -> bool:
+    """Whether these are one thing to do, by different skills."""
+    return len(ways) > 1 and len({way.what for way in ways}) == 1 and all(w.skill for w in ways)
+
+
 def _answer(session: Session, option: object) -> str:
     """An answer in words. A blank one is how the engine writes no to a reaction."""
     if option == "":
@@ -1221,7 +1309,13 @@ def _answer(session: Session, option: object) -> str:
         return "Yes" if option else "No"
     if isinstance(option, Way):
         roll = f", {option.skill.capitalize()}" if option.skill else ""
-        odds = f", works {round(option.odds * 100)} times in 100" if option.skill else ""
+        chance = round(option.odds * 100)
+        odds = "" if not option.skill else (
+            f", works {chance} times in 100" if chance else ", too hard: it almost never works")
+        q = session.gate.question
+        if q is not None and one_thing([w for w in q.options if isinstance(w, Way)]):
+            cost = "" if option.action == "free" else f", {option.action} action"
+            return f"{option.skill.capitalize()}{cost}{odds}{_strikes(session, option.hits)}"
         what = option.what[:1].upper() + option.what[1:]
         return f"{what} ({option.action} action{roll}{odds}){_strikes(session, option.hits)}"
     said = str(option)
@@ -1251,7 +1345,10 @@ def pending(session: Session) -> dto.PendingDTO | None:
                 dto.PendingAnswerDTO(index=i, label=f"{option}", squares=[option])
             )
         else:
-            answers.append(dto.PendingAnswerDTO(index=i, label=_answer(session, option)))
+            hits = option.hits if isinstance(option, Way) else ()
+            answers.append(dto.PendingAnswerDTO(
+                index=i, label=_answer(session, option),
+                shows=[sq for hit in hits for sq in squares_of(session, hit)]))
     return dto.PendingDTO(
         kind=q.kind,
         chooser=wire.id(q.chooser) or str(q.chooser),
@@ -1382,9 +1479,48 @@ SPAN_STARTS = {
 }  # fmt: skip
 
 
-def starts_span(event: Event) -> bool:
-    return event.kind in SPAN_STARTS
+#: Somebody's power, as (who, which).
+Whose = tuple[int, str]
 
+
+class Telling:
+    """Cuts the log into sentences, and knows whose power each goes on with.
+
+    A power can be broken into by another: a shield goes up between the roll and the
+    damage. What comes after is the first one's again, and has to say so, or the log reads
+    as if the shield did the damage.
+    """
+
+    def __init__(self) -> None:
+        self._span: list[Event] = []
+        #: The powers begun and not over, the innermost last.
+        self._open: list[Whose] = []
+        self._over = False
+        #: The power the sentence in hand goes on with, when it does not begin with one.
+        self._within: Whose | None = None
+
+    def close(self) -> tuple[list[Event], Whose | None]:
+        """The sentence in hand, which is over."""
+        said, self._span = self._span, []
+        return said, self._within
+
+    def add(self, event: Event) -> tuple[list[Event], Whose | None]:
+        """Take the next event. Returns the sentence it ends, empty if it ends none."""
+        starts = event.kind in SPAN_STARTS
+        done = self.close() if starts or self._over else ([], None)
+        if event.kind == "TurnStart":
+            self._open.clear()  # one that never said it was over
+        if not self._span:
+            self._within = self._open[-1] if self._open and not starts else None
+        self._over = False
+        self._span.append(event)
+        if isinstance(event, PowerUsed):
+            self._open.append((event.actor, event.power))
+        elif isinstance(event, PowerResolved) and (event.actor, event.power) in self._open:
+            while self._open.pop() != (event.actor, event.power):
+                pass
+            self._over = bool(self._open)
+        return done
 
 
 #: How a move reads, by the `kind_` every movement event carries. Walking
@@ -1416,12 +1552,22 @@ def _moved(d: dict) -> str:
     """
     return _MOVE_VERB.get(d.get("kind_", "walk") or "walk", "moves to")
 
-def _effect_name(wire: Wire, what: str) -> str:
+#: A class's edge over everybody who has not acted yet. It ends for each as they
+#: act, a line for every creature in the fight, and nobody was told it began.
+_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]")
+
+
+def _effect_name(session: Session, what: str) -> str:
     """The name of an effect, out of `Effect.__str__`, which is written for debugging.
 
     That reads `e7[<label> <what it does>, <how long>]`, and the label opens with the ref
     of the row that laid it, or a plain word for one no row did.
     """
+    wire = session.wire
+    # What a danger of the room leaves is under its name, which can be several words.
+    for floor in session.dangers:
+        if re.match(rf"e\d+\[{re.escape(floor)}\b", what):
+            return floor
     found = re.match(r"e\d+\[([^\s,\]]+)", what)
     if not found:
         return wire.in_text(what)
@@ -1431,7 +1577,7 @@ def _effect_name(wire: Wire, what: str) -> str:
     return wire.power(label)
 
 
-#: What the rules put on anything that falls. A gate has broken, and that is all.
+#: What the rules put on anything that falls, and so not worth a word of its own.
 _FALLEN = {"dead", "dying", "unconscious", "prone"}
 
 #: What a trait leaves in the log when it looked and had nothing to do.
@@ -1475,8 +1621,10 @@ def _whose(session: Session, eid: int | None) -> str:
     return possessive(_name(session, eid))
 
 
-def narrate_span(session: Session, events: list[Event]) -> str:
-    """One sentence for one thing that happened.
+def narrate_span(session: Session, events: list[Event],
+                 within: Whose | None = None) -> str:
+    """One sentence for one thing that happened. `within` is whose power goes on in it,
+    when something else came between.
 
     The page shows these and hides the raw event lines behind a checkbox, so
     this is the log a player actually reads. Composed from a span rather than
@@ -1489,11 +1637,31 @@ def narrate_span(session: Session, events: list[Event]) -> str:
         return ""
 
     lines: list[str] = []
+    fell = {e.actor for e in events if isinstance(e, Dropped | Died)}
+    # What answered the blow may have cut its line in two, with the fall in the first.
+    fell |= {e.target for e in events if isinstance(e, ConditionApplied)
+             and str(e.condition) in ("dead", "dying")}
+    died = {e.actor for e in events if isinstance(e, Died)}
+    #: Where in `lines` what each one took is told: where the first of it landed.
+    at: dict[int, int] = {}
     damage: dict[int, int] = {}
     less: dict[int, list[str]] = {}
+    # The dangerous floor that did it, or "" for anybody else.
+    by: dict[int, set[str]] = {}
+    shoved, far = (0, "", ""), 0
+    # How many lines about something ending come last. A roll and what came of it stay
+    # together, and what the roll used up is told after both.
+    ended = 0
+
+    def result(said: str) -> None:
+        lines.insert(len(lines) - ended, said)
+
     for event in events:
+        told = len(lines)
         d = event.wire()
         kind = event.kind
+        if event.cancelled and kind != "PowerUsed":
+            continue  # a push on what can't be moved: it did not happen
         if kind == "PowerUsed":
             if not _idle_trait(events):
                 lines.append(f"{_name(session, d['actor'])} uses {wire.power(d['power'])}")
@@ -1506,25 +1674,39 @@ def narrate_span(session: Session, events: list[Event]) -> str:
                 + (" with combat advantage" if d.get("advantage") else "")
             )
         elif kind == "Hit":
-            lines.append("critical hit!" if d.get("critical") else "hit")
+            result("critical hit!" if d.get("critical") else "hit")
         elif kind == "Miss":
-            lines.append("miss")
+            result("miss")
         elif kind == "DamageApplied" and d["amount"]:
+            if d["target"] not in at:
+                at[d["target"]] = len(lines)
+                lines.append("")
             damage[d["target"]] = damage.get(d["target"], 0) + d["amount"]
             less.setdefault(d["target"], []).append(_less(d))
+            floor = d.get("detail", "")
+            by.setdefault(d["target"], set()).add(floor if floor in session.dangers else "")
         elif kind in ("Healed", "TempHP") and d["amount"]:
             verb = "heals" if kind == "Healed" else "gains"
-            what = "" if kind == "Healed" else " temporary hit points"
+            what = "" if kind == "Healed" else f" temporary hit {_points(d['amount'])}"
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
         elif kind == "ConditionApplied" and not (
-                d["target"] in wire.built and d["condition"] in _FALLEN):
+                d["target"] in {*wire.built, *fell} and d["condition"] in _FALLEN):
             lines.append(f"{_name(session, d['target'])} is {d['condition']}")
         elif kind == "ForcedMove":
-            lines.append(f"{_name(session, d['target'])} is {_FORCED[d['how']]} {d['squares']}")
+            floor = d["power"] if d["power"] in session.dangers else ""
+            this = (d["target"], _FORCED[d["how"]], floor)
+            # Water carries a square at a time, and that is one ride.
+            if floor and this == shoved:
+                lines.pop()
+                far += d["squares"]
+            else:
+                shoved, far = this, d["squares"]
+            lines.append(f"{_name(session, d['target'])} is {_FORCED[d['how']]} {far}"
+                         + (f" by {floor}" if floor else ""))
         elif kind == "Bloodied":
             lines.append(f"{_name(session, d['actor'])} is "
                          + ("half broken" if d["actor"] in wire.built else "bloodied"))
-        elif kind == "Dropped":
+        elif kind == "Dropped" and (d["actor"] in wire.built or d["actor"] not in died):
             lines.append(f"{_name(session, d['actor'])} "
                          + ("breaks" if d["actor"] in wire.built else "goes down"))
         elif kind == "Died" and d["actor"] not in wire.built:
@@ -1534,8 +1716,10 @@ def narrate_span(session: Session, events: list[Event]) -> str:
                 f"{_name(session, d['actor'])} "
                 + ("saves" if d["saved"] else f"fails a save ({d['natural']})")
             )
-        elif kind == "ZoneCreated":
-            lines.append(f"{wire.power(d['label'])} covers {len(d['squares'])} squares")
+        # An aura goes where its owner goes: how many squares it has says nothing.
+        elif kind == "ZoneCreated" and d["label"] not in session.dangers and not (
+                (zone := session.world.get(d["zone"], Zone)) is not None and zone.aura):
+            lines.append(f"{wire.power(d['label'])} covers {_squares(d['squares'])}")
         elif kind == "MoveEnd":
             lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
@@ -1546,20 +1730,32 @@ def narrate_span(session: Session, events: list[Event]) -> str:
                 f"{_name(session, d['provoker'])}"
             )
         # Everything ends with the fight. Told, it buries the last blow.
-        elif kind == "EffectExpired" and d["why"] not in ("died", "encounter over"):
+        elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
+              and not _SLOW.search(d["what"])):
             # One hold can be several effects, all ending at once under one name.
-            who, what = _name(session, d["actor"]), _effect_name(wire, d["what"])
+            who, what = _name(session, d["actor"]), _effect_name(session, d["what"])
             # A conjured thing or a zone is off the board by now, and has no name left.
             line = f"{who}: {what} ends" if who != "?" else f"{what} ends"
             if line not in lines and line != "zone ends":
                 lines.append(line)
+                ended += 1
+                continue
+        if len(lines) > told and kind not in ("Hit", "Miss"):
+            ended = 0
 
     for who, amount in damage.items():
         # Several blows are told as one sum, and one blow's reason is not the sum's.
         whys = less[who]
         why = (whys[0] if len(whys) == 1 else
                "each halved: insubstantial" if all("insubstantial" in w for w in whys) else "")
-        lines.append(f"{_name(session, who)} takes {amount}" + (f" ({why})" if why else ""))
+        floor = next(iter(by[who])) if len(by[who]) == 1 else ""
+        lines[at[who]] = (f"{_name(session, who)} takes {amount}"
+                          + (f" from {floor}" if floor else "") + (f" ({why})" if why else ""))
+    if lines and within is not None:
+        whose, which = _name(session, within[0]), wire.power(within[1])
+        # A class's own rule can have no printed name, and its ref is no word to read.
+        nameless = wire.show_names and which == within[1]
+        lines.insert(0, f"{whose} goes on" + ("" if nameless else f" with {which}"))
     return ", ".join(lines)
 
 
@@ -1611,7 +1807,7 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "Healed":
         return f"{who('target')} heals {d['amount']}, now on {d['hp']}"
     if kind == "TempHP":
-        return f"{who('target')} gains {d['amount']} temporary hit points"
+        return f"{who('target')} gains {d['amount']} temporary hit {_points(d['amount'])}"
     if kind == "Bloodied":
         return f"{who('actor')} is bloodied"
     if kind == "Dropped":
@@ -1630,13 +1826,15 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "MoveEnd":
         return f"{who('actor')} {_moved(d)} {tuple(d['at'])}"
     if kind == "ForcedMove":
-        return f"{who('source')} {d['how']}s {who('target')} {d['squares']}"
+        if event.cancelled:
+            return f"{who('target')} is not moved"
+        return f"{who('target')} is {_FORCED[d['how']]} {d['squares']} by {who('source')}"
     if kind == "OpportunityWindow":
         return f"{who('actor')} gets an opportunity attack on {who('provoker')}"
     if kind == "ZoneCreated":
-        return f"{wire.power(d['label'])} covers {len(d['squares'])} squares"
+        return f"{wire.power(d['label'])} covers {_squares(d['squares'])}"
     if kind == "EffectExpired":
-        return f"{who('actor')}: {_effect_name(wire, d['what'])} ends ({wire.in_text(d['why'])})"
+        return f"{who('actor')}: {_effect_name(session, d['what'])} ends ({wire.in_text(d['why'])})"
     if kind == "Note":
         return wire.in_text(d.get("text", ""))
     return ""

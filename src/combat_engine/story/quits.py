@@ -17,8 +17,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-from combat_engine.engine import Ident, Side, Team
+from combat_engine.engine import Ident, Side, Team, skills
 from combat_engine.engine.cast import Cast
 from combat_engine.engine.components import Health, Position
 from combat_engine.engine.durations import When
@@ -27,9 +28,14 @@ from combat_engine.engine.events import AttackRolled, DamageApplied, TurnEnd
 from combat_engine.engine.grid import distance
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import alive, bloodied, can_act, combatants, is_
-from combat_engine.engine.types import Condition
+from combat_engine.engine.types import ActionType, Condition
 
 from .module import Quits, Until
+
+if TYPE_CHECKING:
+    from combat_engine.engine import Encounter
+
+    from .seat import Seat
 
 REF = "story:quits"
 
@@ -68,6 +74,8 @@ class Quitting:
     #: Of those, the ones that got away: the page's name, and the hit
     #: points each had. #2098, #2100.
     fled: dict[str, list[int]] = field(default_factory=dict)
+    #: Those a hero can talk into giving up, for as long as it is so.
+    listens: set[int] = field(default_factory=set)
     #: Had their one chance to give up.
     asked: set[int] = field(default_factory=set)
 
@@ -123,6 +131,9 @@ class Quitting:
                     eid in self.asked and eid not in self.running):
                 continue
             why = self._reason(eid, part)
+            if part.quits.talk is not None:
+                (self.listens.discard if why is None else self.listens.add)(eid)
+                continue
             # One about to run can still give up instead.
             if why is None or (eid in self.running and why.how == "runs"):
                 continue
@@ -149,6 +160,43 @@ class Quitting:
 
     def _who(self, eid: int) -> str:
         return self.world.need(eid, Ident).ref
+
+    def talk(self, encounter: Encounter, actor: int, seat: Seat | None) -> str:
+        """As a hero's turn starts: make one that listens give up. The skill
+        tried, or `""`. The computer only tries what is likely to work."""
+        world = self.world
+        for eid in sorted(self.listens):
+            part = world.get(eid, Part)
+            if (part is None or part.quits is None or part.quits.talk is None
+                    or not can_act(world, actor) or not alive(world, eid)
+                    or is_(world, eid, Condition.SURRENDERED)):
+                continue
+            talk = part.quits.talk
+            if (talk.unbloodied and bloodied(world, actor)) \
+                    or not encounter.can_spend(actor, ActionType.STANDARD):
+                continue
+            from .seat import Way
+
+            ways = [Way(talk.what, "standard", s, skills.modifier(world, actor, s), talk.dc)
+                    for s in talk.skills]
+            best = max(range(len(ways)), key=lambda i: ways[i].odds)
+            if seat is not None and seat.holds(actor):
+                got = seat.offer(actor, ways)
+            else:
+                got = best if ways[best].odds >= 0.5 else None
+            if got is None or not encounter.spend(
+                    actor, ActionType.STANDARD, purpose=f"talk:{ways[got].skill}"):
+                continue
+            skill = ways[got].skill
+            if skills.check(world, actor, skill, talk.dc, purpose="talk").success:
+                self.listens.discard(eid)
+                self.asked.add(eid)
+                self._yield(eid, part)
+            else:
+                self.say(f"{skill} DC {talk.dc} on {self._who(eid)}: failure",
+                         f"{part.name or 'It'} will not listen, and fights on.")
+            return skill
+        return ""
 
     def _yield(self, eid: int, part: Part) -> None:
         cast = Cast(self.world, eid, REF)

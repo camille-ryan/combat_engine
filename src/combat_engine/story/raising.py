@@ -54,6 +54,12 @@ def price() -> int:
     return int(row["component"].split()[0].replace(",", ""))
 
 
+def weak(name: str) -> str:
+    """What it leaves them with, for a player to read."""
+    return (f"{name} will be weak at first: 1 less on every roll to attack, to save or "
+            f"to use a skill, until the party has reached {WEAK_FOR} milestones.")
+
+
 def _packs(campaign: Campaign) -> list[Sheet]:
     """Whose purse and pack the party can reach: the living first, and then the
     dead, whose bodies they carry."""
@@ -99,9 +105,7 @@ def offers(campaign: Campaign) -> list[dict]:
             "price": price(),
             "purse": sum(s.coins for s in _packs(campaign)),
             "takes": "It takes a night, and uses up the scroll.",
-            "penalty": f"{one.name} will be weak at first: 1 less on every roll to "
-                       "attack, to save or to use a skill, until the party has "
-                       f"reached {WEAK_FOR} milestones.",
+            "penalty": weak(one.name),
             "missing": lacks, "ask": not lacks and not one.left,
         })
     return out

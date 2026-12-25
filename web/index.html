@@ -10,6 +10,8 @@
     <header>
       <h1>dnd4e</h1>
       <span id="turn" class="turn">Loading…</span>
+      <!-- While others' turns are acted out. -->
+      <button id="skip-ahead" type="button" hidden>Skip ahead</button>
       <span id="meta" class="meta"></span>
 
       <!-- The numbers that used to be constants in the source (#338). A small
@@ -131,6 +133,7 @@
           <label class="raw-toggle list-toggle" title="Show every option as a list, beside the table"><input id="show-list" type="checkbox" /> action list</label>
         </h2>
         <!-- `table.js` puts its canvas in here. Drag to pan, wheel to zoom. -->
+        <p id="water" class="ground-note" hidden></p>
         <div id="table" class="table-stage" hidden>
           <div class="table-tools">
             <button id="turn-left" type="button" title="Turn the table (Q)">&#8634;</button>

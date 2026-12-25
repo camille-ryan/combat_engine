@@ -375,6 +375,9 @@ class Campaign:
     due: dict[str, int] = field(default_factory=dict)
     #: The scene a broken rest put off, while what broke it is played.
     put_off: str = ""
+    #: The room the party was lying in, while the next to be played is one whose
+    #: creatures are coming to them there. `unquiet.Calls`.
+    called: str = ""
     #: The room just finished, while which door to take is still to be asked.
     #: `run.ways_on`, `run.take`. #2180.
     fork: str = ""
@@ -408,6 +411,8 @@ class Campaign:
     fled: dict[str, dict[str, list[int]]] = field(default_factory=dict)
     #: Fights won, by scene id. What makes a place safe to sleep in. #2030.
     won: list[str] = field(default_factory=list)
+    #: Skill challenges lost, by scene id: somebody inside knows by now. #2239.
+    lost: list[str] = field(default_factory=list)
     #: The party's standing marching order: a band per slot, and how far
     #: apart. Empty means the single column placement has always used, so
     #: a campaign saved before this plays exactly as it did. #994.
@@ -630,6 +635,7 @@ def to_dict(campaign: Campaign) -> dict:
         "unquiet": campaign.unquiet,
         "due": campaign.due,
         "put_off": campaign.put_off,
+        "called": campaign.called,
         "fork": campaign.fork,
         # **The one field that was missing, and it was the whole class above
         # rather than a near miss**: `without` was declared, read and written
@@ -657,6 +663,7 @@ def to_dict(campaign: Campaign) -> dict:
         "change": campaign.change,
         "looted": list(campaign.looted),
         "won": list(campaign.won),
+        "lost": list(campaign.lost),
         "drama": bool(campaign.drama),
         "aftermath": str(campaign.aftermath),
         "record": list(campaign.record),
@@ -763,6 +770,7 @@ def from_dict(raw: dict) -> Campaign:
         unquiet={str(k): dict(v) for k, v in (raw.get("unquiet") or {}).items()},
         due={str(k): int(v) for k, v in (raw.get("due") or {}).items()},
         put_off=str(raw.get("put_off", "")),
+        called=str(raw.get("called", "")),
         fork=str(raw.get("fork", "")),
         behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},
         harder={str(k): int(v) for k, v in (raw.get("harder") or {}).items()},
@@ -776,6 +784,7 @@ def from_dict(raw: dict) -> Campaign:
         change=float(raw.get("change", 0) or 0),
         looted=[str(p) for p in raw.get("looted", ()) or ()],
         won=[str(p) for p in raw.get("won", ()) or ()],
+        lost=[str(p) for p in raw.get("lost", ()) or ()],
         drama=bool(raw.get("drama", False)),
         aftermath=str(raw.get("aftermath", "")),
         record=[str(o) for o in raw.get("record", ())],
