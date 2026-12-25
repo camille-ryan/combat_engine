@@ -488,6 +488,8 @@ def _chooser(story: Story) -> challenge_mod.Chooser | None:
                   # What the hero would be doing, where the adventure says.
                   "does": (run.scene.attack if o.kind == challenge_mod.ATTACK
                            else run.scene.trying(o.skill).what),
+                  # What a helping skill's failure does, where it is not a miss.
+                  "miss": run.scene.trying(o.skill).miss,
                   "leads": campaign.persona(o.pick.slot).name,
                   # So the same choices after another check are another question.
                   "turn": len(run.attempts)} for slot, o in asked]
@@ -712,11 +714,13 @@ _ACTIONS = {"standard": "a standard action", "move": "a move action",
             "opportunity": "an opportunity action"}
 
 
-def _use(block: str) -> str:
-    """How often an item's power can be used, and what it takes."""
+def _use(block: str, once: bool) -> str:
+    """How often an item's power can be used, and what it takes. `once` is used up."""
     row = get(block)
     if row is None or (takes := _ACTIONS.get(row.action.value)) is None:
         return ""
+    if once:
+        return f"Works once, as {takes}."
     often = OFTEN[row.usage.value][0] if row.usage.value in OFTEN else str(row.usage)
     return f"{often[0].upper()}{often[1:]}, as {takes}."
 
@@ -725,10 +729,11 @@ def _told(ref: str, plus: int, level: int = 0) -> dict[str, Any]:
     """An item's name and what it does, for somebody who has not read the book: what the
     plus is for, how often its power works, its printed rules, what a critical hit adds.
     A line for a higher level than an item with this plus can have is left out."""
-    row = game().execute("SELECT crit, enh_to FROM item WHERE ref = ?", (ref,)).fetchone()
+    row = game().execute("SELECT crit, enh_to, category FROM item WHERE ref = ?", (ref,)).fetchone()
     top = level or game().execute(
         "SELECT MAX(level) AS top FROM item_step WHERE ref = ? AND COALESCE(plus, 0) = ?",
         (ref, plus)).fetchone()["top"] or 0
+    once = bool(row) and row["category"] in ("Consumable", "Alchemical Item")
     lines = []
     if plus and row and row["enh_to"] in _PLUS:
         lines.append(f"+{plus} {_PLUS[row['enh_to']]}.")
@@ -737,13 +742,17 @@ def _told(ref: str, plus: int, level: int = 0) -> dict[str, Any]:
             line for line in printed_rules(block).split("\n")
             if not (at := re.match(r"Level (\d+)", line)) or not top or int(at[1]) <= top)
         if printed:
-            lines.append(f"{_use(block)}\n{printed}".strip())
+            lines.append(f"{_use(block, once)}\n{printed}".strip())
     if row and row["crit"] and row["crit"] != "None":
         crit = row["crit"]
         if plus:
             crit = re.sub(r"\b1d(\d+) ([^+]*?) per plus", rf"{plus}d\1 \2", crit)
         lines.append(f"Critical hit: {crit}")
     return {"name": printed_name(ref) or ref, "does": lines}
+
+
+_FOUND = "Found on the way. A fight can't use it yet."
+_SCROLL = "It brings one dead hero back to life, between scenes."
 
 
 def _plain_gear(sheet: Any) -> dict[str, str]:
@@ -774,12 +783,20 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
                  "SELECT slot FROM item WHERE ref = ?", (item["ref"],)).fetchone()["slot"]],
              "goes": [{**way, "off": [printed_name(ref) or ref for ref in way["off"]]}
                       for way in item["goes"]]} for item in page["pack"]]
+    sheet = story.campaign.party.sheets[slot]
+    worn = {item["ref"] for item in page["pack"]}
+    # One-use things. Those dealt at the start work in a fight, those found do not yet. #2238.
+    others = [{"ref": ref, "count": count, **_told(ref, 0, sheet.level),
+               "why_not": why and _SCROLL if ref == raising.RITUAL else why}
+              for pile, why in ((sheet.consumables, ""), (sheet.carried, _FOUND))
+              for ref, count in sorted(pile.items()) if count and ref not in worn]
     who = story.campaign.persona(slot).name
     plain = _plain_gear(story.campaign.party.sheets[slot])
     return {
         "name": who[:1].upper() + who[1:],
         "yours": story.campaign.controls(slot) == "human",
         "pack": pack,
+        "others": others,
         "places": [{**told(place), "label": _WORN[place["id"]],
                     "sort": plain.get(place["id"], ""), "empty": _NONE.get(place["id"], "Nothing")}
                    for place in page["places"]]}

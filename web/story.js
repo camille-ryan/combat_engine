@@ -242,7 +242,9 @@ function trySays(o) {
   if (o.kind === "attack") return "The talk ends here, and a fight begins.";
   const does = {
     lead: "",
-    assist: "It only makes the next try easier, but a miss still counts.",
+    assist: `It only makes the next try easier, ${
+      { nothing: "and a miss costs nothing", harder: "and a miss makes that harder" }[o.miss]
+      || "but a miss still counts"}.`,
     together: "Everybody rolls, and enough of you must manage it.",
     help: "Makes their try easier. If you slip, you make it harder.",
   }[o.kind];

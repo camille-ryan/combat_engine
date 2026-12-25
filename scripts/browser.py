@@ -575,7 +575,11 @@ def _check_attack(page, check: Checks) -> None:  # noqa: ANN001
                 {"id": "a", "kind": "skill_challenge", "complexity": 1, "on_failure": "b",
                  "exits": ["c"], "attack": "draw your swords.",
                  "primary": [{"skill": "arcana", "dc": 9, "what": "speak of the seal"},
-                             {"skill": "bluff", "dc": 9, "what": "tell a tale"}]},
+                             {"skill": "bluff", "dc": 9, "what": "tell a tale"}],
+                 "secondary": [
+                     {"skill": "insight", "dc": 9, "what": "watch", "miss": "nothing"},
+                     {"skill": "nature", "dc": 9, "what": "look", "miss": "harder"},
+                     {"skill": "history", "dc": 9, "what": "recall"}]},
                 {"id": "b", "kind": "combat", "name": "The fight", "exits": ["c"],
                  "foes": [{"count": 1, "name": "x", "rank": "standard"}]},
                 {"id": "c", "kind": "roleplay", "exits": []}]}))
@@ -591,6 +595,11 @@ def _check_attack(page, check: Checks) -> None:  # noqa: ANN001
                    and all("times in 100" in s for s in says[:-1]),
                    "a talk that can become a fight has a button for it, with no odds on it",
                    str(says)[:300])
+        ends = {"Insight": "a miss costs nothing.", "Nature": "a miss makes that harder.",
+                "History": "a miss still counts."}
+        check.that(all(any(s.startswith(k) and s.endswith(e) for s in says)
+                       for k, e in ends.items()),
+                   "a skill that only helps says what a miss does", str(says)[:500])
         if not ways.count():
             return
         ways.last.click()
@@ -899,6 +908,12 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
         check.that(sorts == [p["sort"] for p in before["places"] if p["sort"]] and len(sorts) > 1
                    and "An implement is" in box.locator('[data-place="implement"]').inner_text(),
                    "it says what is under the magic, and what an implement is", str(sorts))
+        held = {i["ref"]: i["name"] for i in before["others"] if not i["why_not"]}
+        listed = ["".join(box.locator(f'.gear-item[data-ref="{r}"]').all_inner_texts())
+                  for r in held]
+        check.that(bool(held) and all(n in s and "Use it in a fight." in s
+                                      for n, s in zip(held.values(), listed, strict=True)),
+                   "what is used up in a fight is on the page too", str(listed)[:300])
         words = neck.inner_text() if neck.count() else ""
         now, then = item["goes"][0]["changes"]["Will"]
         check.that(old["name"] in worn.inner_text() and f"Takes off {old['name']}." in words

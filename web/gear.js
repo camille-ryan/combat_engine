@@ -183,6 +183,17 @@ function draw(page) {
   title.textContent = "In the pack";
   pack.append(title, ...page.pack.map((i) => packed(i, page.yours)));
   if (!page.pack.length) pack.append(div("gear-none", "Nothing to wear in here. Magic things you find go in the pack, and you put them on here."));
+  if (page.others.length) {
+    const more = document.createElement("h3");
+    more.textContent = "Not worn";
+    pack.append(more, ...page.others.map((i) => {
+      const card = div(`gear-item${i.why_not ? " gear-not" : ""}`);
+      card.dataset.ref = i.ref;
+      card.append(div("gear-name", i.name + (i.count > 1 ? `, ${i.count} of them` : "")), ...rules(i));
+      card.append(i.why_not ? div("gear-why", i.why_not) : div("gear-where", "Use it in a fight."));
+      return card;
+    }));
+  }
   const both = div("gear-both");
   both.append(wearing, pack);
   box.append(top);

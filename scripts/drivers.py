@@ -104951,7 +104951,7 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
     from combat_engine.api import story as wire
     from combat_engine.api.wire import names_enabled
     from combat_engine.db import game
-    from combat_engine.story import wear
+    from combat_engine.story import raising, wear
 
     def refused(call: Any) -> str:
         try:
@@ -104998,6 +104998,23 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
                  == [*sorts[0], ""] == ["Longsword", "", "Scale armor", "Heavy shield", ""]
                  and sorts[1] == ["", "Rod", "Leather armor", ""],
                  "and what sort of thing is under the magic", str(sorts))
+        potion = next(r["ref"] for r in game().execute(
+            "SELECT ref FROM item WHERE slot = 'consumable' ORDER BY ref"))
+        mine.carried |= {potion: 2, raising.RITUAL: 1}
+        had_ = dict(mine.consumables)
+        mine.consumables = {potion: 1, "i715": 1}
+        others = app.read_gear(story.id, 0)["others"]
+        oil = " ".join(next(i for i in others if i["ref"] == "i715")["does"])
+        out.that("Works once, as a standard action." in oil and "Once each day" not in oil
+                 and "Level 8" not in oil if names_enabled() else True,
+                 "it says it works once, and nothing of levels above the hero's", oil)
+        both = [(i["ref"], i["count"], i["why_not"][:5]) for i in others if i["ref"] != "i715"]
+        mine.consumables = had_
+        del mine.carried[potion], mine.carried[raising.RITUAL]
+        out.that(both[0] == (potion, 1, "") and sorted(both[1:]) == sorted(
+                     [(potion, 2, "Found"), (raising.RITUAL, 1, "It br")]),
+                 "a potion is on the page: one to use in a fight, and found ones that "
+                 "can't be used yet", str(both))
         goes = pack[neck]["goes"][0]
         out.that(goes["off"] == [places["neck"]["name"]]
                  and goes["changes"].get("Will", (0, 0))[1]
@@ -144541,6 +144558,9 @@ def the_page_offers_the_fight_in_a_talk_once(out: Result) -> None:
             "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
                 {"id": "a", "kind": "skill_challenge", "complexity": 1, "on_failure": "b",
                  "exits": ["c"], **({"attack": attack} if attack else {}),
+                 "secondary": [{"skill": "insight", "dc": 1, "miss": "nothing",
+                                "what": "watch his face"},
+                               {"skill": "nature", "dc": 1, "what": "look about"}],
                  "primary": [{"skill": "arcana", "dc": 1, "what": "speak of the seal"},
                              {"skill": "bluff", "dc": 1, "what": "tell a tale"}]},
                 {"id": "b", "kind": "combat", "exits": ["c"], "foes": [
@@ -144565,6 +144585,9 @@ def the_page_offers_the_fight_in_a_talk_once(out: Result) -> None:
              str(kinds))
     out.that(shown[-1]["does"] == "draw your swords" and shown[0]["does"] == "speak of the seal",
              "each says what is done", f"{shown[0]} {shown[-1]}")
+    miss = {o["ref"]: o["miss"] for o in shown if o["kind"] == "assist"}
+    out.that(miss == {"insight": "nothing", "nature": ""},
+             "and what a helping skill's failure costs", str(miss))
     out.that(went == (1, "b"), "pressing it ends the talk at once, and the fight is next",
              str(went))
     plain, _ = played("")
