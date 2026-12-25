@@ -152291,6 +152291,22 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
              "and on top of what it does at once")
     out.that(cost(fire, harm=enter, dice="") == 0, "a zone that hurts nobody costs nothing")
 
+    # Three squares of it. One is beside where it stands, and all three beside (6, 7).
+    zone.squares = frozenset({fire, past, (6, 8)})
+    heat = Harm(("enter", "end"), near=2)
+    two = T.risked(world, me, 2.0)
+    out.that(same(cost((8, 5), harm=heat), 0) and same(cost((6, 9), harm=heat), 0),
+             "ending beside one square of it costs as much as beside another")
+    out.that(same(cost((10, 9), harm=heat), -two),
+             "**and walking off from beside it saves that**", f"{two:.2f}")
+    out.that(same(cost((6, 7), harm=heat), T.risked(world, me, 6.0) - two),
+             "**each of its squares beside you is counted**")
+    out.that(same(cost(fire, harm=heat), one),
+             "and standing in one with another beside costs both")
+    out.that(cost((6, 7), harm=Harm(("enter", "end"))) == 0,
+             "one that only burns inside costs nothing beside it")
+    zone.squares = frozenset({fire})
+
     moving = world.need(me, Movement)
     was, moving.using = moving.using, "fly"
     out.that(cost(past, fire, past, harm=enter) == 0 and same(cost(fire, harm=enter), one),

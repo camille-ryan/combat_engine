@@ -231,7 +231,7 @@ from combat_engine.engine.actions import Action
 from combat_engine.engine.components import Budget, Health, Movement, Position, Side
 from combat_engine.engine.dsl import get, keywords_of
 from combat_engine.engine.events import Event, OpportunityWindow
-from combat_engine.engine.grid import distance
+from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.query import (
     alive,
     creatures,
@@ -1499,9 +1499,12 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
     return worst
 
 
-def _burning(world: Any, actor: int) -> list[tuple[frozenset[Any], tuple[str, ...], float]]:
+def _burning(
+    world: Any, actor: int
+) -> list[tuple[frozenset[Any], tuple[str, ...], float, tuple[float, ...]]]:
     """The room's own dangers this creature knows of and is not spared by: where each
-    is, when it strikes, and what one strike costs. #2153.
+    is, when it strikes, what one strike costs, and what ending a turn beside it costs
+    by how many of its squares are there. #2153, #1998.
 
     In hit points of its own output, like a found trap: the printed damage by its
     chance to hit, and what it leaves: the turns lost, and being easier to hit.
@@ -1540,7 +1543,10 @@ def _burning(world: Any, actor: int) -> list[tuple[frozenset[Any], tuple[str, ..
         if harm.attack is not None and harm.against is not None:
             need = defence(world, actor, harm.against) - harm.attack
             cost *= min(0.95, max(0.05, (21 - need) / 20))
-        out.append((frozenset(zone.squares), harm.when, cost))
+        beside = tuple(
+            T.risked(world, actor, T.after_defences(world, actor, kinds, float(n * harm.near)))
+            for n in range(1, len(zone.squares) + 1)) if harm.near else ()
+        out.append((frozenset(zone.squares), harm.when, cost, (0.0, *beside)))
     return out
 
 
@@ -1564,13 +1570,17 @@ def _walk_burns(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     over = moving is not None and moving.using == "fly"
     route = [dest] if over else [*path, dest]
     total = 0.0
-    for where, when, cost in dangers:
+    for where, when, cost, beside in dangers:
         was, now = bool(stood(here) & where), bool(stood(dest) & where)
         steps = [was, *(bool(stood(sq) & where) for sq in route)]
         entered = any(b and not a for a, b in pairwise(steps))
         struck = ("enter" in when and entered) or ("end" in when and now)
         total += cost * (struck + ("start" in when and now)
                          - ("end" in when and was) - ("start" in when and was))
+        if len(beside) > 1:
+            by = [len((spread(frozenset(at), 1) - at) & where)
+                  for at in (stood(dest), stood(here))]
+            total += beside[by[0]] - beside[by[1]]
     return total
 
 
