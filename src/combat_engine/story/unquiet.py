@@ -17,6 +17,16 @@ DIE = 20
 
 
 @dataclass(frozen=True)
+class Grips:
+    """A spirit that gets into a hero, and strikes at a friend through them."""
+
+    #: Its bonus against Will.
+    attack: int
+    #: What the players hear when it strikes, and not a word before that.
+    says: str
+
+
+@dataclass(frozen=True)
 class Event:
     """One line of the table, from `least` up to where the next begins."""
 
@@ -24,6 +34,8 @@ class Event:
     says: str
     #: Played there and then. It has no exits: the party goes on as it was.
     scene: str = ""
+    #: Something tries to get into the hero with the lowest Will.
+    grips: Grips | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +90,15 @@ def throw(
     return event, got
 
 
+def _read_grips(raw: Any, at: str, problems: list[str]) -> Grips | None:
+    if not isinstance(raw, dict) or set(raw) != {"attack", "says"} \
+            or type(raw["attack"]) is not int or not str(raw["says"]).strip():
+        problems.append(f"{at}: 'grips' is its 'attack' against Will, and what it "
+                        "'says' when it strikes")
+        return None
+    return Grips(raw["attack"], str(raw["says"]).strip())
+
+
 def read(raw: Any, where: str, problems: list[str]) -> Unquiet | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: must be an object")
@@ -96,7 +117,9 @@ def read(raw: Any, where: str, problems: list[str]) -> Unquiet | None:
         elif least in {e.least for e in events}:
             problems.append(f"{at}: two events start at {least}")
         else:
-            events.append(Event(least, says, str(one.get("scene", "")).strip()))
+            events.append(Event(least, says, str(one.get("scene", "")).strip(),
+                                _read_grips(one["grips"], at, problems)
+                                if "grips" in one else None))
     add, places = raw.get("add", 0), raw.get("where") or ()
     if type(add) is not int or add < 0:
         problems.append(f"{where}: 'add' is a whole number")

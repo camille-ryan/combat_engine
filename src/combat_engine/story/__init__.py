@@ -441,6 +441,9 @@ class Sheet:
     weak: int = 0
     #: How many magic items this hero was given, so that nobody gets them all.
     finds: int = 0
+    #: A spirit is in this hero, and this is what the players hear when it strikes.
+    #: Theirs to find out, so no page and no prompt may have it. #2029.
+    gripped: str = ""
     #: One-use items `chargen` **dealt** this character, `ref -> count`.
     #: Camille's ruling on `#1233`: two per generated character, random
     #: from any consumable.

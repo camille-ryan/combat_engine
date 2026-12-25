@@ -99,6 +99,7 @@ from . import danger as danger_mod
 from . import deadline as deadline_mod
 from . import doors as doors_mod
 from . import formation as formation_mod
+from . import grip as grip_mod
 from . import table as table_mod
 from . import thrown as thrown_mod
 from . import unquiet as unquiet_mod
@@ -509,6 +510,7 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
     for sheet in party.sheets:
         sheet.withheld.clear()
         sheet.kept_back.clear()
+        sheet.gripped = ""
     party.rest(extended=True)
     return replace(
         campaign,
@@ -1302,7 +1304,8 @@ def _fight(
     obstacle_open: set[int] = set()
     #: How many of a skill's `throws` are used up.
     loose: dict[str, int] = {}
-    if scene.in_combat_challenge or scene.obstacles or scene.sway or scene.aid:
+    if scene.in_combat_challenge or scene.obstacles or scene.sway or scene.aid \
+            or any(s.gripped for s in campaign.party.sheets):
         # **One table for both mechanisms.** `borrow` maps the party's
         # sheets onto board eids and both need that mapping; borrowing
         # twice would be two tables disagreeing about one board.
@@ -1314,6 +1317,9 @@ def _fight(
         scene.aid, floor.eids, lambda line, shown: step.say(line, "scene", shown),
         name=lambda eid: _who(campaign, floor.eids.index(eid)),
         seat=seat) if scene.aid and floor else None
+    gripped = grip_mod.watch(
+        world, campaign.party, floor.eids, lambda line, shown: step.say(line, "scene", shown),
+        name=lambda eid: _who(campaign, floor.eids.index(eid))) if floor else None
     if scene.in_combat_challenge:
         fighting = open_challenge(scene, party_level=module.party_level,
                                   **_owed(campaign, scene, step))
@@ -1375,6 +1381,8 @@ def _fight(
             swaying.go(world, actor)
         if aiding is not None:
             aiding.go(world, actor)
+        if gripped is not None:
+            gripped.go(world, actor)
         if not quitting.go(actor):
             part = world.get(actor, Part)
             if working is not None and part is not None:
@@ -5397,6 +5405,9 @@ def _broken(campaign: Campaign, module: Module, here: Scene, made: Step, *,
             if event is None:
                 break
             made.say(f"Threw {got}: the rest is broken.", "note", event.says)
+            if event.grips is not None:
+                grip_mod.take_hold(
+                    campaign, event.grips, seed_for(campaign, here, "grips"))
             if event.scene:
                 campaign.put_off, campaign.scene = campaign.scene, event.scene
                 campaign.wants_rest = "night" if night else ""

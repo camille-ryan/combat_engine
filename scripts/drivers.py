@@ -157691,9 +157691,9 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
             sheet.finds = int(n != 1)
         made = run_mod.step(one, page(level=7, of=["weapon", "implement"], rarity="Common"),
                             god=True, record=False, owe=True, picks=picks)
-        told.append(any("you may pick" in getattr(x, "shown", "") for x in made.lines))
+        heard.append(any("you may pick" in getattr(x, "shown", "") for x in made.lines))
         return one
-    told: list[bool] = []
+    heard: list[bool] = []
     byhand = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(found()))))
     ask = wear.waiting(byhand)
     off = found(picks=False)
@@ -157702,7 +157702,7 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
              and not byhand.party.sheets[1].carried and byhand.party.sheets[1].finds == 1
              and byhand.found >= treasure_mod.market_price(7)
              and not off.picks and off.party.sheets[1].carried
-             and not found(human=0).picks and told == [True, False, False],
+             and not found(human=0).picks and heard == [True, False, False],
              "a find the page leaves open waits for the player whose hero it goes to, also "
              "after saving; unasked for, or for a hero of the computer's, it does not",
              f"{ask}")
@@ -157818,6 +157818,166 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
     out.that(kit.get("implement") == best and {"armor", "neck"} <= set(kit),
              "one who found something at level 1 keeps it, and is dealt the rest at 2",
              f"{kit}")
+
+
+def a_spirit_strikes_through_a_hero(out: Result) -> None:
+    """`Event.grips`. #2029.
+
+    From one printed page: while the party rests, a spirit attacks the hero with the
+    lowest Will. If it hits, then the next time that hero is bloodied they make a basic
+    attack against a random friend on their next turn, and the spirit is gone. The
+    player is not told that it is there.
+    """
+    import json as js
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.events import AttackDeclared
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Defense
+    from combat_engine.story import Party, field_encounter, fielded
+    from combat_engine.story import grip as grip_mod
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+    from combat_engine.story import table as table_mod
+
+    names, cry = ["fighter", "cleric", "rogue", "wizard"], "A strange war cry."
+
+    def built(attack: int = 90, foes: int = 1, grips: Any = None) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "exits": ["b"]},
+                {"id": "b", "kind": "combat", "brief": "b", "exits": [], "xp": 9000,
+                 "foes": [{"refs": ["m194"], "count": foes}]}],
+            "unquiet": [{"where": ["a"], "events": [{
+                "least": 2, "says": "It is cold.",
+                "grips": {"attack": attack, "says": cry} | (grips or {})}]}]}, Path("p"))
+
+    def slept(m: Any, seed: int) -> tuple[Any, list]:
+        c = save_mod.Campaign(module="p", seed=seed, scene="a",
+                              party=Party.of(names, 4, seed=seed))
+        seen = [run_mod.step(c, m, record=False, god=True)]
+        for _ in range(9):
+            if c.unquiet.get("0", {}).get("done"):
+                break
+            seen.append(run_mod.rest(c, m))
+        return save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c)))), seen
+
+    # -- who, and that nobody hears of it -----------------------------------
+    nights = [slept(built(), seed) for seed in range(1, 9)]
+    lowest = []
+    for c, _ in nights:
+        wills = [defence(*fielded(s.character), Defense.WILL) for s in c.party.sheets]
+        lowest.append([will == min(wills) for will in wills])
+    who = [[bool(s.gripped) for s in c.party.sheets] for c, _ in nights]
+    told = " ".join([str(x) + getattr(x, "shown", "") for _, seen in nights
+                     for made in seen for x in (*made.lines, *made.notes)]).lower()
+    out.that(all(sum(w) == 1 and low[w.index(True)] for w, low in zip(who, lowest, strict=True)),
+             "it gets into one hero, with the lowest Will, and a saved game knows",
+             f"{who[:3]}")
+    out.that("it is cold" in told and "spirit" not in told and "war cry" not in told
+             and "will" not in told.split(), "and nobody is told that it did", "")
+    c = nights[0][0]
+    low = min(defence(*fielded(s.character), Defense.WILL) for s in c.party.sheets)
+    took = 0
+    for seed in range(400):
+        for sheet in c.party.sheets:
+            sheet.gripped = ""
+        grip_mod.take_hold(c, built(low - 11).unquiet[0].events[0].grips, seed)
+        took += any(s.gripped for s in c.party.sheets)
+    out.that(0.43 < took / 400 < 0.57, "its attack is rolled: 11 or more is needed here, "
+             "and it hits half the time", f"{took} of 400")
+
+    # -- on a board ---------------------------------------------------------
+    def board(near: bool = True) -> tuple:
+        party = Party.of(names, 4, seed=2)
+        party.sheets[0].gripped = cry
+        enc = Encounter(field_encounter(2, 4, party=party, enemies=["m194"]).world)
+        enc.start()
+        eids = table_mod.borrow(enc.world, enc, party).eids
+        for n, eid in enumerate(eids):
+            place(enc.world, eid, (n + 1, 1) if near or not n else (n + 1, 18))
+        said: list[str] = []
+        struck: list[tuple[int, int]] = []
+        enc.world.bus.on(AttackDeclared, lambda ev: struck.append((ev.attacker, ev.target)))
+        held = grip_mod.watch(enc.world, party, eids, lambda _a, b: said.append(b),
+                              name=lambda e: names[eids.index(e)])
+        assert held is not None
+        return party, enc.world, eids, said, struck, held
+
+    party, world, eids, said, struck, held = board()
+    fighter = eids[0]
+    held.go(world, fighter)
+    early = list(struck)
+    foe = next(e for e, side in world.each(Side) if side.team is Team.ENEMY)
+    health = world.need(fighter, Health)
+    deal_damage(world, foe, fighter, health.hp - health.max_hp // 2 + 1)
+    for other in eids[1:]:
+        held.go(world, other)
+    waits = list(struck)
+    held.go(world, fighter)
+    once = list(struck)
+    held.go(world, fighter)
+    out.that(not early and not waits and len(once) == 1 and once == struck
+             and once[0][0] == fighter and once[0][1] in eids[1:]
+             and len(said) == 1 and said[0].startswith(cry) and "fighter strikes at" in said[0]
+             and not party.sheets[0].gripped,
+             "once they are bloodied, on their own next turn, they strike at one friend, "
+             "and it is over", f"{said} {len(early)} {len(waits)} {len(struck)}")
+    hit, blows = set(), []
+    for turn in range(12):
+        party, world, eids, said, struck, held = board()
+        world.rng = Rng(turn)
+        held.ready.add(eids[0])
+        for n, eid in enumerate(eids[1:]):
+            place(world, eid, (2, n + 1) if n < 2 else (1, 2))
+        held.go(world, eids[0])
+        hit |= {eids.index(t) for _, t in struck}
+        blows.append(len(struck))
+    out.that(hit == {1, 2, 3} and blows == [1] * 12,
+             "whom they strike at is left to chance, and it is one of them", f"{hit} {blows}")
+    party, world, eids, said, struck, held = board()
+    health = world.need(eids[1], Health)
+    deal_damage(world, eids[0], eids[1], health.hp - health.max_hp // 2 + 1)
+    held.go(world, eids[1])
+    out.that(not struck and not said and party.sheets[0].gripped == cry,
+             "another hero who is bloodied does nothing", f"{struck}")
+    party, world, eids, said, struck, held = board(near=False)
+    gear = world.need(eids[0], Gear)
+    gear.weapons[:] = [w for w in gear.weapons if w in gear.melee]
+    held.ready.add(eids[0])
+    held.go(world, eids[0])
+    far = list(struck)
+    place(world, eids[2], (2, 1))
+    held.go(world, eids[0])
+    out.that(not far and [t for _, t in struck] == [eids[2]],
+             "with no friend in reach it waits", f"{far} {struck}")
+
+    # -- in play ------------------------------------------------------------
+    turned = 0
+    for seed in range(1, 7):
+        c = save_mod.Campaign(module="p", seed=seed, scene="b",
+                              party=Party.of(names, 4, seed=seed))
+        for sheet in c.party.sheets:
+            sheet.gripped = cry
+        made = run_mod.step(c, built(foes=6), record=False)
+        heard = sum(cry in getattr(x, "shown", "") for x in made.lines)
+        turned += heard
+        if heard != sum(not s.gripped for s in c.party.sheets) and len(c.party.sheets) == 4:
+            turned = -99
+    out.that(turned > 0, "and in a whole fight it happens too, and is told then", f"{turned}")
+
+    bad = []
+    for over in ({"attack": "7"}, {"says": " "}, {"more": 1}):
+        try:
+            built(grips=over)
+        except mod.ModuleError as why:
+            bad.append("'grips'" in str(why))
+    out.that(bad == [True] * 3, "and a spirit without its numbers or words is refused", "")
 
 
 def a_dead_hero_is_brought_back(out: Result) -> None:
@@ -197205,6 +197365,10 @@ DRIVERS = {
         "a clause keyed on a weapon speaks at `c.damage`, so it reaches"
         " every weapon power and not only the 2 of 34 rows that wrapped"
         " their damage (#954, #928)",
+    ),
+    "gripped": (
+        a_spirit_strikes_through_a_hero,
+        "a spirit that got into a hero strikes at a friend, once (#2029)",
     ),
     "raise_dead": (
         a_dead_hero_is_brought_back,
