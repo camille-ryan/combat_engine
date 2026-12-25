@@ -104423,6 +104423,77 @@ def going_on_twice_plays_one_scene(out: Result) -> None:
              "and no rest is offered in the middle of it", f"{during['rests']}")
 
 
+def the_page_asks_which_door(out: Result) -> None:
+    """A player is asked which way to go once a room is over, by what is seen of each
+    door. The room it leads to is not told. #1795."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+
+    ways = {"a": "bcd", "b": "a", "d": "ae"}
+    rooms = [{"id": f"room-{r}", "kind": "roleplay", "name": f"Secret {r}",
+              "exits": [f"room-{n}"] if n else [],
+              "doors": [{"to": f"room-{to}", "says": f"the {word} door in hall {i}"}
+                        for to, word in zip(ways.get(r, ""), ("red", "green", "blue"),
+                                            strict=False)]}
+             for i, (r, n) in enumerate(zip("abcde", ("b", "c", "d", "e", ""), strict=True))]
+
+    def played(picks: list[int], mine: bool = True) -> tuple[list, Any]:
+        """Every question about a door, and the story when it ended."""
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+                wire, "keep", lambda _story: None):
+            path = Path(tmp) / "module.json"
+            path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                        "start": "room-a", "scenes": rooms}))
+            story = wire.start(str(path), seed=5, god=True)
+            if not mine:
+                story.campaign.control = ["ai"] * len(story.campaign.control)
+            asked = []
+            for _ in range(60):
+                if story.over:
+                    break
+                now = wire.state(story)["asking"]
+                if now is None:
+                    wire.advance(story)
+                elif now["kind"] == "door":
+                    asked.append((story.campaign.scene, now))
+                    # One that is no door is asked again.
+                    wire.say(story, "", "", 99)
+                    again = wire.state(story)["asking"]
+                    if again != now:
+                        asked.append(("lost", again))
+                        break
+                    wire.say(story, "", "", picks.pop(0) if picks else 0)
+                else:
+                    wire.say(story, "I look around.", "")
+            return asked, story
+
+    asked, story = played([2])
+    first: dict[str, Any] = asked[0][1] if asked else {"options": []}
+    out.that([(o["says"], o["back"]) for o in first["options"]] == [
+                 ("the red door in hall 0", False), ("the green door in hall 0", False),
+                 ("the blue door in hall 0", False)],
+             "after a room the player is offered each door, by what is seen of it",
+             f"{first}")
+    out.that(bool(asked) and not any(
+                 w in json.dumps(q) for _, q in asked for w in ("room-", "Secret")),
+             "and is told nothing of what is behind it", f"{asked}")
+    out.that(story.campaign.visited[:2] == ["room-a", "room-d"]
+             and any("the blue door in hall 0" in line["text"] for line in story.lines),
+             "the party goes through the one picked, and the story says so",
+             f"{story.campaign.visited}")
+    then = asked[1][1]["options"] if len(asked) > 1 else []
+    out.that([o["back"] for o in then] == [False, True, True],
+             "a door passed by is still offered, as one in a room further back", f"{then}")
+    alone, theirs = played([], mine=False)
+    out.that(not alone and theirs.campaign.visited == [r["id"] for r in rooms],
+             "with nobody to ask, the party goes the book's way",
+             f"{alone} {theirs.campaign.visited}")
+
+
 def two_weapons_are_told_apart(out: Result) -> None:
     """Each way to shoot or throw says its weapon and its own odds, and so does the
     question asked outside the hero's turn. #2160."""
@@ -104597,11 +104668,15 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     Proved with a player who always picks what the computer would have. Then every
     event of the fight has to be the same, and anything that moved is a fault.
     """
+    import asyncio
+    import json
     from dataclasses import replace
     from unittest.mock import patch
 
+    from combat_engine.api import app as app_mod
     from combat_engine.api import render
     from combat_engine.api import seat as seat_mod
+    from combat_engine.api import session as session_mod
     from combat_engine.api import story as wire
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
@@ -104795,6 +104870,39 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             True, True, True, False],
                  "a no costs nothing, and a yes costs the action", f"{asks}"[-200:])
         wire.say(story, "", "", 1)
+
+        class Reads:
+            """A page that listens until it has caught up."""
+
+            async def is_disconnected(self) -> bool:
+                return bool(frames) and frames[-1].startswith(":")
+
+        async def listen() -> None:
+            page: Any = Reads()
+            async for frame in app_mod._stream(fight, 0, page):
+                frames.append(frame)
+
+        frames: list[str] = []
+        asyncio.run(listen())
+        kinds_of = [f.split("event: ")[1].split("\n")[0] for f in frames if "event: " in f]
+        heard = [json.loads(f.split("data: ")[1])["text"] for f in frames if "event: told" in f]
+        first, last = (kinds_of.index("told"),
+                       len(kinds_of) - 1 - kinds_of[::-1].index("told")) if heard else (0, 0)
+        out.that(any("gate" in h for h in heard) and len(heard) == len(fight.told)
+                 and "encounter_event" in kinds_of[first:last],
+                 "the board's log has the story's lines, once each, among the blows",
+                 f"{heard} {first} {last} {len(kinds_of)}")
+
+        # Somebody else's fight, while this one waits for its player.
+        waits = begun("cellar", (0,))
+        waits.by_hand_fights = True
+        wire.advance(waits)
+        other = played("loft", (1, 2))
+        single = session_mod.Session.create(seed=3)
+        out.that(waits.gate.busy and other["fight"].over and bool(single.options()),
+                 "a story that waits for its player holds up no other fight",
+                 f"{waits.gate.busy} {other['fight'].over}")
+        wire.say(waits, "", "", 1)
 
         half = played("cellar", (0,), stop=3)
         out.that(half["fight"].over and half["after"] is None
@@ -191877,6 +191985,10 @@ DRIVERS = {
     "going_on": (
         going_on_twice_plays_one_scene,
         "Continue pressed while a scene is played does nothing (#2163)",
+    ),
+    "which_door": (
+        the_page_asks_which_door,
+        "the player picks which way to go, and is not told what is there (#1795)",
     ),
     "weapon_words": (
         two_weapons_are_told_apart,

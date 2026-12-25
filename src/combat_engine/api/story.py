@@ -51,6 +51,7 @@ from combat_engine.db import ROOT
 from combat_engine.story import Party, llm, maker, tavern
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
+from combat_engine.story import doors as doors_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
@@ -351,6 +352,29 @@ def _chooser(story: Story) -> challenge_mod.Chooser | None:
     return choose
 
 
+def _whither(story: Story, scene: str) -> doors_mod.Ask:
+    """Ask the player which way to go. #1795.
+
+    The page is sent what is seen of each door and never the room it leads to.
+    """
+    campaign = story.campaign
+
+    def whither(ways: tuple[doors_mod.Door, ...]) -> str:
+        mine = [i for i, who in enumerate(campaign.control)
+                if who == "human" and not campaign.party.sheets[i].down]
+        if not mine:
+            return ""  # the book's own way
+        story.phase, story.moment = "", []
+        shown = [{"says": d.says, "back": d.back} for d in ways]
+        while True:
+            at = story.gate.ask_free(mine[0], "door", "Where do you go?", shown)
+            if isinstance(at, int) and 0 <= at < len(ways):
+                story.seen(run_mod.Line(f"Your way: {ways[at].says}", "note"), scene)
+                return ways[at].to
+
+    return whither
+
+
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     """Play the scene the campaign is on. Returns when it parks or ends.
 
@@ -414,6 +438,11 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
 
     seat = Seat(story) if story.by_hand_fights else None
 
+    def narrate(line: run_mod.Line) -> None:
+        story.seen(line, scene)
+        if seat is not None:
+            seat.tell(story.lines[-1]["text"])
+
     def body() -> None:
         try:
             played()
@@ -445,9 +474,10 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             director=director,
             ask_human=ask,
             choose=_chooser(story),
+            whither=_whither(story, scene),
             may_end=may_end,
             watch=watch,
-            narrate=lambda line: story.seen(line, scene),
+            narrate=narrate,
             held=held,
             owe=True,
         )
@@ -617,7 +647,8 @@ def state(story: Story) -> dict[str, Any]:
              # `say` for a hero's line, with an option when the scene may end
              # here instead, `tell` for a plain one, `choose` for
              # one of `options`, `hero` to make somebody, `level` to pick what
-             # hero `slot` gains, `try` for one of a skill challenge's `options`.
+             # hero `slot` gains, `try` for one of a skill challenge's `options`,
+             # `door` for the way out of a room, `back` when it is in another one.
              "kind": question.kind, "options": question.options}
             if question else None
         ),
