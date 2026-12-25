@@ -1466,6 +1466,11 @@ def _moved(d: dict) -> str:
     """
     return _MOVE_VERB.get(d.get("kind_", "walk") or "walk", "moves to")
 
+#: A class's edge over everybody who has not acted yet. It ends for each as they
+#: act, a line for every creature in the fight, and nobody was told it began.
+_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]")
+
+
 def _effect_name(wire: Wire, what: str) -> str:
     """The name of an effect, out of `Effect.__str__`, which is written for debugging.
 
@@ -1607,7 +1612,8 @@ def narrate_span(session: Session, events: list[Event],
                 f"{_name(session, d['provoker'])}"
             )
         # Everything ends with the fight. Told, it buries the last blow.
-        elif kind == "EffectExpired" and d["why"] not in ("died", "encounter over"):
+        elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
+              and not _SLOW.search(d["what"])):
             # One hold can be several effects, all ending at once under one name.
             who, what = _name(session, d["actor"]), _effect_name(wire, d["what"])
             # A conjured thing or a zone is off the board by now, and has no name left.

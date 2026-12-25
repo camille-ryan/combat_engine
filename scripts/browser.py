@@ -4207,6 +4207,8 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
         hurt = {**me, "id": "pc_90", "label": "Bodyguard", "hp": 0, "dead": False,
                 "conditions": ["dying"]}
         now["actors"].append(hurt)
+        now["actors"] += [{**foes[1], "id": f"npc_{90 + n}", "label": f"Tall Guard {n}"}
+                          for n in range(1, 15)]
         now["options"] = [o for o in now["options"] if o["kind"] == "end"]
         now["roster"] = [p for p in now["roster"] if p["basic"]]
         route.fulfill(response=answer, json=now)
@@ -4223,6 +4225,11 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
     chips = page.evaluate("""() => [...document.querySelectorAll('#order .unit')].map((e) =>
         [e.className.split(' ').filter((c) => c === 'dying' || c === 'dead').join(), e.innerText,
          getComputedStyle(e.querySelector('.unit-name')).textDecorationLine])""")
+    faces = page.locator("#order .unit-face").all_inner_texts()
+    row = page.locator("#order").evaluate("(e) => [e.scrollWidth, e.clientWidth]")
+    check.that(len(faces) > 18 and {"TG1", "TG11", "TG12"} <= set(faces) and row[0] <= row[1],
+               "in a big fight everybody is in the row, and has a name of their own",
+               f"{row} {faces}")
     down = [c for c in chips if "Bodyguard" in c[1]]
     dead = [c for c in chips if c[0] == "dead"]
     check.that(len(down) == 1 and down[0][0] == "dying" and down[0][2] == "none"

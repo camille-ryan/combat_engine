@@ -104859,6 +104859,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     from combat_engine.engine.components import Health
     from combat_engine.engine.events import (
         DamageApplied,
+        EffectExpired,
         Forced,
         ForcedMove,
         PowerResolved,
@@ -104918,6 +104919,14 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     out.that(shoved(True) == ([f"{she} is pushed 2"], f"{she} is pushed 2 by {he}")
              and shoved(False) == ([], f"{she} is not moved"),
              "a push that is refused is not told as one", f"{shoved(True)} {shoved(False)}")
+
+    def ends(what: str) -> list[str]:
+        return told(EffectExpired(actor=foe, what=f"e7[{what}]", why="start of turn"))
+
+    out.that(ends("cf:rogue-scoundrel-f0 advantage, start of target's next turn") == []
+             and ends("cf:rogue-scoundrel-f0 slowed, start of target's next turn") != []
+             and ends(f"{blow} advantage, start of target's next turn") != [],
+             "that somebody has now acted is not told as something ending", "")
 
     def struck(who: int, amount: int) -> list[str]:
         since = len(world.bus.log)
