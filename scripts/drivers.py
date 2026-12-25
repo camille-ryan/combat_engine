@@ -25507,6 +25507,238 @@ def what_a_theme_gives_later_from_a_list(out: Result) -> None:
              "x7_1000 hides behind the foe it holds, and flanks with it", str(got))
 
 
+def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
+    """Each choice a theme prints is asked, at level 1, 5 or 10, with the dealer's pick
+    as the usual answer, and is still there after a save and in every fight. #2011."""
+    import json
+    from dataclasses import asdict, replace
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.chargen import themes
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Build, Gear, Skills
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.query import conjurable_weapons
+    from combat_engine.story import Party, maker, run, save
+
+    # Read off the pages: what each asks for, by level, and how many there are to pick.
+    asks: dict[str, dict[int, tuple[str, str, int | None]]] = {
+        "x7_849": {1: ("opens", "x7_849f0", None)},
+        "x7_853": {1: ("opens", "x7_853", 2)},
+        "x7_854": {5: ("skill", "x7_854f5", None)},
+        "x7_876": {1: ("opens", "x7_876f0", 3), 10: ("opens", "x7_876f10", 2)},
+        "x7_915": {1: ("opens", "x7_915f0", 4)},
+        "x7_917": {1: ("opens", "x7_917f0", 2), 5: ("opens", "x7_917f5", 2),
+                   10: ("opens", "x7_917f10", 2)},
+        "x7_918": {1: ("opens", "p15895", None)},
+        "x7_935": {10: ("opens", "x7_935f10", None)},
+        "x7_936": {10: ("opens", "x7_936f10", 2)},
+        "x7_940": {1: ("opens", "x7_940f0", None)},
+        "x7_945": {5: ("skill", "x7_945f5", None)},
+        "x7_950": {1: ("opens", "x7_950", 2)},
+        "x7_989": {5: ("opens", "x7_989f5", None)},
+        "x7_990": {},
+    }
+
+    def picks(theme: str, last: bool, seen: list[Any]) -> Callable[[maker.Question], int]:
+        """The theme, and for what it asks the usual answer or the last one."""
+        def answer(q: maker.Question) -> int:
+            refs = [o.ref for o in q.options]
+            if q.key == "theme":
+                return refs.index(theme)
+            if not themes.asks(q.kind):
+                return q.default
+            took = len(refs) - 1 if last else q.default
+            q.meant = last
+            seen.append((q.key, q.kind, refs, refs[took]))
+            return took
+        return answer
+
+    def fresh(sheet: Any) -> Any:
+        return save._sheet(json.loads(json.dumps(asdict(sheet))))
+
+    def fields(sheet: Any, seed: int) -> tuple[Any, int]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+        return world, chargen.spawn(world, sheet.character, (3, 3))
+
+    wrong, lost = [], []
+    for theme, want in asks.items():
+        # The usual answers are the slow half to ask for, so not of every theme.
+        for last in (False, True) if theme in ("x7_917", "x7_918", "x7_945") else (True,):
+            seen: list[Any] = []
+            by_level: dict[int, list[Any]] = {}
+            sheet = maker.interview(picks(theme, last, seen), cls="fighter", seed=3, show=None)
+            by_level[1], seen[:] = list(seen), []
+            while sheet.level < 10:
+                sheet.grow(maker.level_up(sheet, picks(theme, last, seen), seed=3))
+                by_level[sheet.level], seen[:] = list(seen), []
+            got = {n: [(k, kind) for k, kind, _, _ in qs] for n, qs in by_level.items() if qs}
+            if got != {n: [q[:2]] for n, q in want.items()} or any(
+                    n_of is not None and len(by_level[n][0][2]) != n_of
+                    for n, (_, _, n_of) in want.items()):
+                wrong.append((theme, last, got))
+            back = fresh(sheet)
+            for qs in by_level.values():
+                for key, kind, _, took in qs:
+                    where = (back.skills if key == "skill" else back.powers
+                             if kind in themes.EITHER else back.choices)
+                    note = (took if key == "skill" or kind in themes.EITHER
+                            else f"option:{kind}:{took}")
+                    # Nobody meant it, so nothing is written for a list no dealer draws.
+                    if note not in where and (last or kind != "p15895"):
+                        lost.append((theme, kind, took))
+            if back != fresh(back):
+                lost.append((theme, "a second load"))
+    out.that(not wrong, "each theme asks for what its page leaves open, at its level", str(wrong))
+    out.that(not lost, "and what was picked is on the sheet after a save", str(lost))
+
+    seen = []
+    tall = maker.interview(picks("x7_876", True, seen), cls="fighter", seed=3, show=None, level=10)
+    out.that([(kind, refs) for _, kind, refs, _ in seen if kind == "x7_876f10"]
+             == [("x7_876f10", ["x7_876f0a", "x7_876f0b"])]
+             and "option:x7_876f10:x7_876f0b" in tall.choices,
+             "a hero made at level 10 is asked too, and not for the trick already picked",
+             str(seen))
+
+    # -- it is what the hero has in a fight ------------------------------------------
+    def sheet_of(theme: str, level: int, last: bool = True) -> Any:
+        sheet = maker.interview(picks(theme, last, []), cls="fighter", seed=3, show=None)
+        while sheet.level < level:
+            sheet.grow(maker.level_up(sheet, picks(theme, last, []), seed=3))
+        return sheet
+
+    pairs = {t: [[p for p in pair if p in fresh(sheet_of(t, 5, last)).powers]
+                 for last in (False, True)] for t, pair in themes.EITHER.items()}
+    out.that(pairs == {t: [[a], [b]] for t, (a, b) in themes.EITHER.items()},
+             "a theme that starts with one of two powers gives one", str(pairs))
+    both = sheet_of("x7_950", 1)
+    both.powers = [*both.powers, "p16093"]
+    out.that(set(themes.EITHER["x7_950"]) <= set(fresh(both).powers),
+             "and a saved hero who was given both keeps both")
+
+    learnt = sheet_of("x7_945", 5)
+    world, me = fields(fresh(learnt), 1)
+    out.that("religion" in world.need(me, Skills).trained
+             and "trained:x7_945f5:religion" in learnt.choices,
+             "a skill a theme trains is trained in a fight")
+
+    conjured = sheet_of("x7_918", 1)
+    shapes = {row[0]: row[1] for row in conjurable_weapons()}
+    [kind] = [c.rpartition(":")[2] for c in conjured.choices if c.startswith("option:p15895:")]
+    hands = set()
+    for seed in (1, 2, 3):
+        world, me = fields(conjured, seed)
+        world.need(me, Gear).weapons.clear()
+        world.need(me, Gear).shield = 0
+        use(world, me, "p15895", targets=[me])
+        hands |= {w.slug for w in world.need(me, Gear).weapons if w.ref == "w:p15895"}
+    out.that(hands == {shapes[kind]}, "x7_918 calls the weapon that was picked", f"{hands} {kind}")
+
+    # -- one skill off a list, for a hero who has some of them ----------------------------
+    def lesson(ref: str, theme: str, has: tuple[str, ...], answer: Any) -> Any:
+        who = chargen.Character("wizard", 5, race="r7", theme=theme, powers=[ref], skills=has)
+        return maker.train(who, answer, due=[ref])
+
+    pool = themes.TRAINS["x7_854f5"]
+    asked: list[Any] = []
+
+    def take_last(q: maker.Question) -> int:
+        asked.append([o.ref for o in q.options])
+        return len(q.options) - 1
+
+    got = [lesson("x7_854f5", "x7_854", has, take_last) for has in (
+        pool[:2], pool, pool[1:])]
+    out.that(asked == [["history", "nature", "religion"], list(pool)]
+             and set(got[0].skills) == {*pool[:2], "religion"}
+             and "option:x7_854f5:religion" not in got[0].choices_pinned
+             and "option:x7_854f5:religion" in got[1].choices_pinned
+             and set(got[2].skills) == set(pool),
+             "x7_854 trains one not known yet, and betters one where all are", str(asked))
+    asked.clear()
+    got = [lesson("x7_1021", "x7_1021", has, take_last) for has in ((), ("history",))]
+    out.that(got[0].skills == ("history",) and len(got[1].skills) == 2
+             and asked and "history" not in asked[0] and len(asked) == 1,
+             "x7_1021 trains its own skill, or any other for a hero who has it", str(asked))
+
+    # -- a dealer, and a save from before ---------------------------------------------------
+    same = [(maker.dealt(c, level=n, seed=s, themed=True),
+             Party.of([c], n, seed=s, themed=True).sheets[0])
+            for c, n, s in (("fighter", 5, 31), ("fighter", 1, 0), ("fighter", 1, 1),
+                             ("wizard", 5, 2), ("wizard", 5, 3))]
+    out.that(all(a == b for a, b in same) and len({a.theme for a, _ in same}) > 2
+             and any(themes.lessons(a.theme, a.powers) for a, _ in same),
+             "both dealers make the same hero of a theme",
+             str([a.theme for a, b in same if a != b]))
+    bare = replace(maker.dealt("fighter", level=10, seed=3), theme="x7_917")
+    bare.powers = [p for p in bare.powers if not themes.asks(p)]
+    old = fresh(bare)
+    held = [{c for c in w.need(m, Build).choices if c.startswith("option:x7_917f")}
+            for w, m in (fields(old, s) for s in range(6))]
+    out.that({"x7_917f0", "x7_917f5", "x7_917f10"} <= set(old.powers)
+             and all(h == held[0] for h in held) and set(bare.powers) <= set(old.powers),
+             "a saved hero is given the usual pick, and the same one in every fight", str(held))
+
+    # -- a hero who owes a level --------------------------------------------------------------
+    camp = run.Campaign(module="probe", seed=2, control=["human"], party=Party(
+        sheets=[sheet_of("x7_917", 4)]))
+    sheet = camp.party.sheets[0]
+    run._grow(camp, 0, True)
+    waiting = "x7_917f5" in sheet.powers and sheet.before.level == 4
+    run.settle(camp, 0, maker.level_up(sheet.before, picks("x7_917", True, []), seed=2))
+    out.that(waiting and "option:x7_917f5:x7_917f5b" in sheet.choices
+             and "option:x7_917f5:x7_917f5a" not in sheet.choices
+             and {"x7_917f0", "x7_917f5"} <= set(sheet.powers),
+             "a hero who owes the level has the feature, and then the player's pick of it",
+             str([c for c in sheet.choices if "x7_" in c]))
+
+    camp = run.Campaign(module="probe", seed=2, control=["human"], party=Party(
+        sheets=[sheet_of("x7_917", 5)]))
+    sheet = camp.party.sheets[0]
+    run._grow(camp, 0, True)
+    raw = json.loads(json.dumps(asdict(sheet)))
+    for one in (raw, raw["owed"]):  # As a save from before the features were written.
+        one["powers"] = [p for p in one["powers"] if not p.startswith("x7_917f")]
+        one["choices"] = [c for c in one["choices"] if "x7_917f" not in c]
+    camp.party.sheets[0] = sheet = save._sheet(raw)
+    run.settle(camp, 0, maker.level_up(sheet.before, maker.take_default, seed=2))
+    out.that({"x7_917f0", "x7_917f5"} <= set(sheet.powers) and sheet.level == 6
+             and len([c for c in sheet.choices if c.startswith("option:x7_917f")]) == 2,
+             "one who owed it in an old save has them after it is settled",
+             str([p for p in sheet.powers if p.startswith("x7_")]))
+
+    # -- the page ------------------------------------------------------------------------------
+    def step(draft: Any, key: str) -> list[Any]:
+        return [s for st in draft.steps if st.key == key for g in st.groups for s in g.slots]
+
+    chose = {"class:0": "fighter", "theme:0": "x7_876"}
+    draft = page.draft(1, 3, "", chose, party=Party(sheets=[]))
+    slot = next((s for s in step(draft, "theme") if s.id == "opens:x7_876f0:0"), None)
+    out.that(slot is not None and len(slot.options) == 3
+             and not [s for s in step(draft, "feat") if "x7_" in s.id],
+             "the hero page asks for a theme's choice on the theme's own step",
+             str([s.id for s in step(draft, "theme")]))
+    said = {**chose, "opens:x7_876f0:0": "x7_876f0c"}
+    made = page.made(1, 3, Party(sheets=[]), said, "A")[0]
+    out.that("option:x7_876f0:x7_876f0c" in made.choices, "and makes the hero that was picked")
+    older = sheet_of("x7_945", 4)
+    draft = page.level_draft(older, "A", 3, {})
+    [slot] = step(draft, "theme")
+    grown = page.grown(older, 3, {slot.id: "religion"})[0]
+    out.that(slot.id == "skill:x7_945f5:0" and slot.suggested in [o.ref for o in slot.options]
+             and "religion" in grown.skills
+             and any(g.what == "Your theme trains you in" for g in draft.gains),
+             "so does the level page", f"{slot.id} {[g.what for g in draft.gains]}")
+    unnamed = [o.ref for t in ("x7_849", "x7_915", "x7_940") for st in [
+        page.draft(1, 3, "", {"class:0": "fighter", "theme:0": t}, party=Party(sheets=[]))]
+        for s in step(st, "theme") if s.id.startswith("opens") for o in s.options
+        if o.label.lower() in ("", o.ref)]
+    out.that(not unnamed or not page.names_enabled(), "with a name for each thing", str(unnamed))
+    out.that({k for k in maker.FEAT_ASKS if themes.asks(k)} | set(themes.TRAINS)
+             == {k for k in (*chargen.BUILD_OPTIONS, *chargen.OPEN_PICKS) if themes.asks(k)}
+             | set(themes.TRAINS), "no theme's row with a choice is left out")
+
+
 def a_heros_past_is_the_players_to_choose(out: Result) -> None:
     """A background's +2 goes to the skill picked, and a theme stays taken.
 
@@ -191395,6 +191627,11 @@ DRIVERS = {
         what_a_theme_gives_later_from_a_list,
         "a theme's level 5 and 10 features picked from a list do what was picked, and one"
         " skill used for another works from as far off as the page says (#2011)",
+    ),
+    "theme_choices": (
+        a_player_is_asked_for_what_a_theme_leaves_open,
+        "each choice a theme prints is asked for at its level, on the page too, and is"
+        " kept by a save, by an owed level and in every fight (#2011)",
     ),
     "forgo_the_boon": (
         forgoing_a_pact_boon_ends_its_payout,

@@ -210,7 +210,7 @@ class _Asked:
         if q.key == "knack":
             return max(range(len(refs)), key=lambda i: self._skilled(refs[i]))
         if q.key == "opens":
-            return 0
+            return q.default if themes.asks(q.kind) else 0
         if q.key == "fork" and PLAIN in refs:
             return refs.index(PLAIN)
         if q.key not in ("skill", "power", "known", "fork", "feat", "item"):
@@ -534,6 +534,8 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     elif q.key == "opens" and get(ref) is not None:
         label, (facts, text) = wire.power(ref), _power(ref)
         more["usage"] = _usage(ref)
+    elif q.key == "opens" and ref.startswith(("i", "x10_")) and ref[1:2].isdigit():
+        label, text = _fork(ref, wire)
     elif q.key == "opens" and ref not in chargen.PRINTED:
         label = _title(ref)
     elif q.key in ("arms", "opens"):
@@ -631,7 +633,8 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
     """A theme: the power it starts with, and those it adds to choose from later."""
     if ref == maker.NONE:
         return dto.HeroOptionDTO(ref=ref, label="No theme", facts="A hero does not need one.")
-    first = themes.starts_with(ref)
+    pair = themes.EITHER.get(ref, ())
+    first = list(dict.fromkeys([*themes.starts_with(ref), *pair]))
     powers = _powers(first, wire)
     more = [(themes.comes_at(r), r) for r in themes.gives(ref, chargen.HEROIC_TOP)
             if r not in first]
@@ -650,7 +653,8 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
     if "skill" in short:
         why.append(f"Needs training in {_either([_title(s) for s in short['skill']])}.")
     if first:
-        facts = ("You start with the first power. A feature comes by itself at its level. "
+        start = "one of the first two powers" if pair else "the first power"
+        facts = (f"You start with {start}. A feature comes by itself at its level. "
                  "The later powers can take the place of a class power.")
         brief = _does(first[0], powers[0].text)
     else:
@@ -700,6 +704,21 @@ def _fork_title(ref: str, wire: Wire) -> str:
     if ref == chargen.SECOND_PRAYER:
         return "A second prayer"
     return wire.power(ref) if wire.show_names else "A choice your class gives you"
+
+
+def _giver(q: maker.Question) -> str:
+    return "theme" if themes.asks(q.kind) else "feat"
+
+
+def _of_theme(made: dict[str, list[dto.HeroSlotDTO]],
+              asked: dict[str, maker.Question]) -> dict[str, list[dto.HeroSlotDTO]]:
+    """The choices a theme brings, taken off the lists a feat's and a class's are on. #2011."""
+    own = {}
+    for key in ("opens", "skill"):
+        slots = made.get(key, [])
+        own[key] = [s for s in slots if _giver(asked[s.id]) == "theme"]
+        made[key] = [s for s in slots if s not in own[key]]
+    return own
 
 
 def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Question],
@@ -929,6 +948,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
                 for ref in q.refused],
         ))
     _feat_arms(made, fixer, sheet, gear, wire, questions, settled)
+    own = _of_theme(made, questions)
     steps = []
     for key, title, keys in STEPS:
         slots = [s for k in keys for s in made.get(k, ())]
@@ -940,6 +960,9 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             groups=_groups(key, slots, questions, wire)))
         if key == "feat":
             steps[-1].groups += _groups("opens", made.get("opens", []), questions, wire)
+        if key == "theme":
+            for kind, more in own.items():
+                steps[-1].groups += _groups(kind, more, questions, wire)
 
     standing = settled
     odd = next((o.why for s in made.get("theme", ()) for o in s.options
@@ -967,6 +990,7 @@ LEVEL_STEPS = (
     ("fork", "Class", ("fork",)),
     ("power", "Powers", ("known", "power")),
     ("feat", "Feats", ("feat", "opens", "skill")),
+    ("theme", "Theme", ("opens", "skill")),
     ("swap", "Trade", ("out", "in")),
 )
 
@@ -1008,9 +1032,11 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
         made.setdefault("known" if q.key == "ready" else q.key, []).append(dto.HeroSlotDTO(
             id=slot, prompt=q.prompt, picked=q.options[took].ref,
             suggested=q.options[first].ref, options=options))
+    own = _of_theme(made, questions)
     steps = []
     for key, title, keys in LEVEL_STEPS:
-        groups = [g for k in keys for g in _groups(k, made.get(k, []), questions, wire)]
+        groups = [g for k in keys for g in _groups(
+            k, (own if key == "theme" else made).get(k, []), questions, wire)]
         if groups:
             steps.append(dto.HeroStepDTO(key=key, title=title, groups=groups))
     out, into = picked.get("out:0", maker.NONE), next(
@@ -1022,7 +1048,7 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
                 group.suggested = []
     gains = [dto.GainDTO(
         what={"rise": "Goes up by 1", "power": "You learn", "feat": "Your new feat",
-              "opens": "Your feat gives you", "skill": "Your feat trains you in",
+              "opens": f"Your {_giver(q)} gives you", "skill": f"Your {_giver(q)} trains you in",
               "fork": "Your class gives you",
               "known": "You learn", "ready": "Ready for a fight"}[q.key],
         name=_said(slot, picked[slot], wire), guess=slot not in standing)
