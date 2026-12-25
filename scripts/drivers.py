@@ -104070,6 +104070,169 @@ def the_party_can_shut_the_way_in(out: Result) -> None:
              f"let through: {let}")
 
 
+def a_foe_is_busy_with_a_rite(out: Result) -> None:
+    """`Scene.rite`. #2177.
+
+    From one printed page: each round the leader spends a minor action on a DC
+    24 check, at +9. A captive is used up at the second success and another at
+    the third, which completes it. With the captives out of the circle it comes
+    to nothing.
+    """
+    from dataclasses import replace
+
+    from combat_engine.engine.components import Budget
+    from combat_engine.engine.types import ActionType
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
+    from combat_engine.story.rite import Working
+    from combat_engine.story.save import Campaign
+
+    RITE = {"by": "The Priest", "says": "He reads aloud from a scroll.", "bonus": 9,
+            "dc": 24, "about": "ritual", "steps": ["The light shifts.", "One is gone.",
+                                                   "The other is gone."],
+            "after": ["Both live.", "Both live, just.", "One lives.", "Neither lives."]}
+    FREE = {"what": "pull a captive out of the circle", "action": "standard",
+            "needs": 2, "breaks": "The chanting falters."}
+    PRIEST = {"count": 1, "name": "The Priest", "role": "brute", "rank": "elite"}
+    GUARDS = {"count": 3, "name": "a guard", "role": "brute"}
+
+    def book(rite: Any = RITE, **over: Any) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "f",
+            "scenes": [{"id": "f", "kind": "combat", "sets": "A room.", "exits": [],
+                        "foes": [PRIEST, GUARDS], "rite": rite, **over}]}, "p")
+
+    class Mine:
+        def __init__(self, say: Any = None) -> None:
+            self.say, self.asked, self.spent, self.all = say, [], [], False
+
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            self.world, self.me = world, table_mod.characters(world)[0]
+            seat, real = self, encounter.spend
+
+            def spend(actor: int, cost: Any, **why: Any) -> bool:
+                went = real(actor, cost, **why)
+                if went and why.get("purpose") == "rite":
+                    seat.spent.append((world.round, cost))
+                return went
+            encounter.spend = spend
+            return policy
+
+        def called(self, eid: int, name: str) -> None: ...
+
+        def holds(self, actor: int) -> bool:
+            return self.say is not None and (
+                self.all or actor == self.me)
+
+        def offer(self, actor: int, ways: list) -> int | None:
+            self.asked.append(self.world.round)
+            return self.say(ways)
+
+        def rise(self) -> None: ...
+
+    def play(module: Any, seed: int = 7, seat: Any = None, level: int = 3,
+             **how: Any) -> tuple[Any, Any, list[str]]:
+        camp = Campaign(module="p", seed=seed, party=Party.of(PARTY, level, seed=seed),
+                        scene="f")
+        made = run_mod.step(camp, module, record=False, seat=seat, **how)
+        return made, camp, [ln.shown.strip() for ln in made.lines]
+
+    rolls = [(*play(book(), n, watch_), watch_)
+             for n in range(1, 9) for watch_ in [Mine()]]
+    out.that(all(w.spent and {c for _r, c in w.spent} == {ActionType.MINOR}
+                 and len({r for r, _c in w.spent}) == len(w.spent)
+                 for *_rest, w in rolls),
+             "it is one minor action a round, out of that foe's own turn",
+             f"{[w.spent for *_r, w in rolls][:2]}")
+    out.that(all([ln for ln in told if ln in RITE["steps"]] == RITE["steps"][:made.rite]
+                 for made, _c, told, _w in rolls),
+             "each success is told, in the page's order, and no slip is",
+             f"{[m.rite for m, *_ in rolls]}")
+    out.that(all(RITE["says"] in told and not any("against 24" in t for t in told)
+                 for _m, _c, told, _w in rolls),
+             "the party sees it going on from the start, and never the numbers")
+
+    # -- the page's odds ----------------------------------------------------
+    m = book()
+    world, enc = _in_combat_board(m.scene("f"), m)
+    actor = world.turn
+    hits = 0
+    for _ in range(3000):
+        work = Working(m.scene("f").rite, lambda *_a: None)
+        world.need(actor, Budget).minor = 1
+        work.go(world, enc, actor, "the priest")
+        hits += work.done
+    out.that(abs(hits / 3000 - 0.30) < 0.04, "+9 against 24 comes off three times in ten",
+             f"{hits / 3000:.2f}")
+    work = Working(m.scene("f").rite, lambda *_a: None)
+    world.need(actor, Budget).minor = 1
+    work.go(world, enc, actor, "a guard")
+    left = world.need(actor, Budget).minor
+    out.that(left == 1 and not work.done, "nobody else does it for them")
+    easy = Working(replace(m.scene("f").rite, dc=1), lambda *_a: None)
+    for _ in range(9):
+        world.need(actor, Budget).minor = 1
+        easy.go(world, enc, actor, "The Priest")
+    out.that(easy.done == 3 and world.need(actor, Budget).minor == 1,
+             "completed, it costs nothing more", f"{easy.done}")
+
+    # -- what is left -------------------------------------------------------
+    def ended(dc: int, **over: Any) -> tuple[Any, Any, list[str]]:
+        return play(book(RITE | {"dc": dc}, foes=[PRIEST], **over), level=5)
+    slow, camp, told = ended(60)
+    quick, other, heard = ended(1)
+    out.that(slow.outcome == quick.outcome == "won" and slow.rite == 0 and "Both live." in told
+             and quick.rite >= 2 and RITE["after"][quick.rite] in heard
+             and "Both live." not in heard
+             and [f.text for f in other.told.find("ritual").facts]
+             == [RITE["after"][quick.rite]],
+             "once won, the party finds what is left of it, and it is on record",
+             f"{slow.rite} {quick.rite} {heard[-4:]}")
+    lost, camp, told = play(book(xp=9000, foes=[PRIEST | {"count": 6}]), level=1)
+    out.that(lost.outcome == "lost" and not set(told) & set(RITE["after"])
+             and camp.told.find("ritual") is None,
+             "a lost party finds nothing", f"{lost.outcome}")
+    skipped, _c, told = play(book(), god=True)
+    out.that("Both live." in told and skipped.rite == 0, "a fight that is skipped ends well")
+
+    # -- putting an end to it -----------------------------------------------
+    free = Mine(lambda _w: 0)
+    broke, _c, told = play(book(RITE | {"dc": 60}, obstacles=[FREE]), seat=free)
+    after = [r for r, _c in free.spent]
+    out.that(broke.rite_broken and told.count(FREE["breaks"]) == 1
+             and len(broke.obstacle_rolls) == 2 and max(after) <= 2 < broke.rounds,
+             "two actions free the captives, and the foe has no more use for it",
+             f"{after} of {broke.rounds}, {broke.obstacle_rolls}")
+    late = Mine(lambda _w: None)
+    late.all = True
+    done, _c, _t = play(book(RITE | {"dc": 1}, obstacles=[FREE], xp=9000, foes=[
+        PRIEST | {"rank": "solo"}, GUARDS | {"count": 5}]), seat=late)
+    out.that(done.rite == 3 and not done.rite_broken 
+             and 3 <= max(late.asked) <= late.spent[-1][0] < done.rounds,
+             "once it is completed there is nobody left to free",
+             f"last asked in {max(late.asked)} of {done.rounds}, {done.rite} done, {late.spent}")
+
+    def refused(rite: Any = RITE, **over: Any) -> str:
+        try:
+            book(rite, **over)
+        except mod.ModuleError as why:
+            return str(why)
+        return ""
+    bad = [refused(RITE | {"by": "nobody"}), refused(RITE | {"about": ""}),
+           refused(RITE | {"dc": None}), refused(RITE | {"steps": []}),
+           refused(RITE | {"after": ["x"]}), refused(RITE | {"action": "free"}),
+           refused(RITE | {"skill": "arcana"}), refused("a rite"),
+           refused(None, obstacles=[FREE]), refused(obstacles=[FREE | {"ends": "x"}]),
+           refused(kind="roleplay", foes=[])]
+    out.that(all(word in why for word, why in zip(
+                 ("not the name", "'about'", "page's numbers", "'steps'", "each number",
+                  "not one of", "does not know", "is an object", "there is none",
+                  "nothing else", "rite"), bad, strict=True)),
+             "one that could not be played is refused", f"{bad}")
+
+
 def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
     """`Obstacle.throws` and `Try.throws`. #2165.
 
@@ -104082,6 +104245,7 @@ def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
 
     from combat_engine.engine.components import Budget, Health, Position, Side
     from combat_engine.engine.durations import When
+    from combat_engine.engine.events import ZoneExited
     from combat_engine.engine.grid import distance, spread
     from combat_engine.engine.query import is_
     from combat_engine.engine.relations import Relation
@@ -104184,7 +104348,13 @@ def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
     world.need(ice, Zone).hindering_type = "cold"
     stand((me, (5, 5)), (foes[-1], (7, 5)))
     aim = th.best(world, me, read(WATER))
+    world.zones.refresh()
+    gone: list[tuple[int, int]] = []
+    world.bus.on(ZoneExited, lambda ev: gone.append((ev.zone, ev.actor)))
     th.let_go(world, read(WATER), aim)
+    out.that((fires, foes[-1]) in gone and (ice, foes[-1]) not in gone
+             and foes[-1] not in world.zones.occupants(fires),
+             "whoever stood in that fire is out of it at once", f"{gone}")
     out.that(world.need(fires, Zone).squares == spread({(7, 5)}, 2) - aim.area
              and world.need(ice, Zone).squares == spread({(7, 5)}, 2),
              "the water puts out the fire it lands on, and nothing else")
@@ -188460,6 +188630,11 @@ DRIVERS = {
     "shut_the_way_in": (
         the_party_can_shut_the_way_in,
         "a hero can stop a line of arrivals the way the page says (#2018)",
+    ),
+    "foe_with_a_rite": (
+        a_foe_is_busy_with_a_rite,
+        "a foe spends its own actions on a rite, and the party can put an end to"
+        " it (#2177)",
     ),
     "turned_on_them": (
         a_thing_in_the_room_is_turned_on_them,
