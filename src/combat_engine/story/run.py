@@ -1307,6 +1307,7 @@ def _fight(
             _obstacle_try(encounter, scene, floor, actor, step,
                           standards, obstacle_run, obstacle_open,
                           still=bool(to_come()), nobody_else=nobody_else,
+                          all_stop=quitting.all_stop,
                           seat=seat)
         if not quitting.go(actor):
             take_turn(world, encounter, actor, policy)
@@ -3008,6 +3009,7 @@ def _obstacle_try(
     opened: set[int],
     still: bool,
     nobody_else: Callable[[], None],
+    all_stop: Callable[[str, str], None],
     seat: Seat | None = None,
 ) -> None:
     """One character's go at an obstacle, paid in actions. `#1837`.
@@ -3048,6 +3050,8 @@ def _obstacle_try(
         return
     for i, obstacle in enumerate(scene.obstacles):
         if i in opened or (obstacle.stops and not still):
+            continue
+        if obstacle.ends and (seat is None or not seat.holds(actor)):
             continue
         # **A located obstacle is only workable from near it**, which is the
         # half `#1842` filed as missing: without this the party opens a
@@ -3110,7 +3114,7 @@ def _obstacle_try(
             step.say(f"  {obstacle.what}: done, no roll{tally}", "roll",
                      f"  {obstacle.what[:1].upper()}{obstacle.what[1:]}{tally}.")
             if done:
-                _gives(obstacle, i, step, opened, nobody_else)
+                _gives(obstacle, i, step, opened, nobody_else, all_stop)
             return
         got = skills.check(encounter.world, actor, obstacle.skill, want,
                            purpose=f"obstacle: {obstacle.what}")
@@ -3134,18 +3138,22 @@ def _obstacle_try(
                if got.success else "it holds."),
         )
         if done:
-            _gives(obstacle, i, step, opened, nobody_else)
+            _gives(obstacle, i, step, opened, nobody_else, all_stop)
         # **One obstacle per turn.** A character who has paid a minor for a
         # lock has not thereby earned a free go at the wall beside it.
         return
 
 
 def _gives(obstacle: Obstacle, i: int, step: Step, opened: set[int],
-           nobody_else: Callable[[], None]) -> None:
+           nobody_else: Callable[[], None],
+           all_stop: Callable[[str, str], None]) -> None:
     """It is done, and where it holds back arrivals nobody else comes. #2018."""
     opened.add(i)
     step.obstacles_open.append(obstacle.what)
-    if obstacle.stops:
+    if obstacle.ends:
+        nobody_else()
+        all_stop(f"The fight is over: {obstacle.what}.", obstacle.ends)
+    elif obstacle.stops:
         nobody_else()
         step.say(f"Nobody else will come: {obstacle.what}.", "note",
                  "That stops them. Nobody else is coming.")

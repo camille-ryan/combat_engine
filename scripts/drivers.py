@@ -104402,6 +104402,37 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
              "arrival before it joins the order; one with no name is not named",
              f"{got}")
 
+    ALTAR = {"what": "kneel at the altar", "action": "standard",
+             "ends": "They stop where they stand."}
+    LATER = {"count": 1, "name": "a captain", "role": "brute", "at": 9}
+    kneels = Mine(lambda _ways: 0)
+    calm = play(scene(obstacles=[ALTAR], foes=[
+        {"count": 5, "role": "brute", "rank": "elite"}, MORE, LATER]), kneels)
+    heard = [ln.shown.strip() for ln in calm.lines]
+    dead = sum(campaign.cleared.get("f", {}).values())
+    out.that(calm.outcome == "won" and calm.rounds == 1 and not calm.arrived
+             and calm.quit and dead == len(calm.enemies) == len(calm.quit)
+             and len(calm.prevented) == 1
+             and heard.count(ALTAR["ends"]) == 1,
+             "what ends a fight ends it there: every foe stops, nobody else "
+             "comes, and the players hear the page's words once",
+             f"{calm.outcome} in {calm.rounds}, quit {calm.quit} of "
+             f"{calm.enemies}, cleared {dead}, kept out {calm.prevented}")
+    out.that(kneels.asked and [(w.what, w.action, w.skill) for w in
+                                  kneels.asked[0][2]] == [(ALTAR["what"], "standard", "")]
+             and calm.standard_spenders == [(1, kneels.held[0])],
+             "it costs its action, and its button does not say what it does",
+             f"{kneels.asked[:1]} {calm.standard_spenders}")
+    aware = Mine()
+    for who in (None, aware):
+        left = play(scene(obstacles=[ALTAR]), who)
+        out.that(not left.standard_spenders and not left.quit
+                 and not any("altar" in ln.shown for ln in left.lines),
+                 "the computer's heroes never find it for the player",
+                 f"{left.standard_spenders}")
+    out.that({a for _r, a, _w in aware.asked} == set(aware.held),
+             "and only the hero a person plays is asked", f"{aware.asked[:3]}")
+
     # -- the room's own business --------------------------------------------
     no = Mine()
     left = play(scene(obstacles=[LEVER, LOCK]), no)

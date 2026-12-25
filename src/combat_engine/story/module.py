@@ -1169,6 +1169,10 @@ class Obstacle:
     #: thing may have no `skill`, where the page asks for the action and no
     #: roll. Nobody bothers once there is nobody left to stop. #2018.
     stops: bool = False
+    #: Done, the fight is over and nobody else arrives: what the players are
+    #: told then. **Offered only to a hero a person plays**, since finding it
+    #: out is the point, and `what` must not say what it does. #2166.
+    ends: str = ""
 
 
 @dataclass(frozen=True)
@@ -3831,10 +3835,15 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         if stops and all(f.arrives is False for f in foes):
             problems.append(f"{at}: stops arrivals, and nobody arrives here")
             continue
+        ends = item.get("ends", "")
+        if not isinstance(ends, str):
+            problems.append(f"{at}: ends is what the players are told when it "
+                            "ends the fight")
+            continue
         if not skill and "dc" in item:
             problems.append(f"{at}: a dc needs the skill it is for")
             continue
-        if skill not in SKILLS and not (stops and not skill):
+        if skill not in SKILLS and not ((stops or ends) and not skill):
             problems.append(
                 f"{at}: {skill!r} is not a skill. Known: "
                 f"{', '.join(sorted(SKILLS))}")
@@ -3889,7 +3898,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             continue
         obstacles.append(Obstacle(what=what, skill=skill, dc=obstacle_dc,
                                   action=costs, needs=needs,
-                                  position=spot, reach=near, stops=stops))
+                                  position=spot, reach=near, stops=stops,
+                                  ends=ends.strip()))
     if obstacles and kind != "combat":
         # Belt and braces beside the `unused` table below, which catches the
         # field by name. This catches it having been *parsed*, so the two
