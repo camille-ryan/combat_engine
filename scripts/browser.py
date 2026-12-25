@@ -4380,7 +4380,8 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
                "a room that is all water says so")
     faces = page.locator("#order .unit-face").all_inner_texts()
     row = page.locator("#order").evaluate("(e) => [e.scrollWidth, e.clientWidth]")
-    check.that(len(faces) > 18 and {"TG1", "TG11", "TG12", "OB3"} <= set(faces) and row[0] <= row[1],
+    check.that(len(faces) > 18 and {"TG1", "TG11", "TG12", "OB3"} <= set(faces)
+               and row[0] <= row[1],
                "in a big fight everybody is in the row, and has a name of their own",
                f"{row} {faces}")
     down = [c for c in chips if "Bodyguard" in c[1]]
