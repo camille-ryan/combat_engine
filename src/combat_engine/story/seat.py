@@ -20,7 +20,8 @@ class Way:
 
     #: The page's words for it, or the skill's name where the page has none.
     what: str
-    #: `standard`, `move` or `minor`: what it costs, paid if they say yes.
+    #: What it costs, paid if they say yes: `standard`, `move`, `minor`, or
+    #: `free` for nothing.
     action: str
     #: What is rolled. Empty where the page asks for the action and no roll.
     skill: str = ""
