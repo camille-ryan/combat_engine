@@ -144363,6 +144363,117 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
     out.that(not wrong, "what it cannot read it refuses", f"let through: {wrong}")
 
 
+def a_bargain_costs_what_the_page_says(out: Result) -> None:
+    """A foe who can be bargained with, for a gift. #2237.
+
+    Winning the talk costs gold, less of it for a party that dealt fairly, and
+    one that cannot pay has no deal and gets the fight. One skill is of no more
+    use after its second failure. Two others only help: failing one makes the
+    next check harder, and failing the other costs nothing.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import challenge as ch
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    def built(**more: Any) -> Any:
+        return mod.parse({
+            "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "skill_challenge", "complexity": 1, "failures": 5,
+                 "on_failure": "b", "exits": ["c"],
+                 "caps": {"arcana": 9, "history": 9, "bluff": 9},
+                 "gift": {"gp": 103, "skill": "arcana", "less": [
+                     {"at": 2, "gp": 80}, {"at": 4, "gp": 50}]},
+                 "primary": [{"skill": "arcana", "dc": 1}, {"skill": "history", "dc": 1},
+                             {"skill": "bluff", "dc": 90, "misses": 2}],
+                 "secondary": [{"skill": "insight", "dc": 90, "miss": "harder"},
+                               {"skill": "perception", "dc": 90, "miss": "nothing"},
+                               {"skill": "nature", "dc": 90}], **more},
+                {"id": "b", "kind": "combat", "exits": ["c"],
+                 "foes": [{"name": "zz", "role": "brute"}]},
+                {"id": "c", "kind": "roleplay", "exits": []}]}, Path("<driver>"))
+
+    def play(skills: str, purse: int = 100) -> tuple[Any, list[int], Any]:
+        campaign = run_mod.begin(built(), seed=3)
+        for sheet in campaign.party.sheets:
+            sheet.coins = purse
+        campaign.party.sheets[0].coins = min(purse, 7)
+        left = skills.split()
+        step = run_mod.step(campaign, built(), record=False,
+                            choose=lambda _r, _t: (0, left.pop(0)) if left else (-1, ""))
+        return step, [s.coins for s in campaign.party.sheets], step.challenge_tries
+
+    prices = {}
+    for said in ("history history history history", "arcana arcana history history",
+                 "arcana history history history", "arcana arcana arcana arcana"):
+        step, purses, _ = play(said)
+        prices[said.count("arcana")] = (step.outcome, step.next_id, 307 - sum(purses))
+    out.that(prices == {0: ("won", "c", 103), 1: ("won", "c", 103), 2: ("won", "c", 80),
+                        4: ("won", "c", 50)},
+             "a won talk costs its gift, and less the oftener they dealt fairly",
+             f"{prices}")
+    step, purses, _ = play("history history history history", purse=20)
+    out.that((step.outcome, step.next_id, purses) == ("lost", "b", [7, 20, 20, 20]),
+             "a party that cannot pay keeps its gold and gets the fight",
+             f"{step.outcome} {step.next_id} {purses}")
+    lines = [ln.shown for ln in step.lines]
+    lost, purses, _ = play("arcana bluff bluff nature nature nature")
+    out.that((lost.challenge, lost.next_id, sum(purses)) == ((1, 5, False), "b", 307),
+             "and nor does a lost talk cost any", f"{lost.challenge} {purses}")
+    out.that(any("103 gold" in ln and "have 67" in ln for ln in lines)
+             and any("does not have it" in ln for ln in lines),
+             "and was told the price, and its own purse, before it began", f"{lines}")
+    step, purses, _ = play("bluff bluff history bluff history history history")
+    tries = [a.counted for a in step.challenge_tries]
+    out.that(tries[:4] == ["failure", "failure", "success", "skill capped"]
+             and step.challenge == (4, 2, True),
+             "a skill that has failed as often as the page allows is of no more use",
+             f"{tries} {step.challenge}")
+    step, _, tries_ = play("insight history perception history insight perception nature "
+                           "history history")
+    got = [(a.skill, a.counted, a.carried) for a in tries_]
+    out.that(got[:4] == [("insight", "missed", 0), ("history", "success", -2),
+                         ("perception", "missed", 0), ("history", "success", 0)]
+             and [c for _, c, _ in got[4:7]] == [
+                 "secondary already used", "secondary already used", "failure"]
+             and step.challenge == (4, 1, True),
+             "a miss that only makes the next check harder does that once, one that "
+             "costs nothing does nothing, and any other still counts",
+             f"{got} {step.challenge}")
+
+    open_ = ch.open_challenge(built().scenes["a"], party_level=4)
+    campaign = run_mod.begin(built(), seed=3)
+    from combat_engine.story import table as table_mod
+    floor = table_mod.lay(campaign.party, seed=3)
+    before = {o.skill for o in ch.offers(open_, floor, 0)}
+    for _ in range(2):
+        ch.attempt(open_, floor, 0, "bluff")
+    after = {o.skill for o in ch.offers(open_, floor, 0)}
+    options = {s for s, _ in ch._options(open_, floor, 0) or ()}
+    floor.strike()
+    out.that("bluff" in before and "bluff" not in after | options,
+             "and nobody is offered it again, player or computer", f"{after} {options}")
+
+    def refused(**more: Any) -> str:
+        try:
+            built(**more)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+    wrong = {str(g): refused(gift=g) for g in (
+        5, {}, {"gp": 0}, {"gp": "9"}, {"gp": 9, "less": [{"at": 1, "gp": 2}]},
+        {"gp": 9, "skill": "arcana"},
+        {"gp": 9, "skill": "heal", "less": [{"at": 1, "gp": 2}]},
+        {"gp": 9, "for": "him"})}
+    miss = [refused(primary=[{"skill": "arcana", "dc": 1, "miss": "harder"}],
+                    gift=None, caps={}),
+            refused(secondary=[{"skill": "insight", "dc": 9, "miss": "worse"}])]
+    out.that(all("gift" in w for w in wrong.values()) and all("miss" in w for w in miss)
+             and not refused(gift={"gp": 9}),
+             "what it cannot read it refuses", f"{wrong} {miss}")
+
+
 def the_party_works_a_challenge_together(out: Result) -> None:
     """The best hero leads, the able ones help, and a page's odd rules count.
 
@@ -196262,6 +196373,10 @@ DRIVERS = {
         a_player_chooses_in_a_challenge,
         "a player picks their hero's skill in a challenge or has them help, "
         "at the odds shown, and with nobody asked nothing changes (#1957)",
+    ),
+    "bargain": (
+        a_bargain_costs_what_the_page_says,
+        "talking a foe round can cost gold, and a party without it gets the fight (#2237)",
     ),
     "challenge_loss": (
         a_challenge_is_lost_the_way_its_page_says,

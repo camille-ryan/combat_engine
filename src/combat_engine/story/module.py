@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence, Set
+from collections.abc import Collection, Mapping, Sequence, Set
 from dataclasses import dataclass, field, fields, replace
 from functools import cache
 from pathlib import Path
@@ -232,6 +232,10 @@ SECONDARY_GRANTS = ("bonus",)
 
 #: What a secondary success adds to the next primary check under `bonus`.
 SECONDARY_BONUS = 2
+
+#: What a failed secondary does when its page does not count it as a failure:
+#: nothing, or it makes the next check that much harder. #2237.
+MISSES = ("nothing", "harder")
 
 #: DMG2's five printed effects a successful secondary check can accomplish,
 #: as `Try.grants`. The book lists them as alternatives for one check, so a
@@ -784,6 +788,42 @@ class Cost:
 
 
 @dataclass(frozen=True)
+class Gift:
+    """What a won talk costs. A party that cannot pay it has not won. #2237."""
+
+    gp: int
+    #: Successes with this skill bring it down: `(how many, the new price)`.
+    skill: str = ""
+    less: tuple[tuple[int, int], ...] = ()
+
+    def price(self, won_with: Mapping[str, int]) -> int:
+        had = won_with.get(self.skill, 0)
+        return min([self.gp, *(gp for at, gp in self.less if had >= at)])
+
+
+def _as_gift(raw: Any, where: str, skills: Collection[str],
+             problems: list[str]) -> Gift | None:
+    if raw is None:
+        return None
+    try:
+        out = Gift(raw["gp"], raw.get("skill", ""),
+                   tuple((r["at"], r["gp"]) for r in raw.get("less", ())))
+        good = (not set(raw) - {"gp", "skill", "less"}
+                and all(type(n) is int and n > 0
+                        for n in (out.gp, *(n for r in out.less for n in r)))
+                and bool(out.less) == bool(out.skill)
+                and (not out.skill or out.skill in skills))
+    except (KeyError, TypeError, AttributeError):
+        good = False
+    if not good:
+        problems.append(
+            f"{where}: a gift is gp, and maybe skill (a primary one) with less, a list "
+            f"of at (successes) and gp, on a skill challenge; got {raw!r}")
+        return None
+    return out
+
+
+@dataclass(frozen=True)
 class Learned:
     """Something a challenge tells the party once they score this many. #1931.
 
@@ -1328,6 +1368,10 @@ class Try:
     #: How many successes one success is worth. A page where picking the lock
     #: opens the door outright gives it all of them. #1931.
     counts: int = 1
+    #: After this many failures the skill is of no more use here. 0 is no end. #2237.
+    misses: int = 0
+    #: A secondary's failure, from `MISSES`. Empty is a failure like any other.
+    miss: str = ""
     #: **The DC the page prints for this skill**, preferred over the band.
     #:
     #: Root `CLAUDE.md`: *"The printed row wins over a printed table"*. The
@@ -1872,6 +1916,8 @@ class Scene:
     #: What a party does that stops talking and starts the fight `on_failure` leads
     #: to: "draw your swords". Only a player ever chooses it. #2237.
     attack: str = ""
+    #: What talking somebody round costs the party in gold. #2237.
+    gift: Gift | None = None
     #: Per-skill prose: what is now true because a check went that way.
     #: **The gap that blocked the beat loop on a challenge** (#932): an
     #: `Affordance` carries `win`/`lose` and `Director.react` is handed
@@ -3334,6 +3380,12 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 printed = _stated_dc(item, where, f"{key} {skill!r}", problems)
                 rises = _whole(item, "rises", 0, where, skill, problems)
                 counts = _whole(item, "counts", 1, where, skill, problems)
+                misses = _whole(item, "misses", 0, where, skill, problems)
+                miss = item.get("miss", "")
+                if miss and (miss not in MISSES or key != "secondary"):
+                    problems.append(f"{where}: {key} '{skill}' miss {miss!r}: only on a "
+                                    f"secondary, one of {', '.join(MISSES)}")
+                    miss = ""
                 lets_go = item.get("throws", [])
                 if lets_go and (not isinstance(lets_go, list) or kind != "combat"
                                 or key == "secondary"):
@@ -3356,6 +3408,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                     skill=skill,
                     rises=rises,
                     counts=counts,
+                    misses=misses, miss=miss,
                     throws=tuple(filter(None, lets_go)),
                     dc=printed,
                     win=str(item.get("win", "")).strip(),
@@ -3593,6 +3646,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         problems.append(f"{where}: attack is words, on a skill challenge whose "
                         "on_failure is the fight they start")
         attack = ""
+    gift = _as_gift(raw.get("gift"), where,
+                    primary if kind == "skill_challenge" else (), problems)
+    if gift is not None and kind != "skill_challenge":
+        problems.append(f"{where}: a gift is for a skill challenge")
     if in_combat and if_lost:
         # Its fight pays, and the challenge inside it pays nothing yet.
         problems.append(f"{where}: xp_if_lost is only read on a standalone "
@@ -4291,6 +4348,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         ahead=ahead,
         xp_if_lost=if_lost,
         attack=attack.strip(),
+        gift=gift,
         learns=learns,
         features=tuple(features),
         dangers=dangers,
