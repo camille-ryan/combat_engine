@@ -208,6 +208,7 @@ PUSH = "push"
 STATES = "states"
 SEEN = "seen"
 VS = "vs"
+CHANCE = "chance"
 ROUND_OF = "round_of"
 DENIED = "denied"
 INCOMING = "incoming"
@@ -215,7 +216,7 @@ BEST_HIT = "best_hit"
 VERDICT = "verdict"
 #: What depends on where everybody is, so it is forgotten when somebody moves, comes
 #: or drops. `doctrine` adds its own. #1988.
-PLACED = {VS, ROUND_OF, BEST_CASE, DENIED, INCOMING, BEST_HIT}
+PLACED = {VS, CHANCE, ROUND_OF, BEST_CASE, DENIED, INCOMING, BEST_HIT}
 
 
 #: The modifiers a row's estimate reads. The last two say whether its owner has combat
@@ -1209,6 +1210,17 @@ def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm) -> float | None
     return p.hit_chance(world, eid, target, branch, weapon=weapon)
 
 
+def chance(world: Any, eid: int, target: int, p: Any, arm: Arm = None) -> float | None:
+    """`_chance` in the fight itself, asked once until something changes. #2173."""
+    if p is None:
+        return None
+    store = memo(world, CHANCE)
+    key = (getattr(world, "round", 0), eid, target, _with(p.ref, arm))
+    if key not in store:
+        store[key] = _chance(world, eid, target, p, arm)
+    return store[key]
+
+
 def _baseline_hit(world: Any, eid: int, ref: str, arm: Arm = None) -> float | None:
     """What this row's chance to hit the baseline opponent is.
 
@@ -1425,7 +1437,7 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     if dmg <= 0:
         return 0.0
     p = get(ref)
-    live = _chance(world, eid, target, p, arm)
+    live = chance(world, eid, target, p, arm)
     base = _baseline_hit(world, eid, ref, arm)
     if live is None or base is None or base <= 0:
         return dmg
@@ -1474,7 +1486,7 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
     dmg = _against(world, eid, ref, target, arm)
     if max(dealt for *_, dealt in paths) * dmg <= left * row_damage(world, eid, ref, arm):
         return min(whole, left)
-    live = _chance(world, eid, target, get(ref), arm)
+    live = chance(world, eid, target, get(ref), arm)
     base = _baseline_hit(world, eid, ref, arm)
     if live is None or base is None:
         live = base = 0.5
@@ -1946,7 +1958,7 @@ def _best_hit(world: Any, eid: int, target: int) -> float | None:
         p = get(ref)
         if p is None or not known.available(ref):
             continue
-        got = p.hit_chance(world, eid, target)
+        got = chance(world, eid, target, p)
         if got is not None and (best is None or got > best):
             best = got
     store[key] = best
