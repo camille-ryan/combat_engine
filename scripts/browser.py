@@ -563,9 +563,7 @@ def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
     for _ in range(120):
         if page.locator("#rests").is_visible():
             break
-        if page.locator("#end-scene").is_visible():
-            page.click("#end-scene")
-        elif page.locator("#asking").is_visible():
+        if page.locator("#asking").is_visible():
             while_asked.append(page.locator("#rests").is_visible())
             if page.locator("#end-scene").is_visible():
                 page.click("#end-scene")
@@ -3839,6 +3837,25 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     _became(page, lambda: not _table(page).get("playing"), timeout=20000)
 
     _check_bar(page, check, served, calls)
+
+    # No adventure has a danger of its own yet, so one is put in on its way. #2155.
+    def dangerous(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        if route.request.method == "POST" and now.get("board"):
+            now["board"]["zones"] += [
+                {"id": "zone_900", "owner": None, "squares": [[4, 4]], "label": "a fire pit"},
+                {"id": "zone_901", "owner": now["actors"][0]["id"], "squares": [[5, 5]],
+                 "label": "an aura"}]
+        route.fulfill(response=answer, json=now)
+
+    makes = re.compile(r"/api/encounter$")
+    page.route(makes, dangerous)
+    _restart(page, AURA_SEED, served)
+    page.unroute(makes)
+    check.that(_became(page, lambda: _table(page).get("named") == "a fire pit"),
+               "a danger of the room is named on the 3D table, and an aura is not",
+               str(_table(page).get("named")))
 
     page.locator("#tabletop").uncheck()
     check.that(

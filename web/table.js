@@ -778,6 +778,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
   function buildOverlay(board) {
     for (const o of [...overlay.children]) throwAway(o);
+    const named = [];
     // Clear plastic templates, laid on the map.
     (board.zones || []).forEach((zone, i) => {
       const squares = onBoard(zone.squares, board);
@@ -798,7 +799,20 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         bar.position.set((x1 + x2) / 2, lift + 0.015, (z1 + z2) / 2);
         overlay.add(bar);
       }
+      // A danger of the room itself says what it is. An aura has its hover card. #2155.
+      if (!zone.owner && zone.label && squares.length) {
+        const wide = Math.max(320, 90 + zone.label.length * 46);
+        const name = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(zone.label, "#fff4dc", wide), transparent: true, depthWrite: false }));
+        const { x, z } = squaresToWorld(squares);
+        name.scale.set((0.6 * wide) / 128, 0.6, 1);
+        name.position.set(x, 0.4, z);
+        // The pointer goes through the words to what is under them.
+        name.raycast = () => {};
+        overlay.add(name);
+        named.push(zone.label);
+      }
     });
+    host.dataset.named = named.join("|");
     for (const thing of board.things || []) {
       for (const sq of thing.squares || []) {
         const { x, z } = squaresToWorld([sq]);
