@@ -104628,6 +104628,12 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     said = put(when=["start"], damage="3", type="poison", lit="fire", beside=1, smokes=True)
     out.that("1 square further on every side" in said and "in its smoke is harder to hit" in said,
              "how far it reaches once it burns, and its smoke", said)
+    said = [put(when=[], slow="water", spares=["foes"]), put(when=[], slow="stone"),
+            put(when=["enter"], damage="3", slow="stone")]
+    slows = "Slow ground: each square of it costs 1 more to walk into, unless you "
+    out.that(said == [f"{slows}swim or fly. It does nothing to your foes.", f"{slows}fly.",
+                      f"Whoever comes in here takes 3 damage. {slows}fly."],
+             "ground that is only slow, and ground that is slow too", str(said))
 
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "module.json"

@@ -149,7 +149,10 @@ function drawFind(page) {
   };
   seek.addEventListener("input", sift);
   sift();
-  box.append(top, div("gear-note", `${page.says} The best for ${page.name} come first.`), bar, ...cards, none);
+  const better = page.items.some((item) => item.helps.includes(page.name));
+  const best = better ? `The best for ${page.name} come first.`
+    : `By the numbers nothing here beats what ${page.name} wears now, but it may do something new.`;
+  box.append(top, div("gear-note", `${page.says} ${best}`), bar, ...cards, none);
   shut.focus({ preventScroll: true });
 }
 

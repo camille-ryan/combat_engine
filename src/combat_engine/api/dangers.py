@@ -58,8 +58,10 @@ def words(danger: Danger) -> str:
         does.append(f"is pushed {danger.push} squares")
     if danger.prone:
         does.append("falls prone")
-    who = f"Whoever {_and([_WHEN[w] for w in danger.when], 'or')}"
-    if danger.attack is None:
+    who = f"Whoever {_and([_WHEN[w] for w in danger.when], 'or')}" if danger.when else ""
+    if not danger.when:
+        said = []
+    elif danger.attack is None:
         said = [f"{who} {_and(does)}."]
     else:
         said = [f"{who} is attacked, +{danger.attack} against {_AGAINST[danger.against]}. "
@@ -82,6 +84,9 @@ def words(danger: Danger) -> str:
             said.append(f"By then it reaches {far} further on every side.")
     if danger.smokes:
         said.append("Whoever stands in its smoke is harder to hit: -2.")
+    if danger.slow:
+        said.append("Slow ground: each square of it costs 1 more to walk into, unless you "
+                    f"{'swim or ' if danger.slow == 'water' else ''}fly.")
     if danger.follows:
         said.append("It spreads as the fight goes on.")
     if danger.once:

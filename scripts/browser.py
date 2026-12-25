@@ -912,8 +912,23 @@ def _check_find(page, check: Checks) -> None:  # noqa: ANN001
         if not held:
             return
         full = page.request.get(f"{base}/api/story/{story}/finds/0").json()
-        finds.first.click()
         box = page.locator("#gear")
+        note = box.locator(".gear-note")
+        said, one = [], f"**/api/story/{story}/finds/0"
+        for better in (False, True):
+            helped = [{**i, "helps": i["helps"] if better else []} for i in full["items"]]
+            page.route(one, lambda route, _request, h=helped: route.fulfill(
+                json={**full, "items": h}))
+            finds.first.click()
+            _became(page, lambda: note.count() == 1)
+            said.append(note.inner_text() if note.count() else "")
+            page.keyboard.press("Escape")
+            _became(page, lambda: not box.is_visible())
+            page.unroute(one)
+        check.that("nothing here beats" in said[0] and "come first" not in said[0]
+                   and "come first" in said[1], "it says so when nothing there is better",
+                   str(said))
+        finds.first.click()
         cards = box.locator(".gear-item")
         shown = box.locator(".gear-item:visible")
         _became(page, lambda: cards.count() > 0)
