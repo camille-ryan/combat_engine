@@ -223,13 +223,13 @@ and is what `SHARE` below is.
 from __future__ import annotations
 
 import inspect
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import Any
 
 from combat_engine.engine.actions import Action
 from combat_engine.engine.components import Budget, Health, Movement, Position, Side
-from combat_engine.engine.dsl import get, keywords_of
+from combat_engine.engine.dsl import candidates, get, keywords_of, pick_targets
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.query import (
@@ -758,6 +758,28 @@ def only_the_fallen(world: Any, actor: int, action: Action) -> bool:
     # Some rows swing inside their body and declare no attack, so the damage is asked.
     return (action.kind != "power" or _is_attack(action.ref)
             or T.row_damage(world, actor, action.ref) > 0)
+
+
+def aimed_at_the_standing(world: Any, actor: int, action: Action) -> Action:
+    """The same attack on "up to N" enemies, without the fallen among them.
+
+    The menu offers such a row once, with whoever comes first in the list. #2205; which
+    of the standing is #2226.
+    """
+    if action.kind != "power" or len(action.targets) < 2:
+        return action
+    p = get(action.ref)
+    if p is None or p.target.everyone or not (
+            _is_attack(action.ref) or T.row_damage(world, actor, action.ref) > 0):
+        return action
+    up = foes(world, actor)
+    if not set(enemies(world, actor)).intersection(action.targets).difference(up):
+        return action
+    pool = [e for e in candidates(world, actor, p, action.origin, action.branch,
+                                  action.augment) if e in up]
+    n = len(action.targets)
+    got = pick_targets(world, pool, replace(p.target, count=max(n, p.target.count)))[:n]
+    return replace(action, targets=tuple(got)) if got else action
 
 
 def inert(world: Any, actor: int, ref: str) -> bool:
@@ -2644,7 +2666,8 @@ class DoctrinePolicy:
             keep = set(map(id, worth_standing(world, actor, moves)))
             options = [a for a in options
                        if a.kind not in _STEPS or a.dest is None or id(a) in keep]
-        usable = [a for a in options if a.available] or options
+        usable = [aimed_at_the_standing(world, actor, a)
+                  for a in options if a.available] or options
         # Emptying a hand is worth something only as half of a swap, so it is not
         # weighed by itself: near enough to ending the turn, a training run that
         # tries second-best choices would throw its sword away. #1961.
@@ -2858,7 +2881,7 @@ class DoctrinePolicy:
     def react(
         self, world: Any, encounter: Encounter, actor: int, window: Event
     ) -> Action | None:
-        """Take an opportunity attack whenever one is on offer.
+        """Take an opportunity attack whenever one is on offer, but not on the fallen.
 
         Deliberately blunt. Declining is occasionally right and a fitted
         policy can learn when; always taking it is the right default because
@@ -2874,7 +2897,7 @@ class DoctrinePolicy:
         options = [
             a
             for a in _opportunity_options(world, encounter, actor, window.provoker)
-            if a.available
+            if a.available and not only_the_fallen(world, actor, a)
         ]
         if not options:
             return None

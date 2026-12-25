@@ -157990,6 +157990,7 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     from combat_engine.engine.actions import Action, legal
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.turns import Encounter
@@ -158018,6 +158019,17 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
         return [a for a in legal(world, enc, foe) if a.available and who in a.targets
                 and (a.kind in ("charge", "coup_de_grace") or D._is_attack(a.ref))]
 
+    def swing() -> Any:
+        """Its opportunity attack on the hero beside it, on that hero's turn."""
+        world.turn = near
+        got = pol.react(world, enc, foe,
+                        OpportunityWindow(actor=foe, provoker=near, why="shoots"))
+        world.turn = foe
+        return got
+
+    swung = swing()
+    out.that(swung is not None, "THE CONTROL: it swings at a hero who gives it an opening",
+             str(swung))
     first = pick()
     out.that(near in first.targets, "THE CONTROL: it hits the hero beside it who stands",
              str(first))
@@ -158050,6 +158062,16 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
              "THE CONTROL: a row that swings twice in its body, and declares no attack,"
              " is paid for somebody who stands", str(flat))
     out.that(flat[near] == 0, "**and not for the body**", str(flat))
+    mid = chargen.spawn(world, chargen.Character("cleric", 5, [], race="r7"), (8, 8))
+    world.bus.log.append(world.bus.log[-1])     # `keep_up` looks when something happened
+    pair = Action(kind="power", cost=ActionType.STANDARD, ref="m78a1", targets=(near, mid))
+    went = pol.act(world, enc, big, [pair])
+    out.that(went.targets == (mid,),
+             "**an attack on up to two takes the one who stands, and not the body as well**",
+             f"{went}")
+    swung = swing()
+    out.that(swung is None, "**and does not once that hero is down**", str(swung))
+    world.despawn(mid)
     hp.hp = 5
     world.bus.log.append(world.bus.log[-1])     # `keep_up` looks when something happened
     D.T.keep_up(world)
