@@ -76,7 +76,8 @@ _DEFENCES = {"ac": AC, "fortitude": FORT, "reflex": REF, "will": WILL}
 _TRAP_COLUMNS = (
     "ref, level, perception_dc, attack, defence, damage, damage_types, "
     "initiative, disable_skill, disable_dc, rider, "
-    "secondary_attack, secondary_defence, secondary_rider")
+    "secondary_attack, secondary_defence, secondary_rider, "
+    "shape, size, range, aims")
 
 
 def named_trap(ref: str) -> dict | None:
@@ -888,13 +889,12 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
       what the flag was written for, and a trap that fires every time
       something crosses it grinds a creature down for walking. Unchanged.
     * **a modifier** -- an `Initiative`, a slot in the order, and an attack
-      on its own turn against whoever is standing in its square.
+      on its own turn against whoever it reaches.
 
-    **The geometry is the book's, not invented.** An ongoing trap's area is
-    in `trap.spec` as prose and is unparsed, so there is no column to read
-    -- but DMG2's own example of the category *is* "attacked every round as
-    long as you stand in a square", so the square it occupies is the area it
-    names. `_TRAP_AREA` would be a guessed number and this is a quoted one.
+    **Whom it reaches is on the card**: `shape`, `size` and `range`, read by
+    `traps.prey`. A card that says none of it hits its own square, which is
+    DMG2's own example: "attacked every round as long as you stand in a
+    square". #2075.
 
     `sprung` is deliberately not consulted on that branch: an ongoing trap
     is defined by not being done after one attack.
@@ -944,6 +944,11 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # other trap.
             secondary=_printed_secondary(printed),
             secondary_rider=_printed_rider(printed, "secondary_rider"),
+            # Empty for a card that does not say, and then it is its own square. #2075.
+            shape=(printed or {}).get("shape") or "",
+            size=(printed or {}).get("size") or 0,
+            range=(printed or {}).get("range") or 0,
+            aims=(printed or {}).get("aims") or "",
             # **The condition half, off the hand-checked table above**
             # rather than off a column, for the reason its own note
             # gives: which clause a `(save ends)` governs is a reading,
@@ -975,15 +980,11 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     bonus = printed["attack"] if printed and printed["attack"] is not None else level + 5
     hurts = printed["damage"] if printed and printed["damage"] else f"1d10+{level}"
 
-    def strike(victim: int, why: str = "stepped", by: int = 0) -> None:
-        # **One door, in the engine.** This used to be the attack itself,
-        # and being a closure here is what made a trap unfireable from
-        # anywhere else -- see `Trap.attack`. The fallbacks are passed
-        # rather than stored, so a block that prints no numbers still
-        # attacks and `policy/` can still tell an invented number from a
-        # printed one.
-        traps.fire(world, eid, victim, by=by, why=why,
-                   attack_bonus=bonus, damage=hurts)
+    def strike(victim: int | None = None) -> None:
+        # The fallbacks are passed rather than stored, so a block that prints no
+        # numbers still attacks and `policy/` can still tell an invented number
+        # from a printed one.
+        traps.go_off(world, eid, victim, attack_bonus=bonus, damage=hurts)
 
     ticks = printed.get("initiative") if printed else None
     if ticks is None:
@@ -1036,14 +1037,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         # rather than leaving the order.
         if suppressed(world, eid):
             return
-        # Whoever is standing in it, and nobody if the square is empty.
-        # The trap is deliberately absent from the occupancy index -- see
-        # above -- so this reads the creature on top of it rather than the
-        # trap itself.
-        victim = world.grid.occupant(square)
-        if victim is None or world.get(victim, Health) is None:
-            return
-        strike(victim)
+        strike()
 
     world.bus.on(TurnStart, each_turn, owner=eid)
     return eid

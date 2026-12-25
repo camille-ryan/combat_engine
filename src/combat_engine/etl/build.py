@@ -1086,7 +1086,13 @@ CREATE TABLE trap (
   secondary_attack INTEGER, secondary_defence TEXT, secondary_rider TEXT,
   -- The kinds of damage `damage` is, as a JSON list, or NULL where the page
   -- names none. Two in the list are one roll of both at once. #2005.
-  damage_types TEXT);
+  damage_types TEXT,
+  -- **How far the first attack reaches, and whom it spares**, off its own line. #2075.
+  -- `shape` is melee, burst, blast, ranged or area. `size` is a burst's or a blast's,
+  -- or a melee's reach; `range` is how far a shot goes, or how far off an area can be.
+  -- `aims` is `enemies`, or `trigger` for whoever set it off and nobody else. NULL
+  -- where the line says none of it: a bare `Melee` has no size.
+  shape TEXT, size INTEGER, range INTEGER, aims TEXT);
 CREATE INDEX trap_level ON trap(level);
 
 -- **Every (skill, DC) a trap block prints**, which is what a countermeasure
@@ -4247,7 +4253,9 @@ def _theme_of(plain: str, longest: list[str]) -> str:
 _TRAP_DC = re.compile(r"Perception\s+DC\s+(\d+)", re.I)
 #: `Attack: +4 vs. Reflex`. The bonus is printed as a finished total the way a
 #: monster's is, so `world.scaling` takes the level back out of it.
-_TRAP_ATTACK = re.compile(r"Attack:?\s*([+-]\s*\d+)\s*vs\.?\s*(\w+)", re.I)
+#: The newer layout has the reach between the heading and the bonus. #2248.
+_TRAP_ATTACK = re.compile(
+    r"(?:Attack:?|;)\s*([+-]\s*\d+)\s*vs\.?\s*(\w+)", re.I)
 #: `Hit: ... takes 3d10 damage`. The dice only -- the rest of the Hit line is
 #: rules text for somebody to write as code, like a monster's.
 _TRAP_DAMAGE = re.compile(r"(\d+d\d+(?:\s*\+\s*\d+)?)\s+damage", re.I)
@@ -4258,6 +4266,9 @@ _TRAP_HIT_DAMAGE = re.compile(
     r"(\d+d\d+(?:\s*\+\s*\d+)?)\s+(?:extra\s+|points\s+of\s+)?"
     rf"((?:(?:{_KIND})(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|\s+))*)damage",
     re.I)
+#: `Hit: 8 fire damage`, as a trap that counts as a minion prints it. #2248.
+_TRAP_HIT_FLAT = re.compile(
+    rf"Hit\s*:\s*(\d+)\s+((?:(?:{_KIND})(?:,\s*(?:and\s+)?|\s+and\s+|\s+))*)damage", re.I)
 #: Where the Hit line stops. Capitals matter: "the effect" is prose.
 _TRAP_HIT_END = re.compile(
     r"\bMiss\b|\bEffect\b|Countermeasures|\bAttack\s+\d\b")
@@ -5315,6 +5326,52 @@ def _trap_rank_kind(role: object, kind: object) -> tuple[str, str]:
     return rank, word
 
 
+#: The attack line of the newer layout puts the reach first and the targets in
+#: brackets: `Attack (...): Close burst 2 (creatures in burst); +19 vs. Reflex`.
+_TRAP_REACH = re.compile(
+    r"\b(?:(?P<shape>melee|reach|ranged|close burst|close blast|burst|blast|area burst)"
+    r"(?:\s+(?P<size>\d+|sight)(?:/\d+)?)?(?:\s+within\s+(?P<within>\d+))?)\b"
+    r"(?!\s+(?:attack|weapon attack|basic))", re.I)
+#: `Ranged sight` and a shot with no number: farther than any board of ours is wide.
+_TRAP_SIGHT = 50
+
+
+def _trap_reach(spec: str) -> tuple[str | None, int | None, int | None, str | None]:
+    """`(shape, size, range, aims)` of the first attack, or `None`s. #2075.
+
+    Only the words between the heading `Attack` and the first `+N vs.` are read. The
+    Hazard and Trigger lines above name distances too, and those are not the attack's.
+    A line that names no shape, or one with a word where its number should be, is left.
+    """
+    hit = _TRAP_ATTACK.search(spec)
+    if hit is None:
+        return None, None, None, None
+    before = spec[:hit.start(1)]
+    # The heading, and not the `Attack:` right before the bonus.
+    heads = [m.start() for m in re.finditer(r"\bAttack\b", before)
+             if before[m.end():].strip(" :").strip()]
+    line = before[heads[-1]:] if heads else ""
+    if len(line) > 400 or not line:
+        return None, None, None, None
+    found = _TRAP_REACH.search(line)
+    if found is None:
+        return None, None, None, None
+    word, said = found["shape"].lower(), (found["size"] or "").lower()
+    n = int(said) if said.isdigit() else None
+    whom = line[found.end():]
+    aims = ("trigger" if re.search(r"\btriggering creature\b|creature that triggered", whom, re.I)
+            else "enemies" if re.search(r"\benem(?:y|ies)\b", whom, re.I) else None)
+    if word in ("melee", "reach"):
+        return "melee", n, None, aims
+    if word == "ranged":
+        return "ranged", None, n or _TRAP_SIGHT, aims
+    if n is None:
+        return None, None, None, None
+    if word == "area burst":
+        return "area", n, int(found["within"] or _TRAP_SIGHT), aims
+    return ("blast" if "blast" in word else "burst"), n, None, aims
+
+
 def _trap_damage(spec: str) -> tuple[str | None, str | None]:
     """`(dice, kinds)` off a trap's Hit line; `kinds` is JSON or `None`. #2005.
 
@@ -5337,7 +5394,7 @@ def _trap_damage(spec: str) -> tuple[str | None, str | None]:
         line = line[:end.start()]
     if len(attacks) > 1:
         line = line[:max(0, attacks[1].start() - attacks[0].end())]
-    found = _TRAP_HIT_DAMAGE.search(line)
+    found = _TRAP_HIT_DAMAGE.search(line) or _TRAP_HIT_FLAT.search(line)
     if found is None or _TRAP_HIT_LIST.search(line[:found.start()]):
         return None, None
     dice = found.group(1).replace(" ", "")
@@ -5432,8 +5489,8 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
             "INSERT OR REPLACE INTO trap "
             "(ref, id, level, rank, role, kind, perception_dc, attack, "
             " defence, damage, spec, initiative, disable_skill, disable_dc, "
-            " dialect, damage_types) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " dialect, damage_types, shape, size, range, aims) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 ref,
                 tid,
@@ -5468,6 +5525,7 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
                 off[1],
                 dialect,
                 kinds,
+                *_trap_reach(spec),
             ),
         )
         # `spec` here is the text *before* the scrub two lines up, which is

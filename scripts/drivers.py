@@ -41763,6 +41763,113 @@ def a_zero_damage_row_says_why(out: Result) -> None:
              " while `#314` is undecided")
 
 
+def a_trap_hits_what_its_card_reaches(out: Result) -> None:
+    """A trap with a burst or a shot attacked only who stood on its own square. #2075."""
+    from combat_engine import chargen
+    from combat_engine.content import loader, terrain
+    from combat_engine.engine import Bus, Rng, World, traps
+    from combat_engine.engine.components import Health, Initiative, Trap
+    from combat_engine.engine.events import AttackDeclared, TurnStart
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    def room(at: tuple[int, int] = (10, 10), turn: int | None = 4, wall: Any = (),
+             **card: Any) -> tuple[Any, int, list[int], list[int]]:
+        """Heroes 0, 2 and 6 squares from the trap, a monster 1 off, and what it hits."""
+        world = World(Grid(24, 24), Rng(5), Bus())
+        for sq in wall:
+            world.grid.blocking.add(sq)
+        who = [chargen.spawn(world, chargen.Character(cls, 5, [], race="r7"), sq)
+               for cls, sq in (("fighter", (10, 10)), ("cleric", (12, 10)),
+                               ("wizard", (10, 16)))]
+        who.append(loader.spawn(world, "m1000", (9, 9), team=Team.ENEMY))
+        row = {"ref": "t:0", "level": 5, "perception_dc": None, "attack": 40,
+               "defence": "reflex", "damage": "1d6", "damage_types": None,
+               "initiative": turn, "disable_skill": None, "disable_dc": None,
+               "rider": None, "secondary_attack": None, "secondary_defence": None,
+               "secondary_rider": None, "shape": None, "size": None, "range": None,
+               "aims": None, **card}
+        eid = terrain.arm(world, at, level=5, printed=row)
+        hit: list[int] = []
+        world.bus.on(AttackDeclared, lambda ev: hit.append(ev.target))
+        return world, eid, who, hit
+
+    def ticks(world: Any, eid: int, hit: list[int]) -> set[int]:
+        world.bus.emit(TurnStart(actor=eid, round=world.round))
+        got = set(hit)
+        hit.clear()
+        return got
+
+    world, eid, (on, near, far, foe), hit = room()
+    out.that(ticks(world, eid, hit) == {on}, "a card that says no reach: its own square")
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2)
+    out.that(ticks(world, eid, hit) == {on, near, foe},
+             "**a burst 2 hits everybody within 2, monsters too, and nobody farther**")
+    traps.disable(world, eid)
+    out.that(not ticks(world, eid, hit), "and nobody at all once it is disabled")
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2, aims="enemies")
+    out.that(ticks(world, eid, hit) == {on, near},
+             "**one that names enemies spares the monsters**")
+    world, eid, (on, near, far, foe), hit = room(
+        shape="burst", size=2, wall=[(11, y) for y in range(24)])
+    out.that(ticks(world, eid, hit) == {on, foe}, "**and nobody behind a wall**")
+
+    hurt = {}
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2, turn=None,
+                                                 damage="3d6")
+    before = {e: world.need(e, Health).hp for e in (on, near)}
+    world.need(eid, Trap).attack = 60
+    traps.go_off(world, eid, on)
+    hurt = {e: before[e] - world.need(e, Health).hp for e in before}
+    out.that(set(hit) == {on, near, foe} and world.need(eid, Trap).sprung,
+             "**stepped on, a burst hits all in it, once, and is done**", f"{hit}")
+    out.that(len(set(hurt.values())) == 1 and min(hurt.values()) > 0,
+             "and the damage is rolled once for all of them", f"{hurt}")
+
+    taken = set()
+    for rnd in range(1, 30):
+        world, eid, (on, near, far, foe), hit = room((10, 13), shape="ranged", range=3)
+        world.round = rnd
+        got = ticks(world, eid, hit)
+        taken |= got
+        if len(got) != 1:
+            break
+    out.that(len(got) == 1, "**a shot takes one creature**", f"{got}")
+    out.that(taken == {on, near, far}, "**any one in range by chance, and nobody out of it**",
+             f"{taken} of {[on, near, far, foe]}")
+    world, eid, (on, near, far, foe), hit = room((10, 13), shape="ranged", range=3)
+    world.need(on, Health).hp = world.need(near, Health).hp = -1
+    got = set()
+    for world.round in range(1, 20):
+        world.need(far, Health).hp = 30
+        got |= ticks(world, eid, hit)
+    out.that(got == {far}, "**and somebody standing before somebody down**", f"{got}")
+
+    world, eid, (on, near, far, foe), hit = room((10, 13), shape="blast", size=3)
+    got = ticks(world, eid, hit)
+    out.that(got in ({on}, {near}, {on, near}, {far}, {on, foe}, {on, near, foe}),
+             "a blast hits one side of the trap, and not both", f"{got}")
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2, aims="trigger")
+    traps.go_off(world, eid, near)
+    out.that(hit == [near], "**a burst at whoever set it off takes only that one**", f"{hit}")
+
+    # -- what the AI makes of it ----------------------------------------
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2)
+    out.that(D._hazard_at(world, far, (10, 12)) == 0, "THE CONTROL: not found, not feared")
+    world.need(eid, Trap).found = True
+    D.forget()
+    out.that(D._hazard_at(world, far, (10, 12)) > 0 == D._hazard_at(world, far, (10, 13)),
+             "**a found trap is feared where it reaches, and not a square farther**")
+    out.that(D._hazard_at(world, near, (11, 10)) == 0 > D._hazard_at(world, near, (13, 10)),
+             "**and somebody in reach already is not kept there by it, but drawn out**")
+    out.that(world.get(eid, Initiative) is not None, "THE CONTROL: that one has a turn")
+    world, eid, (on, near, far, foe), hit = room((10, 12), turn=None, shape="burst", size=2)
+    world.need(eid, Trap).found = True
+    out.that(D._hazard_at(world, far, (10, 12)) > 0 == D._hazard_at(world, far, (10, 13)),
+             "one that is stepped on is feared on its own square only")
+
+
 def an_ongoing_trap_takes_a_turn(out: Result) -> None:
     """A trap whose block prints an initiative acts on its own count.
 
@@ -158690,6 +158797,8 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
 
     world, hero, eid = board()
     trap = world.need(eid, Trap)
+    # One that hits its own square only. `trap_reach` has the ones that reach. #2075.
+    trap.shape = ""
 
     # -- the field that had to exist ---------------------------------------
     out.that(trap.damage != "",
@@ -197689,6 +197798,9 @@ DRIVERS = {
         " and is spent at the start of the holder's next turn whether or"
         " not the trigger ever came (#996)",
     ),
+    "trap_reach": (
+        a_trap_hits_what_its_card_reaches,
+        "a trap with a burst, a blast or a shot hits whom its card reaches (#2075)"),
     "ongoing_trap": (
         an_ongoing_trap_takes_a_turn,
         "a trap whose block prints an initiative acts on its own count,"

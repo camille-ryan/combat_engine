@@ -4538,7 +4538,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         # "you trigger the trap", so the character with their hands on it is
         # who it goes off at.
         elif trap.disable_dc - getattr(rolled, "total", trap.disable_dc) >= 5:
-            traps.fire(world, eid, actor, by=actor, why="disable")
+            traps.go_off(world, eid, actor, by=actor, why="disable")
         #
         # **True, and the reason is `policy`'s turn loop rather than the
         # cost.** `perform` spends before it dispatches, so a `False` here

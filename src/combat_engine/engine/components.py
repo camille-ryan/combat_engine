@@ -1012,6 +1012,16 @@ class Trap:
     #: cannot tell a trap whose two attacks each end on a save from one
     #: that ends once. `#1709`.
     secondary_rider: tuple[int, str] = (0, "")
+    #: How the printed attack reaches: `melee`, `burst`, `blast`, `ranged` or
+    #: `area`, and empty where the card does not say. `size` is the burst's or the
+    #: blast's, or how far a melee reaches; `range` is how far a shot or an area
+    #: goes. `engine.traps.prey` is the reader. #2075.
+    shape: str = ""
+    size: int = 0
+    range: int = 0
+    #: `enemies` for a card that spares the trap's own side, `trigger` for one that
+    #: takes only whoever set it off; else any creature.
+    aims: str = ""
 
     #: **The save-ends CONDITION the same clause imposes**, as `Condition`
     #: members, or empty.
