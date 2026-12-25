@@ -154398,6 +154398,189 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
              f" difficult={DOCTRINE['into_difficult']}")
 
 
+def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
+    """The AI walked everybody through fires in plain sight. #2153.
+
+    Each price is worked out here from the printed line, not read back.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Movement
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Defense, Team
+    from combat_engine.engine.zones import Harm, Zone
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    here, fire, past, clear = (5, 6), (6, 6), (7, 6), (5, 9)
+    world = World(Grid(20, 14), Rng(3), Bus())
+    me = loader.spawn(world, "m1000", here, team=Team.PC)
+    loader.spawn(world, "m1000", (14, 6), team=Team.ENEMY)
+    enc = Encounter(world)
+    enc.start()
+    while world.turn != me:
+        enc.advance()
+    zid = world.zones.create(0, "drv", frozenset({fire}), When.ENCOUNTER)
+    zone = world.need(zid, Zone)
+
+    def cost(dest: Any, *path: Any, harm: Any, dice: str = "2d6") -> float:
+        zone.hindering, zone.harm = dice, harm
+        return D._walk_burns(world, me, dest, path)
+
+    def same(a: float, b: float) -> bool:
+        return abs(a - b) < 1e-9
+
+    one = T.risked(world, me, 7.0)
+    enter, start, end = (Harm((w,)) for w in ("enter", "start", "end"))
+    out.that(one > 0 and same(cost(fire, harm=enter), one),
+             "stepping in costs the printed damage", f"{one:.2f}")
+    out.that(same(cost(past, fire, past, harm=enter), one),
+             "**and so does walking through one that burns whoever enters**")
+    out.that(cost(past, fire, past, harm=start) == cost(past, fire, past, harm=end) == 0,
+             "but not through one that waits for a turn to start or end there")
+    out.that(same(cost(fire, harm=start), one) and same(cost(fire, harm=end), one),
+             "stopping in either of those costs it")
+    out.that(same(cost(fire, harm=Harm(("enter", "end"))), one)
+             and same(cost(fire, harm=Harm(("enter", "start"))), 2 * one),
+             "**it strikes once a turn: in and end is one, in and start is two**")
+    out.that(cost(clear, harm=Harm(("enter", "start", "end"))) == 0,
+             "a square clear of it costs nothing")
+    out.that(cost(fire, harm=Harm(("enter",), spares=frozenset({me}))) == 0,
+             "**nor does it cost whoever the page spares**")
+
+    zone.squares = frozenset({here, fire})
+    out.that(same(cost(clear, harm=start), -one) and same(cost(fire, harm=start), 0),
+             "**getting out of one is worth what staying would cost, and shuffling "
+             "about in it nothing**", f"{cost(clear, harm=start):.2f}")
+    out.that(cost(clear, harm=enter) == 0,
+             "but one that only burns on the way in is no reason to leave")
+    zone.squares = frozenset({fire})
+
+    rolled = Harm(("enter",), attack=4, against=Defense.REF)
+    chance = (21 - (defence(world, me, Defense.REF) - 4)) / 20
+    out.that(0.05 < chance < 0.95 and same(cost(fire, harm=rolled), chance * one),
+             "one that has to hit costs that much less", f"{chance:.2f}")
+    dazes = Harm(("enter",), leaves=(Condition.DAZED,), until=When.SAVE_ENDS)
+    stuns = Harm(("enter",), leaves=(Condition.STUNNED,), until=When.SAVE_ENDS)
+    out.that(cost(fire, harm=stuns, dice="0") > 0,
+             "**one that only stuns still costs something**",
+             f"{cost(fire, harm=stuns, dice='0'):.2f}")
+    out.that(0 < cost(fire, harm=dazes, dice="0") < cost(fire, harm=stuns, dice="0"),
+             "**and one that only dazes, though less**",
+             f"{cost(fire, harm=dazes, dice='0'):.2f}")
+    burns = Harm(("enter",), ongoing=5)
+    after = T.risked(world, me, 5 / T.SAVE_CHANCE)
+    out.that(same(cost(fire, harm=burns, dice="5"), after),
+             "ongoing damage alone is counted once", f"{after:.2f}")
+    out.that(same(cost(fire, harm=burns), T.risked(world, me, 7 + 5 / T.SAVE_CHANCE)),
+             "and on top of what it does at once")
+    out.that(cost(fire, harm=enter, dice="") == 0, "a zone that hurts nobody costs nothing")
+
+    # Three squares of it. One is beside where it stands, and all three beside (6, 7).
+    zone.squares = frozenset({fire, past, (6, 8)})
+    heat = Harm(("enter", "end"), near=2)
+    two = T.risked(world, me, 2.0)
+    out.that(same(cost((8, 5), harm=heat), 0) and same(cost((6, 9), harm=heat), 0),
+             "ending beside one square of it costs as much as beside another")
+    out.that(same(cost((10, 9), harm=heat), -two),
+             "**and walking off from beside it saves that**", f"{two:.2f}")
+    out.that(same(cost((6, 7), harm=heat), T.risked(world, me, 6.0) - two),
+             "**each of its squares beside you is counted**")
+    out.that(same(cost(fire, harm=heat), one),
+             "and standing in one with another beside costs both")
+    out.that(cost((6, 7), harm=Harm(("enter", "end"))) == 0,
+             "one that only burns inside costs nothing beside it")
+    zone.squares = frozenset({fire})
+
+    moving = world.need(me, Movement)
+    was, moving.using = moving.using, "fly"
+    out.that(cost(past, fire, past, harm=enter) == 0 and same(cost(fire, harm=enter), one),
+             "a flier is burned where it stops and not on the way")
+    moving.using = was
+
+    # Through the choice itself.
+    zone.hindering, zone.harm = "2d6", enter
+    pol = D.DoctrinePolicy()
+    into = next(a for a in legal(world, enc, me) if a.kind == "move" and a.dest == fire)
+    hot = pol.score(world, enc, me, into)
+    zone.hindering = ""
+    out.that(same(pol.score(world, enc, me, into) - hot, one),
+             "**and the AI's score for that step falls by just that much**", f"{hot:.2f}")
+
+
+def a_route_goes_round_a_fire_when_that_is_as_short(out: Result) -> None:
+    """A click on a square walked the hero through a fire beside a clear way. #2157."""
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import EnterSquare
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Harm, Zone
+
+    here, fire, past = (5, 6), (6, 6), (7, 6)
+
+    def board(*foes: Any, walls: tuple[Any, ...] = ()) -> tuple[World, int, Zone]:
+        world = World(Grid(20, 14), Rng(3), Bus())
+        me = loader.spawn(world, "m1000", here, team=Team.PC)
+        for at in foes or ((14, 6),):
+            loader.spawn(world, "m1000", at, team=Team.ENEMY)
+        world.grid.blocking |= set(walls)
+        Encounter(world).start()
+        zid = world.zones.create(0, "drv", frozenset({fire}), When.ENCOUNTER)
+        return world, me, world.need(zid, Zone)
+
+    def way(world: World, me: int) -> list[Any]:
+        return world.reachable_paths(me, 6)[past]
+
+    world, me, zone = board()
+    plain = world.reachable_paths(me, 6)
+    out.that(plain[past] == [fire, past], "the straight way there is over that square",
+             f"{plain[past]}")
+    zone.hindering, zone.harm = "2d6", Harm(("enter",))
+    round_it = way(world, me)
+    out.that(len(round_it) == 2 and fire not in round_it,
+             "**with a fire on it, the way goes round, and is no longer**", f"{round_it}")
+    burning = world.reachable_paths(me, 6)
+    out.that({sq: len(p) for sq, p in burning.items()}
+             == {sq: len(p) for sq, p in plain.items()},
+             "**every square can still be reached, by as short a way as before**",
+             f"{len(burning)} squares")
+    out.that(burning[fire] == [fire], "and the fire itself can still be chosen")
+    zone.harm = Harm(("start", "end"))
+    out.that(way(world, me) == plain[past],
+             "one that waits for a turn's start or end is walked over as before")
+    zone.harm = Harm(("enter",), spares=frozenset({me}))
+    out.that(way(world, me) == plain[past], "and so is one that spares this creature")
+    zone.harm = None
+    out.that(fire not in way(world, me), "a burning zone with nothing written on it is avoided")
+
+    # A way picked by hand is walked as it was given.
+    zone.harm = Harm(("enter",))
+    went: list[Any] = []
+    world.bus.on(EnterSquare, lambda ev: went.append(ev.square))
+    walk(world, me, [fire, past])
+    out.that(went == [fire, past], "**a way that was picked is walked as it was picked**",
+             f"{went}")
+
+    world, me, zone = board(walls=((6, 5), (6, 7)))
+    zone.hindering, zone.harm = "2d6", Harm(("enter",))
+    out.that(way(world, me) == [fire, past],
+             "**where the way round is longer, it is not taken unasked**", f"{way(world, me)}")
+
+    # Either way round now ends a step out of an enemy's reach.
+    world, me, zone = board((6, 4), (6, 8))
+    zone.hindering, zone.harm = "2d6", Harm(("enter",))
+    out.that(way(world, me) == [fire, past],
+             "**and a free swing is avoided before a fire is**", f"{way(world, me)}")
+
+
 def a_creature_with_no_melee_gets_no_charge_bonus(out: Result) -> None:
     """The wizard charged, and the look-ahead was innocent. `#293`.
 
@@ -192144,6 +192327,14 @@ DRIVERS = {
         a_party_wears_the_same_kit_all_day,
         "a party wears the same magic items all day, so a spent item daily"
         " stays spent -- it used to get a fresh kit every fight (#1101)",
+    ),
+    "round_a_fire": (
+        a_route_goes_round_a_fire_when_that_is_as_short,
+        "of two ways as short as each other, the one without a fire is taken (#2157)",
+    ),
+    "room_danger_priced": (
+        a_rooms_own_danger_is_priced_by_its_page,
+        "a danger the room has printed costs what its page says, when it says (#2153)",
     ),
     "into_hazard": (
         stepping_into_a_found_trap_costs_something,

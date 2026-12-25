@@ -2059,6 +2059,8 @@ def reachable(
     shut = world.barred(eid, kind)
     start = pos.square
     threat = _threatened_from(world, eid)
+    # A flier takes nothing from what it only passes over.
+    fires = [] if overhead else _burns_on_entry(world, eid)
 
     # **How many squares of rough going are free on this path.**
     # `Movement.free_difficult`, and it is read here rather than inside
@@ -2072,8 +2074,8 @@ def reachable(
     moves = world.get(eid, Movement)
     free = max(0, moves.free_difficult) if moves is not None else 0
 
-    # (movement spent, squares walked under threat). Lexicographic, so a
-    # safer route wins outright and only a tie on safety is settled by cost.
+    # (movement spent, squares walked under threat, dangers walked into).
+    # Lexicographic: of the routes that cost the same, the safest. #2157.
     #
     # **Keyed on (square, waivers spent) when there is a budget**, which
     # is a layered search over `free + 1` copies of the board: arriving
@@ -2081,7 +2083,7 @@ def reachable(
     # having kept it, and the cheaper of the two is not always the one
     # worth keeping. With `free == 0` there is one layer and the key is
     # the square, which is exactly what this was.
-    best: dict[tuple[Square, int], tuple[int, int]] = {(start, 0): (0, 0)}
+    best: dict[tuple[Square, int], tuple[int, int, int]] = {(start, 0): (0, 0, 0)}
     came: dict[tuple[Square, int], list[tuple[Square, int]]] = {(start, 0): []}
     frontier = [(start, 0)]
     # Asked once a square and not once a step into it: up to eight steps arrive at
@@ -2103,7 +2105,7 @@ def reachable(
         frontier.sort(key=lambda s: best[s])
         node = frontier.pop(0)
         here, used = node
-        spent, risked = best[node]
+        spent, risked, burnt = best[node]
         # A linked square is one step away like any neighbour. `step` never
         # asked whether a destination was adjacent to where the mover stood,
         # so the search is the only place a rift has to be known about.
@@ -2120,6 +2122,9 @@ def reachable(
                 continue
             full = price(here, nxt)
             provokes = int(bool(threat) and not menaced(here) <= menaced(nxt))
+            enters = sum(
+                1 for fire in fires if fire & footprint(nxt, pos.size)
+                and not fire & footprint(here, pos.size))
             # Both ways of entering a rough square: pay for it, or spend
             # one of the waivers. The search keeps whichever turns out
             # better further on rather than deciding here, which is the
@@ -2129,7 +2134,7 @@ def reachable(
                 options.append((full - 1, used + 1))
             for step_cost, now_used in options:
                 score = (spent + step_cost,
-                         risked + provokes)
+                         risked + provokes, burnt + enters)
                 if score[0] > budget:
                     continue
                 ahead = (nxt, now_used)
@@ -2381,6 +2386,22 @@ def threatening_squares(world: World, eid: int) -> frozenset[Square]:
     unchanged.
     """
     return squares(world, eid) | lent_squares(world).get(eid, frozenset())
+
+
+def _burns_on_entry(world: World, eid: int) -> list[frozenset[Square]]:
+    """The dangers this creature can see that strike whoever comes in. #2157.
+
+    One with no `harm` written on it burns on entry, as `Zones._burns` does.
+    """
+    from .query import notices
+
+    return [
+        frozenset(zone.squares) for zid, zone in world.zones.all()
+        if zone.hindering and zone.squares
+        and (zone.harm is None
+             or ("enter" in zone.harm.when and eid not in zone.harm.spares))
+        and notices(world, eid, zid)
+    ]
 
 
 def _threatened_from(world: World, eid: int) -> dict[int, frozenset[Square]]:
