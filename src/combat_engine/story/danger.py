@@ -87,11 +87,18 @@ class Danger:
     #: Who it leaves alone: a foe's name in this scene, a printed sort of
     #: creature ("undead"), or `FOES` where the page says "a character".
     spares: tuple[str, ...] = ()
+    #: A foe in this scene that carries it, as a fire does. It starts where
+    #: each of them stands, and one more square goes up as each ends a turn.
+    follows: str = ""
+    #: Damage for each such square next to a creature that ends its turn.
+    near: int = 0
+    #: Winning the challenge that runs in this fight puts it out.
+    quenched: bool = False
 
 
-_WORDS = ("name", "says", "position", "against", "damage", "type", "until")
-_FLAGS = ("half", "prone", "once", "hidden")
-_COUNTS = ("size", "count", "beside", "ongoing", "push")
+_WORDS = ("name", "says", "position", "against", "damage", "type", "until", "follows")
+_FLAGS = ("half", "prone", "once", "hidden", "quenched")
+_COUNTS = ("size", "count", "beside", "ongoing", "push", "near")
 _LISTS = ("when", "leaves", "spares")
 
 
@@ -172,6 +179,12 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
         bad("one that strikes once needs a 'size'")
     if made.hidden and not (made.once and made.when == (ENTER,)):
         bad("a hidden one strikes on 'enter', and 'once': then it is seen")
+    if made.follows and any(k in raw for k in (
+            "size", "count", "position", "beside", "once", "hidden")):
+        bad("one that 'follows' a foe is where that foe has been, so it has no "
+            "place, size or count of its own")
+    if made.near and not made.follows:
+        bad("'near' counts the squares of one that spreads: it needs 'follows'")
     return made if len(problems) == before else None
 
 
@@ -205,9 +218,40 @@ def lay(world: World, dangers: tuple[Danger, ...], seed: int,
     """Put a scene's dangers on the floor. Returns each one, and may be short."""
     pick = Random(f"{seed}:dangers")
     taken = {sq for eid in combatants(world) for sq in squares(world, eid)}
-    return [
-        _arm(world, danger, spot, named)
-        for danger in dangers for spot in _spots(world, danger, pick, taken)]
+    out = []
+    for danger in dangers:
+        if danger.follows:
+            carry = [e for e in combatants(world) if named(e).lower() == danger.follows]
+            spots = [frozenset(sq for e in carry for sq in squares(world, e))]
+        else:
+            carry, spots = [], _spots(world, danger, pick, taken)
+        for spot in filter(None, spots):
+            out.append(_arm(world, danger, spot, named))
+            if carry:
+                _spreads(world, danger, out[-1], named, pick)
+    return out
+
+
+def _spreads(world: World, danger: Danger, zone: int,
+             named: Callable[[int], str], pick: Random) -> None:
+    """One more square as each that carries it ends a turn, toward the party."""
+    def grow(ev: TurnEnd) -> None:
+        held = world.get(zone, Zone)
+        if (held is None or ev.ghost or not alive(world, ev.actor)
+                or world.get(ev.actor, Position) is None
+                or named(ev.actor).lower() != danger.follows):
+            return
+        free = [sq for sq in sorted(spread(frozenset(squares(world, ev.actor)), 1))
+                if world.grid.inside(sq) and sq not in world.grid.blocking
+                and world.grid.occupant(sq) is None and sq not in held.squares]
+        party = frozenset(
+            sq for e in combatants(world) if alive(world, e)
+            and world.need(e, Side).team is Team.PC for sq in squares(world, e))
+        if at := [sq for sq in free if sq in spread(party, 1)] or free:
+            # Nobody stands on it, so nobody has just come into it.
+            held.squares = held.squares | {pick.choice(at)}
+
+    world.bus.on(TurnEnd, grow)
 
 
 def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
@@ -223,6 +267,11 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
         if danger.size or danger.position != EVERYWHERE:
             held.hindering = danger.damage or str(danger.ongoing)
             held.hindering_type = danger.type
+    def ground() -> frozenset[tuple[int, int]]:
+        """Its squares now: one may have spread, or been put out."""
+        held = world.get(zone, Zone)
+        return spot if danger.hidden else held.squares if held else frozenset()
+
     struck: dict[int, tuple[int, int]] = {}
     done: list[int] = []
 
@@ -241,7 +290,7 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
                 frozenset(e for e in combatants(world) if spared(e)),
                 danger.attack, DEFENCES.get(danger.against),
                 tuple(Condition(w) for w in danger.leaves),
-                UNTIL[danger.until] if danger.leaves else None, danger.ongoing)
+                UNTIL[danger.until] if danger.leaves else None, danger.ongoing, danger.near)
 
     price()
     if danger.spares and not danger.hidden:
@@ -254,7 +303,7 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
         if spared(who):
             return
         struck[who] = turn
-        hit(world, danger, zone, who, spot)
+        hit(world, danger, zone, who, ground())
         if danger.once:
             done.append(who)
             if not danger.hidden:
@@ -272,8 +321,17 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
     def turned(ev: TurnStart | TurnEnd) -> None:
         if (not ev.ghost and not done
                 and world.get(ev.actor, Position) is not None
-                and squares(world, ev.actor) & spot):
+                and squares(world, ev.actor) & ground()):
             strike(ev.actor)
+
+    def close(ev: TurnEnd) -> None:
+        if (ev.ghost or not alive(world, ev.actor) or spared(ev.actor)
+                or world.get(ev.actor, Position) is None):
+            return
+        body = frozenset(squares(world, ev.actor))
+        if n := len((spread(body, 1) - body) & ground()):
+            deal_damage(world, zone, ev.actor, n * danger.near,
+                        DamageType(danger.type or "untyped"), danger.name)
 
     for moment, event, answer in (
             (ENTER, EnterSquare if danger.hidden else ZoneEntered, entered),
@@ -281,6 +339,8 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
             (END, TurnEnd, turned)):
         if moment in danger.when:
             world.bus.on(event, answer)
+    if danger.near:
+        world.bus.on(TurnEnd, close)
     return zone
 
 

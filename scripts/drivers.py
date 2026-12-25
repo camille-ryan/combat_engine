@@ -103732,6 +103732,221 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
              f"let through: {let}")
 
 
+def a_fire_spreads_and_a_challenge_puts_it_out(out: Result) -> None:
+    """A danger that `follows` a foe, from one printed room. #1998.
+
+    The claims: a fire starts in each carrier's square; as one ends its turn, a
+    free square next to it goes up, rather one that is also next to a hero.
+    Entering one or ending a turn in it costs 1d6, and ending a turn next to one
+    costs 2 for each. The carrier's own kind take nothing. Winning the challenge
+    in the same fight puts them all out for good; failing it does not.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine.components import Health, Position, Side
+    from combat_engine.engine.events import TurnEnd, TurnStart
+    from combat_engine.engine.grid import spread
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.query import combatants
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Zone
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import danger as dg
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    def raw(**over: Any) -> dict:
+        return {"name": "the burning floor", "says": "The floor is on fire.",
+                "when": ["enter", "end"], "follows": "a spark", "damage": "7",
+                "near": 2, "spares": ["a spark"], **over}
+
+    def put(world: Any, eid: int, square: tuple[int, int]) -> None:
+        pos = world.need(eid, Position)
+        world.grid.occupants.pop(pos.square, None)
+        pos.square = square
+        world.grid.occupants[square] = eid
+        world.zones.refresh()
+
+    def ends(world: Any, who: int, kind: Any = TurnEnd) -> None:
+        world.round += 1
+        world.bus.emit(kind(actor=who, round=world.round))
+
+    def lit(world: Any, zone: int) -> frozenset:
+        held = world.get(zone, Zone)
+        return held.squares if held else frozenset()
+
+    def blaze(seed: int = 3, **over: Any) -> tuple[Any, int, int, int]:
+        """A hero far off, and one foe that carries it, at (5, 5)."""
+        world, me, _ = _board()
+        foe = min(e for e in combatants(world) if e != me)
+        world.need(me, Side).team, world.need(foe, Side).team = Team.PC, Team.ENEMY
+        for eid in list(combatants(world)):
+            if eid not in (me, foe):
+                world.despawn(eid)
+        for eid in (me, foe):
+            world.need(eid, Health).hp = world.need(eid, Health).max_hp = 200
+        put(world, me, (1, 1))
+        put(world, foe, (5, 5))
+        made = dg.read(raw(**over), "x", [])
+        assert made is not None
+        (zone,) = dg.lay(world, (made,), seed, lambda e: "A Spark" if e == foe else "")
+        return world, me, foe, zone
+
+    def lost(world: Any, eid: int) -> int:
+        return 200 - world.need(eid, Health).hp
+
+    # -- it spreads ---------------------------------------------------------
+    world, me, foe, zone = blaze()
+    first = lit(world, zone)
+    ends(world, me)
+    ends(world, foe, TurnStart)
+    idle = lit(world, zone)
+    grew = []
+    for _ in range(8):
+        ends(world, foe)
+        grew.append(len(lit(world, zone)))
+    full = lit(world, zone)
+    ends(world, foe)
+    out.that(first == idle == {(5, 5)} and grew == [2, 3, 4, 5, 6, 7, 8, 9]
+             and full == spread(frozenset([(5, 5)]), 1) == lit(world, zone)
+             and lost(world, foe) == 0,
+             "it starts under the one that carries it, and one square beside it "
+             "goes up as that one's turn ends, until all are alight",
+             f"{sorted(first)} then {grew}")
+
+    toward = []
+    for seed in range(12):
+        world, me, foe, zone = blaze(seed)
+        put(world, me, (7, 5))
+        world.need(zone, Zone).squares |= {(4, 4 + seed % 3)}
+        before = lit(world, zone)
+        ends(world, foe)
+        toward += lit(world, zone) - before
+    out.that(len(toward) == 12 and set(toward) <= {(6, 4), (6, 5), (6, 6)},
+             "it goes toward a hero where it can", f"{sorted(set(toward))}")
+
+    world, me, foe, zone = blaze()
+    put(world, foe, (0, 0))
+    for _ in range(4):
+        ends(world, foe)
+    corner = lit(world, zone) - {(5, 5)}
+    world, me, foe, zone = blaze()
+    put(world, me, (6, 5))
+    world.grid.blocking |= {(x, y) for x in (4, 5, 6) for y in (4, 6)}
+    ends(world, foe)
+    ends(world, foe)
+    kept = lit(world, zone)
+    world.need(foe, Health).hp = -500
+    world.grid.blocking -= {(4, 4), (4, 6)}
+    ends(world, foe)
+    out.that(kept == {(5, 5), (4, 5)} == lit(world, zone)
+             and corner == {(0, 1), (1, 0)},
+             "never into a wall, off the map or under somebody, and not once its carrier is "
+             "dead, though what burns still burns",
+             f"{sorted(kept)}, in a corner {sorted(corner)}")
+
+    # -- what it costs ------------------------------------------------------
+    world, me, foe, zone = blaze()
+    world.need(zone, Zone).squares = frozenset({(5, 5), (5, 6), (5, 7)})
+    put(world, me, (6, 6))
+    ends(world, me, TurnStart)
+    start = lost(world, me)
+    ends(world, me)
+    beside = lost(world, me)
+    put(world, me, (8, 6))
+    ends(world, me)
+    away = lost(world, me) - beside
+    world.round += 1
+    put(world, me, (6, 7))
+    walk(world, me, [(5, 7)])
+    came = lost(world, me) - beside
+    put(world, me, (8, 6))
+    world.need(me, Health).hp = 200
+    put(world, me, (5, 6))
+    world.need(me, Health).hp = 200
+    ends(world, me)
+    inside = lost(world, me)
+    out.that((start, beside, away, came, inside) == (0, 6, 0, 7, 11),
+             "2 for each beside at a turn's end, 7 to come in, and both for "
+             "ending a turn in the middle of it",
+             f"start {start}, beside {beside}, away {away}, in {came}, inside {inside}")
+
+    harm = world.need(zone, Zone).harm
+    out.that(harm.near == 2 and foe in harm.spares and me not in harm.spares,
+             "the zone says what being beside it costs, for the AI", f"{harm}")
+
+    # -- in a whole fight ---------------------------------------------------
+    def scene(dc: int, **over: Any) -> dict:
+        return {"id": "p", "party_level": 3, "party_size": 4, "start": "f",
+                "scenes": [{
+                    "id": "f", "kind": "combat", "sets": "A room.", "exits": [],
+                    "foes": [{"count": 2, "role": "brute", "name": "A Spark"}],
+                    "dangers": [raw(damage="1", quenched=True),
+                                {"name": "a brazier", "says": "A brazier.",
+                                 "size": 1, "when": ["start"], "damage": "1"}],
+                    "complexity": 1, "level": 1,
+                    "primary": [{"skill": s, "dc": dc, "action": "minor",
+                                 "what": f"stop it with {s}"}
+                                for s in ("arcana", "athletics", "thievery")],
+                    **over}]}
+
+    def played(dc: int) -> tuple[Any, list[int]]:
+        sizes: list[int] = []
+        ended: list[str] = []
+        was = dg._spreads
+
+        def watched(world: Any, danger: Any, zone: int, *rest: Any) -> None:
+            was(world, danger, zone, *rest)
+            world.bus.on(TurnEnd, lambda _ev: sizes.append(len(lit(world, zone))))
+
+        dg._spreads = watched
+        try:
+            made = run_mod.step(Campaign(
+                module="p", seed=7, party=Party.of(PARTY, 3, seed=7), scene="f"),
+                mod.parse(scene(dc), Path("<driver>")))
+        finally:
+            dg._spreads = was
+        ended += [ln.shown for ln in made.lines if "puts out" in ln.shown]
+        return made, [*sizes, -len(ended)]
+
+    won, sizes = played(1)
+    burnt, still = played(60)
+    out.that(bool(won.challenge) and won.challenge[2] and sizes[0] >= 2
+             and sizes[-1] == -1 and 0 in sizes
+             and not any(sizes[sizes.index(0):-1]),
+             "winning the challenge puts every one out, no more start, and the "
+             "players hear it once", f"{won.challenge} {sizes}")
+    out.that(bool(burnt.challenge) and not burnt.challenge[2]
+             and still[-1] == 0 and 0 not in still[:-1] and max(still) > still[0]
+             and burnt.outcome == "won"
+             and not any("needed both" in ln.shown for ln in burnt.lines),
+             "losing it leaves them burning and spreading, and that is all it "
+             "costs: the fight is still won",
+             f"{burnt.challenge} {still} {burnt.outcome}")
+
+    # -- what is refused ----------------------------------------------------
+    let = []
+    for what, bad in {
+        "nobody of that name": scene(9, dangers=[raw(follows="a cook")]),
+        "goes out with no challenge": scene(
+            9, dangers=[raw(quenched=True)], complexity=0, primary=[]),
+        "near, and does not spread": scene(9, dangers=[raw(follows="")]),
+        "follows, with a place": scene(9, dangers=[raw(position="centre")]),
+        "follows, with a size": scene(9, dangers=[raw(size=2)]),
+    }.items():
+        try:
+            mod.parse(bad, Path("<driver>"))
+            let.append(what)
+        except mod.ModuleError:
+            pass
+    fine = mod.parse(scene(9, dangers=[raw()], complexity=0, primary=[]),
+                     Path("<driver>"))
+    out.that(not let and len(fine.scene("f").dangers) == 1,
+             "one that could not work is refused when the module loads",
+             f"let through: {let}")
+
+
 def a_scene_places_a_terrain_power_on_its_floor(out: Result) -> None:
     """An author puts a usable feature in a room. `#1107`.
 
@@ -187053,6 +187268,11 @@ DRIVERS = {
         "an area attack announces the squares it covered, which is not its"
         " target list -- and the class feature and feat that waited on it"
         " are finished (#1103)",
+    ),
+    "spreading_fire": (
+        a_fire_spreads_and_a_challenge_puts_it_out,
+        "a fire a foe carries spreads as printed, and winning the fight's own"
+        " challenge puts it out (#1998)",
     ),
     "room_dangers": (
         a_room_that_hurts_strikes_by_the_page,
