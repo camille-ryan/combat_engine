@@ -1624,6 +1624,7 @@ body.tabletop:not(.replay-page) main {
 
 .asking { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
 .asking label { flex: 1 0 100%; }
+.moment { flex: 1 0 100%; margin: 0; font-style: italic; }
 .asking input { flex: 1; min-width: 12rem; padding: .4rem; }
 .waiting { opacity: .6; font-style: italic; margin: .5rem 0; }
 .over { font-weight: bold; margin: .5rem 0; }

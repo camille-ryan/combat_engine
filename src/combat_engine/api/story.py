@@ -105,6 +105,9 @@ class Story:
     #: not a line of the transcript -- it is what is happening to the
     #: transcript -- so it is a field of its own.
     phase: str = ""
+    #: The companions about to speak, by name, while a player is asked. Empty when
+    #: that is all of them, or when nobody knows yet. #1776.
+    moment: list[str] = field(default_factory=list)
     #: The party wins every fight and none is played. Off unless the page
     #: asks. `story/CLAUDE.md`: it hands over every fight and **says so,
     #: every time**, which is why the banner is a `note` line and the page
@@ -370,6 +373,13 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             story.phase = which
         director.phases = phase
 
+        def moment(slots: list[int]) -> None:
+            others = [i for i, who in enumerate(story.campaign.control)
+                      if who != "human" and not story.campaign.party.sheets[i].down]
+            story.moment = ([] if set(slots) >= set(others)
+                            else [story.campaign.persona(i).name for i in slots])
+        director.moment = moment
+
     going_on: list[Any] = []
 
     def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
@@ -387,6 +397,8 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
                 and not story.campaign.party.sheets[i].down]
         if not mine:
             return True
+        # Who comes in next is not drawn until this is answered.
+        story.moment = []
         said = story.gate.ask_free(mine[0], "say", "", [{"ref": "end"}])
         if isinstance(said, int):
             return True
@@ -431,6 +443,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         # phase for a model nobody is asking. A flag nothing clears is
         # the fault `campaign.denied` and the fight aftermath both record.
         story.phase = ""
+        story.moment = []
         story.notes = list(made.notes)
         story.outcome = made.outcome
         # **A hold is not an ending.** `next_id` is empty on a held step
@@ -563,6 +576,7 @@ def state(story: Story) -> dict[str, Any]:
         "heroes": _heroes(story.campaign),
         "rests": rests(story),
         "challenge": story.challenge,
+        "moment": story.moment,
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
             {"slot": question.chooser, "prompt": question.prompt,

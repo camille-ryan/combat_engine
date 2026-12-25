@@ -232,6 +232,9 @@ function draw(st) {
     ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
       : "What would you like to do?";
   $("end-scene").hidden = !mayEnd;
+  const theirs = typing && st.asking.kind === "say" ? st.moment || [] : [];
+  $("moment").hidden = !theirs.length;
+  $("moment").textContent = `This is a moment for ${theirs.join(" and ")}. Speak first, or let them go on.`;
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || st.asking.kind !== "say";
   $("over").hidden = !st.over || asking;

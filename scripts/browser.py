@@ -488,6 +488,20 @@ def _check_ending(page, check: Checks) -> None:  # noqa: ANN001
                        and page.locator("#asking").is_visible())
                and mine.count() == 0 and page.input_value("#speech") == "Half a thought",
                "a hero may just listen, and the talk goes on with what was typed kept")
+    # With no model everybody speaks and nobody is named, so a name is put in on its way.
+    where, moment = re.compile(r"/api/story/[0-9a-f]+$"), page.locator("#moment")
+    _became(page, ready)
+    quiet = moment.is_hidden()
+
+    def named(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "moment": ["Corm"]})
+
+    page.route(where, named)
+    check.that(quiet and _became(page, moment.is_visible) and "Corm" in moment.inner_text(),
+               "the page says whose moment it is, and only when it is somebody's")
+    page.unroute(where)
+    _became(page, moment.is_hidden)
     while _became(page, ready) and not end.is_visible() and typed < 10:
         page.fill("#speech", f"Line {typed}.")
         typed += 1
@@ -549,7 +563,9 @@ def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
     for _ in range(120):
         if page.locator("#rests").is_visible():
             break
-        if page.locator("#asking").is_visible():
+        if page.locator("#end-scene").is_visible():
+            page.click("#end-scene")
+        elif page.locator("#asking").is_visible():
             while_asked.append(page.locator("#rests").is_visible())
             page.fill("#speech", "I look around.")
             page.click("#send")
