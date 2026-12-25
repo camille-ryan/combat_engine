@@ -230,6 +230,7 @@ function drawChoices(asked) {
 }
 
 function tryName(o, several) {
+  if (o.kind === "attack") return o.does[0].toUpperCase() + o.does.slice(1).replace(/\.$/, "");
   const does = o.kind === "help" ? `help ${o.leads} with ${o.ref}`
     : o.kind === "together" ? `${o.ref}, all together` : o.ref;
   const said = several && o.kind !== "together" ? `${o.who}: ${does}` : does;
@@ -238,6 +239,7 @@ function tryName(o, several) {
 
 /** What a choice in a skill challenge does, and how likely it is. The server works it out. */
 function trySays(o) {
+  if (o.kind === "attack") return "The talk ends here, and a fight begins.";
   const does = {
     lead: "",
     assist: "It only makes the next try easier, but a miss still counts.",

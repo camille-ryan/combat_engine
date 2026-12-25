@@ -144518,6 +144518,52 @@ def every_line_a_player_reads_is_in_plain_words(out: Result) -> None:
              "an item is called by the sort of thing it is", f"{len(kinds)}")
 
 
+def the_page_offers_the_fight_in_a_talk_once(out: Result) -> None:
+    """A talk that may turn into a fight has one button for it, last, however many heroes
+    are the player's own, and pressing it starts the fight. #2237."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    def played(attack: str) -> tuple[list[dict], Any]:
+        talk = mod.parse({
+            "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "skill_challenge", "complexity": 1, "on_failure": "b",
+                 "exits": ["c"], **({"attack": attack} if attack else {}),
+                 "primary": [{"skill": "arcana", "dc": 1, "what": "speak of the seal"},
+                             {"skill": "bluff", "dc": 1, "what": "tell a tale"}]},
+                {"id": "b", "kind": "combat", "exits": ["c"], "foes": [
+                    {"name": "zz", "role": "brute"}]},
+                {"id": "c", "kind": "roleplay", "exits": []}]}, Path("<driver>"))
+        campaign = run_mod.begin(talk, seed=3)
+        campaign.control = ["human", "human", "ai", "ai"]
+        seen: list[list[dict]] = []
+
+        def ask(_slot: int, _kind: str, _prompt: str, shown: list[dict]) -> int:
+            seen.append(shown)
+            return len(shown) - 1
+
+        story: Any = SimpleNamespace(campaign=campaign, gate=SimpleNamespace(ask_free=ask))
+        step = run_mod.step(campaign, talk, record=False, choose=wire._chooser(story))
+        return seen[0], (len(seen), step.next_id)
+
+    shown, went = played("draw your swords")
+    kinds = [o["kind"] for o in shown]
+    out.that(kinds.count("attack") == 1 and kinds[-1] == "attack" and kinds.count("lead") == 4,
+             "two heroes have their own skills, and one button for the fight, last",
+             str(kinds))
+    out.that(shown[-1]["does"] == "draw your swords" and shown[0]["does"] == "speak of the seal",
+             "each says what is done", f"{shown[0]} {shown[-1]}")
+    out.that(went == (1, "b"), "pressing it ends the talk at once, and the fight is next",
+             str(went))
+    plain, _ = played("")
+    out.that(plain == shown[:-1], "a talk with no fight in it has the same without it",
+             str([o["kind"] for o in plain]))
+
+
 def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
     """How many failures lose it, and whether losing still pays. #1931.
 
@@ -196609,6 +196655,10 @@ DRIVERS = {
         a_player_chooses_in_a_challenge,
         "a player picks their hero's skill in a challenge or has them help, "
         "at the odds shown, and with nobody asked nothing changes (#1957)",
+    ),
+    "challenge_attack": (
+        the_page_offers_the_fight_in_a_talk_once,
+        "a talk that may turn into a fight has one button for it (#2237)",
     ),
     "challenge_loss": (
         a_challenge_is_lost_the_way_its_page_says,

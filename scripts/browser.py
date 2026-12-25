@@ -565,6 +565,40 @@ def _check_tries(page, check: Checks) -> None:  # noqa: ANN001
                str(rolls.all_inner_texts()[seen:]))
 
 
+def _check_attack(page, check: Checks) -> None:  # noqa: ANN001
+    """A talk may have a button that ends it with a fight. #2237."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "skill_challenge", "complexity": 1, "on_failure": "b",
+                 "exits": ["c"], "attack": "draw your swords.",
+                 "primary": [{"skill": "arcana", "dc": 9, "what": "speak of the seal"},
+                             {"skill": "bluff", "dc": 9, "what": "tell a tale"}]},
+                {"id": "b", "kind": "combat", "name": "The fight", "exits": ["c"],
+                 "foes": [{"count": 1, "name": "x", "rank": "standard"}]},
+                {"id": "c", "kind": "roleplay", "exits": []}]}))
+        story = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={story}")
+        ways, on = page.locator("#choices button:enabled"), page.locator("#advance")
+        _became(page, on.is_visible)
+        on.click()
+        _became(page, lambda: ways.count() > 1)
+        says = ways.all_inner_texts()
+        check.that(says[-1:] == ["Draw your swords\nThe talk ends here, and a fight begins."]
+                   and all("times in 100" in s for s in says[:-1]),
+                   "a talk that can become a fight has a button for it, with no odds on it",
+                   str(says)[:300])
+        if not ways.count():
+            return
+        ways.last.click()
+        check.that(_became(page, lambda: ways.count() == 0 and on.is_visible())
+                   and "The party attacks" in page.locator("#transcript").inner_text(),
+                   "and pressing it ends the talk", page.locator("#transcript").inner_text()[-300:])
+
+
 def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     """The player's own hero is played on the board, and the story goes on. #2161."""
     base = page.url.split("/story.html")[0]
@@ -1362,6 +1396,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_gear(page, check)
     _check_find(page, check)
     _check_doors(page, check)
+    _check_attack(page, check)
     for look in (_check_ending, _check_tries):
         _open_story(page, page.url.split("/story.html")[0])
         look(page, check)

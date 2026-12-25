@@ -474,17 +474,20 @@ def _chooser(story: Story) -> challenge_mod.Chooser | None:
         made: dict[tuple, tuple[int, challenge_mod.Offer]] = {}
         for slot in mine:
             for offer in challenge_mod.offers(run, table, slot):
-                # A check the whole party rolls is one choice, whoever asks for it.
-                key = (offer.skill, "" if offer.kind == "together" else slot, offer.kind)
+                # A check the whole party rolls is one choice, whoever asks for it, and
+                # so is ending the talk with a sword.
+                one = offer.kind in ("together", challenge_mod.ATTACK)
+                key = (offer.skill, "" if one else slot, offer.kind)
                 made.setdefault(key, (slot, offer))
         if not made:
             return challenge_mod.leading(run, table)
-        asked = list(made.values())
+        asked = sorted(made.values(), key=lambda way: way[1].kind == challenge_mod.ATTACK)
         names = {campaign.persona(slot).name for slot, _ in asked}
         shown = [{"ref": o.skill, "kind": o.kind, "bonus": o.bonus, "dc": o.dc,
                   "odds": round(100 * o.odds), "who": campaign.persona(slot).name,
                   # What the hero would be doing, where the adventure says.
-                  "does": run.scene.trying(o.skill).what,
+                  "does": (run.scene.attack if o.kind == challenge_mod.ATTACK
+                           else run.scene.trying(o.skill).what),
                   "leads": campaign.persona(o.pick.slot).name,
                   # So the same choices after another check are another question.
                   "turn": len(run.attempts)} for slot, o in asked]
