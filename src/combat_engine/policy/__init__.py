@@ -354,7 +354,8 @@ def features(
         # a free attack. Without this a wizard happily stands in melee and
         # fires across the room all fight.
         f["provokes_now"] = float(
-            p.provokes and any(_adjacent(world, actor, e) for e in enemies(world, actor))
+            (p.provokes_on(action.branch) if action.weapon else p.provokes)
+            and any(_adjacent(world, actor, e) for e in enemies(world, actor))
         )
         # **Avoidably**, which is the distinction a flat penalty cannot draw.
         # A ranged attack from inside melee is sometimes the only play -- pinned,

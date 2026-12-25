@@ -3552,8 +3552,8 @@ class Gear:
     #: `finally`, so a swing that raises cannot leave the override
     #: standing for the next one.
     swinging: str = ""
-    #: The weapon a ranged attack is being made with, when the hero holds more than
-    #: one that could make it. Set by `taking` for one attack; `ranged`, `thrown` and
+    #: The weapon an attack is being made with, when the hero holds more than one that
+    #: could make it. Set by `taking` for one attack; `main`, `ranged`, `thrown` and
     #: `aimed` answer it, so its range, dice and count all come off one weapon. #2160.
     aiming: str = ""
     #: Weapon **groups** whose enhancement bonus counts for an implement
@@ -3951,7 +3951,7 @@ class Gear:
 
     @contextlib.contextmanager
     def taking(self, ref: str) -> Iterator[None]:
-        """Shoot or throw this one, for as long as the block runs. `""` is no choice."""
+        """Attack with this one, for as long as the block runs. `""` is no choice."""
         was, self.aiming = self.aiming, ref
         try:
             yield
@@ -3959,7 +3959,7 @@ class Gear:
             self.aiming = was
 
     def _shoots(self) -> list[Weapon]:
-        """`swingable`, or only the one a ranged attack was chosen to be made with."""
+        """`swingable`, or only the one the attack was chosen to be made with."""
         arms = self.swingable
         if not self.aiming:
             return arms
@@ -4067,6 +4067,9 @@ class Gear:
         `None` 995,039, nothing else. And `None` being the commonest answer is
         why dropping it is safe: every caller already handles it. #295.
         """
+        if self.aiming and (taken := [
+                w for w in self.swingable if w.ref == self.aiming]):
+            return taken[0]
         melee = self.melee
         if melee:
             return melee[0]

@@ -4982,7 +4982,10 @@ def basic_options(world: World, actor: int, window: str, own: str = "") -> list[
 def arms_for(
     world: World, actor: int, p: Power, branch: int = 0, augment: int = 0,
 ) -> tuple[str, ...]:
-    """The held weapons this ranged attack may be made with, today's first. #2160.
+    """The held weapons this attack may be made with, today's first. #2160.
+
+    Asked of a ranged attack, and of a close one whose card says what to hold: "a
+    crossbow, a light thrown weapon or a sling" is no short sword in the other hand.
 
     `("",)` where there is nothing to choose, which is nearly always. The row's
     Requirement is asked of each weapon with the others put away, because the weapon
@@ -4995,14 +4998,29 @@ def arms_for(
     if (gear is None or len(gear.weapons) < 2 or gear.swinging
             or not p.is_attack_at(augment)):
         return ("",)
-    arms = {w.ref: w for w in gear.swingable
-            if w.thrown or (w.ranged and not p.thrown_by_hand)}
-    if (len(arms) < 2 or Keyword.WEAPON not in keywords_of(world, actor, p)
-            or reach_of(world, actor, p, branch, augment).kind != "ranged"):
+    held = gear.swingable
+    if len(held) < 2 or Keyword.WEAPON not in keywords_of(world, actor, p):
+        return ("",)
+    kind = reach_of(world, actor, p, branch, augment).kind
+    close = kind.startswith("close") and p.requires_of(branch) is not None
+    if kind != "ranged" and not close:
+        return ("",)
+    arms = {w.ref: w for w in held if w.group != "implement"
+            and (close or w.thrown or (w.ranged and not p.thrown_by_hand))}
+    if len(arms) < 2:
         return ("",)
     with gear.taking(""):
-        first = getattr(gear.aimed, "ref", "")
+        first = getattr(gear.main if close else gear.aimed, "ref", "")
     able, away = [], gear.stowed
+    if close:
+        # A Requirement that empty hands would meet says nothing about the weapon.
+        gear.stowed = {w.ref for w in gear.weapons if not w.worn}
+        try:
+            close = not p.can_branch(world, actor, branch)
+        finally:
+            gear.stowed = away
+        if not close:
+            return ("",)
     for ref in arms:
         gear.stowed = {w.ref for w in gear.weapons if w.ref != ref and not w.worn}
         try:
@@ -5011,7 +5029,7 @@ def arms_for(
                     able.append(ref)
         finally:
             gear.stowed = away
-    if not able:
+    if not able and not close:
         for ref in arms:
             with gear.taking(ref):
                 if p.can_branch(world, actor, branch):

@@ -1951,7 +1951,8 @@ def doctrine_features(
     # three times firing next to one.
     if action.ref and not f.get("threat_conceded"):
         p = get(action.ref)
-        if p is not None and p.provokes:
+        if p is not None and (
+                p.provokes_on(action.branch) if action.weapon else p.provokes):
             standing = watchers(world, actor)
             if standing:
                 f["threat_conceded"] = conceded(world, actor, standing)

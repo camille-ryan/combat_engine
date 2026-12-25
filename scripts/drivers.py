@@ -154811,6 +154811,7 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Gear, Powers
     from combat_engine.engine.dsl import _reach_of as far
     from combat_engine.engine.dsl import arms_for, get, reach_of, use
@@ -154915,6 +154916,35 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     row = replace(p, requires=lambda w, e: len(w.need(e, Gear).held) == 2)
     out.that(arms_for(world, me, row) == (bow.ref, knife.ref),
              "and one that asks for something else of the hands refuses neither")
+
+    sword = chargen.SHORTSWORD
+    gear.weapons.append(sword)
+    gear.stowed = {knife.ref}
+    blast = get("p1481")
+    out.that(arms_for(world, me, blast) == (bow.ref,),
+             "**a blast that asks for a crossbow is not made with the sword beside it**",
+             f"{arms_for(world, me, blast)}")
+    with gear.taking(bow.ref):
+        dice = [Cast(world=world, me=me, ref="p1481").w(1),
+                Cast(world=world, me=me, ref="p1481").w(1, ranged=True)]
+    out.that(dice == [bow.damage, bow.damage] and gear.main is sword,
+             "and rolls the crossbow's dice", f"{dice}")
+    free = replace(blast, requires=lambda w, e: True)
+    out.that(arms_for(world, me, free) == ("",),
+             "while one that asks nothing of the weapon is the one entry it was")
+    gear.stowed = set()
+    gear.weapons.remove(sword)
+
+    def slot(half: int, weapon: str) -> Any:
+        return next(a for a in legal(world, enc, me) if a.ref == "p971"
+                    and a.targets == (foe,) and a.branch == half and a.weapon == weapon)
+
+    place(world, foe, (6, 5))
+    world.need(me, Budget).standard = 1
+    swing, throw = slot(0, ""), slot(1, knife.ref)
+    out.that(mind.score(world, enc, me, swing) > mind.score(world, enc, me, throw),
+             "**beside a foe it swings the dagger**, since a throw gives a free swing")
+    place(world, foe, (8, 5))
 
     spare = replace(knife, ref="w:drivers-spare")
     pair = Gear(weapons=[knife, spare])
