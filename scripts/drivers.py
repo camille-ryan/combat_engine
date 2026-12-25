@@ -105943,6 +105943,7 @@ def a_fire_spreads_and_a_challenge_puts_it_out(out: Result) -> None:
     """
     from pathlib import Path
 
+    from combat_engine.engine import movement
     from combat_engine.engine.components import Health, Position, Side
     from combat_engine.engine.events import TurnEnd, TurnStart
     from combat_engine.engine.grid import spread
@@ -105950,6 +105951,7 @@ def a_fire_spreads_and_a_challenge_puts_it_out(out: Result) -> None:
     from combat_engine.engine.query import combatants
     from combat_engine.engine.types import Team
     from combat_engine.engine.zones import Zone
+    from combat_engine.policy import doctrine
     from combat_engine.story import PARTY, Party
     from combat_engine.story import danger as dg
     from combat_engine.story import module as mod
@@ -106111,12 +106113,19 @@ def a_fire_spreads_and_a_challenge_puts_it_out(out: Result) -> None:
         return made, [*sizes, -len(ended)]
 
     won, sizes = played(1)
-    spent = run_mod.step(Campaign(
-        module="p", seed=7, party=Party.of(PARTY, 3, seed=7), scene="f"),
-        mod.parse(scene(1, dangers=[{
-            "name": "a loose flagstone", "says": "One stone sits up.", "size": 1,
-            "count": 9, "position": "everywhere", "when": ["enter"], "damage": "1",
-            "once": True, "quenched": True}]), Path("<driver>")))
+    # Nobody looks where they step here, or all nine are walked round. #2153.
+    saw = doctrine._burning, movement._burns_on_entry
+    doctrine._burning = lambda *_: []  # ty: ignore[invalid-assignment]
+    movement._burns_on_entry = lambda *_: []  # ty: ignore[invalid-assignment]
+    try:
+        spent = run_mod.step(Campaign(
+            module="p", seed=7, party=Party.of(PARTY, 3, seed=7), scene="f"),
+            mod.parse(scene(1, dangers=[{
+                "name": "a loose flagstone", "says": "One stone sits up.", "size": 1,
+                "count": 9, "position": "everywhere", "when": ["enter"], "damage": "1",
+                "once": True, "quenched": True}]), Path("<driver>")))
+    finally:
+        doctrine._burning, movement._burns_on_entry = saw
     left = sum("puts out" in ln.shown for ln in spent.lines)
     out.that(bool(spent.challenge) and spent.challenge[2]
              and 0 < left < len(spent.dangers),
