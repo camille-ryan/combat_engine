@@ -29,6 +29,9 @@ class Door:
 
     to: str
     says: str
+    #: Rooms that have to be done before it opens: the page's keys. Shut, it
+    #: is not offered.
+    needs: tuple[str, ...] = ()
 
 
 #: Asked once a room is over and there is more than one way to go. Answers
@@ -42,8 +45,10 @@ def read(raw: Any, where: str, problems: list[str]) -> tuple[Door, ...]:
         return ()
     out: list[Door] = []
     for i, one in enumerate(raw or ()):
-        door = Door(str(one.get("to", "")).strip(), str(one.get("says", "")).strip()
-                    ) if isinstance(one, dict) else Door("", "")
+        one = one if isinstance(one, dict) else {}
+        door = Door(str(one.get("to", "")).strip(),
+                    str(one.get("says", "")).strip(),
+                    tuple(str(n).strip() for n in one.get("needs") or ()))
         if not door.to or not door.says:
             problems.append(
                 f"{where}: door {i + 1} needs 'to', a scene, and 'says', what a "
@@ -83,13 +88,14 @@ def ways(
     for sid in (scene.id, *(s for s in scenes if s != scene.id)):
         if sid in joined and sid in seen:
             for door in scenes[sid].doors:
-                if door.to not in seen:
+                if door.to not in seen and seen.issuperset(door.needs):
                     found.setdefault(door.to, door)
 
     # A room no door has led to yet is not where to go while a room before it
     # is waiting: a party back from town early has not found the stair down.
     order = list(scenes)
-    unmet = (onward not in found and scenes[onward].doors
+    room = any(d.to == onward for s in scenes.values() for d in s.doors)
+    unmet = (onward not in found and room
              and any(order.index(s) < order.index(onward) for s in found))
     if onward not in seen and not unmet:
         first = found.pop(onward, None) or Door(onward, ONWARD)

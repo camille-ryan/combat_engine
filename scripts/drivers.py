@@ -106647,6 +106647,17 @@ def the_party_chooses_the_next_room(out: Result) -> None:
              "a party back early from outside is not taken on to a room it "
              "has found no way to", f"{early} {home}")
 
+    keyed = book(e={"doors": [
+        {"to": "d", "says": "x"}, {"to": "end", "says": "the last door",
+                                   "needs": ["b", "c"]}]})
+    shut, trail = walk(keyed, lambda ways: next(
+        (w for w in ("d", "e", "end") if w in ways), ""))
+    out.that(shut == ["gate", "a", "d", "e", "b", "c", "end"]
+             and [at for at, to, _s in trail if "end" in to] == ["c"]
+             and "the last door" in trail[-1][2],
+             "a door that needs two rooms done is not offered before both are",
+             f"{shut} {trail}")
+
     wild, _ = walk(book(), lambda _ways: "end")
     out.that(wild == ORDER, "an answer that was not offered takes the first way",
              f"{wild}")
@@ -106682,9 +106693,10 @@ def the_party_chooses_the_next_room(out: Result) -> None:
     bad = [refused(a={"doors": [{"to": "b"}]}),
            refused(a={"doors": [{"to": "nowhere", "says": "a door"}]}),
            refused(a={"doors": [{"to": "b", "says": "x"}, {"to": "b", "says": "y"}]}),
-           refused(a={"doors": {"b": "x"}})]
+           refused(a={"doors": {"b": "x"}}),
+           refused(a={"doors": [{"to": "b", "says": "x", "needs": ["lost"]}]})]
     out.that(all(word in why for word, why in zip(
-                 ("'says'", "'nowhere'", "two doors", "must be a list"), bad,
+                 ("'says'", "'nowhere'", "two doors", "must be a list", "'lost'"), bad,
                  strict=True)),
              "a door with no words, to no scene or listed twice is refused",
              f"{bad}")
