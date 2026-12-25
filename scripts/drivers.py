@@ -146362,6 +146362,7 @@ def the_dead_leave_the_party_and_the_dying_are_stood_up(out: Result) -> None:
 
     from combat_engine import story
     from combat_engine.engine import query
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
@@ -146404,6 +146405,28 @@ def the_dead_leave_the_party_and_the_dying_are_stood_up(out: Result) -> None:
         "different answers, and the line between them is `Sheet.down`",
         f"{len(dying.party.sheets)} remain, down={dying.party.sheets[0].down}",
     )
+    # -- extra hit points for one fight run out, and that kills nobody. #2212 --
+    def ends(above: int) -> tuple[int, int, bool]:
+        """A hero this far above the line of the fight, and the fight ends."""
+        camp = camp_of(None)
+        laid = table.lay(camp.party, seed=7)
+        who = min(e for e, _ in laid.world.each(Health))
+        body = laid.world.need(who, Health)
+        Cast(world=laid.world, me=who, ref="drivers:extra").max_hp(6, on=who)
+        body.hp = body.dying_at + above
+        laid.world.effects.end_encounter()
+        laid.strike()
+        return body.hp, body.dying_at, bool(camp.bury())
+
+    hp, line, buried = ends(2)
+    out.that(hp == line + 1 and not buried,
+             "a hero who is only dying when a won fight ends is not dead because "
+             "the fight's extra hit points run out", f"{hp}, dies at {line}, "
+             f"buried: {buried}")
+    hp, line, buried = ends(0)
+    out.that(hp <= line and buried,
+             "THE CONTROL: one who was past the line in the fight stays dead",
+             f"{hp}, dies at {line}, buried: {buried}")
     exact = camp_of(FLOOR)
     out.that(
         len(exact.bury()) == 1,
