@@ -104664,6 +104664,63 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
              and lines[2] == "", "and the log says the floor did it, once", str(lines))
 
 
+def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
+    """Every bonus in words, a tie names the other one in it, and one rule is one line."""
+    from dataclasses import replace
+
+    from combat_engine.api import render
+    from combat_engine.api.dangers import gate
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Mod, Side, Team
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Defense, Relation
+    from combat_engine.story.bars import Bars
+
+    fight = Session.create(seed=3, level=1, pcs=["fighter", "cleric", "rogue", "wizard"])
+    while fight.gate.busy:
+        fight.answer(0)
+    world, wire = fight.world, fight.wire
+    foe = next(e for e in fight.encounter.order if world.need(e, Side).team is Team.ENEMY)
+    heroes = [e for e in fight.encounter.order if world.need(e, Side).team is Team.PC]
+
+    def lines(*what: dict[str, Any]) -> list[tuple[str, str]]:
+        before = {(e.text, e.name) for e in render._effects(fight, foe)}
+        laid = [world.effects.apply(foe, foe, When.ENCOUNTER, **one) for one in what]
+        here = [(e.text, e.name) for e in render._effects(fight, foe)]
+        for one in laid:
+            world.effects.end(one)
+        return [e for e in here if e not in before]
+
+    def bonus(value: int, what: Any) -> dict[str, Any]:
+        return {"label": f"p1395 {what}", "mods": [(foe, Mod(what=what, value=value))]}
+
+    name = wire.power("p1395")
+    got = lines(bonus(5, Defense.AC), bonus(5, "skill:stealth"), bonus(99, "forced"))
+    out.that(got == [("+5 to Armor, +5 to Stealth", name)],
+             "one rule's bonuses are one line, and its wiring is not told", str(got))
+    got = lines(bonus(1, "shares_space_rough"))
+    out.that(got == [(name, name)], "one with nothing to say in words is its name", str(got))
+
+    ties = [(Relation.GRANTS_CA_TO, foe, h) for h in heroes]
+    few, all_ = (lines({"label": "p1395", "relations": r}) for r in (ties[:2], ties))
+    marked = lines({"label": "p1395", "relations": [(Relation.MARKED_BY, heroes[0], foe)]})
+    names = [wire.label(h) for h in heroes]
+    out.that(few[0][0] == f"gives combat advantage to {names[0]}, {names[1]}"
+             and all_[0][0] == "gives combat advantage to 4 others"
+             and marked[0][0] == f"marked by {names[0]}",
+             "who else is in it is named, not the creature itself", f"{few} {all_} {marked}")
+
+    bars = Bars("the gate", "party", 60, 5, 10, 5, "x", "y", slips=("rat swarm",))
+    said, theirs = gate(bars), gate(replace(bars, holds="foes", slips=()))
+    out.that("Nobody on your side" in said and "Attack it" in said and said.endswith("Rat Swarm.")
+             and "No foe gets through" in theirs and "slip" not in theirs,
+             "a gate says whom it holds and what to do", f"{said} / {theirs}")
+
+    raw = [e.text for eid in fight.encounter.order for e in render._effects(fight, eid)
+           if re.search(r"\w_\w|\bca\b", e.text)]
+    out.that(not raw, "and nobody in a dealt fight has an inner word on their card", str(raw))
+
+
 def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
     """The death of the player's last hero ends the story, for good. With the setting they
     are asked whom to play now instead. With neither, the computer played on alone."""
@@ -195135,6 +195192,10 @@ DRIVERS = {
     "danger_said": (
         the_board_says_what_a_danger_does,
         "a dangerous patch of floor says what it does to whoever goes in",
+    ),
+    "card_words": (
+        a_card_says_in_words_what_is_on_a_creature,
+        "what is on a creature is told in words, and a gate says what to do about it",
     ),
     "which_door": (
         the_page_asks_which_door,

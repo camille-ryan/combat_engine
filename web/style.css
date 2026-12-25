@@ -1190,6 +1190,7 @@ main {
 }
 .effect {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: baseline;
   font-size: 0.74rem;
@@ -1215,6 +1216,12 @@ main {
   color: var(--ink-dim);
   white-space: nowrap;
   font-size: 0.68rem;
+}
+
+.effect-from {
+  flex: 1 0 100%;
+  color: var(--ink-dim);
+  font-size: 0.66rem;
 }
 
 .card-note {

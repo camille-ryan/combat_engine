@@ -105,14 +105,13 @@ export function creatureCard(a, names = (t) => t) {
 
   const head = div("card-head");
   head.appendChild(div(`card-name side-${a.side || "npc"}`, a.label || a.id));
-  head.appendChild(div("card-id", a.id));
   card.appendChild(head);
 
   const rank = a.rank && a.rank !== "standard" ? ` (${a.rank})` : "";
   // A creature with no role sends null, one way, for all three spellings the
   // books use — so there is nothing to work around here any more (#340).
   const still = standsStill(a);
-  card.appendChild(div("card-lead", still ? "In the way until it breaks"
+  card.appendChild(div("card-lead", still ? a.does || "In the way until it breaks"
     : `${sentence([`Level ${a.level ?? "?"}`, a.calling || a.role])}${rank}`));
 
   const kind = sentence([a.origin, a.mtype]);
@@ -130,7 +129,8 @@ export function creatureCard(a, names = (t) => t) {
   ]) {
     const cell = div("card-def");
     cell.appendChild(div("card-def-name", name));
-    cell.appendChild(div("card-def-value", value ?? "?"));
+    // A thing has no will to break: 99 is how that is written down.
+    cell.appendChild(div("card-def-value", still && value >= 90 ? "–" : value ?? "?"));
     defs.appendChild(cell);
   }
   card.appendChild(defs);
@@ -187,6 +187,7 @@ function effectsBlock(a, names) {
     if (e.save_ends) row.classList.add("save-ends");
     row.appendChild(div("effect-text", names(e.text || e.name)));
     row.appendChild(div("effect-duration", names(e.duration || "")));
+    if (e.name && !(e.text || e.name).includes(e.name)) row.appendChild(div("effect-from", e.name));
     box.appendChild(row);
   }
   const loose = (a.conditions || []).filter((c) => !spoken.has(c));

@@ -6,6 +6,7 @@ does to whoever goes in.
 
 from __future__ import annotations
 
+from combat_engine.story.bars import PARTY, Bars
 from combat_engine.story.danger import FOES, Danger
 
 _WHEN = {"enter": "comes in here", "start": "starts a turn here", "end": "ends a turn here"}
@@ -16,6 +17,17 @@ _LASTS = {"save": "until a save ends it", "next": "for a round", "start": "for a
 
 def _and(things: list[str], last: str = "and") -> str:
     return " ".join([", ".join(things[:-1]), last, things[-1]]) if things[1:] else things[0]
+
+
+def gate(bars: Bars) -> str:
+    """Whom a gate holds back, and what they can do about it."""
+    said = ["Nobody on your side gets through until it breaks. Attack it like a foe."
+            if bars.holds == PARTY else
+            "No foe gets through until they break it. Hold them off, or shoot through it."]
+    if bars.slips:
+        said.append("These slip between the bars: "
+                    f"{_and([s.title() for s in bars.slips])}.")
+    return " ".join(said)
 
 
 def words(danger: Danger) -> str:

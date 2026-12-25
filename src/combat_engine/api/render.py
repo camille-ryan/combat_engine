@@ -58,7 +58,7 @@ from combat_engine.engine.query import (
     speed,
     squares,
 )
-from combat_engine.engine.types import ActionType, Condition, Defense, Usage
+from combat_engine.engine.types import ActionType, Condition, Defense, Relation, Usage
 from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
@@ -283,6 +283,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         id=wire.id(eid) or str(eid),
         label=wire.label(eid),
         calling=wire.callings.get(wire.id(eid) or "", ""),
+        does=session.bars if eid in wire.built else "",
         side="pc" if side and side.team is Team.PC else "npc",
         square=pos.square,
         squares=sorted(pos.squares),
@@ -308,11 +309,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         ref=defence(world, eid, Defense.REF),
         will=defence(world, eid, Defense.WILL),
         conditions=[c.value for c in (conds.active if conds else [])],
-        effects=[
-            condition_dto(session, e)
-            for e in [*world.effects.of(eid), *world.effects.sustaining(eid)]
-            if not _armed_trait(e)
-        ],
+        effects=_effects(session, eid),
         traits=_traits(session, eid),
         is_current=eid == session.current,
         level=stats.level if stats else 1,
@@ -363,28 +360,78 @@ def _armed_trait(effect) -> bool:  # noqa: ANN001
     )
 
 
+#: What a bonus is to, in words. One with no line here is how a rule is wired up inside,
+#: not something to read: the row that gave it is named instead.
+_BONUS_TO = {
+    "attack": "to hit", "damage": "damage", "ac": "to Armor", "fort": "to Fortitude",
+    "ref": "to Reflex", "will": "to Will", "save": "to saving throws", "speed": "speed",
+    "reach": "reach", "range": "range", "skill": "to skill checks", "escape": "to escape",
+    "surge_value": "hit points from each healing surge", "resist": "resistance",
+    "temp_hp": "temporary hit points", "concealment": "cover from sight",
+}
+#: The same, for what somebody simply has.
+_HAS = {"darkvision": "sees in the dark", "unflankable": "cannot be flanked",
+        "ignore_cover": "ignores cover", "ignore_concealment": "ignores concealment"}
+_TIES = {Relation.GRANTS_CA_TO: "gives combat advantage to"}
+
+
+def _bonus(value: int, what: str) -> str:
+    if what in _HAS:
+        return _HAS[what]
+    if what.startswith(("immune to ", "ignore resist ")):
+        return what.replace("ignore resist", "ignores resistance to")
+    to = f"to {what[6:].capitalize()}" if what.startswith("skill:") else _BONUS_TO.get(what, "")
+    return f"{value:+d} {to}" if to else ""
+
+
 def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
     wire = session.wire
     bits = [c.value for c in effect.conditions]
     if effect.ongoing:
         bits.append(f"ongoing {effect.ongoing[0]} {effect.ongoing[1].value}")
-    for _eid, mod in effect.mods:
-        bits.append(f"{mod.value:+d} {mod.what}")
-    for kind, source, _target in effect.relations:
-        bits.append(f"{kind.value.replace('_', ' ')} {_name(session, source)}")
+    bits += [said for _eid, mod in effect.mods if (said := _bonus(mod.value, mod.what))]
+    ties: dict[Relation, list[str]] = {}
+    for kind, source, target in effect.relations:
+        # Some ties run from whoever bears it and some to them. Name the other one.
+        other = target if source == effect.owner else source
+        ties.setdefault(kind, []).append(_name(session, other))
+    for kind, names in ties.items():
+        whom = ", ".join(dict.fromkeys(names)) if len(names) < 4 else f"{len(names)} others"
+        bits.append(f"{_TIES.get(kind) or kind.value.replace('_', ' ')} {whom}")
     if effect.sustain_cost is not None:
         # Said plainly, because the rule here is not the printed one: this
         # keeps itself going unless the action it names goes elsewhere.
         bits.append(f"holds unless you spend your {effect.sustain_cost.value}")
+    label = effect.label.split()[0] if effect.label else ""
+    by = wire.power(label) if label else ""
+    if wire.show_names and by == label and get(label) is not None:
+        by = ""  # a class's own rule with no printed name
     return dto.ConditionDTO(
-        name=wire.power(effect.label) if effect.label else "effect",
-        text=", ".join(bits) or "-",
+        name=by,
+        text=", ".join(dict.fromkeys(bits)) or by or "something is at work here",
         duration=_duration_text(session, effect),
         source=wire.id(effect.source),
         ongoing=effect.ongoing[0] if effect.ongoing else 0,
         ongoing_type=effect.ongoing[1].value if effect.ongoing else None,
         save_ends=effect.when is When.SAVE_ENDS,
     )
+
+
+def _effects(session: Session, eid: int) -> list[dto.ConditionDTO]:
+    """What is on a creature. One rule that gives three bonuses is one line."""
+    out: list[dto.ConditionDTO] = []
+    for effect in (*session.world.effects.of(eid), *session.world.effects.sustaining(eid)):
+        if _armed_trait(effect):
+            continue
+        new = condition_dto(session, effect)
+        same = next((o for o in out if new.name and not (o.ongoing or new.ongoing)
+                     and (o.name, o.duration, o.source) == (new.name, new.duration, new.source)),
+                    None)
+        if same is None:
+            out.append(new)
+        elif new.text != new.name and new.text not in same.text:
+            same.text = new.text if same.text == same.name else f"{same.text}, {new.text}"
+    return out
 
 
 def _duration_text(session: Session, effect) -> str:  # noqa: ANN001

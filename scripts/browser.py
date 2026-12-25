@@ -4207,6 +4207,8 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
         hurt = {**me, "id": "pc_90", "label": "Bodyguard", "hp": 0, "dead": False,
                 "conditions": ["dying"]}
         now["actors"].append(hurt)
+        foes[1].update(effects=[{"name": "Sharp Ears", "text": "+5 to Reflex", "source": None,
+                                 "duration": "end of the fight"}])
         now["actors"] += [{**foes[1], "id": f"npc_{90 + n}", "label": f"Tall Guard {n}"}
                           for n in range(1, 15)]
         now["board"]["zones"] = [{"id": "zone_90", "owner": None, "squares": [[0, 0]],
@@ -4231,6 +4233,10 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
     card = page.locator("#card").inner_text()
     check.that("Whoever comes in here falls." in card and "zone_" not in card,
                "a zone's card says what it does, and no inner name", card)
+    page.locator("#order .unit", has_text="TG11").dispatch_event("mouseenter")
+    card = page.locator("#card").inner_text()
+    check.that("+5 to Reflex" in card and "Sharp Ears" in card and "npc_" not in card,
+               "a creature's card says what a bonus is and where it is from", card[:300])
     faces = page.locator("#order .unit-face").all_inner_texts()
     row = page.locator("#order").evaluate("(e) => [e.scrollWidth, e.clientWidth]")
     check.that(len(faces) > 18 and {"TG1", "TG11", "TG12"} <= set(faces) and row[0] <= row[1],

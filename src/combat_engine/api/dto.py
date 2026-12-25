@@ -184,6 +184,8 @@ class ActorDTO(BaseModel):
     label: str
     #: What a hero the player named is: their class. Empty where `label` says it.
     calling: str = ""
+    #: A gate or bars: whom it holds back, and how to be rid of it. Empty for a creature.
+    does: str = ""
     side: str
     square: Square
     squares: list[Square]
