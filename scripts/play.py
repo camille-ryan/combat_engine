@@ -51,6 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from combat_engine.db import localisation
 from combat_engine.story import Party, importer, intake, reached
 from combat_engine.story import beat as beat_mod
+from combat_engine.story import doors as doors_mod
 from combat_engine.story import maker as maker_mod
 from combat_engine.story import module as module_mod
 from combat_engine.story import run as run_mod
@@ -285,6 +286,23 @@ def choose_exit(scene: module_mod.Scene, module: module_mod.Module) -> str:
         if said.isdigit() and 0 <= int(said) < len(exits):
             return exits[int(said)]
         print(f"     a number from 0 to {len(exits) - 1}, or Enter.")
+
+
+def choose_door(ways: tuple[doors_mod.Door, ...]) -> str:
+    """Which way, once a room is over. Only at a terminal, as above."""
+    print("   where do they go?")
+    for i, door in enumerate(ways):
+        print(f"      {i}  {door.says}")
+    while True:
+        try:
+            said = input("     [0] ").strip()
+        except EOFError:
+            return ""
+        if not said:
+            return ""
+        if said.isdigit() and int(said) < len(ways):
+            return ways[int(said)].to
+        print(f"     a number from 0 to {len(ways) - 1}, or Enter.")
 
 
 #: Speech inside a single typed answer: anything in **double** quotes.
@@ -828,6 +846,7 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
             # keeps the parameter out of the call entirely for the batched
             # form the drivers assert on. #1765.
             may_end=scene_over if live else None,
+            whither=choose_door if live else None,
             narrate=(lambda line: print(
                 f"   {line if dice else line.named(printed)}", flush=True))
             if live else None,

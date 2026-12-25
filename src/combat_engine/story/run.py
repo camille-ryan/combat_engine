@@ -53,13 +53,14 @@ from combat_engine.engine.query import alive, bloodied
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType
-from combat_engine.policy import install, take_turn
+from combat_engine.policy import Policy, install, take_turn
 from combat_engine.policy.doctrine import DoctrinePolicy
 
 from . import (
     ADVENTURE,
     FLOOR,
     PARTY,
+    POOR_SLEEP,
     WAY,
     Party,
     Shape,
@@ -83,6 +84,7 @@ from . import (
 from . import beat as beat_mod
 from . import challenge as challenge_mod
 from . import danger as danger_mod
+from . import doors as doors_mod
 from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
@@ -122,6 +124,7 @@ from .quits import Guest, Quitting
 from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .save import Campaign, Finished, Persona
+from .seat import Seat, Way
 from .standing import stand
 
 #: A fight that has not finished by here is a grind, not a fight. The charter's
@@ -577,7 +580,7 @@ def _win(scene: Scene, step: Step) -> None:
 
 def _fight(
     campaign: Campaign, module: Module, scene: Scene, step: Step,
-    *, record: bool = True,
+    *, record: bool = True, seat: Seat | None = None,
 ) -> None:
     """Field a combat scene, dress it, play it out, and harvest the wear.
 
@@ -889,7 +892,14 @@ def _fight(
         lay_named(world, dressed.armed, board_seed)
 
     encounter = Encounter(world)
-    policy = DoctrinePolicy()
+    policy: Policy = DoctrinePolicy()
+    if seat is not None:
+        policy = seat.sit(world, encounter, policy)
+        for eid, name in (*helpers.items(), *(
+                (eid, flavour.name) for eid, flavour in zip(
+                    _enemy_eids(world), dressed.flavours, strict=False))):
+            if name:
+                seat.called(eid, name)
     install(world, encounter, {}, default=policy)
     # Attached before `start()`, which is the same reason the transcript is:
     # the watcher counts the opposition at the first round boundary and a
@@ -1142,7 +1152,8 @@ def _fight(
             raise RuntimeError(
                 f"{scene.id}: {len(step.arrived) + owed} would have walked "
                 f"on, and only {listed} are listed")
-        came = reinforce(world, encounter, waves, round_now)
+        came = reinforce(world, encounter, waves, round_now,
+                         seat.called if seat is not None else None)
         guests.update((eid, (g.one, g.name, g.hp)) for eid, g in world.each(Guest))
         if came:
             said = [w.says for w in waves if w.says and w.due(round_now)]
@@ -1281,7 +1292,7 @@ def _fight(
             break
         if fighting is not None and floor is not None and not fighting.over:
             _in_combat_try(encounter, fighting, floor, actor, step,
-                           standards, challenge_said, campaign)
+                           standards, challenge_said, campaign, seat)
             if fighting.won:
                 for one in quench:
                     if (held := world.get(one, Ident)) is None:
@@ -1295,7 +1306,8 @@ def _fight(
             # shared standard-action bound should go to it first.
             _obstacle_try(encounter, scene, floor, actor, step,
                           standards, obstacle_run, obstacle_open,
-                          still=bool(to_come()), nobody_else=nobody_else)
+                          still=bool(to_come()), nobody_else=nobody_else,
+                          seat=seat)
         if not quitting.go(actor):
             take_turn(world, encounter, actor, policy)
         encounter.advance()
@@ -1337,6 +1349,8 @@ def _fight(
     # one exit that did reach it pays nothing. #1097.
     encounter.finish()
     harvest(world, campaign.party)
+    if seat is not None:
+        seat.rise()
     # **The party's own dead leave it, here and not at the rest.** Camille's
     # ruling, 2026-10-30: a character past the death floor is out of the
     # campaign, and the party plays on short-handed. It has to happen before
@@ -2721,6 +2735,7 @@ def _in_combat_try(
     standards: dict[int, int],
     said: set[str],
     campaign: Campaign,
+    seat: Seat | None = None,
 ) -> None:
     """One character's challenge check on its own turn, paid in actions. `#922`.
 
@@ -2790,11 +2805,17 @@ def _in_combat_try(
     # minor* check it has instead of returning nothing, which is the
     # difference between a character helping cheaply and a character
     # standing idle because somebody else took the standard this round.
-    if standards.get(encounter.world.round, 0) >= 1:
+    #
+    # **Not for a hero somebody plays**: the bound is ours and stands in for
+    # choosing, and they choose. #2161.
+    held = seat is not None and seat.holds(actor)
+    if not held and standards.get(encounter.world.round, 0) >= 1:
         affordable = affordable - {"standard"}
         if not affordable:
             return
-    skill = in_combat_pick(run, floor, slot, affordable)
+    skill = (_asked(seat, actor, run, floor, slot, affordable)
+             if seat is not None and held
+             else in_combat_pick(run, floor, slot, affordable))
     if not skill:
         return
     cost = run.scene.action_for(skill)
@@ -2826,6 +2847,23 @@ def _in_combat_try(
         if meant and meant not in said:
             said.add(meant)
             step.say(f"    {meant}", "scene")
+
+
+def _asked(seat: Seat, actor: int, run: challenge_mod.Running,
+           floor: table_mod.Table, slot: int, affordable: frozenset[str]) -> str:
+    """Which skill the person playing this hero wants to try, or `""`. #2161."""
+    open_ = [o for o in challenge_mod.offers(run, floor, slot)
+             if o.kind in ("lead", "assist")
+             and run.scene.action_for(o.skill) in affordable]
+    if not open_:
+        return ""
+    chosen = seat.offer(actor, [
+        Way(next((t.what for t in run.scene.tries if t.skill == o.skill), "")
+            or o.skill,
+            run.scene.action_for(o.skill), o.skill, o.bonus,
+            o.dc - (run.pending_bonus if o.kind == "lead" else 0))
+        for o in open_])
+    return "" if chosen is None else open_[chosen].skill
 
 
 def _happened(campaign: Campaign, what: str) -> bool:
@@ -2970,6 +3008,7 @@ def _obstacle_try(
     opened: set[int],
     still: bool,
     nobody_else: Callable[[], None],
+    seat: Seat | None = None,
 ) -> None:
     """One character's go at an obstacle, paid in actions. `#1837`.
 
@@ -3042,6 +3081,13 @@ def _obstacle_try(
         if (obstacle.action == "standard"
                 and standards.get(encounter.world.round, 0) >= 1):
             continue
+        want = obstacle.dc or printed_dc(
+            scene.level or encounter.world.round)
+        if seat is not None and seat.holds(actor) and seat.offer(actor, [Way(
+                obstacle.what, obstacle.action, obstacle.skill,
+                skills.modifier(encounter.world, actor, obstacle.skill)
+                if obstacle.skill else 0, want if obstacle.skill else 0)]) is None:
+            continue
         if not encounter.spend(actor, cost,
                                purpose=f"obstacle:{obstacle.skill or obstacle.what}"):
             step.obstacle_unaffordable += 1
@@ -3066,8 +3112,6 @@ def _obstacle_try(
             if done:
                 _gives(obstacle, i, step, opened, nobody_else)
             return
-        want = obstacle.dc or printed_dc(
-            scene.level or encounter.world.round)
         got = skills.check(encounter.world, actor, obstacle.skill, want,
                            purpose=f"obstacle: {obstacle.what}")
         step.obstacle_rolls.append(
@@ -3249,6 +3293,7 @@ def turned_up(
 
 def reinforce(
     world: World, encounter: Encounter, waves: list, round_now: int,
+    called: Callable[[int, str], None] | None = None,
 ) -> list[tuple[str, bool]]:
     """Walk every wave due this round onto the board. #962.
 
@@ -3288,6 +3333,8 @@ def reinforce(
             if wave.whence:
                 world.add(eid, Guest(*wave.whence))
                 still_hurt(world, eid, wave.whence[2])
+            if called and (name := wave.name or wave.flavour.name):
+                called(eid, name)
             encounter.join(eid, beside=beside)
             arrived.append((ref, wave.worth))
     return arrived
@@ -4341,6 +4388,8 @@ def _out_of_the_cold(campaign: Campaign, scene: Scene, made: Step) -> None:
     # surges lost to starvation, thirst, or suffocation until he eats a
     # meal, drinks, or gains access to air again"*.
     here = set(scene.exposure) | set(scene.without)
+    if poor_night(campaign, scene):
+        here.add(POOR_SLEEP)
     for slot, sheet in enumerate(campaign.party.sheets):
         gone = [d for d in sheet.withheld if d not in here and d != ADVENTURE]
         for danger in gone:
@@ -4854,6 +4903,10 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
         if why:
             step.say(f"No {asked} rest: {why}", "note", why)
             return REST_NO + why
+        if asked == "night" and (why := _warning(campaign, scene)):
+            offered = asked
+            step.say("Asked about a night rest: warned.", "note", why)
+            return REST_MAY[asked]
         if not took and all(
                 part.rstrip(" \"'\u201d\u2019").endswith("?")
                 for part in re.findall(r"[^.?!]+[.?!]*[\"'\u201d\u2019]*", line)
@@ -4867,6 +4920,25 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
                  REST_SAYS["yes", asked])
         return REST_YES[asked]
     return heard
+
+
+def _cleared(campaign: Campaign, here: Scene) -> bool:
+    """Are the fights won that make it safe to sleep here?"""
+    return bool(here.night_after) and set(here.night_after) <= set(campaign.won)
+
+
+def poor_night(campaign: Campaign, here: Scene) -> int:
+    """Surges a night here costs the day after, where the page says so. #2029."""
+    return 0 if _cleared(campaign, here) else here.night_costs
+
+
+def _warning(campaign: Campaign, here: Scene) -> str:
+    """The warning due before a bad night, and it is then given. Once a place."""
+    if not poor_night(campaign, here) or campaign.uneasy == here.id:
+        return ""
+    campaign.uneasy = here.id
+    return (f"{here.no_night} You could sleep here all the same, but you would "
+            "wake up worn. Ask again if you want to.")
 
 
 def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
@@ -4884,8 +4956,8 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
         return here.no_rest
     if not night:
         return ""
-    if here is not None and here.no_night and not (
-            here.night_after and set(here.night_after) <= set(campaign.won)):
+    if here is not None and here.no_night and not here.night_costs \
+            and not _cleared(campaign, here):
         return here.no_night
     # **A night is once a day, as printed, and otherwise only the page refuses
     # one.** Nothing done since the last means it is still that day. #2028.
@@ -4909,7 +4981,8 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
                  if s in module.scenes), module.scenes[module.start])
     if made is None:
         made = Step(scene=here)
-    if why := why_not_rest(campaign, module, night=night):
+    if why := (why_not_rest(campaign, module, night=night)
+               or (_warning(campaign, here) if night else "")):
         made.outcome = "refused"
         made.say(f"No {'night' if night else 'short'} rest: {why}", "note", why)
         return made
@@ -4923,8 +4996,12 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
         return made
     if night and here.asleep:
         made.say(here.asleep, "scene")
+    cost = poor_night(campaign, here) if night else 0
     if night:
         _out_of_the_cold(campaign, here, made)
+    if cost:
+        for sheet in campaign.party.sheets:
+            sheet.withheld[POOR_SLEEP] = cost
     campaign.party.rest(extended=night)
     if night:
         they_sleep_too(campaign)
@@ -4935,9 +5012,13 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
                 campaign.party, seed_for(campaign, here, "disease")):
             made.say(line, "note")
         # One an adventure is what to expect, and nothing holds them to it.
-        made.say("Extended rest: everything back. Night "
+        less = f", {plain.some(cost, 'healing surge')} short" if cost else ""
+        made.say(f"Extended rest: everything back{less}. Night "
                  f"{campaign.rests} of this adventure.", "note",
-                 "The party takes a long rest, and gets everything back.")
+                 "The party takes a long rest, and gets everything back."
+                 if not cost else
+                 "The party sleeps badly. Everything else comes back, but "
+                 f"each of you starts the day{less}.")
     else:
         made.say("Short rest: encounter powers back, surges spent to heal.",
                  "note",
@@ -4972,7 +5053,8 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     worn = worn_out(campaign)
     if worn and not before and made.scene.kind == "combat" \
             and not campaign.told_worn \
-            and not why_not_rest(campaign, module, night=True):
+            and not why_not_rest(campaign, module, night=True) \
+            and not poor_night(campaign, made.scene):
         campaign.told_worn = True
         made.say(f"{worn} at {WORN_AT} surges or fewer.", "note",
                  ("One of you is" if worn == 1 else "Some of you are")
@@ -5108,8 +5190,16 @@ def step(
     may_end: Callable[[beat_mod.Playing], bool] | None = None,
     owe: bool = False,
     watch: Callable[[challenge_mod.Running], None] = lambda _run: None,
+    seat: Seat | None = None,
+    whither: doors_mod.Ask | None = None,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
+
+    `whither` is asked once the scene is over and there is more than one way
+    on. None is the book's own order.
+
+    `seat` plays the heroes a person holds in a fight. None is the computer
+    for everybody.
 
     `owe` leaves a level's choices to whoever plays the hero: `owing`, `settle`.
 
@@ -5192,7 +5282,7 @@ def step(
         if god:
             _win(scene, made)
         else:
-            _fight(campaign, module, scene, made, record=record)
+            _fight(campaign, module, scene, made, record=record, seat=seat)
     elif scene.kind == "skill_challenge":
         _challenge(campaign, module, scene, made, choose,
                    director, ask_human)
@@ -5369,12 +5459,14 @@ def step(
     if made.next_id:
         # A roleplay scene left through an affordance's `leads_to`, which the
         # module wrote and the model could not have chosen.
-        pass
+        free = False
     elif scene.kind == "skill_challenge" and (scene.on_success or scene.on_failure):
         wanted = scene.on_success if made.outcome == "won" else scene.on_failure
-        made.next_id = wanted or module.next_of(scene, choice)
+        made.next_id = wanted or module.next_of(scene, choice, campaign.visited)
+        free = not wanted
     else:
-        made.next_id = module.next_of(scene, choice)
+        made.next_id = module.next_of(scene, choice, campaign.visited)
+        free = True
 
     # **The record the next scene is pitched from.** Appended after the
     # scene is decided and before the next one is chosen, so a campaign
@@ -5396,6 +5488,10 @@ def step(
     timed = _due(campaign, module, made)
     if timed:
         made.next_id = timed
+    elif whither is not None and free and not choice and campaign.party.sheets:
+        ways = doors_mod.ways(module.scenes, scene, campaign.visited)
+        if len(ways) > 1:
+            made.next_id = module.next_of(scene, whither(ways), campaign.visited)
     # **A wiped party ends the campaign, and it did not.** `finished` is
     # `not campaign.scene`, and a *lost* fight still has exits -- so the
     # runner walked on to the next scene with nobody left, and the next
