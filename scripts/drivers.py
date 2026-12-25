@@ -159327,6 +159327,19 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
     out.that(cost(fire, harm=Harm(("enter",), spares=frozenset({me}))) == 0,
              "**nor does it cost whoever the page spares**")
 
+    # -- a square picked inside a power, which asks `decide` (#2247) ------
+    zone.hindering, zone.harm = "2d6", enter
+    mind = D.DoctrinePolicy()
+    kinds = ("shift", "move", "teleport")
+    out.that([mind.decide(world, me, k, [clear, fire], "") for k in kinds] == [clear] * 3,
+             "**a step a power gives keeps off the fire, though it is nearer the foe**")
+    zone.harm = Harm(("enter",), spares=frozenset({me}))
+    out.that([mind.decide(world, me, k, [clear, fire], "") for k in kinds] == [fire] * 3,
+             "THE CONTROL: spared by it, the same step goes to the nearer square")
+    zone.harm = enter
+    out.that(mind.decide(world, me, "shift", [fire], "") == fire,
+             "and with nowhere else to go it still picks one")
+
     zone.squares = frozenset({here, fire})
     out.that(same(cost(clear, harm=start), -one) and same(cost(fire, harm=start), 0),
              "**getting out of one is worth what staying would cost, and shuffling "

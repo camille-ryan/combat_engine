@@ -2855,7 +2855,8 @@ class DoctrinePolicy:
         """Choices inside a power.
 
         Movement choices are aimed: a shift goes toward the nearest enemy if
-        the creature is trying to reach one and away if it is hurt. Anything
+        the creature is trying to reach one and away if it is hurt, and off a
+        danger either way. The squares on the way there are not looked at. Anything
         else takes the first option, which is sorted, so it is stable rather
         than arbitrary.
         """
@@ -2880,6 +2881,10 @@ class DoctrinePolicy:
             health = world.get(actor, Health)
             retreat = (health is not None and health.hp < health.max_hp * 0.35
                        and not mindless(world, actor))
+            # Off a danger it knows of where any square is, then as before. #2247.
+            options = [sq for sq in options
+                       if _hazard_at(world, actor, sq) + _walk_burns(world, actor, sq)
+                       <= 0] or options
             foes = [e for e in enemies(world, actor) if alive(world, e)]
             if not foes:
                 return options[0]
