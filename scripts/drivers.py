@@ -151816,7 +151816,7 @@ def the_log_says_why_a_blow_did_less(out: Result) -> None:
             deal_damage(world, hero, foe, blow, T.UNTYPED, **how)
         page: Any = SimpleNamespace(world=world, wire=Wire.of(world))
         landed = [e for e in world.bus.log[since:] if isinstance(e, DamageApplied)]
-        line = render.narrate_span(page, landed)
+        line = render.narrate_span(page, [*landed])
         return (line[line.index("takes"):] if "takes" in line else line,
                 [render.event_dto(page, e).data.get("less", "") for e in landed])
 
