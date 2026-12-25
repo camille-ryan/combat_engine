@@ -25,6 +25,11 @@ PLACES = ("weapon", "implement", "armor", "neck", "arms", "head", "hands",
           "feet", "waist", "ring")
 
 
+def wearable(ref: str) -> bool:
+    row = game().execute("SELECT slot FROM item WHERE ref = ?", (ref,)).fetchone()
+    return row is not None and row["slot"] in PLACES
+
+
 def plus_at(ref: str, level: int) -> int:
     """The bonus this item has at that level, or at its lowest. 0 for none."""
     steps = game().execute(
@@ -64,7 +69,7 @@ def refusal(sheet: Sheet, ref: str, gear: Gear | None = None) -> str:
             "any shield" in row["base"] or kind in row["base"]))
         return "" if fits else "This goes on a shield this hero does not carry."
     if not chargen._fits_base(row["base"], None, gear.armour):
-        return "This hero wears another kind of armour."
+        return "This hero wears another kind of armor."
     return ""
 
 

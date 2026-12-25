@@ -157679,6 +157679,19 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
     out.that(sorted(went) == [0, 1, 2, 3], "four that would help anybody go to four heroes",
              f"{went}")
 
+    from combat_engine.story import loot
+    from combat_engine.story.module import Grant
+    given = camp()
+    drink = items("slot = 'consumable'")[0]["ref"]
+    lines = loot.hand_over(
+        given.party.sheets, (Grant(what=best), Grant(what=drink, count=2)),
+        lambda ref, turn: run_mod._given(given, ref, turn))
+    out.that({k["slot"]: k["ref"] for k in given.party.sheets[1].kit}["implement"] == best
+             and "puts it to use" in lines[0].shown and len(lines) == 2
+             and [s.carried.get(drink, 0) for s in given.party.sheets] == [0, 1, 1, 0],
+             "what a scene hands over is worn too, and the rest goes round in turn",
+             f"{lines[0].shown}")
+
     # -- a player's page ----------------------------------------------------
     kept = json.dumps(save_mod.to_dict(mine), default=str)
     seen = wear.page(mine, 1)
