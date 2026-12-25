@@ -104479,6 +104479,11 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
                     for t in p.triggers if t.text)]
     out.that(bool(twins) and not again, "a line printed for two triggers is said once",
              f"{len(twins)} such rows, {again[:1]}")
+    # What a conjured thing was holding ends after the thing itself has gone.
+    gone = [render.narrate_span(fight, [EffectExpired(actor=10**6, what=what, why="dismissed")])
+            for what in (strike, "zone")]
+    out.that(gone == [f"{fight.wire.power(strike)} ends", ""],
+             "what ends on a thing no longer there names no '?'", str(gone))
     out.that(over > 0 and not ended,
              "what ends only because the fight does is not told",
              f"{over} fights over, {[e[:120] for e in ended[:1]]}")

@@ -1526,8 +1526,10 @@ def narrate_span(session: Session, events: list[Event]) -> str:
         # Everything ends with the fight. Told, it buries the last blow.
         elif kind == "EffectExpired" and d["why"] not in ("died", "encounter over"):
             # One hold can be several effects, all ending at once under one name.
-            line = f"{_name(session, d['actor'])}: {_effect_name(wire, d['what'])} ends"
-            if line not in lines:
+            who, what = _name(session, d["actor"]), _effect_name(wire, d["what"])
+            # A conjured thing or a zone is off the board by now, and has no name left.
+            line = f"{who}: {what} ends" if who != "?" else f"{what} ends"
+            if line not in lines and line != "zone ends":
                 lines.append(line)
 
     for who, amount in damage.items():
