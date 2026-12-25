@@ -455,6 +455,8 @@ def price(ref: str, level: int = 0) -> tuple[int, int]:
     rows = game().execute(
         "SELECT level, cost FROM item_step WHERE ref = ? ORDER BY level",
         (ref,)).fetchall()
+    rows = rows or game().execute(
+        "SELECT level, price FROM ritual WHERE ref = ?", (ref,)).fetchall()
     return next((tuple(r) for r in rows if r[0] == level),
                 tuple(rows[0]) if rows else (0, 0))
 
@@ -463,7 +465,19 @@ def item_named(word: str) -> str:
     """The ref for the page's name of an item, or `""`. The bonus is no help."""
     from . import loot
 
-    return loot.find(re.sub(r"^\+\d+\s+", "", word)) if word else ""
+    word = re.sub(r"^\+\d+\s+", "", word)
+    return (loot.find(word) or _scroll(word)) if word else ""
+
+
+def _scroll(word: str) -> str:
+    """The ref of the ritual on a scroll, as a page names it: *a scroll of ...*. #2201."""
+    from combat_engine.db import game, localisation
+
+    said = re.fullmatch(r"(?:an? )?(?:ritual )?scroll of (.+)", word.strip(), re.I)
+    names = localisation()
+    return next((ref for (ref,) in game().execute("SELECT ref FROM ritual ORDER BY ref")
+                 if said and said[1].lower() in (
+                     ref, ((names.get(ref) or {}).get("name") or "").lower())), "")
 
 
 def printed(scene: Scene) -> float:

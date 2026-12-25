@@ -46,6 +46,7 @@ from combat_engine.db import ROOT
 
 from . import Party, Sheet
 from . import graph as graph_mod
+from .raising import Dead
 
 #: Bumped whenever a field is removed or changes meaning. Adding one does not
 #: need it -- `_sheet` ignores keys it does not know and defaults the rest.
@@ -432,6 +433,8 @@ class Campaign:
     quests: dict[str, str] = field(default_factory=dict)
     record: list[str] = field(default_factory=list)
     formation: list[str] = field(default_factory=list)
+    #: Heroes who are dead for good, and might be brought back. #2201.
+    dead: list[Dead] = field(default_factory=list)
     spread: int = 2
     #: Party indices already told they have enough XP, so the line is said
     #: once rather than every scene from then on. Indices and not sheets,
@@ -535,6 +538,10 @@ class Campaign:
             return []
         names = [self.persona(i).name or self.party.sheets[i].cls.title()
                  for i in doomed]
+        self.dead += [Dead(
+            sheet=self.party.sheets[i], who=self.persona(i), name=name,
+            control=self.controls(i), slot=i, night=self.rests,
+            place=self.formation[i:i + 1]) for i, name in zip(doomed, names, strict=True)]
         # What `Party.bury` *actually* removed, rather than what this
         # predicted it would -- so the two can never disagree.
         gone = self.party.bury()
@@ -651,6 +658,7 @@ def to_dict(campaign: Campaign) -> dict:
         "aftermath": str(campaign.aftermath),
         "record": list(campaign.record),
         "formation": list(campaign.formation),
+        "dead": [asdict(d) for d in campaign.dead],
         "spread": campaign.spread,
         "told": graph_mod.to_dict(campaign.told),
     }
@@ -768,6 +776,8 @@ def from_dict(raw: dict) -> Campaign:
         aftermath=str(raw.get("aftermath", "")),
         record=[str(o) for o in raw.get("record", ())],
         formation=[str(b) for b in raw.get("formation", ())],
+        dead=[Dead(**{**d, "sheet": _sheet(d["sheet"]), "who": Persona(**d["who"])})
+              for d in raw.get("dead", ())],
         spread=int(raw.get("spread", 2) or 2),
     )
 

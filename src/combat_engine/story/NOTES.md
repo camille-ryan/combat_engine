@@ -3675,3 +3675,15 @@ accepted and done nothing. Its helpers come by round.
 **The rule for a power that hits is checked over twelve seeds**, against how
 often it really hit. The first board never let it hit at all, so it passed by
 never asking.
+
+## Wearing finds, and the raising of the dead (#2156, #2201)
+
+A found item used to stay in the pack because wearing one was thought to put a
+party above what monster defences expect. Walked through the six books without
+a fight, finds put a party at most 0.3 of a bonus above it, and in one book they
+close part of a gap a party has today.
+
+The dead used to be dropped with their sheet. They wait now, for as long as the
+card allows, because Camille ruled on #2198 that a story goes on if somebody
+living has the ritual and the money. What the dead carried counts: the party has
+the body.

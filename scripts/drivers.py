@@ -157686,6 +157686,197 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
              f"{kit}")
 
 
+def a_dead_hero_is_brought_back(out: Result) -> None:
+    """The ritual `x0_27`: 500 gp, a night, and a -1 until three milestones. #2201.
+
+    A scroll serves anybody and is used up. Dead 30 days at most.
+    """
+    import json
+
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.basic import MELEE
+    from combat_engine.engine.components import Health, Ident, Position
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackRolled, SavingThrow, TurnEnd
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.skills import ability_check
+    from combat_engine.engine.skills import check as skill_check
+    from combat_engine.engine.types import Ability, Condition
+    from combat_engine.story import Party, field_encounter, raising, treasure
+    from combat_engine.story import module as module_mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    names = ["fighter", "cleric", "rogue", "wizard"]
+    fight = {"id": "a", "title": "a", "kind": "combat", "brief": "b",
+             "foes": [{"refs": ["m194"], "count": 1}], "exits": ["b"]}
+    book = module_mod.parse({
+        "id": "p", "title": "p", "party_level": 1, "start": "a",
+        "scenes": [fight, *({**fight, "id": x, "exits": [y] if y else []}
+                            for x, y in zip("bcdefgh", [*"cdefgh", ""], strict=True))]},
+        Path("p"))
+
+    def camp(gold: int = 200, scroll: int = 1) -> save_mod.Campaign:
+        made = save_mod.Campaign(module="p", seed=3, scene="b", visited=["a"],
+                                 party=Party.of(names, 1, seed=3))
+        made.control = ["ai", "human", "ai", "ai"]
+        made.personas = [save_mod.Persona(name=n) for n in ("Ada", "Bo", "Cy", "Di")]
+        made.formation = ["front", "back", "middle", "back"]
+        for sheet in made.party.sheets:
+            sheet.max_hp, sheet.max_surges, sheet.coins = 30, 8, gold
+        if scroll:
+            made.party.sheets[2].carried[raising.RITUAL] = scroll
+        return made
+
+    def dies(who: save_mod.Campaign, slot: int = 1) -> save_mod.Campaign:
+        who.party.sheets[slot].hp = -30
+        who.bury()
+        return who
+
+    def as_told(who: save_mod.Campaign) -> str:
+        return json.dumps(save_mod.to_dict(who), default=str)
+
+    # -- back where they stood ---------------------------------------------
+    ours = camp()
+    before = (list(ours.personas), list(ours.control), list(ours.formation),
+              [s.cls for s in ours.party.sheets])
+    dies(ours)
+    offer = raising.offers(ours)[0]
+    out.that([s.cls for s in ours.party.sheets] == ["fighter", "rogue", "wizard"]
+             and (offer["name"], offer["control"], offer["by"], offer["price"],
+                  offer["purse"], offer["missing"], offer["ask"])
+             == ("Bo", "human", "Cy", 500, 800, "", True),
+             "the dead leave the party and wait, and the page is told who, by whom, the "
+             "price and the purse", f"{offer}")
+    ours = save_mod.from_dict(json.loads(as_told(ours)))
+    said = run_mod.bring_back(ours, book, 0)
+    back = ours.party.sheets[1]
+    out.that((ours.personas, ours.control, ours.formation,
+              [s.cls for s in ours.party.sheets]) == before and not ours.dead
+             and back.hp is None and back.surges is None and not back.down,
+             "one who is brought back, also after saving, stands where they stood, is "
+             "played by the same person, and is whole", f"{[p.name for p in ours.personas]}")
+    coins = [s.coins for s in ours.party.sheets]
+    out.that(coins == [75] * 4
+             and not ours.party.sheets[2].carried.get(raising.RITUAL)
+             and ours.rests == 1 and "Bo" in said.lines[0].shown,
+             "it costs 500 gp, out of every purse alike, the scroll and a night", f"{coins}")
+    poor = camp(0)
+    poor.party.sheets[0].coins, poor.party.sheets[3].coins = 40, 700
+    run_mod.bring_back(dies(poor), book, 0)
+    out.that([s.coins for s in poor.party.sheets] == [0, 0, 0, 240],
+             "who has less pays less", f"{[s.coins for s in poor.party.sheets]}")
+
+    rested = dies(camp())
+    rested.camps, rested.party.sheets[0].hp = [[1, 1]], 7
+    run_mod.bring_back(rested, book, 0)
+    out.that(rested.party.sheets[1].hp is None and rested.party.sheets[0].hp == 7
+             and rested.rests == 1,
+             "a party that slept today spends the night on it, and only the dead one is "
+             "made whole", f"{[s.hp for s in rested.party.sheets]}")
+
+    # -- what stops it ------------------------------------------------------
+    def stopped(who: save_mod.Campaign, word: str) -> bool:
+        kept, one = as_told(who), raising.offers(who)[0]
+        try:
+            run_mod.bring_back(who, book, 0)
+        except ValueError as err:
+            return (word in str(err) and one["missing"] == str(err) and not one["ask"]
+                    and kept == as_told(who))
+        return False
+    short, enough = dies(camp(125)), dies(camp(125))
+    short.party.sheets[0].coins -= 1
+    out.that(stopped(short, "the party has 499") and not raising.offers(enough)[0]["missing"],
+             "499 gp is not enough and 500 is", raising.offers(short)[0]["missing"])
+    theirs = dies(camp(), 2)
+    who = raising.offers(theirs)[0]["by"]
+    run_mod.bring_back(theirs, book, 0)
+    out.that(stopped(dies(camp(scroll=0)), "Nobody") and who == "Ada"
+             and not any(s.carried for s in theirs.party.sheets),
+             "without the ritual it cannot be done, and a scroll the dead one carried will "
+             "do", who)
+    old, late = dies(camp()), dies(camp())
+    old.rests, late.rests = 30, 31
+    out.that(not raising.offers(old)[0]["missing"] and stopped(late, "too long"),
+             "30 days is not too long and 31 is", "")
+    alone = camp()
+    for sheet in alone.party.sheets:
+        sheet.hp = -30
+    out.that(stopped(dies(alone), "nobody left"), "somebody living has to do it", "")
+    asked = dies(camp())
+    raising.leave(asked, 0)
+    asked = save_mod.from_dict(json.loads(as_told(asked)))
+    left = raising.offers(asked)[0]
+    run_mod.bring_back(asked, book, 0)
+    out.that(not left["ask"] and not left["missing"] and len(asked.party.sheets) == 4,
+             "a player who said no is not asked again, and may still do it", "")
+
+    def alone_with(control: str) -> tuple[int, int]:
+        who = camp()
+        who.control = [control, *["ai"] * 3]
+        run_mod.step(dies(who), book, god=True, record=False)
+        return len(who.party.sheets), who.rests
+    out.that(alone_with("ai") == (4, 1) and alone_with("human") == (3, 0),
+             "a party with no player does it by itself, and one with a player waits to be "
+             "told", "")
+
+    # -- the -1 -------------------------------------------------------------
+    def rolls(weak: int) -> list[int]:
+        """Bonuses on a skill check, an ability check, a death save and an attack."""
+        party = Party.of(names, 1, seed=3)
+        party.sheets[1].weak = weak
+        world = field_encounter(5, 1, party=party, enemies=["m194"]).world
+        me = next(e for e, i in world.each(Ident) if i.ref == "c:cleric")
+        foe = next(e for e, i in world.each(Ident) if i.ref == "m194")
+        got: dict[str, int] = {}
+        world.bus.on(SavingThrow, lambda ev: got.setdefault("save", ev.bonus)
+                     if ev.actor == me else None)
+        world.bus.on(AttackRolled, lambda ev: got.setdefault("attack", ev.bonus)
+                     if ev.attacker == me else None)
+        Encounter(world).start()
+        one, two = (r.total - r.natural for r in (
+            skill_check(world, me, "heal"), ability_check(world, me, Ability.WIS)))
+        world.need(foe, Health).hp = world.need(foe, Health).max_hp = 500
+        x, y = world.need(foe, Position).square
+        world.grid.place(me, frozenset({(x + 1, y)}))
+        world.need(me, Position).square = (x + 1, y)
+        use(world, me, MELEE, targets=[foe], spend=False)
+        deal_damage(world, foe, me, world.need(me, Health).hp + 1)
+        assert is_(world, me, Condition.DYING)
+        world.bus.emit(TurnEnd(actor=me, round=1))
+        return [one, two, got["save"], got["attack"]]
+    try:
+        well, ill = rolls(0), rolls(3)
+    except (AssertionError, KeyError) as err:
+        out.that(False, "the rolls were made", repr(err))
+        return
+    out.that([a - b for a, b in zip(well, ill, strict=True)] == [1, 1, 1, 1],
+             "back from the dead, every skill check, ability check, saving throw and "
+             "attack roll is 1 lower", f"{well} {ill}")
+    ours.scene, weak = "b", [ours.party.sheets[1].weak]
+    ended = []
+    for _ in range(6):
+        step = run_mod.step(ours, book, god=True, record=False)
+        weak.append(ours.party.sheets[1].weak)
+        ended += [line for line in step.lines if "no longer weak" in line]
+    out.that(weak == [3, 3, 2, 2, 1, 1, 0] and len(ended) == 1,
+             "and that is over at the third milestone", f"{weak}")
+
+    # -- finding one --------------------------------------------------------
+    page = module_mod.parse({
+        "id": "p", "title": "p", "party_level": 1, "start": "a", "scenes": [
+            {**fight, "exits": [], "treasure": {"finds": [
+                {"what": f"a scroll of {raising.RITUAL}"}]}}]}, Path("p"))
+    finds = save_mod.Campaign(module="p", seed=3, scene="a", party=Party.of(names, 1, seed=3))
+    step = run_mod.step(finds, page, god=True, record=False)
+    out.that(sum(s.carried.get(raising.RITUAL, 0) for s in finds.party.sheets) == 1
+             and finds.found >= 680 and any("scroll" in getattr(line, "shown", "")
+                                            for line in step.lines)
+             and not treasure.item_named("a scroll of nothing"),
+             "a scroll the page prints is found, and it is worth its price", f"{finds.found}")
+
+
 def a_party_wears_the_same_kit_all_day(out: Result) -> None:
     """A party's magic items survive the day. `#1101`.
 
@@ -196876,6 +197067,10 @@ DRIVERS = {
         "a clause keyed on a weapon speaks at `c.damage`, so it reaches"
         " every weapon power and not only the 2 of 34 rows that wrapped"
         " their damage (#954, #928)",
+    ),
+    "raise_dead": (
+        a_dead_hero_is_brought_back,
+        "a dead hero can be brought back, for a price, and is weak for a while (#2201)",
     ),
     "wear": (
         a_hero_wears_what_the_party_finds,

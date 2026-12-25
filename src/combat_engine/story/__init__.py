@@ -437,6 +437,8 @@ class Sheet:
     #: Of what is carried, by ref: the `plus` it has, and which of its powers
     #: were `used` before it was taken off. `wear` keeps it. #2156.
     packed: dict[str, dict] = field(default_factory=dict)
+    #: Milestones left of the -1 a hero has who came back from the dead. #2201.
+    weak: int = 0
     #: How many magic items this hero was given, so that nobody gets them all.
     finds: int = 0
     #: One-use items `chargen` **dealt** this character, `ref -> count`.
@@ -1270,9 +1272,14 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
     dying character is a thing the player has to know: it is the difference
     between a fight at four and a fight at three and a body.
     """
-    from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.components import ActionPoints, Health, Mod, Mods, Powers
     from combat_engine.engine.events import RoundStart
 
+    from .raising import WEAK_AT
+
+    if sheet.weak:
+        mods = world.get(eid, Mods) or world.add(eid, Mods())
+        mods.items += [Mod(what, -1, label="back from the dead") for what in WEAK_AT]
     said = ""
     health = world.get(eid, Health)
     if health is not None:
