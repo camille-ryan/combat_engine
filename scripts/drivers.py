@@ -156985,6 +156985,78 @@ def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
              "THE CONTROL: a bonus for charging is not in an ordinary swing")
 
 
+def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
+    """A foe stood by a fallen hero and hit the body, with others to walk to. #2205."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+
+    pol = D.DoctrinePolicy()
+    world = World(Grid(30, 12), Rng(3), Bus())
+    near = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (6, 5))
+    far = chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), (28, 5))
+    foe = loader.spawn(world, "m1000", (5, 5), team=Team.ENEMY)
+    enc = Encounter(world)
+    install(world, enc, {}, default=pol)
+    enc.start()
+    for _ in range(4):
+        if world.turn == foe:
+            break
+        enc.end_turn()
+    out.that(world.turn == foe, "THE CONTROL: it is the monster's turn")
+
+    def pick() -> Any:
+        return pol.act(world, enc, foe, legal(world, enc, foe))
+
+    def at(who: int) -> list[Any]:
+        return [a for a in legal(world, enc, foe) if a.available and who in a.targets
+                and (a.kind in ("charge", "coup_de_grace") or D._is_attack(a.ref))]
+
+    first = pick()
+    out.that(near in first.targets, "THE CONTROL: it hits the hero beside it who stands",
+             str(first))
+    hp = world.need(near, Health)
+    deal_damage(world, foe, near, hp.hp + 3, DamageType.UNTYPED, from_attack=False)
+    out.that(hp.dying_at < hp.hp <= 0, "THE CONTROL: that hero is down and not dead",
+             f"{hp.hp}")
+    body = at(near)
+    out.that(bool(body), "THE CONTROL: hitting the body is still offered")
+    out.that(any(a.kind == "coup_de_grace" for a in body),
+             "THE CONTROL: and so is finishing the hero off")
+    then = pick()
+    out.that(near not in then.targets, "**it does not hit the body**", str(then))
+    out.that(D.foes(world, foe) == (far,), "**only the hero who stands is a foe to walk to**",
+             str(D.foes(world, foe)))
+    out.that(not at(far), "THE CONTROL: nothing it has reaches the one who stands")
+    out.that(then.dest is not None and then.dest[0] > 5,
+             "**it walks to the one who stands**", str(then))
+    end = next(a for a in legal(world, enc, foe) if a.kind == "end")
+    out.that(all(pol.score(world, enc, foe, a) <= pol.score(world, enc, foe, end)
+                 for a in body),
+             "no blow at the body is worth more than ending the turn",
+             str([(str(a), pol.score(world, enc, foe, a)) for a in body][:4]))
+    hp.hp = 5
+    world.bus.log.append(world.bus.log[-1])     # `keep_up` looks when something happened
+    D.T.keep_up(world)
+    out.that(near in D.foes(world, foe),
+             "back on its feet, the hero counts again")
+    hp.hp = -3
+    other = world.need(far, Health)
+    deal_damage(world, foe, far, other.hp + 1, DamageType.UNTYPED, from_attack=False)
+    D.T.keep_up(world)
+    out.that(set(D.foes(world, foe)) == {near, far},
+             "with nobody standing the fallen count again, so the fight can end",
+             str(D.foes(world, foe)))
+
+
 def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     """Every attack that could finish an enemy was worth the same to the AI. #2168."""
     from combat_engine import chargen
@@ -195253,6 +195325,10 @@ DRIVERS = {
     "forecast_is_the_roll": (
         the_chance_to_hit_is_what_the_roll_needs,
         "the chance to hit that is shown and weighed is the one that is rolled (#2173)",
+    ),
+    "leaves_the_fallen": (
+        a_monster_leaves_the_fallen_for_somebody_standing,
+        "a monster beside a fallen hero goes for one still standing (#2205)",
     ),
     "finish_by_the_odds": (
         a_nearly_dead_enemy_is_priced_by_the_odds,

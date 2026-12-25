@@ -251,6 +251,7 @@ from . import (
     WEIGHTS,
     Memory,
     _allies_of,
+    _is_down,
     _is_square,
     _opportunity_options,
     _square,
@@ -731,14 +732,29 @@ def _round(world: Any) -> int:
 
 
 def foes(world: Any, actor: int) -> tuple[int, ...]:
-    """Living enemies of `actor`, memoised for the round."""
+    """Enemies of `actor` still standing, memoised for the round.
+
+    Somebody down is nobody to walk to or to aim at (#2205), unless it gets up by
+    itself. With nobody standing at all, the fallen count again, or a side that has
+    won would stand about until the round limit.
+    """
     store = T.memo(world, FOES)
     key = (_round(world), actor)
     got = store.get(key)
     if got is None:
-        got = store[key] = tuple(
-            e for e in enemies(world, actor) if alive(world, e))
+        living = tuple(e for e in enemies(world, actor) if alive(world, e))
+        up = tuple(e for e in living if not _is_down(world, e) or _undying(world, e))
+        got = store[key] = up or living
     return got
+
+
+def only_the_fallen(world: Any, actor: int, action: Action) -> bool:
+    """Is this an attack on nobody but enemies who are down already? #2205."""
+    if action.kind not in ("charge", "coup_de_grace") and not (
+            action.kind == "power" and _is_attack(action.ref)):
+        return False
+    hit = set(enemies(world, actor)).intersection(action.targets)
+    return bool(hit) and hit.isdisjoint(foes(world, actor))
 
 
 def inert(world: Any, actor: int, ref: str) -> bool:
@@ -2084,7 +2100,7 @@ def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
     is standing. Which attack it uses is still scored, and so is
     which of two equally near, where `act`'s own tie-break keeps a seed the same.
     """
-    prey = set(foes(world, actor))
+    prey = {e for e in enemies(world, actor) if alive(world, e)}
     aimed = {id(a): got for a in options
              if (a.kind == "charge" or _is_attack(a.ref))
              and (got := prey.intersection(a.targets))}
@@ -2563,6 +2579,10 @@ class DoctrinePolicy:
                 # where its logic belongs instead of where the report can reach.
                 # Verified by the move: `offered` is unchanged at 1,115.
                 f["inert_costs_turn"] = 1.0
+        if only_the_fallen(world, actor, action):
+            # Camille, #328: *"Entities should generally not attack downed entities
+            # directly."* The damage was already worth nothing; the flat was not.
+            f["is_power"] = f["is_charge"] = f["is_coup_de_grace"] = 0.0
         if action.kind in ("move", "run") and action.dest is not None:
             # **Camille's rule: one move, then total defence -- not two moves.** A
             # second move is one the creature can only pay for with its *standard*,
