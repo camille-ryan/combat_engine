@@ -122,3 +122,52 @@ often a fight was lost, and how many heroes died.
   and shown, before any score.
 * Standard libraries only: Python, numpy and scikit-learn. No local model. One process on
   the Mac, for building it.
+
+## Result, 2026-12-25
+
+**Passed: all three lines hold.** 68 moments (two of the nine groups had only 6), 21,760
+plays, none broke. Played on `ef9cda49`, database 705eb5e0, in 3 hours and 22 minutes.
+
+| line | what came out | holds |
+|---|---|---|
+| 1. sees the mistake put in on purpose | C less A: -2.54 ± 1.48 | yes |
+| 2. sees nothing where there is nothing | A's halves: +0.30 ± 0.57 | yes |
+| 3. tells single choices apart | the halves go together by +0.79; chance never did as well | yes |
+
+**Where should the wizard stand? Can't tell.** Standing back less today: +0.50 ± 1.31.
+
+| | B less A |
+|---|---|
+| level 1, 22 moments | +0.48 ± 1.34 |
+| level 5, 22 moments | +1.22 ± 3.68 |
+| level 10, 24 moments | -0.14 ± 1.09 |
+| third fights alone, no price used, 22 | +2.08 ± 3.87 |
+
+| in 100 plays | A, today | B, stand back | C, do nothing |
+|---|---|---|---|
+| the wizard fell | 26.3 | 24.0 | 29.8 |
+| the fight was lost | 9.3 | 9.3 | 11.4 |
+| heroes died | 47.0 | 45.8 | 56.9 |
+| attacked that turn | 88.2 | 83.8 | 0.0 |
+
+B ended the turn on its square in 93 of 100 plays.
+
+### Looked at afterwards, not part of the pass
+
+These were thought of after the result was seen.
+
+* **Is line 3 a fluke of a few moments?** No. Halved another way, every other play, it is
+  +0.77. Without the 10 biggest moments it is +0.45, and chance does as well about 1 time in
+  1,000.
+* **Each moment by itself:** standing back is clearly better in 12, clearly worse in 12, and
+  neither in 44. Chance alone would give about 3 clear ones. So the average hides choices
+  that matter, both ways.
+* **Would choosing by it help? Not shown.** The better way was picked on one half of the
+  plays and scored on the other: +1.04 ± 1.22 over what the AI does today. One moment, worth
+  39 points, makes up more than half of that.
+
+### What it means
+
+Playing on from one moment does tell which of two choices was better. That is what this way
+of learning needs. It has not been shown that an AI taught this way plays better: no AI has
+been taught. The prices also stay as good as they are.
