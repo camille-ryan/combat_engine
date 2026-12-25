@@ -4213,6 +4213,7 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
                           for n in range(1, 15)]
         now["board"]["zones"] = [{"id": "zone_90", "owner": None, "squares": [[0, 0]],
                                   "label": "the pit", "does": "Whoever comes in here falls."}]
+        now["board"]["water"] = "Deep water, all of it."
         now["options"] = [o for o in now["options"] if o["kind"] == "end"]
         now["roster"] = [p for p in now["roster"] if p["basic"]]
         route.fulfill(response=answer, json=now)
@@ -4237,6 +4238,9 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
     card = page.locator("#card").inner_text()
     check.that("+5 to Reflex" in card and "Sharp Ears" in card and "npc_" not in card,
                "a creature's card says what a bonus is and where it is from", card[:300])
+    water = page.locator("#water")
+    check.that(water.is_visible() and water.inner_text() == "Deep water, all of it.",
+               "a room that is all water says so")
     faces = page.locator("#order .unit-face").all_inner_texts()
     row = page.locator("#order").evaluate("(e) => [e.scrollWidth, e.clientWidth]")
     check.that(len(faces) > 18 and {"TG1", "TG11", "TG12"} <= set(faces) and row[0] <= row[1],

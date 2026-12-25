@@ -49,7 +49,7 @@ from combat_engine.engine.events import (
     PowerResolved,
     PowerUsed,
 )
-from combat_engine.engine.movement import risk_along
+from combat_engine.engine.movement import risk_along, swim_dc
 from combat_engine.engine.query import (
     alive,
     creatures,
@@ -64,13 +64,17 @@ from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
 from combat_engine.story.seat import Way
 
-from . import dto
+from . import dangers, dto
 from .mini import mini
 from .session import Session
 from .wire import Wire, printed_rules
 
 RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
+
+
+def _wet(world: Any) -> bool:
+    return "aquatic" in getattr(world, "terrain", ())
 
 
 def _speed(world: Any, eid: int) -> int:
@@ -80,7 +84,7 @@ def _speed(world: Any, eid: int) -> int:
     the first: a roll can set off a hero's reaction, and there is nobody to ask. #2161.
     """
     mv = world.get(eid, Movement)
-    if (mv is not None and "aquatic" in getattr(world, "terrain", ())
+    if (mv is not None and _wet(world)
             and not mv.modes.get("swim") and mv.swim_round != world.round):
         return mv.speed
     return speed(world, eid)
@@ -184,6 +188,7 @@ def board(session: Session) -> dto.BoardDTO:
             for eid, zone in world.each(Zone)
         ],
         things=_things(session),
+        water=dangers.water(swim_dc(world)) if _wet(world) else "",
     )
 
 
@@ -1215,7 +1220,12 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
         else:
             free.append(square)
 
+    mv = world.get(actor, Movement)
+    # Only whoever has rolled this round: asking is not to roll. See `_speed`.
+    sank = (mv is not None and _wet(world) and not mv.modes.get("swim")
+            and mv.swim_round == world.round and not mv.swim_squares)
     return dto.MovementDTO(
+        why_not=f"{_name(session, actor)} could not swim this round" if sank else "",
         free=sorted(free),
         risky=sorted(risky),
         shift=sorted(shift),

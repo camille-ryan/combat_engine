@@ -783,7 +783,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   // -------------------------------------------------------------- the ground
 
   function buildGround(board) {
-    const key = JSON.stringify([board.width, board.height, board.blocking, board.doorways, board.difficult, board.obscuring]);
+    const key = JSON.stringify([board.width, board.height, board.blocking, board.doorways, board.difficult, board.obscuring, board.water]);
     if (key === groundKey) return false;
     groundKey = key;
     for (const o of [...ground.children]) throwAway(o);
@@ -801,6 +801,16 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     mat.position.set(width / 2, -0.06, height / 2);
     mat.receiveShadow = true;
     ground.add(mat);
+    if (board.water) {
+      // Up to the ankles of the minis, so that who stands where is still plain.
+      const sheet = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, height),
+        new THREE.MeshStandardMaterial({ color: "#3f86b5", transparent: true, opacity: 0.42, roughness: 0.15, depthWrite: false }),
+      );
+      sheet.rotation.x = -Math.PI / 2;
+      sheet.position.set(width / 2, 0.16, height / 2);
+      ground.add(sheet);
+    }
 
     const put = (mesh, x, y, z) => {
       mesh.position.set(x, y, z);

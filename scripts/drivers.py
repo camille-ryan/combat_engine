@@ -104671,10 +104671,12 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     from combat_engine.api import render
     from combat_engine.api.dangers import gate
     from combat_engine.api.session import Session
-    from combat_engine.engine.components import Mod, Side, Team
+    from combat_engine.engine.components import Mod, Movement, Side, Team
     from combat_engine.engine.durations import When
+    from combat_engine.engine.movement import swim_dc
     from combat_engine.engine.types import Defense, Relation
     from combat_engine.story.bars import Bars
+    from combat_engine.story.module import Obstacle
 
     fight = Session.create(seed=3, level=1, pcs=["fighter", "cleric", "rogue", "wizard"])
     while fight.gate.busy:
@@ -104712,9 +104714,29 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
 
     bars = Bars("the gate", "party", 60, 5, 10, 5, "x", "y", slips=("rat swarm",))
     said, theirs = gate(bars), gate(replace(bars, holds="foes", slips=()))
+    locked = gate(bars, (Obstacle("the lock", "thievery", 22, "standard", opens="It gives."),))
+    out.that("Thievery, 22 or more" in locked and "open it" not in said,
+             "and that its lock can be picked, where it has one", locked)
     out.that("Nobody on your side" in said and "Attack it" in said and said.endswith("Rat Swarm.")
              and "No foe gets through" in theirs and "slip" not in theirs,
              "a gate says whom it holds and what to do", f"{said} / {theirs}")
+
+    # In deep water the page says so, and why a hero who failed to swim stays put.
+    hero = next(e for e in heroes if fight.current == e)
+    swimmer, dry = world.need(hero, Movement), render.state(fight)
+    was, world.terrain = world.terrain, {"aquatic"}
+    swimmer.swim_round, swimmer.swim_squares = world.round, 0
+    wet = render.state(fight)
+    swimmer.swim_squares = 2
+    swims = render.state(fight)
+    world.terrain = was
+    out.that(dry.board.water == "" and "deep water" in wet.board.water
+             and f"With {swim_dc(world)} or more" in wet.board.water, "deep water is told of",
+             wet.board.water)
+    out.that(all(s.movement is not None for s in (dry, wet, swims))
+             and [s.movement.why_not for s in (dry, wet, swims) if s.movement is not None]
+             == ["", f"{wire.label(hero)} could not swim this round", ""],
+             "and so is a hero who could not swim", str(wet.movement and wet.movement.why_not))
 
     raw = [e.text for eid in fight.encounter.order for e in render._effects(fight, eid)
            if re.search(r"\w_\w|\bca\b", e.text)]
@@ -105006,7 +105028,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     )
     from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.rng import Rng
-    from combat_engine.engine.types import DamageType
+    from combat_engine.engine.types import Condition, DamageType
 
     world = World(Grid(20, 20), Rng(1), Bus())
     foe = loader.spawn(world, "m194", (5, 5))
@@ -105079,7 +105101,9 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
              and dead == [f"{he} takes 900, {he} dies"],
              "who falls is said to once, after what they took", f"{down} {dead}")
     lines = [told(*(ConditionApplied(source=foe, target=hero, condition=c, duration="")
-                    for c in put)) for put in (("prone",), ("unconscious", "prone", "dying"))]
+                    for c in put)) for put in (
+                        (Condition.PRONE,),
+                        (Condition.UNCONSCIOUS, Condition.PRONE, Condition.DYING))]
     out.that(lines == [[f"{she} is prone"], []],
              "nor again when the blow's line was cut in two", str(lines))
 

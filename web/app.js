@@ -225,6 +225,9 @@ function renderBoard(s) {
   aimed = null;
   aimedAt = null;
   drawBoard(s);
+  const water = document.getElementById("water");
+  water.textContent = s.board?.water || "";
+  water.hidden = !water.textContent;
   renderMovement(s.movement);
   renderPendingSquares(s.pending);
   if (table) table.show(s);
@@ -1062,7 +1065,7 @@ function renderBar(s) {
   const mine = Boolean(s.awaiting_input) && !s.pending;
   const moves = movementRows(s).map(([name, mode, squares, note]) => ({
     name, mode, squares, note,
-    reason: !costPayable(s, "move") ? "no move action left" : squares.length ? null : "nowhere to go from here",
+    reason: !costPayable(s, "move") ? "no move action left" : squares.length ? null : s.movement?.why_not || "nowhere to go from here",
   }));
   let choices = null;
   if (s.pending) {

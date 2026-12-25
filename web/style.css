@@ -609,6 +609,13 @@ main {
   box-shadow: inset 0 0 0 2px var(--warn);
 }
 
+.ground-note {
+  margin: 0 0 0.5rem;
+  padding-left: 0.6rem;
+  border-left: 3px solid #3f86b5;
+  font-size: 0.85rem;
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;

@@ -63,6 +63,8 @@ class BoardDTO(BaseModel):
     obscuring: list[Square] = Field(default_factory=list)
     zones: list[ZoneDTO]
     things: list[ThingDTO] = Field(default_factory=list)
+    #: The whole room is deep water: what that does to everybody. `""` when it is not.
+    water: str = ""
 
 
 class ConditionDTO(BaseModel):
@@ -303,6 +305,8 @@ class MovementDTO(BaseModel):
     paths: dict[str, list[Square]] = Field(default_factory=dict)
     #: Why a risky square is risky, keyed "x,y".
     warnings: dict[str, str] = Field(default_factory=dict)
+    #: Why there is nowhere to walk, when the page could not tell by itself.
+    why_not: str = ""
 
 
 class EconomyDTO(BaseModel):

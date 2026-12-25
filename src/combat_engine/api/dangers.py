@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from combat_engine.story.bars import PARTY, Bars
 from combat_engine.story.danger import FOES, Danger
+from combat_engine.story.module import Obstacle
 
 _WHEN = {"enter": "comes in here", "start": "starts a turn here", "end": "ends a turn here"}
 _AGAINST = {"ac": "Armor", "fortitude": "Fortitude", "reflex": "Reflex", "will": "Will"}
@@ -19,11 +20,21 @@ def _and(things: list[str], last: str = "and") -> str:
     return " ".join([", ".join(things[:-1]), last, things[-1]]) if things[1:] else things[0]
 
 
-def gate(bars: Bars) -> str:
+def water(dc: int) -> str:
+    """What fighting in deep water does to everybody."""
+    return ("This whole place is deep water. Whoever is no born swimmer rolls Athletics "
+            f"each round. With {dc} or more they swim at half speed, and with less they "
+            "cannot walk that round. Weapons other than spears and crossbows are -2 to hit, "
+            "and so is fire.")
+
+
+def gate(bars: Bars, locks: tuple[Obstacle, ...] = ()) -> str:
     """Whom a gate holds back, and what they can do about it."""
     said = ["Nobody on your side gets through until it breaks. Attack it like a foe."
             if bars.holds == PARTY else
             "No foe gets through until they break it. Hold them off, or shoot through it."]
+    said += [f"Or open it: {o.skill.capitalize()}, {o.dc} or more." for o in locks
+             if o.opens and bars.holds == PARTY]
     if bars.slips:
         said.append("These slip between the bars: "
                     f"{_and([s.title() for s in bars.slips])}.")
