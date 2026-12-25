@@ -66,6 +66,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
+from itertools import product
+from typing import NamedTuple
 
 from combat_engine.dc import BANDS
 from combat_engine.dc import dc as dc_for
@@ -416,6 +418,38 @@ def band_of(run: Running, skill: str) -> str:
     return ""
 
 
+def _capped(run: Running, skill: str) -> bool:
+    """Has this skill given every success it may? `cap_bonus` is DMG2's fifth
+    printed effect, and only raises a cap there is: lifting an uncapped skill
+    would read as a cap of 1."""
+    cap = run.scene.cap_for(skill)
+    return bool(cap) and (run.won_with.get(skill, 0)
+                          >= cap + run.cap_bonus.get(skill, 0))
+
+
+def faced(run: Running, skill: str) -> tuple[str, int]:
+    """The band and the number a check with `skill` rolls against now.
+
+    **A DC the page printed wins over the band**, which is the root rule
+    (*"The printed row wins over a printed table"*) applied to
+    `rules_complexity`. The escalation and `tension` are both skipped for
+    such a skill rather than applied on top: both move a check by a band,
+    and a printed DC is not on a band. `band_of` has to agree with this. #1792.
+    """
+    if run.scene.printed_dc(skill):
+        return PRINTED, target_of(run, skill, PRINTED)
+    if skill in run.scene.primary or skill in run.opened:
+        # **The reactive band, and only on a primary check.** A secondary is
+        # already pitched easy by design, so moving it would turn the helping
+        # roll into the challenge. The module's own complexity still decides
+        # the sequence of bands -- this moves which rung it lands on, never
+        # how many rungs there are. #977.
+        band = tension.band(run.band_now, run.record, BANDS)
+    else:
+        band = "easy"
+    return band, dc_for(run.level, band)
+
+
 def attempt(run: Running, table: Table, slot: int, skill: str,
             helpers: Collection[int] = ()) -> Attempt:
     """One character tries one skill. Rolls only if the attempt can count.
@@ -454,33 +488,10 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
     # **A primary that has given all it can.** Refused before the roll,
     # like every other refusal here, so a capped skill does not spend a
     # draw from the scene's stream and move every roll after it.
-    # `cap_bonus` is DMG2's fifth printed effect -- a secondary that raises
-    # how much a primary may contribute. Added to the module's figure rather
-    # than replacing it, and only when there is a cap to raise: lifting an
-    # uncapped skill is meaningless and would read as a cap of 1.
-    cap = run.scene.cap_for(skill) if is_primary else 0
-    if cap:
-        cap += run.cap_bonus.get(skill, 0)
-    if cap and run.won_with.get(skill, 0) >= cap:
+    if is_primary and _capped(run, skill):
         return refuse("skill capped")
 
-    # **A DC the page printed wins over the band**, which is the root rule
-    # (*"The printed row wins over a printed table"*) applied to
-    # `rules_complexity`. The escalation and `tension` are both skipped for
-    # such a skill rather than applied on top: both move a check by a band,
-    # and a printed DC is not on a band. `band_of` has to agree with this.
-    # #1792.
-    if run.scene.printed_dc(skill):
-        band, target = PRINTED, target_of(run, skill, PRINTED)
-    else:
-        band = run.band_now if is_primary else "easy"
-        # **The reactive band, and only on a primary check.** A secondary is
-        # already pitched easy by design, so moving it would turn the helping
-        # roll into the challenge. The module's own complexity still decides
-        # the sequence of bands -- this moves which rung it lands on, never
-        # how many rungs there are. #977.
-        band = tension.band(band, run.record, BANDS) if is_primary else band
-        target = dc_for(run.level, band)
+    band, target = faced(run, skill)
     carried = run.pending_bonus if is_primary else 0
     helped = tuple(
         (i, table.check(i, skill, _aid_odds(table, i, skill)[1]).success)
@@ -619,10 +630,7 @@ def group_attempt(run: Running, table: Table, skill: str) -> Attempt:
         return refuse("over")
     if not threshold:
         return refuse("not a group check")
-    cap = run.scene.cap_for(skill)
-    if cap:
-        cap += run.cap_bonus.get(skill, 0)
-    if cap and run.won_with.get(skill, 0) >= cap:
+    if _capped(run, skill):
         return refuse("skill capped")
 
     # The printed DC wins here too. A group check is a separate door from
@@ -666,11 +674,23 @@ def group_attempt(run: Running, table: Table, skill: str) -> Attempt:
     return made
 
 
-#: `(run, table) -> (slot, skill)`. `(-1, "")` gives up.
-Chooser = Callable[[Running, Table], tuple[int, str]]
+class Pick(NamedTuple):
+    """Who leads the next check, with what, and who helps because they said so."""
+
+    slot: int
+    skill: str
+    #: Heroes who help whatever their odds, because their player chose it. #1957.
+    asked: tuple[int, ...] = ()
+    #: Heroes who do not help, because their player did not choose it.
+    busy: tuple[int, ...] = ()
 
 
-def leading(run: Running, table: Table) -> tuple[int, str]:
+#: `(run, table) -> (slot, skill)`, or a `Pick`. `(-1, "")` gives up.
+Chooser = Callable[[Running, Table], tuple[int, str] | Pick]
+
+
+def leading(run: Running, table: Table,
+            asked: Collection[int] = ()) -> tuple[int, str]:
     """The default: whoever has the best chance leads, and the rest help.
 
     **The printed rule for helping says so**: given a choice, the one with the
@@ -679,12 +699,13 @@ def leading(run: Running, table: Table) -> tuple[int, str]:
     rotation was tried here and it made a hero roll what they are worst at,
     which lost two printed challenges 60 times in 60. #1931.
 
-    Deterministic, so a seeded run repeats.
+    Deterministic, so a seeded run repeats. Whoever is `asked` to help does not
+    lead.
     """
     scoring: list[tuple[float, int, int, str]] = []
     helping: list[tuple[float, int, int, str]] = []
     standing_up = [i for i in range(len(table.eids))
-                   if not table.party.sheets[i].down]
+                   if i not in asked and not table.party.sheets[i].down]
     for slot in standing_up:
         options = _options(run, table, slot)
         if options is None:
@@ -697,7 +718,7 @@ def leading(run: Running, table: Table) -> tuple[int, str]:
                 if edge >= _safe_enough(run, skill):
                     helping.append((edge, -slot, -n, skill))
                 continue
-            edge += expected_help(run, table, slot, skill)
+            edge += expected_help(run, table, slot, skill, asked)
             scoring.append((edge, -slot, -n, skill))
     best = max(scoring, default=None)
     # A failed secondary costs a failure, so one is only worth it when it is
@@ -744,25 +765,105 @@ def _aid_odds(table: Table, slot: int, skill: str) -> tuple[int, int]:
 
 
 def helpers_for(run: Running, table: Table, slot: int, skill: str,
-                busy: Collection[int] = ()) -> tuple[int, ...]:
+                busy: Collection[int] = (),
+                asked: Collection[int] = ()) -> tuple[int, ...]:
     """Who helps with this check. #1931.
 
     **Only a hero with even odds or better.** A botch takes one off, so a hero
     who is bad at the skill makes it worse by joining in. `busy` is whoever is
-    doing something else: helping is what a character does, not a gift.
+    doing something else: helping is what a character does, not a gift. `asked`
+    is whoever's player chose to help: they come first, and at any odds.
     """
     if run.scene.group_of(skill):
         return ()
-    able = [(-_aid_odds(table, i, skill)[0], i)
+    able = [(i not in asked, -_aid_odds(table, i, skill)[0], i)
             for i in range(len(table.eids))
             if i != slot and i not in busy and not table.party.sheets[i].down]
-    return tuple(i for odds, i in sorted(able)[:HELPERS] if -odds >= 10)
+    return tuple(i for unasked, odds, i in sorted(able)[:HELPERS]
+                 if -odds >= 10 or not unasked)
 
 
-def expected_help(run: Running, table: Table, slot: int, skill: str) -> float:
+def expected_help(run: Running, table: Table, slot: int, skill: str,
+                  asked: Collection[int] = ()) -> float:
     """What the party's help is worth to this check, on average."""
     return sum((AID - BOTCH) * _aid_odds(table, i, skill)[0] / 20 + BOTCH
-               for i in helpers_for(run, table, slot, skill))
+               for i in helpers_for(run, table, slot, skill, asked=asked))
+
+
+@dataclass(frozen=True)
+class Offer:
+    """One thing a player may have their hero do next. #1957."""
+
+    #: What to hand back to `play` when they choose it.
+    pick: Pick
+    skill: str
+    #: What the hero adds to the die, and what the die has to reach.
+    bonus: int
+    dc: int
+    #: How likely it comes off, from 0 to 1, with everybody's help and a banked
+    #: reroll counted in. For helping, how likely the help is to help.
+    odds: float
+    #: `lead`, `assist` (makes the next check easier, scores nothing),
+    #: `together` (the whole party rolls) or `help`.
+    kind: str
+
+
+def offers(run: Running, table: Table, slot: int) -> list[Offer]:
+    """What the hero at `slot` may do next: each open skill, then helping.
+
+    Everything the rules allow, where `_options` is only what is sensible.
+    Empty for a hero who is down, and when no skill can count any more: let
+    `leading` answer then.
+    """
+    if run.over or table.party.sheets[slot].down:
+        return []
+    made = []
+    for skill in dict.fromkeys((*run.scene.primary, *sorted(run.opened),
+                                *run.scene.secondary)):
+        main = skill in run.scene.primary or skill in run.opened
+        if (_capped(run, skill) if main else
+                skill in run.spent and not run.scene.trying(skill).rises):
+            continue
+        group = main and bool(run.scene.group_of(skill))
+        made.append(Offer(
+            Pick(slot, skill), skill, table.modifier(slot, skill),
+            faced(run, skill)[1], _odds(run, table, slot, skill),
+            "together" if group else "lead" if main else "assist"))
+    lead, skill = leading(run, table, (slot,)) if made else (-1, "")
+    if any(o.skill == skill and o.kind != "together" for o in made) and lead >= 0:
+        faces, dc = _aid_odds(table, slot, skill)
+        made.append(Offer(Pick(lead, skill, (slot,)), skill,
+                          table.modifier(slot, skill), dc, faces / 20, "help"))
+    return made
+
+
+def _odds(run: Running, table: Table, slot: int, skill: str) -> float:
+    """How likely this check is to come off, worked out and not sampled."""
+    main = skill in run.scene.primary or skill in run.opened
+    need = faced(run, skill)[1] - (run.pending_bonus if main else 0)
+
+    def alone(who: int, dc: int) -> float:
+        return max(0, min(20, 21 - dc + table.modifier(who, skill))) / 20
+
+    if main and (threshold := run.scene.group_of(skill)):
+        rolling = [i for i, s in enumerate(table.party.sheets) if not s.down]
+        beat = [1.0]
+        for i in rolling:
+            p = alone(i, need)
+            beat = [a * (1 - p) + b * p
+                    for a, b in zip([*beat, 0.0], [0.0, *beat], strict=True)]
+        return sum(beat[needed_of(threshold, len(rolling)):])
+    aid = [_aid_odds(table, i, skill)[0] / 20
+           for i in helpers_for(run, table, slot, skill)]
+    total = 0.0
+    for went in product((True, False), repeat=len(aid)):
+        chance, lift = 1.0, 0
+        for ok, p in zip(went, aid, strict=True):
+            chance *= p if ok else 1 - p
+            lift += AID if ok else BOTCH
+        p = alone(slot, need - lift)
+        total += chance * (1 - (1 - p) ** 2 if main and run.rerolls else p)
+    return total
 
 
 def _options(
@@ -869,8 +970,11 @@ def play(
     scene: Scene, table: Table, *, party_level: int = 1,
     choose: Chooser | None = None, limit: int = 40,
     record: list[str] | None = None, behind: int = 0, extra: int = 0,
+    after: Callable[[Running], None] = lambda _run: None,
 ) -> Running:
     """Run a whole challenge and return the finished tally.
+
+    `after` is called once before the first check and again after each one.
 
     `limit` is a backstop against a chooser that keeps naming refused skills --
     a model can do that, and a loop that never ends is a worse failure than a
@@ -880,18 +984,20 @@ def play(
     run = open_challenge(scene, party_level=party_level,
                          record=record, behind=behind, extra=extra)
     picker = choose or leading
+    after(run)
     for _ in range(limit):
         if run.over:
             break
-        slot, skill = picker(run, table)
-        if slot < 0 or not skill:
+        pick = Pick(*picker(run, table))
+        if pick.slot < 0 or not pick.skill:
             break
-        resolve(run, table, slot, skill)
+        resolve(run, table, *pick[:2], busy=pick.busy, asked=pick.asked)
+        after(run)
     return run
 
 
 def resolve(run: Running, table: Table, slot: int, skill: str,
-            busy: Collection[int] = ()) -> Attempt:
+            busy: Collection[int] = (), asked: Collection[int] = ()) -> Attempt:
     """Score one named skill, routing a group check to the group door.
 
     **The router, so there is one of it.** `play` did this inline and
@@ -910,4 +1016,4 @@ def resolve(run: Running, table: Table, slot: int, skill: str,
     if run.scene.group_of(skill):
         return group_attempt(run, table, skill)
     return attempt(run, table, slot, skill,
-                   helpers_for(run, table, slot, skill, busy))
+                   helpers_for(run, table, slot, skill, busy, asked))

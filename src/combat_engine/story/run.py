@@ -387,6 +387,8 @@ class Step:
     #: it when there is a terminal and nothing else does, so `check.py` and
     #: the drivers keep the batched behaviour they assert on.
     echo: Callable[[Line], None] | None = None
+    #: Told how a challenge stands, before its first check and after each. #1957.
+    watch: Callable[[challenge_mod.Running], None] = lambda _run: None
 
     def say(self, line: str, kind: str = "scene", shown: str = "",
             things: tuple[Thing, ...] = ()) -> None:
@@ -2223,6 +2225,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     run = ch.open_challenge(scene, party_level=module.party_level,
                             record=campaign.record,
                             **_owed(campaign, scene, step))
+    step.watch(run)
     meant: set[str] = set()
     people = actors_for(campaign)
     #: How many of `run.attempts` `tell` has already printed. #1146.
@@ -2251,6 +2254,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         helping = {i for a in run.attempts[beat_from:] for i, _ in a.helped}
         made = ch.resolve(run, tbl, intent.slot, chosen.skill,
                           mine | helping | playing.trying)
+        step.watch(run)
         # **The fact comes off the challenge, once.** `scene.means` is the
         # printed sentence for that result, and a fact does not become true
         # again on the second success with the same skill -- the probe that
@@ -2613,39 +2617,42 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
         run = _challenge_beats(campaign, module, scene, step, table,
                                director, ask_human or beat_mod.silent,
                                carried=carried)
+        if tension.footing(campaign.record):
+            step.say(tension.says(campaign.record), "note")
     else:
+        owed = _owed(campaign, scene, step)
+        if tension.footing(campaign.record):
+            step.say(tension.says(campaign.record), "note")
+        meant_already: set[str] = set()
+        shown = 0
+
+        # Said as each check happens, so a player who chooses the next one
+        # has read the last. `_challenge_beats.tell` does the same. #1957.
+        def tell(run: challenge_mod.Running) -> None:
+            nonlocal shown
+            for made in run.attempts[shown:]:
+                step.say(f"  {made}", "roll",
+                         f"  {_told(campaign, made)}")
+                # **What the roll meant, when the module said**, and only for
+                # a roll that counted: a refused skill did not happen, so
+                # neither its success nor its failure text is true. #932.
+                #
+                # **And each sentence once.** The text is a *fact*, and a fact
+                # does not become true again on the second success with the
+                # same skill: one probe printed the same brazier toppling into
+                # the sand three times, which reads as three braziers.
+                if made.rolled:
+                    meant = scene.means(made.skill, won=made.success)
+                    if meant and meant not in meant_already:
+                        meant_already.add(meant)
+                        step.say(f"    {meant}", "scene")
+            shown = len(run.attempts)
+            step.watch(run)
+
         run = play_challenge(
             scene, table, party_level=module.party_level, choose=choose,
-            record=campaign.record, **_owed(campaign, scene, step))
+            record=campaign.record, after=tell, **owed)
     table.strike()
-    if tension.footing(campaign.record):
-        step.say(tension.says(campaign.record), "note")
-    meant_already: set[str] = set()
-    # **Skipped when the beats already printed them.** #1146. This loop is
-    # the whole of the automatic path's output and stays exactly as it was;
-    # on the narrated path `_challenge_beats.tell` prints each roll beside
-    # the beat that caused it, and running both gave every roll twice --
-    # once in place and once in a block at the end.
-    for made in () if narrated else run.attempts:
-        step.say(f"  {made}", "roll",
-                 f"  {_told(campaign, made)}")
-        # **What the roll meant, when the module said.** The challenge
-        # printed five mechanical lines and a tally and nothing else: the
-        # fires were never described going out or spreading. #932.
-        #
-        # Only for a roll that counted -- a refused skill did not happen,
-        # so neither its success nor its failure text is true.
-        #
-        # **And each sentence once.** The text is a *fact* -- what is now
-        # true because the roll went that way -- and a fact does not
-        # become true again on the second success with the same skill. The
-        # probe printed one brazier toppling into the sand three times,
-        # which reads as three braziers.
-        if made.rolled:
-            meant = scene.means(made.skill, won=made.success)
-            if meant and meant not in meant_already:
-                meant_already.add(meant)
-                step.say(f"    {meant}", "scene")
     step.say(run.tally, "note", told_end(run))
     step.challenge_tries = list(run.attempts)
     step.challenge = (run.successes, run.failures, run.won)
@@ -5025,6 +5032,7 @@ def step(
     held: Callable[[str], bool] | None = None,
     may_end: Callable[[beat_mod.Playing], bool] | None = None,
     owe: bool = False,
+    watch: Callable[[challenge_mod.Running], None] = lambda _run: None,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
 
@@ -5056,7 +5064,7 @@ def step(
     if any(a.if_done or a.unless_done for a in scene.affordances):
         scene = replace(scene, affordances=tuple(
             a for a in scene.affordances if a.offered(campaign.quests)))
-    made = Step(scene=scene, echo=narrate)
+    made = Step(scene=scene, echo=narrate, watch=watch)
 
     # **The frontier gate, asked before anything is played and before any
     # campaign state moves.** A streaming import gives the runner a module
