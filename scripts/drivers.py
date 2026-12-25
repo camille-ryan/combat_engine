@@ -106808,7 +106808,7 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     opened = run_mod.Encounter.start
 
     def start(enc: object, *args: object, **kw: object) -> object:
-        # Dressing a hero in a found item starts a board of its own.
+        # A hero who spent a power they only get in a fight is dealt on a board of their own.
         if board and getattr(enc, "world", None) is board[-1]:
             begun.append([board[-1].need(e, Health).hp for e, _ in wounds[-1]])
         return opened(enc, *args, **kw)  # ty: ignore[invalid-argument-type]
