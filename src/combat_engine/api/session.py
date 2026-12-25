@@ -199,6 +199,8 @@ class Session:
     dangers: dict[str, str] = field(default_factory=dict)
     #: And what it is made of, for its colour: "water", "fire".
     made_of: dict[str, str] = field(default_factory=dict)
+    #: And the small model that stands there.
+    props: dict[str, str] = field(default_factory=dict)
     #: True while  is running somebody else's turn, so a
     #: character's triggered row asks the policy rather than parking a
     #: question the player has no way to answer.

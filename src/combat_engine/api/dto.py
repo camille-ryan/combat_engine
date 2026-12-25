@@ -29,6 +29,8 @@ class ZoneDTO(BaseModel):
     #: "water", "hole" or a sort of damage, for its colour. "task" is a place where
     #: there is something to do. `""` is any colour.
     made_of: str = ""
+    #: The small model that stands there on the 3D table, as `web/props.js` spells it.
+    prop: str = ""
 
 
 class ThingDTO(BaseModel):

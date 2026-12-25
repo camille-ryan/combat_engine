@@ -194,6 +194,7 @@ def board(session: Session) -> dto.BoardDTO:
                 does=(session.dangers.get(zone.label)
                       or printed_rules(zone.label.removesuffix(" aura"))),
                 made_of=session.made_of.get(zone.label, ""),
+                prop=session.props.get(zone.label, ""),
             )
             for eid, zone in world.each(Zone)
         ] + [

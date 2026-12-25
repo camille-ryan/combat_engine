@@ -104886,7 +104886,7 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
 
     from combat_engine.api import render
     from combat_engine.api import story as wire
-    from combat_engine.api.dangers import made_of, words
+    from combat_engine.api.dangers import _PROPS, made_of, prop, words
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
     from combat_engine.api.wire import printed_rules
@@ -104945,7 +104945,9 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
                  "foes": [{"count": 1, "name": "Big X", "rank": "standard"}],
                  "dangers": [{"name": "the pit", "says": "A pit.", "when": ["enter"], "size": 2,
                               "damage": "2d10", "prone": True,
-                              "spares": ["big x"]}]}]}))
+                              "spares": ["big x"]},
+                             {"name": "an iron statue", "says": "A statue.", "when": ["start"],
+                              "size": 1, "damage": "1"}]}]}))
         story = wire.start(str(path), seed=5)
         story.by_hand_fights = True
         wire.advance(story)
@@ -104955,6 +104957,7 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
         fight.world.zones.create(0, "p1395", {(1, 1)}, When.ENCOUNTER)
         does = {z.label: z.does for z in render.board(fight).zones}
         made = {z.label: z.made_of for z in render.board(fight).zones}
+        stand = {z.label: z.prop for z in render.board(fight).zones}
         # Not simply the first in the order: that can be the room's trap.
         burns = next(e for e in fight.encounter.order if fight.wire.id(e))
         fight.world.effects.end(fight.world.effects.apply(
@@ -104965,8 +104968,16 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     out.that(told == f"{whose}: the pit ends",
              "what it leaves on somebody ends under its whole name", told)
     card = printed_rules("p1395")
-    out.that(made.pop("the pit", "") == "hole" and [*made.values()] == [""],
+    out.that(made.pop("the pit", "") == "hole" and [*made.values()] == ["", ""],
              "and it is painted as what it is, and a power's zone is not", str(made))
+    built = re.findall(r"^  (\w+)\(k(?:, colour)?\) \{$",
+                       Path("web/props.js").read_text(), re.M)
+    out.that(stand.pop("an iron statue", "") == "statue" and set(stand.values()) == {""}
+             and prop("The Fire Pit") == prop("a campfire") == "campfire"
+             and prop("the stone faces") == prop("a stable") == ""
+             and set(built) == set(_PROPS.values()),
+             "a statue has its model on the table and a pit has none, and the page can "
+             "build every model that is asked for", str((stand, built)))
     paint = [put(made_of, when=["start"], drift=1, toward="east", position="north"),
              put(made_of, when=[], slow="water"), put(made_of, when=[], slow="stone"),
              put(made_of, when=["enter"], damage="5", type="fire", prone=True),

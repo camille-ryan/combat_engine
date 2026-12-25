@@ -33,6 +33,22 @@ def made_of(danger: Danger) -> str:
     return "hole" if danger.prone and danger.when == ("enter",) else ""
 
 
+#: Which small model a danger's name asks for. `web/props.js` has one for each.
+_PROPS = {
+    "brazier": "brazier", "hearth": "hearth", "fireplace": "hearth", "furnace": "hearth",
+    "forge": "hearth", "oven": "hearth", "campfire": "campfire", "bonfire": "campfire",
+    "fire pit": "campfire", "table": "table", "statue": "statue", "pillar": "pillar",
+    "column": "pillar", "tree": "tree", "cauldron": "cauldron", "stone": "boulder",
+    "boulder": "boulder", "engine": "engine"}
+
+
+def prop(name: str) -> str:
+    """The model for a danger by how its name ends: "an iron statue". `""` for what lies
+    flat, like a pool, and for what is all over the room."""
+    return next((model for word, model in _PROPS.items()
+                 if name.lower().endswith(" " + word)), "")
+
+
 def place(way: Way) -> str:
     """How to do the thing that can only be done here."""
     cost = "no action" if way.action == "free" else f"a {way.action} action"

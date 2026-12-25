@@ -5040,11 +5040,11 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         if route.request.method == "POST" and now.get("board"):
             now["board"]["zones"] += [
                 {"id": "zone_900", "owner": None, "squares": [[4, 4]], "label": "a fire pit",
-                 "made_of": "fire"},
+                 "made_of": "fire", "prop": "campfire"},
                 {"id": "zone_901", "owner": now["actors"][0]["id"], "squares": [[5, 5]],
                  "label": "an aura"},
-                {"id": "zone_902", "owner": None, "squares": [[6, 6]], "label": "a fire pit",
-                 "made_of": "fire"},
+                {"id": "zone_902", "owner": None, "squares": [now["actors"][0]["square"]],
+                 "label": "a fire pit", "made_of": "fire", "prop": "campfire"},
                 {"id": "zone_903", "owner": None, "squares": [[8, 8]], "label": "a pool",
                  "made_of": "water"},
                 {"id": "zone_904", "owner": None, "squares": [[8, 6]], "label": "a haze",
@@ -5062,6 +5062,11 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                "a danger of the room is named on the 3D table in the colour of what it is, "
                "and an aura is not",
                str(_table(page).get("named")))
+    models = _table(page).get("props", "").split()
+    check.that(models[:1] == ["campfire@4.5,4.5:up"] and len(models) == 2
+               and models[1].endswith(":aside"),
+               "one that has a model stands on its square, and steps aside for whoever is there",
+               str(models))
 
     page.locator("#tabletop").uncheck()
     check.that(
