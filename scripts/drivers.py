@@ -142696,7 +142696,9 @@ def every_other_roll_shows_a_player_words_too(out: Result) -> None:
             made = run_mod.step(
                 campaign, module, record=False,
                 director=Tries(scripted=False)
-                if scene["kind"] == "roleplay" else None)
+                if scene["kind"] == "roleplay" else None,
+                # The computer leaves alone what gives nothing. #1929.
+                seat=_Willing() if scene["kind"] == "combat" else None)
             got += [ln for ln in made.lines if ln.kind == "roll"]
         return got
 
@@ -178584,12 +178586,13 @@ def an_implement_power_records_the_implement_it_used(out: Result) -> None:
     # them being short, which a single roll cannot show.
     import inspect
 
-    src = inspect.getsource(resolve)
-    out.that(src.count('"implement": _implement_for(') == 2,
-             "the key is built into BOTH the attack and the damage"
-             " context -- one side only is the gap `hand` and `weapon`"
-             " each had before #1276",
-             f"{src.count('\"implement\": _implement_for(')} site(s)")
+    where = {fn.__name__: inspect.getsource(fn).count('"implement": _implement_for(')
+             for fn in (resolve.attack, resolve.damage_ctx, resolve.forecast_ctx)}
+    out.that(set(where.values()) == {1},
+             "the key is built into the attack context, the damage context and"
+             " the computer's forecast -- one short is the gap `hand` and"
+             " `weapon` each had before #1276",
+             f"{where}")
 
 
 def a_superior_implement_is_transcribed_and_armed(out: Result) -> None:
@@ -190689,12 +190692,12 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
 
     # -- `needs` is consecutive, not cumulative
     # **Across several seeds, not one.** One seed can miss every hatch roll,
-    # and then a plant removing the reset could not bite. 3, 23, 28 and 43
-    # land two to four that are never consecutive and must not open it; 2, 11
-    # and 14 land two in a row and must.
+    # and then a plant removing the reset could not bite. 2, 24, 27 and 55
+    # land three or four that are never consecutive and must not open it; 4, 6
+    # and 13 land two in a row and must.
     # Which seeds do what moves with the heroes and how the fight is played,
     # so pick new ones when an arm goes red.
-    SEEDS = (2, 3, 11, 14, 23, 28, 43)
+    SEEDS = (2, 4, 6, 13, 24, 27, 55)
     runs_at: dict[int, tuple[list[bool], bool, bool]] = {}
     for seed in SEEDS:
         c = run_mod.begin(module, seed=seed)
