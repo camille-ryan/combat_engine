@@ -104945,6 +104945,11 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
             for ref in (neck, waist, leather):
                 wear.pack(sheet, ref, 9)
         old = next(k["ref"] for k in mine.kit if k["slot"] == "neck")
+
+        def better() -> list[bool]:
+            return [h["better"] for h in wire.state(story)["heroes"]]
+
+        had = better()
         page: Any = app.read_gear(story.id, 0)
         places = {p["id"]: p for p in page["places"]}
         pack = {i["ref"]: i for i in page["pack"]}
@@ -104981,6 +104986,12 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
                      [k for s in kept["campaign"]["party"][:1] for k in s["kit"]]),
                  "put on, it is worn, the old one is in the pack, and it is written down",
                  f"{now['neck']} {[i['ref'] for i in after['pack']]}")
+        app.change_gear(story.id, 0, app.Wearing(ref=waist, place="waist"))
+        done = better()
+        out.that(had == [True, False, False, False] and not any(done),
+                 "the player's hero is told of something better in the pack, till it is on",
+                 f"{had} {done}")
+        wear.take_off(mine, "waist")
         after = app.change_gear(story.id, 0, app.Wearing(place="neck"))
         out.that({p["id"]: p["ref"] for p in after["places"]}["neck"] == ""
                  and neck in {i["ref"] for i in after["pack"]},

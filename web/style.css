@@ -2221,6 +2221,7 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 
 /* ------------------------------------------------ what a hero wears (#2156) */
 .hero-gear { justify-self: start; padding: 0.1rem 0.6rem; font: inherit; color: inherit; background: #2e2620; border: 1px solid #7a6652; border-radius: 4px; cursor: pointer; }
+.hero-gear.hero-better { text-align: left; background: #3f6b2c; border-color: #7fae63; }
 .gear-box { width: min(56rem, 94vw); max-height: 88vh; padding: 1rem 1.2rem 1.4rem; overflow: auto; color: #f1e7d3; background: #2e2620; border: 1px solid #55463a; border-radius: 10px; }
 .gear-box::backdrop { background: rgb(0 0 0 / 0.6); }
 .gear-head { display: flex; justify-content: space-between; align-items: center; }

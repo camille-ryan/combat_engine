@@ -850,6 +850,9 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
         worn = box.locator('.gear-place[data-place="neck"]')
         old = next(p for p in before["places"] if p["id"] == "neck")
         item = next(i for i in before["pack"] if i["ref"] == "i1052")
+        said = [opens.nth(i).inner_text() for i in range(2)]
+        check.that("something better in the pack" in said[0] and said[1] == "Gear",
+                   "a player's hero is told of something better, a companion is not", str(said))
         opens.first.click()
         _became(page, lambda: neck.count() == 1)
         words = neck.inner_text() if neck.count() else ""

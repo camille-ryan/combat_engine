@@ -857,6 +857,16 @@ def _heroes(campaign: Campaign) -> list[dict[str, Any]]:
     } for i, sheet in enumerate(campaign.party.sheets)]
 
 
+def _better_packed(story: Story) -> list[int]:
+    """The player's heroes with something in the pack that beats what they wear. Nobody
+    puts it on for them, so the page has to say so. #2156."""
+    if not dressing(story):
+        return []
+    return [i for i, s in enumerate(story.campaign.party.sheets)
+            if s.carried and story.campaign.controls(i) == "human" and any(
+                wear.gain(s, ref, s.packed.get(ref, {}).get("plus", 0)) for ref in s.carried)]
+
+
 def next_up(story: Story) -> list[dict[str, Any]]:
     """The adventures this party could play on into, nearest its level first. #1933.
 
@@ -929,6 +939,7 @@ def state(story: Story) -> dict[str, Any]:
     # already means "no scene" everywhere below.
     scene = story.module.scenes.get(story.campaign.scene or "")
     question = story.gate.question
+    better = _better_packed(story)
     return {
         "id": story.id,
         "module": story.module.id,
@@ -953,7 +964,8 @@ def state(story: Story) -> dict[str, Any]:
         # asked, and never `thinking` for a model with no reasoning phase.
         "phase": story.phase,
         "working": story.gate.working,
-        "heroes": _heroes(story.campaign),
+        "heroes": [{**h, "better": i in better}
+                   for i, h in enumerate(_heroes(story.campaign))],
         "rests": rests(story),
         "dressing": dressing(story),
         "raisable": raisable(story),
