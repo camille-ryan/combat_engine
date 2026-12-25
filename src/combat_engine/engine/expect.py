@@ -577,11 +577,13 @@ class _Mean:
 def expected(world: Any, me: int, ref: str, target: int, *,
              cap: int = 6, crits: bool = True,
              ticks: Fraction = ONGOING_TICKS,
-             burns: set[DamageType] | None = None) -> Fraction:
+             burns: set[DamageType] | None = None,
+             branch: int = 0) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
     `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
-    filled with the kinds of ongoing damage any path leaves.
+    filled with the kinds of ongoing damage any path leaves. `branch` is which half of
+    a "Melee or Ranged" line is used.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -603,7 +605,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     row = get(ref)
     if row is None or row.body is None:
         raise ValueError(f"{ref} has no body to run")
-    body = row.body
+    body = row.body_of(branch) or row.body
     hurt = world.get(target, Health)
 
     def once(prefix: list[tuple[bool, bool, int]]) -> tuple[Fraction | None, Any]:
@@ -630,7 +632,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         before = hurt.hp if hurt is not None else None
         try:
             c = Ledger(world=world, me=me, ref=ref, target=target,
-                       targets=[target])
+                       targets=[target], branch=branch)
             c._setup(prefix)
             world.rng = _Mean(was, c)
             try:

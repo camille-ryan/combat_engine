@@ -1733,7 +1733,8 @@ def doctrine_features(
     worse_off = 0.0
     blind = mindless(world, actor)
     if action.ref:
-        laid = T.row_effects(world, actor, action.ref)
+        arm = (action.weapon, action.branch) if action.weapon else None
+        laid = T.row_effects(world, actor, action.ref, arm)
         for t, share in _aimed(world, actor, action):
             theirs = world.get(t, Side)
             if mine is None or theirs is None or not alive(world, t):
@@ -1756,7 +1757,7 @@ def doctrine_features(
             # that tickled its worst.
             ours = theirs.team is mine.team
             budget = T.output(world, t)
-            got = T.taken_from(world, actor, action.ref, t) if health.hp > 0 else 0.0
+            got = T.taken_from(world, actor, action.ref, t, arm) if health.hp > 0 else 0.0
             # A mindless creature sees the wound and not the rounds after it, so
             # it is given the same plain figure: hit points knocked off now.
             if budget <= 0 or blind:
@@ -1772,7 +1773,7 @@ def doctrine_features(
                 # floor under any target: killing something is worth at least the
                 # something. Still small, so a familiar does not outrank an enemy -- it
                 # just stops being worth nothing.
-                got = min(T.expected_vs(world, actor, action.ref, t),
+                got = min(T.expected_vs(world, actor, action.ref, t, arm=arm),
                           float(T.effective_hp(world, t))) if health.hp > 0 else 0.0
             # **An undying creature, and the blow that would drop it.** #318.
             # Damage above 0 sticks normally, so an ordinary swing at a healthy
@@ -1786,7 +1787,7 @@ def doctrine_features(
             # Read off a declared `Undying`, not guessed: the row implementing the
             # clause now says so, and a policy cannot read a body.
             if _undying(world, t) and not blind:
-                dealt = T.expected_vs(world, actor, action.ref, t)
+                dealt = T.expected_vs(world, actor, action.ref, t, arm=arm)
                 if dealt >= float(T.effective_hp(world, t)):
                     got = budget if _finishes(world, t, action.ref) else 0.0
             # An effect that makes a creature easier to hit does not reduce its own
@@ -1800,7 +1801,7 @@ def doctrine_features(
             # **A shove is the one thing here that is signed by geometry, not side.**
             # See `shove_value`: the same push is good or bad depending on where the
             # creature it wants is standing, and `denial` scores both at zero.
-            shoved = T.row_push(world, actor, action.ref)
+            shoved = T.row_push(world, actor, action.ref, arm)
             if shoved:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
@@ -1950,7 +1951,8 @@ def doctrine_features(
     # three times firing next to one.
     if action.ref and not f.get("threat_conceded"):
         p = get(action.ref)
-        if p is not None and p.provokes:
+        if p is not None and (
+                p.provokes_on(action.branch) if action.weapon else p.provokes):
             standing = watchers(world, actor)
             if standing:
                 f["threat_conceded"] = conceded(world, actor, standing)
@@ -2821,6 +2823,14 @@ class DoctrinePolicy:
                 return min(distance(sq, _square(world, e)) for e in foes)
 
             return max(options, key=reach) if retreat else min(options, key=reach)
+        if kind == "weapon":
+            # Shot or thrown outside the menu: the one that does most. `max` keeps the
+            # first of two as good, which is what the hero would have used. #2160.
+            p = get(prompt)
+            half = next((b for b in p.branches if p.reach_of(b).kind == "ranged"), 0
+                        ) if p is not None else 0
+            return max(options, key=lambda ref: T.row_damage(
+                world, actor, prompt, (ref, half)))
         return options[0]
 
     def react(
