@@ -376,11 +376,10 @@ def scene_over(playing: beat_mod.Playing) -> bool:
     """
     if SCRIPTED is not None or not sys.stdin.isatty():
         return True
-    left = max(playing.scene.max_beats, beat_mod.MAX_BEATS) - len(playing.beats)
     try:
         said = input(
             f"\n  That is {len(playing.beats)} exchange(s). End the scene? "
-            f"[Enter to end, 'n' for {left} more] ").strip().lower()
+            f"[Enter to end, 'n' to go on] ").strip().lower()
     except EOFError:
         return True
     return not said.startswith("n")

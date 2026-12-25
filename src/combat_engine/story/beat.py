@@ -60,7 +60,7 @@ from combat_engine.engine.skills import CheckResult
 
 from . import llm, tabletalk
 from .graph import Fact
-from .module import MAX_BEATS, SETS_OFF, START_FIGHT, Affordance, Scene
+from .module import SETS_OFF, START_FIGHT, Affordance, Scene
 from .table import Table
 
 #: How many beats of history a prompt carries. Enough that a character can
@@ -1860,6 +1860,9 @@ class Director:
     #: stake wins". `run.py` supplies one carrying the campaign's own
     #: stream; this layer may not roll. See `_with_the_stake`.
     pick: Picker | None = None
+    #: Told which companions are about to speak, by slot, before the player is
+    #: asked, so the page can say whose moment it is. #1776.
+    moment: Callable[[list[int]], None] | None = None
     #: **Where the DM's phase goes, when anybody is listening.** #931.
     #:
     #: `on(phase, chunk)` with `phase` one of `llm.PHASES`. Set it and
@@ -3237,21 +3240,18 @@ def one_beat(
     # Worth being precise about where the saving comes from. `fan_out` buys
     # nothing against a default ollama, which generates one request at a
     # time -- but a person deciding what to say is several seconds of a GPU
-    # doing nothing, and that is the time this takes back. Both the `joins`
-    # call and the declarations it leads to run inside one background job,
-    # so the whole chain overlaps the typing rather than just its tail.
-    def companions() -> tuple[list[int], list[Intent | None]]:
-        joining = set(director.joins(playing, actors))
-        chosen = [a for a in actors if a.played and a.slot in joining]
-        return (
-            [a.slot for a in chosen],
-            llm.fan_out([
-                (lambda a=a: director.declare(a, playing, situation))
-                for a in chosen
-            ]),
-        )
+    # doing nothing, and that is the time this takes back. `joins` asks no
+    # model, so it is answered first and the player can be told. #1776.
+    joining = set(director.joins(playing, actors))
+    chosen = [a for a in actors if a.played and a.slot in joining]
+    beat.joined = [a.slot for a in chosen]
+    if director.moment is not None:
+        director.moment(list(beat.joined))
 
-    pending = llm.start(companions)
+    pending = llm.start(lambda: llm.fan_out([
+        (lambda a=a: director.declare(a, playing, situation))
+        for a in chosen
+    ]))
 
     for actor in actors:
         if actor.played:
@@ -3266,10 +3266,7 @@ def one_beat(
         i.slot: told for i in beat.intents if playing.rests is not None
         and (told := playing.rests(f"{i.speech} {i.doing}"))}
 
-    got = pending.get()
-    slots, theirs = got if got is not None else ([], [])
-    beat.joined = slots
-    for intent in theirs:
+    for intent in pending.get() or []:
         if intent is not None and (intent.speech or intent.doing):
             beat.intents.append(intent)
     beat.intents.sort(key=lambda i: i.slot)
@@ -3538,6 +3535,11 @@ def _recall(playing: Playing, table: Table, actors: list[Actor],
     return out
 
 
+#: Turns after which a talk ends without asking the player. Far past any real
+#: one: it stops a program that never says it is done.
+LONGEST = 60
+
+
 def play_scene(
     scene: Scene, table: Table, actors: list[Actor], director: Director,
     *, ask_human: AskHuman, party_level: int,
@@ -3582,29 +3584,15 @@ def play_scene(
         # *"a 'you may now end the scene' notifier ... Not clicking that
         # would allow things like asking for additional information."*
         #
-        # The two numbers that decide this already exist and this uses each
-        # for the role `#1765` names: the module's own `max_beats` -- hand
-        # authored at 3 or 4 on 35 of 41 scenes -- becomes **when to ask**,
-        # and `MAX_BEATS` stays **the backstop**. Raising the first was
-        # already shown to make scenes richer rather than emptier: six beats
-        # says a median of 32 lines against the modal three-beat scene's 4.
+        # The module's own `max_beats` is **when to ask**, and nothing cuts
+        # off somebody who is still there, talking or only listening. #1765.
         #
         # **A caller passing nothing is unchanged**, which is every headless
         # path -- `check.py` plays with `beat.silent`, and a suite that
         # could be asked to continue would hang rather than fail.
-        #
-        # **`MAX_BEATS` alone, and `max(scene.max_beats, MAX_BEATS)` was
-        # dead code.** A plant replacing that `max()` with the bare constant
-        # stayed green, which is the tell. The two can only differ when a
-        # module writes a figure above the backstop -- and then the first
-        # offer happens at that higher figure, where `len(beats) >= ceiling`
-        # is already true for either value. So such a scene buys **no extra
-        # beats** and is **not shortened** either, because `allowed` is what
-        # ends it. Both halves are asserted rather than argued.
         if may_end is None or not playing.out_of_beats:
             continue
-        ceiling = MAX_BEATS
-        if len(playing.beats) >= ceiling or may_end(playing):
+        if len(playing.beats) >= LONGEST or may_end(playing):
             break
         playing.extended += 1
     return playing

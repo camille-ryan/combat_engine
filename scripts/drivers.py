@@ -144296,11 +144296,7 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
 
     * saying *"not done"* **buys another exchange**, where before the scene
       ended on the engine's arithmetic;
-    * the **backstop still holds**, because the bound exists for the
-      headless loop and a player who can say no for ever is one;
-    * a module writing a figure **above** the backstop is not shortened by
-      it -- that would be this engine overriding a number the module
-      stated, which the root rule forbids;
+    * **nobody who is still there is cut off**, typing or only listening;
     * a scene that reached a **transition** is never offered the choice.
       It has resolved, and reopening it is the one thing this must not do;
     * and **a headless run is untouched**, which is the control that
@@ -144309,7 +144305,7 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
 
     **35 of 41 scenes on disk are hand-authored at `max_beats` 3 or 4**,
     below the engine's own backstop of 6, which is why the offer point is
-    the module's figure and the ceiling is `max(its figure, MAX_BEATS)`.
+    the module's figure.
     """
     from pathlib import Path
 
@@ -144362,11 +144358,11 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
             return {i.slot: self.onto for i in intents}
 
     def run_scene(module: mod.Module, may_end=None, *,  # noqa: ANN001
-                  onto: str = "chat") -> bt.Playing:
+                  onto: str = "chat", says=typed) -> bt.Playing:  # noqa: ANN001
         table = tbl.lay(party, seed=4)
         got = bt.play_scene(
             module.scene("talk"), table, actors, Picks(onto),
-            ask_human=typed, party_level=2, may_end=may_end)
+            ask_human=says, party_level=2, may_end=may_end)
         table.strike()
         return got
 
@@ -144382,24 +144378,31 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
     # -- "I am not done", for ever -----------------------------------------
     asked: list[int] = []
 
+    LONG = 15
+
     def never(playing: bt.Playing) -> bool:
+        """Not done -- until `LONG`, so a rule that breaks still ends."""
         asked.append(len(playing.beats))
-        return False
+        return len(playing.beats) >= LONG
 
     held = run_scene(built(3, exit_affordance=False), never)
     out.that(
-        len(held.beats) > 3,
-        "saying the scene is not over buys another exchange, which the "
-        "engine's arithmetic would not have given",
-        f"{len(held.beats)} beats against a module figure of 3",
+        len(held.beats) == LONG and asked == list(range(3, LONG + 1)),
+        "saying the scene is not over buys another exchange every time, for "
+        "as long as the player has something to say",
+        f"{len(held.beats)} beats, asked at {asked}",
     )
-    out.that(
-        len(held.beats) == max(3, bt.MAX_BEATS) and held.extended == 3,
-        "and the backstop still holds -- a player saying no for ever is "
-        "the unbounded loop the bound exists for",
-        f"{len(held.beats)} beats, ceiling {max(3, bt.MAX_BEATS)}, "
-        f"extended={held.extended}",
-    )
+    asked.clear()
+    mute = run_scene(built(3, exit_affordance=False), never, says=bt.silent)
+    out.that(len(mute.beats) == LONG,
+             "and one who only listens is not cut off either",
+             f"{len(mute.beats)} beats")
+    ever = run_scene(built(3, exit_affordance=False), lambda _p: False)
+    out.that(len(ever.beats) == bt.LONGEST == 60,
+             "and a program that never says it is done is stopped",
+             f"{len(ever.beats)} beats")
+    asked.clear()
+    run_scene(built(3, exit_affordance=False), never)
     out.that(
         asked and asked[0] == 3,
         "the question is first asked at the MODULE's figure, not at the "
@@ -144422,13 +144425,13 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
     )
 
     # -- a module figure ABOVE the backstop is not shortened ----------------
-    tall = run_scene(built(9, exit_affordance=False), never)
+    asked.clear()
+    run_scene(built(9, exit_affordance=False), never)
+    tall = run_scene(built(9, exit_affordance=False))
     out.that(
-        len(tall.beats) == 9 and tall.extended == 0,
-        "a module writing 9 runs 9 and buys NOTHING -- above the backstop "
-        "there is no extension to offer, and the figure is not shortened "
-        "either, which would be this engine overriding a printed number",
-        f"{len(tall.beats)} beats, extended={tall.extended}",
+        asked[:1] == [9] and len(tall.beats) == 9,
+        "a module writing 9 is asked about at 9, and runs 9 with nobody there",
+        f"asked at {asked[:1]}, {len(tall.beats)} beats",
     )
 
     # -- a resolved scene is never offered the choice -----------------------
@@ -144459,6 +144462,38 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
         "THE CONTROL: the same scene without taking the exit IS asked, so "
         "the silence above is the transition rather than a dead parameter",
         f"asked at {offers}",
+    )
+
+    # -- whose moment it is, before the player is asked. #1776 -------------
+    order: list[tuple[str, Any]] = []
+
+    class Moment(Picks):
+        """The real choice of who speaks, with everything else canned."""
+
+        def joins(self, playing, actors) -> list[int]:  # noqa: ANN001
+            return bt.Director.joins(
+                bt.Director(scripted=False, pick=self.pick), playing, actors)
+
+    def heard(actor: bt.Actor, situation: str) -> tuple[str, str]:
+        order.append(("asked", actor.slot))
+        return typed(actor, situation)
+
+    director = Moment("chat")
+    director.pick = lambda who, _weights, n: who[n % len(who)]
+    director.moment = lambda slots: order.append(("moment", slots))
+    table = tbl.lay(party, seed=4)
+    shown = bt.play_scene(
+        built(3, exit_affordance=False).scene("talk"), table, actors, director,
+        ask_human=heard, party_level=2)
+    table.strike()
+    out.that(
+        order == [("moment", [1]), ("asked", 0), ("moment", [2]), ("asked", 0),
+                  ("moment", [1]), ("asked", 0)]
+        and [b.joined for b in shown.beats] == [[1], [2], [1]]
+        and all({i.slot for i in b.intents if i.played} == set(b.joined)
+                for b in shown.beats),
+        "the player is told whose moment it is before they are asked, and it "
+        "is that companion who speaks", f"{order}",
     )
 
     # -- through `run.step`, which is the caller the CLI uses ---------------
