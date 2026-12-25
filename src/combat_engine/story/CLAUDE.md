@@ -374,11 +374,11 @@ design.
   and never comes. Waves are **not** in `refs`. An arrival needs all of
   `loader.spawn`, `Encounter.join`, `join(beside=)` and `apply_flavour`.
 * **An ally is a `FoeSpec`**, deliberately the same type, so it is drawn by
-  the same tiers. **It is there from the start**: a later one is refused. Drawn
-  **before** a penny is spent and their worth is added to what the
-  opposition may cost — at **their own XP**, not a standard monster each. The
-  XP share divides by characters *plus* allies. An ally is not a character:
-  the party still holds its own sheets.
+  the same tiers. **It is there from the start**: a later one is refused.
+  **`lived` names the fight they must have survived.** Drawn **before** a penny
+  is spent; their worth is added to what the opposition may cost, at **their
+  own XP**, not a standard monster each. The XP share divides by characters
+  *plus* allies. An ally is no character: the party still holds its own sheets.
 * **A dressed trap is priced as a standard monster** and paid for out of the
   budget. DMG2 prices a single-shot trap as a minion and an ongoing one as a
   standard — and since `#956` gave a trap a turn, about half of what `dress`

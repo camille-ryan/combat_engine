@@ -62,6 +62,8 @@ from combat_engine.engine.skills import SKILLS
 from combat_engine.story.journey import GOING
 
 from . import doors as doors_mod
+from .aid import Aid
+from .aid import read as read_aid
 from .bars import Bars
 from .bars import read as read_bars
 from .danger import Danger
@@ -76,6 +78,8 @@ from .objective import ROUNDS as OBJECTIVE_ROUNDS
 from .objective import SHARE as OBJECTIVE_SHARE
 from .rite import Rite
 from .rite import read as read_rite
+from .sway import Sway
+from .sway import read as read_sway
 from .thrown import Thrown
 from .thrown import read as read_thrown
 from .unquiet import Unquiet
@@ -425,6 +429,9 @@ class FoeSpec:
     worth: bool = True
     #: On a line of allies: no more of them than there are heroes. #2017.
     per_hero: bool = False
+    #: On a line of allies: the earlier fight they were in. Only as many as
+    #: lived through it are here, and none if it was never fought. #2017.
+    lived: str = ""
     #: Cards this line also has, by **ref**. #985.
     #:
     #: DMG2's theme step 4 adds powers to a stat block, and this is the
@@ -1759,6 +1766,10 @@ class Scene:
     bars: Bars | None = None
     #: What one of the foes works at while the others fight. `rite.py`.
     rite: Rite | None = None
+    #: When one of the foes asks an ally to change sides. `sway.py`.
+    sway: Sway | None = None
+    #: Who helps a hero to a second wind and does not fight. `aid.py`.
+    aid: Aid | None = None
     #: Things in this fight a character can work on with a skill --
     #: a lock, a wall, a pit. **Combat only**, and refused on every
     #: other kind: nothing outside a fight spends the action they
@@ -2540,6 +2551,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         at=at, every=every, until=until,
         worth=bool(raw.get("worth", True)),
         per_hero=bool(raw.get("per_hero", False)),
+        lived=str(raw.get("lived", "")).strip(),
         powers=powers,
         when=_as_when(raw, where, problems),
         needs=_as_needs(raw.get("needs"), where, problems),
@@ -3621,6 +3633,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             "keep one")
     if any(f.per_hero for f in foes):
         problems.append(f"{where}: per_hero is for allies, not foes")
+    if any(f.lived for f in foes):
+        problems.append(f"{where}: lived is for allies, not foes")
     if foes and all(f.when for f in foes):
         problems.append(
             f"{where}: every foe waits on `when`, so the fight never starts")
@@ -4045,6 +4059,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         if (d := read_danger(r, f"{where} danger {i + 1}", problems)))
     rite = read_rite(raw["rite"], where, tuple(f.name for f in foes), problems
                      ) if raw.get("rite") else None
+    aid = read_aid(raw["aid"], where, problems) if raw.get("aid") else None
+    sway = read_sway(raw["sway"], where, tuple(f.name for f in foes),
+                     tuple(a.name for a in allies), SKILLS.__contains__, problems
+                     ) if raw.get("sway") else None
     bars = read_bars(raw["bars"], where, tuple(f.name for f in foes), problems
                      ) if raw.get("bars") else None
     if bool(raw.get("bars")) != (room is not None and room[2] == "gated"):
@@ -4089,7 +4107,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     unused = {
         "roleplay": ("foes", "terrain", "complexity", "primary", "secondary",
                      "objective", "readiness", "features", "obstacles", "notices",
-                     "ambush", "dangers", "rite", "bars"),
+                     "ambush", "dangers", "rite", "bars", "sway",
+                     "aid"),
         # `details` belongs to the kinds that run beats to spend them, which
         # is roleplay **and rest** since #937 -- not roleplay alone, as this
         # comment said while a rest scene had no beats to run.
@@ -4098,7 +4117,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # challenge never reaches it. `#1793`.
         "skill_challenge": ("foes", "terrain", "affordances", "objective",
                             "readiness", "details", "features", "obstacles", "lore",
-                            "notices", "ambush", "dangers", "rite", "bars"),
+                            "notices", "ambush", "dangers", "rite", "bars", "sway",
+                     "aid"),
         # **`complexity`, `primary` and `secondary` are no longer refused
         # here, and that is `#922`.** A combat scene carrying them is
         # DMG2's in-combat challenge: *"When a skill challenge occurs in a
@@ -4130,7 +4150,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # fight, which is what this whole check is about.
         "rest": ("foes", "terrain", "complexity", "primary", "secondary",
                  "objective", "readiness", "features", "obstacles", "notices",
-                 "ambush", "dangers", "rite", "bars"),
+                 "ambush", "dangers", "rite", "bars", "sway",
+                     "aid"),
         # **A puzzle tests the player, not the character**, which is the
         # printed design constraint and decides this list: no foes, no
         # objective, no complexity, and none of the beat-loop fields. The
@@ -4140,7 +4161,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         "puzzle": ("foes", "terrain", "complexity", "primary", "secondary",
                    "objective", "readiness", "affordances", "npcs", "lore",
                    "details", "features", "obstacles", "notices", "ambush", "dangers",
-                   "rite", "bars"),
+                   "rite", "bars", "sway",
+                     "aid"),
         # **A vignette keeps every beat-loop field and loses every fight
         # field.** It is a conversation with stakes, so `affordances`,
         # `npcs`, `lore` and `details` all do their usual work -- an
@@ -4152,7 +4174,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # the same scene.
         "vignette": ("foes", "terrain", "complexity", "primary",
                      "secondary", "objective", "readiness", "features",
-                     "obstacles", "notices", "ambush", "dangers", "rite", "bars"),
+                     "obstacles", "notices", "ambush", "dangers", "rite", "bars", "sway",
+                     "aid"),
     }[kind]
     # **And `puzzle` belongs to the one kind that runs one.** A block on any
     # other scene is written and never read, which is the fault the whole
@@ -4192,7 +4215,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         learns=learns,
         features=tuple(features),
         dangers=dangers,
-        rite=rite, bars=bars,
+        rite=rite, bars=bars, sway=sway, aid=aid,
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,
@@ -4439,6 +4462,16 @@ def parse(raw: dict, path: Path) -> Module:
     affordances = {
         a.id for s in scenes.values() for a in s.affordances
     }
+    for scene in scenes.values():
+        for ally in scene.allies:
+            before = scenes.get(ally.lived)
+            if ally.lived and (
+                    before is None or before is scene or not ally.name
+                    or ally.name not in {a.name for a in before.allies}):
+                problems.append(
+                    f"scene {scene.id!r}: {ally.name!r} lived through "
+                    f"{ally.lived!r}, which is not an earlier fight with "
+                    "an ally of that name")
     for quest in quests:
         where = f"quest {quest.id!r}"
         if quest.done_when not in scenes and quest.done_when not in affordances:

@@ -53,8 +53,8 @@ a table of sale prices.
 
 ## What is deliberately not here
 
-**Equipping.** A bought item goes into `Sheet.carried`, exactly as a found
-one does, and nothing wears it. That is `#1081`'s third part and it is the
+**Equipping.** A bought item goes into `Sheet.carried`, and `wear` is
+what puts one on (#2156). That is `#1081`'s third part and it is the
 one that **owes a `winrate` run both ways**: `#969` carried its items rather
 than wearing them precisely because a worn item off the `band(level)` curve
 moves what monster defences are set against. Buying does not change that
@@ -164,8 +164,10 @@ def buy(sheet: Sheet, ref: str, level: int = 0) -> bool:
     cost = price(ref, level)
     if cost <= 0 or cost > sheet.coins:
         return False
+    from .wear import pack
+
     sheet.coins -= cost
-    sheet.carried[ref] = sheet.carried.get(ref, 0) + 1
+    pack(sheet, ref, level)
     return True
 
 
@@ -186,6 +188,7 @@ def sell(sheet: Sheet, ref: str, level: int = 0) -> bool:
     paid = sale_price(ref, level)
     if held == 1:
         del sheet.carried[ref]
+        sheet.packed.pop(ref, None)
     else:
         sheet.carried[ref] = held - 1
     sheet.coins += paid
