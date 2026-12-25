@@ -495,6 +495,8 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         quests={},
         without={}, encounters=0, rests=0, parcels=0, looted=[], denied=False,
         aftermath="",
+        # Each names a scene of the book, or counts its scenes.
+        camps=[], uneasy="", unquiet={}, put_off="", fork="",
     )
 
 
@@ -5283,6 +5285,37 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
     )
 
 
+def ways_on(campaign: Campaign, module: Module) -> tuple[doors_mod.Door, ...]:
+    """The doors to ask about now, the book's own first, or `()`. #2180.
+
+    Nothing to ask while what broke a rest is still to be played.
+    """
+    if not campaign.fork or campaign.put_off or campaign.finished:
+        return ()
+    return doors_mod.ways(module.scenes, module.scenes[campaign.fork],
+                          campaign.visited, _unfound(campaign, module))
+
+
+def take(campaign: Campaign, module: Module, to: str = "", *,
+         made: Step | None = None, owe: bool = False) -> Step:
+    """The party goes through a door: `Door.to`, or `""` for the book's way.
+
+    Raises `ValueError` for one that is not in `ways_on`. A new chapter begins
+    here, so what comes back may say that everybody has gained a level.
+    """
+    ways = ways_on(campaign, module)
+    if to and to not in {d.to for d in ways}:
+        raise ValueError(f"no door leads to {to!r} from here")
+    left = module.scenes.get(campaign.fork)
+    if made is None:
+        made = Step(scene=left or module.scenes[campaign.scene])
+    if ways and left is not None:
+        campaign.scene = made.next_id = to or ways[0].to
+        campaign.fork = ""
+        cross_chapter(campaign, module, left, made, owe)
+    return made
+
+
 def step(
     campaign: Campaign, module: Module, *,
     choice: str = "", choose: Chooser | None = None, record: bool = True,
@@ -5296,11 +5329,14 @@ def step(
     watch: Callable[[challenge_mod.Running], None] = lambda _run: None,
     seat: Seat | None = None,
     whither: doors_mod.Ask | None = None,
+    later: bool = False,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
 
     `whither` is asked once the scene is over and there is more than one way
-    on. None is the book's own order.
+    on. None is the book's own order. `later` leaves that question open for
+    `ways_on` and `take`, so the scene can be written down first: a player may
+    stop for the night there. #2180.
 
     `seat` plays the heroes a person holds in a fight. None is the computer
     for everybody.
@@ -5360,6 +5396,10 @@ def step(
         )
         return made
 
+    if ways_on(campaign, module):
+        # Nobody said which door, so it is the book's.
+        take(campaign, module, made=made, owe=owe)
+        made.next_id = ""
     _breather(campaign, module, made, before=True)
 
     # One line per paragraph. The read-aloud text an adventure prints is
@@ -5601,11 +5641,11 @@ def step(
     timed = "" if broke_a_rest else _due(campaign, module, made)
     if timed:
         made.next_id = timed
-    elif whither is not None and free and not choice and campaign.party.sheets:
-        ways = doors_mod.ways(module.scenes, scene, campaign.visited, hidden)
-        if len(ways) > 1:
-            made.next_id = module.next_of(
-                scene, whither(ways), campaign.visited, hidden)
+    elif (later or whither is not None) and free and not choice \
+            and len(doors_mod.ways(
+                module.scenes, scene, campaign.visited, hidden)) > 1:
+        # The book's own way stands until somebody says another. #2180.
+        campaign.fork = scene.id
     # **A wiped party ends the campaign, and it did not.** `finished` is
     # `not campaign.scene`, and a *lost* fight still has exits -- so the
     # runner walked on to the next scene with nobody left, and the next
@@ -5633,10 +5673,11 @@ def step(
     # possible. Ending is the honest floor and strictly better than
     # raising.
     if not campaign.party.sheets:
-        made.next_id = None
+        made.next_id = ""
     # **Before the scene moves**, so the party that walks into the
     # chapter is the party the chapter was written for. `#1836`.
-    if not broke_a_rest:
+    # At a fork that waits for `take`, which knows which room it will be.
+    if not broke_a_rest and not campaign.fork:
         cross_chapter(campaign, module, scene, made, owe)
     campaign.scene = made.next_id
     # **Say why it ended, not just that it did.** `finished` is `not scene`,
@@ -5656,6 +5697,10 @@ def step(
                 if paragraph.strip():
                     made.say(paragraph.strip(), "scene")
     _breather(campaign, module, made)
+    if whither is not None and (ways := ways_on(campaign, module)):
+        to = whither(ways)
+        take(campaign, module, to if to in {d.to for d in ways} else "",
+             made=made, owe=owe)
     if record:
         record_scene(campaign, made)
     campaign.note(

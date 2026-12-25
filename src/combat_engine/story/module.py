@@ -2143,8 +2143,6 @@ class Module:
         if chose and chose in scene.exits:
             return chose
         open_ = doors_mod.ways(self.scenes, scene, been, hidden)
-        if chose and any(d.to == chose for d in open_):
-            return chose
         return open_[0].to if open_ else ""
 
 

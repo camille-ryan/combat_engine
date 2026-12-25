@@ -104515,9 +104515,12 @@ def the_party_chooses_the_next_room(out: Result) -> None:
     here or from rooms joined to here, and nothing else; nothing is played
     twice; and what the book decides for itself is not asked about.
     """
+    import json as js
+
     from combat_engine.story import PARTY, Party
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
     from combat_engine.story.save import Campaign
 
     ORDER = ["gate", "a", "b", "c", "town", "d", "e", "end"]
@@ -104551,7 +104554,32 @@ def the_party_chooses_the_next_room(out: Result) -> None:
         while not camp.finished and len(camp.visited) < 20:
             run_mod.step(camp, module, record=False, god=True,
                          whither=whither if pick else None)
+        if pick:
+            by_hand(module, pick, camp.visited, list(asked), party)
         return camp.visited, asked
+
+    apart: list[str] = []
+
+    def by_hand(module: Any, pick: Any, went: list[str], asked: list, party: bool) -> None:
+        """The same walk with the question left open, and a save in between."""
+        camp = Campaign(module="p", seed=5, scene=module.start,
+                        party=Party.of(PARTY[:4], 3, seed=5) if party else Party([]))
+        heard = []
+        while not camp.finished and len(camp.visited) < 20:
+            made = run_mod.step(camp, module, record=False, god=True, later=True)
+            stood = camp.scene
+            camp = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(camp))))
+            if ways := run_mod.ways_on(camp, module):
+                heard.append((camp.visited[-1], [d.to for d in ways],
+                              [d.says for d in ways]))
+                if made.next_id != stood or stood != ways[0].to:
+                    apart.append(f"stood at {stood}, {made.next_id}, {ways[0].to}")
+                to = pick([d.to for d in ways])
+                got = run_mod.take(camp, module, to if to in heard[-1][1] else "")
+                if got.next_id != camp.scene or run_mod.ways_on(camp, module):
+                    apart.append(f"after {to}: {got.next_id} {camp.scene}")
+        if (camp.visited, heard) != (went, asked):
+            apart.append(f"{camp.visited} {heard} for {went} {asked}")
 
     plain, _ = walk(book())
     first, asked = walk(book(), lambda _ways: "")
@@ -104681,6 +104709,88 @@ def the_party_chooses_the_next_room(out: Result) -> None:
              f"{told} {asked}")
     _, asked = walk(book({**JOINS, "gate": "abc"}), lambda _ways: "", party=False)
     out.that(not asked, "or when there is nobody left to ask", f"{asked}")
+    gone = Campaign(module="p", seed=5, scene="gate", party=Party([]))
+    run_mod.step(gone, book(), record=False, god=True)
+    wrote = js.loads(js.dumps(save_mod.to_dict(gone)))
+    old = save_mod.from_dict(wrote | {"scene": None})
+    back_ = save_mod.from_dict(wrote)
+    out.that(back_.finished and back_.scene == gone.scene == "" and old.finished
+             and back_.ended == "wiped",
+             "a party that died is still dead when the save is opened again",
+             f"{back_.scene!r} {old.scene!r}")
+
+    out.that(not apart, "every one of these walks is the same with the question "
+             "left open, the game saved and loaded, and then asked", f"{apart[:2]}")
+
+    # -- the question left open --------------------------------------------
+    def at_fork(module: Any, hp: int = 0) -> Any:
+        camp = Campaign(module="p", seed=5, scene="a", visited=["gate"],
+                        party=Party.of(PARTY[:4], 3, seed=5))
+        for sheet in camp.party.sheets if hp else ():
+            sheet.hp, sheet.max_hp, sheet.max_surges, sheet.surges = hp, 40, 8, 8
+        run_mod.step(camp, module, record=False, god=True, later=True)
+        return camp
+
+    m = book()
+    camp = at_fork(m)
+    try:
+        run_mod.take(camp, m, "e")
+        no = ""
+    except ValueError as why:
+        no = str(why)
+    out.that("'e'" in no and len(run_mod.ways_on(camp, m)) == 3 and camp.scene == "b",
+             "a room that is not on offer is refused, and the question stands", no)
+    run_mod.step(camp, m, record=False, god=True)
+    out.that(camp.visited[-1] == "b" and not camp.fork and camp.scene == "c",
+             "played on with no answer, it goes the book's way", f"{camp.visited}")
+
+    pitched = {"gate": 3, "a": 3, "b": 4, "c": 3, "town": 4, "d": 5, "e": 5, "end": 5}
+    high = book(**{sid: {"level": n} for sid, n in pitched.items()})
+    grew = {}
+    for to in ("c", "b", "d", ""):
+        camp = at_fork(high)
+        before = {s.level for s in camp.party.sheets}
+        made = run_mod.take(camp, high, to)
+        grew[to] = (before, {s.level for s in camp.party.sheets},
+                    any("chapter" in ln.shown for ln in made.lines))
+    camp = at_fork(high)
+    made = run_mod.step(camp, high, record=False, god=True)
+    out.that(grew == {"c": ({3}, {3}, False), "b": ({3}, {4}, True),
+                      "d": ({3}, {4}, True), "": ({3}, {4}, True)}
+             and any("chapter" in ln.shown for ln in made.lines)
+             and camp.visited[-1] == "b",
+             "a new chapter's level comes with the room that is taken, not with "
+             "the one the book had next, and the players hear of it", f"{grew}")
+
+    broken = book(top={"scenes": [
+        *({"id": s, "kind": "roleplay", "exits": ORDER[i + 1:i + 2],
+           "doors": [{"to": to, "says": f"way {to}"} for to in JOINS.get(s, ())]}
+          for i, s in enumerate(ORDER)),
+        {"id": "beast", "kind": "roleplay", "sets": "It leaps."}],
+        "unquiet": [{"where": ["a"], "events": [
+            {"least": 2, "says": "It stirs.", "scene": "beast"}]}]})
+    camp = at_fork(broken)
+    for _ in range(20):
+        if run_mod.rest(camp, broken).outcome == "broken":
+            break
+    quiet = (camp.scene, run_mod.ways_on(camp, broken))
+    run_mod.step(camp, broken, record=False, god=True, later=True)
+    out.that(quiet == ("beast", ()) and camp.scene == "b"
+             and [d.to for d in run_mod.ways_on(camp, broken)] == ["b", "c", "d"],
+             "what broke a rest is played before anybody is asked, and then the "
+             "same doors are still open", f"{quiet} {camp.scene}")
+
+    # -- into the next adventure --------------------------------------------
+    camp = at_fork(m)
+    camp.camps, camp.uneasy, camp.unquiet = [[40, 1]], "a", {"0": {"done": [11]}}
+    camp.ended, camp.scene = "module", ""
+    other_ = book(top={"id": "q"})
+    camp = run_mod.play_on(camp, other_)
+    run_mod.step(camp, other_, record=False, god=True)
+    out.that(not run_mod.why_not_rest(camp, other_, night=True)
+             and not (camp.fork or camp.uneasy or camp.unquiet or camp.put_off),
+             "the next adventure starts with no door open and no rests counted: "
+             "the party may sleep there", f"{camp.camps} {camp.fork}")
 
     loop = book({}, b={"exits": ["a"]}, c={"exits": ["town"]},
                 a={"exits": ["b", "c"]})
