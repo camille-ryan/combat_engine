@@ -645,22 +645,25 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
 
 
 def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
-    """A gate across a room is a gate, not somebody standing there. #2053, #2208."""
+    """A gate across a room is a gate, not somebody standing there, and a wall across one
+    is a wall with doorways. #2053, #2208, #2149."""
     base = page.url.split("/story.html")[0]
     end = page.locator("button:visible:enabled", has_text="End turn")
 
-    def gated(tmp: str, hp: int, foes: int) -> str:
-        """A fight with a gate in it, on the 3D table at the player's first turn."""
+    def gated(tmp: str, hp: int, foes: int, kind: str = "gated") -> str:
+        """A fight with a gate or a wall across the room, on the 3D table at the player's
+        first turn."""
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({
             "id": "g", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
                 "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
                 "xp": 2000, "foes": [{"count": foes, "name": "zz first", "role": "brute",
                                       "level": 3}],
-                "room": {"width": 16, "height": 12, "kind": "gated"},
-                "bars": {"what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
-                         "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
-                         "broken": "The gate comes down."}}]}))
+                "room": {"width": 16, "height": 12, "kind": kind},
+                **({} if kind != "gated" else {"bars": {
+                    "what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
+                    "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
+                    "broken": "The gate comes down."}})}]}))
         made = page.request.post(f"{base}/api/story", data={
             "module": str(path), "seed": 5, "scripted": True, "fights": True}).json()["id"]
         page.goto(f"{base}/story.html?story={made}")
@@ -676,7 +679,7 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         page.wait_for_url("**fight=*")
         page.locator("#tabletop").check()
         _set_speed(page, "instant")
-        _became(page, lambda: end.count() > 0 and "barriers" in _table(page), 30000)
+        _became(page, lambda: end.count() > 0 and "doorways" in _table(page), 30000)
         return page.url.split("fight=")[1].split("&")[0]
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -691,6 +694,21 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         check.that(gate is not None and gate["id"] not in chips
                    and len(chips) == len(now["actors"]) - 1,
                    "and has no place in the turn order", str(chips))
+        check.that(gate is not None and now["board"]["doorways"] == [gate["squares"]]
+                   and _table(page)["doorways"] == "1",
+                   "and the doorway it fills is drawn", str(now["board"]["doorways"]))
+        page.locator("#tabletop").uncheck()
+
+        fight = gated(tmp, 1, 3, "divided")
+        room = page.request.get(f"{base}/api/encounter/{fight}").json()["board"]
+        ways = [tuple(sq) for way in room["doorways"] for sq in way]
+        wall = {tuple(sq) for sq in room["blocking"]}
+        line = {(x, y) for x in {x for x, _ in ways} for y in range(room["height"])}
+        check.that(len(room["doorways"]) == 2 and _table(page)["doorways"] == "2"
+                   and len({x for x, _ in ways}) == 1
+                   and not wall & set(ways) and line - set(ways) <= wall,
+                   "a wall across a room is drawn with its two doorways, open and in line",
+                   f"{room['doorways']} {_table(page).get('doorways')}")
         page.locator("#tabletop").uncheck()
 
         fight = gated(tmp, 1, 6)
@@ -833,24 +851,36 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
             now = answer.json()
             now["heroes"][2].update(hp=7, hp_max=30, surges=1)
             now["asking"] = {"slot": 1, "kind": "heir", "options": [
-                {"slot": 1, "name": "ada", "mini": None}, {"slot": 2, "name": "bo", "mini": None}],
+                {"slot": 1, "name": "ada", "mini": None}, {"slot": 2, "name": "bo", "mini": None},
+                {"make": 3}],
                 "prompt": "Your hero is dead. Who will you play now?"}
+            if sent[-1:] == [{"pick": 2}]:
+                now["asking"] = {"slot": 0, "kind": "hero", "prompt": "Make the hero.",
+                                 "options": [{"level": 3}]}
             route.fulfill(response=answer, json=now)
 
         mine = re.compile(rf"/api/story/{story}(/say)?$")
         page.route(mine, bereft)
         page.reload()
-        _became(page, lambda: doors.count() == 2)
+        _became(page, lambda: doors.count() == 3)
         said = doors.all_inner_texts()
-        if said:
-            doors.last.click()
-        check.that(len(said) == 2 and said[0].startswith("Ada\nUnhurt")
+        if len(said) == 3:
+            doors.nth(1).click()
+        check.that(len(said) == 3 and said[0].startswith("Ada\nUnhurt")
                    and said[1] == "Bo\n7 of 30 hit points, 1 healing surge."
+                   and said[2].startswith("Make a new hero\nLevel 3.")
                    and "hero is dead" in page.locator("#choosing-prompt").inner_text()
                    and _became(page, lambda: sent == [{"pick": 1}]),
-                   "a player whose hero is dead picks another by name and health",
+                   "a player whose hero is dead picks another by name and health, or makes one",
                    f"{said} {sent}")
+        page.reload()
+        _became(page, lambda: doors.count() == 3)
+        doors.last.click()
+        check.that(_became(page, lambda: page.url.endswith(f"/hero.html?story={story}")),
+                   "and one who makes a new hero is taken to the page for it",
+                   f"{page.url} {sent}")
         page.unroute_all(behavior="wait")
+        page.goto(f"{base}/story.html?story={story}")
 
 
 def _check_rests(page, check: Checks) -> None:  # noqa: ANN001
@@ -3326,6 +3356,9 @@ AURA_SEED = 7
 #: do not leave the skip standing.
 START_SEED = 4
 
+#: A hero whose shift can be paid for by the move action or by a minor one. #2172.
+PRICES_SEED = 6
+
 
 def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa: ANN001
     """Start a fresh fight from the page's own form, on a known seed.
@@ -3870,6 +3903,8 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     _check_bar_unnamed(page, check, state)
     _check_weapons(page, check, served)
     _check_second_move(page, check, served)
+    _check_two_prices(page, check, served)
+    _check_changes_sides(page, check, served)
     _check_plain_words(page, check, served)
     _check_bar_waits(page, check, served)
     page.locator("#show-list").check()
@@ -4024,6 +4059,71 @@ def _check_second_move(page, check: Checks, served: list[dict]) -> None:  # noqa
     check.that(go() and _became(page, lambda: {"move", "standard"} <= set(
                    served[-1]["economy"]["spent"])),
                "and then both are spent", f"{served[-1]['economy']}")
+
+
+def _check_changes_sides(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """An ally who turns on the party is drawn as a foe, and as the same person. #2017."""
+    _restart(page, START_SEED, served)
+    s = served[-1]
+    turned = next(a for a in s["actors"] if a["side"] == "pc" and a["id"] != s["current"])
+    look = """async (a) => JSON.stringify((await import("./minis.js")).recipeFor(a))"""
+    before, looked = _table(page).get("foes", "").split(), page.evaluate(look, turned)
+    acts = re.compile(r"/api/encounter/[0-9a-f]+/act$")
+
+    def turns(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        for a in now["actors"]:
+            if a["id"] == turned["id"]:
+                a["side"] = "npc"
+        route.fulfill(response=answer, json=now)
+
+    page.route(acts, turns)
+    page.locator("#bar .bar-end").click()
+    chip = page.locator(f'#order .unit[data-actor="{turned["id"]}"]')
+    check.that(_became(page, lambda: turned["id"] in _table(page).get("foes", "").split(), 20000)
+               and bool(before) and turned["id"] not in before
+               and "side-npc" in (chip.get_attribute("class") or ""),
+               "one who changes sides is drawn as a foe from then on",
+               f"{turned['id']} {before} {_table(page).get('foes')}")
+    check.that(page.evaluate(look, turned | {"side": "npc"}) == looked,
+               "and looks like the same person", looked[:200])
+    page.unroute(acts)
+
+
+def _check_two_prices(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """What two actions could pay for asks which, and spends no other. #2172."""
+    _restart(page, PRICES_SEED, served)
+    s = served[-1]
+    shifts: dict[str, set[str]] = {}
+    for o in s["options"]:
+        if o["kind"] == "shift":
+            shifts.setdefault("{},{}".format(*o["dest"]), set()).add(o["pays"])
+    twice = {at for at, pays in shifts.items() if pays == {"move", "minor"}}
+    if not twice:
+        check.skip("a shift two actions could pay for", "pick another PRICES_SEED")
+        return
+    shift = page.locator('#bar .bar-icon[aria-label="Shift"]')
+    tray = {name: where for where, name, _ in _bar_icons(page)}.get("Shift")
+    if tray:
+        page.locator(f'#bar .bar-open[data-tray="{tray}"]').click()
+    shift.click()
+    spot = _point_until(page, twice)
+    if spot:
+        page.mouse.click(spot[0], spot[1])
+    asked = page.locator("#bar .bar-choice")
+    _became(page, lambda: asked.count() == 2)
+    says = asked.all_inner_texts()
+    check.that(page.locator("#bar .bar-prompt").count() == 1
+               and page.locator("#bar .bar-prompt").inner_text() == "Which action pays for it?"
+               and sorted(t.split(", ")[-1] for t in says) == ["minor action", "move action"]
+               and not served[-1]["economy"]["spent"],
+               "a shift that two actions could pay for asks which", f"{says}")
+    if len(says) != 2:
+        return
+    asked.filter(has_text="minor action").click()
+    check.that(_became(page, lambda: served[-1]["economy"]["spent"] == ["minor"], 15000),
+               "and only the one picked is spent", f"{served[-1]['economy']}")
 
 
 def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN001

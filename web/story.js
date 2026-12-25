@@ -9,7 +9,7 @@
 //   POST /api/story/{id}/advance   play the next scene
 //   POST /api/story/{id}/rest      stop between two scenes, for a while or a night
 //   POST /api/story/{id}/say       the line the person typed
-//   POST /api/story/{id}/hero      a hero the inn waits for (hero.js sends it)
+//   POST /api/story/{id}/hero      a hero the story waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
 //   POST /api/story/{id}/play-on   go on to one of them
 //
@@ -172,6 +172,13 @@ function drawChoices(asked) {
   }
   if (heir) {
     $("choices").replaceChildren(...asked.options.map((o, i) => {
+      if (o.make) {
+        return button("Make a new hero", `Level ${o.make}. They join the others here.`, async () => {
+          const st = await call(`/api/story/${state.id}/say`, { pick: i });
+          if (st.asking?.kind === "hero") page();
+          else draw(st);
+        });
+      }
       const said = heroSays(state.heroes[o.slot]);
       return button(o.name[0].toUpperCase() + o.name.slice(1),
         `${said[0].toUpperCase()}${said.slice(1)}.`, () => answer({ pick: i }), o.mini);

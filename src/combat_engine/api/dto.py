@@ -55,6 +55,8 @@ class BoardDTO(BaseModel):
     width: int
     height: int
     blocking: list[Square]
+    #: Each way through a wall that crosses the room, as its squares in a line. #2149.
+    doorways: list[list[Square]] = Field(default_factory=list)
     difficult: list[Square]
     obscuring: list[Square] = Field(default_factory=list)
     zones: list[ZoneDTO]

@@ -104521,7 +104521,10 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
 def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     """Before a player turns a thing in the room on somebody, the page names everybody
     it would strike, friends first. #2165."""
+    from types import SimpleNamespace
+
     from combat_engine.api import render
+    from combat_engine.api.seat import Seat
     from combat_engine.api.session import Question, Session
     from combat_engine.engine.components import Side, Team
     from combat_engine.story.seat import Way
@@ -104548,6 +104551,24 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
              "the page names whom it would strike, friends first", both)
     out.that("your friends" not in said(tuple(foes)) and "strikes" not in none,
              "and names no friend when none is in the way", f"{said(tuple(foes))} / {none}")
+
+    # What it costs is on each button. The question above them must not say otherwise.
+    asked: list[Any] = []
+    nowhere: Any = SimpleNamespace()
+    seat: Any = Seat(nowhere)
+    seat._shown = True
+    seat.fight = SimpleNamespace(ask=asked.append)
+    free, paid = Way("speak up", "free"), Way("tip the brazier", "standard")
+    for ways in ([free], [free, paid], [paid]):
+        seat.offer(sides[True][0], ways)
+    says = [q.prompt.removeprefix("There is something else to do here. ") for q in asked]
+    out.that(says == ["It costs no action. Will you?", "Will you?", "Spend an action on it?"],
+             "what costs no action is not said to spend one", str(says))
+    fight.gate.question = asked[0]
+    shown = render.pending(fight)
+    fight.gate.question = None
+    out.that(shown is not None and shown.answers[0].label == "Speak up (free action)",
+             "and its button says it is free", str(shown and shown.answers[0].label))
 
 
 def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
@@ -104601,9 +104622,10 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
         living = [story.campaign.persona(i).name for i in range(len(story.campaign.party.sheets))]
         first: dict[str, Any] = wire.state(story)["asking"] or {"kind": "", "options": []}
         out.that(first["kind"] == "heir" and len(living) == 3
-                 and [o["name"] for o in first["options"]] == living,
+                 and [o.get("name") for o in first["options"]] == [*living, None]
+                 and first["options"][-1] == {"make": 1},
                  "a player whose hero is dead is asked whom of the living they play now",
-                 f"{first['kind']} {[o['name'] for o in first['options']]} {living}")
+                 f"{first['kind']} {[o.get('name') for o in first['options']]} {living}")
         del wire.STORIES[story.id]
         story = wire.reopen(story.id, director=nobody)
         again = wire.state(story)["asking"]
@@ -104621,6 +104643,42 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
         kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
         out.that(kept["campaign"]["control"].count("human") == 1 and not kept["bereft"],
                  "and it is written down", f"{kept['campaign']['control']}")
+
+        # A new hero of theirs instead, a restart and a change of mind on the way.
+        story = played((0,))
+        for i, sheet in enumerate(story.campaign.party.sheets):
+            sheet.xp = 300 + i
+        old = [story.campaign.persona(i).name for i in range(3)]
+        app.say_story(story.id, app.Said(pick=3))
+        maker: Any = wire.state(story)["asking"]
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        out.that(maker["kind"] == "hero" and wire.state(story)["asking"] == maker
+                 and wire.hero_wanted(story) == 1,
+                 "or they make a new hero of the party's level, and a restart goes back to that",
+                 f"{maker} {wire.state(story)['asking']}")
+        app.join_story(story.id, None)
+        back: Any = wire.state(story)["asking"] or {"kind": ""}
+        out.that(back["kind"] == "heir" and len(story.campaign.party.sheets) == 3,
+                 "one who thinks again is asked the first question", f"{back['kind']}")
+        app.say_story(story.id, app.Said(pick=3))
+        app.join_story(story.id, app.NewHero(level=1, seed=9, answers={}, name="Zz Newest"))
+        now = wire.state(story)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that([h["yours"] for h in now["heroes"]] == [False, False, False, True]
+                 and [story.campaign.persona(i).name for i in range(4)] == [*old, "Zz Newest"]
+                 and "Zz Newest joins" in story.lines[-1]["text"]
+                 and (now["asking"] or {}).get("kind") == "door"
+                 and kept["campaign"]["control"].count("human") == 1 and not kept["bereft"],
+                 "the new hero joins the others, is the player's, and the story goes on",
+                 f"{[h['yours'] for h in now['heroes']]} {now['asking']} {story.lines[-1:]}")
+        out.that(story.campaign.party.sheets[-1].xp == 300,
+                 "with as much experience as whoever there has the least",
+                 str([s.xp for s in story.campaign.party.sheets]))
+        found = story.campaign.told.find("Zz Newest")
+        out.that(found is not None and "new here" in found.facts[-1].text,
+                 "and the others know they have only just come", str(found))
+
         for dead, humans, what in ((0,), 2, "with another hero of theirs alive"), (
                 (1,), 1, "when a companion dies"), ((0, 1, 2, 3), 1, "with nobody left alive"):
             for how in ("companion", ""):
@@ -194026,7 +194084,7 @@ DRIVERS = {
     ),
     "strikes_whom": (
         a_thrown_thing_says_whom_it_strikes,
-        "a thing turned on the foes says who else it would strike (#2165)",
+        "what else a hero may do says whom it strikes and what it costs (#2165, #2017)",
     ),
     "which_door": (
         the_page_asks_which_door,
