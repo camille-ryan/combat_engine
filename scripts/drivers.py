@@ -159023,6 +159023,259 @@ def foes_start_where_the_page_says(out: Result) -> None:
              "or a place for a foe who is not here yet")
 
 
+def a_gate_holds_one_side_back(out: Result) -> None:
+    """`Scene.bars`: shut until it is broken or opened, and seen through. #2053."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import (
+        Barrier,
+        Defenses,
+        Health,
+        Mod,
+        Mods,
+        Position,
+    )
+    from combat_engine.engine.dsl import Cast
+    from combat_engine.engine.events import DamageApplied, Moved, TurnStart
+    from combat_engine.engine.movement import Forced, _clear, forced, reachable
+    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import Cover, DamageType, Defense
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    def raw(holds: str = "foes", role: str = "brute", obstacles: tuple = (),
+            late: str = "", room: str = "gated", **more: Any) -> dict:
+        foes = [{"count": 3, "name": "zz first", "role": role, "level": 3}]
+        if late:
+            foes.append({"count": 4, "name": "zz second", "role": "brute", "level": 1,
+                         "rank": "minion", "at": 2, "stands": late})
+        return {"id": "probeB", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": foes, "obstacles": list(obstacles),
+            "room": {"width": 16, "height": 12, "kind": room},
+            "bars": {"what": "an iron gate", "holds": holds, "hp": 50, "ac": 12,
+                     "fortitude": 10, "reflex": 11, "says": "An iron gate is shut.",
+                     "broken": "The gate comes down.", **more}}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def play(said: dict, seed: int, start: Any = None) -> tuple[Any, dict]:
+        """A fight, and who crossed the wall's column while the gate stood."""
+        saw: dict[str, Any] = {"crossed": 0, "hurt": 0, "fell": 0, "over": []}
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            w = self.world
+            gate = next((e for e, _ in w.each(Barrier)), 0)
+            if not gate or "gate" in saw:   # a spare board, after this fight
+                return was(self, *a, **k)
+            saw.update(world=w, gate=gate)
+            if start:
+                raise start(w, gate)
+
+            def moved(ev: Moved) -> None:
+                if w.get(gate, Barrier) and ev.from_[0] != 7 == ev.to[0]:
+                    saw["crossed"] += 1
+
+            def hurt(ev: DamageApplied) -> None:
+                if ev.target == gate:
+                    saw["hurt"] += ev.amount
+                    if saw["hurt"] >= w.need(gate, Health).max_hp:
+                        saw["fell"] = w.round
+            w.bus.on(Moved, moved)
+            w.bus.on(DamageApplied, hurt)
+            return was(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        reinforce = run.reinforce
+
+        def came(world: Any, *a: Any, **k: Any) -> Any:
+            before = {e for e, _ in world.each(Side)}
+            got = reinforce(world, *a, **k)
+            saw["over"] += [world.need(e, Position).square[0]
+                            for e, _ in world.each(Side) if e not in before]
+            return got
+        Encounter.start, run.reinforce = begun, came
+        try:
+            step = run.step(run.begin(book, seed=seed), book, record=False)
+        except Stop:
+            step = None
+        finally:
+            Encounter.start, run.reinforce = was, reinforce
+        return step, saw
+
+    class Stop(Exception):
+        pass
+
+    def says(step: Any) -> list[str]:
+        return [str(getattr(x, "shown", "") or "") for x in step.lines]
+
+    kept = [play(raw(role=r), s) for r in ("brute", "skirmisher") for s in (1, 2, 3)]
+    out.that(all(s["crossed"] == 0 for _, s in kept) and sum(s["hurt"] for _, s in kept) > 50,
+             "nobody walks through a gate that stands, and those it holds back go for it",
+             f"{[(s['crossed'], s['hurt']) for _, s in kept]}")
+    broke = [step for step, s in kept if s["world"].get(s["gate"], Barrier) is None]
+    out.that(bool(broke) and all("The gate comes down." in says(x) for x in broke)
+             and all("An iron gate is shut." in says(x) for x, _ in kept),
+             "the players are told of it, and told when it breaks", f"{len(broke)} broke")
+
+    # -- on the board, before anybody moves ---------------------------------
+    look: dict[str, Any] = {}
+
+    def held(world: Any, gate: int) -> Exception:
+        look.update(world=world, gate=gate)
+        return Stop()
+
+    def ends(world: Any) -> tuple[int, int]:
+        hero, foe = (next(e for e, s in sorted(world.each(Side))
+                          if s.team is t and not world.get(e, Barrier))
+                     for t in (Team.PC, Team.ENEMY))
+        return hero, foe
+
+    play(raw(), 1, held)
+    w, gate = look["world"], look["gate"]
+    hero, foe = ends(w)
+    c = Cast(world=w, me=foe, ref="drivers:gate")
+    squares = w.need(gate, Position).squares
+    out.that([c.world.need(gate, Health).max_hp, *(
+                 w.need(gate, Defenses).values[d]
+                 for d in (Defense.AC, Defense.FORT, Defense.REF))] == [50, 12, 10, 11]
+             and gate in c.enemies() and gate not in Cast(
+                 world=w, me=hero, ref="drivers:gate").enemies(),
+             "it has the page's numbers, and only those it holds back may attack it",
+             f"{w.need(gate, Defenses).values}, {w.need(gate, Side)}")
+
+    def stand(eid: int, at: tuple[int, int]) -> None:
+        w.grid.lift(eid)
+        w.need(eid, Position).square = at
+        w.grid.place(eid, w.need(eid, Position).squares)
+
+    for e, side in w.each(Side):
+        if e not in (gate, hero, foe):
+            w.grid.lift(e)
+            w.need(e, Position).square = (0, 0) if side.team is Team.PC else (15, 11)
+    stand(hero, (5, 5))
+    stand(foe, (9, 5))
+    far = (cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero}),
+           cover_between(w, hero, foe, ctx={"attacker": hero, "target": foe}))
+    stand(foe, (8, 5))
+    far += (cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero}),)
+    for e in (hero, foe):       # whoever came after it was laid has none yet
+        w.need(e, Mods).items[:] = [m for m in w.need(e, Mods).items if m.label != "bars"]
+    w.bus.emit(TurnStart(actor=foe, round=1))
+    far += (cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero}),)
+    w.need(foe, Mods).items.append(Mod("may_enter", 1, label="drivers:through"))
+    passes = _clear(w, foe, {(7, 5)}), _clear(w, foe, {(9, 5)})
+    w.need(gate, Side).team = Team.ENEMY
+    passes += (_clear(w, foe, {(7, 5)}),)
+    w.need(gate, Side).team = Team.PC
+    out.that(passes == (False, True, False),
+             "a card that lets a creature through anybody, friend or foe, does not"
+             " let it through this", f"{passes}")
+    stand(foe, (6, 5))
+    near = cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero})
+    out.that(far == (Cover.PARTIAL,) * 4 and near is Cover.NONE
+             and w.grid.line_of_effect((5, 5), (9, 5)),
+             "through it, both sides see and aim at -2; on one side of it, neither",
+             f"{far}, {near}")
+    was = squares
+    forced(w, foe, gate, Forced.PUSH, 2)
+    out.that(w.need(gate, Position).squares == was == w.grid.squares_of(gate),
+             "a blow that pushes does not move it", f"{w.grid.squares_of(gate)}")
+    deal_damage(w, foe, gate, 60, DamageType.UNTYPED, "drivers:blow")
+    stand(foe, (9, 5))
+    out.that(w.get(gate, Barrier) is None and all(
+                 w.grid.passable(q) and w.grid.occupant(q) is None for q in was)
+             and cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero})
+             is Cover.NONE,
+             "broken, the way is open and nothing is in the line", f"{w.get(gate, Barrier)}")
+
+    play(raw(clear_beside=True), 1, held)
+    w, gate = look["world"], look["gate"]
+    hero, foe = ends(w)
+    beside, back = next(iter(sorted(squares))), []
+    for e, _ in w.each(Side):
+        if e not in (gate, hero, foe):
+            w.grid.lift(e)
+            w.need(e, Position).square = (0, 0)
+    stand(hero, (3, beside[1]))
+    for x in (8, 10):
+        stand(foe, (x, beside[1]))
+        back.append(cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero}))
+    out.that(back == [Cover.NONE, Cover.PARTIAL],
+             "where the page says so, whoever stands right by it aims past it", f"{back}")
+
+    # -- the other way round, and opened ------------------------------------
+    lock = {"what": "the lock", "skill": "thievery", "dc": 1, "action": "standard",
+            "opens": "It swings open."}
+    shut = [play(raw("party", "artillery"), s) for s in (1, 2)]
+    out.that(all(s["crossed"] == 0 and s["hurt"] >= 50 for _, s in shut)
+             and all(x.outcome == "won" for x, _ in shut),
+             "a gate that keeps the party out is broken by the party, and it is "
+             "not one of the foes to beat", f"{[(s['crossed'], s['hurt']) for _, s in shut]}")
+    step, s = play(raw("party", "artillery", (lock,)), 1)
+    out.that("It swings open." in says(step) and s["world"].get(s["gate"], Barrier) is None
+             and "The gate comes down." not in says(step)
+             and [x for *_, x in step.obstacle_rolls] == [True],
+             "or opened, by a check nobody makes twice", f"{step.obstacle_rolls}")
+
+    lock["dc"] = 99
+    tough = raw("party", "brute", (lock,), hp=1)
+    tough["scenes"][0]["foes"][0]["level"] = 8      # a fight that goes on after
+    step, s = play(tough, 1)
+    fell = s["fell"]
+    out.that(fell and step.obstacle_rolls and all(
+                 r <= fell for r, *_ in step.obstacle_rolls) and step.rounds > fell,
+             "once it is broken nobody goes on trying the lock",
+             f"broke in round {fell} of {step.rounds}: {step.obstacle_rolls}")
+    play(raw("party"), 1, held)
+    foes = run._enemy_eids(look["world"])
+    out.that(len(foes) == 3 and look["gate"] not in foes,
+             "and a gate on the foes' side is not counted as one of them", f"{foes}")
+
+    _, s = play(raw(late=mod.OVER), 1)
+    out.that(len(s["over"]) > 1 and max(s["over"]) < 7,
+             "foes who come over the wall land on the party's side", f"{s['over']}")
+
+    thin = raw("party")
+    thin["scenes"][0]["foes"].append(
+        {"count": 2, "name": "zz rat", "role": "skirmisher", "level": 2})
+    thin["scenes"][0]["bars"]["slips"] = ["ZZ Rat"]
+    play(thin, 1, held)
+    w, gate = look["world"], look["gate"]
+    *_, stuck, _, rat = run._enemy_eids(w)
+    before = w.need(gate, Position).squares
+    ways = [sorted(before & set(reachable(w, e, 20))) for e in (stuck, rat)]
+    through = [_clear(w, e, {(7, 5)}) for e in (stuck, rat)]
+    out.that(through == [False, True] and ways == [[], []],
+             "what the page says is thin goes between them, stops nowhere inside,"
+             " and nobody else does", f"{through}, {ways}")
+    step, s = play(thin, 1)
+    out.that(s["crossed"] > 0 and s["world"] is not None, "and in play it comes through",
+             f"{s['crossed']} went through")
+
+    bad = {
+        "somebody thin who is not in the fight": raw(slips=["zz nobody"])["scenes"][0],
+        "a gated room with no bars": {**raw()["scenes"][0], "bars": None},
+        "bars in a room with no wall": raw(room="rectangle")["scenes"][0],
+        "over a wall from the start": {**raw()["scenes"][0], "foes": [
+            {"count": 1, "name": "zz", "stands": mod.OVER}]},
+        "bars that hold back nobody we know": raw("rain")["scenes"][0],
+        "no hit points": raw(hp=0)["scenes"][0],
+        "a word it does not know": raw(colour="red")["scenes"][0],
+    }
+    let = [k for k, one in bad.items() if not refused({**raw(), "scenes": [one]})]
+    out.that(not let and not refused(raw()), "and what makes no sense is refused",
+             f"let through: {let}, {refused(raw())}")
+
+
 def a_wall_across_a_room_cuts_nobody_off(out: Result) -> None:
     """A `divided` room has a wall with ways through that everybody fits. #2056
 
@@ -196808,6 +197061,10 @@ DRIVERS = {
     "foe_stands": (
         foes_start_where_the_page_says,
         "foes start where the page says they stand (#2056)",
+    ),
+    "gate_across": (
+        a_gate_holds_one_side_back,
+        "bars or a gate keep one side out until they are broken or opened (#2053)",
     ),
     "divided_room": (
         a_wall_across_a_room_cuts_nobody_off,

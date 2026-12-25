@@ -1,0 +1,156 @@
+"""Bars or a gate across the room, that hold one side back until they give. #2053.
+
+Nobody walks through while it stands. Both sides see and shoot through
+it, at -2. **Where it stands is ours, not the page's**: the middle of the room,
+with wall to either side.
+
+It is on the side of whoever it keeps safe, so only those it holds back can
+attack it. It takes no turn and does not decide who won.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from combat_engine.engine import World
+from combat_engine.engine.components import (
+    Barrier,
+    Defenses,
+    Health,
+    Ident,
+    Mod,
+    Mods,
+    Position,
+    Side,
+)
+from combat_engine.engine.events import Dropped, ForcedMove, MoveStart, TurnStart
+from combat_engine.engine.grid import distance
+from combat_engine.engine.movement import FAST
+from combat_engine.engine.types import DEFENCES, Defense, Team
+
+FOES, PARTY = HOLDS = ("foes", "party")
+NUMBERS = {"ac": Defense.AC, "fortitude": Defense.FORT,
+           "reflex": Defense.REF, "will": Defense.WILL}
+
+
+@dataclass(frozen=True)
+class Bars:
+    what: str
+    #: Who cannot get through: the `foes` or the `party`.
+    holds: str
+    hp: int
+    ac: int
+    fortitude: int
+    reflex: int
+    #: What the players are told of it as the fight starts, and as it breaks.
+    says: str
+    broken: str
+    #: Most pages print none for a thing. 0 is "the page gives none", here and above.
+    will: int = 0
+    #: Whoever stands right by it shoots and reaches through with no penalty.
+    clear_beside: bool = False
+    #: The foes who go between the bars as if they were not there: rats.
+    slips: tuple[str, ...] = ()
+
+
+def read(raw: Any, where: str, foes: tuple[str, ...], problems: list[str]) -> Bars | None:
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: bars is an object")
+        return None
+    before = len(problems)
+    words = {k: str(raw.get(k, "")).strip() for k in ("what", "holds", "says", "broken")}
+    for key, said in words.items():
+        if not said:
+            problems.append(f"{where}: bars need {key!r}")
+    if words["holds"] and words["holds"] not in HOLDS:
+        problems.append(f"{where}: bars hold back {' or '.join(HOLDS)}, "
+                        f"not {words['holds']!r}")
+    numbers = {k: raw.get(k, 0 if k == "will" else None) for k in ("hp", *NUMBERS)}
+    for key, n in numbers.items():
+        if type(n) is not int or n < (key == "hp"):
+            problems.append(f"{where}: bars: {key!r} is the page's number, got {n!r}")
+    beside = raw.get("clear_beside", False)
+    if not isinstance(beside, bool):
+        problems.append(f"{where}: bars: 'clear_beside' is true or false")
+    slips = raw.get("slips", [])
+    if not isinstance(slips, list) or not {str(s).lower() for s in slips} <= {
+            f.lower() for f in foes}:
+        problems.append(f"{where}: bars: 'slips' is a list of this scene's foes, "
+                        f"got {slips!r}")
+        slips = []
+    if odd := sorted(set(raw) - {*words, *numbers, "clear_beside", "slips"}):
+        problems.append(f"{where}: bars do not know {', '.join(odd)}")
+    if len(problems) > before:
+        return None
+    got: dict[str, Any] = {**words, **numbers, "clear_beside": beside,
+                           "slips": tuple(str(s).lower() for s in slips)}
+    return Bars(**got)
+
+
+def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
+        gone: Callable[[], None], name: Callable[[int], str]) -> int:
+    """Stand it in `gap`. Returns the thing; `gone` is called once it breaks,
+    and `name` is what the scene calls a creature."""
+    def thin(eid: int) -> bool:
+        return bool(bars.slips) and name(eid).lower() in bars.slips
+
+    safe = Team.PC if bars.holds == FOES else Team.ENEMY
+    thing = world.spawn(
+        Position(square=min(gap), spans=frozenset(gap)), Side(team=safe),
+        Health(hp=bars.hp, max_hp=bars.hp),
+        Defenses(values=dict.fromkeys(DEFENCES, 0) | {
+            d: getattr(bars, k) for k, d in NUMBERS.items()}, scale="none"),
+        Barrier(squares=frozenset(gap)), Ident(ref="bars:"),
+        # Some cards let a creature through whoever is in the way, friend or foe.
+        Mods(items=[Mod("blocks_entry", FAST, label="bars",
+                        when=lambda ctx: not thin(ctx["mover"]))]))
+    world.grid.place(thing, frozenset(gap))
+    column = gap[0][0]
+
+    def across(ctx: dict[str, Any]) -> bool:
+        a, b = (world.get(ctx.get(k, 0), Position) for k in ("attacker", "target"))
+        if world.get(thing, Barrier) is None or a is None or b is None:
+            return False
+        if bars.clear_beside and any(
+                distance(sq, at) <= 1 for sq in gap for at in a.squares):
+            return False
+        return (a.square[0] < column) != (b.square[0] < column)
+
+    def cover(_ev: TurnStart | None = None) -> None:
+        """Whoever has come since has it as well."""
+        for eid, _ in list(world.each(Side)):
+            mods = world.get(eid, Mods)
+            if eid != thing and mods is not None and not any(
+                    m.label == "bars" for m in mods.items):
+                mods.items.append(Mod("cover", 2, label="bars", when=across))
+                if thin(eid):
+                    mods.items.append(Mod(
+                        "may_enter", 1, label="bars",
+                        when=lambda ctx: ctx["occupant"] == thing))
+
+    def fell(ev: Dropped) -> None:
+        if ev.actor == thing:
+            away(world, thing)
+            gone()
+
+    def stays(ev: ForcedMove | MoveStart) -> None:
+        """A blow that pushes whoever it hits slid a gate along the wall."""
+        if thing == (ev.target if isinstance(ev, ForcedMove) else ev.actor):
+            ev.cancel("bars")
+
+    cover()
+    world.bus.on(ForcedMove, stays, owner=thing)
+    world.bus.on(MoveStart, stays, owner=thing)
+    world.bus.on(TurnStart, cover)
+    world.bus.on(Dropped, fell, owner=thing)
+    return thing
+
+
+def away(world: World, thing: int) -> bool:
+    """Take it out of the way. Was it still there?"""
+    if world.get(thing, Barrier) is None:
+        return False
+    world.despawn(thing)
+    return True
