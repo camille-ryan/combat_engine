@@ -102324,6 +102324,32 @@ def a_dealer_buys_a_rare_thing_or_sells_it_for_the_party(out: Result) -> None:
              and sale.out_for_sale(camp)[0]["sold"],
              "what is sold can't be asked back")
 
+    # Two of one class and no names: the second is "Cleric 2" until the first is gone.
+    from combat_engine.story import Party
+
+    camp = at("b", "human", "human", "ai", "ai")
+    camp.party = Party.of(["cleric", "cleric", "fighter", "wizard"], 3, seed=2)
+    for sheet in camp.party.sheets:
+        sheet.coins, sheet.carried, sheet.packed = 0, {}, {}
+    wear.pack(camp.party.sheets[0], odd[0], odd[1])
+    wear.pack(camp.party.sheets[1], rare[0], rare[1])
+    sale.sell_rare(camp, built, 0, odd[0], "Ada", "for you")
+    sale.sell_rare(camp, built, 1, rare[0], "Ada", "for you")
+    camp.party.sheets[0].hp, camp.party.sheets[0].max_hp = -99, 30
+    camp.bury()
+    camp = save_mod.from_dict(save_mod.to_dict(camp))
+    whose = [(o["ref"], o["slot"]) for o in sale.out_for_sale(camp)]
+    second = camp.party.sheets[0]
+    sale.ask_back(camp, built, camp.consigned[1]["id"])
+    camp.rests = 4
+    sale.settle(camp, built, lambda _line: None)
+    out.that(whose == [(odd[0], None), (rare[0], 0)] and second.carried == {rare[0]: 1}
+             and sum(s.coins for s in camp.party.sheets) == gold
+             and not any(s.consigned for s in (
+                 *camp.party.sheets, *(d.sheet for d in camp.dead))),
+             "it stays whose it was when another of that name dies",
+             f"{whose} {[(s.cls, s.coins, s.carried) for s in camp.party.sheets]}")
+
     # What nobody can use, in the pack of a hero the computer plays.
     def hoard(*control: str) -> tuple[save_mod.Campaign, str, str]:
         camp = at("b", *control)
@@ -102480,6 +102506,14 @@ def an_auction_brings_more_or_less_than_the_book(out: Result) -> None:
              "a bid shows what one brings on the whole", f"{sale.bids(camp, built, 0)}")
     out.that(all(n in says for n in ("50%", "170%", "20%", "2 long rests")),
              "and what the player reads has the same numbers", says)
+    from combat_engine.story import prices
+
+    now = {k: v for k, v in vars(prices).items() if k.isupper()}
+    told = {name: " ".join(prices.wrong({**now, name: bad})) for name, bad in (
+        ("AUCTION_LOW", 171), ("FOR_YOU_SHORTEST", 99), ("AUCTION_BIDDERS", 0),
+        ("COMMON", 101), ("RARE", 0.5), ("AUCTION_WAIT", 0), ("NOW_PAYS", -1))}
+    out.that(not prices.wrong(now) and all(k in said for k, said in told.items()),
+             "a setting that can't be right is named", f"{prices.wrong(now)} {told}")
     camp, said = handed(1, high + 1)
     out.that("more than" in said and not camp.consigned
              and camp.party.sheets[0].carried == {ref: 1},
