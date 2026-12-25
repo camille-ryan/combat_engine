@@ -17,6 +17,8 @@ from typing import Any
 from combat_engine.engine import World
 from combat_engine.engine.components import (
     Barrier,
+    Condition,
+    Defences,
     Defenses,
     Health,
     Ident,
@@ -25,14 +27,17 @@ from combat_engine.engine.components import (
     Position,
     Side,
 )
-from combat_engine.engine.events import Dropped, ForcedMove, MoveStart, TurnStart
+from combat_engine.engine.events import Dropped, EffectApplied, ForcedMove, MoveStart, TurnStart
 from combat_engine.engine.grid import distance
 from combat_engine.engine.movement import FAST
-from combat_engine.engine.types import DEFENCES, Defense, Team
+from combat_engine.engine.types import DEFENCES, DamageType, Defense, Team
 
 FOES, PARTY = HOLDS = ("foes", "party")
 NUMBERS = {"ac": Defense.AC, "fortitude": Defense.FORT,
-           "reflex": Defense.REF, "will": Defense.WILL}
+           "reflex": Defense.REF}
+#: *"An object has immunity to the following"*, and to any attack against Will.
+UNHARMED = (DamageType.NECROTIC, DamageType.POISON, DamageType.PSYCHIC)
+NO_WILL = 99
 
 
 @dataclass(frozen=True)
@@ -47,8 +52,6 @@ class Bars:
     #: What the players are told of it as the fight starts, and as it breaks.
     says: str
     broken: str
-    #: Most pages print none for a thing. 0 is "the page gives none", here and above.
-    will: int = 0
     #: Whoever stands right by it shoots and reaches through with no penalty.
     clear_beside: bool = False
     #: The foes who go between the bars as if they were not there: rats.
@@ -67,7 +70,7 @@ def read(raw: Any, where: str, foes: tuple[str, ...], problems: list[str]) -> Ba
     if words["holds"] and words["holds"] not in HOLDS:
         problems.append(f"{where}: bars hold back {' or '.join(HOLDS)}, "
                         f"not {words['holds']!r}")
-    numbers = {k: raw.get(k, 0 if k == "will" else None) for k in ("hp", *NUMBERS)}
+    numbers = {k: raw.get(k) for k in ("hp", *NUMBERS)}
     for key, n in numbers.items():
         if type(n) is not int or n < (key == "hp"):
             problems.append(f"{where}: bars: {key!r} is the page's number, got {n!r}")
@@ -100,9 +103,10 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
     thing = world.spawn(
         Position(square=min(gap), spans=frozenset(gap)), Side(team=safe),
         Health(hp=bars.hp, max_hp=bars.hp),
-        Defenses(values=dict.fromkeys(DEFENCES, 0) | {
+        Defenses(values=dict.fromkeys(DEFENCES, NO_WILL) | {
             d: getattr(bars, k) for k, d in NUMBERS.items()}, scale="none"),
         Barrier(squares=frozenset(gap)), Ident(ref="bars:"),
+        Defences(immune=set(UNHARMED), immune_conditions=frozenset(Condition)),
         # Some cards let a creature through whoever is in the way, friend or foe.
         Mods(items=[Mod("blocks_entry", FAST, label="bars",
                         when=lambda ctx: not thin(ctx["mover"]))]))
@@ -140,7 +144,14 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
         if thing == (ev.target if isinstance(ev, ForcedMove) else ev.actor):
             ev.cancel("bars")
 
+    def sheds(ev: EffectApplied) -> None:
+        """It has no turn to burn on or to save at the end of."""
+        if ev.target == thing and ev.save_ends:
+            for effect in list(world.effects.of(thing)):
+                world.effects.end(effect, "a thing")
+
     cover()
+    world.bus.on(EffectApplied, sheds, owner=thing)
     world.bus.on(ForcedMove, stays, owner=thing)
     world.bus.on(MoveStart, stays, owner=thing)
     world.bus.on(TurnStart, cover)

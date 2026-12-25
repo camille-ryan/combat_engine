@@ -159221,11 +159221,12 @@ def a_gate_holds_one_side_back(out: Result) -> None:
         Position,
     )
     from combat_engine.engine.dsl import Cast
+    from combat_engine.engine.durations import When
     from combat_engine.engine.events import DamageApplied, Moved, TurnStart
     from combat_engine.engine.movement import Forced, _clear, forced, reachable
-    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.query import cover_between, is_
     from combat_engine.engine.resolve import deal_damage
-    from combat_engine.engine.types import Cover, DamageType, Defense
+    from combat_engine.engine.types import Condition, Cover, DamageType, Defense
     from combat_engine.story import module as mod
     from combat_engine.story import run
 
@@ -159368,6 +159369,17 @@ def a_gate_holds_one_side_back(out: Result) -> None:
              and w.grid.line_of_effect((5, 5), (9, 5)),
              "through it, both sides see and aim at -2; on one side of it, neither",
              f"{far}, {near}")
+    c.condition(Condition.PRONE, on=gate)
+    c.condition(Condition.DAZED, on=gate, until=When.SAVE_ENDS)
+    c.ongoing(5, DamageType.FIRE, on=gate)
+    left = [e.label for e in w.effects.of(gate)]
+    hurts = [deal_damage(w, foe, gate, 3, kind, "drivers:blow") for kind in (
+        DamageType.POISON, DamageType.PSYCHIC, DamageType.NECROTIC, DamageType.FIRE)]
+    out.that(not left and not any(is_(w, gate, x) for x in Condition)
+             and w.need(gate, Health).hp == 47
+             and w.need(gate, Defenses).values[Defense.WILL] > 50,
+             "it can't be knocked down, dazed or set burning, and poison, dread and "
+             "rot do nothing to a thing", f"{left}, {hurts}, {w.need(gate, Health).hp}")
     was = squares
     forced(w, foe, gate, Forced.PUSH, 2)
     out.that(w.need(gate, Position).squares == was == w.grid.squares_of(gate),
