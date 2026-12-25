@@ -55,13 +55,13 @@ Wins are shown, but 20 fights can't judge them.
 | attacks that hit only one's own gate | 2 of 1,043 | 0 | 0 |
 | attacks that hit one's own gate and a foe | 3 | 0 | 0 |
 | the held side's attacks on the gate | 80 | 80 | 130 |
-| of those, daily attacks | 0 | 5 | 10 |
+| of those, daily attacks on the gate alone | 0 | 2 | 8 |
 | the gate breaks in round | 1 to 4, all 20 | 1, in 14 | 1 or 2, all 20 |
 
 * **What was seen by hand is rare**: twice in 20 fights, once with a daily attack.
 * **The side a gate holds back already breaks it**, and soon. In thunderspire the heroes win
   six fights without it, by shooting through. So point 3 needs nothing built.
-* **Not looked for, and bigger:** heroes spend daily attacks on a gate, 15 in 40 fights. The
+* **Not looked for, and bigger:** heroes spend daily attacks on a gate, 10 in 40 fights. The
   gate falls in the first round anyway, and a daily doesn't come back until the next day.
 
 **So this is built, and no more:**
@@ -72,3 +72,14 @@ Wins are shown, but 20 fights can't judge them.
 An own gate beside a foe is left as it is: the harm to it is already counted as harm to a
 friend. The lines under "How it is judged" stay, and one is added: **no daily attacks on a
 gate alone**.
+
+## Before and after
+
+The same 20 fights in each scene, `97c990eb` against `19d9f131`:
+
+* attacks on only one's own gate: 2 to 0. Daily attacks on a gate alone: 10 to 0;
+* the gate breaks in 54 of 60 fights both times, at most 0.05 of a round later on average;
+* idle turns 76 to 69, wins 13, 20 and 18 both times, longest fight 13 rounds both times;
+* 50 of the 60 fights, and the eight recorded ones, are exactly the same.
+
+**Passed.** It sits on #2205 and goes in with it or after it.
