@@ -156985,6 +156985,57 @@ def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
              "THE CONTROL: a bonus for charging is not in an ordinary swing")
 
 
+def the_ai_halves_what_the_target_halves(out: Result) -> None:
+    """A creature that takes half was priced, and shown, as taking all of it. #2211."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine import query as Q
+    from combat_engine.engine.components import Defences, Health, Mod, Mods
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.policy import threat as T
+
+    def pose(ref: str) -> tuple[Any, int, int]:
+        world = World(Grid(30, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        return world, me, loader.spawn(world, ref, (6, 5), team=Team.ENEMY)
+
+    def both(world: Any, me: int, foe: int) -> tuple[float, int]:
+        """What the AI thinks 20 fire does, and what it does."""
+        said = T.after_defences(world, foe, (DamageType.FIRE,), 20.0, me)
+        hp = world.need(foe, Health)
+        was = hp.hp
+        deal_damage(world, me, foe, 20, DamageType.FIRE)
+        return said, was - hp.hp
+
+    world, me, plain = pose("m1000")
+    said, took = both(world, me, plain)
+    out.that(not Q.takes_half(world, plain) and said == took == 20,
+             "THE CONTROL: an ordinary creature takes all of it", f"{said}, {took}")
+    world, me, foe = pose("m3436")
+    # Asked first: a card may take the trait away once it is hurt.
+    swing, half = T._against(world, me, "mba", foe), Q.takes_half(world, foe)
+    said, took = both(world, me, foe)
+    out.that(half and took == 10, "THE CONTROL: this one takes half",
+             f"{took}")
+    out.that(said == took, "**the AI counts half as well**", f"{said}, {took}")
+    out.that(swing == T.row_damage(world, me, "mba") / 2,
+             "so its own swing is worth half against it", f"{swing}")
+    world, me, foe = pose("m3436")
+    held = world.get(foe, Defences) or world.add(foe, Defences())
+    held.resist[DamageType.FIRE] = 5
+    said, took = both(world, me, foe)
+    out.that(said == took == 5, "it is halved before resistance comes off", f"{said}, {took}")
+    world, me, foe = pose("m3436")
+    (world.get(me, Mods) or world.add(me, Mods())).items.append(
+        Mod(what="ignore insubstantial", value=1))
+    said, took = both(world, me, foe)
+    out.that(said == took == 20, "and somebody who ignores that counts all of it",
+             f"{said}, {took}")
+
+
 def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     """Every attack that could finish an enemy was worth the same to the AI. #2168."""
     from combat_engine import chargen
@@ -195263,6 +195314,10 @@ DRIVERS = {
     "forecast_is_the_roll": (
         the_chance_to_hit_is_what_the_roll_needs,
         "the chance to hit that is shown and weighed is the one that is rolled (#2173)",
+    ),
+    "halves_by_the_ai": (
+        the_ai_halves_what_the_target_halves,
+        "a blow on a creature that takes half is priced and shown at half (#2211)",
     ),
     "finish_by_the_odds": (
         a_nearly_dead_enemy_is_priced_by_the_odds,

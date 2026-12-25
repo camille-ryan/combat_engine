@@ -1284,7 +1284,7 @@ def row_types(ref: str) -> tuple[DamageType, ...]:
 
 
 def after_defences(world: Any, target: int, types: tuple[DamageType, ...],
-                   dmg: float) -> float:
+                   dmg: float, by: int | None = None) -> float:
     """`dmg` as the target would actually take it. #317.
 
     **The scorer consulted none of this.** `expected_vs` scaled by hit chance and
@@ -1306,7 +1306,9 @@ def after_defences(world: Any, target: int, types: tuple[DamageType, ...],
       because a blow that is fire *and* radiant is only shrugged off by a creature
       that resists both;
     * vulnerability is the largest, and goes on before resistance comes off, which
-      is `resolve`'s order.
+      is `resolve`'s order;
+    * a creature that takes half has it halved before all of that, unless `by`, whose
+      blow it is, ignores it. #2211.
 
     What it will get wrong: a multi-part blow with a typed rider, and an attacker
     carrying `ignore resist`. Both make this read low rather than high, which is
@@ -1318,9 +1320,15 @@ def after_defences(world: Any, target: int, types: tuple[DamageType, ...],
     # side by side in this file's import block, where picking the wrong one is
     # an `AttributeError` at best and a silently empty answer at worst.
     from combat_engine.engine.components import Defences
+    from combat_engine.engine.query import takes_half
+    from combat_engine.engine.resolve import _mods
 
     if dmg <= 0:
         return 0.0
+    ctx = {"source": by, "target": target}
+    if takes_half(world, target, frozenset(types), ctx) and not (
+            by is not None and _mods(world, by, "ignore insubstantial", ctx)):
+        dmg /= 2
     d = world.get(target, Defences)
     if d is None:
         return dmg
@@ -1527,7 +1535,7 @@ def _against(world: Any, eid: int, ref: str, target: int,
             now = _at_once(world, eid, ref, arm)
             dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
-    return after_defences(world, target, row_types(ref), dmg)
+    return after_defences(world, target, row_types(ref), dmg, eid)
 
 
 @dataclass(frozen=True)
