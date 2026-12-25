@@ -50,6 +50,7 @@ spend is honest; a count that silently vanished was not.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
 from combat_engine.db import game, localisation
 
@@ -58,9 +59,12 @@ from combat_engine.db import game, localisation
 # the problem `cast_list` already solved for creature names, including the
 # `les` -> `l` fault that cost 45 of 400 names. A copied guard is the thing
 # that goes wrong in the copy, so this imports the one that is measured.
-from . import plain
+from . import plain, wear
 from .cast_list import _singulars
 from .line import Line, Thing
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Callable
 
 
 @lru_cache(maxsize=1)
@@ -106,7 +110,8 @@ def find(word: str) -> str:
     return ""
 
 
-def hand_over(sheets: list, grants: tuple) -> list[str]:
+def hand_over(sheets: list, grants: tuple,
+              give: Callable[[str, int], str]) -> list[Line]:
     """Put a scene's grants on the sheets. Returns what to print.
 
     **Round-robin from the first sheet, and the rule is printed rather than
@@ -116,13 +121,15 @@ def hand_over(sheets: list, grants: tuple) -> list[str]:
     save key, and giving everybody a copy would mint three items the page
     never printed.
 
+    `give` takes something to wear, and whose turn it is, and says who has it. #2156.
+
     An unresolvable word is **reported, not dropped**. That is the clamp
     rule this component already follows -- a silent cap reads as "covered
     everything" when it did not -- and it is the whole fault this issue was
     filed about, so swallowing it here would be the same bug one layer
     down.
     """
-    notes: list[str] = []
+    notes: list[Line] = []
     if not sheets:
         return notes
     at = 0
@@ -135,6 +142,13 @@ def hand_over(sheets: list, grants: tuple) -> list[str]:
                 f"The party is offered this, but the game has no such item, "
                 f"so nobody carries it: {grant.what}.",
             ))
+            continue
+        if wear.wearable(ref):
+            for _ in range(grant.count):
+                notes.append(Line(f"carried away: {ref}", "note",
+                                  give(ref, at % len(sheets)),
+                                  (Thing(ref, plain.item(ref), both=True),)))
+                at += 1
             continue
         for _ in range(grant.count):
             sheet = sheets[at % len(sheets)]

@@ -271,6 +271,7 @@ def main() -> int:
         # counted anywhere from 40 to 48 checks. A count that moves hides
         # both a skip and a failure -- one run in five failed here and the
         # next one passed, which is worse than either answer.
+        _check_top_bar(page, check)
         _restart(page, START_SEED, served)
         _play(page, check, problems, served, calls)
 
@@ -794,6 +795,138 @@ def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
                    page.locator("#over").inner_text())
 
 
+def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
+    """Between two scenes a player changes what their hero wears. #2156."""
+    base = page.url.split("/story.html")[0]
+    # A better thing for the neck for each of four heroes and a belt for the last. Then one
+    # that helps nobody here, which goes by turn and so to the first.
+    given = ["i1052", "i1077", "i1201", "i1225", "i1083", "i1029"]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "g", "party_level": 3, "party_size": 5, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+                 "npcs": [{"name": "Old Tom", "wants": "company"}],
+                 "grants": [{"what": ref} for ref in given]},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+        story = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={story}")
+        opens = page.locator(".hero-gear")
+        _became(page, lambda: page.locator("#advance").is_visible() and opens.count() == 5)
+        page.click("#advance")
+        while_asked = None
+        for _ in range(60):
+            if page.locator("#asking").is_visible():
+                while_asked = opens.count()
+                if page.locator("#end-scene").is_visible():
+                    page.click("#end-scene")
+                else:
+                    page.click("#listen")
+            elif opens.count() and page.locator("#rests").is_visible():
+                break
+            page.wait_for_timeout(250)
+        check.that(while_asked == 0 and opens.count() == 5,
+                   "each hero's gear can be opened between scenes, and not in one",
+                   f"{while_asked} {opens.count()}")
+        read = lambda slot: page.request.get(  # noqa: E731
+            f"{base}/api/story/{story}/heroes/{slot}/gear").json()
+        before = read(0)
+        box = page.locator("#gear")
+        neck, other = (box.locator(f'.gear-item[data-ref="{r}"]') for r in ("i1052", "i1029"))
+        worn = box.locator('.gear-place[data-place="neck"]')
+        old = next(p for p in before["places"] if p["id"] == "neck")
+        item = next(i for i in before["pack"] if i["ref"] == "i1052")
+        opens.first.click()
+        _became(page, lambda: neck.count() == 1)
+        words = neck.inner_text() if neck.count() else ""
+        now, then = item["goes"][0]["changes"]["Will"]
+        check.that(old["name"] in worn.inner_text() and f"Takes off {old['name']}." in words
+                   and f"Will {now} \u2192 {then}" in words and item["does"][0][:40] in words,
+                   "the pack says what an item does, takes off and changes", words[:300])
+        check.that(other.count() == 1 and other.locator("button").count() == 0
+                   and "fights with something else" in other.inner_text(),
+                   "one that cannot go on is there with the reason, and no button",
+                   box.inner_text()[-300:])
+        neck.get_by_role("button").click()
+        check.that(_became(page, lambda: item["name"] in worn.inner_text())
+                   and neck.count() == 0 and old["name"] in box.locator(".gear-pack").inner_text()
+                   and any(p["ref"] == "i1052" for p in read(0)["places"]),
+                   "put on, it changes places with what was worn", worn.inner_text()[:200])
+        worn.get_by_role("button").click()
+        check.that(_became(page, lambda: worn.inner_text().endswith("Nothing"))
+                   and neck.count() == 1,
+                   "taken off, it is back in the pack", worn.inner_text()[:200])
+        page.locator(".gear-close").click()
+        opens.nth(1).click()
+        _became(page, lambda: box.locator(".gear-note").count() == 1)
+        check.that(box.locator(".gear-item").count() > 0 and box.locator(".gear-act").count() == 0
+                   and "chooses their own" in box.locator(".gear-note").inner_text(),
+                   "a companion's gear is to be looked at", box.inner_text()[:200])
+        page.keyboard.press("Escape")
+        check.that(_became(page, lambda: not box.is_visible()), "and Escape shuts it")
+
+
+def _check_find(page, check: Checks) -> None:  # noqa: ANN001
+    """The player picks what a find is, where the book leaves it open. #2216."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "f", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}],
+                 # Enough for every hero to get at least one, the player's too.
+                 "treasure": {"finds": [{"level": 7, "of": ["weapon", "implement"],
+                                         "rarity": "Common", "count": 12}]}},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+        story = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={story}")
+        finds = page.locator("#finds button")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        none = finds.count()
+        page.click("#advance")
+        _became(page, lambda: finds.count() > 0, 15000)
+        read = lambda: page.request.get(f"{base}/api/story/{story}").json()  # noqa: E731
+        held = read()["finds"]
+        check.that(none == 0 and finds.count() == len(held) > 0
+                   and held[0]["says"] in finds.first.inner_text(),
+                   "what the party found and may pick stands between scenes", str(held))
+        if not held:
+            return
+        full = page.request.get(f"{base}/api/story/{story}/finds/0").json()
+        finds.first.click()
+        box = page.locator("#gear")
+        cards = box.locator(".gear-item")
+        shown = box.locator(".gear-item:visible")
+        _became(page, lambda: cards.count() > 0)
+        cannot = next(i for i in full["items"] if i["why_not"])
+        gone = box.locator(f'.gear-item[data-ref="{cannot["ref"]}"]')
+        check.that([c.get_attribute("data-ref") for c in cards.all()]
+                   == [i["ref"] for i in full["items"]]
+                   and "Better than what they use now" in cards.first.inner_text()
+                   and cannot["why_not"] in gone.inner_text()
+                   and gone.get_by_role("button").is_enabled(),
+                   "all it may be is there, the best first, with why one can't be used",
+                   cards.first.inner_text()[:300])
+        word = full["items"][-1]["name"]
+        box.get_by_role("searchbox").fill(word.upper())
+        some = _became(page, lambda: 0 < shown.count() < len(full["items"]))
+        box.get_by_role("searchbox").fill("zzzz")
+        check.that(some and _became(page, lambda: shown.count() == 0)
+                   and "Nothing here has that word" in box.inner_text(),
+                   "a word finds the ones that have it", str(shown.count()))
+        box.get_by_role("searchbox").fill("")
+        friend = full["heroes"][2]
+        box.get_by_role("combobox").select_option(str(friend["slot"]))
+        cards.first.get_by_role("button").click()
+        check.that(_became(page, lambda: not box.is_visible() and finds.count() == len(held) - 1)
+                   and f"{friend['name']} takes" in page.locator("#transcript").inner_text(),
+                   "one picked for a friend goes to them, and the page says so",
+                   box.inner_text()[:200] if box.is_visible() else str(finds.count()))
+
+
 def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks which door to take once a room is over. #1795."""
     base = page.url.split("/story.html")[0]
@@ -879,6 +1012,61 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: page.url.endswith(f"/hero.html?story={story}")),
                    "and one who makes a new hero is taken to the page for it",
                    f"{page.url} {sent}")
+        page.unroute_all(behavior="wait")
+
+        # Whether to bring one back, which is put in as well. #2201.
+        sent.clear()
+
+        def mourned(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append({"to": route.request.url.rsplit("/", 1)[1],
+                             **route.request.post_data_json})
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            now = answer.json() | {"asking": None}
+            if not sent or sent[-1]["to"] == "raise":
+                now["asking"] = {"slot": 0, "kind": "raise", "options": [
+                    {"name": "Bo", "by": "Ada", "price": 500, "purse": 800,
+                     "takes": "It takes a night.", "penalty": "Bo will be weak at first."}],
+                    "prompt": "Bo is dead. Bring them back to life?"}
+            else:
+                now |= {"raisable": [{"at": 4, "name": "Bo"}],
+                        "rests": [{"night": False, "why": ""}]}
+            route.fulfill(response=answer, json=now)
+
+        page.route(re.compile(rf"/api/story/{story}(/say|/raise)?$"), mourned)
+        page.goto(f"{base}/story.html?story={story}")
+        ways = page.locator("#choices .choice-button")
+        _became(page, lambda: ways.count() == 2)
+        box = page.locator("#choosing").inner_text()
+        check.that(all(w in box for w in (
+                       "Bo is dead", "Ada can do it", "500 of the party's 800 gold",
+                       "It takes a night.", "weak at first", "Not now")),
+                   "a player is asked whether to bring one of the dead back, and at what price",
+                   box)
+        ways.last.click()
+        again = page.locator("#rests button", has_text="Bring Bo back to life")
+        if _became(page, lambda: again.count() == 1):
+            again.click()
+        check.that(_became(page, lambda: ways.count() == 2) and sent == [
+                       {"to": "say", "pick": 1}, {"to": "raise", "at": 4}],
+                   "and one who says no can think again between scenes", str(sent))
+
+        # An answer the server will not have, then the game not answering at all. #2217.
+        says = re.compile(rf"/api/story/{story}/say$")
+        told = page.locator("#refused")
+        for how, words in ((lambda r: r.fulfill(status=409, json={"detail": "Bo is gone."}),
+                            "That did not work: Bo is gone."),
+                           (lambda r: r.abort(), "did not answer")):
+            page.route(says, how)
+            ways.last.click()
+            check.that(_became(page, lambda w=words: told.is_visible() and w in told.inner_text())
+                       and _became(page, lambda: ways.count() == 2 and ways.last.is_enabled()),
+                       f"an answer that fails is told, and can be given again ({words[-12:]})",
+                       f"{told.inner_text()} {ways.count()}")
+            page.unroute(says, how)
+        ways.last.click()
+        check.that(_became(page, lambda: again.count() == 1 and not told.is_visible()),
+                   "and once one is taken the words are gone", told.inner_text())
         page.unroute_all(behavior="wait")
         page.goto(f"{base}/story.html?story={story}")
 
@@ -1092,7 +1280,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     page.route(where, hurt)
     want = ["5 of 30 hit points, 1 healing surge, 2 items", "dead",
             "unhurt, all healing surges"]
-    says = page.locator("#party-line .hero > span:last-child")
+    says = page.locator("#party-line .hero-says")
     check.that(_became(page, lambda: says.all_inner_texts()[:3] == want),
                "each hero's line says how they are in words", str(says.all_inner_texts()))
     page.unroute(where)
@@ -1113,6 +1301,8 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_own_fight(page, check)
     _check_gate(page, check)
     _check_puzzle(page, check)
+    _check_gear(page, check)
+    _check_find(page, check)
     _check_doors(page, check)
     for look in (_check_ending, _check_tries):
         _open_story(page, page.url.split("/story.html")[0])
@@ -2720,7 +2910,7 @@ ANIM_SEED = 4
 #: cannot show going wrong.
 DICE_SEED = 14
 #: A trap goes off in its first turns: an attack with no mini behind it.
-SPRUNG_SEED = 1
+SPRUNG_SEED = 2
 
 
 def _set_speed(page, name: str) -> None:  # noqa: ANN001
@@ -3634,6 +3824,12 @@ def _point_until(page, wanted: set[str]):  # noqa: ANN001, ANN202
     return None
 
 
+def _check_top_bar(page, check: Checks) -> None:  # noqa: ANN001
+    """The settings button is an icon and no wider: a panel elsewhere once shared its class."""
+    wide = page.locator("#settings-btn").bounding_box()["width"]
+    check.that(0 < wide < 45, "the settings button is as small as its icon", f"{wide:.0f} px")
+
+
 def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """Pick a hero's clothes and see the mini on the table change. #1878."""
     _restart(page, START_SEED, served)
@@ -4440,7 +4636,9 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         check.skip("a creature's turn is walked out on the table, not jumped",
                    "nobody moved in four turns")
     told = page.locator("#log .narration").all_inner_texts()
-    opening = next((i for i, line in enumerate(told) if line.endswith(" turn")), len(told))
+    # A turn's line may go on to say what ends with it.
+    opening = next((i for i, line in enumerate(told)
+                    if re.match(r"[^,:]+'s turn(,|$)", line)), len(told))
     check.that(0 < opening < 10, "the log opens with what happened, not a list of traits",
                f"{opening} lines before the first turn: {told[:4]}")
     if sprung:

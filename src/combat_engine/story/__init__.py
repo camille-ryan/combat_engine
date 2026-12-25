@@ -434,6 +434,13 @@ class Sheet:
     #: the party, which is why it lives with the wear rather than with the
     #: request.
     carried: dict[str, int] = field(default_factory=dict)
+    #: Of what is carried, by ref: the `plus` it has, and which of its powers
+    #: were `used` before it was taken off. `wear` keeps it. #2156.
+    packed: dict[str, dict] = field(default_factory=dict)
+    #: Milestones left of the -1 a hero has who came back from the dead. #2201.
+    weak: int = 0
+    #: How many magic items this hero was given, so that nobody gets them all.
+    finds: int = 0
     #: One-use items `chargen` **dealt** this character, `ref -> count`.
     #: Camille's ruling on `#1233`: two per generated character, random
     #: from any consumable.
@@ -658,18 +665,18 @@ class Sheet:
                 self.surges = max(0, self.surges + surges)
 
     def fit_out(self, seed: int) -> None:
-        """Deal the magic items a hero who has none should have, and keep them. #2213.
+        """Deal magic items for every place that is empty, and keep them. #2213.
 
-        At level 1 there are none to deal. A hero who left it with an empty kit
-        was dealt a new one by every fight.
+        For a hero who has just left level 1, where there are none to deal. With
+        an empty kit they were dealt a new one by every fight.
         """
-        if self.kit:
-            return
         from dataclasses import asdict
         from random import Random
 
-        self.kit = [asdict(one) for one in chargen.treasure(
-            self.character, Random(f"{seed}:{self.cls}:gear"))]
+        worn = {k["slot"] for k in self.kit}
+        self.kit = [*self.kit, *(asdict(one) for one in chargen.treasure(
+            self.character, Random(f"{seed}:{self.cls}:gear"))
+            if one.slot not in worn)]
 
     @property
     def character(self) -> chargen.Character:
@@ -1108,6 +1115,8 @@ class Party:
             sheet.vestiges_used.clear()
             if extended:
                 sheet.spent = dict.fromkeys(sheet.kept_back, 0)
+                for held in sheet.packed.values():
+                    held["used"] = {}
                 sheet.per_day.clear()
                 # *"When you next take an extended rest, the effect
                 # ends."* The extended fork is the whole of that clause --
@@ -1167,11 +1176,12 @@ class Party:
                 continue
             sheet.failures = 0
             sheet.stable = False
-            for ref in list(sheet.spent):
-                row = get(ref)
-                if ref not in sheet.kept_back and (
-                        row is None or row.usage is not Usage.DAILY):
-                    del sheet.spent[ref]
+            for spent in (sheet.spent, *(h["used"] for h in sheet.packed.values())):
+                for ref in list(spent):
+                    row = get(ref)
+                    if ref not in sheet.kept_back and (
+                            row is None or row.usage is not Usage.DAILY):
+                        del spent[ref]
             sheet.heal()
             sheet.stabilise()
 
@@ -1262,9 +1272,14 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
     dying character is a thing the player has to know: it is the difference
     between a fight at four and a fight at three and a body.
     """
-    from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.components import ActionPoints, Health, Mod, Mods, Powers
     from combat_engine.engine.events import RoundStart
 
+    from .raising import WEAK_AT
+
+    if sheet.weak:
+        mods = world.get(eid, Mods) or world.add(eid, Mods())
+        mods.items += [Mod(what, -1, label="back from the dead") for what in WEAK_AT]
     said = ""
     health = world.get(eid, Health)
     if health is not None:
