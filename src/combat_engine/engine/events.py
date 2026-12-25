@@ -1037,6 +1037,9 @@ class DamageApplied(Event):
     #: reduces the damage" reads and what `absorbed` was being misread
     #: for. Zero is the ordinary blow, so it stays out of the log line.
     resisted: int = 0
+    #: What the blow was before an insubstantial target took half of it. Zero when it
+    #: was not halved. Resistance comes off afterwards, so `amount` may be less. #2210.
+    halved: int = 0
 
     def types(self) -> tuple[DamageType, ...]:
         """Every type this blow was, whether it was one or several."""

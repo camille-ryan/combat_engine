@@ -644,6 +644,138 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.evaluate("localStorage.removeItem('dnd4e.death')")
 
 
+def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
+    """A gate across a room is a gate, not somebody standing there. #2053, #2208."""
+    base = page.url.split("/story.html")[0]
+    end = page.locator("button:visible:enabled", has_text="End turn")
+
+    def gated(tmp: str, hp: int, foes: int) -> str:
+        """A fight with a gate in it, on the 3D table at the player's first turn."""
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "g", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+                "xp": 2000, "foes": [{"count": foes, "name": "zz first", "role": "brute",
+                                      "level": 3}],
+                "room": {"width": 16, "height": 12, "kind": "gated"},
+                "bars": {"what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
+                         "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
+                         "broken": "The gate comes down."}}]}))
+        made = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "fights": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={made}")
+        offer = page.locator("#choices button", has_text="Play the fight")
+        on = page.locator("#advance")
+        for _ in range(60):
+            if offer.count():
+                break
+            if on.is_visible() and on.is_enabled():
+                on.click()
+            page.wait_for_timeout(250)
+        offer.click()
+        page.wait_for_url("**fight=*")
+        page.locator("#tabletop").check()
+        _set_speed(page, "instant")
+        _became(page, lambda: end.count() > 0 and "barriers" in _table(page), 30000)
+        return page.url.split("fight=")[1].split("&")[0]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fight = gated(tmp, 900, 3)
+        now = page.request.get(f"{base}/api/encounter/{fight}").json()
+        gate = next((a for a in now["actors"] if a["mini"]["shape"] == "gate"), None)
+        chips = [c.get_attribute("data-actor") for c in page.locator("#order .unit").all()]
+        check.that(gate is not None and len(gate["squares"]) == 3
+                   and _table(page).get("barriers") == gate["id"]
+                   and int(_table(page)["stands"]) == len(now["actors"]) - 1,
+                   "a gate stands across its gap, and is no mini", str(_table(page))[:300])
+        check.that(gate is not None and gate["id"] not in chips
+                   and len(chips) == len(now["actors"]) - 1,
+                   "and has no place in the turn order", str(chips))
+        page.locator("#tabletop").uncheck()
+
+        fight = gated(tmp, 1, 6)
+        log = page.locator("#log")
+
+        def fell() -> bool:
+            asked = page.request.get(f"{base}/api/encounter/{fight}").json()
+            if all(a["mini"]["shape"] != "gate" for a in asked["actors"]):
+                return True
+            if asked["pending"]:
+                page.request.post(f"{base}/api/encounter/{fight}/decide", data={
+                    "actor_id": asked["pending"]["chooser"], "answer_index": 0})
+            elif end.count():
+                end.first.click()
+            return False
+
+        broke = _became(page, fell, 60000)
+        check.that(broke and _became(page, lambda: _table(page).get("barriers") == ""
+                                     and "gate breaks" in log.inner_text(), 20000)
+                   and not re.search("gate (dies|is (dead|dying|prone|unconscious))",
+                                     log.inner_text()),
+                   "a gate that is broken is gone from the table, and the log says it broke",
+                   f"{broke} {_table(page).get('barriers')} {log.inner_text()[-300:]}")
+        page.locator("#tabletop").uncheck()
+        page.goto(f"{base}/story.html")
+
+
+def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
+    """A puzzle stays in sight and can be given up on, and a night too many loses the
+    adventure once the player has been warned. #2206, #2207."""
+    base = page.url.split("/story.html")[0]
+    asks = "First comes the one who never sleeps. In which order do you touch them?"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "z", "party_level": 1, "party_size": 4, "start": "p",
+            "deadlines": [{"after": ["p"], "until": "z", "nights": 0,
+                           "says": "Be there before nightfall.",
+                           "warns": "If you sleep now you will be too late.",
+                           "lost": "By morning it is done."}],
+            "scenes": [
+                {"id": "p", "kind": "puzzle", "name": "P", "exits": ["q"], "sets": "Statues.",
+                 "puzzle": {"prompt": asks, "answers": ["river stone wind"], "tries": 4}},
+                {"id": "q", "kind": "roleplay", "name": "Q", "exits": ["z"]},
+                {"id": "z", "kind": "roleplay", "name": "Z", "exits": []}]}))
+        made = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={made}")
+        prompt, give = page.locator("#asking-prompt"), page.locator("#give-up")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        page.click("#advance")
+        first = _became(page, give.is_visible, 20000) and prompt.inner_text()
+        page.fill("#speech", "wind stone river")
+        page.click("#send")
+        check.that(_became(page, lambda: give.is_visible() and prompt.inner_text() == asks)
+                   and first == "What is your answer?"
+                   and page.locator("#listen").is_hidden(),
+                   "a puzzle is still in sight after a wrong answer",
+                   f"{first!r} then {prompt.inner_text()!r}")
+        if give.is_visible():
+            give.click()
+        night = page.locator("#rests button", has_text="Sleep")
+        moved = _became(page, lambda: night.count() == 1 and night.is_enabled())
+        tries = page.locator(".line", has_text="is not it").count()
+        check.that(moved and tries == 1, "giving up ends it there", f"{moved} {tries}")
+        if not moved:
+            return
+        night.click()
+        warned = page.locator(".line", has_text="too late")
+        again = _became(page, lambda: warned.count() == 1 and night.is_visible()
+                        and night.is_enabled())
+        check.that(again and page.locator("#over").is_hidden(),
+                   "a night too many is warned of, and can be asked for again")
+        if not again:
+            return
+        night.click()
+        check.that(_became(page, lambda: page.locator("#over").inner_text()
+                           == "Time ran out. The adventure is over.")
+                   and page.locator("#advance").is_hidden()
+                   and page.locator("#rests").is_hidden()
+                   and page.locator("#next").is_hidden(),
+                   "and slept all the same, the adventure is over and the page says why",
+                   page.locator("#over").inner_text())
+
+
 def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks which door to take once a room is over. #1795."""
     base = page.url.split("/story.html")[0]
@@ -949,6 +1081,8 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
                "there is no going on while a scene is being played")
     page.unroute(working)
     _check_own_fight(page, check)
+    _check_gate(page, check)
+    _check_puzzle(page, check)
     _check_doors(page, check)
     for look in (_check_ending, _check_tries):
         _open_story(page, page.url.split("/story.html")[0])

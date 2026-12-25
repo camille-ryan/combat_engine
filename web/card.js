@@ -13,6 +13,7 @@
 // that would catch two enemies from a square you are not standing on is
 // computed in `engine/actions.py` and merely printed here.
 
+import { standsStill } from "./coords.js";
 import { clear, div } from "./dom.js";
 
 // How far the card sits from the pointer, and how close it may get to the
@@ -110,7 +111,9 @@ export function creatureCard(a, names = (t) => t) {
   const rank = a.rank && a.rank !== "standard" ? ` (${a.rank})` : "";
   // A creature with no role sends null, one way, for all three spellings the
   // books use — so there is nothing to work around here any more (#340).
-  card.appendChild(div("card-lead", `${sentence([`Level ${a.level ?? "?"}`, a.calling || a.role])}${rank}`));
+  const still = standsStill(a);
+  card.appendChild(div("card-lead", still ? "In the way until it breaks"
+    : `${sentence([`Level ${a.level ?? "?"}`, a.calling || a.role])}${rank}`));
 
   const kind = sentence([a.origin, a.mtype]);
   const sub = a.subtypes ? ` (${a.subtypes})` : "";
@@ -131,6 +134,7 @@ export function creatureCard(a, names = (t) => t) {
     defs.appendChild(cell);
   }
   card.appendChild(defs);
+  if (still) return card;
 
   // Healing surges, for anybody who has any (#338). Monsters have none, so
   // the row is absent on them rather than reading "Surges 0" on every bandit.

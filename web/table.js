@@ -30,6 +30,7 @@ import {
   squaresToWorld,
   worldDelta,
   worldToSquare,
+  standsStill,
 } from "./coords.js";
 import { countersFor, paintCounter } from "./counters.js";
 import { hasDie, makeDie, paintDie } from "./dice.js";
@@ -407,6 +408,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     const look = new THREE.Raycaster();
     ground.updateMatrixWorld();
     for (const s of stands.values()) {
+      if (s.still) continue;
       for (const up of [0.1, 0.4, 0.75]) {
         for (const across of [-0.7, 0, 0.7]) {
           const spot = s.root.position.clone().addScaledVector(side, across * s.radius);
@@ -478,13 +480,14 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
    * but the bottom of its base.
    */
   function yawOf(s) {
+    if (s.still) return 0;
     if (s.down) return view.yaw + (s.lean > 0 ? -1 : 1) * (Math.PI / 2) + s.lean * 0.6;
     const right = s.face.x * Math.cos(view.yaw) - s.face.z * Math.sin(view.yaw);
     return view.yaw + (right >= 0 ? 0 : Math.PI) + s.lean;
   }
 
   function faceTo(s, dx, dz, ms = 0) {
-    if ((!dx && !dz) || s.down) return Promise.resolve();
+    if ((!dx && !dz) || s.down || s.still) return Promise.resolve();
     s.face = { x: dx, z: dz };
     const from = s.yaw.rotation.y;
     const by = yawOf(s) - from;
@@ -502,6 +505,59 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       prints.set(key, { key, face: keep(textureOf(face)), blank: keep(textureOf(blank)) });
     }
     return prints.get(key);
+  }
+
+  /**
+   * A gate, or a wall that can be hit: no figure and no base, only the thing itself across
+   * its squares and a bar on top for its hit points. A wall's bricks are on the ground
+   * already. It answers to all a mini does, but stands still, and sinks when it breaks.
+   */
+  function makeBarrier(actor, at) {
+    const gate = actor.mini.shape === "gate";
+    const spots = actor.squares.map((sq) => squaresToWorld([sq]));
+    const [x, y] = actor.squares[0];
+    const beside = walls.some(([a, b]) => a === x && Math.abs(b - y) === 1);
+    const deep = spots.some((p) => p.z !== spots[0].z) || (spots.length === 1 && beside);
+    const long = spots.length;
+    const solid = walls.some(([a, b]) => a === x && b === y);
+    const tall = gate ? 1.05 : solid ? 0.92 : 0.1;
+    const root = new THREE.Group();
+    const yaw = new THREE.Group();
+    const tip = new THREE.Group();
+    // Built along x, then turned the way it runs.
+    const run = new THREE.Group();
+    run.rotation.y = deep ? Math.PI / 2 : 0;
+    root.add(yaw);
+    yaw.add(tip);
+    tip.add(run);
+    const put = (shape, material, px, py) => {
+      const mesh = new THREE.Mesh(shape, material);
+      mesh.position.set(px, py, 0);
+      mesh.castShadow = mesh.receiveShadow = true;
+      run.add(mesh);
+      return mesh;
+    };
+    if (gate) {
+      const iron = new THREE.MeshStandardMaterial({ color: "#6d737c", roughness: 0.5, metalness: 0.35 });
+      const rod = new THREE.CylinderGeometry(0.035, 0.035, tall, 8);
+      for (let i = 0; i < long * 5; i++) put(rod, iron, (i + 0.5) / 5 - long / 2, tall / 2);
+      for (const up of [0.2, 0.6, 1]) put(new THREE.BoxGeometry(long, 0.06, 0.09), iron, 0, up);
+    }
+    put(new THREE.BoxGeometry(long * 0.94, 0.05, 0.16), new THREE.MeshStandardMaterial({ color: "#1d1a1c" }), 0, tall + 0.05);
+    const health = put(new THREE.BoxGeometry(1, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: SIDE[actor.side] || SIDE.npc }), 0, tall + 0.08);
+    const glow = new THREE.Group();
+    const tray = new THREE.Group();
+    root.add(glow, tray);
+    root.traverse((o) => {
+      o.userData.actor = actor.id;
+    });
+    scene.add(root);
+    return {
+      id: actor.id, root, yaw, tip, glow, tray, health, tall, long, still: true,
+      card: new THREE.Group(), counters: [], radius: at.span / 2, span: at.span,
+      size: actor.size, over: actor.squares.join(";"), flat: 0, lean: 0,
+      face: { x: 1, z: 0 }, down: false, print: "", full: 1,
+    };
   }
 
   function makeStand(actor, span) {
@@ -588,6 +644,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   }
 
   function dress(s, actor) {
+    if (s.still) return;
     const print = printOf(actor);
     if (s.print === print.key) return;
     s.print = print.key;
@@ -628,6 +685,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   /** The coloured part of the ring is the hit points left. */
   function setHealth(s, hp) {
     const part = Math.max(0, Math.min(1, hp / s.full));
+    if (s.still) {
+      const wide = s.long * 0.92;
+      s.health.visible = part > 0;
+      s.health.scale.x = Math.max(0.0001, wide * part);
+      s.health.position.x = (wide * (part - 1)) / 2;
+      return;
+    }
     s.health.geometry.dispose();
     s.health.geometry = new THREE.RingGeometry(
       s.radius * 0.7, s.radius * 0.93, 48, 1, Math.PI / 2, Math.max(0.0001, part * Math.PI * 2),
@@ -638,6 +702,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   function tipTo(s, down, ms) {
     if (s.down === down) return Promise.resolve();
     s.down = down;
+    if (s.still) {
+      const was = s.tip.position.y;
+      const to = down ? -s.tall - 0.4 : 0;
+      return tween(ms, (t) => {
+        s.tip.position.y = was + (to - was) * t;
+      });
+    }
     const from = s.tip.rotation.x;
     const to = down ? -s.flat : 0;
     const spun = s.yaw.rotation.y;
@@ -660,7 +731,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
   /** Lift one mini a little, so it can be found from the turn order. Null for none. */
   function peek(id) {
-    for (const s of stands.values()) s.tip.position.y = s.id === id ? 0.35 : 0;
+    for (const s of stands.values()) if (!s.still) s.tip.position.y = s.id === id ? 0.35 : 0;
     draw();
   }
 
@@ -849,7 +920,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   let actors = new Map();
 
   function report() {
-    host.dataset.stands = String(stands.size);
+    host.dataset.stands = String([...stands.values()].filter((s) => !s.still).length);
+    host.dataset.barriers = [...stands.values()].filter((s) => s.still && !s.down).map((s) => s.id).join(" ");
     host.dataset.down = String([...stands.values()].filter((s) => s.down).length);
     host.dataset.where = [...stands.values()]
       .map((s) => `${s.id}:${s.root.position.x},${s.root.position.z}`)
@@ -878,12 +950,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     for (const actor of actors.values()) {
       const at = squaresToWorld(actor.squares && actor.squares.length ? actor.squares : [actor.square]);
       let s = stands.get(actor.id);
-      if (s && (s.span !== at.span || s.size !== actor.size)) {
+      const still = standsStill(actor);
+      if (s && (s.span !== at.span || s.size !== actor.size || (still && s.over !== actor.squares.join(";")))) {
         throwAway(s.root);
         s = null;
       }
       if (!s) {
-        s = makeStand(actor, at.span);
+        s = still ? makeBarrier(actor, at) : makeStand(actor, at.span);
         stands.set(actor.id, s);
         s.yaw.rotation.y = yawOf(s);
       }
@@ -894,7 +967,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       lay(s, countersFor(actor));
       const out = actor.dead || actor.hp <= 0;
       fade(s, out);
-      tipTo(s, out || (actor.conditions || []).includes("prone"), 0);
+      tipTo(s, out || (!s.still && (actor.conditions || []).includes("prone")), 0);
       s.glow.visible = Boolean(actor.is_current) && !out;
     }
     report();
@@ -906,8 +979,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
   const above = (s) => (s.down ? 0.7 : s.tall + 0.25);
 
-  function say(s, text, colour, ms) {
-    write(text, colour, s.root.position, above(s), 0.7, ms * 5);
+  function say(s, text, colour, ms, up = 0) {
+    write(text, colour, s.root.position, above(s) + up, 0.7, ms * 5);
   }
 
   /** Words in the air over a spot, rising by `rise` and then fading. */
@@ -1158,7 +1231,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
             break;
           case "damage_taken":
             if (foe && data.amount) {
-              say(foe, `-${data.amount}`, "#ff6a5a", ms);
+              // Why it did less is wide, and goes over the sum that lies beside the dice.
+              if (data.less) say(foe, `-${data.amount}, ${data.less}`, "#ff6a5a", ms, 1);
+              else say(foe, `-${data.amount}`, "#ff6a5a", ms);
               if (data.hp !== undefined) setHealth(foe, data.hp);
               await tween(ms * 1.6, () => {});
             }
@@ -1185,7 +1260,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
             }
             break;
           case "condition_applied":
-            if (foe && data.condition === "prone") await tipTo(foe, true, ms * 2);
+            if (foe && !foe.still && data.condition === "prone") await tipTo(foe, true, ms * 2);
             else if (foe) await suffer(foe, ev.target, data.condition, ms);
             break;
           default:
@@ -1212,7 +1287,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     for (const hit of ray.intersectObjects([...[...stands.values()].map((s) => s.root), overlay], true)) {
       const { actor, zone, thing } = hit.object.userData;
       // The card is wider than the figure printed on it.
-      if (actor && hit.object.parent.children.length === 5 && Math.abs(hit.uv.x - 0.5) > 0.32) continue;
+      if (actor && hit.object.userData.printed !== undefined && Math.abs(hit.uv.x - 0.5) > 0.32) continue;
       if (actor) return { actor: actors.get(actor) };
       if (zone) return { zone };
       if (thing) return { thing };

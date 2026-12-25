@@ -105178,7 +105178,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         first, last = (kinds_of.index("told"),
                        len(kinds_of) - 1 - kinds_of[::-1].index("told")) if heard else (0, 0)
         out.that(any("gate" in h for h in heard) and len(heard) == len(fight.told)
-                 and "encounter_event" in kinds_of[first:last],
+                 and "encounter_event" in kinds_of[:first]
+                 and "encounter_event" in kinds_of[last:],
                  "the board's log has the story's lines, once each, among the blows",
                  f"{heard} {first} {last} {len(kinds_of)}")
 
@@ -151778,6 +151779,73 @@ def a_resist_line_prints_more_than_types_of_damage(out: Result) -> None:
         out.that(got == want, f"{ref}: {why}", f"{got} of 40 each")
 
 
+def the_log_says_why_a_blow_did_less(out: Result) -> None:
+    """A blow an insubstantial creature takes half of, or a resistance eats into, is told
+    with its reason, and never with a sum that does not add up. #2210."""
+    from types import SimpleNamespace
+
+    from combat_engine import chargen
+    from combat_engine.api import render
+    from combat_engine.api.wire import Wire
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import DamageType as T
+
+    def told(ref: str, *blows: int, resist: int = 0, temp: int = 0, weak: int = 0,
+             **how: Any) -> tuple[str, list[str]]:
+        """The log's line for these blows, and what the table says over each."""
+        world = World(Grid(20, 20), Rng(1), Bus())
+        foe = loader.spawn(world, ref, (5, 5))
+        hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (9, 9))
+        health = world.need(foe, Health)
+        health.max_hp = health.hp = 4000
+        health.temp = temp
+        if weak:
+            world.need(foe, Defences).vulnerable[T.UNTYPED] = weak
+        if resist:
+            Cast(world=world, me=foe, ref="drivers:shell").resist(
+                resist, T.UNTYPED, until=When.ENCOUNTER)
+        since = len(world.bus.log)
+        for blow in blows:
+            deal_damage(world, hero, foe, blow, T.UNTYPED, **how)
+        page: Any = SimpleNamespace(world=world, wire=Wire.of(world))
+        landed = [e for e in world.bus.log[since:] if isinstance(e, DamageApplied)]
+        line = render.narrate_span(page, [*landed])
+        return (line[line.index("takes"):] if "takes" in line else line,
+                [render.event_dto(page, e).data.get("less", "") for e in landed])
+
+    # m3436 is insubstantial, m884 has resist 5 to everything, m1063 has neither.
+    for ref, blows, more, line, over, what in (
+        ("m3436", (9,), {}, "takes 4 (half of 9: insubstantial)",
+         ["half of 9: insubstantial"], "half of a blow is told with the whole"),
+        ("m3436", (40,), {"resist": 5}, "takes 15 (halved: insubstantial, 5 resisted)",
+         ["halved: insubstantial, 5 resisted"], "with a resistance as well, both are named"),
+        ("m3436", (40,), {"resist": 5, "weak": 5},
+         "takes 20 (halved: insubstantial, 5 resisted)",
+         ["halved: insubstantial, 5 resisted"], "even when a weakness makes up for it"),
+        ("m3436", (40,), {"temp": 5}, "takes 15 (halved: insubstantial)",
+         ["halved: insubstantial"], "with temporary hit points gone too, no sum is told"),
+        ("m3436", (40,), {"unpreventable": True}, "takes 40", [""],
+         "what cannot be reduced is not said to be"),
+        ("m884", (40,), {}, "takes 35 (5 resisted)", ["5 resisted"],
+         "a resistance alone is named"),
+        ("m3436", (9, 7), {}, "takes 7 (each halved: insubstantial)",
+         ["half of 9: insubstantial", "half of 7: insubstantial"],
+         "two halved blows in one line are told with no sum, and each on the table with its own"),
+        ("m884", (40, 9), {}, "takes 39", ["5 resisted", "5 resisted"],
+         "and two resisted ones are told as before"),
+        ("m1063", (40,), {}, "takes 40", [""], "an ordinary blow is told as before"),
+    ):
+        got = told(ref, *blows, **more)
+        out.that(got == (line, over), what, f"{got}")
+
+
 def a_dying_ally_can_be_stabilised_with_a_heal_check(out: Result) -> None:
     """The printed DC 15 Heal check, and the state it sets. #1074.
 
@@ -153459,14 +153527,14 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     out.that(thought == want and board.best(run_mod._CLUE_SKILLS[0]) != 0,
              "a hint is thought up by whoever is best at it", f"{thought}, {want}")
 
-    def refused(**over: Any) -> bool:
+    def unfit(**over: Any) -> bool:
         try:
             turns([], **over)
         except mod.ModuleError:
             return True
         return False
-    out.that(all((refused(orders=[]), refused(orders=[[["a"]]]), refused(orders=[["a", "b"]]),
-                  refused(orders=[[["a"], []]]), refused(worth="no"))),
+    out.that(all((unfit(orders=[]), unfit(orders=[[["a"]]]), unfit(orders=[["a", "b"]]),
+                  unfit(orders=[[["a"], []]]), unfit(worth="no"))),
              "an order of one step, or a step with no words, is refused", "")
 
 
@@ -194281,6 +194349,10 @@ DRIVERS = {
     "resist_line": (
         a_resist_line_prints_more_than_types_of_damage,
         "resist all, variable and insubstantial are laid as the line prints them (#2202)",
+    ),
+    "why_less": (
+        the_log_says_why_a_blow_did_less,
+        "the log and the table say why a blow did less than was rolled (#2210)",
     ),
     "stabilise": (
         a_dying_ally_can_be_stabilised_with_a_heal_check,

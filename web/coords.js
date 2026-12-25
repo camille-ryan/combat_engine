@@ -115,6 +115,11 @@ export function squaresToWorld(squares) {
   return { x: left + wide / 2, z: top + deep / 2, span: Math.min(wide, deep) };
 }
 
+/** A gate or a wall: it can be hit, but it is no creature and takes no turn. */
+export function standsStill(actor) {
+  return ["gate", "wall"].includes(actor.mini?.shape);
+}
+
 /** The squares that are on the board. An aura is sent whole, edge or no edge. */
 export function onBoard(squares, { width, height }) {
   return squares.filter(([x, y]) => x >= 0 && y >= 0 && x < width && y < height);

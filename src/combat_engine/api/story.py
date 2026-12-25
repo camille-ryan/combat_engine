@@ -473,8 +473,9 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     going_on: list[Any] = []
 
     def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
+        at = story.module.scenes.get(scene)
         said = going_on.pop() if going_on else story.gate.ask_free(
-            actor.slot, "say", situation)
+            actor.slot, "puzzle" if at and at.kind == "puzzle" else "say", situation)
         if isinstance(said, dict):
             return str(said.get("speech", "")), str(said.get("doing", ""))
         return str(said), ""
@@ -584,6 +585,8 @@ def rest(story: Story, *, night: bool) -> None:
     def body() -> None:
         for line in run_mod.rest(story.campaign, story.module, night=night).lines:
             story.seen(line, story.campaign.scene or "")
+        # One night too many can lose the adventure. #2206.
+        story.over = story.over or bool(story.campaign.ended)
         keep(story)
 
     story.gate.run(body)
@@ -692,7 +695,8 @@ def state(story: Story) -> dict[str, Any]:
         "outcome": story.outcome,
         "over": story.over,
         # `module` when it was played to its end, `wiped` when the party died, `hero`
-        # when the player's own hero did. Only the first can play on.
+        # when the player's own hero did, `late` when time ran out. Only the first can
+        # play on.
         "ended": story.campaign.ended,
         "level": _level(story),
         "god": story.god,
@@ -713,7 +717,8 @@ def state(story: Story) -> dict[str, Any]:
              # here instead, `tell` for a plain one, `choose` for
              # one of `options`, `hero` to make somebody, `level` to pick what
              # hero `slot` gains, `try` for one of a skill challenge's `options`,
-             # `heir` for whom to play now that their hero is dead,
+             # `heir` for whom to play now that their hero is dead, `puzzle` for a
+             # typed answer to `prompt`,
              # `door` for the way out of a room, `back` when it is in another one.
              "kind": question.kind, "options": question.options}
             if question else None
