@@ -148688,6 +148688,21 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "where winning a fight ends it, the night is a good one; and nobody is "
         "advised to sleep in a bad place", f"{fine_.outcome} {drained(c)}",
     )
+    # A foe talked round is no more trouble at night than one beaten. #2237.
+    after = {}
+    for ending in ("won", "lost"):
+        m, c = start([
+            {"id": "t0", "kind": "skill_challenge", "complexity": 1, "exits": ["f2"],
+             "on_failure": "f1", "primary": ["arcana"]},
+            fight(1, "f2", no_night="x", night_after=["f1"]),
+            fight(2, "", no_night="They will find you.", night_after=["f1"])])
+        c.visited.append("f2")
+        c.scene = "f2"
+        run_mod.reward(c, m, m.scenes["t0"], run_mod.Step(
+            scene=m.scenes["t0"], outcome=ending))
+        after[ending] = run_mod.why_not_rest(c, m, night=True)
+    out.that(not after["won"] and after["lost"] == "They will find you.",
+             "a won talk ends the bother as the fight behind it would", f"{after}")
     for bad, why in (({"night_costs": 2}, "needs no_night"),
                      ({"no_night": "x", "night_costs": -1}, "how many"),
                      ({"no_night": "x", "night_costs": True}, "how many")):

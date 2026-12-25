@@ -3844,6 +3844,10 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     if (scene.kind == "combat" and made.outcome == "won"
             and scene.id not in campaign.won):
         campaign.won.append(scene.id)
+    if (scene.kind == "skill_challenge" and made.outcome == "won"
+            and scene.on_failure and scene.on_failure not in campaign.won):
+        # Talked round is as good as beaten, for a night that waits on it. #2237.
+        campaign.won.append(scene.on_failure)
     level = scene.level or module.party_level
     earned: list[xp_mod.Award] = []
 
