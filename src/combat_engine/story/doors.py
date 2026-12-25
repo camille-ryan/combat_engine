@@ -9,7 +9,7 @@ plays the book's own order.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -32,6 +32,8 @@ class Door:
     #: Rooms that have to be done before it opens: the page's keys. Shut, it
     #: is not offered.
     needs: tuple[str, ...] = ()
+    #: Filled in by `ways`: this one is in a room further back, not here.
+    back: bool = False
 
 
 #: Asked once a room is over and there is more than one way to go. Answers
@@ -89,7 +91,8 @@ def ways(
         if sid in joined and sid in seen:
             for door in scenes[sid].doors:
                 if door.to not in seen and seen.issuperset(door.needs):
-                    found.setdefault(door.to, door)
+                    found.setdefault(
+                        door.to, replace(door, back=sid != scene.id))
 
     # A room no door has led to yet is not where to go while a room before it
     # is waiting: a party back from town early has not found the stair down.
