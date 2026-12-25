@@ -138829,10 +138829,11 @@ def the_party_finds_what_the_book_prints(out: Result) -> None:
     camp = run_mod.begin(things, seed=3)
     step = after(things, camp, "a", "")
     held = [dict(s.carried) for s in camp.party.sheets]
-    levels = [tr.price(r, n)[0] for h, n in zip(held, (0, 3, 2), strict=False)
-              for r in h]
-    out.that(held[0] == {ref: 1} and [sum(h.values()) for h in held]
-             == [1, 1, 1, 0] and levels[1:] == [3, 2],
+    # In the page's order, as the players are told. Who gets which is by whom it fits.
+    got = [ln.things[0].ref for ln in step.lines if getattr(ln, "things", ())]
+    levels = [tr.price(r, n)[0] for r, n in zip(got, (2, 3, 2), strict=False)]
+    out.that(got[:1] == [ref] and sorted(sum(h.values()) for h in held) == [0, 1, 1, 1]
+             and {r for h in held for r in h} == set(got) and levels == [2, 3, 2],
              "a named item is that item, a level alone is one of that level, "
              "and one we do not have is swapped for its level. One each, and "
              "a conversation may hold them", f"{held}, {levels}")
@@ -138847,8 +138848,7 @@ def the_party_finds_what_the_book_prints(out: Result) -> None:
     out.that(len(kinds) > 4 and not kinds & {
         "Consumable", "Alchemical Item", "Ammunition"},
         "an item drawn by level is one to keep, never a potion", f"{kinds}")
-    worth = sum(tr.price(r, n)[1] for h, n in zip(held, (0, 3, 2), strict=False)
-                for r in h)
+    worth = sum(tr.price(r, n)[1] for r, n in zip(got, (2, 3, 2), strict=False))
     out.that(camp.found == worth > 0, "items count at what they cost",
              f"{camp.found} against {worth}")
 
@@ -143566,9 +143566,9 @@ def every_line_a_player_reads_is_in_plain_words(out: Result) -> None:
     from combat_engine.story import run as run_mod
 
     ill = min(affliction.printed())
-    thing = game().execute(
-        "SELECT ref FROM item WHERE category = 'Weapon'"
-        " ORDER BY ref LIMIT 1").fetchone()[0]
+    potion = game().execute(
+        "SELECT ref FROM item WHERE category = 'Consumable' "
+        "ORDER BY ref").fetchone()[0]
 
     def played(scene: dict[str, Any], seed: int = 1, *,
                before: Callable[[Any], None] | None = None,
@@ -143640,7 +143640,7 @@ def every_line_a_player_reads_is_in_plain_words(out: Result) -> None:
         " gp, ": [ln for s in range(1, 3) for ln in played(
             fight, s, before=lambda c: setattr(c, "parcels", 5))],
         "carried away: 2x": played(
-            {**talk, "grants": [{"what": thing, "count": 2}]}),
+            {**talk, "grants": [{"what": potion, "count": 2}]}),
         "no item ref": played({**talk, "grants": [{"what": "a blue hen"}]}),
         "(x0.": behind,
         "(#1023)": behind,
@@ -158008,6 +158008,21 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
             wrong += 1
     out.that(wrong == 4, "a kind nobody knows, or one with no level or with a name, is "
              "refused", f"{wrong} of 4")
+
+    exact = [wear.choose(Party.of(names, 4, seed=n), module_mod.Find(level=lv), Random(n))
+             for n in range(1, 5) for lv in (6, 7, 9)]
+    # Common things for the neck are made at level 9, and at none of level 10.
+    lower = wear.choose(party, module_mod.Find(level=10, of=("neck",), rarity="Common"),
+                        Random(1))
+    gap = page(level=10, of=["neck"], rarity="Common").scene("a")
+    paid = save_mod.Campaign(module="p", seed=3, scene="a", party=Party.of(names, 4, seed=3))
+    paid.control = ["ai"] * 4
+    run_mod._haul(paid, gap, gap.treasure, run_mod.Step(scene=gap))
+    out.that([g and g[1] for g in exact] == [6, 7, 9] * 4 and lower is not None
+             and lower[1] == 9 and paid.found == treasure_mod.market_price(10)
+             and [s.finds for s in paid.party.sheets].count(1) == 1,
+             "it is of the page's own level, or the best there is below it, and counts at "
+             "the page's price either way", f"{[g and g[1] for g in exact]} {lower} {paid.found}")
 
     # -- a player picks -----------------------------------------------------
     def found(picks: bool = True, human: int = 1) -> save_mod.Campaign:
