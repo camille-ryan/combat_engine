@@ -2189,15 +2189,15 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 
 /* ------------------------------------------------ what a hero wears (#2156) */
 .hero-gear { justify-self: start; padding: 0.1rem 0.6rem; font: inherit; color: inherit; background: #2e2620; border: 1px solid #7a6652; border-radius: 4px; cursor: pointer; }
-.gear { width: min(56rem, 94vw); max-height: 88vh; padding: 1rem 1.2rem 1.4rem; overflow: auto; color: #f1e7d3; background: #2e2620; border: 1px solid #55463a; border-radius: 10px; }
-.gear::backdrop { background: rgb(0 0 0 / 0.6); }
+.gear-box { width: min(56rem, 94vw); max-height: 88vh; padding: 1rem 1.2rem 1.4rem; overflow: auto; color: #f1e7d3; background: #2e2620; border: 1px solid #55463a; border-radius: 10px; }
+.gear-box::backdrop { background: rgb(0 0 0 / 0.6); }
 .gear-head { display: flex; justify-content: space-between; align-items: center; }
-.gear h2, .gear h3 { margin: 0 0 0.6rem; color: inherit; letter-spacing: 0; text-transform: none; }
-.gear h2 { font-size: 1.2rem; }
-.gear h3 { font-size: 1rem; }
-.gear button { padding: 0.3rem 0.9rem; font: inherit; color: #f1e7d3; background: #55463a; border: 0; border-radius: 6px; cursor: pointer; }
-.gear button:disabled { opacity: 0.5; cursor: default; }
-.gear .gear-item .gear-act { background: #4d6d33; }
+.gear-box h2, .gear-box h3 { margin: 0 0 0.6rem; color: inherit; letter-spacing: 0; text-transform: none; }
+.gear-box h2 { font-size: 1.2rem; }
+.gear-box h3 { font-size: 1rem; }
+.gear-box button { padding: 0.3rem 0.9rem; font: inherit; color: #f1e7d3; background: #55463a; border: 0; border-radius: 6px; cursor: pointer; }
+.gear-box button:disabled { opacity: 0.5; cursor: default; }
+.gear-box .gear-item .gear-act { background: #4d6d33; }
 .gear-act { margin-top: 0.5rem; }
 .gear-both { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; }
 .gear-place { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid #453a30; }
