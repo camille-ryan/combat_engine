@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field, fields, replace
 from functools import cache
 from pathlib import Path
@@ -60,8 +61,11 @@ from combat_engine.engine.cast import TERRAIN_WORDS
 from combat_engine.engine.skills import SKILLS
 from combat_engine.story.journey import GOING
 
+from . import doors as doors_mod
 from .danger import Danger
 from .danger import read as read_danger
+from .doors import Door
+from .doors import read as read_doors
 from .objective import KINDS as OBJECTIVES
 from .objective import POSITIONS, THING_KINDS, Objective
 from .objective import ROUNDS as OBJECTIVE_ROUNDS
@@ -1598,6 +1602,8 @@ class Scene:
     #: Scene ids this one may lead to. The first is the default. An empty tuple
     #: ends the module.
     exits: tuple[str, ...] = ()
+    #: The ways out of this room, when the book is a map. `doors.py`.
+    doors: tuple[Door, ...] = ()
     #: What this scene hands the party, applied when it plays. Any kind may
     #: carry one -- see `Grant` and `loot.hand_over`.
     grants: tuple[Grant, ...] = ()
@@ -2104,7 +2110,8 @@ class Module:
         return 2 * sum(bool(s.level) for s in self.scenes.values()) \
             > len(self.scenes)
 
-    def next_of(self, scene: Scene, chose: str = "") -> str:
+    def next_of(self, scene: Scene, chose: str = "",
+                been: Sequence[str] = ()) -> str:
         """Where play goes from here. `""` ends the module.
 
         A choice is honoured only if the scene actually lists it, which is the
@@ -2113,7 +2120,10 @@ class Module:
         """
         if chose and chose in scene.exits:
             return chose
-        return scene.exits[0] if scene.exits else ""
+        open_ = doors_mod.ways(self.scenes, scene, been)
+        if chose and any(d.to == chose for d in open_):
+            return chose
+        return open_[0].to if open_ else ""
 
 
 def _as_objective(raw: Any, where: str,
@@ -4046,6 +4056,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         chapter=str(raw.get("chapter", "")).strip(),
         pages=str(raw.get("_pages", "") or ""),
         exits=tuple(str(e).strip() for e in raw.get("exits", ()) if str(e).strip()),
+        doors=read_doors(raw.get("doors"), f"scene {scene_id!r}", problems),
         grants=grants,
         treasure=haul,
         exposure=exposure,
@@ -4166,6 +4177,7 @@ def parse(raw: dict, path: Path) -> Module:
     for scene in scenes.values():
         edges = [*scene.exits, scene.on_success, scene.on_failure]
         edges += [a.leads_to for a in scene.affordances]
+        edges += [d.to for d in scene.doors]
         for exit_id in edges:
             if exit_id and exit_id not in scenes:
                 problems.append(f"scene {scene.id!r}: exit {exit_id!r} is not a scene")
@@ -4250,6 +4262,7 @@ def parse(raw: dict, path: Path) -> Module:
             here = scenes[stack.pop()]
             onward = [*here.exits, here.on_success, here.on_failure]
             onward += [a.leads_to for a in here.affordances]
+            onward += [d.to for d in here.doors]
             for exit_id in onward:
                 if exit_id in scenes and exit_id not in seen:
                     seen.add(exit_id)

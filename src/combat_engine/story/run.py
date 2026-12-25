@@ -84,6 +84,7 @@ from . import (
 from . import beat as beat_mod
 from . import challenge as challenge_mod
 from . import danger as danger_mod
+from . import doors as doors_mod
 from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
@@ -5190,8 +5191,12 @@ def step(
     owe: bool = False,
     watch: Callable[[challenge_mod.Running], None] = lambda _run: None,
     seat: Seat | None = None,
+    whither: doors_mod.Ask | None = None,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
+
+    `whither` is asked once the scene is over and there is more than one way
+    on. None is the book's own order.
 
     `seat` plays the heroes a person holds in a fight. None is the computer
     for everybody.
@@ -5454,12 +5459,14 @@ def step(
     if made.next_id:
         # A roleplay scene left through an affordance's `leads_to`, which the
         # module wrote and the model could not have chosen.
-        pass
+        free = False
     elif scene.kind == "skill_challenge" and (scene.on_success or scene.on_failure):
         wanted = scene.on_success if made.outcome == "won" else scene.on_failure
-        made.next_id = wanted or module.next_of(scene, choice)
+        made.next_id = wanted or module.next_of(scene, choice, campaign.visited)
+        free = not wanted
     else:
-        made.next_id = module.next_of(scene, choice)
+        made.next_id = module.next_of(scene, choice, campaign.visited)
+        free = True
 
     # **The record the next scene is pitched from.** Appended after the
     # scene is decided and before the next one is chosen, so a campaign
@@ -5481,6 +5488,10 @@ def step(
     timed = _due(campaign, module, made)
     if timed:
         made.next_id = timed
+    elif whither is not None and free and not choice and campaign.party.sheets:
+        ways = doors_mod.ways(module.scenes, scene, campaign.visited)
+        if len(ways) > 1:
+            made.next_id = module.next_of(scene, whither(ways), campaign.visited)
     # **A wiped party ends the campaign, and it did not.** `finished` is
     # `not campaign.scene`, and a *lost* fight still has exits -- so the
     # runner walked on to the next scene with nobody left, and the next

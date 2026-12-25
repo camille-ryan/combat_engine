@@ -104070,6 +104070,156 @@ def the_party_can_shut_the_way_in(out: Result) -> None:
              f"let through: {let}")
 
 
+def the_party_chooses_the_next_room(out: Result) -> None:
+    """`Scene.doors` and `run.step(whither=)`. #1795.
+
+    The claims: a party nobody asks plays the book's own order; one that is
+    asked is offered every room it has seen a door to and not played, from
+    here or from rooms joined to here, and nothing else; nothing is played
+    twice; and what the book decides for itself is not asked about.
+    """
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    ORDER = ["gate", "a", "b", "c", "town", "d", "e", "end"]
+    JOINS = {"a": "bcd", "b": "a", "c": "a", "d": "ae", "e": "d"}
+
+    def book(doors: dict[str, Any] | None = None, **over: Any) -> Any:
+        joins = JOINS if doors is None else doors
+        rooms = [{
+            "id": sid, "kind": "roleplay", "name": f"Secret {sid}",
+            "exits": ORDER[i + 1:i + 2],
+            "doors": [{"to": to, "says": f"from {sid}, way {to}"}
+                      for to in joins.get(sid, ())],
+        } | over.get(sid, {}) for i, sid in enumerate(ORDER)]
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "gate",
+            "scenes": rooms, **over.get("top", {})}, "p")
+
+    def walk(module: Any, pick: Any = None, party: bool = True) -> Any:
+        camp = Campaign(module="p", seed=5, scene=module.start,
+                        party=Party.of(PARTY[:4], 3, seed=5) if party else Party([]))
+        asked: list[tuple[str, list[str], list[str]]] = []
+
+        def whither(ways: Any) -> str:
+            asked.append((camp.visited[-1], [d.to for d in ways],
+                          [d.says for d in ways]))
+            return pick([d.to for d in ways])
+        while not camp.finished and len(camp.visited) < 20:
+            run_mod.step(camp, module, record=False,
+                         whither=whither if pick else None)
+        return camp.visited, asked
+
+    plain, _ = walk(book())
+    first, asked = walk(book(), lambda _ways: "")
+    out.that(plain == first == ORDER,
+             "with nobody asked, and with the first way always taken, the book "
+             "plays in its own order", f"{plain} {first}")
+    offered = {at: (to, says) for at, to, says in asked}
+    out.that(offered.get("a") == (["b", "c", "d"], [
+                 "from a, way b", "from a, way c", "from a, way d"])
+             and "gate" not in offered,
+             "a room with three doors offers three ways, by what is seen of "
+             "each; one way on is no question", f"{asked}")
+    out.that(offered.get("b", ([],))[0] == ["c", "d"]
+             and offered["b"][1] == ["from a, way c", "from a, way d"],
+             "a room passed by is still offered from the next one, and not one "
+             "that was played", f"{offered.get('b')}")
+    out.that(offered.get("c") == (["town", "d"], ["Go on.", "from a, way d"]),
+             "the book's own next step comes first, and says nothing of what "
+             "it is where no door leads there", f"{offered.get('c')}")
+
+    far, trail = walk(book(), lambda ways: "d" if "d" in ways else "")
+    seen = {at: to for at, to, _says in trail}
+    out.that(far == ["gate", "a", "d", "e", "end"]
+             and seen.get("d") == ["e", "b", "c"] and seen.get("e") == ["end", "b", "c"],
+             "a party that goes far ahead is offered what it left behind to the "
+             "last, and may leave it", f"{far} {seen}")
+    back, trail = walk(book(), lambda ways: next(
+        (w for w in ("d", "b", "c", "town") if w in ways), ""))
+    out.that(back == ["gate", "a", "d", "b", "c", "town", "e", "end"],
+             "it can go back for it, nothing is played twice, and from a scene "
+             "outside the walls the book goes on to what is left", f"{back}")
+    town = {at: to for at, to, _says in trail}
+    out.that(town.get("b") == ["c", "e"],
+             "and where the book's next room is done, the first way is the "
+             "earliest one left", f"{town}")
+    skipped, _ = walk(book(), lambda ways: next(
+        (w for w in ("d", "e", "c", "town") if w in ways), ""))
+    out.that(skipped == ["gate", "a", "d", "e", "c", "town", "b", "end"],
+             "with every room ahead played, it goes on past them",
+             f"{skipped}")
+
+    # A door in the first scene, and rooms with two ways into them.
+    web = {**JOINS, "gate": "e", "b": "ad", "c": ["a", "d", "gate"]}
+    _, trail = walk(book(web), lambda _ways: "")
+    out.that(trail[0][:2] == ("gate", ["a", "e"]) and trail[1][:2] == ("a", ["b", "c", "d"]),
+             "a door seen in a place this one does not join on to is not "
+             "offered, and a room not played yet joins nothing", f"{trail[:2]}")
+    turned, trail = walk(book(web), lambda ways: "c" if "c" in ways else
+                         "b" if "b" in ways else "")
+    at_b = next((t for t in trail if t[0] == "b"), None)
+    out.that(turned[:5] == ["gate", "a", "c", "b", "d"] and at_b is not None
+             and at_b[1:] == (["d", "e"], ["from b, way d", "from gate, way e"]),
+             "a room with several ways in is offered by the door that is here, "
+             "and the earliest room left comes first", f"{turned} {at_b}")
+
+    trip = {**JOINS, "a": ["b", "c", "town"], "b": "ad", "town": "a"}
+    early, trail = walk(book(trip), lambda ways: "town" if "town" in ways else "")
+    home = next((t for t in trail if t[0] == "town"), None)
+    out.that(early == ["gate", "a", "town", "b", "c", "d", "e", "end"]
+             and home is not None and home[1] == ["b", "c"],
+             "a party back early from outside is not taken on to a room it "
+             "has found no way to", f"{early} {home}")
+
+    wild, _ = walk(book(), lambda _ways: "end")
+    out.that(wild == ORDER, "an answer that was not offered takes the first way",
+             f"{wild}")
+
+    other, asked = walk(book({**JOINS, "e": ""}, top={"timeline": [
+        {"when": 2, "scene": "e"}]}), lambda _ways: "")
+    out.that(other[:3] == ["gate", "a", "e"] and all(at != "a" for at, *_ in asked),
+             "nobody is asked when something happens that the book has set a "
+             "time for", f"{other} {asked}")
+    told, asked = walk(book(a={
+        "kind": "skill_challenge", "complexity": 1, "on_success": "c",
+        "on_failure": "c", "primary": [{"skill": s, "dc": 12} for s in (
+            "arcana", "athletics", "history", "stealth")]}), lambda _ways: "")
+    out.that(told[:3] == ["gate", "a", "c"] and all(at != "a" for at, *_ in asked),
+             "nor where a challenge says itself what comes of it",
+             f"{told} {asked}")
+    _, asked = walk(book({**JOINS, "gate": "abc"}), lambda _ways: "", party=False)
+    out.that(not asked, "or when there is nobody left to ask", f"{asked}")
+
+    loop = book({}, b={"exits": ["a"]}, c={"exits": ["town"]},
+                a={"exits": ["b", "c"]})
+    out.that(loop.next_of(loop.scenes["b"], "", ["a", "b"]) == "a"
+             and loop.next_of(loop.scenes["a"], "c", ["a"]) == "c",
+             "a book with no doors goes where its exits say, back to a scene "
+             "it has played too")
+
+    def refused(**over: Any) -> str:
+        try:
+            book(**over)
+        except mod.ModuleError as why:
+            return str(why)
+        return ""
+    bad = [refused(a={"doors": [{"to": "b"}]}),
+           refused(a={"doors": [{"to": "nowhere", "says": "a door"}]}),
+           refused(a={"doors": [{"to": "b", "says": "x"}, {"to": "b", "says": "y"}]}),
+           refused(a={"doors": {"b": "x"}})]
+    out.that(all(word in why for word, why in zip(
+                 ("'says'", "'nowhere'", "two doors", "must be a list"), bad,
+                 strict=True)),
+             "a door with no words, to no scene or listed twice is refused",
+             f"{bad}")
+    lone = refused(a={"exits": ["c"]}, b={"exits": ["c"]})
+    out.that(not lone, "a door is a way to a scene, for the check "
+             "that something leads to it", lone)
+
+
 def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
     """`run.step(seat=)`: a fight with somebody at the table. #2161.
 
@@ -187672,6 +187822,11 @@ DRIVERS = {
     "shut_the_way_in": (
         the_party_can_shut_the_way_in,
         "a hero can stop a line of arrivals the way the page says (#2018)",
+    ),
+    "ways_on": (
+        the_party_chooses_the_next_room,
+        "a party is offered every room it has found a way to, and left alone"
+        " it plays the book's own order (#1795)",
     ),
     "seat_in_a_fight": (
         a_person_plays_their_hero_in_a_storys_fight,
