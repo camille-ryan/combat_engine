@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection
+from collections.abc import Set as AbstractSet
 from random import Random
 
 from combat_engine.engine import AC, FORT, REF, WILL, World, traps
@@ -94,12 +95,18 @@ def named_trap(ref: str) -> dict | None:
     return dict(row) if row else None
 
 
-def lay_named(world: World, refs: list[str], seed: int) -> None:
+def lay_named(
+    world: World, refs: list[str], seed: int, *,
+    awake: AbstractSet[str] = frozenset(), spares: AbstractSet[str] = frozenset(),
+) -> None:
     """Arm these printed traps when the fight starts, between the two sides.
 
     A page says where its traps are and our boards are not its map, so each
     goes on a free square of the scene's own draw. **Its own stream**, so a
     board with traps named keeps the floor it had without them. #2002.
+
+    `awake` are the refs that act from the first round, whatever their card waits for,
+    and `spares` the ones that leave the scene's monsters alone. #2250.
     """
     pick = Random(seed ^ 0x7A4B5)
     width, height = world.grid.width, world.grid.height
@@ -112,7 +119,11 @@ def lay_named(world: World, refs: list[str], seed: int) -> None:
             if row is None or square is None:
                 continue
             spare.add(square)
-            arm(world, square, level=row["level"] or 1, pick=pick, printed=row)
+            eid = arm(world, square, level=row["level"] or 1, pick=pick, printed=row)
+            if ref in spares:
+                traps.spare_foes(world, eid)
+            if ref in awake:
+                traps.wake(world, eid)
 
     world.bus.on(RoundStart, lay, once=True)
 

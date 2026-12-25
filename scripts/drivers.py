@@ -153883,6 +153883,7 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
 
     from combat_engine.content.terrain import lay_named
     from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.events import TurnStart
     from combat_engine.engine.turns import Encounter
     from combat_engine.story import cast_list, field_encounter, intake, xp
     from combat_engine.story import module as mod
@@ -153945,6 +153946,35 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
             f"is not said to the players",
             f"{step.armed}, {paid} each, {step.notes}",
         )
+
+    # -- what the scene may say of them: `t:135` waits, by its card -----
+    waits = "t:135"
+
+    def opened(seed: int, **say: Any) -> tuple[bool, int, list[int], list[int]]:
+        """Did the trap go first, the trap, the order without it, and who had a turn."""
+        world = field_encounter(seed, 5, enemies=plain.enemies, traps=0).world
+        lay_named(world, [waits], seed, **say)
+        enc, had = Encounter(world), []
+        world.bus.on(TurnStart, lambda ev: had.append(ev.actor))
+        enc.start()
+        eid = next(e for e, _ in world.each(Trap))
+        order = [e for e in enc.order if e != eid]
+        was_first = enc.order[0] == eid
+        while world.round == 1 and world.turn is not None and len(had) <= len(order):
+            enc.advance()
+        return was_first, eid, order, had
+
+    out.that(all(eid not in had for _, eid, _, had in map(opened, range(4))),
+             "a trap that waits for a trigger has no turn in round 1")
+    went = [opened(seed, awake={waits}, spares={waits}) for seed in range(24)]
+    out.that(all(eid in had for _, eid, _, had in went),
+             "**one the scene wakes has its turn in round 1**")
+    ahead = [order[0] in had for first, _, order, had in went if first]
+    out.that(bool(ahead) and all(ahead),
+             "**and where it goes first, the creature behind it keeps its turn**",
+             f"{ahead}")
+    out.that(all(e in had for _, _, order, had in went for e in order[:1]),
+             "and nobody at the head of the order is passed over")
 
     made = field_encounter(5, 5, enemies=plain.enemies, traps=0)
     lay_named(made.world, [good] * 24, 5)
