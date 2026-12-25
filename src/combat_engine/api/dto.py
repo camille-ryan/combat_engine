@@ -318,6 +318,8 @@ class PendingAnswerDTO(BaseModel):
     index: int
     label: str
     squares: list[Square] = Field(default_factory=list)
+    #: Only to light while it is pointed at: a click there is not this answer.
+    shows: list[Square] = Field(default_factory=list)
     actor: str | None = None
 
 

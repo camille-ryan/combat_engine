@@ -473,11 +473,14 @@ function renderPending(p) {
     if (a.index === p.default) line.appendChild(div("option-usage", "the engine's pick"));
     b.appendChild(line);
     b.addEventListener("click", () => answer(p.chooser, a.index));
-    b.addEventListener("mouseenter", () => highlightSquares(a.squares));
+    b.addEventListener("mouseenter", () => highlightSquares(litBy(a)));
     b.addEventListener("mouseleave", () => highlight(null));
     el.actions.appendChild(b);
   }
 }
+
+/** What lights up while an answer is pointed at. */
+const litBy = (a) => (a.shows?.length ? a.shows : a.squares);
 
 /** Light up a bare list of squares — an answer's place on the board. */
 function highlightSquares(squares) {
@@ -1075,7 +1078,7 @@ function renderBar(s) {
     choices = {
       prompt: withNames(s.pending.prompt).replace(/([^.?!])$/, onMap ? "$1." : "$1") + (onMap ? " Click a lit square." : ""),
       answers: (onMap ? [] : answers).map((a) => ({
-        label: withNames(a.label), squares: a.squares, onPick: () => answer(s.pending.chooser, a.index),
+        label: withNames(a.label), squares: litBy(a), onPick: () => answer(s.pending.chooser, a.index),
       })),
     };
   } else if (offered && mine) {

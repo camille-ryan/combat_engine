@@ -4203,6 +4203,7 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     _check_two_prices(page, check, served)
     _check_changes_sides(page, check, served)
     _check_plain_words(page, check, served)
+    _check_shown(page, check, served)
     _check_bar_waits(page, check, served)
     page.locator("#show-list").check()
     _set_freeform(page, True)
@@ -4271,6 +4272,44 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
     page.fill("#party", "")
     page.fill("#level", "1")
     page.locator("#tabletop").set_checked(True)
+
+
+def _check_shown(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """An answer that would strike somebody lights them, and clicking them is no answer."""
+    foe: dict = {}
+
+    def asks(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        foe.update(next(a for a in now["actors"] if a["side"] != "pc"))
+        now["pending"] = {"kind": "way", "chooser": now["current"], "prompt": "Fire it?",
+                          "default": -1, "answers": [
+                              {"index": 0, "label": "Fire", "squares": [], "actor": None,
+                               "shows": foe["squares"]},
+                              {"index": 1, "label": "Not this turn", "squares": [],
+                               "shows": [], "actor": None}]}
+        route.fulfill(response=answer, json=now)
+
+    makes = re.compile(r"/api/encounter$")
+    page.route(makes, asks)
+    _restart(page, START_SEED, served)
+    page.unroute(makes)
+    ways, lit = page.locator("#bar .bar-choice"), page.locator("#highlights .hl-affected")
+    _became(page, lambda: ways.count() == 2 and ways.first.is_enabled())
+    before = lit.count()
+    ways.first.dispatch_event("mouseenter")
+    during = lit.count()
+    ways.first.dispatch_event("mouseleave")
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    if spot := _point_until(page, {f"{x},{y}" for x, y in foe["squares"]}):
+        page.mouse.click(spot[0], spot[1])
+    heard = _became(page, lambda: "Nothing to choose on that square"
+                    in page.locator("body").inner_text(), 3000)
+    check.that([before, during, lit.count()] == [0, len(foe["squares"]), 0]
+               and heard and not sent,
+               "pointing at an answer lights whom it strikes, and clicking them is no answer",
+               f"{before} {during} {lit.count()} {heard} {sent}")
 
 
 def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001

@@ -104538,14 +104538,22 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     friend, foes = sides[True][1], sides[False][:2]
     names = {e: fight.wire.label(e) for e in (friend, *foes)}
 
+    shows: list[Any] = []
+
     def said(hits: tuple[int, ...]) -> str:
         fight.gate.question = Question(
             "way", sides[True][0], "", [Way("tip the brazier", "standard", hits=hits)])
         asked = render.pending(fight)
         fight.gate.question = None
-        return asked.answers[0].label if asked is not None else ""
+        if asked is None:
+            return ""
+        shows[:] = [asked.answers[0].shows, asked.answers[0].squares]
+        return asked.answers[0].label
 
-    both, none = said((*foes, friend)), said(())
+    both, lit, none = said((*foes, friend)), [*shows], said(())
+    stand = [sq for e in (*foes, friend) for sq in render.squares_of(fight, e)]
+    out.that([[tuple(sq) for sq in lit[0]], lit[1], shows[0]] == [stand, [], []],
+             "and their squares light up, but a click there is no answer", str(lit))
     out.that(both.endswith(f"It strikes your friends: {names[friend]}; "
                            f"foes: {names[foes[0]]}, {names[foes[1]]}"),
              "the page names whom it would strike, friends first", both)

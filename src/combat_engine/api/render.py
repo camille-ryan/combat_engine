@@ -1335,7 +1335,10 @@ def pending(session: Session) -> dto.PendingDTO | None:
                 dto.PendingAnswerDTO(index=i, label=f"{option}", squares=[option])
             )
         else:
-            answers.append(dto.PendingAnswerDTO(index=i, label=_answer(session, option)))
+            hits = option.hits if isinstance(option, Way) else ()
+            answers.append(dto.PendingAnswerDTO(
+                index=i, label=_answer(session, option),
+                shows=[sq for hit in hits for sq in squares_of(session, hit)]))
     return dto.PendingDTO(
         kind=q.kind,
         chooser=wire.id(q.chooser) or str(q.chooser),
