@@ -104429,6 +104429,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     Proved with a player who always picks what the computer would have. Then every
     event of the fight has to be the same, and anything that moved is a fault.
     """
+    from dataclasses import replace
     from unittest.mock import patch
 
     from combat_engine.api import render
@@ -104436,6 +104437,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
     from combat_engine.engine.components import Health
+    from combat_engine.story import module as mod
     from combat_engine.story import run, table
     from combat_engine.story import save as saves
 
@@ -104550,6 +104552,33 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         out.that({"opening", "trigger", "choose"} <= set(kinds),
                  "the player is asked about openings, reactions and choices in a power",
                  f"{sorted(set(kinds))}")
+
+        # All four held: a companion the computer plays would do both before them.
+        story = begun("cellar", (0, 1, 2, 3))
+        story.by_hand_fights = True
+        story.module.scenes["cellar"] = replace(story.module.scenes["cellar"], obstacles=(
+            mod.Obstacle(what="the lever", action="minor", skill=""),
+            mod.Obstacle(what="a rusted gate", action="minor", skill="athletics", dc=13)))
+        wire.advance(story)
+        fight = SESSIONS[story.gate.question.options[0]["id"]]
+        asks = []
+        for _ in range(20):
+            if (q := fight.gate.question) is None or q.kind == "way":
+                break
+            fight.answer(len(q.options) - 1)
+        while (q := fight.gate.question) is not None and q.kind == "way":
+            asks.append(render.pending(fight))
+            left = "minor" not in render.state(fight).economy.spent
+            fight.answer(0 if len(asks) == 2 else len(q.options) - 1)
+            asks[-1] = (asks[-1], left, "minor" not in render.state(fight).economy.spent)
+        words = [[a.label for a in p.answers] for p, _, _ in asks]
+        out.that(len(words) == 2 and words[0] == ["The lever (minor action)", "Not this turn"]
+                 and words[1][0].startswith("A rusted gate (minor action, Athletics, works "),
+                 "what else there is to do is offered with its price and odds", f"{words}")
+        out.that([bool(n) for _, was, now in asks for n in (was, now)] == [
+            True, True, True, False],
+                 "a no costs nothing, and a yes costs the action", f"{asks}"[-200:])
+        wire.say(story, "", "", 1)
 
         half = played("cellar", (0,), stop=3)
         out.that(half["fight"].over and half["after"] is None

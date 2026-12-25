@@ -577,25 +577,11 @@ def _win(scene: Scene, step: Step) -> None:
     )
 
 
-class Seat(Protocol):
-    """A person's place in a fight. `api/seat.py` is the one there is."""
-
-    def sit(self, world: World, encounter: Encounter, policy: Policy) -> Policy:
-        """Who decides in this fight, given who would without a person."""
-        ...
-
-    def rise(self) -> None:
-        """The fight is over and its wear is on the sheets."""
-        ...
-
-
 def _fight(
     campaign: Campaign, module: Module, scene: Scene, step: Step,
     *, record: bool = True, seat: Seat | None = None,
 ) -> None:
     """Field a combat scene, dress it, play it out, and harvest the wear.
-
-    `seat` is a player's place at the table: it says what their hero does. #2161.
 
     `record` writes a transcript per fight into git-ignored `logs/`, the way
     `api/session.py` already does for a fight played over HTTP. It was not

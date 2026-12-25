@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from combat_engine.engine import Action, Encounter, World, legal, perform
 from combat_engine.engine.query import alive
+from combat_engine.story.seat import Way
 from combat_engine.story.table import characters
 
 from .session import SESSIONS, Question, Session
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
 
 #: The player's answer when the computer is to go on from here.
 FOR_ME = object()
+#: The player's answer to an offer they do not take.
+LEAVE = "Not this turn"
 
 
 @dataclass
@@ -203,6 +206,16 @@ class Seat:
     def holds(self, actor: int) -> bool:
         return (self.fight is not None and self.fight.by_hand
                 and actor in self.fight.mine)
+
+    def offer(self, actor: int, ways: list[Way]) -> int | None:
+        """Something else to do here. The last answer is to leave it, and costs nothing."""
+        if self.fight is None:
+            return None
+        self.show()
+        said = self.fight.ask(Question(
+            "way", actor, "There is something else to do here. Spend an action on it?",
+            [*ways, LEAVE]))
+        return ways.index(said) if isinstance(said, Way) else None
 
     def show(self) -> None:
         """Tell the story page there is a fight, the first time the player is needed."""

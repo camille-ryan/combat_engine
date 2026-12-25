@@ -54,6 +54,7 @@ from combat_engine.engine.query import (
 from combat_engine.engine.types import ActionType, Condition, Defense, Usage
 from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
+from combat_engine.story.seat import Way
 
 from . import dto
 from .mini import mini
@@ -1157,6 +1158,11 @@ def _answer(session: Session, option: object) -> str:
         return "No"
     if isinstance(option, bool):
         return "Yes" if option else "No"
+    if isinstance(option, Way):
+        roll = f", {option.skill.capitalize()}" if option.skill else ""
+        odds = f", works {round(option.odds * 100)} times in 100" if option.skill else ""
+        what = option.what[:1].upper() + option.what[1:]
+        return f"{what} ({option.action} action{roll}{odds})"
     said = str(option)
     # `p1#2` is `p1` as a feat of the hero's has changed it.
     ref, _, changed = said.partition("#")
@@ -1187,7 +1193,8 @@ def pending(session: Session) -> dto.PendingDTO | None:
         chooser=wire.id(q.chooser) or str(q.chooser),
         prompt=wire.in_text(q.prompt),
         answers=answers,
-        default=0,
+        # No answer is the engine's pick where the story only offers something.
+        default=-1 if q.kind == "way" else 0,
     )
 
 
