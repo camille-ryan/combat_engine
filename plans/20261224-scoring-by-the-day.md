@@ -1,0 +1,68 @@
+# Scoring the AI by the day (#314)
+
+Camille said yes to measuring on 2026-12-24 (#314), and to 0.25 for two dead as a starting
+point. The game's AI does not change until Camille has seen the measured numbers.
+
+**What the days play**, written before any of them: the AI and the game of `e7f2b679`.
+Seeds from 44,000,000, and the 500 new ones from 45,000,000. The tool is
+`scripts/prices.py`. A magic item's daily use is counted apart from a daily power.
+
+## What you asked for
+
+* **A day** is won by surviving every fight. 1 with everybody alive, 0.5 with one hero
+  dead for good, 0 if it is lost. *Two dead is 0.25, for now.*
+* **One fight** is won by surviving it with as much as possible left for the next.
+
+## The idea
+
+Both fit in one number: **the day score the party can still expect.** After a fight, look
+at what is left (hit points, surges, dailies, action points, who is alive) and how many
+fights are to come. How do days like that usually end? That is what the fight was worth.
+
+So nobody has to pick a price for a daily. Its price is how much the expected day score
+drops without it. After the last fight, things left over are worth nothing. For the
+monsters it is the same number, and they want it low.
+
+## How the prices are measured
+
+1. **Play days, and take supplies away by chance.** After each rest, heroes lose a random
+   part of their surges, dailies and action points. Chance matters: a party that is low on
+   surges has often had a hard day, and we would mix up the two.
+2. **Write down what each hero has** before every fight, and how the day ended.
+3. **Fit a standard, simple model** (scikit-learn) from what is left to how the day ends.
+4. **Check it on 500 new days.** It must guess their endings better than a model that only
+   knows the level and how many fights are left. If it can't, we stop and tell you.
+
+**How many days:** about 2,500, which is about 2 hours on the desktop, plus half an hour
+for the 500. That should price a surge to within about 1 point of day score out of 100, and
+a daily or an action point to within about 2. This is a guess from made-up days. If a daily
+turns out to be worth less than about 2 points, we will need more.
+
+## What it would replace, in order
+
+| | today | instead |
+|---|---|---|
+| 1 | the price for holding back a daily, a number set by hand | the measured price |
+| 2 | the bonus for using an action point, also set by hand | the measured price |
+| 3 | the old day prices: surge 1, daily 2, action point 1, death 10 | your day score |
+
+Moves are weighed in hit points. The same model says what a hit point is worth, so a
+daily's price can be turned into hit points too.
+
+**One at a time.** Each is played against today's AI on the same 1,200 days, about 2 hours.
+It goes in only if the day score goes up by more than its margin. The other hand-set
+numbers stay as they are; this is not the big rewrite.
+
+## What it can't tell us
+
+* The days have the same four heroes (a fighter, a cleric, a rogue and a wizard), at levels
+  1, 5 and 10, with three fights each. Other parties need their own check.
+* The prices are for how the AI plays today. If it gets better at using dailies, they are
+  worth more, and we measure again.
+* In a real adventure the AI does not know how many fights are coming. Today it assumes
+  four. That stays, for now.
+
+## The learning test
+
+The big run of the learning test (#1883) waits. Its pass line is in the old score, so it
+needs a new line in the day score first.
