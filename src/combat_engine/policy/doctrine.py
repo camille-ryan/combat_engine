@@ -228,7 +228,7 @@ from itertools import pairwise
 from typing import Any
 
 from combat_engine.engine.actions import Action
-from combat_engine.engine.components import Budget, Health, Position, Side
+from combat_engine.engine.components import Budget, Health, Movement, Position, Side
 from combat_engine.engine.dsl import get, keywords_of
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance
@@ -1499,6 +1499,79 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
     return worst
 
 
+def _burning(world: Any, actor: int) -> list[tuple[frozenset[Any], frozenset[str], float]]:
+    """The room's own dangers this creature knows of and is not spared by: where each
+    is, when it strikes, and what one strike costs. #2153.
+
+    In hit points of its own output, like a found trap: the printed damage by its
+    chance to hit, and the turns lost to whatever it leaves. `harm` says the rest of
+    the printed line. A zone without one burns as `Zones._burns` does.
+    """
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.rng import average, dice_or_flat
+    from combat_engine.engine.types import DamageType
+
+    out = []
+    for eid, zone in world.zones.all():
+        if not zone.hindering or not notices(world, actor, eid):
+            continue
+        harm = getattr(zone, "harm", None)
+        if harm is not None and actor in harm.spares:
+            continue
+        try:
+            dmg = average(dice_or_flat(zone.hindering))
+            kinds = (DamageType(zone.hindering_type),) if zone.hindering_type else ()
+        except ValueError:
+            continue
+        lands, lost = 1.0, 0.0
+        if harm is not None:
+            if harm.attack is not None:
+                need = defence(world, actor, harm.against) - harm.attack
+                lands = min(0.95, max(0.05, (21 - need) / 20))
+            if harm.leaves:
+                lost = T.potential(world, actor) * T.denial(
+                    world, actor, (T.Laid(when=harm.until, conditions=tuple(harm.leaves)),))
+            # The same damage may be all there is, and then it is in `hindering` too.
+            if harm.ongoing:
+                dmg = 0.0 if dmg == harm.ongoing else dmg
+                dmg += harm.ongoing / T.SAVE_CHANCE
+        dmg = T.after_defences(world, actor, kinds, dmg)
+        out.append((frozenset(zone.squares),
+                    frozenset(harm.when if harm is not None else ("enter", "end")),
+                    lands * (T.risked(world, actor, dmg) + lost)))
+    return out
+
+
+def _walk_burns(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
+    """What the room's dangers cost for going to `dest`, less what they cost for staying.
+
+    One strikes a creature once a turn. So going in, and then ending the turn in it, is
+    one strike; starting the next turn there is another. Below 0 for getting out.
+    """
+    dangers = _burning(world, actor)
+    here = _square_of(world, actor)
+    if not dangers or here is None:
+        return 0.0
+    body = [(x - here[0], y - here[1]) for x, y in squares(world, actor)]
+
+    def stood(at: Any) -> set[Any]:
+        return {(at[0] + dx, at[1] + dy) for dx, dy in body}
+
+    moving = world.get(actor, Movement)
+    # A flier is burned where it stops and not on the way.
+    over = moving is not None and moving.using == "fly"
+    route = [dest] if over else [*path, dest]
+    total = 0.0
+    for where, when, cost in dangers:
+        was, now = bool(stood(here) & where), bool(stood(dest) & where)
+        steps = [was, *(bool(stood(sq) & where) for sq in route)]
+        entered = any(b and not a for a, b in pairwise(steps))
+        struck = ("enter" in when and entered) or ("end" in when and now)
+        total += cost * (struck + ("start" in when and now)
+                         - ("end" in when and was) - ("start" in when and was))
+    return total
+
+
 def _enemy_zone_squares(world: Any, actor: int) -> set[Any]:
     """Every square it would hurt to stand in.
 
@@ -1801,7 +1874,8 @@ def doctrine_features(
             # bit `#1016`/`#959` added and without it this term would make
             # every creature dodge every trap on the board, armed or not,
             # seen or not.
-            hazard = _hazard_at(world, actor, dest)
+            hazard = _hazard_at(world, actor, dest) + _walk_burns(
+                world, actor, dest, action.path)
             if hazard:
                 f["into_hazard"] = hazard
             # **What the move costs and what it buys, in one currency.** Both are
