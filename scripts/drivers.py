@@ -104433,6 +104433,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
 
     from combat_engine.api import render
     from combat_engine.api import story as wire
+    from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
     from combat_engine.engine.components import Health
     from combat_engine.story import run, table
@@ -104474,6 +104475,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         wire.advance(story)
         asked, turns, kinds, waits = story.gate.question, [], [], 0
         fight = SESSIONS[asked.options[0]["id"]] if asked and asked.kind == "fight" else None
+        assert fight is None or isinstance(fight, StoryFight)
         turn, tries = (0, 0), 0
         while fight is not None and not fight.over:
             world, policy, question = fight.world, fight.policy, fight.gate.question
@@ -104483,6 +104485,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                 break
             render.state(fight)
             if question is None:
+                assert fight.current is not None
                 turns.append(fight.current)
                 options = fight.options()
                 now = world.round, fight.current
