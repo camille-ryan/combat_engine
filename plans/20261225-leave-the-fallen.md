@@ -23,9 +23,19 @@ Camille, #328:
 
 It changes the monsters only: a monster at 0 is dead, so heroes have nobody to leave.
 
-1. **The 20 recorded fights of #2177, before and after.** Damage into fallen heroes was 23%
-   of all the foes dealt. It must drop below 8%. What is left should be blasts, and fights
-   with nobody standing.
+1. **The 20 fights of #2177's room, before and after**, seeds 1 to 20, both played afresh on
+   today's code and database. Story's old 20 can be split by cause, and that was done before
+   any new play:
+
+   | damage into the fallen, of all the foes dealt | |
+   |---|---|
+   | aimed only at the fallen, with others standing | 13.3% |
+   | aimed at the fallen, with nobody standing | 9.3% |
+   | a blast that also went for somebody standing | 0.1% |
+
+   **The first must drop below 2%.** The second is left as it is on purpose, and may even
+   grow. This plan first said "all of it below 8%", which the second alone goes past, so
+   that line was wrong and is replaced here. Wins are shown, but 20 fights can't judge them.
 2. **1,200 whole days**, new monsters against old, the same days. Written before the run:
    * nothing breaks, and no more fights reach the round limit than before;
    * a turn is less than 10% longer;
