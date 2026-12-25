@@ -87,6 +87,7 @@ from . import danger as danger_mod
 from . import doors as doors_mod
 from . import formation as formation_mod
 from . import table as table_mod
+from . import thrown as thrown_mod
 from . import unquiet as unquiet_mod
 from . import xp as xp_mod
 from .beat import asks_to_rest
@@ -374,6 +375,9 @@ class Step:
     #: could not be afforded makes no roll at all, so counting rolls
     #: cannot answer "did the party get through it".
     obstacles_open: list[str] = field(default_factory=list)
+    #: What was turned on whoever was there: the round, its name, and how many
+    #: it came down on. #2165.
+    thrown: list[tuple[int, str, int]] = field(default_factory=list)
     #: How the fight went, one phrase from `beat.FIGHTS`. Empty for any
     #: scene that is not a fight. #943.
     aftermath: str = ""
@@ -1248,6 +1252,8 @@ def _fight(
     #: neither. `#1837`.
     obstacle_run: dict[int, int] = {}
     obstacle_open: set[int] = set()
+    #: How many of a skill's `throws` are used up.
+    loose: dict[str, int] = {}
     if scene.in_combat_challenge or scene.obstacles:
         # **One table for both mechanisms.** `borrow` maps the party's
         # sheets onto board eids and both need that mapping; borrowing
@@ -1293,7 +1299,7 @@ def _fight(
             break
         if fighting is not None and floor is not None and not fighting.over:
             _in_combat_try(encounter, fighting, floor, actor, step,
-                           standards, challenge_said, campaign, seat)
+                           standards, challenge_said, campaign, seat, loose)
             if fighting.won:
                 for one in quench:
                     if (held := world.get(one, Ident)) is None:
@@ -2738,6 +2744,7 @@ def _in_combat_try(
     said: set[str],
     campaign: Campaign,
     seat: Seat | None = None,
+    loose: dict[str, int] | None = None,
 ) -> None:
     """One character's challenge check on its own turn, paid in actions. `#922`.
 
@@ -2811,13 +2818,17 @@ def _in_combat_try(
     # **Not for a hero somebody plays**: the bound is ours and stands in for
     # choosing, and they choose. #2161.
     held = seat is not None and seat.holds(actor)
+    loose = {} if loose is None else loose
+    left = {t.skill: t.throws[loose.get(t.skill, 0):]
+            for t in run.scene.tries if t.throws}
     if not held and standards.get(encounter.world.round, 0) >= 1:
         affordable = affordable - {"standard"}
         if not affordable:
             return
-    skill = (_asked(seat, actor, run, floor, slot, affordable)
+    skill = (_asked(seat, actor, run, floor, slot, affordable, left, encounter.world)
              if seat is not None and held
-             else in_combat_pick(run, floor, slot, affordable))
+             else in_combat_pick(run, floor, slot, affordable,
+                                 [s for s, more in left.items() if not more]))
     if not skill:
         return
     cost = run.scene.action_for(skill)
@@ -2849,21 +2860,44 @@ def _in_combat_try(
         if meant and meant not in said:
             said.add(meant)
             step.say(f"    {meant}", "scene")
+    if made.rolled and made.success and left.get(made.skill):
+        # One is used up either way: the page says the hero may let it strike.
+        loose[made.skill] = loose.get(made.skill, 0) + 1
+        one = left[made.skill][0]
+        aim = thrown_mod.best(encounter.world, actor, one)
+        if aim is not None and aim.gain > 0:
+            _lets_go(encounter.world, one, aim, step)
+
+
+def _lets_go(world: World, one: thrown_mod.Thrown, aim: thrown_mod.Aim,
+             step: Step) -> None:
+    """It lands. The blows themselves are the fight's own lines. #2165."""
+    step.say(f"  {one.does.name}: let loose on {len(aim.foes)} foe(s) and "
+             f"{len(aim.friends)} friend(s)", "note", f"  {one.does.says}")
+    struck = thrown_mod.let_go(world, one, aim)
+    step.thrown.append((world.round, one.does.name, len(struck)))
 
 
 def _asked(seat: Seat, actor: int, run: challenge_mod.Running,
-           floor: table_mod.Table, slot: int, affordable: frozenset[str]) -> str:
+           floor: table_mod.Table, slot: int, affordable: frozenset[str],
+           left: dict[str, tuple[thrown_mod.Thrown, ...]], world: World) -> str:
     """Which skill the person playing this hero wants to try, or `""`. #2161."""
     open_ = [o for o in challenge_mod.offers(run, floor, slot)
              if o.kind in ("lead", "assist")
-             and run.scene.action_for(o.skill) in affordable]
+             and run.scene.action_for(o.skill) in affordable
+             and left.get(o.skill, True)]
     if not open_:
         return ""
+
+    def catches(skill: str) -> tuple[int, ...]:
+        aim = thrown_mod.best(world, actor, left[skill][0]) if left.get(skill) else None
+        return aim.foes + aim.friends if aim is not None and aim.gain > 0 else ()
+
     chosen = seat.offer(actor, [
         Way(next((t.what for t in run.scene.tries if t.skill == o.skill), "")
             or o.skill,
             run.scene.action_for(o.skill), o.skill, o.bonus,
-            o.dc - (run.pending_bonus if o.kind == "lead" else 0))
+            o.dc - (run.pending_bonus if o.kind == "lead" else 0), catches(o.skill))
         for o in open_])
     return "" if chosen is None else open_[chosen].skill
 
@@ -3086,13 +3120,31 @@ def _obstacle_try(
         if (obstacle.action == "standard"
                 and standards.get(encounter.world.round, 0) >= 1):
             continue
+        aim = None
+        if obstacle.throws:
+            aim = thrown_mod.best(encounter.world, actor, obstacle.throws)
+            asked = seat is not None and seat.holds(actor)
+            if aim is None or not (asked or aim.gain >= thrown_mod.WORTH):
+                continue
         want = obstacle.dc or printed_dc(
             scene.level or encounter.world.round)
         if seat is not None and seat.holds(actor) and seat.offer(actor, [Way(
                 obstacle.what, obstacle.action, obstacle.skill,
                 skills.modifier(encounter.world, actor, obstacle.skill)
-                if obstacle.skill else 0, want if obstacle.skill else 0)]) is None:
+                if obstacle.skill else 0, want if obstacle.skill else 0,
+                aim.foes + aim.friends if aim else ())]) is None:
             continue
+
+        def given(obstacle: Obstacle = obstacle, i: int = i,
+                  aim: thrown_mod.Aim | None = aim) -> None:
+            if obstacle.throws and aim is not None:
+                run_of[i] = 0
+                if obstacle.once:
+                    opened.add(i)
+                _lets_go(encounter.world, obstacle.throws, aim, step)
+            else:
+                _gives(obstacle, i, step, opened, nobody_else, all_stop)
+
         if not encounter.spend(actor, cost,
                                purpose=f"obstacle:{obstacle.skill or obstacle.what}"):
             step.obstacle_unaffordable += 1
@@ -3115,7 +3167,7 @@ def _obstacle_try(
             step.say(f"  {obstacle.what}: done, no roll{tally}", "roll",
                      f"  {obstacle.what[:1].upper()}{obstacle.what[1:]}{tally}.")
             if done:
-                _gives(obstacle, i, step, opened, nobody_else, all_stop)
+                given()
             return
         got = skills.check(encounter.world, actor, obstacle.skill, want,
                            purpose=f"obstacle: {obstacle.what}")
@@ -3139,7 +3191,7 @@ def _obstacle_try(
                if got.success else "it holds."),
         )
         if done:
-            _gives(obstacle, i, step, opened, nobody_else, all_stop)
+            given()
         # **One obstacle per turn.** A character who has paid a minor for a
         # lock has not thereby earned a free go at the wall beside it.
         return

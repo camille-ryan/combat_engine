@@ -104070,6 +104070,271 @@ def the_party_can_shut_the_way_in(out: Result) -> None:
              f"let through: {let}")
 
 
+def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
+    """`Obstacle.throws` and `Try.throws`. #2165.
+
+    Three printed things. A catapult: a burst of 1 anywhere on the map, +6
+    against Reflex, 7 damage and prone, once a round, as often as they like. A
+    brazier and a basin, each good for one success of a challenge: a blast of 3,
+    each creature in it, and the basin puts out the fire it lands on.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine.components import Budget, Health, Position, Side
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import distance, spread
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.relations import Relation
+    from combat_engine.engine.types import Condition
+    from combat_engine.engine.zones import Zone
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import challenge as ch
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
+    from combat_engine.story import thrown as th
+    from combat_engine.story.save import Campaign
+
+    STONE = {"name": "the catapult", "says": "A great stone comes down.", "burst": 1,
+             "attack": 6, "against": "reflex", "damage": "7", "prone": True}
+    FIRE = {"what": "have the catapult fired", "action": "standard", "throws": STONE}
+    COALS = {"name": "the brazier", "says": "Burning coals fly.", "blast": 3,
+             "attack": 4, "against": "reflex", "damage": "1d6+4", "type": "fire"}
+    WATER = {"name": "the basin", "says": "Cold water washes out.", "blast": 3,
+             "attack": 4, "against": "fortitude", "damage": "1d6+4", "type": "cold",
+             "puts_out": "fire"}
+
+    def scene(**over: Any) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "f",
+            "scenes": [{"id": "f", "kind": "combat", "sets": "A room.", "exits": [],
+                        "foes": [{"count": 8, "role": "brute", "rank": "minion"},
+                                 {"count": 3, "role": "brute"}], **over}]},
+            Path("<driver>"))
+
+    def read(raw: dict) -> Any:
+        problems: list[str] = []
+        got = th.read(raw, "x", problems)
+        assert got is not None, problems
+        return got
+
+    # -- where it lands -----------------------------------------------------
+    m = scene()
+    world, _enc = _in_combat_board(m.scene("f"), m)
+    heroes = table_mod.characters(world)
+    foes = [e for e, s in world.each(Side) if s.team is not world.need(heroes[0], Side).team]
+
+    def stand(*at: tuple[int, tuple[int, int]]) -> None:
+        for eid in [*heroes, *foes]:
+            world.grid.lift(eid)
+            world.drop(eid, Position)
+        for eid, sq in at:
+            world.add(eid, Position(sq))
+            world.grid.place(eid, frozenset({sq}))
+
+    world.grid.blocking.clear()
+    a, b, c_ = foes[:3]
+    me, pal = heroes[:2]
+    stand((me, (0, 0)), (pal, (9, 5)), (a, (8, 5)), (b, (8, 6)), (c_, (14, 9)))
+    rock = read(STONE)
+    aim = th.best(world, me, rock)
+    out.that(aim is not None and set(aim.foes) == {a, b} and not aim.friends
+             and len(aim.area) == 9 and aim.gain == 2,
+             "a burst may land anywhere, and goes where it catches the most foes "
+             "and spares a friend standing next to them", f"{aim}")
+    stand((me, (0, 0)), (pal, (8, 6)), (a, (8, 5)), (b, (8, 7)))
+    aim = th.best(world, me, rock)
+    out.that(aim is not None and pal in aim.friends and aim.gain == 1,
+             "a friend in the middle of them is counted against it", f"{aim}")
+    stand((me, (5, 5)), (a, (7, 5)), (b, (7, 6)), (c_, (12, 5)))
+    coals = read(COALS)
+    aim = th.best(world, me, coals)
+    out.that(aim is not None and set(aim.foes) == {a, b} and (5, 5) not in aim.area
+             and len(aim.area) == 9 and any(distance((5, 5), sq) == 1 for sq in aim.area)
+             and max(distance((5, 5), sq) for sq in aim.area) == 3,
+             "a blast touches the hero, and never covers them or reaches further",
+             f"{aim}")
+    stand((me, (5, 5)), (c_, (12, 5)))
+    out.that(th.best(world, me, coals) is None, "with nobody in reach there is no spot")
+    stand((me, (5, 5)), (a, (7, 5)))
+    world.grid.blocking.update((6, y) for y in range(world.grid.height))
+    out.that(th.best(world, me, coals) is None, "nor through a wall")
+    world.grid.blocking.clear()
+    sure = read(STONE | {"attack": 60})
+    stand((me, (0, 0)), (pal, (8, 6)), (a, (8, 5)), (b, (8, 7)), (c_, (14, 9)))
+    was = {e: world.need(e, Health).hp for e in (me, pal, a, b, c_)}
+    aim = th.best(world, me, sure)
+    struck = th.let_go(world, sure, aim)
+    lost = {e: was[e] - max(0, world.need(e, Health).hp) for e in was}
+    out.that(set(struck) == {pal, a, b} and lost[me] == lost[c_] == 0
+             and lost[pal] == 7 and is_(world, pal, Condition.PRONE),
+             "everybody under it is struck, a friend as well: 7 and prone, as "
+             "printed", f"{lost}")
+    miss = read(STONE | {"attack": -60})
+    was = world.need(pal, Health).hp
+    th.let_go(world, miss, aim)
+    out.that(world.need(pal, Health).hp == was, "and it has to hit them")
+    stand((me, (0, 0)), (foes[-1], (7, 5)), (foes[-2], (12, 9)))
+    world.relations.set(Relation.HIDDEN_FROM, foes[-2], me)
+    out.that(th.best(world, me, rock).foes == (foes[-1],),
+             "nobody is told of a foe they cannot see")
+    fires = world.zones.create(0, "fire", spread({(7, 5)}, 2), When.ENCOUNTER)
+    ice = world.zones.create(0, "ice", spread({(7, 5)}, 2), When.ENCOUNTER)
+    world.need(fires, Zone).hindering_type = "fire"
+    world.need(ice, Zone).hindering_type = "cold"
+    stand((me, (5, 5)), (foes[-1], (7, 5)))
+    aim = th.best(world, me, read(WATER))
+    th.let_go(world, read(WATER), aim)
+    out.that(world.need(fires, Zone).squares == spread({(7, 5)}, 2) - aim.area
+             and world.need(ice, Zone).squares == spread({(7, 5)}, 2),
+             "the water puts out the fire it lands on, and nothing else")
+
+    # -- in a fight ---------------------------------------------------------
+    class Mine:
+        def __init__(self, say: Any) -> None:
+            self.say, self.asked = say, []
+
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            self.world, self.me = world, table_mod.characters(world)[0]
+            return policy
+
+        def called(self, eid: int, name: str) -> None: ...
+
+        def holds(self, actor: int) -> bool:
+            return actor == self.me
+
+        def offer(self, actor: int, ways: list) -> int | None:
+            self.asked.append((self.world.round, ways, [
+                self.world.need(e, Side).team is self.world.need(actor, Side).team
+                for w in ways for e in w.hits]))
+            return self.say(ways)
+
+        def rise(self) -> None: ...
+
+    def play(module: Any, seat: Any = None, seed: int = 7) -> Any:
+        camp = Campaign(module="p", seed=seed, party=Party.of(PARTY, 3, seed=seed),
+                        scene="f")
+        return run_mod.step(camp, module, record=False, seat=seat)
+
+    many = [play(scene(obstacles=[FIRE]), seed=n) for n in range(1, 5)]
+    rounds = [r for got in many for r in [[r for r, _n, _k in got.thrown]]]
+    out.that(any(len(r) > 1 for r in rounds) and all(len(set(r)) == len(r) for r in rounds),
+             "the computer's heroes fire it again and again, once a round", f"{rounds}")
+    out.that(all(k >= 2 for got in many for _r, _n, k in got.thrown)
+             and all(len(got.standard_spenders) == len(got.thrown) for got in many)
+             and all(sum(ln.shown.strip() == STONE["says"] for ln in got.lines)
+                     == len(got.thrown) for got in many),
+             "never for one foe alone, each costs a standard action, and the "
+             "players hear it every time", f"{[g.thrown for g in many]}")
+    few = play(scene(obstacles=[FIRE], foes=[{"count": 1, "role": "brute"}]))
+    out.that(not few.thrown, "against one foe they fight on", f"{few.thrown}")
+    single = play(scene(obstacles=[FIRE | {"once": True}]))
+    out.that(len(single.thrown) == 1, "one that is good for once goes once",
+             f"{single.thrown}")
+    no, yes = Mine(lambda _w: None), Mine(lambda _w: 0)
+    play(scene(obstacles=[FIRE], foes=[{"count": 1, "role": "brute"}]), no)
+    mine = play(scene(obstacles=[FIRE], foes=[{"count": 1, "role": "brute"}]), yes)
+    out.that(no.asked and all(len(w.hits) >= 1 for _r, ways, _s in no.asked for w in ways)
+             and all(False in same for _r, _w, same in no.asked) and mine.thrown,
+             "a person is asked even for one foe, and is told whom it would strike",
+             f"{len(no.asked)} asked, {mine.thrown}")
+
+    # -- as part of a challenge ---------------------------------------------
+    TRY = {"skill": "athletics", "dc": 1, "action": "standard", "what": "tip one over",
+           "throws": [COALS, WATER]}
+    HUNT = {"complexity": 1, "level": 1, "primary": [
+        TRY, {"skill": "arcana", "dc": 60, "action": "standard", "what": "draw it out"}]}
+    tipped = [play(scene(**HUNT), seed=n) for n in range(1, 7)]
+    out.that(all([n for _r, n, _k in got.thrown] in (
+                 [], ["the brazier"], ["the basin"], ["the brazier", "the basin"])
+                 for got in tipped) and any(got.thrown for got in tipped),
+             "each success lets the next one loose, each once",
+             f"{[g.thrown for g in tipped]}")
+    # Through the one turn, so each part is posed and not waited for.
+    def turn(tries: list, *at: tuple, dc: int = 1, rolls: int = 1) -> tuple[Any, dict]:
+        m = scene(complexity=1, level=1, primary=[TRY | {"dc": dc, "throws": tries}],
+                  foes=[{"count": 3, "role": "brute", "rank": "elite"}])
+        board, enc = _in_combat_board(m.scene("f"), m)
+        camp = Campaign(module="p", seed=7, party=Party.of(PARTY, 3, seed=7), scene="f")
+        ours = table_mod.characters(board)
+        them = [e for e, s in board.each(Side)
+                if s.team is not board.need(ours[0], Side).team]
+        for eid in [*ours, *them]:
+            board.grid.lift(eid)
+            board.drop(eid, Position)
+        for (whose, n), sq in at:
+            eid = (ours if whose == "hero" else them)[n]
+            board.add(eid, Position(sq))
+            board.grid.place(eid, frozenset({sq}))
+        run = ch.open_challenge(m.scene("f"), party_level=3)
+        floor = table_mod.borrow(board, enc, camp.party)
+        step, loose = run_mod.Step(scene=m.scene("f")), {}
+        for _ in range(rolls):
+            board.turn = ours[0]
+            board.need(ours[0], Budget).standard = 1
+            run_mod._in_combat_try(enc, run, floor, ours[0], step, {}, set(), camp,
+                                   None, loose)
+        return step, {"used": loose, "rolled": len(run.attempts)}
+
+    HERO, PAL, FOE = ("hero", 0), ("hero", 1), ("foe", 0)
+    here = ((HERO, (5, 5)), (FOE, (7, 5)))
+    hit_, kept = turn([COALS], *here)
+    slip, unused = turn([COALS], *here, dc=60)
+    out.that(len(hit_.thrown) == 1 and kept["used"] == {"athletics": 1}
+             and unused["rolled"] == 1 and not slip.thrown and not unused["used"],
+             "a slip lets nothing loose and uses nothing up",
+             f"{hit_.thrown} {slip.thrown} {unused}")
+    held_back, spent = turn([COALS], *here, (PAL, (7, 6)), (("hero", 2), (7, 4)),
+                            (("hero", 3), (8, 5)))
+    out.that(not held_back.thrown and spent["used"] == {"athletics": 1},
+             "nor is it let loose where it would hurt more friends than foes, "
+             "though it is used up", f"{held_back.thrown} {spent}")
+    _, twice = turn([COALS], *here, rolls=2)
+    out.that(twice["rolled"] == 1, "with none left the computer's heroes stop trying",
+             f"{twice}")
+
+    offers = []
+    for n in range(1, 7):       # DC 1 always comes off, so an offer is a success
+        push = Mine(lambda ways: next((i for i, w in enumerate(ways)
+                                       if w.skill == "athletics"), None))
+        play(scene(**HUNT, foes=[{"count": 6, "role": "brute", "rank": "elite"}]),
+             push, seed=n)
+        offers.append((sum(w.skill == "athletics" for _r, ways, _s in push.asked
+                           for w in ways),
+                       len(push.asked), any(w.hits for _r, ways, _s in push.asked
+                                            for w in ways if w.skill == "athletics"),
+                       any(w.hits for _r, ways, _s in push.asked
+                           for w in ways if w.skill == "arcana")))
+    out.that(max(o[0] for o in offers) == 2 and any(o[1] > o[0] == 2 for o in offers)
+             and any(o[2] for o in offers) and not any(o[3] for o in offers),
+             "after the last there is nothing left to tip over, and the hero is "
+             "told whom each would strike", f"{offers}")
+
+    # -- what is refused ----------------------------------------------------
+    def refused(**over: Any) -> str:
+        try:
+            scene(**over)
+        except mod.ModuleError as why:
+            return str(why)
+        return ""
+
+    def bad(**over: Any) -> str:
+        return refused(obstacles=[FIRE | {"throws": STONE | over}])
+
+    said = [bad(burst=0), bad(blast=3), bad(puts_out="wet"), bad(once=True), bad(against=""),
+            refused(obstacles=[FIRE | {"throws": 3}]),
+            refused(obstacles=[FIRE | {"ends": "Over."}]),
+            refused(obstacles=[{"what": "x", "skill": "arcana", "action": "minor",
+                                "once": True}]),
+            refused(**HUNT | {"secondary": [TRY | {"skill": "nature"}]}),
+            refused(kind="skill_challenge", foes=[], **HUNT)]
+    out.that(all(word in why for word, why in zip(
+                 ("'blast' and 'burst'", "'blast' and 'burst'", "sort of damage",
+                  "does not know once", "go together", "is an object", "another obstacle",
+                  "once is", "own primary", "own primary"), said, strict=True)),
+             "one that could not be played is refused", f"{said}")
+
+
 def a_rest_is_broken_by_the_pages_table(out: Result) -> None:
     """`Module.unquiet`. #2029.
 
@@ -185401,10 +185666,10 @@ def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
     tries: list[tuple[str, int]] = []
     real = run_mod._obstacle_try
 
-    def watched(encounter, scene, floor, actor, step, *rest) -> None:  # noqa: ANN001, ANN002
+    def watched(encounter, scene, floor, actor, step, *rest, **more) -> None:  # noqa: ANN001, ANN002, ANN003
         before = len(step.obstacle_rolls)
         at = encounter.world.get(actor, Position)
-        real(encounter, scene, floor, actor, step, *rest)
+        real(encounter, scene, floor, actor, step, *rest, **more)
         for _who, what, _skill, _ok in step.obstacle_rolls[before:]:
             band = area(encounter.world, "west" if "west" in what else "east")
             tries.append((what, min(distance(at.square, sq) for sq in band)))
@@ -188085,6 +188350,11 @@ DRIVERS = {
     "shut_the_way_in": (
         the_party_can_shut_the_way_in,
         "a hero can stop a line of arrivals the way the page says (#2018)",
+    ),
+    "turned_on_them": (
+        a_thing_in_the_room_is_turned_on_them,
+        "a catapult or a brazier may be turned on whoever is there, by the page's"
+        " numbers (#2165)",
     ),
     "broken_rest": (
         a_rest_is_broken_by_the_pages_table,

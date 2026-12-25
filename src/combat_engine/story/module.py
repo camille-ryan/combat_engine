@@ -70,6 +70,8 @@ from .objective import KINDS as OBJECTIVES
 from .objective import POSITIONS, THING_KINDS, Objective
 from .objective import ROUNDS as OBJECTIVE_ROUNDS
 from .objective import SHARE as OBJECTIVE_SHARE
+from .thrown import Thrown
+from .thrown import read as read_thrown
 from .unquiet import Unquiet
 from .unquiet import read as read_unquiet
 
@@ -1175,6 +1177,10 @@ class Obstacle:
     #: told then. **Offered only to a hero a person plays**, since finding it
     #: out is the point, and `what` must not say what it does. #2166.
     ends: str = ""
+    #: Done, it lands on whoever is there: a catapult. It may be done again and
+    #: again, unless `once`. `thrown.py`.
+    throws: Thrown | None = None
+    once: bool = False
 
 
 @dataclass(frozen=True)
@@ -1253,6 +1259,10 @@ class Try:
     #: How much the printed DC goes up each time the skill is used. One that
     #: rises may be used again even as a secondary. #1931.
     rises: int = 0
+    #: What a success lets loose, in turn: a brazier, then a basin. Each is
+    #: good for one success, and after the last the skill is of no more use
+    #: here. Only in a fight. `thrown.py`.
+    throws: tuple[Thrown, ...] = ()
     #: How many successes one success is worth. A page where picking the lock
     #: opens the door outright gives it all of them. #1931.
     counts: int = 1
@@ -3214,6 +3224,15 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 printed = _stated_dc(item, where, f"{key} {skill!r}", problems)
                 rises = _whole(item, "rises", 0, where, skill, problems)
                 counts = _whole(item, "counts", 1, where, skill, problems)
+                lets_go = item.get("throws", [])
+                if lets_go and (not isinstance(lets_go, list) or kind != "combat"
+                                or key == "secondary"):
+                    problems.append(
+                        f"{where}: {key} '{skill}' throws: a list, on a fight's "
+                        "own primary skill")
+                    lets_go = []
+                lets_go = [read_thrown(r, f"{where}: {key} '{skill}' throw {n + 1}",
+                                       problems) for n, r in enumerate(lets_go)]
                 if rises and not printed:
                     problems.append(
                         f"{where}: {key} '{skill}' rises with use, which "
@@ -3227,6 +3246,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                     skill=skill,
                     rises=rises,
                     counts=counts,
+                    throws=tuple(filter(None, lets_go)),
                     dc=printed,
                     win=str(item.get("win", "")).strip(),
                     lose=str(item.get("lose", "")).strip(),
@@ -3847,7 +3867,20 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         if not skill and "dc" in item:
             problems.append(f"{at}: a dc needs the skill it is for")
             continue
-        if skill not in SKILLS and not ((stops or ends) and not skill):
+        throws = None
+        if "throws" in item:
+            throws = read_thrown(item["throws"], at, problems)
+            if throws is None:
+                continue
+            if stops or ends:
+                problems.append(f"{at}: throws, so it does not stop or end "
+                                "anything: that is another obstacle")
+                continue
+        once = item.get("once", False)
+        if not isinstance(once, bool) or (once and throws is None):
+            problems.append(f"{at}: once is true or false, on one that 'throws'")
+            continue
+        if skill not in SKILLS and not ((stops or ends or throws) and not skill):
             problems.append(
                 f"{at}: {skill!r} is not a skill. Known: "
                 f"{', '.join(sorted(SKILLS))}")
@@ -3903,7 +3936,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         obstacles.append(Obstacle(what=what, skill=skill, dc=obstacle_dc,
                                   action=costs, needs=needs,
                                   position=spot, reach=near, stops=stops,
-                                  ends=ends.strip()))
+                                  ends=ends.strip(),
+                                  throws=throws, once=once))
     if obstacles and kind != "combat":
         # Belt and braces beside the `unused` table below, which catches the
         # field by name. This catches it having been *parsed*, so the two
