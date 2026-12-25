@@ -449,13 +449,17 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
     So it was **seed 1**, until heroes got skills and feats of their own kind
     (#2086, #2087). Still 7 of 12 clear, other ones: seeds 2,3,4,5,7,9,11.
 
-    So it is **seed 2**, the lowest that clears in both.
+    So it was **seed 2**, until the computer's chance to hit and the damage that
+    is left were priced as the dice have them (#2168, #2170, #2173). 9 of 12 clear
+    before and after: 1,2,3,4,5,7,9,10,11, then 1,3,4,5,7,9,10,11,12.
+
+    So it is **seed 1**, the lowest that clears in both.
 
     **The skip stays armed.** If a future change makes even this seed lose a
     leg, the run says so and names what went unexercised instead of quietly
     testing less -- which is the whole of #889.
     """
-    state = server.post("/api/day", {"level": 3, "seed": 2, "scales": [0.75, 1, 1.25]})
+    state = server.post("/api/day", {"level": 3, "seed": 1, "scales": [0.75, 1, 1.25]})
     did = state["id"]
     check.that(len(state["legs"]) == 3, "the day laid out the legs it was asked for",
                f"{len(state['legs'])}")
