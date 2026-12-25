@@ -132,6 +132,9 @@ class Monster:
     resist: dict[str, int] = field(default_factory=dict)
     vulnerable: dict[str, int] = field(default_factory=dict)
     immune: tuple[str, ...] = ()
+    #: What else the `Resist` line prints: `{"insubstantial": 1, "variable": 10,
+    #: "uses": 2}`, each only if it is there. `standing` is what is stored. #2202.
+    besides: dict[str, int] = field(default_factory=dict)
     #: What the block prints as `Saving Throws`: `{"all": 2, "charm": 7}` for
     #: "+2 (+7 against charm effects)". Each number is the whole bonus to that
     #: throw, not an extra. Empty where it prints no line. #2048.
@@ -778,6 +781,8 @@ def _numbers(m: Monster, blob: str) -> None:
                 if kind.lower() in _DAMAGE_TYPES():
                     into[kind.lower()] = int(amount)
             into.update(_to_all(clause))
+            if label == "Resist":
+                m.besides = _besides(clause)
     # **Bounded the same way.** `#1659`: the Immune capture ran past
     # `Resist` into `Saving Throws` and `Action Points`, and the split was
     # on commas only -- so the semicolons survived and one printed line
@@ -1045,6 +1050,32 @@ def _to_all(clause: str) -> dict[str, int]:
     if spared and spared not in _DAMAGE_TYPES():
         return {}
     return {"all": int(found.group(1)), **({spared: 0} if spared else {})}
+
+
+_VARIABLE = re.compile(r"(\d+)\s+variable\b(?:\s*\((\d+)/encounter\))?", re.I)
+
+
+def _besides(clause: str) -> dict[str, int]:
+    """What a `Resist` line prints that is no type of damage. #2202.
+
+    "insubstantial (when not bloodied)" is left out: only a row can say when.
+    "(spirit form only)" stays, as that creature begins in it and its row ends it.
+    A variable resistance with no number of uses gets one, the least it can mean.
+    """
+    line = re.split(r"\bTraits\b|\bStandard Actions\b", clause)[0]
+    out = {}
+    if re.search(r"\binsubstantial\b(?!\s*\((?:when|if)\b)", line, re.I):
+        out["insubstantial"] = 1
+    if found := _VARIABLE.search(line):
+        out |= {"variable": int(found.group(1)), "uses": int(found.group(2) or 1)}
+    return out
+
+
+def standing(m: Monster) -> dict[str, int]:
+    """`besides`, without what one of the creature's own traits does already."""
+    own = any(a.section == "trait" and "half damage from all attacks" in a.spec
+              for a in m.abilities)
+    return {k: v for k, v in m.besides.items() if not (own and k == "insubstantial")}
 
 
 def _until_next_label(text: str, label: str) -> str:

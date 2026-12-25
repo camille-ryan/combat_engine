@@ -1128,7 +1128,7 @@ def m3438a2(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    c.cure(Condition.INSUBSTANTIAL, on=c.me)
+    c.suspend_trait(Condition.INSUBSTANTIAL, on=c.me, until=When.EONT)
     c.mode("fly", 0, until=When.EONT, on=c.me)
     c.basic(on=foe)
     if not alive(c.world, foe):

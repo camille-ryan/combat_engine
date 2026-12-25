@@ -227,6 +227,7 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
     place(world, eid, square)
     _lay_regeneration(world, eid, ref, row)
     _lay_saves(world, eid, ref, row)
+    _lay_standing(world, eid, ref, row)
     return eid
 
 
@@ -592,6 +593,58 @@ def _lay_saves(world: World, eid: int, ref: str, row) -> None:  # noqa: ANN001
         mods.append(Mod(
             what="save", value=total - plain, label=f"{ref}:saves",
             when=lambda ctx, total=total: best(ctx) == total))
+
+
+#: What a variable resistance may be to, by the glossary. #2202.
+_VARIES = (DamageType.ACID, DamageType.COLD, DamageType.FIRE,
+           DamageType.LIGHTNING, DamageType.THUNDER)
+
+
+def _lay_standing(world: World, eid: int, ref: str, row) -> None:  # noqa: ANN001
+    """What the `Resist` line prints beside types of damage. #2202.
+
+    **A variable resistance is taken up once a blow of such a type has landed**,
+    for that type. The glossary lets the creature choose at any time; this is
+    how the later cards print it, and nobody has to guess what is coming. The
+    next use replaces the last: only one type at a time.
+    """
+    if "standing" not in row:
+        raise RuntimeError(
+            "data/game.db is older than this code (no monster.standing):"
+            " rebuild it")
+    printed = json.loads(row["standing"] or "{}")
+    if not printed:
+        return
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.query import alive
+
+    if printed.get("insubstantial"):
+        Cast(world=world, me=eid, ref=f"{ref}:insubstantial").insubstantial(
+            on=eid, until=When.ENCOUNTER)
+    amount = printed.get("variable", 0)
+    if not amount:
+        return
+    left, now = printed["uses"], None
+    cast = Cast(world=world, me=eid, ref=f"{ref}:variable")
+
+    def struck(ev: DamageApplied) -> None:
+        nonlocal left, now
+        if ev.target != eid or ev.amount <= 0 or left <= 0 or not alive(world, eid):
+            return
+        held = world.need(eid, Defences)
+        kind = next((t for t in ev.types() if t in _VARIES and t not in held.immune
+                     and held.resist.get(t, 0) < amount and not held.vulnerable.get(t)),
+                    None)
+        if kind is None:
+            return
+        if now is not None:
+            world.effects.end(now, "another type")
+        left -= 1
+        now = cast.resist(amount, kind, until=When.ENCOUNTER)
+
+    world.bus.on(DamageApplied, struck, owner=eid)
 
 
 def _basic(stock: Stock) -> str:

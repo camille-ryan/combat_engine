@@ -151358,6 +151358,46 @@ def after_a_fight_the_standing_try_to_save_the_dying(out: Result) -> None:
     )
 
 
+def a_resist_line_prints_more_than_types_of_damage(out: Result) -> None:
+    """Resist all, a variable resistance, and insubstantial. #2083, #2202.
+
+    The import knew only the names of damage types and dropped the rest of the
+    line, so 119 monsters fought without a defence their cards print.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import DamageType as T
+
+    def taken(ref: str, *types: T) -> list[int]:
+        """What each blow of 40 takes off, one after the other."""
+        world = World(Grid(20, 20), Rng(1), Bus())
+        foe = loader.spawn(world, ref, (5, 5))
+        hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (9, 9))
+        health, got = world.need(foe, Health), []
+        for kind in types:
+            health.max_hp = health.hp = 400
+            deal_damage(world, hero, foe, 40, kind)
+            got.append(400 - health.hp)
+        return got
+
+    for ref, types, want, why in (
+        ("m884", (T.UNTYPED, T.FIRE), [35, 35], "resist 5 all is to every blow"),
+        ("m5615", (T.COLD, T.RADIANT), [25, 40], "resist 15 all except radiant"),
+        ("m194", (T.UNTYPED, T.FIRE, T.FIRE, T.COLD, T.COLD), [40, 40, 30, 40, 40],
+         "10 variable, once: to the first such type that lands, from the next blow on"),
+        ("m1745", (T.FIRE, T.FIRE, T.COLD, T.COLD, T.FIRE, T.ACID, T.ACID),
+         [40, 30, 40, 30, 40, 40, 40],
+         "twice: the second type takes the place of the first, and there is no third"),
+        ("m3436", (T.UNTYPED, T.FORCE), [20, 20], "insubstantial halves everything"),
+    ):
+        got = taken(ref, *types)
+        out.that(got == want, f"{ref}: {why}", f"{got} of 40 each")
+
+
 def a_dying_ally_can_be_stabilised_with_a_heal_check(out: Result) -> None:
     """The printed DC 15 Heal check, and the state it sets. #1074.
 
@@ -193173,6 +193213,10 @@ DRIVERS = {
     "rally": (
         after_a_fight_the_standing_try_to_save_the_dying,
         "after a fight the standing try to stabilise the dying (#1075)",
+    ),
+    "resist_line": (
+        a_resist_line_prints_more_than_types_of_damage,
+        "resist all, variable and insubstantial are laid as the line prints them (#2202)",
     ),
     "stabilise": (
         a_dying_ally_can_be_stabilised_with_a_heal_check,
