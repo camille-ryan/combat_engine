@@ -104472,7 +104472,7 @@ def the_page_asks_which_door(out: Result) -> None:
             return asked, story
 
     asked, story = played([2])
-    first = asked[0][1] if asked else {"options": [], "prompt": ""}
+    first: dict[str, Any] = asked[0][1] if asked else {"options": []}
     out.that([(o["says"], o["back"]) for o in first["options"]] == [
                  ("the red door in hall 0", False), ("the green door in hall 0", False),
                  ("the blue door in hall 0", False)],
