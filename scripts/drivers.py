@@ -153527,14 +153527,14 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     out.that(thought == want and board.best(run_mod._CLUE_SKILLS[0]) != 0,
              "a hint is thought up by whoever is best at it", f"{thought}, {want}")
 
-    def refused(**over: Any) -> bool:
+    def unfit(**over: Any) -> bool:
         try:
             turns([], **over)
         except mod.ModuleError:
             return True
         return False
-    out.that(all((refused(orders=[]), refused(orders=[[["a"]]]), refused(orders=[["a", "b"]]),
-                  refused(orders=[[["a"], []]]), refused(worth="no"))),
+    out.that(all((unfit(orders=[]), unfit(orders=[[["a"]]]), unfit(orders=[["a", "b"]]),
+                  unfit(orders=[[["a"], []]]), unfit(worth="no"))),
              "an order of one step, or a step with no words, is refused", "")
 
 
