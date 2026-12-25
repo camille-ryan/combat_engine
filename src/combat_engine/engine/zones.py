@@ -112,6 +112,8 @@ class Harm:
     leaves: tuple[Condition, ...] = ()
     until: When | None = None
     ongoing: int = 0
+    #: For each of its squares next to a creature that ends its turn.
+    near: int = 0
 
 
 @dataclass

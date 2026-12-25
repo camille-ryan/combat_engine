@@ -3900,6 +3900,13 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         if (d := read_danger(r, f"{where} danger {i + 1}", problems)))
     if len({d.name for d in dangers}) < len(dangers):
         problems.append(f"{where}: two dangers share a name; use 'count'")
+    for d in dangers:
+        if d.follows and d.follows not in {f.name.lower() for f in foes}:
+            problems.append(f"{where}: {d.name} follows {d.follows!r}, and no "
+                            "foe here is called that")
+        if d.quenched and not in_combat:
+            problems.append(f"{where}: {d.name} goes out when this fight's own "
+                            "challenge is won, and it has none")
     if ambush and readiness in CAUGHT:
         problems.append(f"{where}: the opposition is {readiness} and in "
                         "ambush. Only one side can be caught out")
