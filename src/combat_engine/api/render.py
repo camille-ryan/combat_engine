@@ -1313,6 +1313,15 @@ WIRE_KIND = {
 }
 
 
+def _less(d: dict) -> str:
+    """Why a blow took off less than was rolled. Only a sum that adds up is told. #2210."""
+    whole, resisted = d.get("halved", 0), d.get("resisted", 0)
+    if whole and not resisted and d["amount"] == whole // 2:
+        return f"half of {whole}: insubstantial"
+    return ", ".join([*(["halved: insubstantial"] if whole else []),
+                      *([f"{resisted} resisted"] if resisted else [])])
+
+
 def event_dto(session: Session, event: Event) -> dto.EventDTO:
     wire = session.wire
     data = event.wire()
@@ -1325,6 +1334,8 @@ def event_dto(session: Session, event: Event) -> dto.EventDTO:
         payload["from"] = payload.pop("from_")
     if thrown := _thrown(event):
         payload["dice"] = thrown
+    if event.kind == "DamageApplied" and (less := _less(data)):
+        payload["less"] = less
     return dto.EventDTO(
         # One-based on the wire. The page treats `from` as exclusive and only
         # animates events newer than its cursor, which starts at zero -- so a
@@ -1478,6 +1489,7 @@ def narrate_span(session: Session, events: list[Event]) -> str:
 
     lines: list[str] = []
     damage: dict[int, int] = {}
+    less: dict[int, list[str]] = {}
     for event in events:
         d = event.wire()
         kind = event.kind
@@ -1498,6 +1510,7 @@ def narrate_span(session: Session, events: list[Event]) -> str:
             lines.append("miss")
         elif kind == "DamageApplied" and d["amount"]:
             damage[d["target"]] = damage.get(d["target"], 0) + d["amount"]
+            less.setdefault(d["target"], []).append(_less(d))
         elif kind in ("Healed", "TempHP") and d["amount"]:
             verb = "heals" if kind == "Healed" else "gains"
             what = "" if kind == "Healed" else " temporary hit points"
@@ -1541,7 +1554,11 @@ def narrate_span(session: Session, events: list[Event]) -> str:
                 lines.append(line)
 
     for who, amount in damage.items():
-        lines.append(f"{_name(session, who)} takes {amount}")
+        # Several blows are told as one sum, and one blow's reason is not the sum's.
+        whys = less[who]
+        why = (whys[0] if len(whys) == 1 else
+               "each halved: insubstantial" if all("insubstantial" in w for w in whys) else "")
+        lines.append(f"{_name(session, who)} takes {amount}" + (f" ({why})" if why else ""))
     return ", ".join(lines)
 
 

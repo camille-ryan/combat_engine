@@ -979,8 +979,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
   const above = (s) => (s.down ? 0.7 : s.tall + 0.25);
 
-  function say(s, text, colour, ms) {
-    write(text, colour, s.root.position, above(s), 0.7, ms * 5);
+  function say(s, text, colour, ms, up = 0) {
+    write(text, colour, s.root.position, above(s) + up, 0.7, ms * 5);
   }
 
   /** Words in the air over a spot, rising by `rise` and then fading. */
@@ -1231,7 +1231,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
             break;
           case "damage_taken":
             if (foe && data.amount) {
-              say(foe, `-${data.amount}`, "#ff6a5a", ms);
+              // Why it did less is wide, and goes over the sum that lies beside the dice.
+              if (data.less) say(foe, `-${data.amount}, ${data.less}`, "#ff6a5a", ms, 1);
+              else say(foe, `-${data.amount}`, "#ff6a5a", ms);
               if (data.hp !== undefined) setHealth(foe, data.hp);
               await tween(ms * 1.6, () => {});
             }

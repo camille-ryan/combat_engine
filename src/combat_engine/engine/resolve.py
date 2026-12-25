@@ -2292,6 +2292,7 @@ def deal_damage(
     # redirect above, so a blow moved onto another creature is asked about
     # the types it actually carries.
     blow_types = frozenset(kind for kinds, _ in parts for kind in kinds)
+    halved = 0
     if (
         takes_half(world, target, blow_types, dmg_ctx)
         and not unpreventable
@@ -2304,6 +2305,7 @@ def deal_damage(
         # attacker's line and so it is read off the attacker, beside the
         # resistance it is printed next to on most of the cards that have
         # either.
+        halved = amount
         amount = amount // 2
         parts = _rescale(parts, amount)
 
@@ -2571,6 +2573,7 @@ def deal_damage(
         detail=detail,
         dtypes=types if len(types) > 1 else (),
         resisted=resisted,
+        halved=halved,
     )
     landed_ev.credit = credited  # ty: ignore[missing-attribute]
     # **The same provenance on the applied event**, because that is the one
