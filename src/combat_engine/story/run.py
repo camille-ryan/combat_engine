@@ -123,6 +123,7 @@ from .module import (
     Haul,
     Module,
     Obstacle,
+    Puzzle,
     Scene,
     Timed,
     Vignette,
@@ -2085,6 +2086,19 @@ def _said(answer: str) -> str:
     return low
 
 
+#: Somebody who has had enough of a puzzle.
+_GIVES_UP = re.compile(r"\b(?:(?:give|gave) up|try (?:them |it )?(?:all|every)|"
+                       r"every (?:possible )?(?:way|combination))\b", re.IGNORECASE)
+
+
+def _steps(typed: str, puzzle: Puzzle) -> list[list[int]]:
+    """Where the player names each step of each order, -1 for not at all."""
+    low = typed.lower()
+    return [[min((m.start() for word in step
+                  for m in re.finditer(rf"\b{re.escape(word)}\b", low)), default=-1)
+             for step in order] for order in puzzle.orders]
+
+
 def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
             ask_human: beat_mod.AskHuman) -> None:
     """Pose a puzzle, take answers, and hand out hints. #960.
@@ -2130,14 +2144,29 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
     board = table_mod.lay(campaign.party, seed=seed)
     hard = dc(scene.level or module.party_level, "hard")
     skills = got.skills or _CLUE_SKILLS
-    spent = 0
+    spent = attempt = 0
+    # Whoever a person plays is asked, and the hero who is best at it thinks.
+    asked = next((i for i, who in enumerate(campaign.control[:len(campaign.party.sheets)])
+                  if who == "human"), 0)
     try:
-        for attempt in range(got.tries):
+        # A line that is no answer at all costs nothing, but not for ever.
+        for _ in range(got.tries * 4):
+            if attempt == got.tries:
+                break
             typed, _why = ask_human(
-                beat_mod.Actor(0, "", campaign.party.sheets[0].cls, "human"),
+                beat_mod.Actor(asked, "", campaign.party.sheets[asked].cls, "human"),
                 got.prompt,
             )
-            if typed and _said(typed) in {_said(a) for a in got.answers}:
+            if typed and _GIVES_UP.search(typed):
+                break
+            places = _steps(typed, got)
+            whole = bool(places) and all(at >= 0 for one in places for at in one)
+            if typed and got.orders and not whole and not got.answers:
+                step.say(f"  {typed!r} names no whole answer.", "note",
+                         f"That isn't a whole answer yet. {got.prompt}")
+                continue
+            if (whole and all(one == sorted(one) for one in places)) or (
+                    typed and _said(typed) in {_said(a) for a in got.answers}):
                 step.outcome = "solved"
                 step.say("Solved.", "note")
                 return
@@ -2147,14 +2176,17 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
             # answer, by the first skill the module names, and only a
             # success buys a clue -- which is the page's rule rather than
             # a consolation.
-            rolled = board.check(0, skills[attempt % len(skills)], hard)
+            skill = skills[attempt % len(skills)]
+            thinks = max(0, board.best(skill))
+            rolled = board.check(thinks, skill, hard)
             step.say(
-                f"  {skills[attempt % len(skills)]} vs the hard DC {hard}:"
+                f"  {skill} vs the hard DC {hard}:"
                 f" {rolled.total}", "roll",
-                f"  {_who(campaign, 0)} thinks it over with "
-                f"{skills[attempt % len(skills)]}, and "
+                f"  {_who(campaign, thinks)} thinks it over with "
+                f"{skill}, and "
                 + ("sees something." if rolled.total >= hard
                    else "nothing comes."))
+            attempt += 1
             if rolled.total >= hard and spent < len(got.clues):
                 step.say(f"  A hint: {got.clues[spent]}", "note")
                 spent += 1
@@ -2163,7 +2195,7 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
             "Stuck -- the party moves on, which is the ruling that a scene"
             " never stops the plot. The outcome is recorded.",
             "note",
-            "The party cannot work it out, and moves on.",
+            got.stuck or "The party cannot work it out, and moves on.",
         )
     finally:
         board.strike()
@@ -3740,7 +3772,8 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
                    if made.prevented else "")
                 + (f", and {len(made.armed)} trap(s)" if made.armed else ""),
         ))
-    elif scene.kind == "puzzle" and made.outcome == "solved":
+    elif scene.kind == "puzzle" and made.outcome == "solved" and (
+            scene.puzzle is None or scene.puzzle.worth):
         # **Priced as a SOLO monster, which is printed.** DMG chapter 7:
         # *"If a puzzle constitutes an encounter, treat it as a monster. If
         # the puzzle is the entire encounter, treat it as a solo monster."*

@@ -152914,6 +152914,7 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     from combat_engine.dc import dc
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
+    from combat_engine.story import table
 
     SCENE = {
         "id": "p", "kind": "puzzle", "name": "P", "exits": ["after"],
@@ -153097,6 +153098,73 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
         "for",
         elsewhere[:90],
     )
+
+
+    # -- an answer that is an order, off one printed page. #2207 ------------
+    KEYS = {"prompt": "Which key goes where, and in what order?", "tries": 2,
+            "orders": [[["piety", "mithral"], ["strength", "gold"], ["knowledge"]],
+                       [["moon"], ["sun"], ["stars", "star"]]],
+            "clues": ["The gold key is second."], "worth": False,
+            "stuck": "Three hours later every way has been tried."}
+
+    def turns(answers: list[str], **over: Any) -> tuple[Any, Any, list[int]]:
+        built = mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 4, "start": "p",
+             "scenes": [{**SCENE, "puzzle": KEYS | over}, AFTER]}, Path("<driver>"))
+        campaign = run_mod.begin(built, seed=5)
+        campaign.control = ["ai", "ai", "human", "ai"]
+        said, who = iter(answers), []
+
+        def ask(actor: Any, _situation: str) -> tuple[str, str]:
+            who.append(actor.slot)
+            return (next(said, ""), "")
+
+        return campaign, run_mod.step(campaign, built, record=False, ask_human=ask), who
+
+    right = "Piety in the moon, then the GOLD key in the sun, then knowledge in the stars."
+    c, made, who = turns([right])
+    out.that(made.outcome == "solved" and who == [2],
+             "an order is read however it is typed, from the hero a person plays",
+             f"{made.outcome}, {who}")
+    paid = [turns(said, worth=w)[0].party.sheets[0].xp
+            for said, w in (([right], True), ([right], False), ([], True))]
+    out.that(paid[0] > paid[1] == paid[2], "and one whose page gives no XP pays none", f"{paid}")
+    wrong = [turns([x])[1].outcome for x in (
+        "gold in the sun, mithral in the moon, knowledge in the stars",
+        "gold in the moon, mithral in the sun, knowledge in the stars",
+        "mithral in the sun, gold in the moon, knowledge in the stars")]
+    out.that(wrong == ["stuck"] * 3,
+             "the right pairs in the wrong order are wrong, and so is the right "
+             "order in the wrong holes", f"{wrong}")
+    _c, made, who = turns(["what is on the gold key?", "the moon?", right])
+    out.that(made.outcome == "solved" and len(who) == 3
+             and not [x for x in made.lines if x.kind == "roll"],
+             "a question or half an answer costs no try", f"{made.outcome}, {len(who)}")
+    _c, made, who = turns(["we give up"])
+    out.that(made.outcome == "stuck" and len(who) == 1
+             and KEYS["stuck"] in [x.shown for x in made.lines],
+             "a party may give up at once, and is told what the page says of that",
+             f"{made.outcome}, {len(who)}")
+    _c, made, who = turns(["what?"] * 99)
+    out.that(made.outcome == "stuck" and len(who) == 8, "nobody can be asked for ever",
+             f"{len(who)}")
+    # The one who thinks is whoever is best at it, not whoever is first.
+    c, made, _who = turns([])
+    board = table.lay(c.party, seed=1)
+    want = {run_mod._who(c, board.best(s)) for s in run_mod._CLUE_SKILLS[:2]}
+    thought = {x.shown.split(" thinks")[0].strip() for x in made.lines if x.kind == "roll"}
+    out.that(thought == want and board.best(run_mod._CLUE_SKILLS[0]) != 0,
+             "a hint is thought up by whoever is best at it", f"{thought}, {want}")
+
+    def refused(**over: Any) -> bool:
+        try:
+            turns([], **over)
+        except mod.ModuleError:
+            return True
+        return False
+    out.that(all((refused(orders=[]), refused(orders=[[["a"]]]), refused(orders=[["a", "b"]]),
+                  refused(orders=[[["a"], []]]), refused(worth="no"))),
+             "an order of one step, or a step with no words, is refused", "")
 
 
 def _measured(monster: str) -> tuple[Any, int]:
