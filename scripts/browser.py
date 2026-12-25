@@ -470,6 +470,32 @@ def _open_story(page, base: str) -> None:  # noqa: ANN001
     page.wait_for_selector(".line", timeout=30000)
 
 
+def _check_ending(page, check: Checks) -> None:  # noqa: ANN001
+    """The button that ends a talk comes when the talk may end. #1765."""
+    end, mine = page.locator("#end-scene"), page.locator(".line-mine")
+    typed = 0
+
+    def ready() -> bool:
+        return page.locator("#asking").is_visible() and mine.count() == typed
+
+    while _became(page, ready) and not end.is_visible() and typed < 10:
+        page.fill("#speech", f"Line {typed}.")
+        typed += 1
+        page.click("#send")
+    check.that(typed > 1 and end.is_visible()
+               and "may end the scene" in page.locator("#asking-prompt").inner_text(),
+               "a talk says when it may end, after a few turns", f"{typed} turns")
+    page.fill("#speech", "One more thing.")
+    typed += 1
+    page.click("#send")
+    check.that(_became(page, ready) and "One more thing" in mine.last.inner_text(),
+               "typing on stays in it")
+    end.click()
+    check.that(_became(page, lambda: page.locator("#advance").is_visible())
+               and page.locator("#asking").is_hidden() and mine.count() == typed,
+               "and the button ends it")
+
+
 def _check_tries(page, check: Checks) -> None:  # noqa: ANN001
     """A skill challenge asks what the player's hero does, and keeps score. #1957."""
     buttons = page.locator("#choices button:enabled")
@@ -713,8 +739,9 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     # A story of its own: the names are read by playing one twice the same way.
     _open_story(page, page.url.split("/story.html")[0])
     _check_rests(page, check)
-    _open_story(page, page.url.split("/story.html")[0])
-    _check_tries(page, check)
+    for look in (_check_ending, _check_tries):
+        _open_story(page, page.url.split("/story.html")[0])
+        look(page, check)
 
     if len(problems) == before:
         print("  story page ok")

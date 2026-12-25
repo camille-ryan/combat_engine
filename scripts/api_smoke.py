@@ -1153,6 +1153,43 @@ def check_party_swaps(server: Server, check: Checks, *, names: bool) -> None:
 STORY_FIXTURE = "scripts/fixtures/modules/sunken-mill.json"
 
 
+def _end_scene(server: Server, check: Checks) -> None:
+    """A talk stops when the player says so, not when its turns run out. #1765."""
+    def play(stay: int) -> tuple[list[str], dict, bool]:
+        """The lines the first scene heard, what came after, and whether an end was
+        turned down before it was offered. A line that is lost empties the list."""
+        typed = 0
+        st = server.post("/api/story", {"module": STORY_FIXTURE, "seed": 7,
+                                        "god": True, "scripted": True})
+        where, early = f"/api/story/{st['id']}", True
+        st = server.post(f"{where}/advance")
+        first = st["scene"]
+        for n in range(20):
+            asked = st["asking"]
+            if asked is None or st["scene"] != first:
+                break
+            if asked["options"] and not stay:
+                st = server.post(f"{where}/say", {"pick": 0})
+                continue
+            if asked["options"]:
+                stay -= 1
+            else:
+                early = early and server.post_status(f"{where}/say", {"pick": 0}) == 400
+            st = server.post(f"{where}/say", {"speech": f"Line {n}."})
+            typed += 1
+        heard = [x["text"] for x in st["lines"] if x["kind"] == "mine"]
+        return heard if len(heard) == typed else [], st, early
+
+    short, after, early = play(0)
+    longer, later, _ = play(2)
+    check.that(early and bool(short) and after["asking"] is None,
+               "the player may end a talk where it would have stopped, and not before",
+               f"{short} {after['asking']}")
+    check.that(len(longer) == len(short) + 2 and len(set(longer)) == len(longer)
+               and later["asking"] is None,
+               "or types on, and each line is heard once", f"{short} {longer}")
+
+
 def _play_challenge(server: Server, check: Checks, sid: str) -> None:
     """The player says what their hero does in a skill challenge. #1957."""
     where = f"/api/story/{sid}"
@@ -1291,6 +1328,7 @@ def check_story(server: Server, check: Checks, *, show: bool) -> None:
                    "director can resolve a scene without asking, so there "
                    "was nothing to answer")
 
+    _end_scene(server, check)
     _play_challenge(server, check, sid)
 
     # -- playing on, #1933 -------------------------------------------------

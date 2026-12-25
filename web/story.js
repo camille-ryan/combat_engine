@@ -226,9 +226,12 @@ function draw(st) {
   drawRests(st.rests);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell"].includes(st.asking.kind);
+  const mayEnd = typing && st.asking.options.length > 0;
   $("asking").hidden = !typing;
   $("asking-prompt").textContent = asking && st.asking.kind === "tell"
-    ? st.asking.prompt : "What would you like to do?";
+    ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
+      : "What would you like to do?";
+  $("end-scene").hidden = !mayEnd;
   $("over").hidden = !st.over || asking;
   $("over").textContent = st.ended === "wiped"
     ? "The adventure is over. None of the heroes lived." : "The adventure is over.";
@@ -370,6 +373,11 @@ async function send() {
   await answer({ speech: said, doing: "" });
 }
 
+async function endScene() {
+  $("asking").hidden = true;
+  await answer({ pick: 0 });
+}
+
 async function advance() {
   if (!state.id) return;
   $("advance").hidden = true;
@@ -382,6 +390,7 @@ $("settings-open").addEventListener("click", () => { $("settings").hidden = fals
 $("settings-close").addEventListener("click", () => { $("settings").hidden = true; });
 $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
+$("end-scene").addEventListener("click", () => { endScene(); });
 $("advance").addEventListener("click", () => { advance(); });
 $("play-on").addEventListener("click", () => { playOn(); });
 $("speech").addEventListener("keydown", (ev) => {

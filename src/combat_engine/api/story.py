@@ -370,11 +370,28 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             story.phase = which
         director.phases = phase
 
+    going_on: list[Any] = []
+
     def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
-        said = story.gate.ask_free(actor.slot, "say", situation)
+        said = going_on.pop() if going_on else story.gate.ask_free(
+            actor.slot, "say", situation)
         if isinstance(said, dict):
             return str(said.get("speech", "")), str(said.get("doing", ""))
         return str(said), ""
+
+    def may_end(playing: beat_mod.Playing) -> bool:
+        """A talk that would stop here stops only if the player says so. A line
+        typed instead goes on with it, and is what they do next. #1765."""
+        del playing
+        mine = [i for i, who in enumerate(story.campaign.control) if who == "human"
+                and not story.campaign.party.sheets[i].down]
+        if not mine:
+            return True
+        said = story.gate.ask_free(mine[0], "say", "", [{"ref": "end"}])
+        if isinstance(said, int):
+            return True
+        going_on.append(said)
+        return False
 
     def watch(run: challenge_mod.Running) -> None:
         story.challenge = {"done": run.successes, "needs": run.needs,
@@ -404,6 +421,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             director=director,
             ask_human=ask,
             choose=_chooser(story),
+            may_end=may_end,
             watch=watch,
             narrate=lambda line: story.seen(line, scene),
             held=held,
@@ -548,7 +566,8 @@ def state(story: Story) -> dict[str, Any]:
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
             {"slot": question.chooser, "prompt": question.prompt,
-             # `say` for a hero's line, `tell` for a plain one, `choose` for
+             # `say` for a hero's line, with an option when the scene may end
+             # here instead, `tell` for a plain one, `choose` for
              # one of `options`, `hero` to make somebody, `level` to pick what
              # hero `slot` gains, `try` for one of a skill challenge's `options`.
              "kind": question.kind, "options": question.options}

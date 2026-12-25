@@ -886,7 +886,9 @@ def say_story(story_id: str, body: Said) -> dict:
     asked = made.gate.question
     if asked is None or asked.kind == "hero":
         raise HTTPException(409, "nothing is waiting for a line")
-    if (asked.kind in ("choose", "try")) != (body.pick is not None):
+    picks = asked.kind in ("choose", "try")
+    ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
+    if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")
     story_mode.say(made, body.speech, body.doing, body.pick)
     return story_mode.state(made)
