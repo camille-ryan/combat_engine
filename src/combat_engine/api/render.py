@@ -1196,7 +1196,9 @@ def _asks(session: Session, q: Any) -> str:
     if q.kind == "trigger":
         return _triggered(session, q)
     said = session.wire.in_text(q.prompt)
-    return said[:1].upper() + said[1:]
+    # "spend a healing surge" alone reads as an order.
+    ends = "?" if q.kind == "may" and said[-1:] not in "?.!" else ""
+    return said[:1].upper() + said[1:] + ends
 
 
 def _strikes(session: Session, hits: tuple[int, ...]) -> str:

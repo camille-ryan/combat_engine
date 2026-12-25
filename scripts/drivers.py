@@ -104479,6 +104479,9 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
                     for t in p.triggers if t.text)]
     out.that(bool(twins) and not again, "a line printed for two triggers is said once",
              f"{len(twins)} such rows, {again[:1]}")
+    may = [render._asks(fight, SimpleNamespace(kind="may", options=[], chooser=0, prompt=p))
+           for p in ("mark it", "mark it?")]
+    out.that(may == ["Mark it?"] * 2, "a yes or no question reads as a question", str(may))
     # What a conjured thing was holding ends after the thing itself has gone.
     gone = [render.narrate_span(fight, [EffectExpired(actor=10**6, what=what, why="dismissed")])
             for what in (strike, "zone")]
