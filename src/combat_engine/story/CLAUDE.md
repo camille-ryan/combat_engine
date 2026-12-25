@@ -412,7 +412,7 @@ design.
   before any rest** — an extended rest sets `hp = None`, which erases the
   number that says somebody died. `personas`, `control` and `formation` run
   parallel to `sheets` by index, so the assertion is ordered tuples, never a
-  length.
+  length. **They wait in `Campaign.dead`**, and `raising.py` can bring one back.
 * **Exposure uses fixed DCs, not a level band.** `dc.py` scales because a
   challenge is pitched at the party; weather is not, and reading these off
   `dc(level, band)` would make frigid cold *easier* for a stronger party. A
@@ -442,10 +442,10 @@ design.
   stay failed. **Any kind of scene may grant one.** Its `xp` is the whole
   party's figure, it goes at the top of the module and never on a scene, and
   one resting on a fight needs the fight won.
-* **A found item is carried, not worn**, and that is the whole reason no
-  `winrate` run is owed: nothing in a fight reads `Sheet.carried`.
-  **Equipping from inventory is the part that would owe the measurement**,
-  and there is no action for it.
+* **A find goes in the pack, and `wear.py` puts it on**, between scenes only.
+  It must fit, and what was used stays used. **The computer's heroes wear what
+  is better at once; a player's hero never changes alone.** `Sheet.kit` is what a
+  fight reads, never `Sheet.carried`.
 * **`ITEM_STEPS` descends**, because the page lists parcel 1 as the best.
   A parcel at a level the database prices nothing at is **dropped rather
   than retried elsewhere** — substituting would hide a gap in the corpus. An

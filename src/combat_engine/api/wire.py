@@ -45,6 +45,13 @@ def printed_name(ref: str) -> str:
     return (localisation().get(ref) or {}).get("name") or ""
 
 
+def printed_rules(ref: str) -> str:
+    """The printed rules of `ref`, an item's block, or `""` when there are none to show."""
+    if not names_enabled():
+        return ""
+    return (localisation().get(ref) or {}).get("rules_text") or ""
+
+
 #: An item block's ref: the item, then `p` for a Power or `x` for a Property,
 #: then which one. `i3152p1`, `i678x2`. The item's own ref is the first group
 #: and is where the printed name lives -- see `Wire.item`.

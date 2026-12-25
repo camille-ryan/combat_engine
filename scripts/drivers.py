@@ -104726,6 +104726,334 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
                      f"{now['over']} {now['ended']}")
 
 
+def the_page_says_what_a_hero_may_wear(out: Result) -> None:
+    """The page about a hero's gear: names, printed rules, what comes off and what cannot
+    go on, for the player's own hero to change and between two scenes only. #2156."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.api.wire import names_enabled
+    from combat_engine.db import game
+    from combat_engine.story import wear
+
+    def refused(call: Any) -> str:
+        try:
+            call()
+        except app.HTTPException as exc:
+            return f"{exc.status_code} {exc.detail}"
+        return ""
+
+    def first(where: str) -> str:
+        return next(r["ref"] for r in game().execute(
+            f"SELECT ref FROM item WHERE {where} AND COALESCE(requires_trait, '') = '' "
+            "ORDER BY ref") if wear.chargen._blocks_of(r["ref"]))
+
+    neck, waist = first("slot = 'neck'"), first("slot = 'waist'")
+    leather = first("slot = 'armor' AND base = '[\"leather\"]'")
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "exits": []}]}))
+        story = wire.start(str(path), seed=5, god=True)
+        mine, theirs = story.campaign.party.sheets[:2]
+        for sheet in (mine, theirs):
+            for ref in (neck, waist, leather):
+                wear.pack(sheet, ref, 9)
+        old = next(k["ref"] for k in mine.kit if k["slot"] == "neck")
+        page: Any = app.read_gear(story.id, 0)
+        places = {p["id"]: p for p in page["places"]}
+        pack = {i["ref"]: i for i in page["pack"]}
+        out.that([p["id"] for p in page["places"]] == list(wear.PLACES)
+                 and places["neck"]["ref"] == old and places["waist"]["ref"] == ""
+                 and page["yours"] and not app.read_gear(story.id, 1)["yours"],
+                 "every place is on the page, empty ones too, and whose hero it is",
+                 str([(p["id"], p["ref"]) for p in page["places"]]))
+        goes = pack[neck]["goes"][0]
+        out.that(goes["off"] == [places["neck"]["name"]]
+                 and goes["changes"].get("Will", (0, 0))[1]
+                 - goes["changes"].get("Will", (0, 0))[0] == 1
+                 and not pack[neck]["why_not"],
+                 "an item says what it takes off and which numbers it changes", str(goes))
+        out.that(pack[leather]["goes"] == [] and "armor" in pack[leather]["why_not"],
+                 "one that cannot go on is there with the reason", str(pack[leather])[:200])
+        out.that(not names_enabled() or (
+                     pack[neck]["name"] not in ("", neck) and bool(pack[neck]["does"][0])),
+                 "and each has its name and its printed rules", pack[neck]["name"])
+        with patch.dict("os.environ", {"CE_NAMES": "off"}):
+            bare = json.dumps(app.read_gear(story.id, 0))
+            shown = {i["ref"]: i for i in json.loads(bare)["pack"]}
+        out.that(shown[neck]["name"] == neck and shown[neck]["does"] == []
+                 and shown[neck]["goes"][0]["off"] == [old],
+                 "with names off there are refs and no printed words", bare[:300])
+
+        put = app.Wearing(ref=neck, place="neck")
+        after: Any = app.change_gear(story.id, 0, put)
+        now = {p["id"]: p["ref"] for p in after["places"]}
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(now["neck"] == neck and {i["ref"] for i in after["pack"]} == {
+                     old, waist, leather} and neck in json.dumps(
+                     [k for s in kept["campaign"]["party"][:1] for k in s["kit"]]),
+                 "put on, it is worn, the old one is in the pack, and it is written down",
+                 f"{now['neck']} {[i['ref'] for i in after['pack']]}")
+        after = app.change_gear(story.id, 0, app.Wearing(place="neck"))
+        out.that({p["id"]: p["ref"] for p in after["places"]}["neck"] == ""
+                 and neck in {i["ref"] for i in after["pack"]},
+                 "taken off, the place is empty", str(after["places"][3])[:200])
+
+        said = [refused(lambda s=slot, b=body: app.change_gear(story.id, s, b))
+                for slot, body in ((1, put), (0, app.Wearing(ref=leather, place="armor")),
+                                   (0, app.Wearing(ref=neck, place="ring")),
+                                   (0, app.Wearing(place="ring")))]
+        out.that(all(s.startswith("409 ") and s.endswith(".") for s in said)
+                 and "their own gear" in said[0] and len(set(said)) == 4,
+                 "a companion's gear, or what does not fit, is refused in words", str(said))
+        out.that(refused(lambda: app.read_gear(story.id, 9)).startswith("404"),
+                 "a hero who is not there is nobody", "")
+
+        story.gate.run(lambda: story.gate.ask_free(0, "say", ""))
+        during = [refused(lambda: app.read_gear(story.id, 0)),
+                  refused(lambda: app.change_gear(story.id, 0, put))]
+        busy = wire.state(story)["dressing"]
+        story.gate.answer_free("")
+        out.that(all("between two scenes" in s for s in during) and busy is False
+                 and wire.state(story)["dressing"] is True,
+                 "in the middle of a scene nobody changes", f"{during} {busy}")
+        ended = {}
+        for how in ("module", "wiped"):
+            story.over, story.campaign.ended = True, how
+            ended[how] = wire.state(story)["dressing"]
+        out.that(ended == {"module": True, "wiped": False},
+                 "between two adventures they may, and not once all is lost", str(ended))
+
+
+def the_page_lets_a_player_pick_a_find(out: Result) -> None:
+    """Where the book leaves a find open, the player picks it between scenes, for whom they
+    like. It waits for them, over a restart too, and one pick takes one find. #2216."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.api.wire import names_enabled
+
+    nobody: Any = lambda _story: None  # noqa: E731
+
+    def refused(call: Any) -> str:
+        try:
+            call()
+        except app.HTTPException as exc:
+            return f"{exc.status_code} {exc.detail}"
+        return ""
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "p", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}],
+                 "treasure": {"finds": [{"level": 7, "of": ["weapon", "implement"],
+                                         "rarity": "Common", "count": 2}]}},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+        story = wire.start(str(path), seed=5, god=True)
+        sheets = story.campaign.party.sheets
+        for sheet in sheets[1:]:
+            sheet.finds = 9
+        out.that(wire.state(story)["finds"] == [], "with nothing found there is none to pick", "")
+        wire.advance(story)
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        sheets = story.campaign.party.sheets
+        now = wire.state(story)["finds"]
+        out.that([(f["at"], f["slot"]) for f in now] == [(0, 0), (1, 0)]
+                 and "up to level 7" in now[0]["says"] and not story.gate.busy,
+                 "two open finds wait for the player, and hold nothing up", str(now))
+        page: Any = app.read_find(story.id, 0)
+        items = page["items"]
+        best = items[0]
+        cannot = next(i for i in items if i["why_not"])
+        out.that(len(items) > 20 and best["helps"][0] == page["name"]
+                 and page["heroes"][0] == {"slot": 0, "name": page["name"]}
+                 and len(page["heroes"]) == 4 and page["open"] == 2
+                 and best["label"] in ("Weapon", "Implement")
+                 and (not names_enabled() or (best["name"] != best["ref"]
+                      and any(i["does"] for i in items)))
+                 and next(i for i in items if i["ref"] == "i2988")["does"][-1:]
+                 == ["Critical hit: +1d12 damage per plus"]
+                 and not any("None" in line for i in items for line in i["does"]),
+                 "the page has all it may be, by name, with its rules and whom it helps",
+                 f"{len(items)} {best}")
+        with patch.object(type(story.gate), "working", True):
+            out.that(wire.state(story)["finds"] == []
+                     and refused(lambda: app.read_find(story.id, 0)).startswith("409"),
+                     "none is picked while a scene is played", "")
+
+        def pick(ref: str, slot: int, count: int, at: int = 0) -> str:
+            return refused(lambda: app.pick_find(
+                story.id, at, app.Picked(ref=ref, slot=slot, open=count)))
+
+        lines = len(story.lines)
+        bad = [pick("i1052", 0, 2), pick(best["ref"], 9, 2), pick(best["ref"], 0, 2, at=5)]
+        out.that(all(b.startswith("409 ") for b in bad) and len(story.campaign.picks) == 2
+                 and len(story.lines) == lines and not any(s.carried for s in sheets),
+                 "what is not on the list, and a hero who is not there, are refused", str(bad))
+        why = pick(best["ref"], 0, 2)
+        again = pick(best["ref"], 0, 2)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())["campaign"]
+        out.that(why == "" and "picked already" in again and len(kept["picks"]) == 1
+                 and sheets[0].carried.get(best["ref"]) == 1 and len(story.lines) == lines + 1
+                 and best["ref"] in [i["ref"] for i in app.read_gear(story.id, 0)["pack"]],
+                 "a pick goes in the pack and is written down, and a second click takes no other",
+                 f"{why} | {again} | {sheets[0].carried}")
+        out.that(pick(cannot["ref"], 2, 1) == ""
+                 and sheets[2].carried.get(cannot["ref"], 0)
+                 + sum(k["ref"] == cannot["ref"] for k in sheets[2].kit) == 1
+                 and cannot["ref"] not in sheets[0].carried
+                 and wire.state(story)["finds"] == [],
+                 "one the hero can't use may be given to a friend", str(sheets[2].carried))
+
+
+def the_page_brings_back_the_dead(out: Result) -> None:
+    """The player's last hero is raised at once by a party that can, or the story says why
+    not. About a companion the player is asked, once. #2198, #2201."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.story import raising
+
+    rooms = [{"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+              "doors": [{"to": "b", "says": "the red door"}, {"to": "c", "says": "the blue door"}]},
+             {"id": "b", "kind": "roleplay", "name": "B", "exits": ["c"]},
+             {"id": "c", "kind": "roleplay", "name": "C", "exits": []}]
+    step, bring_back = wire.run_mod.step, wire.run_mod.bring_back
+    nobody: Any = lambda _story: None  # noqa: E731
+
+    def played(slot: int, *, scroll: bool = True, then: str = "end") -> Any:
+        """The story after a first room in which this hero died, with 800 gold."""
+        def deadly(campaign: Any, *args: Any, **kwargs: Any) -> Any:
+            made = step(campaign, *args, **kwargs)
+            campaign.party.sheets[slot].max_hp = 30
+            campaign.party.sheets[slot].hp = -30
+            campaign.bury()
+            return made
+
+        story = wire.start(str(path), seed=5, god=True, on_death=then)
+        for sheet in story.campaign.party.sheets:
+            sheet.coins = 200
+        if scroll:
+            story.campaign.party.sheets[2].carried[raising.RITUAL] = 1
+        with patch.object(wire.run_mod, "step", deadly):
+            wire.advance(story)
+            for _ in range(20):
+                now = asking(story)
+                if now["kind"] != "say":
+                    break
+                wire.say(story, "I look around.", "")
+        return story
+
+    def asking(story: Any) -> dict[str, Any]:
+        return wire.state(story)["asking"] or {"kind": "", "prompt": "", "options": [{}]}
+
+    def yours(story: Any) -> list[bool]:
+        return [h["yours"] for h in wire.state(story)["heroes"]]
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "a", "scenes": rooms}))
+        story = played(0)
+        said = " ".join(line["text"] for line in story.lines)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(yours(story) == [True, False, False, False] and not story.over
+                 and asking(story)["kind"] == "door" and "opens their eyes" in said
+                 and sum(s.coins for s in story.campaign.party.sheets) == 300
+                 and not kept["bereft"] and not kept["campaign"]["dead"],
+                 "the player's last hero is brought back at once, and the story goes on",
+                 f"{yours(story)} {story.over} {asking(story)['kind']}")
+
+        story = played(0, scroll=False)
+        why = "a ritual that could bring"
+        out.that(story.over and story.campaign.ended == "hero" and why in story.lines[-1]["text"],
+                 "where nobody can, the story ends and says what was missing",
+                 story.lines[-1]["text"])
+        ask = asking(played(0, scroll=False, then="companion"))
+        out.that(ask["kind"] == "heir" and why in ask["prompt"],
+                 "or it says so where it asks whom to play now", ask["prompt"])
+
+        def late(campaign: Any, *args: Any) -> Any:
+            made = bring_back(campaign, *args)
+            campaign.scene, campaign.ended = "", "late"
+            return made
+
+        with patch.object(wire.run_mod, "bring_back", late):
+            story = played(0)
+        out.that(story.over and story.campaign.ended == "late" and asking(story)["kind"] == "",
+                 "a night too many for it ends the adventure as any other does",
+                 f"{story.over} {story.campaign.ended} {asking(story)['kind']}")
+
+        story = played(1)
+        ask = asking(story)
+        one = ask["options"][0]
+        out.that(ask["kind"] == "raise" and one["name"] in ask["prompt"]
+                 and (one["price"], one["purse"]) == (500, 800) and bool(one["by"])
+                 and "milestones" in one["penalty"] and len(yours(story)) == 3,
+                 "about a dead companion the player is asked, with the price and the penalty",
+                 str(ask))
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        out.that(asking(story) == ask, "a restart asks the same again", str(asking(story)))
+        # With doors the question about them would have brought this one along.
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "b", "scenes": rooms[1:]}))
+        plain = played(1)
+        before = asking(plain)
+        del wire.STORIES[plain.id]
+        out.that(before["kind"] == "raise"
+                 and asking(wire.reopen(plain.id, director=nobody)) == before,
+                 "in a room without doors as well", before["kind"])
+        app.say_story(story.id, app.Said(pick=7))
+        out.that(asking(story) == ask, "and so does an answer that is none", "")
+        app.say_story(story.id, app.Said(pick=1))
+        out.that(asking(story)["kind"] == "door" and story.campaign.dead[0].left,
+                 "left, the story goes on", asking(story)["kind"])
+        out.that(refused_raise(app, story) and wire.state(story)["raisable"] == [],
+                 "nobody is raised while another question waits", "")
+        app.say_story(story.id, app.Said(pick=0))
+        now = wire.state(story)
+        out.that(now["asking"] is None and [r["name"] for r in now["raisable"]] == [one["name"]],
+                 "nobody asks again, but it can still be done", f"{now['raisable']}")
+        app.raise_story(story.id, app.Raise(at=0))
+        out.that(asking(story) == ask, "who thinks again is asked the same", str(asking(story)))
+        app.say_story(story.id, app.Said(pick=0))
+        now = wire.state(story)
+        out.that(len(now["heroes"]) == 4 and yours(story) == [True, False, False, False]
+                 and now["raisable"] == [] and not story.over
+                 and refused_raise(app, story),
+                 "brought back, they stand with the others", f"{yours(story)}")
+
+
+def refused_raise(app: Any, story: Any) -> bool:
+    """Whether the page's call to raise the first of the dead is refused in words."""
+    try:
+        app.raise_story(story.id, app.Raise(at=0))
+    except app.HTTPException as exc:
+        return exc.status_code == 409 and "Nobody can be brought back" in exc.detail
+    return False
+
+
 def the_page_asks_which_door(out: Result) -> None:
     """A player is asked which way to go once a room is over, by what is seen of each
     door. The room it leads to is not told, and a restart asks again. #1795, #2180."""
@@ -138501,10 +138829,11 @@ def the_party_finds_what_the_book_prints(out: Result) -> None:
     camp = run_mod.begin(things, seed=3)
     step = after(things, camp, "a", "")
     held = [dict(s.carried) for s in camp.party.sheets]
-    levels = [tr.price(r, n)[0] for h, n in zip(held, (0, 3, 2), strict=False)
-              for r in h]
-    out.that(held[0] == {ref: 1} and [sum(h.values()) for h in held]
-             == [1, 1, 1, 0] and levels[1:] == [3, 2],
+    # In the page's order, as the players are told. Who gets which is by whom it fits.
+    got = [ln.things[0].ref for ln in step.lines if getattr(ln, "things", ())]
+    levels = [tr.price(r, n)[0] for r, n in zip(got, (2, 3, 2), strict=False)]
+    out.that(got[:1] == [ref] and sorted(sum(h.values()) for h in held) == [0, 1, 1, 1]
+             and {r for h in held for r in h} == set(got) and levels == [2, 3, 2],
              "a named item is that item, a level alone is one of that level, "
              "and one we do not have is swapped for its level. One each, and "
              "a conversation may hold them", f"{held}, {levels}")
@@ -138519,8 +138848,7 @@ def the_party_finds_what_the_book_prints(out: Result) -> None:
     out.that(len(kinds) > 4 and not kinds & {
         "Consumable", "Alchemical Item", "Ammunition"},
         "an item drawn by level is one to keep, never a potion", f"{kinds}")
-    worth = sum(tr.price(r, n)[1] for h, n in zip(held, (0, 3, 2), strict=False)
-                for r in h)
+    worth = sum(tr.price(r, n)[1] for r, n in zip(got, (2, 3, 2), strict=False))
     out.that(camp.found == worth > 0, "items count at what they cost",
              f"{camp.found} against {worth}")
 
@@ -141166,7 +141494,7 @@ def an_ally_is_asked_to_change_sides(out: Result) -> None:
             "id": "p", "party_level": 4, "party_size": 4, "start": "f",
             "scenes": [{"id": "f", "kind": "combat", "sets": "A hall.", "exits": [],
                         "foes": [PRIEST], "allies": [CAPTAIN], "sway": sway,
-                        **over}]}, "p")
+                        **over}]}, Path("p"))
 
     class Mine:
         """Watches the board, and answers for one hero where told to."""
@@ -141361,7 +141689,7 @@ def a_friend_who_helps_and_does_not_fight(out: Result) -> None:
         return mod.parse({
             "id": "p", "party_level": 3, "party_size": 4, "start": "f", "scenes": [
                 {"id": "f", "kind": "combat", "sets": "A hill.", "exits": [], "xp": 700,
-                 "foes": [{"count": 5, "role": "brute"}], "aid": aid, **over}]}, "p")
+                 "foes": [{"count": 5, "role": "brute"}], "aid": aid, **over}]}, Path("p"))
 
     class Mine:
         def __init__(self, say: Any = None) -> None:
@@ -143238,9 +143566,9 @@ def every_line_a_player_reads_is_in_plain_words(out: Result) -> None:
     from combat_engine.story import run as run_mod
 
     ill = min(affliction.printed())
-    thing = game().execute(
-        "SELECT ref FROM item WHERE category = 'Weapon'"
-        " ORDER BY ref LIMIT 1").fetchone()[0]
+    potion = game().execute(
+        "SELECT ref FROM item WHERE category = 'Consumable' "
+        "ORDER BY ref").fetchone()[0]
 
     def played(scene: dict[str, Any], seed: int = 1, *,
                before: Callable[[Any], None] | None = None,
@@ -143312,7 +143640,7 @@ def every_line_a_player_reads_is_in_plain_words(out: Result) -> None:
         " gp, ": [ln for s in range(1, 3) for ln in played(
             fight, s, before=lambda c: setattr(c, "parcels", 5))],
         "carried away: 2x": played(
-            {**talk, "grants": [{"what": thing, "count": 2}]}),
+            {**talk, "grants": [{"what": potion, "count": 2}]}),
         "no item ref": played({**talk, "grants": [{"what": "a blue hen"}]}),
         "(x0.": behind,
         "(#1023)": behind,
@@ -157500,6 +157828,536 @@ def a_weapon_clause_reaches_every_power(out: Result) -> None:
              f"{c3._substituting} / {c4._substituting}")
 
 
+def a_hero_wears_what_the_party_finds(out: Result) -> None:
+    """A find goes to whom it helps, is put on, and can be swapped. #2156.
+
+    Weapons, armour and shield items print what they go on, a daily power used is
+    used until a night's rest, and only one thing is worn in one place.
+    """
+    import json
+    from copy import deepcopy
+
+    from combat_engine.chargen import _blocks_of
+    from combat_engine.db import game
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get as row_of
+    from combat_engine.story import Party, field_encounter, market, wear
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+    from combat_engine.story import treasure as treasure_mod
+
+    names = ["fighter", "cleric", "rogue", "wizard"]
+
+    def camp(level: int = 4, human: int = -1) -> save_mod.Campaign:
+        made = save_mod.Campaign(module="p", seed=3, party=Party.of(names, level, seed=3))
+        made.control = ["human" if n == human else "ai" for n in range(4)]
+        return made
+
+    def items(where: str) -> list:
+        return game().execute(
+            f"SELECT ref, slot, base FROM item WHERE {where} ORDER BY ref").fetchall()
+
+    # -- what it goes on ----------------------------------------------------
+    fighter, cleric, rogue, _ = camp().party.sheets
+    gear = {id(s): wear._bare(s) for s in (fighter, cleric, rogue)}
+    can = lambda s, ref: not wear.refusal(s, ref, gear[id(s)])  # noqa: E731
+    shields = items("slot = 'arms' AND base LIKE '%any shield%'")
+    light = items("slot = 'arms' AND base LIKE '%light shield%'")
+    heavy = items("slot = 'arms' AND base LIKE '%heavy shield%'")
+    plate = items("slot = 'armor' AND base = '[\"plate\"]' "
+                  "AND COALESCE(requires_trait, '') = ''")
+    leather = items("slot = 'armor' AND base = '[\"leather\"]' "
+                    "AND COALESCE(requires_trait, '') = ''")
+    symbols = items("slot = 'implement' AND base = '[\"holy symbol\"]' "
+                    "AND COALESCE(requires_trait, '') = ''")
+    out.that(bool(shields and light and heavy) and gear[id(fighter)].shield == 2
+             and all(can(fighter, r["ref"]) for r in [*shields, *heavy])
+             and not any(can(fighter, r["ref"]) for r in light)
+             and not any(can(rogue, r["ref"]) for r in [*shields, *light, *heavy]),
+             "what goes on a shield asks for a shield of that kind", f"{len(shields)}")
+    out.that(bool(plate and leather)
+             and all(can(fighter, r["ref"]) and not can(rogue, r["ref"]) for r in plate)
+             and all(can(rogue, r["ref"]) and not can(fighter, r["ref"]) for r in leather),
+             "armour asks for armour of its kind", f"{len(plate)}, {len(leather)}")
+    out.that(bool(symbols) and all(can(cleric, r["ref"]) and not can(fighter, r["ref"])
+                                   for r in symbols),
+             "an implement asks for one who holds it", f"{len(symbols)}")
+    folk = items("requires_trait > ''")
+    barred = [r for r in folk if any(
+        wear.refusal(s, r["ref"], gear[id(s)]).startswith("Only") for s in (fighter, cleric))]
+    out.that(bool(barred) and bool(wear.refusal(fighter, "w1")), "one people's item, or a "
+             "thing that is no item to wear, is refused", f"{len(barred)} of {len(folk)}")
+
+    # -- finding ------------------------------------------------------------
+    best = next(r["ref"] for r in symbols if wear.plus_at(r["ref"], 9) == 2)
+    ours = camp()
+    slot, told = run_mod._find(ours, best, 9, 0)
+    got = ours.party.sheets[slot]
+    worn = {k["slot"]: k for k in got.kit}
+    out.that(names[slot] == "cleric" and worn["implement"]["ref"] == best
+             and worn["implement"]["plus"] == 2 and best not in got.carried
+             and sum(got.carried.values()) == 1 and "puts it to use" in told
+             and len(got.kit) == len({k["slot"] for k in got.kit}),
+             "a find goes to the one it helps, who puts it on and packs the old one",
+             f"{names[slot]} {told}")
+    board = field_encounter(1, 4, party=ours.party, enemies=["m194"]).world
+    from combat_engine.engine.components import Gear, Ident
+    holder = next(e for e, i in board.each(Ident) if i.ref == "c:cleric")
+    out.that((held := board.need(holder, Gear).implement) is not None
+             and held.enhancement == 2,
+             "and the next fight has it", "")
+    low = [{**k} for k in got.kit]
+    slot, told = run_mod._find(ours, next(r["ref"] for r in symbols
+                                          if r["ref"] != best
+                                          and wear.plus_at(r["ref"], 4) == 1), 4, 2)
+    out.that(slot == 2 and got.kit == low and "not in use" in told,
+             "one that is no better for anybody is packed by the hero whose turn it is", told)
+    mine = camp(human=1)
+    before = [{**k} for k in mine.party.sheets[1].kit]
+    slot, told = run_mod._find(mine, best, 9, 0)
+    out.that(slot == 1 and mine.party.sheets[1].kit == before
+             and mine.party.sheets[1].carried == {best: 1} and "better" in told,
+             "a player's hero changes nothing alone, and the player is told", told)
+
+    shared = camp()
+    shared.control = ["human"] * 4
+    necks = [r["ref"] for r in items("slot = 'neck' AND enh_to = 'defences' "
+                                     "AND COALESCE(requires_trait, '') = ''")
+             if wear.plus_at(r["ref"], 9) == 2][:4]
+    went = [run_mod._find(shared, ref, 9, 0)[0] for ref in necks]
+    out.that(sorted(went) == [0, 1, 2, 3], "four that would help anybody go to four heroes",
+             f"{went}")
+
+    from combat_engine.story import loot
+    from combat_engine.story.module import Grant
+    given = camp()
+    drink = items("slot = 'consumable'")[0]["ref"]
+    lines = loot.hand_over(
+        given.party.sheets, (Grant(what=best), Grant(what=drink, count=2)),
+        lambda ref, turn: run_mod._given(given, ref, turn))
+    out.that({k["slot"]: k["ref"] for k in given.party.sheets[1].kit}["implement"] == best
+             and "puts it to use" in lines[0].shown and len(lines) == 2
+             and [s.carried.get(drink, 0) for s in given.party.sheets] == [0, 1, 1, 0],
+             "what a scene hands over is worn too, and the rest goes round in turn",
+             f"{lines[0].shown}")
+
+    arm = next(r["ref"] for r in items("slot = 'weapon' AND base LIKE '%any%'")
+               if {1, 2} <= {wear.plus_at(r["ref"], lv) for lv, _ in market.rungs(r["ref"])})
+    rung = next(lv for lv, _ in market.rungs(arm) if wear.plus_at(arm, lv) == 2)
+    held = []
+    for n, on in ((1, "wondrous"), (3, "implement")):
+        one = camp()
+        hero = one.party.sheets[n]
+        one.control = ["human"] * 4
+        hero.kit = [{**k, "slot": on} if k["enh_to"] == "attack_damage" else k
+                    for k in hero.kit if n == 3 or k["slot"] != "implement"]
+        none = wear.gain(hero, arm, 1)
+        wear.pack(hero, arm, rung)
+        comes_off = wear.page(one, n)["pack"][0]["goes"][0]["off"]
+        seen = {p["id"]: p["ref"] for p in wear.page(one, n)["places"]}
+        shown = comes_off[0] in seen.values() and (on == "implement" or (
+            not wear.swap_out(deepcopy(one), n, "weapon")))
+        wear.swap_in(one, n, arm, "weapon")
+        held.append(shown and (none, len(comes_off), set(comes_off) == set(hero.carried),
+                     [k["slot"] for k in hero.kit if k["enh_to"] == "attack_damage"]))
+    out.that(held == [(0, 1, True, ["weapon"])] * 2, "a weapon holds one item, also a "
+             "wondrous one, and also a blade that is cast through", f"{held}")
+
+    # -- the page says a kind and a level -----------------------------------
+    from random import Random
+
+    from combat_engine.story import module as module_mod
+
+    def page(**find: Any) -> Any:
+        return module_mod.parse({
+            "id": "p", "title": "p", "party_level": 4, "start": "a", "scenes": [{
+                "id": "a", "title": "a", "kind": "combat", "brief": "b", "exits": [],
+                "foes": [{"refs": ["m194"], "count": 1}],
+                "treasure": {"finds": [find]}}]}, Path("p"))
+    good = 0
+    for seed in range(1, 9):
+        chosen = save_mod.Campaign(module="p", seed=seed, scene="a",
+                                   party=Party.of(names, 4, seed=seed))
+        chosen.control = ["ai"] * 4
+        run_mod.step(chosen, page(level=7, of=["weapon", "implement"], count=4),
+                     god=True, record=False)
+        good += all(s.finds == 1 and any(
+            k["plus"] == 2 and k["slot"] in ("weapon", "implement") for k in s.kit)
+            for s in chosen.party.sheets)
+    out.that(good == 8, "of four weapons or implements left to the players, each hero gets "
+             "one that fits, and is better", f"{good} of 8")
+    party = Party.of(names, 4, seed=3)
+    party.sheets[0].finds = 1
+    party.sheets[1].kit = [k for k in party.sheets[1].kit if k["slot"] != "neck"]
+    neck = module_mod.Find(level=9, of=("neck",), rarity="Common")
+    got = [wear.choose(party, neck, Random(n)) for n in range(6)]
+    kinds = {tuple(game().execute("SELECT slot, rarity FROM item WHERE ref = ?",
+                                  (g[0],)).fetchone()) for g in got if g}
+    out.that(kinds == {("neck", "Common")} and {wear.who_for(party, *g, 0) for g in got if g} == {1}
+             and all(g and wear.plus_at(*g) == 2 and g[1] <= 9 for g in got),
+             "it is of the kind and the rarity the page says, up to its level, and goes to "
+             "who has the weakest", f"{got[:2]}")
+    out.that(wear.choose(party, module_mod.Find(level=1, of=("weapon",)), Random(1)) is None,
+             "and nothing is chosen that is no better for anybody", "")
+    wrong = 0
+    for bad in ({"of": ["sword"], "level": 3}, {"of": ["neck"]}, {"rarity": "Odd", "level": 3},
+                {"of": ["neck"], "level": 3, "what": "x"}):
+        try:
+            page(**bad)
+        except module_mod.ModuleError:
+            wrong += 1
+    out.that(wrong == 4, "a kind nobody knows, or one with no level or with a name, is "
+             "refused", f"{wrong} of 4")
+
+    exact = [wear.choose(Party.of(names, 4, seed=n), module_mod.Find(level=lv), Random(n))
+             for n in range(1, 5) for lv in (6, 7, 9)]
+    # Common things for the neck are made at level 9, and at none of level 10.
+    lower = wear.choose(party, module_mod.Find(level=10, of=("neck",), rarity="Common"),
+                        Random(1))
+    gap = page(level=10, of=["neck"], rarity="Common").scene("a")
+    paid = save_mod.Campaign(module="p", seed=3, scene="a", party=Party.of(names, 4, seed=3))
+    paid.control = ["ai"] * 4
+    run_mod._haul(paid, gap, gap.treasure, run_mod.Step(scene=gap))
+    out.that([g and g[1] for g in exact] == [6, 7, 9] * 4 and lower is not None
+             and lower[1] == 9 and paid.found == treasure_mod.market_price(10)
+             and [s.finds for s in paid.party.sheets].count(1) == 1,
+             "it is of the page's own level, or the best there is below it, and counts at "
+             "the page's price either way", f"{[g and g[1] for g in exact]} {lower} {paid.found}")
+
+    # -- a player picks -----------------------------------------------------
+    def found(picks: bool = True, human: int = 1) -> save_mod.Campaign:
+        one = save_mod.Campaign(module="p", seed=3, scene="a",
+                                party=Party.of(names, 4, seed=3))
+        one.control = ["human" if n == human else "ai" for n in range(4)]
+        one.personas = [save_mod.Persona(name=n) for n in ("Ada", "Bo", "Cy", "Di")]
+        for n, sheet in enumerate(one.party.sheets):
+            sheet.finds = int(n != 1)
+        made = run_mod.step(one, page(level=7, of=["weapon", "implement"], rarity="Common"),
+                            god=True, record=False, owe=True, picks=picks)
+        told.append(any("you may pick" in getattr(x, "shown", "") for x in made.lines))
+        return one
+    told: list[bool] = []
+    byhand = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(found()))))
+    ask = wear.waiting(byhand)
+    off = found(picks=False)
+    out.that(ask == [{"at": 0, "slot": 1, "name": "Bo", "says":
+                      "Any common magic weapon or tool for casting spells, up to level 7."}]
+             and not byhand.party.sheets[1].carried and byhand.party.sheets[1].finds == 1
+             and byhand.found >= treasure_mod.market_price(7)
+             and not off.picks and off.party.sheets[1].carried
+             and not found(human=0).picks and told == [True, False, False],
+             "a find the page leaves open waits for the player whose hero it goes to, also "
+             "after saving; unasked for, or for a hero of the computer's, it does not",
+             f"{ask}")
+    every = wear.pick_list(byhand, 0)
+    kinds = {tuple(r) for e in every for r in game().execute(
+        "SELECT slot, rarity FROM item WHERE ref = ?", (e["ref"],))}
+    helps = [1 in e["helps"] for e in every]
+    out.that(kinds == {("weapon", "Common"), ("implement", "Common")}
+             and helps[0] and every[0]["plus"] == 2 and not every[0]["why_not"]
+             and all(e["why_not"] == wear.refusal(byhand.party.sheets[1], e["ref"])
+                     for e in every)
+             and any(0 in e["helps"] and e["why_not"] for e in every)
+             and max(e["level"] for e in every) <= 7
+             and helps == sorted(helps, reverse=True),
+             "the list has all it may be, what helps the picker first, whom each would "
+             "help, and why the picker can't use the rest", f"{len(every)} {every[0]}")
+    theirs = next(e["ref"] for e in every if 0 in e["helps"] and e["why_not"])
+    other = save_mod.from_dict(save_mod.to_dict(byhand))
+    line = run_mod.pick(byhand, 0, every[0]["ref"])
+    bo = byhand.party.sheets[1]
+    run_mod.pick(other, 0, theirs, 0)
+    odd = found()
+    kept = 0
+    for at, ref, to in ((0, plate[0]["ref"], None), (1, every[0]["ref"], None),
+                        (0, every[0]["ref"], 9)):
+        try:
+            run_mod.pick(odd, at, ref, to)
+        except ValueError:
+            kept += bool(odd.picks) and not odd.party.sheets[1].carried
+    out.that(bo.carried == {every[0]["ref"]: 1} and bo.finds == 1 and not byhand.picks
+             and bo.packed[every[0]["ref"]]["plus"] == 2 and "Bo takes" in line.shown
+             and [s.finds for s in other.party.sheets] == [2, 0, 1, 1]
+             and theirs in {k["ref"] for k in other.party.sheets[0].kit} and kept == 3,
+             "what is picked goes in the pack at its bonus, or to a friend, and nothing off "
+             "the list can be had", f"{line.shown} {kept}")
+    gone = found()
+    gone.control[1] = "ai"
+    left = run_mod.Step(scene=page(level=1).scene("a"))
+    run_mod._breather(gone, page(level=1), left)
+    out.that(not gone.picks and any("takes" in getattr(x, "shown", "") for x in left.lines),
+             "a find nobody holds the hero of any more is picked by the game",
+             f"{[getattr(x, 'shown', x) for x in left.lines]}")
+
+    # -- a player's page ----------------------------------------------------
+    kept = json.dumps(save_mod.to_dict(mine), default=str)
+    seen = wear.page(mine, 1)
+    entry = next(p for p in seen["pack"] if p["ref"] == best)
+    old = next(k["ref"] for k in before if k["slot"] == "implement")
+    out.that(entry["count"] == 1 and entry["plus"] == 2 and not entry["why_not"]
+             and entry["goes"] == [{"id": "implement", "off": [old],
+                                    "changes": {"Implement bonus": (1, 2)}}]
+             and [p["id"] for p in seen["places"]] == list(wear.PLACES)
+             and kept == json.dumps(save_mod.to_dict(mine), default=str),
+             "the page says what comes off and which numbers change, and changes nothing",
+             f"{entry}")
+    wear.pack(mine.party.sheets[1], plate[0]["ref"], 4)
+    refused = next(p for p in wear.page(mine, 1)["pack"] if p["ref"] == plate[0]["ref"])
+    out.that(bool(refused["why_not"]) and not refused["goes"]
+             and wear.swap_in(mine, 1, plate[0]["ref"], "armor") == refused["why_not"]
+             and bool(wear.swap_in(mine, 1, best, "neck"))
+             and bool(wear.swap_in(mine, 1, "i1", "neck"))
+             and mine.party.sheets[1].kit == before,
+             "what cannot go on is there with the reason, and trying it does nothing",
+             refused["why_not"])
+    wear.pack(mine.party.sheets[0], shields[0]["ref"], 4)
+    out.that(bool(wear.swap_in(mine, 0, shields[0]["ref"], "arms"))
+             and bool(wear.swap_out(mine, 0, "neck")),
+             "a player changes only their own hero", "")
+
+    # -- used is used -------------------------------------------------------
+    daily = next(r["ref"] for r in items("slot = 'neck' AND COALESCE(requires_trait, '') = ''")
+                 if any((d := row_of(b)) and d.usage.name == "DAILY"
+                        for b in _blocks_of(r["ref"])))
+    hero = mine.party.sheets[1]
+    wear.pack(hero, daily, 4)
+    first = wear.swap_in(mine, 1, daily, "neck")
+    power = next(b for b in _blocks_of(daily) if (d := row_of(b)) and d.usage.name == "DAILY")
+    hero.spent[power] = 0
+    off = wear.swap_out(mine, 1, "neck")
+    bare = power not in hero.spent and not any(k["slot"] == "neck" for k in hero.kit)
+    again = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(mine))))
+    again.party.rest(extended=False)
+    back = wear.swap_in(again, 1, daily, "neck")
+    spent = power in again.party.sheets[1].spent
+    fight = field_encounter(2, 4, party=again.party, enemies=["m194"]).world
+    cler = next(e for e, i in fight.each(Ident) if i.ref == "c:cleric")
+    used = power in fight.need(cler, Powers).used
+    wear.swap_out(again, 1, "neck")
+    again.party.rest(extended=True)
+    fresh = wear.swap_in(again, 1, daily, "neck")
+    out.that([first, off, back, fresh] == [""] * 4 and bare and spent and used
+             and power not in again.party.sheets[1].spent,
+             "taking a thing off and on does not make its spent daily power fresh, "
+             "also after saving; a night does", f"{daily} {spent} {used}")
+
+    rich = camp(human=1)
+    buyer = rich.party.sheets[1]
+    buyer.coins = 10 ** 6
+    two = next(r["ref"] for r in symbols
+               if {1, 2} <= {wear.plus_at(r["ref"], lv) for lv, _ in market.rungs(r["ref"])})
+    rung = next(lv for lv, _ in market.rungs(two) if wear.plus_at(two, lv) == 2)
+    bought = market.buy(buyer, two, rung)
+    on = wear.swap_in(rich, 1, two, "implement")
+    out.that(bought and not on and not buyer.finds
+             and {k["slot"]: k["plus"] for k in buyer.kit}["implement"] == 2,
+             "a bought one is worn at the bonus that was paid for", f"level {rung}")
+
+    # -- level 1 ------------------------------------------------------------
+    young = camp(1)
+    run_mod._find(young, best, 4, 0)
+    run_mod._grow(young, 1, False)
+    kit = {k["slot"]: k["ref"] for k in young.party.sheets[1].kit}
+    out.that(kit.get("implement") == best and {"armor", "neck"} <= set(kit),
+             "one who found something at level 1 keeps it, and is dealt the rest at 2",
+             f"{kit}")
+
+
+def a_dead_hero_is_brought_back(out: Result) -> None:
+    """The ritual `x0_27`: 500 gp, a night, and a -1 until three milestones. #2201.
+
+    A scroll serves anybody and is used up. Dead 30 days at most.
+    """
+    import json
+
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.basic import MELEE
+    from combat_engine.engine.components import Health, Ident, Position
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackRolled, SavingThrow, TurnEnd
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.skills import ability_check
+    from combat_engine.engine.skills import check as skill_check
+    from combat_engine.engine.types import Ability, Condition
+    from combat_engine.story import Party, field_encounter, raising, treasure
+    from combat_engine.story import module as module_mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    names = ["fighter", "cleric", "rogue", "wizard"]
+    fight = {"id": "a", "title": "a", "kind": "combat", "brief": "b",
+             "foes": [{"refs": ["m194"], "count": 1}], "exits": ["b"]}
+    book = module_mod.parse({
+        "id": "p", "title": "p", "party_level": 1, "start": "a",
+        "scenes": [fight, *({**fight, "id": x, "exits": [y] if y else []}
+                            for x, y in zip("bcdefgh", [*"cdefgh", ""], strict=True))]},
+        Path("p"))
+
+    def camp(gold: int = 200, scroll: int = 1) -> save_mod.Campaign:
+        made = save_mod.Campaign(module="p", seed=3, scene="b", visited=["a"],
+                                 party=Party.of(names, 1, seed=3))
+        made.control = ["ai", "human", "ai", "ai"]
+        made.personas = [save_mod.Persona(name=n) for n in ("Ada", "Bo", "Cy", "Di")]
+        made.formation = ["front", "back", "middle", "back"]
+        for sheet in made.party.sheets:
+            sheet.max_hp, sheet.max_surges, sheet.coins = 30, 8, gold
+        if scroll:
+            made.party.sheets[2].carried[raising.RITUAL] = scroll
+        return made
+
+    def dies(who: save_mod.Campaign, slot: int = 1) -> save_mod.Campaign:
+        who.party.sheets[slot].hp = -30
+        who.bury()
+        return who
+
+    def as_told(who: save_mod.Campaign) -> str:
+        return json.dumps(save_mod.to_dict(who), default=str)
+
+    # -- back where they stood ---------------------------------------------
+    ours = camp()
+    before = (list(ours.personas), list(ours.control), list(ours.formation),
+              [s.cls for s in ours.party.sheets])
+    dies(ours)
+    offer = raising.offers(ours)[0]
+    out.that([s.cls for s in ours.party.sheets] == ["fighter", "rogue", "wizard"]
+             and (offer["name"], offer["control"], offer["by"], offer["price"],
+                  offer["purse"], offer["missing"], offer["ask"])
+             == ("Bo", "human", "Cy", 500, 800, "", True),
+             "the dead leave the party and wait, and the page is told who, by whom, the "
+             "price and the purse", f"{offer}")
+    ours = save_mod.from_dict(json.loads(as_told(ours)))
+    said = run_mod.bring_back(ours, book, 0)
+    back = ours.party.sheets[1]
+    out.that((ours.personas, ours.control, ours.formation,
+              [s.cls for s in ours.party.sheets]) == before and not ours.dead
+             and back.hp is None and back.surges is None and not back.down,
+             "one who is brought back, also after saving, stands where they stood, is "
+             "played by the same person, and is whole", f"{[p.name for p in ours.personas]}")
+    coins = [s.coins for s in ours.party.sheets]
+    out.that(coins == [75] * 4
+             and not ours.party.sheets[2].carried.get(raising.RITUAL)
+             and ours.rests == 1 and "Bo" in said.lines[0].shown,
+             "it costs 500 gp, out of every purse alike, the scroll and a night", f"{coins}")
+    poor = camp(0)
+    poor.party.sheets[0].coins, poor.party.sheets[3].coins = 40, 700
+    run_mod.bring_back(dies(poor), book, 0)
+    out.that([s.coins for s in poor.party.sheets] == [0, 0, 0, 240],
+             "who has less pays less", f"{[s.coins for s in poor.party.sheets]}")
+
+    rested = dies(camp())
+    rested.camps, rested.party.sheets[0].hp = [[1, 1]], 7
+    run_mod.bring_back(rested, book, 0)
+    out.that(rested.party.sheets[1].hp is None and rested.party.sheets[0].hp == 7
+             and rested.rests == 1,
+             "a party that slept today spends the night on it, and only the dead one is "
+             "made whole", f"{[s.hp for s in rested.party.sheets]}")
+
+    # -- what stops it ------------------------------------------------------
+    def stopped(who: save_mod.Campaign, word: str) -> bool:
+        kept, one = as_told(who), raising.offers(who)[0]
+        try:
+            run_mod.bring_back(who, book, 0)
+        except ValueError as err:
+            return (word in str(err) and one["missing"] == str(err) and not one["ask"]
+                    and kept == as_told(who))
+        return False
+    short, enough = dies(camp(125)), dies(camp(125))
+    short.party.sheets[0].coins -= 1
+    out.that(stopped(short, "the party has 499") and not raising.offers(enough)[0]["missing"],
+             "499 gp is not enough and 500 is", raising.offers(short)[0]["missing"])
+    theirs = dies(camp(), 2)
+    who = raising.offers(theirs)[0]["by"]
+    run_mod.bring_back(theirs, book, 0)
+    out.that(stopped(dies(camp(scroll=0)), "Nobody") and who == "Ada"
+             and not any(s.carried for s in theirs.party.sheets),
+             "without the ritual it cannot be done, and a scroll the dead one carried will "
+             "do", who)
+    old, late = dies(camp()), dies(camp())
+    old.rests, late.rests = 30, 31
+    out.that(not raising.offers(old)[0]["missing"] and stopped(late, "too long"),
+             "30 days is not too long and 31 is", "")
+    alone = camp()
+    for sheet in alone.party.sheets:
+        sheet.hp = -30
+    out.that(stopped(dies(alone), "nobody left"), "somebody living has to do it", "")
+    asked = dies(camp())
+    raising.leave(asked, 0)
+    asked = save_mod.from_dict(json.loads(as_told(asked)))
+    left = raising.offers(asked)[0]
+    run_mod.bring_back(asked, book, 0)
+    out.that(not left["ask"] and not left["missing"] and len(asked.party.sheets) == 4,
+             "a player who said no is not asked again, and may still do it", "")
+
+    def alone_with(control: str) -> tuple[int, int]:
+        who = camp()
+        who.control = [control, *["ai"] * 3]
+        run_mod.step(dies(who), book, god=True, record=False)
+        return len(who.party.sheets), who.rests
+    out.that(alone_with("ai") == (4, 1) and alone_with("human") == (3, 0),
+             "a party with no player does it by itself, and one with a player waits to be "
+             "told", "")
+
+    # -- the -1 -------------------------------------------------------------
+    def rolls(weak: int) -> list[int]:
+        """Bonuses on a skill check, an ability check, a death save and an attack."""
+        party = Party.of(names, 1, seed=3)
+        party.sheets[1].weak = weak
+        world = field_encounter(5, 1, party=party, enemies=["m194"]).world
+        me = next(e for e, i in world.each(Ident) if i.ref == "c:cleric")
+        foe = next(e for e, i in world.each(Ident) if i.ref == "m194")
+        got: dict[str, int] = {}
+
+        def heard(ev: Any) -> None:
+            if isinstance(ev, SavingThrow) and ev.actor == me:
+                got.setdefault("save", ev.bonus)
+            if isinstance(ev, AttackRolled) and ev.attacker == me:
+                got.setdefault("attack", ev.bonus)
+        world.bus.on(SavingThrow, heard)
+        world.bus.on(AttackRolled, heard)
+        Encounter(world).start()
+        one, two = (r.total - r.natural for r in (
+            skill_check(world, me, "heal"), ability_check(world, me, Ability.WIS)))
+        world.need(foe, Health).hp = world.need(foe, Health).max_hp = 500
+        x, y = world.need(foe, Position).square
+        world.grid.place(me, frozenset({(x + 1, y)}))
+        world.need(me, Position).square = (x + 1, y)
+        use(world, me, MELEE, targets=[foe], spend=False)
+        deal_damage(world, foe, me, world.need(me, Health).hp + 1)
+        assert is_(world, me, Condition.DYING)
+        world.bus.emit(TurnEnd(actor=me, round=1))
+        return [one, two, got["save"], got["attack"]]
+    try:
+        well, ill = rolls(0), rolls(3)
+    except (AssertionError, KeyError) as err:
+        out.that(False, "the rolls were made", repr(err))
+        return
+    out.that([a - b for a, b in zip(well, ill, strict=True)] == [1, 1, 1, 1],
+             "back from the dead, every skill check, ability check, saving throw and "
+             "attack roll is 1 lower", f"{well} {ill}")
+    ours.scene, weak = "b", [ours.party.sheets[1].weak]
+    ended = []
+    for _ in range(6):
+        step = run_mod.step(ours, book, god=True, record=False)
+        weak.append(ours.party.sheets[1].weak)
+        ended += [line for line in step.lines if "no longer weak" in line]
+    out.that(weak == [3, 3, 2, 2, 1, 1, 0] and len(ended) == 1,
+             "and that is over at the third milestone", f"{weak}")
+
+    # -- finding one --------------------------------------------------------
+    page = module_mod.parse({
+        "id": "p", "title": "p", "party_level": 1, "start": "a", "scenes": [
+            {**fight, "exits": [], "treasure": {"finds": [
+                {"what": f"a scroll of {raising.RITUAL}"}]}}]}, Path("p"))
+    finds = save_mod.Campaign(module="p", seed=3, scene="a", party=Party.of(names, 1, seed=3))
+    step = run_mod.step(finds, page, god=True, record=False)
+    out.that(sum(s.carried.get(raising.RITUAL, 0) for s in finds.party.sheets) == 1
+             and finds.found >= 680 and any("scroll" in getattr(line, "shown", "")
+                                            for line in step.lines)
+             and not treasure.item_named("a scroll of nothing"),
+             "a scroll the page prints is found, and it is worth its price", f"{finds.found}")
+
+
 def a_party_wears_the_same_kit_all_day(out: Result) -> None:
     """A party's magic items survive the day. `#1101`.
 
@@ -157593,7 +158451,7 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
         return sorted(r for r in known if r.startswith("i"))
     out.that(before == [[]] * 4 and first[0] and first[1:] == [[]] * 3
              and young.party.sheets[0].kit == first[0]
-             and all(Magic(**{**k, "powers": (), "base": ()}).plus for k in first[0])
+             and all(k["plus"] for k in first[0])
              and worn(1) and worn(1) == worn(2) == worn(3),
              "one who leaves level 1 is dealt magic items once, and has the same "
              "ones in every fight and at the next level",
@@ -194150,6 +195008,18 @@ DRIVERS = {
         a_spent_strike_leaves_the_forecast,
         "the damage shown forgets a strike that has been used (#2174)",
     ),
+    "find_page": (
+        the_page_lets_a_player_pick_a_find,
+        "a player picks what an open find is, once, and who carries it (#2216)",
+    ),
+    "raise_page": (
+        the_page_brings_back_the_dead,
+        "the player's hero is raised if it can be done, and a companion if they say so (#2201)",
+    ),
+    "gear_page": (
+        the_page_says_what_a_hero_may_wear,
+        "a player sees what an item would change and puts it on between scenes (#2156)",
+    ),
     "own_fight": (
         a_player_plays_their_own_hero_in_a_story,
         "a story's fight asks the player for their own hero, and is the same fight (#2161)",
@@ -196741,6 +197611,14 @@ DRIVERS = {
         "a clause keyed on a weapon speaks at `c.damage`, so it reaches"
         " every weapon power and not only the 2 of 34 rows that wrapped"
         " their damage (#954, #928)",
+    ),
+    "raise_dead": (
+        a_dead_hero_is_brought_back,
+        "a dead hero can be brought back, for a price, and is weak for a while (#2201)",
+    ),
+    "wear": (
+        a_hero_wears_what_the_party_finds,
+        "a magic item that is found can be worn, by one it fits (#2156)",
     ),
     "party_kit": (
         a_party_wears_the_same_kit_all_day,

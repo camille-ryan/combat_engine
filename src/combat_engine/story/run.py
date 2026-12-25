@@ -85,10 +85,12 @@ from . import (
     over_the_wall,
     pillars_of,
     plain,
+    raising,
     reached,
     tension,
     treasure,
     ways_through,
+    wear,
 )
 from . import bars as bars_mod
 from . import beat as beat_mod
@@ -121,6 +123,7 @@ from .module import (
     OVER,
     SHELTERED,
     Cost,
+    Find,
     FoeSpec,
     Haul,
     Module,
@@ -519,6 +522,8 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         aftermath="",
         # Each names a scene of the book, or counts its scenes.
         camps=[], uneasy="", unquiet={}, due={}, put_off="", fork="",
+        # The time between two adventures is longer than the dead can wait.
+        dead=[],
     )
 
 
@@ -3722,7 +3727,8 @@ def _grow(campaign: Campaign, slot: int, owe: bool) -> chargen.Character:
     if owe and campaign.controls(slot) == "human" and not sheet.owed:
         sheet.owed = sheet.choosable()
     sheet.grow(up)
-    sheet.fit_out(campaign.seed)
+    if up.level == 2:
+        sheet.fit_out(campaign.seed)
     return up
 
 
@@ -3953,7 +3959,7 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
 
 
 def hoard(campaign: Campaign, module: Module, scene: Scene,
-          made: Step) -> None:
+          made: Step, picks: bool = False) -> None:
     """What the party finds here, and more of it when it is behind. #1930.
 
     > *"The book. For modules converted from 2e I don't thik it can convert
@@ -3974,7 +3980,7 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
         campaign.began = (ahead.level, ahead.xp)
     if scene.treasure is not None and scene.where not in campaign.looted:
         campaign.looted.append(scene.where)
-        _haul(campaign, scene, scene.treasure, made)
+        _haul(campaign, scene, scene.treasure, made, picks)
     if scene.kind != "combat" or made.outcome != "won":
         return
     if not any(s.treasure for s in module.scenes.values()):
@@ -4014,8 +4020,70 @@ def _gold(amount: float) -> str:
     return f"{amount:g}"
 
 
-def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
-    """Hand over what the page prints, once per place."""
+def _find(campaign: Campaign, ref: str, level: int, otherwise: int) -> tuple[int, str]:
+    """Hand an item to the hero it helps most, or to `otherwise`. Who has it, and
+    how the sentence about it ends. The computer's heroes put on what is better;
+    a player is told that theirs could. #2156."""
+    slot = wear.who_for(campaign.party, ref, level, otherwise)
+    return slot, _hold(campaign, slot, ref, level)
+
+
+def _hold(campaign: Campaign, slot: int, ref: str, level: int) -> str:
+    """Give it to this hero. How the sentence about it ends."""
+    sheet = campaign.party.sheets[slot]
+    wear.pack(sheet, ref, level)
+    sheet.finds += 1
+    if not wear.gain(sheet, ref, wear.plus_at(ref, level)):
+        return ", and packs it away. It is not in use."
+    if campaign.controls(slot) == "human":
+        return ", and packs it away. It is better than what they use now."
+    wear.put_on(sheet, ref)
+    return ", and puts it to use."
+
+
+def pick(campaign: Campaign, at: int, ref: str, slot: int | None = None) -> Line:
+    """A player picks what an open find is, for `slot` or else for whose pick it is.
+    The line to show. Raises `ValueError` if it is not on the list. #2216."""
+    whose, got = None, None
+    if 0 <= at < len(campaign.picks):
+        whose = wear.picker(campaign, campaign.picks[at])
+        got = next((e for e in wear.pick_list(campaign, at) if e["ref"] == ref), None)
+    to = whose if slot is None else slot
+    if whose is None or got is None or to not in range(len(campaign.party.sheets)):
+        raise ValueError("That is not one of the things to pick from.")
+    # It was counted as given when it was found.
+    campaign.party.sheets[whose].finds -= 1
+    del campaign.picks[at]
+    kind = f"{plain.item(ref)} (level {got['level']})"
+    return Line(f"Picked: {ref}, level {got['level']}.", "note",
+                f"{_who(campaign, to)} takes {kind}"
+                f"{_hold(campaign, to, ref, got['level'])}", (Thing(ref, kind, both=True),))
+
+
+def _nobody_to_pick(campaign: Campaign, made: Step) -> None:
+    """A find whose player no longer holds that hero is the game's to choose."""
+    for one in [p for p in campaign.picks if wear.picker(campaign, p) is None]:
+        campaign.picks.remove(one)
+        find = Find(level=one["level"], of=tuple(one["of"]), rarity=one["rarity"])
+        got = wear.choose(campaign.party, find, Random(f"{campaign.seed}:{one}"))
+        if got is not None:
+            slot, use = _find(campaign, *got, 0)
+            kind = f"{plain.item(got[0])} (level {got[1]})"
+            made.say(f"Left open and picked by the game: {got[0]}.", "note",
+                     f"{_who(campaign, slot)} takes {kind}{use}",
+                     (Thing(got[0], kind, both=True),))
+
+
+def _given(campaign: Campaign, ref: str, otherwise: int) -> str:
+    """The same, for something a scene hands over: at its lowest level."""
+    slot, use = _find(campaign, ref, 0, otherwise)
+    return f"{_who(campaign, slot)} is given {plain.item(ref)}{use}"
+
+
+def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step,
+          picks: bool = False) -> None:
+    """Hand over what the page prints, once per place. With `picks`, a find the page
+    leaves open waits for the player whose hero it goes to. #2216."""
     sheets = campaign.party.sheets
     draw = _stream(campaign, scene, "treasure")
     sold = [f for f in haul.finds if f.gp]
@@ -4037,8 +4105,22 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
         if f.gp:
             continue
         for _ in range(f.count):
-            ref = treasure.item_named(f.what)
-            swapped = f.what and not ref
+            ref = named = treasure.item_named(f.what)
+            swapped, rung = f.what and not ref, f.level
+            if not f.what and (got := wear.choose(campaign.party, f, draw)):
+                ref, rung = got
+                slot = wear.who_for(campaign.party, ref, rung, 0)
+                if picks and campaign.controls(slot) == "human":
+                    campaign.picks.append({
+                        "name": campaign.persona(slot).name, "level": f.level,
+                        "of": list(f.of), "rarity": f.rarity})
+                    sheets[slot].finds += 1
+                    campaign.found += treasure.market_price(f.level)
+                    made.say(
+                        f"Treasure, as printed: a level {f.level} item, open.", "note",
+                        f"{_who(campaign, slot)} finds something magic, and you may "
+                        "pick what it is.")
+                    continue
             if not ref and f.level:
                 ref = treasure.item_for(f.level, draw)
             if not ref:
@@ -4048,18 +4130,20 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
                     "The party is offered this, but the game has no such "
                     f"item, so nobody carries it: {f.what}.")
                 continue
-            level, cost = treasure.price(ref, f.level)
-            campaign.found += cost
-            slot = min(range(len(sheets)),
-                       key=lambda n: (sum(sheets[n].carried.values()), n))
-            sheets[slot].carried[ref] = sheets[slot].carried.get(ref, 0) + 1
+            level, cost = treasure.price(ref, rung)
+            # What the page left open counts at the page's level, as it does before
+            # it is found and while it waits to be picked.
+            campaign.found += cost if named else treasure.market_price(f.level)
+            slot, use = _find(campaign, ref, level or f.level, min(
+                range(len(sheets)),
+                key=lambda n: (sum(sheets[n].carried.values()), n)))
             kind = plain.item(ref) + (f" (level {level})" if level else "")
             made.say(
                 f"Treasure, as printed: {ref}, level {level}"
                 + (f", in place of {f.what!r}, which is not written"
                    if swapped else "") + ".", "note",
-                f"{_who(campaign, slot)} finds {kind}, and packs it away. "
-                "It is not in use.", (Thing(ref, kind, both=True),))
+                f"{_who(campaign, slot)} finds {kind}{use}",
+                (Thing(ref, kind, both=True),))
 
 
 def _parcel(campaign: Campaign, module: Module, scene: Scene,
@@ -4091,13 +4175,8 @@ def _parcel(campaign: Campaign, module: Module, scene: Scene,
     halves read it -- the item parcels through `parcels_for`, the monetary
     ones through `shares`. #1021.
 
-    **An item is carried, not worn**, which is why this owes no `winrate`
-    run: `Sheet.carried` is a count of what happened to the party and
-    nothing in a fight reads it, so the party's power is unchanged.
-    `chargen` equips three items at `band(level)` and monster defences are
-    set against that number; a parcel is one to four levels above it, and
-    putting one *in play* is the part that would owe the measurement.
-    Nothing equips from inventory today.
+    **An item goes to the hero it helps most**, and `_find` says who puts one
+    on. #2156.
 
     `hoard` starts the count again when the party reaches a new level.
     """
@@ -4126,6 +4205,9 @@ def _parcel(campaign: Campaign, module: Module, scene: Scene,
         # half divides because coin does. Round-robin by parcel so a
         # four-item level does not load one sheet.
         slot = (campaign.parcels - 1) % len(campaign.party.sheets)
+        use = ""
+        if not is_reward:
+            slot, use = _find(campaign, ref, level + step, slot)
         who = campaign.party.sheets[slot]
         total = len(found) + len(treasure.shares(level, len(campaign.party.sheets)))
         if is_reward:
@@ -4150,15 +4232,12 @@ def _parcel(campaign: Campaign, module: Module, scene: Scene,
                 (Thing(ref, gift, both=True),),
             )
         else:
-            who.carried[ref] = who.carried.get(ref, 0) + 1
             kind = f"{plain.item(ref)} (level {level + step})"
             made.say(
                 f"Treasure: {ref}, a level {level + step} "
-                f"item (parcel {campaign.parcels} of {total}) -- carried, "
-                "not worn; nothing equips it yet (#969).",
+                f"item (parcel {campaign.parcels} of {total}).",
                 "note",
-                f"{_who(campaign, slot)} finds {kind}, and "
-                "packs it away. It is not in use.",
+                f"{_who(campaign, slot)} finds {kind}{use}",
                 (Thing(ref, kind, both=True),),
             )
         return
@@ -5234,6 +5313,13 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
         return made
     if night and here.asleep:
         made.say(here.asleep, "scene")
+    _sleep(campaign, module, here, made, night=night)
+    return made
+
+
+def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
+           night: bool) -> None:
+    """What a rest gives back, and the night it takes."""
     cost = poor_night(campaign, here) if night else 0
     if night:
         _out_of_the_cold(campaign, here, made)
@@ -5263,6 +5349,36 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
                  "The party takes a short rest, and patches itself up.")
     if night:
         _lose_to_time(campaign, module, made)
+
+
+def bring_back(campaign: Campaign, module: Module, at: int) -> Step:
+    """The party has a dead hero back: `at` is a place in `raising.offers`. #2201.
+
+    It takes eight hours, so the party sleeps while it is done, wherever it is:
+    they carry the body somewhere quiet first. If they have slept today already
+    the night passes and gives them nothing more. Raises `ValueError` with the
+    reason if it cannot be done.
+    """
+    here = next((module.scenes[s] for s in reversed(campaign.visited)
+                 if s in module.scenes), module.scenes[module.start])
+    made = Step(scene=here)
+    cost, slept = raising.price(), _already_rested(campaign, module)
+    slot = raising.back_in(campaign, at)
+    name = _who(campaign, slot)
+    made.say(f"{name} is back: {cost} gp and a scroll, and -1 for "
+             f"{raising.WEAK_FOR} milestones.", "scene",
+             f"The party carries {name} somewhere quiet and works through the "
+             f"night. It costs {cost} gold and uses up the scroll. By morning {name} "
+             "opens their eyes.")
+    campaign.told.remember(
+        name, f"{name} died, and the party brought them back to life.",
+        where=campaign.scene or here.id)
+    campaign.camps.append([len(campaign.visited), 1])
+    if slept:
+        campaign.rests += 1
+        _lose_to_time(campaign, module, made)
+    else:
+        _sleep(campaign, module, here, made, night=True)
     return made
 
 
@@ -5298,6 +5414,8 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     when the party could not rest. That one is silent if it is refused: it
     was said as the last scene ended.
     """
+    if campaign.party.sheets:
+        _nobody_to_pick(campaign, made)
     if campaign.put_off and (before or made.outcome == "broken"):
         return      # what broke the last one is still to be played
     wants, campaign.wants_rest = campaign.wants_rest, ""
@@ -5305,6 +5423,15 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
             or module.scene(campaign.scene).kind == "rest":
         return
     outcome = made.outcome
+    # With no player to ask, the party does it as soon as it can. #2201.
+    if not before and "human" not in {
+            *(campaign.controls(i) for i in range(len(campaign.party.sheets))),
+            *(d.control for d in campaign.dead)}:
+        while (at := next((o["at"] for o in raising.offers(campaign) if o["ask"]),
+                          None)) is not None and not campaign.ended:
+            made.lines += bring_back(campaign, module, at).lines
+        if campaign.finished:
+            return
     slept = False
     if wants == "night":
         slept = rest(campaign, module, night=True, made=made).outcome != "refused"
@@ -5487,6 +5614,7 @@ def step(
     held: Callable[[str], bool] | None = None,
     may_end: Callable[[beat_mod.Playing], bool] | None = None,
     owe: bool = False,
+    picks: bool = False,
     watch: Callable[[challenge_mod.Running], None] = lambda _run: None,
     seat: Seat | None = None,
     whither: doors_mod.Ask | None = None,
@@ -5710,8 +5838,11 @@ def step(
     before = campaign.milestones
     campaign.encounters += scene.counts_toward(module.party_level)
     if campaign.milestones > before:
-        for sheet in campaign.party.sheets:
+        for i, sheet in enumerate(campaign.party.sheets):
             sheet.action_points += campaign.milestones - before
+            was, sheet.weak = sheet.weak, max(0, sheet.weak - campaign.milestones + before)
+            if was and not sheet.weak:
+                made.say(f"{_who(campaign, i)} is no longer weak from being dead.", "note")
         made.say(
             f"Milestone {campaign.milestones}: an action point each, "
             f"{campaign.encounters} encounters since the last extended rest.",
@@ -5722,7 +5853,7 @@ def step(
 
     quests(campaign, module, scene, made)
     reward(campaign, module, scene, made, owe)
-    hoard(campaign, module, scene, made)
+    hoard(campaign, module, scene, made, picks)
     learn(campaign, scene, made)
     search(campaign, scene, made)
     charge(campaign, scene, made)
@@ -5756,7 +5887,9 @@ def step(
     # not print. #935.
     if campaign.party.sheets:
         campaign.found += treasure.given(scene)
-    for note in loot.hand_over(campaign.party.sheets, scene.grants):
+    for note in loot.hand_over(
+            campaign.party.sheets, scene.grants,
+            lambda ref, turn: _given(campaign, ref, turn)):
         made.say(note, "note")
 
     hidden = _unfound(campaign, module)

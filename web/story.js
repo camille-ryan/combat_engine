@@ -1,13 +1,14 @@
 // The story page. Vanilla ES module, no build step, like the rest of web/.
 //
 // The server holds the campaign and plays one scene at a time on a worker
-// thread; this polls it. Eight endpoints, all hardcoded here the way
-// `app.js` hardcodes its nine:
+// thread; this polls it. The endpoints are all hardcoded here, the way
+// `app.js` hardcodes its own; `gear.js` has the one for what a hero wears:
 //
 //   POST /api/story                start a campaign
 //   GET  /api/story/{id}           where it is, and every line so far
 //   POST /api/story/{id}/advance   play the next scene
 //   POST /api/story/{id}/rest      stop between two scenes, for a while or a night
+//   POST /api/story/{id}/raise     ask again about one of the dead
 //   POST /api/story/{id}/say       the line the person typed
 //   POST /api/story/{id}/hero      a hero the story waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
@@ -18,6 +19,7 @@
 // existed: who wrote a line governs how much a reader should trust it, and
 // the page is where that has to be visible.
 
+import { openFind, openGear } from "./gear.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onRestart } from "./restart.js";
 
@@ -29,6 +31,7 @@ const state = {
   timer: null,
   choices: "",    // the question whose buttons are on the page
   rests: "",      // the rests whose buttons are on the page
+  party: "",      // the heroes drawn at the top of the page
   offered: false, // whether this ending's next adventures are already listed
 };
 
@@ -88,8 +91,8 @@ function heroSays(hero) {
   ].join(", ");
 }
 
-/** One hero: a name, a bar, and the numbers in words. */
-function heroChip(hero) {
+/** One hero: a name, a bar, the numbers in words, and between scenes what they wear. */
+function heroChip(hero, gear) {
   const whole = unhurt(hero);
   const chip = document.createElement("div");
   chip.className = `hero${hero.dead ? " hero-dead" : ""}`;
@@ -102,8 +105,18 @@ function heroChip(hero) {
   full.style.width = `${whole ? 100 : Math.max(0, (100 * hero.hp) / hero.hp_max)}%`;
   bar.append(full);
   const says = document.createElement("span");
+  says.className = "hero-says";
   says.textContent = heroSays(hero);
   chip.append(name, bar, says);
+  if (gear) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "hero-gear";
+    b.textContent = "Gear";
+    b.setAttribute("aria-label", `Gear: ${hero.name}`);
+    b.addEventListener("click", gear);
+    chip.append(b);
+  }
   return chip;
 }
 
@@ -115,7 +128,8 @@ function drawChoices(asked) {
   const fight = asked && asked.kind === "fight";
   const door = asked && asked.kind === "door";
   const heir = asked && asked.kind === "heir";
-  const on = Boolean(asked) && (hero || level || check || fight || door || heir || asked.kind === "choose");
+  const raise = asked && asked.kind === "raise";
+  const on = Boolean(asked) && (hero || level || check || fight || door || heir || raise || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
   const now = on ? JSON.stringify([asked, state.fight]) : "";
@@ -170,13 +184,22 @@ function drawChoices(asked) {
     $("choices").replaceChildren(...ways(false), ...behind, hint);
     return;
   }
+  if (raise) {
+    const [o] = asked.options;
+    const hint = document.createElement("p");
+    hint.className = "choices-hint";
+    hint.textContent = o.penalty;
+    $("choices").replaceChildren(
+      button(`Bring ${o.name} back`, `${o.by} can do it. It costs ${o.price} of the party's ${o.purse} gold. ${o.takes}`, () => answer({ pick: 0 })),
+      button("Not now", "You can still do it later, between scenes.", () => answer({ pick: 1 })), hint);
+    return;
+  }
   if (heir) {
     $("choices").replaceChildren(...asked.options.map((o, i) => {
       if (o.make) {
         return button("Make a new hero", `Level ${o.make}. They join the others here.`, async () => {
-          const st = await call(`/api/story/${state.id}/say`, { pick: i });
-          if (st.asking?.kind === "hero") page();
-          else draw(st);
+          await answer({ pick: i });
+          if (state.asked === "hero") page();
         });
       }
       const said = heroSays(state.heroes[o.slot]);
@@ -242,10 +265,29 @@ function drawTally(now) {
   $("tally").replaceChildren(row("Successes", now.done, now.needs, "won"), row("Misses", now.failed, now.limit, "lost"));
 }
 
-/** The two rests, between scenes. What stops one is written beside it. */
-function drawRests(rests) {
+/** What the party found and the player may pick. It can wait. */
+function drawFinds(finds) {
+  $("finds").hidden = !finds.length;
+  const now = JSON.stringify([state.id, finds]);
+  if (now === state.finds) return;
+  state.finds = now;
+  $("finds").replaceChildren(...finds.map(({ at, name, says }) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "choice-button";
+    const head = document.createElement("b");
+    head.textContent = `Pick what ${name} found`;
+    b.append(head, says);
+    b.addEventListener("click", () => openFind(state.id, at, draw));
+    return b;
+  }));
+}
+
+/** The two rests, between scenes. What stops one is written beside it. After them, any
+ * of the dead who were left and can still be brought back. */
+function drawRests(rests, raisable) {
   $("rests").hidden = !rests;
-  const now = JSON.stringify(rests);
+  const now = JSON.stringify([rests, raisable]);
   if (now === state.rests) return;
   state.rests = now;
   $("rests").replaceChildren(...(rests || []).flatMap(({ night, why }) => {
@@ -264,6 +306,16 @@ function drawRests(rests) {
     says.className = "rest-why";
     says.textContent = why;
     return [b, says];
+  }), ...raisable.map(({ at, name }) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `Bring ${name} back to life`;
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      state.rests = "";
+      await go("raise", { at });
+    });
+    return b;
   }));
 }
 
@@ -271,16 +323,24 @@ function draw(st) {
   $("module-name").textContent = st.module || "Story";
   $("scene-line").textContent = st.scene_name
     ? `${st.scene_name} (${st.scene_kind})` : "";
-  $("party-line").replaceChildren(...(st.heroes || []).map(heroChip));
+  // Drawn only when it changes: a poll must not swap a button under a click.
+  const party = JSON.stringify([st.id, st.dressing, st.heroes]);
+  if (party !== state.party) {
+    state.party = party;
+    $("party-line").replaceChildren(...(st.heroes || []).map((hero, slot) =>
+      heroChip(hero, st.dressing && !hero.dead && (() => openGear(st.id, slot)))));
+  }
   addLines(st.lines || []);
 
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
   drawTally(st.challenge);
+  state.asked = st.asking?.kind;
   state.fight = st.fight;
   state.heroes = st.heroes;
   state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
-  drawRests(st.rests);
+  drawFinds(st.finds || []);
+  drawRests(st.rests, st.raisable || []);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);
   const mayEnd = typing && st.asking.options.length > 0;
@@ -335,7 +395,7 @@ async function call(path, body) {
   const res = await fetch(path, body
     ? { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body) }
-    : { method: "POST" });
+    : { method: "POST" }).catch(() => { throw new Error("The game did not answer. Try again."); });
   if (!res.ok) {
     const said = await res.json().catch(() => ({}));
     throw new Error(typeof said.detail === "string" ? said.detail : `${path}: ${res.status}`);
@@ -379,7 +439,7 @@ async function start() {
     return;
   }
   open(st);
-  await call(`/api/story/${state.id}/advance`);
+  await advance();
 }
 
 /** Show this campaign from its first line. Its id goes in the address, to come back to. */
@@ -402,13 +462,34 @@ async function resume(id) {
   else $("settings").hidden = false;
 }
 
+/**
+ * Send the story on, and draw where it is then. Whether it went. #2217.
+ *
+ * Refused, the reason is told and every button is drawn again: the one that was pressed
+ * is grey by now, and would stay so.
+ */
+async function go(what, body) {
+  try {
+    const st = await call(`/api/story/${state.id}/${what}`, body);
+    $("refused").hidden = true;
+    draw(st);
+    return true;
+  } catch (no) {
+    $("refused").textContent = `That did not work: ${no.message}`;
+    $("refused").hidden = false;
+    state.choices = state.rests = "";
+    await poll();
+    return false;
+  }
+}
+
 async function answer(body) {
-  draw(await call(`/api/story/${state.id}/say`, body));
+  return go("say", body);
 }
 
 /** The hero takes the suggestions for the level. */
 async function leaveIt() {
-  draw(await call(`/api/story/${state.id}/hero`));
+  await go("hero");
 }
 
 /** List what this party could play next. The server leaves out what it has finished. */
@@ -436,7 +517,7 @@ async function playOn() {
 }
 
 async function rest(night) {
-  draw(await call(`/api/story/${state.id}/rest`, { night }));
+  await go("rest", { night });
 }
 
 async function send() {
@@ -444,7 +525,7 @@ async function send() {
   if (!said || !state.id) return;
   $("speech").value = "";
   $("asking").hidden = true;
-  await answer({ speech: said, doing: "" });
+  if (!await answer({ speech: said, doing: "" })) $("speech").value ||= said;
 }
 
 /** Answer with a button. What is in the box stays there, for the next turn. */
@@ -456,7 +537,7 @@ async function press(body) {
 async function advance() {
   if (!state.id) return;
   $("advance").hidden = true;
-  draw(await call(`/api/story/${state.id}/advance`));
+  await go("advance");
 }
 
 // -- wiring ----------------------------------------------------------------
