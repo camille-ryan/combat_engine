@@ -3828,6 +3828,14 @@ def _check_top_bar(page, check: Checks) -> None:  # noqa: ANN001
     """The settings button is an icon and no wider: a panel elsewhere once shared its class."""
     wide = page.locator("#settings-btn").bounding_box()["width"]
     check.that(0 < wide < 45, "the settings button is as small as its icon", f"{wide:.0f} px")
+    before = page.viewport_size
+    page.set_viewport_size({"width": 1100, "height": 800})
+    turn, edge = page.locator("#turn"), page.locator("#settings-btn").bounding_box()
+    tall = turn.bounding_box()["height"]
+    check.that(tall < 30 and edge["x"] + edge["width"] <= 1100,
+               "in a narrow window the top bar takes a second line, and nothing leaves it",
+               f"{tall:.0f} px tall, the button ends at {edge['x'] + edge['width']:.0f}")
+    page.set_viewport_size(before)
 
 
 def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
