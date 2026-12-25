@@ -105191,7 +105191,9 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
                  "and what sort of thing is under the magic", str(sorts))
         potion = next(r["ref"] for r in game().execute(
             "SELECT ref FROM item WHERE slot = 'consumable' ORDER BY ref"))
-        mine.carried |= {potion: 2, raising.RITUAL: 1}
+        idle = next(r["ref"] for r in game().execute(
+            "SELECT ref FROM item WHERE slot = 'wondrous' ORDER BY ref"))
+        mine.carried |= {potion: 2, raising.RITUAL: 1, idle: 1}
         had_ = dict(mine.consumables)
         mine.consumables = {potion: 1, "i715": 1}
         others = app.read_gear(story.id, 0)["others"]
@@ -105201,11 +105203,11 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
                  "it says it works once, and nothing of levels above the hero's", oil)
         both = [(i["ref"], i["count"], i["why_not"][:5]) for i in others if i["ref"] != "i715"]
         mine.consumables = had_
-        del mine.carried[potion], mine.carried[raising.RITUAL]
-        out.that(both[0] == (potion, 1, "") and sorted(both[1:]) == sorted(
-                     [(potion, 2, "Found"), (raising.RITUAL, 1, "It br")]),
-                 "a potion is on the page: one to use in a fight, and found ones that "
-                 "can't be used yet", str(both))
+        del mine.carried[potion], mine.carried[raising.RITUAL], mine.carried[idle]
+        out.that(sorted(both) == sorted(
+                     [(potion, 3, ""), (raising.RITUAL, 1, "It br"), (idle, 1, "A fig")]),
+                 "potions are on the page, dealt and found together, and what no fight can "
+                 "use says so", str(both))
         goes = pack[neck]["goes"][0]
         out.that(goes["off"] == [places["neck"]["name"]]
                  and goes["changes"].get("Will", (0, 0))[1]
@@ -193714,16 +193716,16 @@ class _Willing:
         #: Whom it was told is too far away, from what, and where it could be done.
         self.shown: list[tuple[int, str, frozenset[tuple[int, int]]]] = []
 
-    def sit(self, _world: Any, _encounter: Any, policy: Any) -> Any:
+    def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
         return policy
 
-    def called(self, _eid: int, _name: str) -> None: ...
+    def called(self, eid: int, name: str) -> None: ...
 
     def holds(self, actor: int) -> bool:
         self.me = self.me or actor
         return not self.only or actor == self.me
 
-    def offer(self, _actor: int, ways: list) -> int | None:
+    def offer(self, actor: int, ways: list) -> int | None:
         return next((i for i, w in enumerate(ways)
                      if not self.only or w.what in self.only), None)
 

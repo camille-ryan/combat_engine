@@ -52,7 +52,7 @@ from combat_engine import chargen
 from combat_engine.db import ROOT, game
 from combat_engine.engine.components import Gear
 from combat_engine.engine.dsl import get
-from combat_engine.story import Party, fielded, llm, maker, raising, tavern, wear
+from combat_engine.story import Party, _one_use, fielded, llm, maker, raising, tavern, wear
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import run as run_mod
@@ -791,7 +791,7 @@ def _told(ref: str, plus: int, level: int = 0) -> dict[str, Any]:
     return {"name": printed_name(ref) or ref, "does": lines}
 
 
-_FOUND = "Found on the way. A fight can't use it yet."
+_FOUND = "A fight can't use it."
 _SCROLL = "It brings one dead hero back to life, between scenes."
 
 
@@ -825,11 +825,13 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
                       for way in item["goes"]]} for item in page["pack"]]
     sheet = story.campaign.party.sheets[slot]
     worn = {item["ref"] for item in page["pack"]}
-    # One-use things. Those dealt at the start work in a fight, those found do not yet. #2238.
+    # Potions and the like, dealt at the start or found: a fight uses either. #2238.
+    once = _one_use(sheet.carried)
     others = [{"ref": ref, "count": count, **_told(ref, 0, sheet.level),
-               "why_not": why and _SCROLL if ref == raising.RITUAL else why}
-              for pile, why in ((sheet.consumables, ""), (sheet.carried, _FOUND))
-              for ref, count in sorted(pile.items()) if count and ref not in worn]
+               "why_not": _SCROLL if ref == raising.RITUAL else ""
+               if ref in once or ref in sheet.consumables else _FOUND}
+              for ref in sorted({*sheet.consumables, *sheet.carried} - worn)
+              if (count := sheet.consumables.get(ref, 0) + sheet.carried.get(ref, 0)) > 0]
     who = story.campaign.persona(slot).name
     plain = _plain_gear(story.campaign.party.sheets[slot])
     return {
