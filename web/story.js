@@ -59,6 +59,8 @@ function writeSetting(key, on) {
 function loadSettings() {
   $("opt-god").checked = readSetting(KEYS.god);
   $("opt-scripted").checked = readSetting(KEYS.scripted);
+  // One that is on must not hide: it changes the whole story.
+  $("more").open = $("opt-god").checked || $("opt-scripted").checked;
   $("opt-fights").checked = readSetting(KEYS.fights);
   $("opt-death").value = localStorage.getItem(KEYS.death) === "companion" ? "companion" : "end";
 }
@@ -360,7 +362,7 @@ function drawShop(says, slot, waits) {
 }
 
 function draw(st) {
-  $("module-name").textContent = st.module || "Story";
+  $("module-name").textContent = bookName(st.module || "Story");
   // Between scenes the server is on the next one already, and its name gives it away. The
   // book's own number for it is no help to a player.
   $("scene-line").textContent = st.dressing ? ""
@@ -550,7 +552,7 @@ async function listKept() {
     const link = document.createElement("a");
     const [name, says] = [document.createElement("b"), document.createElement("span")];
     link.href = `./story.html?story=${k.id}`;
-    name.textContent = k.scene && !k.over ? `${k.adventure}: ${k.scene}` : k.adventure;
+    name.textContent = bookName(k.adventure) + (k.scene && !k.over ? `: ${k.scene}` : "");
     const when = new Date(k.when * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     says.textContent = `${k.over ? "Finished. " : ""}${k.heroes.join(", ")}. Last played ${when}.`;
     link.append(name, says);
@@ -558,7 +560,13 @@ async function listKept() {
   }));
 }
 
-const adventure = (f) => new Option(`${f.id} (level ${f.level})`, f.module);
+const adventure = (f) => new Option(`${bookName(f.id)} (level ${f.level})`, f.module);
+
+/** "sunken-mill" is a file. "Sunken mill" is an adventure. */
+function bookName(id) {
+  const words = id.replaceAll("-", " ");
+  return words[0].toUpperCase() + words.slice(1);
+}
 
 /** List what this party could play next. The server leaves out what it has finished. */
 async function offerNext(st) {

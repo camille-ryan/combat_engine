@@ -473,6 +473,7 @@ def _open_story(page, base: str) -> None:  # noqa: ANN001
     """
     page.goto(base + "/story.html")
     page.wait_for_selector("#settings", timeout=20000)
+    _open_more(page)
     page.check("#opt-scripted")
     page.check("#opt-god")
     page.fill("#opt-seed", "4")
@@ -609,10 +610,16 @@ def _check_attack(page, check: Checks) -> None:  # noqa: ANN001
                    "and pressing it ends the talk", page.locator("#transcript").inner_text()[-300:])
 
 
+def _open_more(page) -> None:  # noqa: ANN001
+    """The choices for trying things out are folded away on the start page."""
+    page.locator("#more").evaluate("(e) => { e.open = true; }")
+
+
 def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     """The player's own hero is played on the board, and the story goes on. #2161."""
     base = page.url.split("/story.html")[0]
     page.goto(base + "/story.html")
+    _open_more(page)
     page.check("#opt-scripted")
     page.uncheck("#opt-god")
     page.check("#opt-fights")
@@ -699,17 +706,18 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     _became(page, lambda: len(sent) == 1)
     page.select_option("#opt-death", "companion")
     shelf = page.locator("#opt-module option").all_inner_texts()
-    if any(s.startswith("toll-road") for s in shelf):
+    if any(s.startswith("Toll road") for s in shelf):
         page.select_option("#opt-module", "scripts/fixtures/modules/toll-road.json")
     page.click("#start")
     _became(page, lambda: len(sent) == 2)
+    _open_more(page)
     page.fill("#opt-seed", "7")
     page.click("#start")
     _became(page, lambda: len(sent) == 3)
     page.unroute(begins)
     check.that([s.get("module", "").split("/")[-1] for s in sent[:2]]
                == ["sunken-mill.json", "toll-road.json"]
-               and {"sunken-mill (level 2)", "toll-road (level 3)"} <= set(shelf),
+               and {"Sunken mill (level 2)", "Toll road (level 3)"} <= set(shelf),
                "an adventure is picked from a list", f"{shelf} {sent}")
     check.that(sent[0]["seed"] != sent[1]["seed"] and sent[2]["seed"] == 7,
                "and has new dice each time, unless a number is given",
@@ -719,6 +727,16 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
                and page.locator("#opt-death").input_value() == "companion",
                "a story ends with its player's hero unless they choose to go on, "
                "and the choice is kept", f"{first} {[s.get('on_death') for s in sent]}")
+    page.evaluate("localStorage.setItem('dnd4e.godmode', '1')")
+    page.reload()
+    on = page.locator("#opt-god").is_checked(), page.locator("#opt-god").is_visible()
+    page.evaluate("['godmode', 'scripted'].forEach(k => localStorage.removeItem('dnd4e.' + k))")
+    page.reload()
+    off = page.locator("#opt-god").is_checked(), page.locator("#opt-god").is_visible()
+    check.that(on == (True, True) and off == (False, False)
+               and page.locator("#opt-module").is_visible(),
+               "the choices for trying things out are folded away, but never one that is on",
+               f"{on} {off}")
     page.evaluate("localStorage.removeItem('dnd4e.death')")
 
 
@@ -1434,8 +1452,8 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
         check.that(False, "a finished adventure offers others to go on to", "none listed")
         return
     offered = page.locator("#next-module option").all_inner_texts()
-    check.that(any(o.startswith("toll-road") for o in offered)
-               and not any(o.startswith("sunken-mill") for o in offered),
+    check.that(any(o.startswith("Toll road") for o in offered)
+               and not any(o.startswith("Sunken mill") for o in offered),
                "a finished adventure offers others to go on to, and not itself", str(offered))
 
     # A party that died is told so, and offered nothing. Only the answer's one word is
@@ -1465,7 +1483,7 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
     lines = page.locator(".line").count()
     page.select_option("#next-module", "scripts/fixtures/modules/toll-road.json")
     page.click("#play-on")
-    check.that(_became(page, lambda: page.locator("#module-name").text_content() == "toll-road"
+    check.that(_became(page, lambda: page.locator("#module-name").text_content() == "Toll road"
                        and page.locator("#over").is_hidden()),
                "Play on opens the adventure that was picked",
                page.locator("#module-name").inner_text() + " / "
@@ -1480,7 +1498,7 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
     _became(page, lambda: page.locator("#next").is_visible())
     page.wait_for_timeout(500)
     left = page.locator("#next-module option").all_inner_texts()
-    check.that(not any(o.startswith(("toll-road", "sunken-mill")) for o in left),
+    check.that(not any(o.startswith(("Toll road", "Sunken mill")) for o in left),
                "and neither finished adventure is offered again", str(left))
 
 
@@ -1780,6 +1798,7 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         return page.locator("#transcript").inner_text()
 
     page.goto(f"{base}/story.html")
+    _open_more(page)
     page.check("#opt-scripted")
     page.check("#opt-god")
     page.fill("#opt-seed", "4")

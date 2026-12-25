@@ -23,23 +23,9 @@
     <div id="kept-list" class="kept-list"></div>
   </div>
   <h2>Start a new story</h2>
-  <label><input type="checkbox" id="opt-god">
-    God mode &mdash; the party wins every fight without one being played
-  </label>
-  <p class="settings-note">
-    For reading the story only. No fight is on a board, and the page says so
-    each time one is skipped.
-  </p>
-  <label><input type="checkbox" id="opt-scripted">
-    No model &mdash; canned answers, no ollama needed
-  </label>
-  <label><input type="checkbox" id="opt-fights">
-    I play my own heroes in a fight, on the board
-  </label>
-  <label>When my hero dies
-    <select id="opt-death">
-      <option value="end">The story ends</option>
-      <option value="companion">I go on as a companion or a new hero</option>
+  <label>Adventure
+    <select id="opt-module">
+      <option value="scripts/fixtures/modules/sunken-mill.json">Sunken mill (level 2)</option>
     </select>
   </label>
   <label>Who goes?
@@ -48,15 +34,28 @@
       <option value="ready">Four heroes made for me</option>
     </select>
   </label>
-  <label>Adventure
-    <select id="opt-module">
-      <option value="scripts/fixtures/modules/sunken-mill.json">sunken-mill (level 2)</option>
+  <label>When my hero dies
+    <select id="opt-death">
+      <option value="end">The story ends</option>
+      <option value="companion">I go on as a companion or a new hero</option>
     </select>
   </label>
-  <label>Dice number
-    <input type="number" id="opt-seed" min="0" placeholder="new dice">
+  <label><input type="checkbox" id="opt-fights">
+    I play my own heroes in a fight, on the board
   </label>
-  <p class="settings-note">Leave it empty. The same number gives the same dice again.</p>
+  <details id="more">
+    <summary>For trying things out</summary>
+    <label><input type="checkbox" id="opt-god">
+      God mode &mdash; skip every fight, and the party wins it
+    </label>
+    <label><input type="checkbox" id="opt-scripted">
+      No AI storyteller &mdash; everybody gives the same few answers
+    </label>
+    <label>Dice number
+      <input type="number" id="opt-seed" min="0" placeholder="new dice">
+    </label>
+    <p class="settings-note">Leave it empty. The same number gives the same dice again.</p>
+  </details>
   <div class="settings-buttons">
     <button id="start" type="button">Start</button>
     <button id="settings-close" type="button">Close</button>
