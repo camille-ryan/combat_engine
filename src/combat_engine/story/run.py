@@ -89,6 +89,7 @@ from . import (
     tension,
     treasure,
     ways_through,
+    wear,
 )
 from . import bars as bars_mod
 from . import beat as beat_mod
@@ -3722,7 +3723,8 @@ def _grow(campaign: Campaign, slot: int, owe: bool) -> chargen.Character:
     if owe and campaign.controls(slot) == "human" and not sheet.owed:
         sheet.owed = sheet.choosable()
     sheet.grow(up)
-    sheet.fit_out(campaign.seed)
+    if up.level == 2:
+        sheet.fit_out(campaign.seed)
     return up
 
 
@@ -4014,6 +4016,22 @@ def _gold(amount: float) -> str:
     return f"{amount:g}"
 
 
+def _find(campaign: Campaign, ref: str, level: int, otherwise: int) -> tuple[int, str]:
+    """Hand an item to the hero it helps most, or to `otherwise`. Who has it, and
+    how the sentence about it ends. The computer's heroes put on what is better;
+    a player is told that theirs could. #2156."""
+    slot = wear.who_for(campaign.party, ref, level, otherwise)
+    sheet = campaign.party.sheets[slot]
+    wear.pack(sheet, ref, level)
+    sheet.finds += 1
+    if not wear.gain(sheet, ref, wear.plus_at(ref, level)):
+        return slot, ", and packs it away. It is not in use."
+    if campaign.controls(slot) == "human":
+        return slot, ", and packs it away. It is better than what they use now."
+    wear.put_on(sheet, ref)
+    return slot, ", and puts it to use."
+
+
 def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
     """Hand over what the page prints, once per place."""
     sheets = campaign.party.sheets
@@ -4050,16 +4068,16 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
                 continue
             level, cost = treasure.price(ref, f.level)
             campaign.found += cost
-            slot = min(range(len(sheets)),
-                       key=lambda n: (sum(sheets[n].carried.values()), n))
-            sheets[slot].carried[ref] = sheets[slot].carried.get(ref, 0) + 1
+            slot, use = _find(campaign, ref, level or f.level, min(
+                range(len(sheets)),
+                key=lambda n: (sum(sheets[n].carried.values()), n)))
             kind = plain.item(ref) + (f" (level {level})" if level else "")
             made.say(
                 f"Treasure, as printed: {ref}, level {level}"
                 + (f", in place of {f.what!r}, which is not written"
                    if swapped else "") + ".", "note",
-                f"{_who(campaign, slot)} finds {kind}, and packs it away. "
-                "It is not in use.", (Thing(ref, kind, both=True),))
+                f"{_who(campaign, slot)} finds {kind}{use}",
+                (Thing(ref, kind, both=True),))
 
 
 def _parcel(campaign: Campaign, module: Module, scene: Scene,
@@ -4091,13 +4109,8 @@ def _parcel(campaign: Campaign, module: Module, scene: Scene,
     halves read it -- the item parcels through `parcels_for`, the monetary
     ones through `shares`. #1021.
 
-    **An item is carried, not worn**, which is why this owes no `winrate`
-    run: `Sheet.carried` is a count of what happened to the party and
-    nothing in a fight reads it, so the party's power is unchanged.
-    `chargen` equips three items at `band(level)` and monster defences are
-    set against that number; a parcel is one to four levels above it, and
-    putting one *in play* is the part that would owe the measurement.
-    Nothing equips from inventory today.
+    **An item goes to the hero it helps most**, and `_find` says who puts one
+    on. #2156.
 
     `hoard` starts the count again when the party reaches a new level.
     """
@@ -4126,6 +4139,9 @@ def _parcel(campaign: Campaign, module: Module, scene: Scene,
         # half divides because coin does. Round-robin by parcel so a
         # four-item level does not load one sheet.
         slot = (campaign.parcels - 1) % len(campaign.party.sheets)
+        use = ""
+        if not is_reward:
+            slot, use = _find(campaign, ref, level + step, slot)
         who = campaign.party.sheets[slot]
         total = len(found) + len(treasure.shares(level, len(campaign.party.sheets)))
         if is_reward:
@@ -4150,15 +4166,12 @@ def _parcel(campaign: Campaign, module: Module, scene: Scene,
                 (Thing(ref, gift, both=True),),
             )
         else:
-            who.carried[ref] = who.carried.get(ref, 0) + 1
             kind = f"{plain.item(ref)} (level {level + step})"
             made.say(
                 f"Treasure: {ref}, a level {level + step} "
-                f"item (parcel {campaign.parcels} of {total}) -- carried, "
-                "not worn; nothing equips it yet (#969).",
+                f"item (parcel {campaign.parcels} of {total}).",
                 "note",
-                f"{_who(campaign, slot)} finds {kind}, and "
-                "packs it away. It is not in use.",
+                f"{_who(campaign, slot)} finds {kind}{use}",
                 (Thing(ref, kind, both=True),),
             )
         return

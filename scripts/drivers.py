@@ -157348,6 +157348,178 @@ def a_weapon_clause_reaches_every_power(out: Result) -> None:
              f"{c3._substituting} / {c4._substituting}")
 
 
+def a_hero_wears_what_the_party_finds(out: Result) -> None:
+    """A find goes to whom it helps, is put on, and can be swapped. #2156.
+
+    Weapons, armour and shield items print what they go on, a daily power used is
+    used until a night's rest, and only one thing is worn in one place.
+    """
+    import json
+
+    from combat_engine.chargen import _blocks_of
+    from combat_engine.db import game
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get as row_of
+    from combat_engine.story import Party, field_encounter, wear
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    names = ["fighter", "cleric", "rogue", "wizard"]
+
+    def camp(level: int = 4, human: int = -1) -> save_mod.Campaign:
+        made = save_mod.Campaign(module="p", seed=3, party=Party.of(names, level, seed=3))
+        made.control = ["human" if n == human else "ai" for n in range(4)]
+        return made
+
+    def items(where: str) -> list:
+        return game().execute(
+            f"SELECT ref, slot, base FROM item WHERE {where} ORDER BY ref").fetchall()
+
+    # -- what it goes on ----------------------------------------------------
+    fighter, cleric, rogue, _ = camp().party.sheets
+    gear = {id(s): wear._bare(s) for s in (fighter, cleric, rogue)}
+    can = lambda s, ref: not wear.refusal(s, ref, gear[id(s)])  # noqa: E731
+    shields = items("slot = 'arms' AND base LIKE '%any shield%'")
+    light = items("slot = 'arms' AND base LIKE '%light shield%'")
+    heavy = items("slot = 'arms' AND base LIKE '%heavy shield%'")
+    plate = items("slot = 'armor' AND base = '[\"plate\"]' "
+                  "AND COALESCE(requires_trait, '') = ''")
+    leather = items("slot = 'armor' AND base = '[\"leather\"]' "
+                    "AND COALESCE(requires_trait, '') = ''")
+    symbols = items("slot = 'implement' AND base = '[\"holy symbol\"]' "
+                    "AND COALESCE(requires_trait, '') = ''")
+    out.that(bool(shields and light and heavy) and gear[id(fighter)].shield == 2
+             and all(can(fighter, r["ref"]) for r in [*shields, *heavy])
+             and not any(can(fighter, r["ref"]) for r in light)
+             and not any(can(rogue, r["ref"]) for r in [*shields, *light, *heavy]),
+             "what goes on a shield asks for a shield of that kind", f"{len(shields)}")
+    out.that(bool(plate and leather)
+             and all(can(fighter, r["ref"]) and not can(rogue, r["ref"]) for r in plate)
+             and all(can(rogue, r["ref"]) and not can(fighter, r["ref"]) for r in leather),
+             "armour asks for armour of its kind", f"{len(plate)}, {len(leather)}")
+    out.that(bool(symbols) and all(can(cleric, r["ref"]) and not can(fighter, r["ref"])
+                                   for r in symbols),
+             "an implement asks for one who holds it", f"{len(symbols)}")
+    folk = items("requires_trait > ''")
+    barred = [r for r in folk if any(
+        wear.refusal(s, r["ref"], gear[id(s)]).startswith("Only") for s in (fighter, cleric))]
+    out.that(bool(barred) and bool(wear.refusal(fighter, "w1")), "one people's item, or a "
+             "thing that is no item to wear, is refused", f"{len(barred)} of {len(folk)}")
+
+    # -- finding ------------------------------------------------------------
+    best = next(r["ref"] for r in symbols if wear.plus_at(r["ref"], 9) == 2)
+    ours = camp()
+    slot, told = run_mod._find(ours, best, 9, 0)
+    got = ours.party.sheets[slot]
+    worn = {k["slot"]: k for k in got.kit}
+    out.that(names[slot] == "cleric" and worn["implement"]["ref"] == best
+             and worn["implement"]["plus"] == 2 and best not in got.carried
+             and sum(got.carried.values()) == 1 and "puts it to use" in told
+             and len(got.kit) == len({k["slot"] for k in got.kit}),
+             "a find goes to the one it helps, who puts it on and packs the old one",
+             f"{names[slot]} {told}")
+    board = field_encounter(1, 4, party=ours.party, enemies=["m194"]).world
+    from combat_engine.engine.components import Gear, Ident
+    holder = next(e for e, i in board.each(Ident) if i.ref == "c:cleric")
+    out.that(board.need(holder, Gear).implement.enhancement == 2,
+             "and the next fight has it", "")
+    low = [{**k} for k in got.kit]
+    slot, told = run_mod._find(ours, next(r["ref"] for r in symbols
+                                          if r["ref"] != best
+                                          and wear.plus_at(r["ref"], 4) == 1), 4, 2)
+    out.that(slot == 2 and got.kit == low and "not in use" in told,
+             "one that is no better for anybody is packed by the hero whose turn it is", told)
+    mine = camp(human=1)
+    before = [{**k} for k in mine.party.sheets[1].kit]
+    slot, told = run_mod._find(mine, best, 9, 0)
+    out.that(slot == 1 and mine.party.sheets[1].kit == before
+             and mine.party.sheets[1].carried == {best: 1} and "better" in told,
+             "a player's hero changes nothing alone, and the player is told", told)
+
+    shared = camp()
+    shared.control = ["human"] * 4
+    necks = [r["ref"] for r in items("slot = 'neck' AND enh_to = 'defences' "
+                                     "AND COALESCE(requires_trait, '') = ''")
+             if wear.plus_at(r["ref"], 9) == 2][:4]
+    went = [run_mod._find(shared, ref, 9, 0)[0] for ref in necks]
+    out.that(sorted(went) == [0, 1, 2, 3], "four that would help anybody go to four heroes",
+             f"{went}")
+
+    # -- a player's page ----------------------------------------------------
+    kept = json.dumps(save_mod.to_dict(mine), default=str)
+    seen = wear.page(mine, 1)
+    entry = next(p for p in seen["pack"] if p["ref"] == best)
+    old = next(k["ref"] for k in before if k["slot"] == "implement")
+    out.that(entry["count"] == 1 and entry["plus"] == 2 and not entry["why_not"]
+             and entry["goes"] == [{"id": "implement", "off": [old],
+                                    "changes": {"Implement bonus": (1, 2)}}]
+             and [p["id"] for p in seen["places"]] == list(wear.PLACES)
+             and kept == json.dumps(save_mod.to_dict(mine), default=str),
+             "the page says what comes off and which numbers change, and changes nothing",
+             f"{entry}")
+    wear.pack(mine.party.sheets[1], plate[0]["ref"], 4)
+    refused = next(p for p in wear.page(mine, 1)["pack"] if p["ref"] == plate[0]["ref"])
+    out.that(bool(refused["why_not"]) and not refused["goes"]
+             and wear.swap_in(mine, 1, plate[0]["ref"], "armor") == refused["why_not"]
+             and bool(wear.swap_in(mine, 1, best, "neck"))
+             and bool(wear.swap_in(mine, 1, "i1", "neck"))
+             and mine.party.sheets[1].kit == before,
+             "what cannot go on is there with the reason, and trying it does nothing",
+             refused["why_not"])
+    wear.pack(mine.party.sheets[0], shields[0]["ref"], 4)
+    out.that(bool(wear.swap_in(mine, 0, shields[0]["ref"], "arms"))
+             and bool(wear.swap_out(mine, 0, "neck")),
+             "a player changes only their own hero", "")
+
+    # -- used is used -------------------------------------------------------
+    daily = next(r["ref"] for r in items("slot = 'neck' AND COALESCE(requires_trait, '') = ''")
+                 if any((d := row_of(b)) and d.usage.name == "DAILY"
+                        for b in _blocks_of(r["ref"])))
+    hero = mine.party.sheets[1]
+    wear.pack(hero, daily, 4)
+    first = wear.swap_in(mine, 1, daily, "neck")
+    power = next(b for b in _blocks_of(daily) if row_of(b).usage.name == "DAILY")
+    hero.spent[power] = 0
+    off = wear.swap_out(mine, 1, "neck")
+    bare = power not in hero.spent and not any(k["slot"] == "neck" for k in hero.kit)
+    again = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(mine))))
+    again.party.rest(extended=False)
+    back = wear.swap_in(again, 1, daily, "neck")
+    spent = power in again.party.sheets[1].spent
+    fight = field_encounter(2, 4, party=again.party, enemies=["m194"]).world
+    cler = next(e for e, i in fight.each(Ident) if i.ref == "c:cleric")
+    used = power in fight.need(cler, Powers).used
+    wear.swap_out(again, 1, "neck")
+    again.party.rest(extended=True)
+    fresh = wear.swap_in(again, 1, daily, "neck")
+    out.that([first, off, back, fresh] == [""] * 4 and bare and spent and used
+             and power not in again.party.sheets[1].spent,
+             "taking a thing off and on does not make its spent daily power fresh, "
+             "also after saving; a night does", f"{daily} {spent} {used}")
+
+    from combat_engine.story import market
+    rich = camp(human=1)
+    buyer = rich.party.sheets[1]
+    buyer.coins = 10 ** 6
+    two = next(r["ref"] for r in symbols
+               if {1, 2} <= {wear.plus_at(r["ref"], lv) for lv, _ in market.rungs(r["ref"])})
+    rung = next(lv for lv, _ in market.rungs(two) if wear.plus_at(two, lv) == 2)
+    bought = market.buy(buyer, two, rung)
+    on = wear.swap_in(rich, 1, two, "implement")
+    out.that(bought and not on and not buyer.finds
+             and {k["slot"]: k["plus"] for k in buyer.kit}["implement"] == 2,
+             "a bought one is worn at the bonus that was paid for", f"level {rung}")
+
+    # -- level 1 ------------------------------------------------------------
+    young = camp(1)
+    run_mod._find(young, best, 4, 0)
+    run_mod._grow(young, 1, False)
+    kit = {k["slot"]: k["ref"] for k in young.party.sheets[1].kit}
+    out.that(kit.get("implement") == best and {"armor", "neck"} <= set(kit),
+             "one who found something at level 1 keeps it, and is dealt the rest at 2",
+             f"{kit}")
+
+
 def a_party_wears_the_same_kit_all_day(out: Result) -> None:
     """A party's magic items survive the day. `#1101`.
 
@@ -196523,6 +196695,10 @@ DRIVERS = {
         "a clause keyed on a weapon speaks at `c.damage`, so it reaches"
         " every weapon power and not only the 2 of 34 rows that wrapped"
         " their damage (#954, #928)",
+    ),
+    "wear": (
+        a_hero_wears_what_the_party_finds,
+        "a magic item that is found can be worn, by one it fits (#2156)",
     ),
     "party_kit": (
         a_party_wears_the_same_kit_all_day,

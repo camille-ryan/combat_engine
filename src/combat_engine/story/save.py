@@ -677,7 +677,8 @@ class SaveError(Exception):
 def _fitted(party: Party, seed: int) -> Party:
     """A save from before #2213 may hold a grown hero with no magic items."""
     for sheet in party.sheets:
-        sheet.fit_out(seed)
+        if sheet.level > 1 and not sheet.kit and not sheet.packed:
+            sheet.fit_out(seed)
     return party
 
 
