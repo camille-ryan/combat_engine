@@ -7858,6 +7858,14 @@ class Cast:
             whole.hp += amount
 
         def give_back() -> None:
+            alive = whole.hp > whole.dying_at
+            take_back()
+            # The death line rises as the maximum falls, and nobody dies of that:
+            # a hero left dying by a won fight was buried for it. #2212.
+            if alive:
+                whole.hp = max(whole.hp, whole.dying_at + 1)
+
+        def take_back() -> None:
             if absolute:
                 # **The maximum it had, and the total clamped to it.** A
                 # creature hurt while it wore the borrowed pool must not

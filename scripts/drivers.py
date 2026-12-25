@@ -104521,7 +104521,10 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
 def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     """Before a player turns a thing in the room on somebody, the page names everybody
     it would strike, friends first. #2165."""
+    from types import SimpleNamespace
+
     from combat_engine.api import render
+    from combat_engine.api.seat import Seat
     from combat_engine.api.session import Question, Session
     from combat_engine.engine.components import Side, Team
     from combat_engine.story.seat import Way
@@ -104548,6 +104551,24 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
              "the page names whom it would strike, friends first", both)
     out.that("your friends" not in said(tuple(foes)) and "strikes" not in none,
              "and names no friend when none is in the way", f"{said(tuple(foes))} / {none}")
+
+    # What it costs is on each button. The question above them must not say otherwise.
+    asked: list[Any] = []
+    nowhere: Any = SimpleNamespace()
+    seat: Any = Seat(nowhere)
+    seat._shown = True
+    seat.fight = SimpleNamespace(ask=asked.append)
+    free, paid = Way("speak up", "free"), Way("tip the brazier", "standard")
+    for ways in ([free], [free, paid], [paid]):
+        seat.offer(sides[True][0], ways)
+    says = [q.prompt.removeprefix("There is something else to do here. ") for q in asked]
+    out.that(says == ["It costs no action. Will you?", "Will you?", "Spend an action on it?"],
+             "what costs no action is not said to spend one", str(says))
+    fight.gate.question = asked[0]
+    shown = render.pending(fight)
+    fight.gate.question = None
+    out.that(shown is not None and shown.answers[0].label == "Speak up (free action)",
+             "and its button says it is free", str(shown and shown.answers[0].label))
 
 
 def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
@@ -104601,9 +104622,10 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
         living = [story.campaign.persona(i).name for i in range(len(story.campaign.party.sheets))]
         first: dict[str, Any] = wire.state(story)["asking"] or {"kind": "", "options": []}
         out.that(first["kind"] == "heir" and len(living) == 3
-                 and [o["name"] for o in first["options"]] == living,
+                 and [o.get("name") for o in first["options"]] == [*living, None]
+                 and first["options"][-1] == {"make": 1},
                  "a player whose hero is dead is asked whom of the living they play now",
-                 f"{first['kind']} {[o['name'] for o in first['options']]} {living}")
+                 f"{first['kind']} {[o.get('name') for o in first['options']]} {living}")
         del wire.STORIES[story.id]
         story = wire.reopen(story.id, director=nobody)
         again = wire.state(story)["asking"]
@@ -104621,6 +104643,42 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
         kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
         out.that(kept["campaign"]["control"].count("human") == 1 and not kept["bereft"],
                  "and it is written down", f"{kept['campaign']['control']}")
+
+        # A new hero of theirs instead, a restart and a change of mind on the way.
+        story = played((0,))
+        for i, sheet in enumerate(story.campaign.party.sheets):
+            sheet.xp = 300 + i
+        old = [story.campaign.persona(i).name for i in range(3)]
+        app.say_story(story.id, app.Said(pick=3))
+        maker: Any = wire.state(story)["asking"]
+        del wire.STORIES[story.id]
+        story = wire.reopen(story.id, director=nobody)
+        out.that(maker["kind"] == "hero" and wire.state(story)["asking"] == maker
+                 and wire.hero_wanted(story) == 1,
+                 "or they make a new hero of the party's level, and a restart goes back to that",
+                 f"{maker} {wire.state(story)['asking']}")
+        app.join_story(story.id, None)
+        back: Any = wire.state(story)["asking"] or {"kind": ""}
+        out.that(back["kind"] == "heir" and len(story.campaign.party.sheets) == 3,
+                 "one who thinks again is asked the first question", f"{back['kind']}")
+        app.say_story(story.id, app.Said(pick=3))
+        app.join_story(story.id, app.NewHero(level=1, seed=9, answers={}, name="Zz Newest"))
+        now = wire.state(story)
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that([h["yours"] for h in now["heroes"]] == [False, False, False, True]
+                 and [story.campaign.persona(i).name for i in range(4)] == [*old, "Zz Newest"]
+                 and "Zz Newest joins" in story.lines[-1]["text"]
+                 and (now["asking"] or {}).get("kind") == "door"
+                 and kept["campaign"]["control"].count("human") == 1 and not kept["bereft"],
+                 "the new hero joins the others, is the player's, and the story goes on",
+                 f"{[h['yours'] for h in now['heroes']]} {now['asking']} {story.lines[-1:]}")
+        out.that(story.campaign.party.sheets[-1].xp == 300,
+                 "with as much experience as whoever there has the least",
+                 str([s.xp for s in story.campaign.party.sheets]))
+        found = story.campaign.told.find("Zz Newest")
+        out.that(found is not None and "new here" in found.facts[-1].text,
+                 "and the others know they have only just come", str(found))
+
         for dead, humans, what in ((0,), 2, "with another hero of theirs alive"), (
                 (1,), 1, "when a companion dies"), ((0, 1, 2, 3), 1, "with nobody left alive"):
             for how in ("companion", ""):
@@ -105178,7 +105236,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         first, last = (kinds_of.index("told"),
                        len(kinds_of) - 1 - kinds_of[::-1].index("told")) if heard else (0, 0)
         out.that(any("gate" in h for h in heard) and len(heard) == len(fight.told)
-                 and "encounter_event" in kinds_of[first:last],
+                 and "encounter_event" in kinds_of[:first]
+                 and "encounter_event" in kinds_of[last:],
                  "the board's log has the story's lines, once each, among the blows",
                  f"{heard} {first} {last} {len(kinds_of)}")
 
@@ -143092,10 +143151,13 @@ def every_other_roll_shows_a_player_words_too(out: Result) -> None:
         for seed in seeds:
             campaign = run_mod.begin(module, seed=seed)
             campaign.control = ["ai"] * 4
+            # The computer leaves alone what gives nothing. #1929.
+            seat: Any = _Willing()
             made = run_mod.step(
                 campaign, module, record=False,
                 director=Tries(scripted=False)
-                if scene["kind"] == "roleplay" else None)
+                if scene["kind"] == "roleplay" else None,
+                seat=seat if scene["kind"] == "combat" else None)
             got += [ln for ln in made.lines if ln.kind == "roll"]
         return got
 
@@ -146759,6 +146821,7 @@ def the_dead_leave_the_party_and_the_dying_are_stood_up(out: Result) -> None:
 
     from combat_engine import story
     from combat_engine.engine import query
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
@@ -146801,6 +146864,28 @@ def the_dead_leave_the_party_and_the_dying_are_stood_up(out: Result) -> None:
         "different answers, and the line between them is `Sheet.down`",
         f"{len(dying.party.sheets)} remain, down={dying.party.sheets[0].down}",
     )
+    # -- extra hit points for one fight run out, and that kills nobody. #2212 --
+    def ends(above: int) -> tuple[int, int, bool]:
+        """A hero this far above the line of the fight, and the fight ends."""
+        camp = camp_of(None)
+        laid = table.lay(camp.party, seed=7)
+        who = min(e for e, _ in laid.world.each(Health))
+        body = laid.world.need(who, Health)
+        Cast(world=laid.world, me=who, ref="drivers:extra").max_hp(6, on=who)
+        body.hp = body.dying_at + above
+        laid.world.effects.end_encounter()
+        laid.strike()
+        return body.hp, body.dying_at, bool(camp.bury())
+
+    hp, line, buried = ends(2)
+    out.that(hp == line + 1 and not buried,
+             "a hero who is only dying when a won fight ends is not dead because "
+             "the fight's extra hit points run out", f"{hp}, dies at {line}, "
+             f"buried: {buried}")
+    hp, line, buried = ends(0)
+    out.that(hp <= line and buried,
+             "THE CONTROL: one who was past the line in the fight stays dead",
+             f"{hp}, dies at {line}, buried: {buried}")
     exact = camp_of(FLOOR)
     out.that(
         len(exact.bury()) == 1,
@@ -152176,6 +152261,73 @@ def a_resist_line_prints_more_than_types_of_damage(out: Result) -> None:
     ):
         got = taken(ref, *types)
         out.that(got == want, f"{ref}: {why}", f"{got} of 40 each")
+
+
+def the_log_says_why_a_blow_did_less(out: Result) -> None:
+    """A blow an insubstantial creature takes half of, or a resistance eats into, is told
+    with its reason, and never with a sum that does not add up. #2210."""
+    from types import SimpleNamespace
+
+    from combat_engine import chargen
+    from combat_engine.api import render
+    from combat_engine.api.wire import Wire
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import DamageType as T
+
+    def told(ref: str, *blows: int, resist: int = 0, temp: int = 0, weak: int = 0,
+             **how: Any) -> tuple[str, list[str]]:
+        """The log's line for these blows, and what the table says over each."""
+        world = World(Grid(20, 20), Rng(1), Bus())
+        foe = loader.spawn(world, ref, (5, 5))
+        hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (9, 9))
+        health = world.need(foe, Health)
+        health.max_hp = health.hp = 4000
+        health.temp = temp
+        if weak:
+            world.need(foe, Defences).vulnerable[T.UNTYPED] = weak
+        if resist:
+            Cast(world=world, me=foe, ref="drivers:shell").resist(
+                resist, T.UNTYPED, until=When.ENCOUNTER)
+        since = len(world.bus.log)
+        for blow in blows:
+            deal_damage(world, hero, foe, blow, T.UNTYPED, **how)
+        page: Any = SimpleNamespace(world=world, wire=Wire.of(world))
+        landed = [e for e in world.bus.log[since:] if isinstance(e, DamageApplied)]
+        line = render.narrate_span(page, [*landed])
+        return (line[line.index("takes"):] if "takes" in line else line,
+                [render.event_dto(page, e).data.get("less", "") for e in landed])
+
+    # m3436 is insubstantial, m884 has resist 5 to everything, m1063 has neither.
+    for ref, blows, more, line, over, what in (
+        ("m3436", (9,), {}, "takes 4 (half of 9: insubstantial)",
+         ["half of 9: insubstantial"], "half of a blow is told with the whole"),
+        ("m3436", (40,), {"resist": 5}, "takes 15 (halved: insubstantial, 5 resisted)",
+         ["halved: insubstantial, 5 resisted"], "with a resistance as well, both are named"),
+        ("m3436", (40,), {"resist": 5, "weak": 5},
+         "takes 20 (halved: insubstantial, 5 resisted)",
+         ["halved: insubstantial, 5 resisted"], "even when a weakness makes up for it"),
+        ("m3436", (40,), {"temp": 5}, "takes 15 (halved: insubstantial)",
+         ["halved: insubstantial"], "with temporary hit points gone too, no sum is told"),
+        ("m3436", (40,), {"unpreventable": True}, "takes 40", [""],
+         "what cannot be reduced is not said to be"),
+        ("m884", (40,), {}, "takes 35 (5 resisted)", ["5 resisted"],
+         "a resistance alone is named"),
+        ("m3436", (9, 7), {}, "takes 7 (each halved: insubstantial)",
+         ["half of 9: insubstantial", "half of 7: insubstantial"],
+         "two halved blows in one line are told with no sum, and each on the table with its own"),
+        ("m884", (40, 9), {}, "takes 39", ["5 resisted", "5 resisted"],
+         "and two resisted ones are told as before"),
+        ("m1063", (40,), {}, "takes 40", [""], "an ordinary blow is told as before"),
+    ):
+        got = told(ref, *blows, **more)
+        out.that(got == (line, over), what, f"{got}")
 
 
 def a_dying_ally_can_be_stabilised_with_a_heal_check(out: Result) -> None:
@@ -158074,6 +158226,16 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     out.that(odds(half) < 0.3 and T.expected_vs(world, me, half, foe) > miss * 0.9,
              "**a power that hurts on a miss still does against somebody hard to hit** (#2170)",
              f"{T.expected_vs(world, me, half, foe)}, {miss} on a miss")
+    mixed = "p10492"
+    worth, base = T._against(world, me, mixed, foe), T._baseline_hit(world, me, mixed)
+    ways = [T._over_the_ways(world, me, mixed, foe, None, worth, n / 20, base or 0.5)
+            for n in range(1, 20)]
+    out.that(max(ways) > max(ways[0], ways[-1]) > 0,
+             "THE CONTROL: a row that wants one hit and one miss is best in the middle",
+             f"{max(ways)}, {ways[0]} and {ways[-1]} at the ends")
+    out.that(T._at_most(world, me, mixed, foe) >= max(ways),
+             "**and the most it could do is not put lower than that**",
+             f"{T._at_most(world, me, mixed, foe)}")
     out.that(T._at_most(world, me, half, foe) >= T.expected_vs(world, me, half, foe)
              and T._at_most(world, me, two, foe) >= T.expected_vs(world, me, two, foe),
              "and the quick look at what it could do at most is no lower")
@@ -179123,12 +179285,13 @@ def an_implement_power_records_the_implement_it_used(out: Result) -> None:
     # them being short, which a single roll cannot show.
     import inspect
 
-    src = inspect.getsource(resolve)
-    out.that(src.count('"implement": _implement_for(') == 2,
-             "the key is built into BOTH the attack and the damage"
-             " context -- one side only is the gap `hand` and `weapon`"
-             " each had before #1276",
-             f"{src.count('\"implement\": _implement_for(')} site(s)")
+    where = {fn.__name__: inspect.getsource(fn).count('"implement": _implement_for(')
+             for fn in (resolve.attack, resolve.damage_ctx, resolve.forecast_ctx)}
+    out.that(set(where.values()) == {1},
+             "the key is built into the attack context, the damage context and"
+             " the computer's forecast -- one short is the gap `hand` and"
+             " `weapon` each had before #1276",
+             f"{where}")
 
 
 def a_superior_implement_is_transcribed_and_armed(out: Result) -> None:
@@ -191228,12 +191391,12 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
 
     # -- `needs` is consecutive, not cumulative
     # **Across several seeds, not one.** One seed can miss every hatch roll,
-    # and then a plant removing the reset could not bite. 3, 23, 28 and 43
-    # land two to four that are never consecutive and must not open it; 2, 11
-    # and 14 land two in a row and must.
+    # and then a plant removing the reset could not bite. 2, 24, 27 and 55
+    # land three or four that are never consecutive and must not open it; 4, 6
+    # and 13 land two in a row and must.
     # Which seeds do what moves with the heroes and how the fight is played,
     # so pick new ones when an arm goes red.
-    SEEDS = (2, 3, 11, 14, 23, 28, 43)
+    SEEDS = (2, 4, 6, 13, 24, 27, 55)
     runs_at: dict[int, tuple[list[bool], bool, bool]] = {}
     for seed in SEEDS:
         c = run_mod.begin(module, seed=seed)
@@ -194107,7 +194270,7 @@ DRIVERS = {
     ),
     "strikes_whom": (
         a_thrown_thing_says_whom_it_strikes,
-        "a thing turned on the foes says who else it would strike (#2165)",
+        "what else a hero may do says whom it strikes and what it costs (#2165, #2017)",
     ),
     "which_door": (
         the_page_asks_which_door,
@@ -194900,6 +195063,10 @@ DRIVERS = {
     "resist_line": (
         a_resist_line_prints_more_than_types_of_damage,
         "resist all, variable and insubstantial are laid as the line prints them (#2202)",
+    ),
+    "why_less": (
+        the_log_says_why_a_blow_did_less,
+        "the log and the table say why a blow did less than was rolled (#2210)",
     ),
     "stabilise": (
         a_dying_ally_can_be_stabilised_with_a_heal_check,
