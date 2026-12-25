@@ -151229,6 +151229,28 @@ def a_dying_ally_can_be_stabilised_with_a_heal_check(out: Result) -> None:
         f"stable={has_(world, low, C.STABLE)} dying={has_(world, low, C.DYING)}",
     )
 
+    # -- and the third failure is a death, on the board too. #2193 --------
+    from combat_engine.engine.components import Health as _Health
+    from combat_engine.engine.events import TurnEnd as _TurnEnd
+    from combat_engine.engine.query import alive as _alive
+    from combat_engine.engine.query import conscious as _conscious
+
+    third = up = 0
+    for seed in range(20):
+        world, low, _mate, enc = board(seed)
+        health = world.need(low, _Health)
+        health.failures = health.dies_at_failures - 1
+        enc._death_saves(_TurnEnd(actor=low, round=1))
+        if health.failures >= health.dies_at_failures:
+            third += 1
+            up += _alive(world, low) or _conscious(world, low)
+    out.that(
+        third > 0 and up == 0,
+        "a third failed death save kills: the hero is not alive and not "
+        "awake, wherever their hit points stood",
+        f"{third} third failures of 20, {up} still up",
+    )
+
 
 def the_party_travels_as_far_as_its_slowest_member(out: Result) -> None:
     """A day's travel, from the printed tables and the party's own pace. #937.
