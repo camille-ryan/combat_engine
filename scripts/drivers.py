@@ -157516,6 +157516,7 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
     from combat_engine.story import Party, field_encounter, market, wear
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
+    from combat_engine.story import treasure as treasure_mod
 
     names = ["fighter", "cleric", "rogue", "wizard"]
 
@@ -157679,6 +157680,71 @@ def a_hero_wears_what_the_party_finds(out: Result) -> None:
             wrong += 1
     out.that(wrong == 4, "a kind nobody knows, or one with no level or with a name, is "
              "refused", f"{wrong} of 4")
+
+    # -- a player picks -----------------------------------------------------
+    def found(picks: bool = True, human: int = 1) -> save_mod.Campaign:
+        one = save_mod.Campaign(module="p", seed=3, scene="a",
+                                party=Party.of(names, 4, seed=3))
+        one.control = ["human" if n == human else "ai" for n in range(4)]
+        one.personas = [save_mod.Persona(name=n) for n in ("Ada", "Bo", "Cy", "Di")]
+        for n, sheet in enumerate(one.party.sheets):
+            sheet.finds = int(n != 1)
+        made = run_mod.step(one, page(level=7, of=["weapon", "implement"], rarity="Common"),
+                            god=True, record=False, owe=True, picks=picks)
+        told.append(any("you may pick" in getattr(x, "shown", "") for x in made.lines))
+        return one
+    told: list[bool] = []
+    byhand = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(found()))))
+    ask = wear.waiting(byhand)
+    off = found(picks=False)
+    out.that(ask == [{"at": 0, "slot": 1, "name": "Bo", "says":
+                      "Any common magic weapon or tool for casting spells, up to level 7."}]
+             and not byhand.party.sheets[1].carried and byhand.party.sheets[1].finds == 1
+             and byhand.found >= treasure_mod.market_price(7)
+             and not off.picks and off.party.sheets[1].carried
+             and not found(human=0).picks and told == [True, False, False],
+             "a find the page leaves open waits for the player whose hero it goes to, also "
+             "after saving; unasked for, or for a hero of the computer's, it does not",
+             f"{ask}")
+    every = wear.pick_list(byhand, 0)
+    kinds = {tuple(r) for e in every for r in game().execute(
+        "SELECT slot, rarity FROM item WHERE ref = ?", (e["ref"],))}
+    helps = [1 in e["helps"] for e in every]
+    out.that(kinds == {("weapon", "Common"), ("implement", "Common")}
+             and helps[0] and every[0]["plus"] == 2 and not every[0]["why_not"]
+             and all(e["why_not"] == wear.refusal(byhand.party.sheets[1], e["ref"])
+                     for e in every)
+             and any(0 in e["helps"] and e["why_not"] for e in every)
+             and max(e["level"] for e in every) <= 7
+             and helps == sorted(helps, reverse=True),
+             "the list has all it may be, what helps the picker first, whom each would "
+             "help, and why the picker can't use the rest", f"{len(every)} {every[0]}")
+    theirs = next(e["ref"] for e in every if 0 in e["helps"] and e["why_not"])
+    other = save_mod.from_dict(save_mod.to_dict(byhand))
+    line = run_mod.pick(byhand, 0, every[0]["ref"])
+    bo = byhand.party.sheets[1]
+    run_mod.pick(other, 0, theirs, 0)
+    odd = found()
+    kept = 0
+    for at, ref, to in ((0, plate[0]["ref"], None), (1, every[0]["ref"], None),
+                        (0, every[0]["ref"], 9)):
+        try:
+            run_mod.pick(odd, at, ref, to)
+        except ValueError:
+            kept += bool(odd.picks) and not odd.party.sheets[1].carried
+    out.that(bo.carried == {every[0]["ref"]: 1} and bo.finds == 1 and not byhand.picks
+             and bo.packed[every[0]["ref"]]["plus"] == 2 and "Bo takes" in line.shown
+             and [s.finds for s in other.party.sheets] == [2, 0, 1, 1]
+             and theirs in {k["ref"] for k in other.party.sheets[0].kit} and kept == 3,
+             "what is picked goes in the pack at its bonus, or to a friend, and nothing off "
+             "the list can be had", f"{line.shown} {kept}")
+    gone = found()
+    gone.control[1] = "ai"
+    left = run_mod.Step(scene=page(level=1).scene("a"))
+    run_mod._breather(gone, page(level=1), left)
+    out.that(not gone.picks and any("takes" in getattr(x, "shown", "") for x in left.lines),
+             "a find nobody holds the hero of any more is picked by the game",
+             f"{[getattr(x, 'shown', x) for x in left.lines]}")
 
     # -- a player's page ----------------------------------------------------
     kept = json.dumps(save_mod.to_dict(mine), default=str)
