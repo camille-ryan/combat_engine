@@ -106111,6 +106111,17 @@ def a_fire_spreads_and_a_challenge_puts_it_out(out: Result) -> None:
         return made, [*sizes, -len(ended)]
 
     won, sizes = played(1)
+    spent = run_mod.step(Campaign(
+        module="p", seed=7, party=Party.of(PARTY, 3, seed=7), scene="f"),
+        mod.parse(scene(1, dangers=[{
+            "name": "a loose flagstone", "says": "One stone sits up.", "size": 1,
+            "count": 9, "position": "everywhere", "when": ["enter"], "damage": "1",
+            "once": True, "quenched": True}]), Path("<driver>")))
+    left = sum("puts out" in ln.shown for ln in spent.lines)
+    out.that(bool(spent.challenge) and spent.challenge[2]
+             and 0 < left < len(spent.dangers),
+             "one already spent when the challenge is won is not put out again",
+             f"{left} of {len(spent.dangers)}")
     burnt, still = played(60)
     out.that(bool(won.challenge) and won.challenge[2] and sizes[0] >= 2
              and sizes[-1] == -1 and 0 in sizes
@@ -106144,6 +106155,118 @@ def a_fire_spreads_and_a_challenge_puts_it_out(out: Result) -> None:
                      Path("<driver>"))
     out.that(not let and len(fine.scene("f").dangers) == 1,
              "one that could not work is refused when the module loads",
+             f"let through: {let}")
+
+
+def the_party_can_shut_the_way_in(out: Result) -> None:
+    """An obstacle that `stops` arrivals. #2018.
+
+    From one printed room: three more foes come each round until round 10. A
+    hero may spend a standard action, one hero a round, and no roll is asked.
+    After the second one nobody else comes. The page pays nothing for the ones
+    who keep coming.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    HOUSE = {"what": "a rock is thrown at the house", "action": "standard",
+             "needs": 2, "stops": True}
+    MORE = {"count": 1, "name": "a raider", "role": "brute", "rank": "minion",
+            "at": 2, "every": 1, "until": 10, "worth": False}
+
+    def scene(obstacles: list[dict], *later: dict) -> dict:
+        return {"id": "p", "party_level": 3, "party_size": 4, "start": "f",
+                "scenes": [{"id": "f", "kind": "combat", "sets": "A square.",
+                            "exits": [], "obstacles": obstacles,
+                            "foes": [{"count": 5, "role": "brute", "rank": "elite"}, *later]}]}
+
+    def play(raw: dict, seed: int = 7) -> Any:
+        return run_mod.step(Campaign(
+            module="p", seed=seed, party=Party.of(PARTY, 3, seed=seed),
+            scene="f"), mod.parse(raw, Path("<driver>")), record=False)
+
+    # -- shut ---------------------------------------------------------------
+    shut, open_ = play(scene([HOUSE], MORE)), play(scene([], MORE))
+    out.that(shut.obstacle_rolls and all(
+        r[1:] == (HOUSE["what"], "", True) for r in shut.obstacle_rolls)
+        and len(shut.obstacle_rolls) == 2
+        and [r for r, _who in shut.standard_spenders] == [1, 2]
+        and shut.obstacles_open == [HOUSE["what"]],
+             "two goes, one a round, a standard action each, and no roll",
+             f"{shut.obstacle_rolls} in rounds {shut.standard_spenders}")
+    out.that(len(shut.arrived) == 1 and len(open_.arrived) >= 3,
+             "then nobody else comes; left alone, they come every round",
+             f"{len(shut.arrived)} came, against {len(open_.arrived)}")
+    told = [ln.shown.strip() for ln in shut.lines]
+    out.that(sum("Nobody else is coming" in ln for ln in told) == 1
+             and "A rock is thrown at the house (1 of 2)." in told
+             and "A rock is thrown at the house." in told,
+             "the players hear each go, and that it worked, once",
+             f"{[ln for ln in told if 'house' in ln or 'coming' in ln]}")
+
+    # -- what is paid -------------------------------------------------------
+    once = {"count": 2, "name": "a captain", "role": "brute", "at": 6}
+    paid = play(scene([HOUSE], once))
+    out.that(len(paid.prevented) == 2 and not paid.arrived and not shut.prevented,
+             "a foe worth XP that is kept out is paid for as if beaten, and one "
+             "that keeps coming is not", f"{paid.prevented}, {shut.prevented}")
+
+    # -- not a turn wasted --------------------------------------------------
+    late = play(scene([{**HOUSE, "needs": 9}], {**once, "at": 2, "count": 1}))
+    out.that([r for r, _who in late.standard_spenders] == [1]
+             and late.arrived and not late.obstacles_open,
+             "nobody works at it once there is nobody left to stop",
+             f"{late.standard_spenders}")
+    bang = play(scene([{**HOUSE, "needs": 30}],
+                      {"count": 1, "name": "a scout", "role": "brute",
+                       "when": {"roll": 1}}))
+    rounds = [r for r, _who in bang.standard_spenders]
+    out.that(len(bang.arrived) == 1 and rounds == [1],
+             "nor once the one they waited for has been called in", f"{rounds}")
+    from combat_engine.engine.turns import Encounter
+
+    was, paid_for = Encounter.spend, []
+
+    def spend(self: Any, who: int, *args: Any, **kw: Any) -> bool:
+        before = self.can_spend(who, args[0])
+        did = was(self, who, *args, **kw)
+        if HOUSE["what"] in str(kw.get("purpose", "")):
+            paid_for.append((before, did, self.can_spend(who, args[0])))
+        return did
+
+    Encounter.spend = spend
+    try:
+        play(scene([HOUSE], MORE))
+    finally:
+        Encounter.spend = was
+    out.that(paid_for == [(True, True, False)] * 2,
+             "and whoever does it has no standard action left that turn",
+             f"{paid_for}")
+    rolled = play(scene([{**HOUSE, "skill": "athletics", "dc": 1, "needs": 1}], MORE))
+    out.that(len(rolled.obstacle_rolls) == 1 and rolled.obstacle_rolls[0][2] == "athletics"
+             and not rolled.arrived,
+             "one that asks for a roll does the same when it is made",
+             f"{rolled.obstacle_rolls}")
+
+    # -- what is refused ----------------------------------------------------
+    let = []
+    for what, raw in {
+        "nobody arrives": scene([HOUSE]),
+        "no skill, stops nobody": scene([{**HOUSE, "stops": False}], MORE),
+        "a dc with no skill": scene([{**HOUSE, "dc": 10}], MORE),
+        "a made-up skill": scene([{**HOUSE, "skill": "luck"}], MORE),
+        "not yes or no": scene([{**HOUSE, "stops": "yes"}], MORE),
+    }.items():
+        try:
+            mod.parse(raw, Path("<driver>"))
+            let.append(what)
+        except mod.ModuleError:
+            pass
+    out.that(not let, "one that could not work is refused when the module loads",
              f"let through: {let}")
 
 
@@ -189863,6 +189986,10 @@ DRIVERS = {
         "an area attack announces the squares it covered, which is not its"
         " target list -- and the class feature and feat that waited on it"
         " are finished (#1103)",
+    ),
+    "shut_the_way_in": (
+        the_party_can_shut_the_way_in,
+        "a hero can stop a line of arrivals the way the page says (#2018)",
     ),
     "spreading_fire": (
         a_fire_spreads_and_a_challenge_puts_it_out,

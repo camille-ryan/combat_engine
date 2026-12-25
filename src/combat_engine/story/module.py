@@ -1158,6 +1158,10 @@ class Obstacle:
     #: field that is never consulted, so it is **refused at parse** rather
     #: than ignored -- the drawable-and-inert fault.
     reach: int = 1
+    #: Done, nobody else arrives: the house they come out of is rubble. Such a
+    #: thing may have no `skill`, where the page asks for the action and no
+    #: roll. Nobody bothers once there is nobody left to stop. #2018.
+    stops: bool = False
 
 
 @dataclass(frozen=True)
@@ -3802,7 +3806,17 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 f"in one room can be told apart")
             continue
         skill = str(item.get("skill", "")).strip().lower()
-        if skill not in SKILLS:
+        stops = item.get("stops", False)
+        if not isinstance(stops, bool):
+            problems.append(f"{at}: stops is true or false")
+            continue
+        if stops and all(f.arrives is False for f in foes):
+            problems.append(f"{at}: stops arrivals, and nobody arrives here")
+            continue
+        if not skill and "dc" in item:
+            problems.append(f"{at}: a dc needs the skill it is for")
+            continue
+        if skill not in SKILLS and not (stops and not skill):
             problems.append(
                 f"{at}: {skill!r} is not a skill. Known: "
                 f"{', '.join(sorted(SKILLS))}")
@@ -3857,7 +3871,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             continue
         obstacles.append(Obstacle(what=what, skill=skill, dc=obstacle_dc,
                                   action=costs, needs=needs,
-                                  position=spot, reach=near))
+                                  position=spot, reach=near, stops=stops))
     if obstacles and kind != "combat":
         # Belt and braces beside the `unused` table below, which catches the
         # field by name. This catches it having been *parsed*, so the two
