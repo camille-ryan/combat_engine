@@ -1504,8 +1504,9 @@ def _burning(world: Any, actor: int) -> list[tuple[frozenset[Any], tuple[str, ..
     is, when it strikes, and what one strike costs. #2153.
 
     In hit points of its own output, like a found trap: the printed damage by its
-    chance to hit, and the turns lost to whatever it leaves.
+    chance to hit, and what it leaves: the turns lost, and being easier to hit.
     """
+    from combat_engine.engine.conditions import RULES
     from combat_engine.engine.query import defence
     from combat_engine.engine.rng import average, dice_or_flat
     from combat_engine.engine.types import DamageType
@@ -1530,8 +1531,12 @@ def _burning(world: Any, actor: int) -> list[tuple[frozenset[Any], tuple[str, ..
             dmg = at_once + harm.ongoing / T.SAVE_CHANCE
         cost = T.risked(world, actor, T.after_defences(world, actor, kinds, dmg))
         if harm.leaves and harm.until is not None:
-            cost += T.potential(world, actor) * T.denial(
-                world, actor, (T.Laid(when=harm.until, conditions=harm.leaves),))
+            rules = [RULES[c] for c in harm.leaves if c in RULES]
+            left = (T.Laid(when=harm.until, conditions=harm.leaves,
+                           grants_ca=any(r.grants_ca for r in rules)),)
+            # The turns it loses, and how much easier it is to hit meanwhile.
+            cost += T.potential(world, actor) * T.denial(world, actor, left)
+            cost += T.enabled(world, actor, left)
         if harm.attack is not None and harm.against is not None:
             need = defence(world, actor, harm.against) - harm.attack
             cost *= min(0.95, max(0.05, (21 - need) / 20))

@@ -152065,8 +152065,9 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
     out.that(cost(fire, harm=stuns, dice="0") > 0,
              "**one that only stuns still costs something**",
              f"{cost(fire, harm=stuns, dice='0'):.2f}")
-    out.that(0 <= cost(fire, harm=dazes, dice="0") <= cost(fire, harm=stuns, dice="0"),
-             "and a daze no more than a stun")
+    out.that(0 < cost(fire, harm=dazes, dice="0") < cost(fire, harm=stuns, dice="0"),
+             "**and one that only dazes, though less**",
+             f"{cost(fire, harm=dazes, dice='0'):.2f}")
     burns = Harm(("enter",), ongoing=5)
     after = T.risked(world, me, 5 / T.SAVE_CHANCE)
     out.that(same(cost(fire, harm=burns, dice="5"), after),
