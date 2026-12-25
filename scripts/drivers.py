@@ -104530,8 +104530,9 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
     temp = [TempHP(source=me, target=me, amount=n) for n in (1, 2)]
     a, b = fight.wire.label(me), fight.wire.label(foe)
     roll, ends = f"{b}: 9+4 vs AC 15", f"{a}: {fight.wire.power(strike)} ends"
-    said = [render.narrate_span(fight, many) for many in (
-        [*rolls, spent, miss, temp[0]], [spent, *rolls, miss], [*rolls, temp[1], spent, miss])]
+    spans: list[list[Event]] = [
+        [*rolls, spent, miss, temp[0]], [spent, *rolls, miss], [*rolls, temp[1], spent, miss]]
+    said = [render.narrate_span(fight, many) for many in spans]
     out.that(said == [f"{roll}, miss, {ends}, {a} gains 1 temporary hit point",
                       f"{ends}, {roll}, miss",
                       f"{roll}, {a} gains 2 temporary hit points, miss, {ends}"],
@@ -104777,7 +104778,7 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     born = [e for e in world.bus.log if isinstance(e, ZoneCreated) and e.zone == aura]
     still = world.zones.create(foe, "p1395", {(1, 1)}, When.ENCOUNTER)
     laid = [e for e in world.bus.log if isinstance(e, ZoneCreated) and e.zone == still]
-    told = [render.narrate_span(fight, many) for many in (born, laid)]
+    told = [render.narrate_span(fight, [*many]) for many in (born, laid)]
     out.that(seen.label == name and seen.does == printed_rules("p1395") and len(born) == 1
              and told == ["", f"{name} covers 1 square"],
              "an aura goes by its name, and the log does not count its squares",
