@@ -639,8 +639,8 @@ def scrub(w: Any, me: int, foe: int) -> None:
     # it off, and every row after it would be measured without. #1923.
     kept = w.get(me, _Unspent)
     if kept is not None:
-        w.add(me, copy.deepcopy(kept.powers))
-        for c in kept.rest:
+        for c in (kept.powers, *kept.rest):
+            # Nine tries in ten spend nothing, and a copy is slow. #2047.
             if w.get(me, type(c)) != c:
                 w.add(me, copy.deepcopy(c))
         # Blanked and not cut: some rows remember an event by its number, and a cut
