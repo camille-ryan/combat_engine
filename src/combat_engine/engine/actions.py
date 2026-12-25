@@ -12,6 +12,7 @@ scored on the choice it actually made.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -25,7 +26,7 @@ from .components import (
     Position,
     Powers,
 )
-from .dsl import affordable, aim_points, candidates, get, pick_targets, usable
+from .dsl import affordable, aim_points, arms_for, candidates, get, pick_targets, usable
 from .dsl import target_of as _target_of
 from .durations import When
 from .grid import Square, distance, spread
@@ -102,6 +103,10 @@ class Action:
     #: through the body is neither. `Powers.pre_empts` holds the clauses and
     #: `c.instead_of` is what reads this.
     variant: int = 0
+    #: The ref of the held weapon a ranged attack is made with, when more than one
+    #: could make it: one entry for each. `""` is no choice, which is nearly every
+    #: action. #2160.
+    weapon: str = ""
     #: What this acts on, when that is not the actor and not a square: a live
     #: effect for `sustain`, and later a conjuration to walk or command.
     #:
@@ -132,6 +137,8 @@ class Action:
             bits.append(f"+{self.augment}pp")
         if self.variant:
             bits.append(f"instead#{self.variant}")
+        if self.weapon:
+            bits.append(f"with {self.weapon}")
         if self.blocked:
             bits.append(f"({self.blocked})")
         return " ".join(bits)
@@ -1720,6 +1727,8 @@ def _aimings(world: World, actor: int, ref: str, *, cost: ActionType | None = No
     reachable by clicking, and what lets a policy weigh one against the
     other instead of being handed whichever was declared first.
     """
+    from .components import Gear as _Gear
+
     p = get(ref)
     if p is None:
         return []
@@ -1731,6 +1740,7 @@ def _aimings(world: World, actor: int, ref: str, *, cost: ActionType | None = No
     # prints no Augment line, so nothing outside the three psionic classes
     # gains an entry here.
     forms = affordable(world, actor, p)
+    gear = world.get(actor, _Gear)
     out: list[Action] = []
     for spend in forms:
         if spend and not usable(world, actor, p, augment=spend)[0]:
@@ -1750,16 +1760,18 @@ def _aimings(world: World, actor: int, ref: str, *, cost: ActionType | None = No
             if form is not None and form.rewrites_nothing:
                 continue
         for b in open_branches:
+            arms = arms_for(world, actor, p, b, spend)
             # And each registered substitution, for the third time and the
             # same argument.
             for v in _variants(world, actor, ref):
-                out.extend(
-                    _aiming_branch(world, actor, ref, p, b, cost, spend, v)
-                )
+                for arm in arms:
+                    with gear.taking(arm) if arm and gear else nullcontext():
+                        out.extend(_aiming_branch(
+                            world, actor, ref, p, b, cost, spend, v, arm))
     return out
 
 
-def _aiming_branch(world: World, actor: int, ref: str, p, branch: int, cost: ActionType | None = None, augment: int = 0, variant: int = 0) -> list[Action]:  # noqa: ANN001, E501
+def _aiming_branch(world: World, actor: int, ref: str, p, branch: int, cost: ActionType | None = None, augment: int = 0, variant: int = 0, weapon: str = "") -> list[Action]:  # noqa: ANN001, E501
     cost = cost or p.action_of(branch)
     reach = p.reach_of(branch, augment)
     # **The per-creature door, not the printed line.** `dsl.target_of`
@@ -1778,7 +1790,7 @@ def _aiming_branch(world: World, actor: int, ref: str, p, branch: int, cost: Act
     def act(**kw) -> Action:  # noqa: ANN003
         return Action(
             kind="power", cost=cost, ref=ref, branch=branch, augment=augment,
-            variant=variant, **kw
+            variant=variant, weapon=weapon, **kw
         )
 
     if not p.is_attack_at(augment):
@@ -4214,6 +4226,12 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
 
     if action.kind == "end":
         return True
+    from .components import Gear as _Gear
+
+    gear = world.get(actor, _Gear) if action.weapon else None
+    if gear is not None and gear.aiming != action.weapon:
+        with gear.taking(action.weapon):
+            return perform(world, encounter, actor, action)
     # **Asked before the action is spent, not after.** `candidates()` filtered
     # these targets when the action was offered, but the board can move in
     # between -- an interrupt repositions somebody, and the aim goes stale. If
@@ -4270,6 +4288,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
             branch=action.branch,
             augment=action.augment,
             variant=action.variant,
+            weapon=action.weapon,
         )
 
     if action.kind == "instinctive":

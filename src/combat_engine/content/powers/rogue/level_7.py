@@ -1,11 +1,6 @@
 """Rogue, level 7: the encounter attacks.
 
 Two want a light blade at reach 1; the other two want something that throws.
-`p1481`'s requirement names "a crossbow, a light thrown weapon, or a sling",
-and the engine's weapons carry no thrown flag -- what a thrown one has is a
-`ranged` band -- so a light blade counts for it only when it has one. A
-plain dagger therefore does not, which is the honest reading of a model
-where nothing about that dagger says it leaves the hand.
 
 One row carries a build rider on each leg of the rogue's fork: Strength on
 `brawny` and Charisma on `trickster`.
@@ -55,11 +50,12 @@ from combat_engine.engine import (
 from combat_engine.engine.query import adjacent, cover_between, hidden_from
 from combat_engine.engine.query import squares as squares_of
 
+from .level_1_b import _rogue_missile
+
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
 
 ROGUE_GROUPS = frozenset({"light blade", "crossbow", "sling"})
-MISSILE_GROUPS = frozenset({"crossbow", "sling"})
 
 #: What holds a creature well enough that "you escape" has something to
 #: escape from.
@@ -74,16 +70,6 @@ def _light_blade(world: World, eid: int) -> bool:
 def _rogue_weapon(world: World, eid: int) -> bool:
     gear = world.get(eid, Gear)
     return bool(gear and any(gear.main_is(g) for g in ROGUE_GROUPS))
-
-
-def _rogue_missile(world: World, eid: int) -> bool:
-    gear = world.get(eid, Gear)
-    weapon = gear.main if gear else None
-    if weapon is None:
-        return False
-    return weapon.group in MISSILE_GROUPS or (
-        weapon.is_light_blade and weapon.ranged is not None
-    )
 
 
 @power(

@@ -50,13 +50,16 @@ from combat_engine import chargen
 from combat_engine.db import ROOT
 from combat_engine.story import Party, llm, maker, tavern
 from combat_engine.story import beat as beat_mod
+from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
+from combat_engine.story.table import Table
 
 from .hero import face
-from .session import Turnstile
+from .seat import Seat, StoryFight
+from .session import SESSIONS, Turnstile
 from .wire import names_enabled, printed_name
 
 
@@ -103,6 +106,9 @@ class Story:
     #: not a line of the transcript -- it is what is happening to the
     #: transcript -- so it is a field of its own.
     phase: str = ""
+    #: The companions about to speak, by name, while a player is asked. Empty when
+    #: that is all of them, or when nobody knows yet. #1776.
+    moment: list[str] = field(default_factory=list)
     #: The party wins every fight and none is played. Off unless the page
     #: asks. `story/CLAUDE.md`: it hands over every fight and **says so,
     #: every time**, which is why the banner is a `note` line and the page
@@ -123,6 +129,10 @@ class Story:
     #: The party was put together by hand, so an inn comes before every
     #: adventure it plays.
     by_hand: bool = False
+    #: How the skill challenge being played stands, for the page's counter. #1957.
+    challenge: dict[str, int] | None = None
+    #: The player plays their own hero in a fight. Off until the page can. #2161.
+    by_hand_fights: bool = False
 
     def seen(self, line: run_mod.Line, scene: str) -> None:
         """A line, the moment it happens. Wired to `Step.echo`."""
@@ -159,7 +169,7 @@ def keep(story: Story, *, making: bool = False) -> None:
 
 
 _FIELDS = ("streaming", "lines", "notes", "god", "scripted", "over", "outcome",
-           "gathering", "by_hand")
+           "gathering", "by_hand", "by_hand_fights")
 
 
 def reopen(story_id: str, *,
@@ -173,7 +183,7 @@ def reopen(story_id: str, *,
         raw = json.loads((KEPT / f"{story_id}.json").read_text())
         story = Story(id=story_id, path=raw["path"], module=load(Path(raw["path"])),
                       campaign=saves.from_dict(raw["campaign"]),
-                      **{name: raw[name] for name in _FIELDS})
+                      **{name: raw[name] for name in _FIELDS if name in raw})
         if story.gathering and (raw["making"] or story.campaign.party.sheets):
             # Back to the question the inn was asking.
             story.told = len(story.lines)
@@ -302,6 +312,45 @@ def _levels(story: Story) -> None:
         keep(story)
 
 
+def _chooser(story: Story) -> challenge_mod.Chooser | None:
+    """Ask the player what their hero does in a skill challenge. #1957.
+
+    `None` with nobody to ask. What is open and how likely it is are `offers`' to say.
+    """
+    campaign = story.campaign
+    mine = [i for i, who in enumerate(campaign.control) if who == "human"]
+    if not mine:
+        return None
+
+    def choose(run: challenge_mod.Running,
+               table: Table) -> tuple[int, str] | challenge_mod.Pick:
+        made: dict[tuple, tuple[int, challenge_mod.Offer]] = {}
+        for slot in mine:
+            for offer in challenge_mod.offers(run, table, slot):
+                # A check the whole party rolls is one choice, whoever asks for it.
+                key = (offer.skill, "" if offer.kind == "together" else slot, offer.kind)
+                made.setdefault(key, (slot, offer))
+        if not made:
+            return challenge_mod.leading(run, table)
+        asked = list(made.values())
+        names = {campaign.persona(slot).name for slot, _ in asked}
+        shown = [{"ref": o.skill, "kind": o.kind, "bonus": o.bonus, "dc": o.dc,
+                  "odds": round(100 * o.odds), "who": campaign.persona(slot).name,
+                  # What the hero would be doing, where the adventure says.
+                  "does": run.scene.trying(o.skill).what,
+                  "leads": campaign.persona(o.pick.slot).name,
+                  # So the same choices after another check are another question.
+                  "turn": len(run.attempts)} for slot, o in asked]
+        prompt = (f"What does {names.pop()} do?" if len(names) == 1
+                  else "What do your heroes do?")
+        while True:
+            at = story.gate.ask_free(asked[0][0], "try", prompt, shown)
+            if isinstance(at, int) and 0 <= at < len(asked):
+                return asked[at][1].pick
+
+    return choose
+
+
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     """Play the scene the campaign is on. Returns when it parks or ends.
 
@@ -314,7 +363,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     -- `play.py`, `drivers.py` -- is untouched, and so the sink cannot
     outlive the request that made it.
     """
-    if story.over or story.gate.busy:
+    if story.over or story.gate.busy or story.gate.working:
         return
     if story.gathering:
         roles = director.roles if director is not None and not story.scripted else None
@@ -327,14 +376,54 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             story.phase = which
         director.phases = phase
 
+        def moment(slots: list[int]) -> None:
+            others = [i for i, who in enumerate(story.campaign.control)
+                      if who != "human" and not story.campaign.party.sheets[i].down]
+            story.moment = ([] if set(slots) >= set(others)
+                            else [story.campaign.persona(i).name for i in slots])
+        director.moment = moment
+
+    going_on: list[Any] = []
+
     def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
-        said = story.gate.ask_free(actor.slot, "say", situation)
+        said = going_on.pop() if going_on else story.gate.ask_free(
+            actor.slot, "say", situation)
         if isinstance(said, dict):
             return str(said.get("speech", "")), str(said.get("doing", ""))
         return str(said), ""
 
+    def may_end(playing: beat_mod.Playing) -> bool:
+        """A talk that would stop here stops only if the player says so. A line
+        typed instead goes on with it, and is what they do next. #1765."""
+        del playing
+        mine = [i for i, who in enumerate(story.campaign.control) if who == "human"
+                and not story.campaign.party.sheets[i].down]
+        if not mine:
+            return True
+        # Who comes in next is not drawn until this is answered.
+        story.moment = []
+        said = story.gate.ask_free(mine[0], "say", "", [{"ref": "end"}])
+        if isinstance(said, int):
+            return True
+        going_on.append(said)
+        return False
+
+    def watch(run: challenge_mod.Running) -> None:
+        story.challenge = {"done": run.successes, "needs": run.needs,
+                           "failed": run.failures, "limit": run.limit}
+
+    seat = Seat(story) if story.by_hand_fights else None
+
     def body() -> None:
+        try:
+            played()
+        finally:
+            if seat is not None:
+                seat.leave()
+
+    def played() -> None:
         held = None
+        story.challenge = None
         if story.streaming:
             # **Swapped on the worker thread, before the scene starts.**
             # `state()` runs on the request thread and reads
@@ -352,9 +441,12 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             held = intake.holding(story.streaming)
         made = run_mod.step(
             story.campaign, story.module,
-            record=True, god=story.god,
+            record=True, god=story.god, seat=seat,
             director=director,
             ask_human=ask,
+            choose=_chooser(story),
+            may_end=may_end,
+            watch=watch,
             narrate=lambda line: story.seen(line, scene),
             held=held,
             owe=True,
@@ -363,6 +455,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         # phase for a model nobody is asking. A flag nothing clears is
         # the fault `campaign.denied` and the fight aftermath both record.
         story.phase = ""
+        story.moment = []
         story.notes = list(made.notes)
         story.outcome = made.outcome
         # **A hold is not an ending.** `next_id` is empty on a held step
@@ -381,7 +474,8 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
 def rests(story: Story) -> list[dict[str, Any]] | None:
     """A short rest and a night's, and what stops each. None but between two scenes,
     which is also how the page knows that nothing is being worked out. #1983."""
-    if story.gate.busy or story.over or story.gathering or not story.campaign.visited:
+    if (story.gate.busy or story.gate.working or story.over or story.gathering
+            or not story.campaign.visited):
         return None
     return [{"night": night, "why": run_mod.why_not_rest(
         story.campaign, story.module, night=night)} for night in (False, True)]
@@ -458,10 +552,29 @@ def play_on(story: Story, module_path: str) -> None:
 
 def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
     """Hand the worker the line the person typed, or which choice they made."""
+    question = story.gate.question
+    if question is not None and question.kind == "fight":
+        # Back from the board, or 1: the computer is to play the rest of it.
+        fight = SESSIONS.get(question.options[0]["id"])
+        if isinstance(fight, StoryFight) and not fight.over:
+            if pick != 1:
+                return
+            fight.play_for_me()
+        story.gate.answer_free(pick)
+        return
     if pick is not None:
         story.gate.answer_free(pick)
         return
     story.gate.answer_free({"speech": speech, "doing": doing})
+
+
+def _fight_now(question: Any) -> dict[str, Any] | None:
+    """The fight the player has a place in: where to find it, and whether it is done."""
+    if question is None or question.kind != "fight":
+        return None
+    fight = SESSIONS.get(question.options[0]["id"])
+    return {"id": question.options[0]["id"],
+            "over": not isinstance(fight, StoryFight) or fight.over}
 
 
 def state(story: Story) -> dict[str, Any]:
@@ -492,14 +605,19 @@ def state(story: Story) -> dict[str, Any]:
         # the worker being busy. #931. Empty whenever no model is being
         # asked, and never `thinking` for a model with no reasoning phase.
         "phase": story.phase,
+        "working": story.gate.working,
         "heroes": _heroes(story.campaign),
         "rests": rests(story),
+        "challenge": story.challenge,
+        "moment": story.moment,
+        "fight": _fight_now(question),
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
             {"slot": question.chooser, "prompt": question.prompt,
-             # `say` for a hero's line, `tell` for a plain one, `choose` for
+             # `say` for a hero's line, with an option when the scene may end
+             # here instead, `tell` for a plain one, `choose` for
              # one of `options`, `hero` to make somebody, `level` to pick what
-             # hero `slot` gains.
+             # hero `slot` gains, `try` for one of a skill challenge's `options`.
              "kind": question.kind, "options": question.options}
             if question else None
         ),

@@ -55,11 +55,13 @@ from typing import Any
 from weakref import WeakKeyDictionary
 
 from combat_engine.engine.components import (
+    Budget,
     Conditions,
     Gear,
     Health,
     Ident,
     Mods,
+    Movement,
     Position,
     Powers,
     Side,
@@ -207,14 +209,18 @@ SEEN = "seen"
 VS = "vs"
 ROUND_OF = "round_of"
 DENIED = "denied"
+INCOMING = "incoming"
+BEST_HIT = "best_hit"
 VERDICT = "verdict"
 #: What depends on where everybody is, so it is forgotten when somebody moves, comes
 #: or drops. `doctrine` adds its own. #1988.
-PLACED = {VS, ROUND_OF, BEST_CASE, DENIED}
+PLACED = {VS, ROUND_OF, BEST_CASE, DENIED, INCOMING, BEST_HIT}
 
 
-#: The modifiers a row's estimate reads.
-_PRICED = frozenset({"damage", "crit_damage", "attack", "crit_range"})
+#: The modifiers a row's estimate reads. The last two say whether its owner has combat
+#: advantage, which is part of the chance to hit. #2137.
+_PRICED = frozenset({"damage", "crit_damage", "attack", "crit_range",
+                     "gains_ca_when", "no_ca_gained"})
 
 
 def _passing(world: Any, eid: int) -> set[int]:
@@ -258,7 +264,7 @@ def _condition(world: Any, eid: int) -> tuple:
 
     held, known = world.get(eid, Mods), world.get(eid, Powers)
     health, gear = world.get(eid, Health), world.get(eid, Gear)
-    under = world.get(eid, Conditions)
+    under, moving = world.get(eid, Conditions), world.get(eid, Movement)
     passing = _passing(world, eid)
     attacks = tuple(r for r in known.all if (p := get(r)) is not None and p.attack
                     ) if known is not None else ()
@@ -275,6 +281,8 @@ def _condition(world: Any, eid: int) -> tuple:
         if under is not None else (),
         health is not None and health.hp * 2 <= health.max_hp,
         tuple((w.ref, w.enhancement) for w in gear.held) if gear is not None else (),
+        # Some attacks are only made from under the ground. #2137.
+        moving.using if moving is not None else "",
     )
 
 
@@ -399,6 +407,9 @@ class _Unspent:
     powers: Powers
     #: How much of its log is forgotten. A row that reads how far it has come reads it.
     told: int
+    #: Its actions and its gear. A try can spend its one reaction a round, or put its
+    #: weapon away. #2137.
+    rest: tuple[Any, ...] = ()
 
 
 def _roll_here(w: Any, me: int) -> None:
@@ -489,9 +500,14 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         place(w, foe, HOME[1])
         had = w.get(me, Powers)
         if had is not None:
-            w.add(me, _Unspent(copy.deepcopy(had), len(w.bus.log)))
+            w.add(me, _Unspent(copy.deepcopy(had), len(w.bus.log),
+                               tuple(copy.deepcopy(c) for kind in (Budget, Gear)
+                                     if (c := w.get(me, kind)) is not None)))
         # It moves as it would in the fight, or it walks off and swings at nobody.
-        w.decider = partial(DoctrinePolicy().decide, w)
+        # A row naming no weapon is priced with the one it would use anyway.
+        ask = partial(DoctrinePolicy().decide, w)
+        w.decider = lambda who, kind, options, prompt: (
+            options[0] if kind == "weapon" else ask(who, kind, options, prompt))
     except Exception:
         # A creature that cannot be rebuilt gets no threat rather than crashing
         # a turn. `raw` then reports zero, which reads as "harmless" when it
@@ -541,6 +557,15 @@ def swings(world: Any, eid: int) -> list[str]:
             if r in known.known or r != known.ranged or shoots]
 
 
+def _afresh(w: Any, me: int, foe: int) -> None:
+    """`scrub`, and the same dice for every try. A row that rolls a check was worth more
+    or less by how many had been tried before it. #2136."""
+    from combat_engine.engine.rng import Rng
+
+    scrub(w, me, foe)
+    w.rng = Rng(0)
+
+
 def raw(world: Any, eid: int) -> float:
     """Best-case damage over `ROUNDS` rounds, in hit points.
 
@@ -560,7 +585,7 @@ def raw(world: Any, eid: int) -> float:
         return 0.0
     scored: list[float] = []
     for ref in swings(w, me):
-        scrub(w, me, foe)      # see `scrub`: without it each row inherits the last
+        _afresh(w, me, foe)      # see `scrub`: without it each row inherits the last
         try:
             got = float(expected(w, me, ref, foe))
         except Exception:
@@ -619,7 +644,10 @@ def scrub(w: Any, me: int, foe: int) -> None:
     # it off, and every row after it would be measured without. #1923.
     kept = w.get(me, _Unspent)
     if kept is not None:
-        w.add(me, copy.deepcopy(kept.powers))
+        for c in (kept.powers, *kept.rest):
+            # Nine tries in ten spend nothing, and a copy is slow. #2047.
+            if w.get(me, type(c)) != c:
+                w.add(me, copy.deepcopy(c))
         # Blanked and not cut: some rows remember an event by its number, and a cut
         # would hand the same number out twice.
         log = w.bus.log
@@ -720,28 +748,45 @@ def _pose_the_feature(w: Any, me: int, ref: str) -> None:
                    power=ref, power_uses=0, power_reach=2)
 
 
-def row_damage(world: Any, eid: int, ref: str) -> float:
+#: A held weapon by ref, and which half of a "Melee or Ranged" line it is used for.
+#: `None` is what the creature would shoot with anyway. #2160.
+Arm = tuple[str, int] | None
+
+
+def _with(ref: str, arm: Arm) -> str:
+    """What a row's prices are kept under: a second weapon has prices of its own."""
+    return ref if arm is None else f"{ref} with {arm[0]} {arm[1]}"
+
+
+def _taking(w: Any, me: int, arm: Arm) -> Any:
+    gear = w.get(me, Gear) if arm is not None else None
+    return contextlib.nullcontext() if arm is None or gear is None else gear.taking(arm[0])
+
+
+def row_damage(world: Any, eid: int, ref: str, arm: Arm = None) -> float:
     """What one row of `eid`'s would deal to the baseline opponent, in hp.
 
     How hard the row hits, not whether it lands against any particular creature:
     `expected_vs` is what scales it to a real target. Against the baseline so that
     two rows, and two creatures, are comparable.
     """
-    return _tried(world, eid, ref, (eid, ref))
+    return _tried(world, eid, ref, (eid, _with(ref, arm)), arm)
 
 
-def _burns(world: Any, eid: int, ref: str) -> frozenset[DamageType]:
+def _burns(world: Any, eid: int, ref: str, arm: Arm = None) -> frozenset[DamageType]:
     """The kinds of ongoing damage the row leaves. Noted when it is tried."""
-    row_damage(world, eid, ref)
-    return memo(world, ROWS).get((eid, ref, "burns"), frozenset())
+    row_damage(world, eid, ref, arm)
+    return memo(world, ROWS).get((eid, _with(ref, arm), "burns"), frozenset())
 
 
-def _at_once(world: Any, eid: int, ref: str) -> float:
+def _at_once(world: Any, eid: int, ref: str, arm: Arm = None) -> float:
     """`row_damage` without the ongoing damage it leaves."""
-    return _tried(world, eid, ref, (eid, ref, "at once"), ticks=Fraction(0))
+    return _tried(world, eid, ref, (eid, _with(ref, arm), "at once"), arm,
+                  ticks=Fraction(0))
 
 
-def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
+def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
+           **kw: Any) -> float:
     """What the row does on the measuring board, kept under `key`."""
     from combat_engine.engine.dsl import get
     from combat_engine.engine.expect import expected
@@ -759,21 +804,24 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
         store[key] = 0.0
         return 0.0
     w, me, foe = made
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     # After `scrub`, which puts the board back and does not sweep zones.
     _pose_the_feature(w, me, ref)
     kinds: set[DamageType] = set()
+    if arm is not None:
+        kw["branch"] = arm[1]
     try:
-        out = float(expected(w, me, ref, foe, burns=kinds, **kw))
+        with _taking(w, me, arm):
+            out = float(expected(w, me, ref, foe, burns=kinds, **kw))
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
-            scrub(w, me, foe)
+            _afresh(w, me, foe)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
             out = float(expected(w, me, ref, foe, burns=kinds, **kw))
     except Exception:
         out = 0.0
     store[key] = out
-    store[eid, ref, "burns"] = frozenset(kinds)
+    store[eid, _with(ref, arm), "burns"] = frozenset(kinds)
     return out
 
 
@@ -798,7 +846,7 @@ def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
         got = 0.0
         if made is not None and x + gap < made[0].grid.width:
             w, me, foe = made
-            scrub(w, me, foe)
+            _afresh(w, me, foe)
             _pose_the_feature(w, me, ref)
             place(w, foe, (x + gap, y))
             with contextlib.suppress(Exception):
@@ -830,6 +878,8 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
         store[key] = 0.0
         return 0.0
     w, me, foe = made
+    # Wiped first: what the last try laid would be put back below, for good. #2137.
+    _afresh(w, me, foe)
     # Without the stance it is in now, which taking this one would end.
     held = w.get(me, Mods)
     kept = held.items if held is not None else []
@@ -840,7 +890,7 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
     def best(taken: bool) -> float:
         most = 0.0
         for r in rows:
-            scrub(w, me, foe)
+            _afresh(w, me, foe)
             try:
                 if taken:
                     expected(w, me, ref, foe)
@@ -850,7 +900,7 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
         return most
 
     gain = best(True) - best(False)
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     if held is not None:
         held.items = kept
     store[key] = max(0.0, gain)
@@ -968,7 +1018,7 @@ def row_verdict(world: Any, eid: int, ref: str) -> str:
         if made is None:
             return UNEVALUABLE
         w, me, foe = made
-        scrub(w, me, foe)
+        _afresh(w, me, foe)
         before = len(w.bus._subs)
         try:
             c = Ledger(world=w, me=me, ref=ref, target=foe, targets=[foe])
@@ -1049,7 +1099,7 @@ class Laid:
 #: has already moved the creature.
 
 
-def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
+def row_effects(world: Any, eid: int, ref: str, arm: Arm = None) -> tuple[Laid, ...]:
     """What this row would put on its target: conditions, durations, modifiers.
 
     **No `Power` header declares any of this.** The header carries `attack`,
@@ -1079,7 +1129,7 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
     # have to be written in the same pass and cannot share a binding. #1095.
     store = memo(world, EFFECTS)
     shoves = memo(world, PUSH)
-    key = (eid, ref)
+    key = (eid, _with(ref, arm))
     got = store.get(key)
     if got is not None:
         return got
@@ -1091,9 +1141,10 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
         store[key] = ()
         return ()
     w, me, foe = made
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     try:
-        expected(w, me, ref, foe)
+        with _taking(w, me, arm):
+            expected(w, me, ref, foe, branch=arm[1] if arm else 0)
     except Exception:
         store[key] = ()
         return ()
@@ -1131,21 +1182,28 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
         # one condition as four.
         out.setdefault(
             (laid.when, laid.conditions, laid.defences, laid.grants_ca), laid)
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     store[key] = tuple(out.values())
     return store[key]
 
 
-def row_push(world: Any, eid: int, ref: str) -> int:
+def row_push(world: Any, eid: int, ref: str, arm: Arm = None) -> int:
     """How many squares this row shoves its target. Zero for most rows."""
     store = memo(world, PUSH)
-    key = (eid, ref)
+    key = (eid, _with(ref, arm))
     if key not in store:
-        row_effects(world, eid, ref)
+        row_effects(world, eid, ref, arm)
     return store.get(key, 0)
 
 
-def _baseline_hit(world: Any, eid: int, ref: str) -> float | None:
+def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm) -> float | None:
+    if p is None:
+        return None
+    weapon, branch = arm or ("", 0)
+    return p.hit_chance(world, eid, target, branch, weapon=weapon)
+
+
+def _baseline_hit(world: Any, eid: int, ref: str, arm: Arm = None) -> float | None:
     """What this row's chance to hit the baseline opponent is.
 
     The denominator in `expected_vs`. Taken from the same scratch board the damage
@@ -1154,7 +1212,7 @@ def _baseline_hit(world: Any, eid: int, ref: str) -> float | None:
     from combat_engine.engine.dsl import get
 
     store = memo(world, ROWS)
-    key = (eid, ref, "to hit")
+    key = (eid, _with(ref, arm), "to hit")
     if key in store:
         return store[key]
     made = _bench(world, eid)
@@ -1162,9 +1220,9 @@ def _baseline_hit(world: Any, eid: int, ref: str) -> float | None:
         return None
     w, me, foe = made
     # Whatever was tried last may have left something that helps or hinders.
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     p = get(ref)
-    got = store[key] = p.hit_chance(w, me, foe) if p is not None else None
+    got = store[key] = _chance(w, me, foe, p, arm)
     return got
 
 
@@ -1324,7 +1382,7 @@ def capacity(world: Any, of: Team) -> float:
 
 
 def expected_vs(world: Any, eid: int, ref: str, target: int,
-                *, attack: int = 0) -> float:
+                *, attack: int = 0, arm: Arm = None) -> float:
     """What one row would deal to a **real** target, in hit points.
 
     `row_damage` prices a row against the baseline, which is what makes two rows
@@ -1342,26 +1400,26 @@ def expected_vs(world: Any, eid: int, ref: str, target: int,
     is returned unscaled rather than being scaled by a hit chance of `None`.
     """
     store = memo(world, VS)
-    key = (getattr(world, "round", 0), eid, ref, target, attack)
+    key = (getattr(world, "round", 0), eid, _with(ref, arm), target, attack)
     seen = store.get(key)
     if seen is not None:
         return seen
-    got = _expected_vs(world, eid, ref, target, attack=attack)
+    got = _expected_vs(world, eid, ref, target, attack=attack, arm=arm)
     store[key] = got
     return got
 
 
 def _expected_vs(world: Any, eid: int, ref: str, target: int,
-                 *, attack: int = 0) -> float:
+                 *, attack: int = 0, arm: Arm = None) -> float:
     """`expected_vs` without the memo. Split so the cache has one entry point."""
     from combat_engine.engine.dsl import get
 
-    dmg = _against(world, eid, ref, target)
+    dmg = _against(world, eid, ref, target, arm)
     if dmg <= 0:
         return 0.0
     p = get(ref)
-    live = p.hit_chance(world, eid, target) if p is not None else None
-    base = _baseline_hit(world, eid, ref)
+    live = _chance(world, eid, target, p, arm)
+    base = _baseline_hit(world, eid, ref, arm)
     if live is None or base is None or base <= 0:
         return dmg
     if attack:
@@ -1379,20 +1437,21 @@ def _at_most(world: Any, eid: int, ref: str, target: int) -> float:
     return dmg if base is None or base <= 0 else max(dmg, dmg / base)
 
 
-def _against(world: Any, eid: int, ref: str, target: int) -> float:
+def _against(world: Any, eid: int, ref: str, target: int,
+             arm: Arm = None) -> float:
     """What the row deals to this target's defences, before its chance to hit."""
     from combat_engine.engine.dsl import get
 
-    dmg = row_damage(world, eid, ref)
+    dmg = row_damage(world, eid, ref, arm)
     if dmg <= 0:
         return 0.0
-    kinds = _burns(world, eid, ref)
+    kinds = _burns(world, eid, ref, arm)
     if kinds:
         p = get(ref)
         chance = save_chance(world, target, burns=kinds,
                              keywords=frozenset(p.keywords) if p is not None else frozenset())
         if chance != SAVE_CHANCE:
-            now = _at_once(world, eid, ref)
+            now = _at_once(world, eid, ref, arm)
             dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
     return after_defences(world, target, row_types(ref), dmg)
@@ -1818,6 +1877,10 @@ def _best_hit(world: Any, eid: int, target: int) -> float | None:
     """This creature's best chance to hit that one, over the rows it has."""
     from combat_engine.engine.dsl import get
 
+    store = memo(world, BEST_HIT)
+    key = (getattr(world, "round", 0), eid, target)
+    if key in store:
+        return store[key]
     known = world.get(eid, Powers)
     if known is None:
         return None
@@ -1829,6 +1892,7 @@ def _best_hit(world: Any, eid: int, target: int) -> float | None:
         got = p.hit_chance(world, eid, target)
         if got is not None and (best is None or got > best):
             best = got
+    store[key] = best
     return best
 
 
@@ -1908,10 +1972,14 @@ def _survives(world: Any, eid: int) -> float:
     mine = world.get(eid, Side)
     if mine is None:
         return float(ROUNDS)
-    incoming = sum(
-        per_round(world, a) for a in creatures(world)
-        if alive(world, a) and (s := world.get(a, Side)) is not None
-        and s.team is not mine.team)
+    store = memo(world, INCOMING)
+    key = (getattr(world, "round", 0), mine.team)
+    if key not in store:
+        store[key] = sum(
+            per_round(world, a) for a in creatures(world)
+            if alive(world, a) and (s := world.get(a, Side)) is not None
+            and s.team is not mine.team)
+    incoming = store[key]
     if incoming <= 0:
         return float(ROUNDS)
     return max(1.0, min(float(ROUNDS), left / incoming))
@@ -1931,7 +1999,8 @@ def _for_friends(ref: str) -> bool:
         "self", "ally", "team")
 
 
-def taken_from(world: Any, eid: int, ref: str, target: int) -> float:
+def taken_from(world: Any, eid: int, ref: str, target: int,
+               arm: Arm = None) -> float:
     """Hit points of `target`'s own future output that `ref` takes away.
 
     Damage and control in **one** number, because they come out of the same budget
@@ -1954,9 +2023,9 @@ def taken_from(world: Any, eid: int, ref: str, target: int) -> float:
     friend = mine is not None and theirs is not None and mine.team is theirs.team
     if budget <= 0 or (friend and _for_friends(ref)):
         return 0.0
-    hurt = risked(world, target, expected_vs(world, eid, ref, target))
-    rounds = denial(world, target, row_effects(world, eid, ref),
-                   pushed=row_push(world, eid, ref))
+    hurt = risked(world, target, expected_vs(world, eid, ref, target, arm=arm))
+    rounds = denial(world, target, row_effects(world, eid, ref, arm),
+                   pushed=row_push(world, eid, ref, arm))
     held = budget * min(rounds, float(ROUNDS)) / ROUNDS
     return min(hurt + held, budget)
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 import queue
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -74,6 +74,8 @@ class Turnstile:
         self._answers: queue.Queue[Any] = queue.Queue(maxsize=1)
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=1)
         self._thread: threading.Thread | None = None
+        #: Between two scenes there is no question either, so that cannot say it. #2163.
+        self.running = False
         self.question: Question | None = None
         self.error: BaseException | None = None
 
@@ -81,9 +83,14 @@ class Turnstile:
     def busy(self) -> bool:
         return self.question is not None
 
+    @property
+    def working(self) -> bool:
+        """Something is being worked out, and nobody is asked anything."""
+        return self.running and self.question is None
+
     def run(self, fn: Callable[[], None]) -> None:
         """Start `fn`. Returns once it finishes or parks on a question."""
-        if self._thread is not None and self._thread.is_alive():
+        if self.running:
             raise RuntimeError("an action is already in flight")
 
         def body() -> None:
@@ -93,7 +100,7 @@ class Turnstile:
                 self.error = exc
             self._events.put(("done", None))
 
-        self.error = None
+        self.error, self.running = None, True
         self._thread = threading.Thread(target=body, daemon=True)
         self._thread.start()
         self._pump()
@@ -109,6 +116,7 @@ class Turnstile:
     def _pump(self) -> None:
         kind, payload = self._events.get()
         self.question = payload if kind == "ask" else None
+        self.running = kind == "ask"
         if self.error is not None:
             err, self.error = self.error, None
             raise err
@@ -137,7 +145,15 @@ class Turnstile:
         `options` is what the page shows beside the question. The answer is
         still whatever the caller reads it as.
         """
+        self.post(actor, kind, prompt, options)
+        return self.wait()
+
+    def post(self, actor: int, kind: str, prompt: str,
+             options: list[Any] | None = None) -> None:
+        """Ask, and carry on working. `wait` gets the answer when it is wanted."""
         self._events.put(("ask", Question(kind, actor, prompt, options or [])))
+
+    def wait(self) -> Any:
         return self._answers.get()
 
     def answer_free(self, said: Any) -> None:
@@ -184,6 +200,9 @@ class Session:
     #: A build choice made at arming time is a setup fact, and the policy
     #: is the right answerer for it.
     _setting_up: bool = False
+    #: The saved group that is fighting, and its sheets by hero, in the file's order.
+    group: str = ""
+    saved: dict[int, story.Sheet] = field(default_factory=dict)
 
     # -- building -----------------------------------------------------------
 
@@ -199,6 +218,8 @@ class Session:
         party: story.Party | None = None,
         scale: float = 1.0,
         on_fielded: Callable[[Session], None] | None = None,
+        names: Sequence[str] = (),
+        group: str = "",
     ) -> Session:
         # **`party` and `scale` are what an adventuring day adds**, and both
         # are pass-throughs to `story.field_encounter` rather than anything
@@ -240,6 +261,9 @@ class Session:
         # which is what `api.day` and every pinned test rely on.
         if party is None and not pcs:
             party = story.Party.of(level=level, seed=seed)
+        if group and party is not None:
+            # A budget is for a whole party, and a saved group may be one hero. #2147.
+            scale *= len(party.sheets) / len(story.PARTY)
         on_board = story.field_encounter(
             seed, level, scaling=scaling, pcs=pcs, enemies=enemies,
             party=party, scale=scale,
@@ -261,6 +285,13 @@ class Session:
             level=level,
             scaling=scaling,
         )
+        # In the party's order, as `story.harvest` reads them. A beast is not one.
+        heroes = [eid for eid, ident in world.each(Ident) if ident.ref.startswith("c:")]
+        for eid, name in zip(heroes, names, strict=False):
+            session.wire.call(eid, name)
+        if group and party is not None:
+            session.group = group
+            session.saved = dict(zip(heroes, party.sheets, strict=True))
         session._install()
         # **The one moment the party as it walked in exists.** `create` ends
         # by running the monsters' turns, so by the time it returns the
@@ -526,6 +557,9 @@ class Session:
                 self.encounter.advance()
         finally:
             self._theirs = False
+
+    def settled(self) -> None:
+        """A single fight only moves inside a request. A story's does not. #2161."""
 
     def end_turn(self) -> None:
         try:

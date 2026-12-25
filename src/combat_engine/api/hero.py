@@ -22,12 +22,13 @@ from combat_engine.engine.components import Gear, Health, Skills
 from combat_engine.engine.dsl import REGISTRY, get
 from combat_engine.engine.query import defence, speed
 from combat_engine.engine.skills import SKILLS
-from combat_engine.engine.types import Ability, Defense
+from combat_engine.engine.types import Ability, ActionType, Defense
 from combat_engine.ratings import UNRATED, rating
 from combat_engine.story import Party, Sheet, fielded, maker
 from combat_engine.story import save as saves
 
 from . import dto, hero_gear, hero_names
+from . import looks as looks_mode
 from .mini import HEAD_OF, mini
 from .wire import Wire, names_enabled
 
@@ -210,7 +211,7 @@ class _Asked:
         if q.key == "knack":
             return max(range(len(refs)), key=lambda i: self._skilled(refs[i]))
         if q.key == "opens":
-            return 0
+            return q.default if themes.asks(q.kind) else 0
         if q.key == "fork" and PLAIN in refs:
             return refs.index(PLAIN)
         if q.key not in ("skill", "power", "known", "fork", "feat", "item"):
@@ -322,7 +323,10 @@ def _power(ref: str) -> tuple[str, str]:
         facts.append(
             f"{ABILITIES.get(by.value, '')} against {row.attack.vs.value.upper()}".strip()
             if isinstance(by, Ability) else f"against {row.attack.vs.value.upper()}")
-    facts.append(f"{str(row.action).replace('_', ' ')} action")
+    if row.action is ActionType.NONE:
+        facts = [f for f in facts if f != "Personal"]
+    else:
+        facts.append(f"{str(row.action).replace('_', ' ')} action")
     return ", ".join(facts), _printed(ref)
 
 
@@ -435,8 +439,11 @@ def _comes_with(item: str) -> list[str]:
 
 
 def _usage(ref: str) -> str:
+    """How often, for a power. A theme's feature is always there."""
     row = get(ref)
-    return str(row.usage) if row is not None else ""
+    if row is None or (ref.startswith("x7_") and row.action is ActionType.NONE):
+        return ""
+    return str(row.usage)
 
 
 def _powers(refs: Iterable[str], wire: Wire) -> list[dto.HeroPowerDTO]:
@@ -486,6 +493,10 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         label = "Nothing"
         known = max(sheet.character.line.shield, chargen.armour_opened(sheet.feats)[1])
         leg = chargen.build_of(cls, sheet.build, sheet.chassis)
+        # What this hero is handed: nothing, where an implement has that hand.
+        line = sheet.character.line
+        if known == line.shield:
+            known = chargen._shield_for(line, [w for w in line.weapons if not w.ranged])
         if q.kind == "off" and known and not leg.free_hand:
             label = "Heavy shield" if known > 1 else "Light shield"
             facts = f"+{known} to Armor and Reflex."
@@ -534,6 +545,8 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     elif q.key == "opens" and get(ref) is not None:
         label, (facts, text) = wire.power(ref), _power(ref)
         more["usage"] = _usage(ref)
+    elif q.key == "opens" and ref.startswith(("i", "x10_")) and ref[1:2].isdigit():
+        label, text = _fork(ref, wire)
     elif q.key == "opens" and ref not in chargen.PRINTED:
         label = _title(ref)
     elif q.key in ("arms", "opens"):
@@ -631,12 +644,17 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
     """A theme: the power it starts with, and those it adds to choose from later."""
     if ref == maker.NONE:
         return dto.HeroOptionDTO(ref=ref, label="No theme", facts="A hero does not need one.")
-    first = themes.starts_with(ref)
+    pair = themes.EITHER.get(ref, ())
+    first = list(dict.fromkeys([*themes.starts_with(ref), *pair]))
     powers = _powers(first, wire)
-    for own in themes.later(ref):
+    more = [(themes.comes_at(r), r) for r in themes.gives(ref, chargen.HEROIC_TOP)
+            if r not in first]
+    more += [(REGISTRY[r].level, r) for r in themes.later(ref)]
+    for level, own in sorted(more, key=lambda m: m[0]):
         [power] = _powers([own], wire)
-        powers.append(power.model_copy(update={
-            "name": f"{power.name} (level {REGISTRY[own].level})"}))
+        if f"level {level}" not in power.name:
+            power = power.model_copy(update={"name": f"{power.name} (level {level})"})
+        powers.append(power)
     short = themes.lacks(ref, sheet.race, sheet.cls, sheet.skills)
     why = []
     if "race" in short:
@@ -646,15 +664,26 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
     if "skill" in short:
         why.append(f"Needs training in {_either([_title(s) for s in short['skill']])}.")
     if first:
-        facts = ("You start with the first power. "
-                 "The later ones can take the place of a class power.")
-        brief = _does(first[0], powers[0].text)
+        start = "one of the first two powers" if pair else "the first power"
+        facts = (f"You start with {start}. Features come by themselves. "
+                 "Later powers can replace a class power.")
+        brief = _does(first[0], powers[0].text) or powers[0].text.partition("\n")[0]
     else:
         facts = ("What it gives at level 1 is not in the game yet. "
                  "Its later powers can take the place of a class power.")
         brief = "Nothing at level 1 yet."
-    return dto.HeroOptionDTO(ref=ref, label=wire.power(ref), facts=facts, brief=brief,
-                             powers=powers, why=" ".join(why))
+    unseen = themes.UNSEEN.get(ref)
+    return dto.HeroOptionDTO(
+        ref=ref, label=wire.power(ref), facts=facts, brief=brief,
+        powers=powers, why=" ".join(why), wants=_wants(ref),
+        unchecked=f"It asks for a certain {unseen}. The game does not keep that, "
+                  "so it is up to you." if unseen else "")
+
+
+def _wants(ref: str) -> str:
+    """What the page itself asks for, or `""` with names off or none on this machine."""
+    row = localisation().get(ref) if names_enabled() else None
+    return str((row or {}).get("prerequisite") or "").strip()
 
 
 def _either(words: list[str]) -> str:
@@ -677,6 +706,7 @@ def _hero(sheet: Sheet, wire: Wire) -> tuple[dto.HeroSheetDTO, Gear]:
     return dto.HeroSheetDTO(
         title=title[0].upper() + title[1:],
         mini=mini(world, eid),
+        looks=sheet.looks,
         numbers=[
             ("Hit points", health.max_hp),
             ("Healing surges", health.max_surges),
@@ -696,6 +726,21 @@ def _fork_title(ref: str, wire: Wire) -> str:
     if ref == chargen.SECOND_PRAYER:
         return "A second prayer"
     return wire.power(ref) if wire.show_names else "A choice your class gives you"
+
+
+def _giver(q: maker.Question) -> str:
+    return "theme" if themes.asks(q.kind) else "feat"
+
+
+def _of_theme(made: dict[str, list[dto.HeroSlotDTO]],
+              asked: dict[str, maker.Question]) -> dict[str, list[dto.HeroSlotDTO]]:
+    """The choices a theme brings, taken off the lists a feat's and a class's are on. #2011."""
+    own = {}
+    for key in ("opens", "skill"):
+        slots = made.get(key, [])
+        own[key] = [s for s in slots if _giver(asked[s.id]) == "theme"]
+        made[key] = [s for s in slots if s not in own[key]]
+    return own
 
 
 def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Question],
@@ -925,6 +970,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
                 for ref in q.refused],
         ))
     _feat_arms(made, fixer, sheet, gear, wire, questions, settled)
+    own = _of_theme(made, questions)
     steps = []
     for key, title, keys in STEPS:
         slots = [s for k in keys for s in made.get(k, ())]
@@ -936,6 +982,9 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             groups=_groups(key, slots, questions, wire)))
         if key == "feat":
             steps[-1].groups += _groups("opens", made.get("opens", []), questions, wire)
+        if key == "theme":
+            for kind, more in own.items():
+                steps[-1].groups += _groups(kind, more, questions, wire)
 
     standing = settled
     odd = next((o.why for s in made.get("theme", ()) for o in s.options
@@ -963,6 +1012,7 @@ LEVEL_STEPS = (
     ("fork", "Class", ("fork",)),
     ("power", "Powers", ("known", "power")),
     ("feat", "Feats", ("feat", "opens", "skill")),
+    ("theme", "Theme", ("opens", "skill")),
     ("swap", "Trade", ("out", "in")),
 )
 
@@ -1004,9 +1054,11 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
         made.setdefault("known" if q.key == "ready" else q.key, []).append(dto.HeroSlotDTO(
             id=slot, prompt=q.prompt, picked=q.options[took].ref,
             suggested=q.options[first].ref, options=options))
+    own = _of_theme(made, questions)
     steps = []
     for key, title, keys in LEVEL_STEPS:
-        groups = [g for k in keys for g in _groups(k, made.get(k, []), questions, wire)]
+        groups = [g for k in keys for g in _groups(
+            k, (own if key == "theme" else made).get(k, []), questions, wire)]
         if groups:
             steps.append(dto.HeroStepDTO(key=key, title=title, groups=groups))
     out, into = picked.get("out:0", maker.NONE), next(
@@ -1018,16 +1070,18 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
                 group.suggested = []
     gains = [dto.GainDTO(
         what={"rise": "Goes up by 1", "power": "You learn", "feat": "Your new feat",
-              "opens": "Your feat gives you", "skill": "Your feat trains you in",
+              "opens": f"Your {_giver(q)} gives you", "skill": f"Your {_giver(q)} trains you in",
               "fork": "Your class gives you",
               "known": "You learn", "ready": "Ready for a fight"}[q.key],
         name=_said(slot, picked[slot], wire), guess=slot not in standing)
         for slot, q, _, _ in asked.slots if q.key not in ("out", "in")]
-    # What the class gives with nothing to pick.
+    # What the class and the theme give with nothing to pick.
     asked_of = {q.kind for q in questions.values()}
     came = [p for p in after.powers if p not in sheet.powers]
-    gains += [dto.GainDTO(what="Your class gives you", name=wire.power(ref)) for ref in came
-              if ref.startswith("cf:")
+    ours = set(themes.gives(after.theme, after.level))
+    gains += [dto.GainDTO(what=f"Your {'theme' if ref in ours else 'class'} gives you",
+                          name=wire.power(ref), text=_printed(ref) if ref in ours else "")
+              for ref in came if (ref.startswith("cf:") or ref in ours)
               and not asked_of & {ref, chargen.EXTRA_PICKS.get(ref, ref)}
               and not any(p.startswith(f"{ref}s") for p in came)]
     if into != maker.NONE:
@@ -1067,21 +1121,23 @@ def _who(cls: str, before: list[Sheet], name: str = "") -> saves.Persona:
 
 
 def made(level: int, seed: int, party: Party, answers: dict[str, str],
-         name: str) -> tuple[Sheet, saves.Persona]:
+         name: str, looks: looks_mode.Looks | None = None) -> tuple[Sheet, saves.Persona]:
     """The finished hero, and who they are."""
     sheet, _ = _run(level, seed, party, answers)
+    sheet.looks = looks_mode.clean(looks or {})
     return sheet, _who(sheet.cls, party.sheets, name)
 
 
 def save(level: int, seed: int, group: str, answers: dict[str, str],
-         name: str) -> dict[str, object]:
+         name: str, looks: looks_mode.Looks | None = None) -> dict[str, object]:
     """Add the hero to a saved group, making the group if there is none."""
-    party, personas = _group(group)
-    for at in range(len(personas), len(party.sheets)):
-        personas.append(_who(party.sheets[at].cls, party.sheets[:at]))
-    sheet, who = made(level, seed, party, answers, name)
-    party.sheets.append(sheet)
-    personas.append(who)
-    saves.save_party(party, group, personas)
+    with looks_mode.WRITING:
+        party, personas = _group(group)
+        for at in range(len(personas), len(party.sheets)):
+            personas.append(_who(party.sheets[at].cls, party.sheets[:at]))
+        sheet, who = made(level, seed, party, answers, name, looks)
+        party.sheets.append(sheet)
+        personas.append(who)
+        saves.save_party(party, group, personas)
     return {"group": group, "name": personas[-1].name,
             "heroes": [p.name for p in personas]}

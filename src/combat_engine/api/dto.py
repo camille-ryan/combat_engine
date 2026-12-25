@@ -177,6 +177,8 @@ class ActorDTO(BaseModel):
 
     id: str
     label: str
+    #: What a hero the player named is: their class. Empty where `label` says it.
+    calling: str = ""
     side: str
     square: Square
     squares: list[Square]
@@ -219,6 +221,9 @@ class ActorDTO(BaseModel):
     threat: float = 0.0
     #: What the tabletop view draws. Not a rule, and nothing may read it as one.
     mini: MiniDTO = Field(default_factory=MiniDTO)
+    #: What the player picked for a saved hero. Null for anybody else, whose looks
+    #: the page keeps.
+    looks: dict[str, str | int | bool] | None = None
 
 
 class ForecastDTO(BaseModel):
@@ -248,6 +253,8 @@ class OptionDTO(BaseModel):
     #: last square is its destination.
     dest: Square | None = None
     origin: Square | None = None
+    #: The weapon it is shot or thrown with, where the hero holds two that could.
+    weapon: str = ""
     affected: list[Square] = Field(default_factory=list)
     path: list[Square] = Field(default_factory=list)
     forecast: ForecastDTO | None = None
@@ -587,6 +594,10 @@ class HeroOptionDTO(BaseModel):
     suits: bool = True
     #: Why this hero could not use it as things stand. It may still be picked.
     why: str = ""
+    #: What its page asks for, as printed. Empty with names off.
+    wants: str = ""
+    #: The part of that which no sheet holds, in our own words.
+    unchecked: str = ""
     fixes: list[HeroFixDTO] = Field(default_factory=list)
     #: It cannot be picked at all; `why` says why not.
     closed: bool = False
@@ -662,6 +673,8 @@ class HeroSheetDTO(BaseModel):
 
     title: str
     mini: MiniDTO
+    #: Picked when the hero was made. Empty while one is being made.
+    looks: dict[str, str | int | bool] = Field(default_factory=dict)
     #: Label and number, in the order to show them.
     numbers: list[tuple[str, int]] = Field(default_factory=list)
     #: Trained in for certain. `unpicked` more are the player's to choose.
@@ -679,6 +692,8 @@ class GainDTO(BaseModel):
     #: A suggestion the player has not looked at. What they picked, and what the
     #: class gives with nothing to pick, is not one.
     guess: bool = False
+    #: What it does, where no step has shown it.
+    text: str = ""
 
 
 class HeroDraftDTO(BaseModel):

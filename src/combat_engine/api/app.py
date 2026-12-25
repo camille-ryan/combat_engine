@@ -26,18 +26,20 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from combat_engine.chargen import CLASSES, class_word
+from combat_engine.story import Party, llm, tavern
 from combat_engine.story import beat as beat_mod
-from combat_engine.story import llm, tavern
 from combat_engine.story.module import ModuleError
 from combat_engine.story.save import SaveError
 
 from . import day as day_mode
 from . import dto, render, replay, restart
 from . import hero as hero_mode
+from . import looks as looks_mode
 from . import story as story_mode
 from .session import SESSIONS, Session
 from .story import STORIES
-from .wire import names_enabled
+from .wire import foe_named, names_enabled
 
 WEB = Path(__file__).resolve().parents[3] / "web"
 
@@ -86,6 +88,8 @@ class NewEncounter(BaseModel):
     #: Ignored when `enemies` names the monsters, which `field_encounter`
     #: decides rather than this.
     scale: float | None = None
+    #: A saved group to fight with. It sets the level, and `pcs` is not read. #2147.
+    group: str = ""
 
 
 class ActRequest(BaseModel):
@@ -126,18 +130,50 @@ async def health() -> dict[str, bool | str]:
     return {"ok": True, "names": names_enabled()}
 
 
+def _group(name: str) -> tuple[Party, list[str], int]:
+    """A saved group, rested, with its heroes' names and level. The file is only
+    read: what a fight here costs them is forgotten. #2147."""
+    from combat_engine.story import save
+
+    if not save.party_path(name).exists():
+        raise HTTPException(404, f"there is no saved group called {name}")
+    try:
+        party = save.load_party(name)
+    except SaveError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not party.sheets:
+        raise HTTPException(409, f"{name} has no heroes in it yet")
+    party.rest(extended=True)
+    names = [p.name for p in save.load_personas(name)]
+    return party, names, round(sum(s.level for s in party.sheets) / len(party.sheets))
+
+
+def _classes(names: list[str] | None) -> list[str] | None:
+    """The party box, read. A word that is no class is said back. #2171."""
+    for name in names or ():
+        if class_word(name.strip().lower()) not in CLASSES:
+            raise HTTPException(
+                400, f"there is no class called {name.strip()}. "
+                     f"The classes are {', '.join(sorted(CLASSES))}")
+    return names
+
+
 @app.post("/api/encounter")
 def create_encounter(body: NewEncounter | None = None) -> dto.EncounterStateDTO:
     body = body or NewEncounter()
     seed = body.seed if body.seed is not None else _draw()
+    party, names, level = _group(body.group) if body.group else (None, [], body.level)
     try:
         session = Session.create(
             seed=seed,
-            level=body.level,
+            level=level,
             scaling=body.scaling,
-            pcs=body.pcs,
-            enemies=body.enemies,
+            pcs=None if party else _classes(body.pcs),
+            enemies=[foe_named(e) for e in body.enemies] if body.enemies else None,
             scale=body.scale if body.scale else 1.0,
+            party=party,
+            names=names,
+            group=body.group,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -146,8 +182,10 @@ def create_encounter(body: NewEncounter | None = None) -> dto.EncounterStateDTO:
 
 
 @app.get("/api/encounter/{encounter_id}")
-async def read_encounter(encounter_id: str) -> dto.EncounterStateDTO:
-    return render.state(_session(encounter_id))
+def read_encounter(encounter_id: str) -> dto.EncounterStateDTO:
+    session = _session(encounter_id)
+    session.settled()
+    return render.state(session)
 
 
 # Declared `def`, not `async def`, and deliberately. Everything below this
@@ -166,6 +204,24 @@ def act(encounter_id: str, body: ActRequest) -> dto.EncounterStateDTO:
     except IndexError as exc:
         raise HTTPException(400, str(exc)) from exc
     return render.state(session)
+
+
+class NewLooks(BaseModel):
+    actor_id: str
+    looks: dict[str, str | int | bool] = Field(default_factory=dict)
+
+
+@app.post("/api/encounter/{encounter_id}/looks")
+def dress(encounter_id: str, body: NewLooks) -> dict[str, bool]:
+    """A saved hero's mini, changed on the table and kept with the group. #1900."""
+    session = _session(encounter_id)
+    eid = session.wire.eid(body.actor_id)
+    if eid not in session.saved:
+        raise HTTPException(409, "only a saved hero's looks are kept")
+    sheet = session.saved[eid]
+    sheet.looks = looks_mode.clean(body.looks)
+    at = list(session.saved).index(eid)
+    return {"kept": looks_mode.keep(session.group, at, sheet.cls, sheet.race, sheet.looks)}
 
 
 @app.post("/api/encounter/{encounter_id}/decide")
@@ -596,6 +652,8 @@ class NewDay(BaseModel):
     pcs: list[str] | None = None
     scaling: str = "full"
     scales: list[float] | None = None
+    #: A saved group to fight with, as in `NewEncounter`.
+    group: str = ""
 
 
 @app.post("/api/day")
@@ -609,13 +667,17 @@ def start_day(body: NewDay | None = None) -> dto.DayStateDTO:
     """
     body = body or NewDay()
     seed = body.seed if body.seed is not None else _draw()
+    party, names, level = _group(body.group) if body.group else (None, [], body.level)
     try:
         the_day = day_mode.Day.create(
             seed=seed,
-            level=body.level,
+            level=level,
             scaling=body.scaling,
-            pcs=body.pcs,
+            pcs=None if party else _classes(body.pcs),
             want=body.scales,
+            party=party,
+            names=names,
+            group=body.group,
         )
         session = the_day.build_leg()
     except ValueError as exc:
@@ -731,6 +793,8 @@ class NewStory(BaseModel):
     #: yet, filled up at the inn. #1768.
     heroes: Literal["ready", "own"] = "ready"
     group: str = ""
+    #: The player plays their own heroes in a fight, on the board. #2161.
+    fights: bool = False
 
 
 class PlayOn(BaseModel):
@@ -789,6 +853,7 @@ def create_story(body: NewStory | None = None) -> dict:
     except (OSError, ModuleError, SaveError) as exc:
         raise HTTPException(400, str(exc)) from exc
     made.scripted = ask.scripted
+    made.by_hand_fights = ask.fights
     return story_mode.state(made)
 
 
@@ -837,7 +902,9 @@ def say_story(story_id: str, body: Said) -> dict:
     asked = made.gate.question
     if asked is None or asked.kind == "hero":
         raise HTTPException(409, "nothing is waiting for a line")
-    if (asked.kind == "choose") != (body.pick is not None):
+    picks = asked.kind in ("choose", "try", "fight")
+    ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
+    if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")
     story_mode.say(made, body.speech, body.doing, body.pick)
     return story_mode.state(made)
@@ -858,6 +925,7 @@ class HeroDraft(BaseModel):
 
 class NewHero(HeroDraft):
     name: str = ""
+    looks: dict[str, str | int | bool] = Field(default_factory=dict)
 
 
 def _awaited(story_id: str) -> tuple[story_mode.Story, int]:
@@ -885,7 +953,7 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
     came = None
     if body is not None:
         came = tavern.Comer(*hero_mode.made(
-            level, body.seed, made.campaign.party, body.answers, body.name))
+            level, body.seed, made.campaign.party, body.answers, body.name, body.looks))
     made.gate.answer_free(came)
     return story_mode.state(made)
 
@@ -909,7 +977,8 @@ def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
 def save_hero(body: NewHero) -> dict[str, object]:
     if not body.group.strip():
         raise HTTPException(400, "say which group to save the hero in")
-    return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name)
+    return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name,
+                          body.looks)
 
 
 class Pages(StaticFiles):

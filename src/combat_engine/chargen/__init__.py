@@ -61,7 +61,7 @@ from combat_engine.engine.movement import place
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
-from .themes import deal_theme, later, starts_with
+from .themes import deal_theme, gives, later
 
 #: The printed armour table lives **below** chargen now, in
 #: `combat_engine/armour.py`. Five other readers wanted it and one was the
@@ -157,6 +157,10 @@ LONGBOW = Weapon(ref="w3631",
 CROSSBOW = Weapon(ref="w3629", category="simple", damage="1d8", proficiency=2,
                   group="crossbow", ranged=(15, 30),
                   properties=frozenset({"two-handed"}))
+#: The only crossbow a rogue's page prints. #2151.
+HAND_CROSSBOW = Weapon(ref="w3627", category="simple", damage="1d6", proficiency=2,
+                       group="crossbow", ranged=(10, 20), hands="one-handed",
+                       properties=frozenset({"load free"}))
 #: **No `hands=` on an implement, and that is the printed state rather than
 #: an omission.** `Weapon.hands` must hold a word the printed weapon table
 #: uses, and that table has **no row at all** for any of the eight
@@ -256,7 +260,7 @@ CLASSES: dict[str, ClassLine] = {
         role="leader",
     ),
     "rogue": ClassLine(
-        "rogue", 12, 5, 6, {"ref": 2}, "leather", 0, (DAGGER, CROSSBOW), DEX,
+        "rogue", 12, 5, 6, {"ref": 2}, "leather", 0, (DAGGER, HAND_CROSSBOW), DEX,
         {STR: 12, CON: 13, DEX: 18, INT: 10, WIS: 8, CHA: 14},
         # "Dagger, hand crossbow, short sword, shuriken, sling" -- five
         # named weapons and no band, which is the rogue's whole list.
@@ -283,7 +287,7 @@ CLASSES: dict[str, ClassLine] = {
     # level 1 rows require outright, and a ranger carrying one sword could
     # never use them.
     "ranger": ClassLine(
-        "ranger", 12, 5, 6, {"fort": 1, "ref": 1}, "leather", 0,
+        "ranger", 12, 5, 6, {"fort": 1, "ref": 1}, "hide", 0,
         (SHORTSWORD, SHORTSWORD, LONGBOW), DEX,
         {STR: 14, CON: 13, DEX: 18, INT: 8, WIS: 12, CHA: 10},
         bands=_bands("simple melee, military melee, simple ranged, military ranged"),
@@ -766,7 +770,7 @@ def _from_the_book() -> dict[str, ClassLine]:
             row["surges"],
             _defences(row["defences"] or ""),
             _heaviest(row["armour"] or ""),
-            0,                   # a shield is a build choice, not a chassis
+            _best_shield(row["armour"] or ""),
             _arms(row["weapons"] or "", row["implements"] or ""),
             _abilities(row["abilities"] or "")[0],
             _spread(_abilities(row["abilities"] or "")),
@@ -878,6 +882,15 @@ def _heaviest(printed: str) -> str:
     return "cloth"
 
 
+def _best_shield(printed: str) -> int:
+    """The best shield the class is trained in: 0 none, 1 light, 2 heavy.
+
+    `_shield_for` takes it away from a build with no hand for one.
+    """
+    text = printed.lower()
+    return 2 if "heavy shield" in text else int("light shield" in text)
+
+
 def _blades_cast(implements: str) -> frozenset[str]:
     """The kinds of blade a class casts through: *"Any light blade or heavy blade"*."""
     return frozenset(g for g in ("light blade", "heavy blade") if g in implements.lower())
@@ -895,7 +908,8 @@ def _arms(weapons: str, implements: str) -> tuple[Weapon, ...]:
     if "monk unarmed" in text:
         held.append(MONK_STRIKE)
     elif "longspear" in text:
-        held.append(LONGSPEAR)
+        # The one-handed kind, where the other hand has a totem to hold. #1968.
+        held.append(PRINTED["w3598"] if implements and "simple melee" in text else LONGSPEAR)
     # Blades before the generic lines, because three classes print a
     # blade proficiency *and* a simple-melee one, and falling through to
     # the simple line handed them a mace. That made `warding()` -- which
@@ -1093,7 +1107,7 @@ BUILDS: dict[str, tuple[Build, ...]] = {
         Build("trickster", DEX, CHA),
         Build("aerialist", DEX, CHA),
         Build("shadowy", DEX, WIS),
-        Build("cutthroat", DEX, CHA, (MACE, CROSSBOW),
+        Build("cutthroat", DEX, CHA, (MACE, HAND_CROSSBOW),
               counts_as=(("mace", "light blade"),)),
     ),
     # A -- Intelligence either way.
@@ -1650,6 +1664,38 @@ def class_word(key: str) -> str:
     return _BY_REF.get(key, key)
 
 
+#: The weapons a kind of a class is trained with, where its own page prints another
+#: line than the class's. The other kinds print the same. #2096.
+KIND_BANDS: dict[tuple[str, str], frozenset[str]] = {
+    ("assassin", "executioner"): _bands(
+        "simple one-handed melee, military one-handed melee, simple ranged,"
+        " blowgun, bola, garrote, shortbow"),
+    ("paladin", "blackguard"): _bands(
+        "simple melee, military melee, simple ranged, military ranged"),
+    ("paladin", "cavalier"): _bands(
+        "simple melee, military melee, simple ranged, military ranged"),
+    ("rogue", "thief"): _bands("dagger, hand crossbow, short sword, shortbow, sling"),
+    ("warlock", "hexblade"): _bands("simple melee, military melee, simple ranged"),
+    ("wizard", "bladesinger"): _bands(
+        "simple melee, military melee, simple ranged, military ranged"),
+}
+
+
+#: The armour and the best shield of a kind whose page prints others than its
+#: class's. The page wins where it is worse, too. #2150.
+KIND_ARMOUR: dict[tuple[str, str], tuple[str, int]] = {
+    ("assassin", "executioner"): ("leather", 0),
+    ("barbarian", "berserker"): ("hide", 1),
+    ("cleric", "warpriest"): ("chain", 2),
+    ("druid", "sentinel"): ("hide", 1),
+    ("fighter", "knight"): ("plate", 2),
+    ("fighter", "slayer"): ("scale", 0),
+    ("ranger", "hunter"): ("leather", 0),
+    ("warlock", "hexblade"): ("chain", 0),
+    ("wizard", "bladesinger"): ("leather", 0),
+}
+
+
 def class_line(key: str) -> ClassLine | None:
     """One class's chassis, by word or by ref. `None` if it is neither."""
     return CLASSES.get(class_word(key))
@@ -2201,7 +2247,9 @@ def scores_for(line: ClassLine, build: Build) -> dict[Ability, int]:
     # whose page ranks a third attack stat got nothing for its worst save.
     spent = len(head)
     if spent < len(values):
-        shore = _shores_up(line, out)
+        # For the shield it carries, which is not always the one it knows.
+        shore = _shores_up(replace(line, shield=_shield_for(
+            line, list(build.weapons or line.weapons), build.free_hand)), out)
         if shore is not None:
             out[shore] = values[spent]
             spent += 1
@@ -4102,7 +4150,12 @@ class Character:
         Narrowed only when `line_options` is set, so every caller that
         does not know its options keeps the old answer.
         """
-        printed = CLASSES[class_word(self.cls)]
+        word = class_word(self.cls)
+        printed = CLASSES[word]
+        if own := KIND_BANDS.get((word, self.chassis)):
+            printed = replace(printed, bands=own)
+        if worn := KIND_ARMOUR.get((word, self.chassis)):
+            printed = replace(printed, armour=worn[0], shield=worn[1])
         if not self.line_options:
             return printed
         return narrowed_line(printed, self.line_options)
@@ -4549,7 +4602,8 @@ def loadout(
     if line is not None:
         line = _with_shield(line, arms)
     held = starting_arms(line, build, race, arms) if line is not None else []
-    shield = _shield_for(line, held, build.free_hand) if line is not None else 0
+    shield = (_shield_for(line, held, build.free_hand, LIGHT_SHIELD in arms)
+              if line is not None else 0)
 
     def makes(ref: str) -> bool:
         return line is None or gear_cost(
@@ -4712,10 +4766,10 @@ def loadout(
     # board, because nothing held the choice. `Character.theme` holds it
     # now and this is the half that hands the rows over.
     #
-    # **Only what it gives at the start.** Its later powers are picked in place
+    # **Only what it gives by this level.** Its later powers are picked in place
     # of a class power, so `deal` offers them to a player and the dealer leaves
     # them. Handing over every row gave a level 10 hero three utilities over. #1740.
-    out += starts_with(theme)
+    out += gives(theme, level)
     return out + sorted(r for ref in out for r in riders.get(ref, []))
 
 
@@ -7740,19 +7794,29 @@ BUILD_OPTIONS: dict[
     # here and eleven there. #642.
     "cf:cleric-warpriest-f1": tuple(
         f"cf:cleric-warpriest-f1s{i}" for i in range(9)),
-    # **Four themes whose first feature is a choice.** #2011.
+    # **Five themes whose first feature is a choice.** #2011.
     # The first-level alchemical item whose formula the hero knows.
     "x7_849f0": ("i1564", "i3309", "i3314", "i3323", "i3482", "i470", "i471",
                  "i472", "i521", "i898", "i899"),
+    # Which of its three small tricks.
+    "x7_876f0": ("x7_876f0a", "x7_876f0b", "x7_876f0c"),
     # Which of the four printed beasts.
     "x7_915f0": ("x10_53", "x10_54", "x10_55", "x10_56"),
     # Which skill is rolled twice.
     "x7_917f0": ("endurance", "athletics"),
+    # What a second wind brings.
+    "x7_917f5": ("x7_917f5a", "x7_917f5b"),
+    "x7_936f10": ("bluff", "intimidate"),
     # *"One military melee weapon of your choice."*
     "x7_940f0": lambda: tuple(sorted(
         ref for ref, arm in PRINTED.items()
         if arm.category == "military" and arm.ranged is None)),
 }
+
+
+#: Choices whose list hangs on the hero, so none is drawn for one nobody asked: the row
+#: takes the usual one. `maker.theme_offer` makes the list. #2011.
+OPEN_PICKS = ("p15895", "x7_854f5", "x7_876f10", "x7_917f10", "x7_935f10", "x7_989f5")
 
 
 #: How many of its options a fork deals, where the card says more than one.
@@ -9296,8 +9360,9 @@ def outfit(
                 and any("two-handed" not in w.properties for w in own_arms)):
             belt.append(arm)
             continue
-        # Fists need no hand, so they put no weapon away. #1966.
-        if own_arms and arm.natural and arm.ref not in wanted:
+        # Fists need no hand, so they put no weapon away. #1966. Nor does a symbol or a
+        # ki focus, which is worn and works from the belt as well. #1968.
+        if own_arms and (arm.natural or arm.worn) and arm.ref not in wanted:
             belt.append(arm)
             continue
         if (job != "implement" and own_arms and arm.ref not in wanted
@@ -10341,10 +10406,11 @@ def advance(who: Character, *, seed: int | str = 0,
     key = f"{seed}:{who.cls}:{build.name}:feats"
     # The feats a dealt character has at a level hold every lower level's, so
     # the difference is the dealer's pick for the new slots.
+    kind = Character(who.cls, chassis=who.chassis)
     had = feats_for(who.cls, who.level, build, Random(key),
-                    list(who.powers), who.race, skills=who.skills)
+                    list(who.powers), who.race, skills=who.skills, like=kind)
     now = feats_for(who.cls, at, build, Random(key),
-                    list(who.powers), who.race, skills=who.skills)
+                    list(who.powers), who.race, skills=who.skills, like=kind)
     dealt = [f for f in now if f not in set(had) and f not in who.feats]
     feats = list(who.feats)
     for _ in range(feat_slots(at, who.race) - feat_slots(who.level, who.race)):
@@ -11687,7 +11753,7 @@ def _is_class_heal(p) -> bool:  # noqa: ANN001
 
 
 def _shield_for(line: ClassLine, weapons: list[Weapon],
-                free_hand: bool = False) -> int:
+                free_hand: bool = False, chosen: bool = False) -> int:
     """A shield, unless what the build carries makes one impossible.
 
     `shield` is on the chassis, and the chassis is right about a class --
@@ -11701,8 +11767,15 @@ def _shield_for(line: ClassLine, weapons: list[Weapon],
 
     Derived rather than declared: a new `Build.shield` field would have
     to be remembered on every future leg, and this cannot be forgotten.
+
+    Nor for a class that casts through one hand and swings with the other: no
+    attack comes through what a shield's hand holds. `chosen` is a player, or a
+    feat, that wants the shield all the same. #2150.
     """
     melee = [w for w in weapons if not w.ranged and w.group != "implement"]
+    if melee and not chosen and any(w.group == "implement" and not w.worn
+                                    for w in line.weapons):
+        return 0
     if (free_hand or len(melee) > 1
             or any("two-handed" in w.properties for w in melee)):
         return 0
@@ -11933,18 +12006,36 @@ def lead_with(carried: list[Weapon], belt: Sequence[Weapon],
         and ((p.level > 0 and p.attack is not None) or p.requires is not None))]
     waived = tuple(counts_as)
 
-    def dead(first: Weapon) -> tuple[int, bool]:
+    def dead(order: list[Weapon]) -> tuple[int, bool]:
         """How many powers it cannot make, and on a tie the basic attack."""
-        arms = [first, *(w for w in carried if w is not first)]
-        lost = [_probe_gear(p, arms, belt, shield, waived, draws=False) > 0
+        lost = [_probe_gear(p, order, belt, shield, waived, draws=False) > 0
                 for p in rows]
         return sum(lost[1:]), lost[0]
 
+    def first(*those: Weapon) -> list[Weapon]:
+        return [*those, *(w for w in carried if all(w is not x for x in those))]
+
     if len({w.ref for w in arms}) > 1:
-        best = min(arms, key=dead)
-        if dead(best) < dead(arms[0]):
-            carried.remove(best)
-            carried.insert(0, best)
+        best = min(arms, key=lambda w: dead(first(w)))
+        if dead(first(best)) < dead(first(arms[0])):
+            carried[:] = first(best)
+
+    # A hero whose attacks are mostly made through an implement holds it, beside a
+    # weapon that leaves a hand for it, if no power is lost that way. #1968.
+    from .choices import _shares
+
+    tool = next((w for w in carried if w.group == "implement"), None)
+
+    def casts(order: list[Weapon]) -> bool:
+        gear = Gear(weapons=[replace(w) for w in order], shield=shield)
+        return any((w.group == "implement" or w.as_implement)
+                   and w is not gear.in_shield_hand for w in gear.held)
+
+    if tool and not casts(carried) and _shares(list(known)).get("implement", 0) > 0.5:
+        ways = [way for w in arms if casts(way := first(w, tool))
+                and dead(way)[0] <= dead(carried)[0]]
+        if ways:
+            carried[:] = min(ways, key=dead)
 
 
 def _needs_a_shield(ref: str) -> bool:
@@ -12273,7 +12364,9 @@ def skills_due(who: Character) -> list[str]:
     """
     if not who.skills:
         return []
-    has = {s.lower() for s in who.skills}
+    # What a theme taught pays for no feat.
+    has = {s.lower() for s in who.skills} - {
+        c.split(":")[2] for c in who.choices_pinned if c.startswith("trained:x7_")}
     paid = {c.split(":")[1] for c in who.choices_pinned if c.startswith("trained:")}
     open_, fixed = [], set()
     for ref in who.feats:
@@ -12732,6 +12825,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # marshal's option: that is why Camille's *"reorder"* needed no
         # reorder. The ordering exists; nothing read it.
         options=tuple(sorted(from_hand)),
+        # Which kind, for the training its own page prints. #2096.
+        like=Character(who.cls, chassis=who.chassis),
         # **The pin when there is one, and the fresh draw otherwise.**
         # `#1113` answered this off a pinned set only, so a character dealt
         # from scratch passed nothing and 67 skill-gated feats could never
@@ -12811,7 +12906,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                         keep=keep,
                         makes=lambda ref: gear_cost(
                             ref, carried, (),
-                            _shield_for(line, carried, build.free_hand),
+                            _shield_for(line, carried, build.free_hand,
+                                        LIGHT_SHIELD in who.arms),
                             build.counts_as) < NEVER)
     # **The build-time options, drawn ONCE here rather than inside the
     # component list.** Two readers want them -- `BuildState.choices`,
@@ -12978,7 +13074,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         [*powers, *(HANDS_OVER[p] for p in powers if p in HANDS_OVER),
          *(f"{f}b" for f in feats if hands_over(f))],
         spent={w.ref for w in from_feats},
-        shield=lambda arms: _shield_for(line, arms, build.free_hand),
+        shield=lambda arms: _shield_for(line, arms, build.free_hand,
+                                        LIGHT_SHIELD in who.arms),
         counts_as=build.counts_as,
         settled=bool(who.arms),
         free_hand=build.free_hand or _is_small(who),
@@ -13028,7 +13125,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     opened_armour, opened_shield = armour_opened([*feats, *waived])
     carried_shield = _shield_for(
         _with_shield(line, who.arms, opened_shield), carried,
-        build.free_hand,
+        build.free_hand, opened_shield > 0 or LIGHT_SHIELD in who.arms,
     )
     lead_with(carried, belt, powers, carried_shield, build.counts_as)
 
@@ -13127,7 +13224,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 # anything could act on the answer. #1085.
                 *took_options,
                 # A power a racial trait borrows, picked by a player. #1950.
-                *(c for c in who.choices_pinned if c.startswith("option:rt:")),
+                *(c for c in who.choices_pinned if c.startswith(
+                    ("option:rt:", *(f"option:{ref}:" for ref in OPEN_PICKS)))),
                 # Which spell of two in the book a mage has ready. #2008.
                 *(c for c in who.choices_pinned if c.startswith("ready:")),
                 # The pool draw above, under the same `option:` key, so

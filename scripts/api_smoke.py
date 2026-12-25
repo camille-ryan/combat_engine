@@ -298,6 +298,12 @@ def play(
     # the seed"* -- the same argument applies to the party, which is as much
     # a part of this run's subject as the seed. `#1715` holds the gap the
     # drawn party exposed.
+    # A word nobody knows is answered, not a crash. #2171.
+    for path, body in (("/api/encounter", {"pcs": ["no-such-class"]}),
+                       ("/api/day", {"pcs": ["no-such-class"]}),
+                       ("/api/encounter", {"enemies": ["no-such-monster"]})):
+        code = server.post_status(path, {"level": 1, "seed": 3, **body})
+        check.that(code == 400, f"{path} says so when it does not know {body}", f"{code}")
     state = server.post(
         "/api/encounter",
         {"level": 1, "seed": 3, "pcs": ["fighter", "cleric", "rogue", "wizard"]},
@@ -1153,6 +1159,101 @@ def check_party_swaps(server: Server, check: Checks, *, names: bool) -> None:
 STORY_FIXTURE = "scripts/fixtures/modules/sunken-mill.json"
 
 
+def _end_scene(server: Server, check: Checks) -> None:
+    """A talk stops when the player says so, not when its turns run out. #1765."""
+    def play(stay: int) -> tuple[list[str], dict, bool]:
+        """The lines the first scene heard, what came after, and whether an end was
+        turned down before it was offered. A line that is lost empties the list."""
+        typed = 0
+        st = server.post("/api/story", {"module": STORY_FIXTURE, "seed": 7,
+                                        "god": True, "scripted": True})
+        where, early = f"/api/story/{st['id']}", True
+        st = server.post(f"{where}/advance")
+        first = st["scene"]
+        for n in range(20):
+            asked = st["asking"]
+            if asked is None or st["scene"] != first:
+                break
+            if asked["options"] and not stay:
+                st = server.post(f"{where}/say", {"pick": 0})
+                continue
+            if asked["options"]:
+                stay -= 1
+            else:
+                early = early and server.post_status(f"{where}/say", {"pick": 0}) == 400
+            st = server.post(f"{where}/say", {"speech": f"Line {n}."})
+            typed += 1
+        heard = [x["text"] for x in st["lines"] if x["kind"] == "mine"]
+        return heard if len(heard) == typed else [], st, early
+
+    short, after, early = play(0)
+    longer, later, _ = play(2)
+    check.that(early and bool(short) and after["asking"] is None,
+               "the player may end a talk where it would have stopped, and not before",
+               f"{short} {after['asking']}")
+    check.that(len(longer) == len(short) + 2 and len(set(longer)) == len(longer)
+               and later["asking"] is None,
+               "or types on, and each line is heard once", f"{short} {longer}")
+
+
+def _play_challenge(server: Server, check: Checks, sid: str) -> None:
+    """The player says what their hero does in a skill challenge. #1957."""
+    where = f"/api/story/{sid}"
+
+    def go(asking: dict | None) -> dict:
+        if asking is None:
+            return server.post(f"{where}/advance")
+        return server.post(f"{where}/say", {"speech": "I look around.", "doing": ""})
+
+    st = server.get(where)
+    for _ in range(60):
+        if st["over"] or (st["asking"] or {}).get("kind") == "try":
+            break
+        st = go(st["asking"])
+    asked = st["asking"] or {}
+    check.that(asked.get("kind") == "try"
+               and st["challenge"] == {"done": 0, "needs": 4, "failed": 0, "limit": 3},
+               "a skill challenge asks the player before the first check, and says the score",
+               f"{asked.get('kind')} {st['challenge']}")
+    if asked.get("kind") != "try":
+        return
+    check.that({"lead", "assist", "help"} == {o["kind"] for o in asked["options"]}
+               and all(0 <= o["odds"] <= 100 for o in asked["options"])
+               and all(o["does"] for o in asked["options"]),
+               "it offers to lead, to make a try easier and to help, with the odds and the"
+               " adventure's own words", str(asked["options"])[:300])
+    check.that(server.post_status(f"{where}/say", {"speech": "hello"}) == 400
+               and server.post(f"{where}/say", {"pick": 99})["asking"] == asked
+               and server.get(where)["challenge"] == st["challenge"],
+               "words, or a choice that is not there, roll nothing and are asked again")
+    me = asked["options"][0]["who"]
+    said: dict[str, str] = {}
+    moved = True
+    for kind in ("help", "lead", "help", "lead", "lead", "lead", "lead"):
+        asked = st["asking"] or {}
+        if asked.get("kind") != "try":
+            break
+        at = next((i for i, o in enumerate(asked["options"]) if o["kind"] == kind), 0)
+        one = asked["options"][at]
+        was, seen = st["challenge"], len(st["lines"])
+        st = server.post(f"{where}/say", {"pick": at})
+        line = next((n["text"] for n in st["lines"][seen:] if n["kind"] == "roll"), "")
+        said.setdefault(one["kind"], f"{one['leads']} tries {one['ref']}|{line.strip()}")
+        now = st["challenge"]
+        moved = moved and now is not None and (
+            one["kind"] != "lead"
+            or now["done"] + now["failed"] == was["done"] + was["failed"] + 1)
+    want, line = said.get("lead", "|").split("|", 1)
+    check.that(bool(want) and want.startswith(me) and line.startswith(want),
+               "the hero who leads is the player's, with the skill they picked", str(said))
+    want, line = said.get("help", "|").split("|", 1)
+    check.that(bool(want) and not want.startswith(me) and line.startswith(want)
+               and me in line, "or another leads, and the player's hero helps", str(said))
+    check.that(moved and (st["asking"] or {}).get("kind") != "try",
+               "every check is told and moves the score as it happens, until it is over",
+               str(st["challenge"]))
+
+
 def check_story(server: Server, check: Checks, *, show: bool) -> None:
     """Play a campaign over HTTP. `#1769`.
 
@@ -1232,6 +1333,9 @@ def check_story(server: Server, check: Checks, *, show: bool) -> None:
                    "the first beat did not park for one -- a scripted "
                    "director can resolve a scene without asking, so there "
                    "was nothing to answer")
+
+    _end_scene(server, check)
+    _play_challenge(server, check, sid)
 
     # -- playing on, #1933 -------------------------------------------------
     code = server.post_status(f"/api/story/{sid}/play-on",
@@ -1355,6 +1459,16 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
         if word not in guess["hero"]["holds"]:
             odd.append((seed, word, guess["hero"]["holds"]))
     check.that(not odd, "a guessed fighter holds the weapon the page suggests", str(odd[:3]))
+
+    # What a theme's page asks for, as printed, and the part no sheet can answer.
+    asked = [o for o in options("theme") if o["wants"]]
+    check.that(len(asked) == (23 if names else 0),
+               "a theme that prints what it asks for says so, and only with names on",
+               f"{len(asked)} {[o['ref'] for o in asked][:3]}")
+    blind = {o["ref"]: o["unchecked"] for o in options("theme") if o["unchecked"]}
+    check.that(len(blind) == 5 and "alignment" in blind.get("x7_973", "")
+               and "gender" in blind.get("x7_998", "") and "x7_1017" not in blind,
+               "and what the game keeps on no hero is said to be unchecked", str(sorted(blind)))
 
     # A theme's later powers are on the Powers step, in a slot of their own kind.
     grown = server.post("/api/hero/draft", {"level": 3, "seed": 3, "answers": {
@@ -1510,6 +1624,52 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
         and [p.name for p in save.load_personas(HERO_GROUP)] == ["Ash", "Birch"],
         "two heroes saved to one group are both in it, by name, with their weapon",
         str(saved))
+    # The group goes to a fight on the table, and its file is only read. #2147.
+    before = save.party_path(HERO_GROUP).read_bytes()
+    fight = server.post("/api/encounter", {"seed": 5, "level": 9, "group": HERO_GROUP})
+    ours = [a for a in fight["actors"] if a["side"] == "pc"]
+    check.that([(a["level"], a["hp_max"] > 0) for a in ours] == [(1, True)] * 2
+               and (sorted(a["label"] for a in ours) == ["Ash", "Birch"]) == names,
+               "a saved group fights under its own names, at its own level",
+               str([(a["label"], a["level"]) for a in ours]))
+    long = server.post("/api/day", {"seed": 5, "group": HERO_GROUP})
+    first = server.get(f"/api/encounter/{long['encounter']}")
+    check.that((sorted(a["label"] for a in first["actors"] if a["side"] == "pc")
+                == ["Ash", "Birch"]) == names, "and so in a day of fights")
+    check.that(save.party_path(HERO_GROUP).read_bytes() == before,
+               "and the saved group is as it was")
+    many = {n: sum(a["side"] != "pc" for a in server.post("/api/encounter", {
+        "seed": 5, "level": 1, "pcs": ["fighter"] * n} if n > 2 else {
+        "seed": 5, "group": HERO_GROUP})["actors"]) for n in (2, 4)}
+    check.that(0 < many[2] < many[4], "and two heroes do not meet the foes of four", str(many))
+
+    # How a saved hero looks is kept in the group's file, and nothing else there moves. #1900.
+    def file() -> list[dict]:
+        return json.loads(save.party_path(HERO_GROUP).read_text())["party"]
+
+    def bare(sheets: list[dict]) -> list[dict]:
+        return [{k: v for k, v in s.items() if k != "looks"} for s in sheets]
+
+    was = file()
+    whose = next(a for a in ours if a["id"] == "pc_2")
+    worn = {"hair": "#b0508f", "style": 2, "beard": True}
+    sent = {"actor_id": whose["id"], "looks": {**worn, "skin": "url(x)", "hat": "#ffffff"}}
+    said = server.post(f"/api/encounter/{fight['id']}/looks", sent)
+    check.that(said == {"kept": True} and [s["looks"] for s in file()] == [{}, worn]
+               and bare(file()) == bare(was),
+               "a look picked on the table is kept with that hero, and junk is not",
+               str([s["looks"] for s in file()]))
+    again = server.post("/api/encounter", {"seed": 6, "group": HERO_GROUP})
+    check.that({a["id"]: a["looks"] for a in again["actors"] if a["side"] == "pc"}
+               == {"pc_1": {}, "pc_2": worn}
+               and all(a["looks"] is None for a in again["actors"] if a["side"] != "pc"),
+               "and is worn in the next fight")
+    dealt = server.post("/api/encounter", {"seed": 6})
+    check.that(server.post_status(f"/api/encounter/{dealt['id']}/looks",
+                                  {"actor_id": "pc_1", "looks": worn}) == 409,
+               "a hero nobody saved has nowhere to keep one")
+    check.that(server.post_status("/api/encounter", {"group": "no-such-group"}) == 404,
+               "a group that is not there is refused")
     save.party_path(HERO_GROUP).unlink(missing_ok=True)
 
 

@@ -9,6 +9,7 @@
 
 import { clear, div } from "./dom.js";
 import { paintMini, recipeFor } from "./minis.js";
+import { dressed, openLooks, wholeLook } from "./looks.js";
 import { kept, onRestart } from "./restart.js";
 
 /** How many choices to show before asking for the rest. */
@@ -24,6 +25,7 @@ const state = {
   //: The story whose inn is waiting for this hero. It says the level.
   story: asked.get("story") || "",
   answers: {},
+  looks: {},
   draft: null,
   at: 0,
   name: "",
@@ -194,6 +196,17 @@ function button(text, className, onClick) {
   return b;
 }
 
+/** The hero being made, as the looks panel wants one. Rolled off the seed, so a new pick keeps it. */
+function self() {
+  const { hero, rising } = state.draft;
+  return { side: "pc", id: `hero-${state.seed}`, label: "Your hero", role: "", mini: hero.mini, looks: rising ? hero.looks : state.looks };
+}
+
+function drawMini() {
+  const { face: canvas } = paintMini(dressed(self()));
+  emptied($("hero-mini")).append(canvas);
+}
+
 function face(mini, label) {
   const { face: canvas } = paintMini(recipeFor({ side: "pc", id: label, label, role: "", mini }));
   return canvas;
@@ -225,6 +238,8 @@ function whole(b, group, option) {
   if (option.both) tags.append(div("pick-tag both-tag", "Raises both"));
   if (option.follows) tags.append(div("pick-tag", `Builds on ${option.follows}`));
   if (option.facts) b.append(div("pick-facts", option.facts));
+  if (option.wants) b.append(div("pick-wants", `Asks for: ${option.wants}`));
+  if (option.unchecked) b.append(div("pick-unchecked", option.unchecked));
   if (option.why) b.append(div("pick-why", option.why));
   for (const line of option.leads) b.append(div("pick-leads", line));
   if (option.text) b.append(div("pick-text", option.text));
@@ -401,7 +416,7 @@ function choices(group) {
     const found = all.filter(
       (o) =>
         (!shelf || o.shelf === shelf || o.shelves.includes(shelf)) &&
-        (!word || `${o.label} ${o.facts} ${o.why} ${o.leads.join(" ")} ${o.text} ${o.powers.map((p) => `${p.name} ${p.text}`).join(" ")}`.toLowerCase().includes(word)),
+        (!word || `${o.label} ${o.facts} ${o.why} ${o.wants} ${o.leads.join(" ")} ${o.text} ${o.powers.map((p) => `${p.name} ${p.text}`).join(" ")}`.toLowerCase().includes(word)),
     );
     const shown = whole || state.open.has(id) ? found
       : found.filter((o, i) => i < FIRST || group.slots.some((s) => s.picked === o.ref));
@@ -537,6 +552,7 @@ function levelling() {
     const row = div("gain");
     row.append(div("gain-what", gain.what), div("gain-name", gain.name));
     if (gain.guess) row.append(div("pick-tag", "Suggested"));
+    if (gain.text) row.append(div("gain-text", gain.text));
     list.append(row);
   }
   const table = document.createElement("table");
@@ -555,7 +571,7 @@ function levelling() {
 
 function again() {
   Object.assign(state, {
-    answers: {}, at: 0, name: "", saved: null, draft: null, before: null, told: "", scored: false,
+    answers: {}, looks: {}, at: 0, name: "", saved: null, draft: null, before: null, told: "", scored: false,
     seed: Math.floor(Math.random() * 1e6), open: new Set(), find: {}, shelf: {},
   });
   refresh();
@@ -565,7 +581,8 @@ function drawHero() {
   const { hero, rising } = state.draft;
   // A level is measured from the one before it, a new hero from the last pick.
   if (rising) state.before = new Map(state.draft.before);
-  emptied($("hero-mini")).append(face(hero.mini, hero.title));
+  drawMini();
+  $("hero-looks").hidden = rising || hero.mini.shape !== "person";
   $("hero-title").textContent = hero.title;
   const table = emptied($("hero-numbers"));
   for (const [label, value] of hero.numbers) {
@@ -658,7 +675,7 @@ async function join(hero) {
 async function save() {
   if (state.story) {
     $("next").disabled = true;
-    await join({ ...picks(), name: state.name });
+    await join({ ...picks(), name: state.name, looks: wholeLook(self()) });
     return;
   }
   if (!state.group.trim()) {
@@ -668,7 +685,7 @@ async function save() {
   }
   $("next").disabled = true; // a second click would save a second hero
   try {
-    state.saved = await call("/api/hero", { ...picks(), name: state.name });
+    state.saved = await call("/api/hero", { ...picks(), name: state.name, looks: wholeLook(self()) });
     if (!state.groups.includes(state.saved.group)) state.groups.push(state.saved.group);
     draw();
   } catch (err) {
@@ -677,6 +694,12 @@ async function save() {
   }
 }
 
+$("hero-looks").addEventListener("click", () => {
+  openLooks($("looks-panel"), [self()], (hero) => {
+    state.looks = hero.looks;
+    drawMini();
+  });
+});
 $("detail-card").addEventListener("scroll", below);
 addEventListener("resize", below);
 $("leave").hidden = !state.story;
@@ -696,7 +719,7 @@ $("level").addEventListener("change", () => {
   refresh();
 });
 
-onRestart({ keeps: () => ({ ...picks(), name: state.name, at: state.at, scored: state.scored }) });
+onRestart({ keeps: () => ({ ...picks(), looks: state.looks, name: state.name, at: state.at, scored: state.scored }) });
 if (kept?.page) {
   Object.assign(state, kept.page);
   $("level").value = state.level;

@@ -83,6 +83,8 @@ const END_TURN = "end";
 
 let state = null;
 let stream = null;
+// Counts the fights asked for, so that an answer to an older one is dropped. #2159.
+let starts = 0;
 let lastSeq = -1;
 let lastNarration = -1;
 let shownRound = null;
@@ -488,6 +490,11 @@ function highlightSquares(squares) {
  * turn is still a button, because there is no square to point at for it.
  */
 function renderFreeform(s) {
+  // The bar asks this under the 3D table. Here there is no bar.
+  if (offered) {
+    el.actions.appendChild(div("pending-prompt", askWhich(s)));
+    for (const i of offered) el.actions.appendChild(optionButton(s, s.options[i]));
+  }
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   if (ending) el.actions.appendChild(optionButton(s, ending));
 
@@ -954,6 +961,12 @@ function settle(indices, none = "Not available now.") {
   }
 }
 
+/** What to ask when a click could mean several things. */
+function askWhich(s) {
+  const arms = new Set(offered.map((i) => s.options[i].weapon));
+  return arms.size > 1 ? "Which weapon?" : "Which way?";
+}
+
 /** Light the board for what is picked. */
 function relight() {
   if (typeof aiming === "number") showAimable((state.roster || [])[aiming]);
@@ -1035,10 +1048,11 @@ function renderBar(s) {
       })),
     };
   } else if (offered && mine) {
+    const odds = (o) => (o.forecast?.summary ? `: ${o.forecast.summary}` : "");
     choices = {
-      prompt: "Which way?",
+      prompt: askWhich(s),
       answers: offered.map((i) => ({
-        label: s.options[i].label, squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
+        label: s.options[i].label + odds(s.options[i]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
       })),
     };
   }
@@ -1364,6 +1378,7 @@ function render() {
   renderOrder(s);
   renderActions(s);
   renderBar(s);
+  renderStoryBar(s);
 
   const current = (s.actors || []).find((a) => a.id === s.current);
   const who = current ? current.label || current.id : "—";
@@ -1565,6 +1580,10 @@ function connect() {
 // takes has a server-side default and the page is better for not restating it.
 
 const cfg = {
+  group: document.getElementById("group"),
+  groupField: document.getElementById("group-field"),
+  levelField: document.getElementById("level-field"),
+  partyField: document.getElementById("party-field"),
   level: document.getElementById("level"),
   party: document.getElementById("party"),
   enemies: document.getElementById("enemies"),
@@ -1603,9 +1622,13 @@ function list(input) {
  * of the default party into a static asset (#325).
  */
 function commonBody() {
-  const body = { level: Math.round(number(cfg.level, 1)) };
+  const body = {};
   const party = list(cfg.party);
-  if (party) body.pcs = party;
+  if (cfg.group.value) body.group = cfg.group.value;
+  else {
+    body.level = Math.round(number(cfg.level, 1));
+    if (party) body.pcs = party;
+  }
   const seed = Number.parseInt(cfg.seed.value, 10);
   if (Number.isFinite(seed)) body.seed = seed;
   return body;
@@ -1648,15 +1671,36 @@ function syncConfig() {
   // A day has no enemies box to honour: every fight is built to a budget, so
   // a named monster has nowhere to go. Hidden rather than ignored.
   cfg.enemiesField.hidden = on;
+  // A saved group has its own heroes, at their own level.
+  cfg.levelField.hidden = cfg.partyField.hidden = Boolean(cfg.group.value);
   document.getElementById("restart").textContent = on ? "Start the day" : "Start";
+}
+
+/** Offer every saved group, and keep the one that is picked. */
+async function readGroups() {
+  let names = [];
+  try {
+    ({ names } = await getJSON("/api/party"));
+  } catch {
+    return; // no groups to offer; new heroes still work
+  }
+  const picked = cfg.group.value;
+  cfg.group.replaceChildren(cfg.group.options[0], ...names.map((name) => new Option(name, name)));
+  cfg.group.value = names.includes(picked) ? picked : "";
+  cfg.groupField.hidden = !names.length;
+  syncConfig();
 }
 
 /** Open one encounter — a standalone fight, or one leg of a day. */
 async function openEncounter(encounterId) {
   say("Loading the encounter…");
+  const mine = ++starts;
   try {
-    state = await getJSON(`/api/encounter/${encounterId}`);
+    const fresh = await getJSON(`/api/encounter/${encounterId}`);
+    if (mine !== starts) return;
+    state = fresh;
   } catch (e) {
+    if (mine !== starts) return;
     say(`Could not read the encounter: ${e.message}`, "bad");
     return;
   }
@@ -1673,8 +1717,50 @@ async function openEncounter(encounterId) {
   connect();
 }
 
+/** A fight that belongs to a story: which one, and the way back to it. #2161. */
+const asked = new URLSearchParams(location.search);
+const tale = asked.get("fight") && asked.get("story")
+  ? { fight: asked.get("fight"), story: asked.get("story") } : null;
+const storyBar = Object.fromEntries(["story-bar", "story-says", "story-auto", "story-back"]
+  .map((id) => [id.slice(6), document.getElementById(id)]));
+
+const toStory = () => { location.href = `./story.html?story=${tale.story}`; };
+
+function renderStoryBar(s) {
+  if (!tale) return;
+  const over = s.status === "finished";
+  storyBar.bar.hidden = false;
+  storyBar.auto.hidden = over;
+  storyBar.says.textContent = over
+    ? "The fight is over. The story is waiting for you." : "This fight is part of your story.";
+  storyBar.back.textContent = over ? "Go on with the story" : "Back to the story";
+}
+
+/** Answer the story: 0 goes on once the fight is over, 1 lets the computer finish it. */
+async function tellStory(pick) {
+  storyBar.auto.disabled = storyBar.back.disabled = true;
+  try {
+    await postJSON(`/api/story/${tale.story}/say`, { pick });
+  } catch (e) {
+    console.warn("the story took no answer", e); // answered in another tab: just go there
+  }
+  toStory();
+}
+
+storyBar.auto.addEventListener("click", () => tellStory(1));
+storyBar.back.addEventListener("click", () => (
+  state?.status === "finished" ? tellStory(0) : toStory()));
+
+async function openStoryFight() {
+  cfg.form.hidden = true;
+  await openEncounter(tale.fight);
+  // Gone with a restart. The story page still knows where it was.
+  if (!state) toStory();
+}
+
 /** `again` is the fight a restart ended: the same one, from its first turn. */
 async function start(again = null) {
+  const mine = ++starts;
   if (stream) {
     stream.close();
     stream = null;
@@ -1684,8 +1770,11 @@ async function start(again = null) {
   if (cfg.dayOn.checked) {
     say("Building the day…");
     try {
-      day = await postJSON("/api/day", dayBody());
+      const fresh = await postJSON("/api/day", dayBody());
+      if (mine !== starts) return;
+      day = fresh;
     } catch (e) {
+      if (mine !== starts) return;
       day = null;
       renderDay();
       say(`Could not start a day: ${e.message}`, "bad");
@@ -1699,8 +1788,11 @@ async function start(again = null) {
   renderDay();
   say("Starting encounter…");
   try {
-    state = await postJSON("/api/encounter", { ...encounterBody(), ...again });
+    const fresh = await postJSON("/api/encounter", { ...encounterBody(), ...again });
+    if (mine !== starts) return;
+    state = fresh;
   } catch (e) {
+    if (mine !== starts) return;
     say(`Could not start an encounter: ${e.message}`, "bad");
     return;
   }
@@ -1885,7 +1977,18 @@ el.board.addEventListener("click", (ev) => pick(flatSquare(ev)));
 el.board.addEventListener("mousemove", (ev) => point(flatSquare(ev)));
 el.board.addEventListener("mouseleave", () => point(null));
 
+//: One at a time, so the last look picked is the one kept.
+let sending = Promise.resolve();
+
 createStage({
+  onLook(actor) {
+    if (!actor.looks) return; // not a saved hero: this browser keeps it
+    const [url, body] = [`/api/encounter/${state.id}/looks`, { actor_id: actor.id, looks: actor.looks }];
+    sending = sending.then(() => postJSON(url, body)).then(
+      ({ kept }) => kept || say("That look is for this fight only: the saved group has changed.", "bad"),
+      (e) => say(`The look was not saved: ${e.message}`, "bad"),
+    );
+  },
   onPick: pick,
   onPoint: point,
   onFail: (why) => say(why, "bad"),
@@ -1902,6 +2005,9 @@ rawToggle.addEventListener("change", () => setRawShown(rawToggle.checked));
 setRawShown(rawToggle.checked);
 
 cfg.dayOn.addEventListener("change", syncConfig);
+cfg.group.addEventListener("change", syncConfig);
+// A hero saved in another tab is there when the player comes back to this one.
+window.addEventListener("focus", readGroups);
 syncConfig();
 
 // On the form's submit rather than the button's click, so Enter in any of the
@@ -1914,15 +2020,18 @@ cfg.form.addEventListener("submit", (ev) => {
 onRestart({
   loses: () => {
     if (day && !day.finished) return "You are in a day of fights. It would start over from the first one.";
+    if (tale && state?.status === "active") return "You are in a story's fight. It would start over from its first turn. Nothing used in it is lost.";
     return state?.status === "active" ? "You are in a fight. It would start over from its first turn." : "";
   },
   keeps: () => ({
-    fight: day || !state ? null : { seed: state.seed },
+    fight: day || tale || !state ? null : { seed: state.seed },
     scales: [...cfg.dayScales.querySelectorAll(".leg-scale")].map((i) => i.value),
   }),
 });
-const typed = ["level", "party", "enemies", "seed", "scale", "day-on"];
-putBack(typed).then(() => {
+const typed = ["group", "level", "party", "enemies", "seed", "scale", "day-on"];
+if (tale) openStoryFight();
+else readGroups().then(() => putBack(typed)).then(() => {
+  syncConfig();
   cfg.dayScales.querySelectorAll(".leg-scale").forEach((box, i) => {
     box.value = kept?.page.scales[i] ?? box.value;
   });

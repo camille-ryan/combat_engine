@@ -36,7 +36,7 @@ const $ = (id) => document.getElementById(id);
 
 // -- settings, beside the fight page's own localStorage keys ---------------
 
-const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted" };
+const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted", fights: "dnd4e.fights" };
 
 /** What each choice at the inn is called on its button. A person's says who they are. */
 const INN = {
@@ -56,6 +56,7 @@ function writeSetting(key, on) {
 function loadSettings() {
   $("opt-god").checked = readSetting(KEYS.god);
   $("opt-scripted").checked = readSetting(KEYS.scripted);
+  $("opt-fights").checked = readSetting(KEYS.fights);
 }
 
 // -- drawing ---------------------------------------------------------------
@@ -102,14 +103,17 @@ function heroChip(hero) {
 function drawChoices(asked) {
   const hero = asked && asked.kind === "hero";
   const level = asked && asked.kind === "level";
-  const on = Boolean(asked) && (hero || level || asked.kind === "choose");
+  const check = asked && asked.kind === "try";
+  const fight = asked && asked.kind === "fight";
+  const on = Boolean(asked) && (hero || level || check || fight || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
-  const now = on ? JSON.stringify(asked) : "";
+  const now = on ? JSON.stringify([asked, state.fight]) : "";
   if (now === state.choices) return;
   state.choices = now;
   if (!on) return;
-  $("choosing-prompt").textContent = asked.prompt;
+  $("choosing-prompt").textContent = !fight ? asked.prompt
+    : state.fight.over ? "The fight is over." : "A fight! Your heroes are waiting for you.";
   const button = (words, more, act, mini) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -132,6 +136,21 @@ function drawChoices(asked) {
       button("Pick for me", "They learn what suits them best.", () => leaveIt()));
     return;
   }
+  if (fight) {
+    const board = () => { location.href = `./index.html?fight=${state.fight.id}&story=${state.id}`; };
+    $("choices").replaceChildren(...(state.fight.over
+      ? [button("Go on with the story", "", () => answer({ pick: 0 })),
+        button("Look at the board", "See how it ended.", board)]
+      : [button("Play the fight", "Move your heroes on the board.", board),
+        button("Play it for me", "The computer fights the rest of it.", () => answer({ pick: 1 }))]));
+    return;
+  }
+  if (check) {
+    const several = new Set(asked.options.map((o) => o.who)).size > 1;
+    $("choices").replaceChildren(...asked.options.map((o, i) =>
+      button(tryName(o, several), trySays(o), () => answer({ pick: i }))));
+    return;
+  }
   $("choices").replaceChildren(...(hero
     ? [button("Make a hero", `Level ${asked.options[0].level}.`, page)]
     : asked.options.map((o, i) => {
@@ -142,6 +161,45 @@ function drawChoices(asked) {
         person ? about[0].toUpperCase() + about.slice(1) : o.ref === "set out" ? o.text[0].toUpperCase() + o.text.slice(1) : "",
         () => answer({ pick: i }), o.mini);
     })));
+}
+
+function tryName(o, several) {
+  const does = o.kind === "help" ? `help ${o.leads} with ${o.ref}`
+    : o.kind === "together" ? `${o.ref}, all together` : o.ref;
+  const said = several && o.kind !== "together" ? `${o.who}: ${does}` : does;
+  return said[0].toUpperCase() + said.slice(1);
+}
+
+/** What a choice in a skill challenge does, and how likely it is. The server works it out. */
+function trySays(o) {
+  const does = {
+    lead: "",
+    assist: "It only makes the next try easier, but a miss still counts.",
+    together: "Everybody rolls, and enough of you must manage it.",
+    help: "Makes their try easier. If you slip, you make it harder.",
+  }[o.kind];
+  const says = o.does && o.kind !== "help" ? `“${o.does.replace(/\.$/, "")}.”` : "";
+  return [says, `Works ${o.odds} times in 100.`, does].filter(Boolean).join(" ");
+}
+
+/** A skill challenge's score: a mark for every success it needs and every miss it allows. */
+function drawTally(now) {
+  $("tally").hidden = !now;
+  if (!now) return;
+  const row = (name, got, of, tone) => {
+    const line = document.createElement("div");
+    const marks = document.createElement("span");
+    marks.className = "tally-marks";
+    marks.setAttribute("aria-hidden", "true");
+    marks.append(...Array.from({ length: of }, (_, i) => {
+      const mark = document.createElement("i");
+      mark.className = i < got ? `tally-${tone}` : "";
+      return mark;
+    }));
+    line.append(`${name}: ${got} of ${of}`, marks);
+    return line;
+  };
+  $("tally").replaceChildren(row("Successes", now.done, now.needs, "won"), row("Misses", now.failed, now.limit, "lost"));
 }
 
 /** The two rests, between scenes. What stops one is written beside it. */
@@ -174,14 +232,24 @@ function draw(st) {
   $("party-line").replaceChildren(...(st.heroes || []).map(heroChip));
   addLines(st.lines || []);
 
-  state.playing = !st.gathering && !st.over && $("advance").hidden;
+  state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
+  drawTally(st.challenge);
+  state.fight = st.fight;
   drawChoices(st.asking);
   drawRests(st.rests);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell"].includes(st.asking.kind);
+  const mayEnd = typing && st.asking.options.length > 0;
   $("asking").hidden = !typing;
   $("asking-prompt").textContent = asking && st.asking.kind === "tell"
-    ? st.asking.prompt : "What would you like to do?";
+    ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
+      : "What would you like to do?";
+  $("end-scene").hidden = !mayEnd;
+  const theirs = typing && st.asking.kind === "say" ? st.moment || [] : [];
+  $("moment").hidden = !theirs.length;
+  $("moment").textContent = `This is a moment for ${theirs.join(" and ")}. Speak first, or let them go on.`;
+  // What the inn asks needs an answer. A talk goes on without one. #1776.
+  $("listen").hidden = !typing || st.asking.kind !== "say";
   $("over").hidden = !st.over || asking;
   $("over").textContent = st.ended === "wiped"
     ? "The adventure is over. None of the heroes lived." : "The adventure is over.";
@@ -190,7 +258,7 @@ function draw(st) {
   if (onward && !state.offered) offerNext(st);
   state.offered = onward;
   // "Continue" only when the server is idle and there is more to play.
-  $("advance").hidden = asking || st.over;
+  $("advance").hidden = asking || st.over || st.working;
   // An inn nobody came out of can be walked into again.
   $("advance").textContent = st.gathering ? "Find somebody to go" : "Continue";
   // Thinking: the model's own phase, not an inference. #931. The server
@@ -203,7 +271,7 @@ function draw(st) {
   // for it the honest indicator is still "the worker is busy" -- which
   // is every default role, since the local 7B has no such phase.
   const thinking = st.phase === "thinking";
-  const busy = !asking && !st.over && !st.rests;
+  const busy = st.working;
   $("waiting").hidden = !(st.phase ? thinking : busy);
   $("waiting").textContent = thinking ? "thinking\u2026" : "working\u2026";
   if (typing) $("speech").focus();
@@ -241,11 +309,13 @@ async function start() {
     seed: Number($("opt-seed").value) || 0,
     god: $("opt-god").checked,
     scripted: $("opt-scripted").checked,
+    fights: $("opt-fights").checked,
     heroes: $("opt-heroes").value === "ready" ? "ready" : "own",
     group: $("opt-heroes").value.startsWith("group:") ? $("opt-heroes").value.slice(6) : "",
   };
   writeSetting(KEYS.god, body.god);
   writeSetting(KEYS.scripted, body.scripted);
+  writeSetting(KEYS.fights, body.fights);
   $("start-why").textContent = "";
   let st;
   try {
@@ -323,6 +393,12 @@ async function send() {
   await answer({ speech: said, doing: "" });
 }
 
+/** Answer with a button. What is in the box stays there, for the next turn. */
+async function press(body) {
+  $("asking").hidden = true;
+  await answer(body);
+}
+
 async function advance() {
   if (!state.id) return;
   $("advance").hidden = true;
@@ -335,6 +411,8 @@ $("settings-open").addEventListener("click", () => { $("settings").hidden = fals
 $("settings-close").addEventListener("click", () => { $("settings").hidden = true; });
 $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
+$("end-scene").addEventListener("click", () => { press({ pick: 0 }); });
+$("listen").addEventListener("click", () => { press({ speech: "", doing: "" }); });
 $("advance").addEventListener("click", () => { advance(); });
 $("play-on").addEventListener("click", () => { playOn(); });
 $("speech").addEventListener("keydown", (ev) => {
@@ -346,7 +424,7 @@ loadSettings();
 // file and the server should not open one on a page load.
 onRestart({
   loses: () => (state.playing
-    ? "You are in the middle of a scene. It would start over; everything before it is kept." : ""),
+    ? `You are in the middle of a ${state.fight ? "fight" : "scene"}. It would start over; everything before it is kept.` : ""),
 });
 const known = new URLSearchParams(location.search).get("story");
 if (known) resume(known);

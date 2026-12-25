@@ -59,6 +59,8 @@ from random import Random
 from combat_engine import chargen
 from combat_engine.chargen import choices as ranking
 from combat_engine.chargen import themes
+from combat_engine.engine.query import conjurable_weapons
+from combat_engine.engine.skills import SKILLS
 
 from . import Sheet, xp
 
@@ -174,8 +176,11 @@ def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
         nonlocal meant
         options = [Option(ref=w.ref) for w in arms]
         if kind == "off" and line.shield and not build.free_hand:
-            options.insert(0, Option(ref=chargen.EMPTY_HAND))
-            if line.shield > 1:
+            # A shield that nobody hands this hero may still be picked up. #2150.
+            dealt_one = chargen._shield_for(line, [first] if first else [])
+            if dealt_one:
+                options.insert(0, Option(ref=chargen.EMPTY_HAND))
+            if line.shield > 1 or not dealt_one:
                 options.insert(0, Option(ref=chargen.LIGHT_SHIELD))
         # Only where the build starts without one: an empty list means its own.
         if kind == "off" or not dealt:
@@ -284,6 +289,18 @@ def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
     return ref
 
 
+def ask_first_card(answer: Answerer, theme: str, hand: list[str]) -> list[str]:
+    """The hand, with the card a player picks where a theme starts with one of two."""
+    pair = themes.EITHER.get(theme)
+    if not pair:
+        return hand
+    options = [Option(ref=r) for r in pair]
+    took = options[answer(Question(
+        key="opens", kind=theme, prompt="Which of these powers do you start with?",
+        options=options, default=0))].ref
+    return [took if r in pair else r for r in hand]
+
+
 def ask_theme(answer: Answerer, show: int | None, dealt: str = "") -> str:
     """One theme or none. The usual answer is `dealt`, or none. #1740."""
     refs = [NONE, *themes.themes()[:show]]
@@ -316,12 +333,50 @@ FEAT_ASKS = {
     "f1646": "Which kind of damage does your breath deal?",
     "f2743": "Which kind of damage does your critical hit add?",
     "f2694": "Which of these powers do you learn?",
+    # And on a theme. #2011.
+    "x7_849f0": "Which recipe do you know?",
+    "x7_876f0": "Which of these can you do?",
+    "x7_915f0": "Which animal comes with you?",
+    "x7_917f0": "Which skill do you roll twice?",
+    "x7_940f0": "Which weapon do you learn?",
+    "p15895": "Which kind of weapon do you call to your hand?",
+    "x7_917f5": "What does your second wind bring?",
+    "x7_917f10": "Which of these do you gain?",
+    "x7_876f10": "Which other one can you do?",
+    "x7_935f10": "Which kind of weapon do you hit harder with?",
+    "x7_936f10": "Which skill gets better?",
+    "x7_989f5": "Which skill do you get better at?",
 }
+
+
+def theme_offer(ref: str, who: chargen.Character, build: chargen.Build,
+                records: Iterable[str]) -> list[str]:
+    """The list for one of `chargen.OPEN_PICKS`, the usual one first."""
+    if ref == "x7_876f10":
+        return [o for o in chargen.options_for("x7_876f0")
+                if f"option:x7_876f0:{o}" not in records]
+    if ref == "x7_917f10":
+        flies = "x7_917f10a", "x7_917f10b"
+        return list(flies if "p15890" in (who.powers or ()) else flies[::-1])
+    if ref == "x7_989f5":
+        return sorted(s.lower() for s in who.skills)
+    known = sorted(chargen.trained_arms(who.line, build, who.race), key=_best_weapon)
+    if ref == "p15895":
+        shapes = {row[0] for row in conjurable_weapons()}
+        return [w.ref for w in known if w.ref in shapes]
+    mine = [chargen.PRINTED[a].group for a in who.arms if a in chargen.PRINTED]
+    held = chargen.starting_arms(who.line, build, who.race)
+    return list(dict.fromkeys(g for g in [
+        *mine, *(w.group for w in held), *(w.group for w in known)] if g))
 
 
 def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
               who: chargen.Character, build: chargen.Build) -> dict[str, tuple[str, bool]]:
-    """What each new feat's own choice is, and whether the player said so. #1950, #2122."""
+    """What each new feat's own choice is, and whether the player said so. #1950, #2122.
+
+    And each choice printed on what a theme gives. `dealt` is the records so far.
+    """
+    dealt = set(dealt)
     out: dict[str, tuple[str, bool]] = {}
     for ref in (f for f in feats if f in FEAT_ASKS):
         if ref in ANY_WEAPON:
@@ -329,6 +384,8 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
         elif ref == "f2624":
             offer = list(chargen.superiors_for(who.cls, build, who.race, who.arms,
                                                who.feats, every=True))
+        elif ref in chargen.OPEN_PICKS:
+            offer = theme_offer(ref, who, build, dealt)
         else:
             offer = list(chargen.options_for(ref))
             if offer[0] in chargen.PRINTED:
@@ -342,7 +399,11 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
         options = [Option(ref=w) for w in offer]
         question = Question(key="opens", kind=ref, prompt=FEAT_ASKS[ref],
                             options=options, default=_index_of(options, usual))
-        out[ref] = options[answer(question)].ref, question.meant
+        took = options[answer(question)].ref
+        out[ref] = took, question.meant
+        # `x7_876f10` picks from what `x7_876f0` leaves.
+        dealt = {r for r in dealt if not r.startswith(f"option:{ref}:")} | {
+            f"option:{ref}:{took}"}
     return out
 
 
@@ -553,7 +614,7 @@ def interview(
     # `race=` for the reason `Party.of` passes it: the hand now depends on
     # the pre-feat trained set, and `drivers.chargen_defaults` asserts this
     # dealer and that one produce the identical `Sheet`. #1162.
-    line = chargen.Character(cls=cls, level=level, build=build.name).line
+    line = chargen.Character(cls=cls, level=level, build=build.name, chassis=chassis).line
     said: set[str] = set()
     arms = ask_arms(answer, line, build, race, said)
 
@@ -581,6 +642,7 @@ def interview(
     hand = chargen.dealt_hand(seed, cls, level, build, who_chassis=chassis,
                               race=race, choose=_pick_the_power, arms=arms,
                               theme=theme, trained=before, pinned=tuple(inside))
+    hand = ask_first_card(answer, theme, hand)
 
     # **And the ability array, which is `#793`'s item (3) and the SEVENTH
     # thing this function has had to be taught rather than inherit.**
@@ -617,7 +679,7 @@ def interview(
         chose[took] = value
         left = [a for a in left if a.value != took]
     like = chargen.Character(cls, level, build=build.name, race=race,
-                             scores=chose, race_up=race_up)
+                             chassis=chassis, scores=chose, race_up=race_up)
 
     # -- feats -------------------------------------------------------------
     meant_feats: list[str] = []
@@ -765,11 +827,16 @@ def interview(
         hold(arm.ref)
     dealt_forks = forks()
     asks = chargen.Character(cls, level, build=build.name, race=race, chassis=chassis,
-                             arms=tuple(arms), feats=taken)
-    for ref, (took, meant) in ask_feats(answer, taken, dealt_forks, asks, build).items():
+                             arms=tuple(arms), feats=taken, powers=kept,
+                             skills=tuple(trained), theme=theme)
+    asks = train(asks, answer, seed=seed, due=themes.lessons(theme, kept))
+    trained = sorted(asks.skills)
+    records |= set(asks.choices_pinned)
+    for ref, (took, meant) in ask_feats(
+            answer, [*taken, *kept], dealt_forks, asks, build).items():
         if meant:
             records.add(f"option:{ref}:{took}")
-            if took in chargen.PRINTED:
+            if took in chargen.PRINTED and ref != "p15895":
                 hold(took)
     picked = sorted(forks(tuple(records)) | records
                     | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg))
@@ -790,15 +857,22 @@ def dealt(cls: str, *, level: int = 1, seed: int = 0, race: str = "",
 
 
 def train(who: chargen.Character, answer: Answerer | None, *,
-          seed: int = 0) -> chargen.Character:
-    """The skills this hero's feats train and they have not got. #2130.
+          seed: int = 0, due: Iterable[str] | None = None) -> chargen.Character:
+    """The skills this hero's feats and theme train and they have not got. #2130, #2011.
 
     With nobody to answer, only what is known without asking. What each feat gave is
     written down, so a feat traded away takes its skill along.
     """
-    for ref in chargen.skills_due(who):
-        offered, choice = chargen.skills_offered(ref)
+    paid = {c.split(":")[1] for c in who.choices_pinned if c.startswith("trained:")}
+    if due is None:
+        due = [*chargen.skills_due(who),
+               *(themes.lessons(who.theme, who.powers or ()) if who.skills else ())]
+    for ref in (r for r in due if r not in paid):
         has = {s.lower() for s in who.skills}
+        if ref in themes.TRAINS:
+            who = _theme_lesson(who, ref, answer, seed)
+            continue
+        offered, choice = chargen.skills_offered(ref)
         new = [s for s in offered if s not in has]
         if choice and new:
             if answer is None:
@@ -811,6 +885,27 @@ def train(who: chargen.Character, answer: Answerer | None, *,
             who, skills=tuple(sorted({*who.skills, *new})),
             choices_pinned=(*who.choices_pinned, *(f"trained:{ref}:{s}" for s in new or [""])))
     return who
+
+
+def _theme_lesson(who: chargen.Character, ref: str, answer: Answerer | None,
+                  seed: int) -> chargen.Character:
+    """One skill off a theme's list. With nobody to answer, the usual one."""
+    has = {s.lower() for s in who.skills}
+    pool = themes.TRAINS[ref]
+    new = [s for s in pool if s not in has]
+    if not new and ref == "x7_1021":
+        new = sorted(set(SKILLS) - has)
+    offer, prompt = ((new, "Which skill does your theme train?") if new else
+                     (list(pool), "You are trained in all of these. Which one gets better?"))
+    usual = Random(f"{seed}:{ref}:trains").choice(offer)
+    took = usual if answer is None or len(offer) == 1 else offer[answer(Question(
+        key="skill", kind=ref, prompt=prompt,
+        options=[Option(ref=s) for s in offer], default=offer.index(usual)))]
+    if new:
+        return chargen.replace(who, skills=tuple(sorted({*who.skills, took})),
+                               choices_pinned=(*who.choices_pinned, f"trained:{ref}:{took}"))
+    return chargen.replace(who, choices_pinned=(
+        *who.choices_pinned, f"trained:{ref}:", f"option:{ref}:{took}"))
 
 
 def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Character:
@@ -898,7 +993,9 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
             key=f"{seed}:{up.cls}:build-option", pinned=tuple(pinned),
             usable=chargen.superiors_for(up.cls, build, up.race, up.arms, up.feats))
 
-    for ref, (took, _) in ask_feats(answer, new, drawn(records), up, build).items():
+    gives = [p for p in up.powers if p not in sheet.powers and themes.asks(p)]
+    for ref, (took, _) in ask_feats(
+            answer, [*new, *gives], drawn(records) | records, up, build).items():
         records.add(f"option:{ref}:{took}")
     records |= drawn(records)
     up = train(chargen.replace(up, choices_pinned=tuple(records)), answer, seed=seed)

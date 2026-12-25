@@ -181,8 +181,8 @@ class Fixer:
         if one and light:
             yield {**self.now, "main": one[0], "off": light[0]}
 
-    def _shield(self, arms: list[Weapon]) -> int:
-        return chargen._shield_for(self.line, arms, self.build.free_hand)
+    def _shield(self, arms: list[Weapon], chosen: bool = False) -> int:
+        return chargen._shield_for(self.line, arms, self.build.free_hand, chosen)
 
     def weapon(self, ref: str) -> dto.HeroFixDTO | None:
         # One that is ready at once, before one that takes a draw first.
@@ -194,7 +194,8 @@ class Fixer:
             if not chosen or way == self.now:
                 continue
             arms = chargen.starting_arms(self.line, self.build, self.sheet.race, chosen)
-            shield = 0 if chargen.EMPTY_HAND in chosen else self._shield(arms)
+            shield = 0 if chargen.EMPTY_HAND in chosen else self._shield(
+                arms, chargen.LIGHT_SHIELD in chosen)
             if chargen.LIGHT_SHIELD in chosen:
                 shield = min(shield, 1)
             if not works(ref, arms, shield, self.build.counts_as, under=under):

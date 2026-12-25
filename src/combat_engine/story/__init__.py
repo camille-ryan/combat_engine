@@ -264,6 +264,9 @@ class Sheet:
     #: `choosable()` as it was before the levels a player has still to choose for. The
     #: hero has the dealer's picks until then. Empty is none owed. #2124.
     owed: dict = field(default_factory=dict)
+    #: How the player picked for the hero's paper mini to look: `api/looks.py`. No rule
+    #: and no prompt reads it. #1900.
+    looks: dict[str, str | int | bool] = field(default_factory=dict)
     #: The background this character was dealt, as a ref. Carried for the
     #: same reason `skills` is, and against the same measurement: `spawn`
     #: deals one keyed on the **fight's** seed, so the same cleric came out
@@ -779,6 +782,7 @@ class Party:
             power_swap,
             scores_for,
             superiors_for,
+            themes,
             treasure,
         )
 
@@ -866,7 +870,7 @@ class Party:
             taken = list((feats or {}).get(key, [])) or feats_for(
                 key, level, build,
                 Random(f"{seed}:{key}:{build.name}:feats"), list(hand), race,
-                skills=learnt,
+                skills=learnt, like=Character(key, level, chassis=chassis),
             )
             # The same swap `spawn` makes, and it has to happen here too: a feat
             # that hands over a card takes one back, so a hand pinned before the
@@ -982,6 +986,12 @@ class Party:
                 race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
             ))
+            if due := themes.lessons(theme, kept):
+                from combat_engine.story import maker
+
+                who = maker.train(sheets[-1].character, maker.take_default, seed=seed, due=due)
+                sheets[-1].skills = sorted(who.skills)
+                sheets[-1].choices = sorted(who.choices_pinned)
         return cls(sheets=sheets)
 
     def doomed(self) -> list[int]:
