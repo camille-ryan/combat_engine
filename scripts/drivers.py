@@ -112594,6 +112594,145 @@ def a_foe_stops_when_the_page_says_it_does(out: Result) -> None:
     out.that(not passed, "a reason that is no reason is refused", f"{passed}")
 
 
+def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
+    """A name, a comma and a kind of creature. #2228.
+
+    From one printed encounter: a dragon with a name of its own, two levels under
+    its kind, with 144 hit points. At 44 or fewer a hero who is not bloodied can
+    make it surrender: DC 20, Bluff or Intimidate, a standard action. If that
+    fails it fights on. Killing it is a win too.
+    """
+    from unittest.mock import patch
+
+    from combat_engine.db import localisation
+    from combat_engine.engine import Encounter, Ident, Side, Team
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.query import combatants, defence, is_
+    from combat_engine.engine.types import Condition, Defense
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import cast_list as cl
+    from combat_engine.story import module as mod
+    from combat_engine.story import quits as qu
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    KIND = "m491"
+    word = (localisation().get(KIND) or {}).get("name", "")
+    if not word:
+        out.skip("no names on this machine, so none can be looked up")
+        return
+    talk = {"what": "tell it that it has lost", "skills": ["bluff", "intimidate"],
+            "dc": 20, "unbloodied": True}
+    quits = {"when": [{"hp": 44}], "how": "yields", "says": "It lowers its head.",
+             "talk": talk}
+
+    def book(**over: Any) -> Any:
+        line = {"name": f"Zazz, {word}", "rank": "solo", "role": "brute",
+                "words": ["natural", "dragon"], "level": 2, "hp": 144, "quits": quits} | over
+        return mod.parse({"id": "p", "party_level": 4, "party_size": 5, "start": "a", "scenes": [
+            {"id": "a", "kind": "combat", "exits": [], "xp": 800, "foes": [line]}]}, Path("p"))
+
+    seen: dict[str, Any] = {}
+
+    def fight(m: Any, wound: int = 0, seed: int = 2, sure: int | None = None,
+              hero: int = 0) -> Any:
+        """One real fight. `wound` is what the foe has left, `sure` each skill's
+        bonus, and `hero` how hurt the party is."""
+        real = run_mod.stand
+        seen.clear()
+
+        def stand(world: Any, eids: Any, *a: Any, **k: Any) -> Any:
+            foe = next(e for e in combatants(world)
+                       if world.need(e, Side).team is Team.ENEMY)
+            health = world.need(foe, Health)
+            seen.update(ref=world.need(foe, Ident).ref, hp=health.hp, most=health.max_hp,
+                        ac=defence(world, foe, Defense.AC), world=world, foe=foe)
+            if wound:
+                health.hp = wound
+            for e in combatants(world):
+                if hero and world.need(e, Side).team is Team.PC:
+                    world.need(e, Health).hp = hero
+            return real(world, eids, *a, **k)
+
+        c = Campaign(module="p", seed=seed, scene="a",
+                     party=Party.of([*PARTY[:4], "ranger"], 4, seed=seed))
+        c.control = ["ai"] * 5
+        with patch.object(run_mod, "stand", stand), \
+                patch.object(qu.skills, "modifier", lambda *_a, **_k: sure or 0):
+            made = run_mod.step(c, m, record=False)
+        seen["yielded"] = any("lowers its head" in ln.shown for ln in made.lines)
+        return made
+
+    plain = fight(book(level=0, hp=0, quits=None))
+    kind = dict(seen)
+    out.that(kind["ref"] == KIND and kind["most"] > 144,
+             "somebody with a name of its own is the kind after the comma", f"{kind['ref']}")
+    fight(book())
+    out.that(seen["ref"] == KIND and seen["ac"] == kind["ac"] - 2
+             and seen["hp"] == seen["most"] == 144,
+             "at the page's level and hit points",
+             f"{seen['ac']} for {kind['ac']}, {seen['hp']} of {seen['most']}")
+    fight(book(level=0, hp=0, hurt=104, rank="elite"))
+    out.that(seen["ref"] == KIND and (seen["hp"], seen["most"]) == (104, kind["most"]),
+             "one that comes in hurt is the same creature, though it is priced as less",
+             f"{seen['ref']} {seen['hp']} of {seen['most']}")
+    fight(book(rank="standard"))
+    out.that(seen["ref"] != KIND, "a kind of another rank is not what the page has")
+    out.that(cl.find_by_name(f"Zazz, {word}") == "" and plain.outcome in ("won", "lost"),
+             "and the name alone still finds nobody")
+
+    won = 0
+    for seed in range(1, 5):
+        made = fight(book(), wound=44, seed=seed, sure=30)
+        won += made.outcome == "won" and seen["yielded"]
+    out.that(won == 4, "worn down, it gives up to a hero who wins the roll, and that is a "
+             "win", f"{won} of 4")
+    made = fight(book(), wound=44, sure=-30)
+    out.that(not seen["yielded"] and made.outcome in ("won", "lost"),
+             "with nobody who could, it is a fight to the end, and it does not give up "
+             "by itself", f"{made.outcome}")
+    spent: list[str] = []
+    real_spend = Encounter.spend
+
+    def spend(self: Any, eid: int, cost: Any, **k: Any) -> Any:
+        if (why := str(k.get("purpose", ""))).startswith("talk:"):
+            spent.append(f"{cost.value} {why}")
+        return real_spend(self, eid, cost, **k)
+
+    slips = 0
+    with patch.object(Encounter, "spend", spend):
+        for seed in range(1, 6):
+            made = fight(book(), wound=44, seed=seed, sure=10)
+            slips += sum("will not listen" in ln.shown for ln in made.lines)
+        tried = list(spent)
+        spent.clear()
+        fight(book(), wound=44, sure=5)
+    out.that(slips > 0 and len(tried) > slips
+             and all(t.startswith("standard ") for t in tried),
+             "a hero who fails has spent the action, and it fights on", f"{slips} of {tried}")
+    out.that(not spent, "the computer leaves it alone where it would likely fail", f"{spent}")
+    made = fight(book(quits=quits | {"when": [{"hp": 1}]}), wound=100, sure=30)
+    out.that(not any("will not listen" in ln.shown for ln in made.lines),
+             "nobody tries before it is worn down")
+    out.that(not is_(seen["world"], seen["foe"], Condition.SURRENDERED)
+             or seen["yielded"], "and it only gives up when told")
+    made = fight(book(), wound=44, sure=30, hero=5)
+    first = [ln.shown for ln in made.lines if "lowers its head" in ln.shown]
+    out.that(not first, "a hero who is bloodied is not listened to", f"{first}")
+
+    def refused(**bad: Any) -> str:
+        try:
+            book(**bad)
+        except mod.ModuleError as why:
+            return str(why)
+        return ""
+    bad = [refused(quits=quits | {"talk": t}) for t in (
+        "nicely", talk | {"skills": []}, talk | {"skills": ["shouting"]}, talk | {"dc": 0},
+        talk | {"what": ""})] + [refused(quits=quits | {"how": "runs"}), refused(hp=-1)]
+    out.that(all("talk" in w for w in bad[:6]) and "hp" in bad[6],
+             "one that could not be played is refused", f"{bad}")
+
+
 def one_that_got_away_warns_the_next_room(out: Result) -> None:
     """Somebody ran from an earlier fight, so a later one is ready. #2098.
 
@@ -197903,6 +198042,10 @@ DRIVERS = {
     "called_out": (
         a_noise_brings_out_the_next_room,
         "a noise in the night brings the creatures of the next room (#2029)",
+    ),
+    "own_name": (
+        somebody_with_a_name_is_what_the_page_says,
+        "one with a name of its own is its kind, with the page's numbers (#2228)",
     ),
     "gripped": (
         a_spirit_strikes_through_a_hero,

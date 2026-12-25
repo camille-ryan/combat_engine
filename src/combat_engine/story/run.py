@@ -1384,6 +1384,8 @@ def _fight(
             aiding.go(world, actor)
         if gripped is not None:
             gripped.go(world, actor)
+        if quitting.listens and world.need(actor, Side).team is Team.PC:
+            quitting.talk(encounter, actor, seat)
         if not quitting.go(actor):
             part = world.get(actor, Part)
             if working is not None and part is not None:
