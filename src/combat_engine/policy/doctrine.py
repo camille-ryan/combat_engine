@@ -228,7 +228,7 @@ from itertools import pairwise
 from typing import Any
 
 from combat_engine.engine.actions import Action
-from combat_engine.engine.components import Budget, Health, Movement, Position, Side
+from combat_engine.engine.components import Barrier, Budget, Health, Movement, Position, Side
 from combat_engine.engine.dsl import candidates, get, keywords_of, pick_targets
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
@@ -780,6 +780,25 @@ def aimed_at_the_standing(world: Any, actor: int, action: Action) -> Action:
     n = len(action.targets)
     got = pick_targets(world, pool, replace(p.target, count=max(n, p.target.count)))[:n]
     return replace(action, targets=tuple(got)) if got else action
+
+
+def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
+    """An attack on nothing but a gate or a wall that is not worth making. #2221.
+
+    That is any attack on one that stands on the actor's own side, and a daily attack on
+    any: a gate gives way to at-will blows as well, and the daily is gone until tomorrow.
+    """
+    if action.kind not in ("power", "charge") or not action.targets:
+        return False
+    if any(world.get(t, Barrier) is None for t in action.targets):
+        return False
+    if action.kind == "power" and not (
+            _is_attack(action.ref) or T.row_damage(world, actor, action.ref) > 0):
+        return False
+    if set(enemies(world, actor)).isdisjoint(action.targets):
+        return True
+    p = get(action.ref) if action.ref else None
+    return p is not None and p.usage is Usage.DAILY
 
 
 def inert(world: Any, actor: int, ref: str) -> bool:
@@ -2694,6 +2713,7 @@ class DoctrinePolicy:
         spared = [a for a in usable
                   if not _hits_a_downed_ally(world, encounter, actor, a)]
         usable = spared or usable
+        usable = [a for a in usable if not wasted_on_a_gate(world, actor, a)] or usable
         if mindless(world, actor):
             usable = nearest_only(world, actor, usable)
         # **An exact tie goes to the option that advances the turn.** #796.
