@@ -271,6 +271,7 @@ def main() -> int:
         # counted anywhere from 40 to 48 checks. A count that moves hides
         # both a skip and a failure -- one run in five failed here and the
         # next one passed, which is worse than either answer.
+        _check_top_bar(page, check)
         _restart(page, START_SEED, served)
         _play(page, check, problems, served, calls)
 
@@ -2909,7 +2910,7 @@ ANIM_SEED = 4
 #: cannot show going wrong.
 DICE_SEED = 14
 #: A trap goes off in its first turns: an attack with no mini behind it.
-SPRUNG_SEED = 1
+SPRUNG_SEED = 2
 
 
 def _set_speed(page, name: str) -> None:  # noqa: ANN001
@@ -3823,6 +3824,12 @@ def _point_until(page, wanted: set[str]):  # noqa: ANN001, ANN202
     return None
 
 
+def _check_top_bar(page, check: Checks) -> None:  # noqa: ANN001
+    """The settings button is an icon and no wider: a panel elsewhere once shared its class."""
+    wide = page.locator("#settings-btn").bounding_box()["width"]
+    check.that(0 < wide < 45, "the settings button is as small as its icon", f"{wide:.0f} px")
+
+
 def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """Pick a hero's clothes and see the mini on the table change. #1878."""
     _restart(page, START_SEED, served)
@@ -4629,7 +4636,9 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         check.skip("a creature's turn is walked out on the table, not jumped",
                    "nobody moved in four turns")
     told = page.locator("#log .narration").all_inner_texts()
-    opening = next((i for i, line in enumerate(told) if line.endswith(" turn")), len(told))
+    # A turn's line may go on to say what ends with it.
+    opening = next((i for i, line in enumerate(told)
+                    if re.match(r"[^,:]+'s turn(,|$)", line)), len(told))
     check.that(0 < opening < 10, "the log opens with what happened, not a list of traits",
                f"{opening} lines before the first turn: {told[:4]}")
     if sprung:

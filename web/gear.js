@@ -11,7 +11,7 @@ import { clear, div, refusal } from "./dom.js";
 
 const box = document.createElement("dialog");
 box.id = "gear";
-box.className = "gear";
+box.className = "gear-box";
 document.body.append(box);
 box.addEventListener("click", (ev) => { if (ev.target === box) box.close(); });
 

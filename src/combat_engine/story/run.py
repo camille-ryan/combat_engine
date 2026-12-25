@@ -4113,7 +4113,7 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step,
         if f.gp:
             continue
         for _ in range(f.count):
-            ref = treasure.item_named(f.what)
+            ref = named = treasure.item_named(f.what)
             swapped, rung = f.what and not ref, f.level
             if not f.what and (got := wear.choose(campaign.party, f, draw)):
                 ref, rung = got
@@ -4139,7 +4139,9 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step,
                     f"item, so nobody carries it: {f.what}.")
                 continue
             level, cost = treasure.price(ref, rung)
-            campaign.found += cost
+            # What the page left open counts at the page's level, as it does before
+            # it is found and while it waits to be picked.
+            campaign.found += cost if named else treasure.market_price(f.level)
             slot, use = _find(campaign, ref, level or f.level, min(
                 range(len(sheets)),
                 key=lambda n: (sum(sheets[n].carried.values()), n)))
