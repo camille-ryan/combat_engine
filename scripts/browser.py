@@ -1646,9 +1646,14 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and page.locator("#next").is_disabled(),
                "and with one it is, once", str([s.cls for s in who]))
 
-    # And the hero fights on the table, picked by the group's name. #2147.
+    # And the hero fights on the table, picked by the group's name. #2147. The fight the
+    # page opens with is held back until then, and may not take its place. #2159.
+    late: list = []
+    begins = re.compile(r"/api/encounter$")
+    page.route(begins, lambda route: late.append(route) if not late else route.fallback())
     page.goto(base)
     page.wait_for_selector("#group-field:visible", timeout=30000)
+    _became(page, lambda: bool(late))
     check.that(page.locator("#level").is_visible() and page.locator("#group").input_value() == "",
                "a fight is with new heroes unless a group is picked")
     page.select_option("#group", group)
@@ -1656,6 +1661,10 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "a saved group brings its own heroes and level, so nobody asks for them")
     page.click("#restart")
     page.wait_for_selector("#order .unit.side-pc >> text=Wizard", timeout=60000)
+    with page.expect_response(begins):
+        late[0].continue_()
+    page.unroute(begins)
+    page.wait_for_timeout(500)
     ours = [x.split("\n") for x in page.locator("#order .unit.side-pc").all_inner_texts()]
     check.that(ours == [["Wren", "Wizard"]],
                "and the hero just made is on the table, by name and class", str(ours))

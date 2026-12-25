@@ -83,6 +83,8 @@ const END_TURN = "end";
 
 let state = null;
 let stream = null;
+// Counts the fights asked for, so that an answer to an older one is dropped. #2159.
+let starts = 0;
 let lastSeq = -1;
 let lastNarration = -1;
 let shownRound = null;
@@ -1679,9 +1681,13 @@ async function readGroups() {
 /** Open one encounter — a standalone fight, or one leg of a day. */
 async function openEncounter(encounterId) {
   say("Loading the encounter…");
+  const mine = ++starts;
   try {
-    state = await getJSON(`/api/encounter/${encounterId}`);
+    const fresh = await getJSON(`/api/encounter/${encounterId}`);
+    if (mine !== starts) return;
+    state = fresh;
   } catch (e) {
+    if (mine !== starts) return;
     say(`Could not read the encounter: ${e.message}`, "bad");
     return;
   }
@@ -1700,6 +1706,7 @@ async function openEncounter(encounterId) {
 
 /** `again` is the fight a restart ended: the same one, from its first turn. */
 async function start(again = null) {
+  const mine = ++starts;
   if (stream) {
     stream.close();
     stream = null;
@@ -1709,8 +1716,11 @@ async function start(again = null) {
   if (cfg.dayOn.checked) {
     say("Building the day…");
     try {
-      day = await postJSON("/api/day", dayBody());
+      const fresh = await postJSON("/api/day", dayBody());
+      if (mine !== starts) return;
+      day = fresh;
     } catch (e) {
+      if (mine !== starts) return;
       day = null;
       renderDay();
       say(`Could not start a day: ${e.message}`, "bad");
@@ -1724,8 +1734,11 @@ async function start(again = null) {
   renderDay();
   say("Starting encounter…");
   try {
-    state = await postJSON("/api/encounter", { ...encounterBody(), ...again });
+    const fresh = await postJSON("/api/encounter", { ...encounterBody(), ...again });
+    if (mine !== starts) return;
+    state = fresh;
   } catch (e) {
+    if (mine !== starts) return;
     say(`Could not start an encounter: ${e.message}`, "bad");
     return;
   }
