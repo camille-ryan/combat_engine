@@ -3326,6 +3326,9 @@ AURA_SEED = 7
 #: do not leave the skip standing.
 START_SEED = 4
 
+#: A hero whose shift can be paid for by the move action or by a minor one. #2172.
+PRICES_SEED = 6
+
 
 def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa: ANN001
     """Start a fresh fight from the page's own form, on a known seed.
@@ -3870,6 +3873,7 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     _check_bar_unnamed(page, check, state)
     _check_weapons(page, check, served)
     _check_second_move(page, check, served)
+    _check_two_prices(page, check, served)
     _check_plain_words(page, check, served)
     _check_bar_waits(page, check, served)
     page.locator("#show-list").check()
@@ -4024,6 +4028,41 @@ def _check_second_move(page, check: Checks, served: list[dict]) -> None:  # noqa
     check.that(go() and _became(page, lambda: {"move", "standard"} <= set(
                    served[-1]["economy"]["spent"])),
                "and then both are spent", f"{served[-1]['economy']}")
+
+
+def _check_two_prices(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """What two actions could pay for asks which, and spends no other. #2172."""
+    _restart(page, PRICES_SEED, served)
+    s = served[-1]
+    shifts: dict[str, set[str]] = {}
+    for o in s["options"]:
+        if o["kind"] == "shift":
+            shifts.setdefault("{},{}".format(*o["dest"]), set()).add(o["pays"])
+    twice = {at for at, pays in shifts.items() if pays == {"move", "minor"}}
+    if not twice:
+        check.skip("a shift two actions could pay for", "pick another PRICES_SEED")
+        return
+    shift = page.locator('#bar .bar-icon[aria-label="Shift"]')
+    tray = {name: where for where, name, _ in _bar_icons(page)}.get("Shift")
+    if tray:
+        page.locator(f'#bar .bar-open[data-tray="{tray}"]').click()
+    shift.click()
+    spot = _point_until(page, twice)
+    if spot:
+        page.mouse.click(spot[0], spot[1])
+    asked = page.locator("#bar .bar-choice")
+    _became(page, lambda: asked.count() == 2)
+    says = asked.all_inner_texts()
+    check.that(page.locator("#bar .bar-prompt").count() == 1
+               and page.locator("#bar .bar-prompt").inner_text() == "Which action pays for it?"
+               and sorted(t.split(", ")[-1] for t in says) == ["minor action", "move action"]
+               and not served[-1]["economy"]["spent"],
+               "a shift that two actions could pay for asks which", f"{says}")
+    if len(says) != 2:
+        return
+    asked.filter(has_text="minor action").click()
+    check.that(_became(page, lambda: served[-1]["economy"]["spent"] == ["minor"], 15000),
+               "and only the one picked is spent", f"{served[-1]['economy']}")
 
 
 def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN001
