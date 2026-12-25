@@ -198,6 +198,7 @@ def sell_rare(campaign: Campaign, module: Module, slot: int, ref: str, dealer: s
     ident = 1 + max((c["id"] for c in campaign.consigned), default=0)
     roll = Random(f"{campaign.seed}:{ref}:{campaign.rests}:{ident}")
     offers = _hammer(full, roll) if way == "auction" else []
+    sheet.consigned.append(ident)
     campaign.consigned.append({
         "way": way, "bids": offers, "least": least,
         "id": ident, "ref": ref, "who": _name(campaign, slot), "dealer": dealer,
@@ -220,7 +221,7 @@ def out_for_sale(campaign: Campaign) -> list[dict]:
         held = campaign.rests >= one["night"]
         hidden = one["way"] == "auction" and not held
         out.append({
-            "id": one["id"], "ref": one["ref"], "slot": _slot(campaign, one["who"]),
+            "id": one["id"], "ref": one["ref"], "slot": _slot(campaign, one),
             "who": one["who"], "plus": one["held"].get("plus", 0), "way": one["way"],
             "dealer": one["dealer"], "place": one["place"], "least": one["least"],
             "gold": 0 if hidden else one["gold"], "bids": [] if hidden else one["bids"],
@@ -235,11 +236,11 @@ def _short(one: dict) -> bool:
 
 def _back(campaign: Campaign, one: dict) -> None:
     """It goes back in its hero's pack, or in the first one's if they are gone."""
-    sheet = campaign.party.sheets[_slot(campaign, one["who"]) or 0]
+    sheet = campaign.party.sheets[_slot(campaign, one) or 0]
     if one["ref"] not in sheet.carried:
         sheet.packed[one["ref"]] = one["held"]
     sheet.carried[one["ref"]] = sheet.carried.get(one["ref"], 0) + 1
-    campaign.consigned.remove(one)
+    _done(campaign, one)
 
 
 def ask_back(campaign: Campaign, module: Module, ident: int) -> str:
@@ -255,9 +256,18 @@ def ask_back(campaign: Campaign, module: Module, ident: int) -> str:
     return ""
 
 
-def _slot(campaign: Campaign, who: str) -> int | None:
-    return next((i for i in range(len(campaign.party.sheets))
-                 if _name(campaign, i) == who), None)
+def _slot(campaign: Campaign, one: dict) -> int | None:
+    """Whose it is, if they are still in the party."""
+    return next((i for i, sheet in enumerate(campaign.party.sheets)
+                 if one["id"] in sheet.consigned), None)
+
+
+def _done(campaign: Campaign, one: dict) -> None:
+    """It is with nobody any more. A dead hero's sheet forgets it too: ids come back."""
+    campaign.consigned.remove(one)
+    for sheet in (*campaign.party.sheets, *(d.sheet for d in campaign.dead)):
+        if one["id"] in sheet.consigned:
+            sheet.consigned.remove(one["id"])
 
 
 #: What an item is called when nobody has its name.
@@ -287,12 +297,12 @@ def settle(campaign: Campaign, module: Module, say: Callable[[Line], None]) -> N
                       f"would have left {one['who']} {one['gold']:,} gold, and that is "
                       "too little."))
             continue
-        campaign.consigned.remove(one)
-        slot = _slot(campaign, one["who"])
+        slot = _slot(campaign, one)
+        _done(campaign, one)
         for n, sheet in enumerate(sheets if slot is None else [sheets[slot]]):
             among = len(sheets) if slot is None else 1
             sheet.coins += one["gold"] // among + (n < one["gold"] % among)
-        whose = one["who"] if slot is not None else "the party"
+        whose = _name(campaign, slot) if slot is not None else "the party"
         say(_told(f"Sold: {one['ref']} for {one['gold']} to {whose}.", one["ref"],
                   f"{one['dealer']} has sold {_THING}"
                   f"{' at auction' if one['bids'] else ''}. {whose[:1].upper()}{whose[1:]} "
