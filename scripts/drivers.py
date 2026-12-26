@@ -105628,7 +105628,8 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
                              {"name": "an iron statue", "says": "A statue.", "when": ["start"],
                               "size": 1, "beside": 1, "damage": "1",
                               "position": "everywhere"}]}]}))
-        story = wire.start(str(path), seed=5)
+        # A seed at which the fight lasts until the player has a turn.
+        story = wire.start(str(path), seed=8)
         story.by_hand_fights = True
         wire.advance(story)
         asked = story.gate.question
@@ -144918,7 +144919,8 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
     )
 
     # -- through a whole fight ---------------------------------------------
-    def play(foes: list[dict], seed: int = 7, hp: int = 0) -> tuple:
+    # A seed whose fight outlasts the first wave; at 7 it is won in one round.
+    def play(foes: list[dict], seed: int = 10, hp: int = 0) -> tuple:
         built = mod.parse(
             {"id": "probe", "party_level": 2, "party_size": 4,
              "start": "wave",
