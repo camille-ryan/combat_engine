@@ -1012,6 +1012,10 @@ def _named_traps(out: Dressed, scene: Scene) -> list[str]:
         ref = find_trap(spec.name)
         if ref and named_trap(ref):
             refs += [ref] * spec.count
+            if spec.awake:
+                out.awake.add(ref)
+            if spec.spares_foes:
+                out.spares.add(ref)
         else:
             out.notes.append(
                 f"{scene.id}: the page lists {spec.count}x {spec.name}, and "

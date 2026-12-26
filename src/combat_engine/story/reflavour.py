@@ -515,6 +515,9 @@ class Dressed:
     #: The traps the page names, by ref, one entry per trap. When a scene names
     #: any, `traps` is 0: it gets these and no drawn ones. #2002.
     armed: list[str] = field(default_factory=list)
+    #: Which of `armed` act from round one, and which leave the foes alone. #2250.
+    awake: set[str] = field(default_factory=set)
+    spares: set[str] = field(default_factory=set)
     #: What an **in-combat challenge** took out of the opposition's budget,
     #: in XP. DMG2: *"it effectively replaces one or more monsters in the
     #: encounter. (In terms of XP, it's worth a number of monsters of its

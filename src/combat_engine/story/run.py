@@ -933,7 +933,8 @@ def _fight(
         step.transcript = str(written.path)
 
     if dressed.armed:
-        lay_named(world, dressed.armed, board_seed)
+        lay_named(world, dressed.armed, board_seed, awake=frozenset(dressed.awake),
+                  spares=frozenset(dressed.spares))
 
     encounter = Encounter(world)
     policy: Policy = DoctrinePolicy()

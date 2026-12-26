@@ -156616,10 +156616,11 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
     """
     from copy import copy
     from pathlib import Path
+    from unittest import mock
 
     from combat_engine.content.terrain import lay_named
-    from combat_engine.engine.components import Position, Trap
-    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.components import Ident, Initiative, Position, Trap
+    from combat_engine.engine.events import RoundStart, TurnStart
     from combat_engine.engine.turns import Encounter
     from combat_engine.story import cast_list, field_encounter, intake, xp
     from combat_engine.story import module as mod
@@ -156711,6 +156712,39 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
              f"{ahead}")
     out.that(all(e in had for _, _, order, had in went for e in order[:1]),
              "and nobody at the head of the order is passed over")
+
+    # The same two, said by the scene and read off its board as round 1 opens. #2250.
+    boards: list[Any] = []
+
+    def laid(world: Any, refs: Any, seed: int, **say: Any) -> None:
+        lay_named(world, refs, seed, **say)
+        world.bus.on(RoundStart, lambda _ev: boards.append({
+            (world.need(e, Ident).ref, world.get(e, Initiative) is not None,
+             trap.spares_foes) for e, trap in world.each(Trap)}), once=True)
+
+    seen = []
+    for say in ({}, {"awake": True}, {"spares_foes": True},
+                {"awake": True, "spares_foes": True}):
+        with mock.patch.object(run_mod, "lay_named", laid):
+            step, *_ = played([{"name": waits, "count": 2, **say}, {"name": good}])
+        seen.append(boards[-1] == {(waits, "awake" in say, "spares_foes" in say),
+                                   (good, False, False)} and len(step.armed) == 3)
+    out.that(seen == [True] * 4,
+             "a scene says which of its traps are awake from the start, and which spare "
+             "its foes", f"{seen}")
+    wrong = []
+    for traps in ([{"name": waits, "awake": 1}], [{"name": waits, "spares_foes": "yes"}],
+                  [{"name": waits, "awake": True}, {"name": waits}]):
+        try:
+            mod.parse(raw(traps), Path("<driver>"))
+            wrong.append("")
+        except mod.ModuleError as err:
+            wrong.append(str(err))
+    out.that("true or false" in wrong[0] and "true or false" in wrong[1]
+             and "listed twice" in wrong[2]
+             and len(mod.parse(raw([{"name": waits, "awake": True}] * 2),
+                               Path("<driver>")).scene("fight").traps) == 2,
+             "and one that says it two ways is refused", f"{wrong}")
 
     made = field_encounter(5, 5, enemies=plain.enemies, traps=0)
     lay_named(made.world, [good] * 24, 5)

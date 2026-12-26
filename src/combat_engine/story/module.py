@@ -342,6 +342,10 @@ class TrapSpec:
 
     name: str = ""
     count: int = 1
+    #: It takes its turns from round one, and waits for nobody to set it off. #2250.
+    awake: bool = False
+    #: It neither hurts the scene's foes nor is set off by them.
+    spares_foes: bool = False
 
 
 #: What can bring a line of foes in, besides a round (`at`). #2015.
@@ -2689,9 +2693,14 @@ def _as_trap(raw: Any, where: str, problems: list[str]) -> TrapSpec:
         problems.append(
             f"{where}: a trap's count must be a positive integer, got {count!r}")
         count = 1
-    if left := sorted(set(raw) - {"name", "count"}):
+    if left := sorted(set(raw) - {"name", "count", "awake", "spares_foes"}):
         problems.append(f"{where}: a trap has no {', '.join(left)}")
-    return TrapSpec(name=str(raw["name"]).strip(), count=count)
+    for key in ("awake", "spares_foes"):
+        if not isinstance(raw.get(key, False), bool):
+            problems.append(f"{where}: a trap's {key} is true or false, got {raw[key]!r}")
+    return TrapSpec(name=str(raw["name"]).strip(), count=count,
+                    awake=raw.get("awake") is True,
+                    spares_foes=raw.get("spares_foes") is True)
 
 
 def _as_quest(raw: Any, where: str, problems: list[str]) -> Quest | None:
@@ -3790,6 +3799,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         problems.append(
             f"{where}: every foe waits on `when`, so the fight never starts")
     armed = tuple(_as_trap(t, where, problems) for t in raw.get("traps", ()))
+    wishes = {(t.name.casefold(), t.awake, t.spares_foes) for t in armed}
+    if len(wishes) > len({name for name, *_ in wishes}):
+        problems.append(f"{where}: one trap is listed twice, awake or sparing the foes "
+                        "in one line and not in the other")
     if armed and kind != "combat":
         problems.append(
             f"{where}: a {kind} scene lists traps, but only a combat scene "
