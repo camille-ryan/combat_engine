@@ -181511,7 +181511,7 @@ def a_destruction_nothing_answers(out: Result) -> None:
     # all four green. Staged with a real undead minion next to the
     # wielder, which is what the printed clause is about.
     from combat_engine.content import loader
-    from combat_engine.engine.components import Position
+    from combat_engine.engine.components import Gear, Position
     from combat_engine.engine.events import Hit
     from combat_engine.engine.query import alive, is_minion, kinds_of
 
@@ -181531,8 +181531,13 @@ def a_destruction_nothing_answers(out: Result) -> None:
     )
     flags: list[object] = []
     board.bus.on(Dropped, lambda ev: flags.append(getattr(ev, "silent", None)))
-    board.bus.emit(Hit(attacker=wielder, target=minion,
-                       power="drivers:atk", critical=False))
+    # The row pays for this weapon's own blows, so the hit says what swung. #2284.
+    board.bus.emit(Hit(attacker=wielder, target=minion, power="drivers:atk", critical=False))
+    out.that(alive(board, minion) and not flags,
+             "a hit that no weapon made leaves it standing", f"silent flags {flags}")
+    ours = next((w.ref for w in board.need(wielder, Gear).weapons if w.item == "i3142"), "")
+    board.bus.emit(Hit(attacker=wielder, target=minion, power="drivers:atk", critical=False,
+                       ctx={"weapon": ours}))
     out.that(
         not alive(board, minion) and flags == [True],
         "`i3142x1` destroys it and the death it announces is SILENT --"
