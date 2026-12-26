@@ -153,6 +153,10 @@ EXTRAS = (
            "dangers": [{"name": "the burning floor", "says": "The floor is on fire.",
                         "when": ["enter"], "follows": "the miller", "damage": "1d6",
                         "near": 1, "quenched": True, "spares": ["foes"]}]}),
+    Extra("combat", "Water on one side of the room that reaches the middle, in one piece: "
+          "`inward`.",
+          {"dangers": [{"name": "the lake", "says": "Black water fills the east side.",
+                        "position": "east", "inward": True, "slow": "water"}]}),
     Extra("combat", "Oil is harmless until it is `lit` by that sort of damage. A river that "
           "carries you may go over a waterfall: `falls` is what that does.",
           {"dangers": [{"name": "an oil pool", "says": "Oil lies on the floor.",
@@ -233,6 +237,13 @@ EXTRAS = (
           "`told`.",
           {"warned": {"by": ["guard-room"], "readiness": "alert"},
            "ambush": {"dc": 15, "told": True}}),
+    Extra("combat", "The page says what happens to heroes who run from this fight, or are "
+          "caught. `stays`: the foes don't follow. `taken` is `prisoner`, `eaten`, `raised` "
+          "or `dead`. `says` is read as they get away.",
+          {"leaving": {"stays": True, "taken": "prisoner",
+                       "says": "Nobody comes after you. Somebody laughs."}}),
+    Extra("combat", "Nobody can leave this fight, and why. It is read to the players.",
+          {"leaving": {"shut": "The door has fallen shut behind you."}}),
     Extra("combat", "The page's own ending, if nobody lives through this.",
           {"if_wiped": "By spring the village has a new lord."}),
     Extra("foe", "It runs or gives up. The first of `when` that is so: `bloodied`, `hp`, "

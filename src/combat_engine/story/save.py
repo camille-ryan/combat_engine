@@ -40,6 +40,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from random import Random
+from typing import Any
 
 from combat_engine import chargen
 from combat_engine.chargen import themes
@@ -47,6 +48,7 @@ from combat_engine.db import ROOT
 
 from . import Party, Sheet
 from . import graph as graph_mod
+from .away import Caught
 from .raising import Dead
 
 #: Bumped whenever a field is removed or changes meaning. Adding one does not
@@ -449,6 +451,10 @@ class Campaign:
     visit: dict = field(default_factory=dict)
     #: Heroes who are dead for good, and might be brought back. #2201.
     dead: list[Dead] = field(default_factory=list)
+    #: Heroes the foes have, since the party ran from a fight; and which fights those
+    #: were, by scene id. `away.py`.
+    caught: list[Caught] = field(default_factory=list)
+    left: list[str] = field(default_factory=list)
     spread: int = 2
     #: Party indices already told they have enough XP, so the line is said
     #: once rather than every scene from then on. Indices and not sheets,
@@ -594,6 +600,17 @@ def _sheet(raw: dict) -> Sheet:
     return sheet
 
 
+def _dead(raw: dict) -> Dead:
+    kept: dict[str, Any] = {**raw, "sheet": _sheet(raw["sheet"]),
+                            "who": Persona(**raw["who"])}
+    return Dead(**kept)
+
+
+def _caught(raw: dict) -> Caught:
+    kept: dict[str, Any] = {**raw, "one": _dead(raw["one"])}
+    return Caught(**kept)
+
+
 def _catch_up(sheet: Sheet) -> None:
     """Give a saved hero what was written after they passed its level."""
     from .maker import train
@@ -678,6 +695,8 @@ def to_dict(campaign: Campaign) -> dict:
         "consigned": [dict(c) for c in campaign.consigned],
         "visit": copy.deepcopy(campaign.visit),
         "dead": [asdict(d) for d in campaign.dead],
+        "caught": [asdict(c) for c in campaign.caught],
+        "left": list(campaign.left),
         "spread": campaign.spread,
         "told": graph_mod.to_dict(campaign.told),
     }
@@ -800,9 +819,9 @@ def from_dict(raw: dict) -> Campaign:
         picks=[dict(p) for p in raw.get("picks", ())],
         consigned=[dict(c) for c in raw.get("consigned", ())],
         visit=copy.deepcopy(raw.get("visit", {})),
-        dead=[Dead(sheet=_sheet(d["sheet"]), who=Persona(**d["who"]), name=d["name"],
-                   control=d["control"], slot=d["slot"], place=d["place"],
-                   night=d["night"], left=d["left"]) for d in raw.get("dead", ())],
+        dead=[_dead(d) for d in raw.get("dead", ())],
+        caught=[_caught(c) for c in raw.get("caught", ())],
+        left=[str(s) for s in raw.get("left", ())],
         spread=int(raw.get("spread", 2) or 2),
     )
 

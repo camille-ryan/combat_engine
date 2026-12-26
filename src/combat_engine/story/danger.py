@@ -78,6 +78,8 @@ class Danger:
     when: tuple[str, ...]
     #: One of `objective.POSITIONS`, or `EVERYWHERE`: with a `size`, anywhere.
     position: str = "centre"
+    #: From that side on to the middle of the floor, in one piece. #2273.
+    inward: bool = False
     #: Squares on a side. 0 is all of `position`.
     size: int = 0
     count: int = 1
@@ -132,7 +134,7 @@ class Danger:
 
 _WORDS = ("name", "says", "position", "against", "damage", "type", "until", "follows",
           "skill", "toward", "falls", "lit", "slow")
-_FLAGS = ("half", "prone", "once", "hidden", "quenched", "smokes")
+_FLAGS = ("half", "prone", "once", "hidden", "quenched", "smokes", "inward")
 _COUNTS = ("size", "count", "beside", "ongoing", "push", "near",
            "dc", "drift")
 _LISTS = ("when", "leaves", "spares")
@@ -245,9 +247,20 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
             "start, and nothing here puts it out")
     if made.slow and (made.hidden or made.lit or made.follows):
         bad("slow ground is seen from the start and stays where it is")
+    if made.inward and made.position not in WAYS:
+        bad(f"'inward' goes from a side of the floor: {', '.join(WAYS)}")
     if made.hidden and made.smokes:
         bad("a hidden one cannot smoke")
     return made if len(problems) == before else None
+
+
+def _inward(world: World, side: str) -> frozenset[tuple[int, int]]:
+    """From that side of the floor to the far edge of its middle, as wide as that."""
+    middle, dx, dy = area(world, "centre"), *WAYS[side]
+    wide, high = world.grid.width, world.grid.height
+    return frozenset((x + dx * n, y + dy * n) for x, y in middle
+                     for n in range(max(wide, high))
+                     if 0 <= x + dx * n < wide and 0 <= y + dy * n < high)
 
 
 def _spots(world: World, danger: Danger, pick: Random,
@@ -261,6 +274,8 @@ def _spots(world: World, danger: Danger, pick: Random,
     room = floor if danger.position == EVERYWHERE else frozenset(
         sq for sq in floor if strip <= sq[1] < strip + BAND
     ) if danger.position == MIDDLE else area(world, danger.position) & floor
+    if danger.inward:
+        room |= _inward(world, danger.position) & floor
     if danger.drift or (danger.slow and danger.position != EVERYWHERE):
         # A party comes to a river on its bank or its bridge. #2227.
         room -= spread({sq for eid in combatants(world)

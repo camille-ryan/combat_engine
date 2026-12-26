@@ -64,6 +64,8 @@ from combat_engine.story.journey import GOING
 from . import doors as doors_mod
 from .aid import Aid
 from .aid import read as read_aid
+from .away import Leaving
+from .away import read as read_leaving
 from .bars import Bars
 from .bars import read as read_bars
 from .cure import Healer
@@ -1869,6 +1871,8 @@ class Scene:
     #: Who can cure a disease here or raise the dead, just before this scene and just
     #: after. `cure.py`, `raising.py`.
     healer: Healer | None = None
+    #: What happens to a party that runs from this fight, where the page says. `away.py`.
+    leaving: Leaving | None = None
     #: Things in this fight a character can work on with a skill --
     #: a lock, a wall, a pit. **Combat only**, and refused on every
     #: other kind: nothing outside a fight spends the action they
@@ -4230,6 +4234,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if shop and kind not in ("roleplay", "rest"):
         problems.append(f"{where}: a shop goes on a roleplay or a rest scene, "
                         f"not a {kind}")
+    leaving = read_leaving(raw["leaving"], where, problems) if "leaving" in raw else None
+    if leaving and kind != "combat":
+        problems.append(f"{where}: 'leaving' goes on a fight, not a {kind}")
     healer = read_healer(raw["healer"], where, problems) if raw.get("healer") else None
     if healer and kind not in ("roleplay", "rest"):
         problems.append(f"{where}: a healer goes on a roleplay or a rest scene, "
@@ -4392,6 +4399,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         features=tuple(features),
         dangers=dangers,
         rite=rite, bars=bars, sway=sway, aid=aid, quake=quake, shop=shop, healer=healer,
+        leaving=leaving,
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,
