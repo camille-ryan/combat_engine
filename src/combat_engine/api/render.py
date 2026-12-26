@@ -1752,11 +1752,14 @@ def narrate_span(session: Session, events: list[Event],
     damage: dict[int, int] = {}
     less: dict[int, list[str]] = {}
     # The dangerous floor that did it, or "" for anybody else.
-    by: dict[int, set[str]] = {}
+    by: dict[int, list[str]] = {}
     shoved, far = (0, "", ""), 0
     # How many lines about something ending come last. A roll and what came of it stay
     # together, and what the roll used up is told after both.
     ended = 0
+    # What a save ends is told right after it, and says what the save was against.
+    over = {(e.actor, e.what) for e in events
+            if isinstance(e, EffectExpired) and e.why == "saved"}
 
     def result(said: str) -> None:
         lines.insert(len(lines) - ended, said)
@@ -1802,7 +1805,8 @@ def narrate_span(session: Session, events: list[Event],
                 floor = f"ongoing {'damage' if lasting[1] == 'untyped' else lasting[1]}"
             elif floor not in session.dangers:
                 floor = ""
-            by.setdefault(d["target"], set()).add(floor)
+            if floor not in by.setdefault(d["target"], []):
+                by[d["target"]].append(floor)
         elif kind in ("Healed", "TempHP") and d["amount"] and not d.get("swallowed"):
             verb = "heals" if kind == "Healed" else "gains"
             what = "" if kind == "Healed" else f" temporary hit {_points(d['amount'])}"
@@ -1831,10 +1835,13 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "Died" and d["actor"] not in wire.built:
             lines.append(f"{_name(session, d['actor'])} dies")
         elif kind == "SavingThrow":
-            lines.append(
-                f"{_name(session, d['actor'])} "
-                + ("saves" if d["saved"] else f"fails a save ({d['natural']})")
-            )
+            who, what = _name(session, d["actor"]), _effect_name(session, d["against"])
+            if not d["saved"]:
+                lines.append(f"{who} fails a save against {what} ({d['natural']})")
+            elif (d["actor"], d["against"]) not in over:
+                lines.append(f"{who} saves against {what}")
+            elif f"{who}: {what} ends" not in lines:
+                lines.append(f"{who} saves")
         # An aura goes where its owner goes: how many squares it has says nothing.
         elif kind == "ZoneCreated" and d["label"] not in session.dangers and not (
                 (zone := session.world.get(d["zone"], Zone)) is not None and zone.aura):
@@ -1847,7 +1854,8 @@ def narrate_span(session: Session, events: list[Event],
         elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
               and not _SLOW.search(d["what"])):
             # One hold can be several effects, all ending at once under one name.
-            who, what = _name(session, d["actor"]), _effect_name(session, d["what"])
+            who = _name(session, d["actor"])
+            what = re.sub(r"^zone (?=.)", "", _effect_name(session, d["what"]))
             # A conjured thing or a zone is off the board by now, and has no name left.
             line = f"{who}: {what} ends" if who != "?" else f"{what} ends"
             if d["why"] == "stood up":
@@ -1864,7 +1872,7 @@ def narrate_span(session: Session, events: list[Event],
         whys = less[who]
         why = (whys[0] if len(whys) == 1 else
                "each halved: insubstantial" if all("insubstantial" in w for w in whys) else "")
-        floor = next(iter(by[who])) if len(by[who]) == 1 else ""
+        floor = "" if "" in by[who] else " and ".join(by[who])
         lines[at[who]] = (f"{_name(session, who)} takes {amount}"
                           + (f" from {floor}" if floor else "") + (f" ({why})" if why else ""))
     if lines and within is not None:

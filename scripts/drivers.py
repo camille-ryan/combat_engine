@@ -106896,6 +106896,28 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
                 EffectExpired(actor=foe, what=held, why="saved"))
     out.that(left == [f"{he} saves, {he}: the breath ends, {he} is slowed"],
              "what a save ends is told with the save, before what it leaves behind", str(left))
+
+    def saves(against: str, saved: bool) -> Any:
+        return SavingThrow(actor=foe, against=against, natural=9, bonus=0, saved=saved)
+
+    burn, spent = "e2[ongoing 5, save ends, ongoing 5 fire]", "e3[ongoing 5, save ends]"
+    rolls = told(saves(burn, True), EffectExpired(actor=foe, what=burn, why="saved"),
+                 saves(spent, True), EffectExpired(actor=foe, what=spent, why="saved"),
+                 saves(held, False), saves("hindering terrain", True))
+    out.that(rolls == [f"{he} saves, {he}: ongoing 5 ends, {he} fails a save against the "
+                       f"breath (9), {he} saves against hindering terrain"],
+             "a save says what it was against, and one ending is told once", str(rolls))
+    page.dangers = {"the burning floor": ""}
+    burnt = told(replace(hurts(5), detail=burn), replace(hurts(2), detail="the burning floor"))
+    mixed = told(replace(hurts(5), detail=burn), hurts(2))
+    page.dangers = {}
+    out.that(burnt == [f"{she} takes 7 from ongoing fire and the burning floor"]
+             and mixed == [f"{she} takes 7"],
+             "damage from two places names both, and neither when one has no name",
+             f"{burnt} {mixed}")
+    gone = told(EffectExpired(actor=0, what=f"e4[zone {answer}, end of source's next turn]",
+                              why="end of turn"))
+    out.that(gone == [f"{wire.power(answer)} ends"], "a zone ends under its own name", str(gone))
     out.that(ends("cf:rogue-scoundrel-f0 advantage, start of target's next turn") == []
              and ends("cf:rogue-scoundrel-f0 slowed, start of target's next turn") != []
              and ends(f"{blow} attack-2, end of this turn") == []
