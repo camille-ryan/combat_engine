@@ -161988,12 +161988,19 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
     from dataclasses import replace
 
     from combat_engine import chargen
-    from combat_engine.content.items.weapon import with_this
-    from combat_engine.engine import Gear, When
+    from combat_engine.content.items.weapon import by_this, with_this
+    from combat_engine.engine import Gear, When, Window
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods, Powers
     from combat_engine.engine.dsl import REGISTRY, use
-    from combat_engine.engine.events import AttackRolled, DamageRolled, Dropped, EffectApplied, Hit
+    from combat_engine.engine.events import (
+        AttackDeclared,
+        AttackRolled,
+        DamageRolled,
+        Dropped,
+        EffectApplied,
+        Hit,
+    )
     from combat_engine.engine.query import enemies
     from combat_engine.engine.types import Condition, DamageType, Keyword, Usage
 
@@ -162079,6 +162086,18 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
              f"{cast[Hit].ctx['implement']}")
     out.that(through == {"a hit": True, "a bonus": True, "a kill": True},
              "a spell cast through the blade counts as a blow with it", f"{through}")
+
+    # Before the roll: some cards change the attack they answer.
+    early = {}
+    for ref in ("mba", spell):
+        world, me, _ = _board("i849x1", 1)
+        told: list[Any] = []
+        world.bus.on(AttackDeclared, told.append, window=Window.BEFORE)
+        played(world, me, ref)
+        early[ref] = by_this("i849x1")(world, me, next(e for e in told if e.power == ref))
+    out.that(early == {"mba": True, spell: False},
+             "a swing is known for the weapon's before it is rolled, and a spell is not",
+             f"{early}")
 
     # What a row lays on the board when it hears a hit.
     laid_by: dict[str, tuple[int, int]] = {}
