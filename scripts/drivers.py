@@ -162338,6 +162338,48 @@ def a_party_can_leave_a_fight(out: Result) -> None:
     out.that(len(refused) == 6, "what the page can't mean is refused", f"{refused}")
 
 
+def a_party_can_ask_for_a_race(out: Result) -> None:
+    """A race before the class is kept, and nobody else is dealt differently. #2175."""
+    from dataclasses import asdict
+
+    from combat_engine import chargen
+    from combat_engine.chargen import RACES
+    from combat_engine.story import Party, field_encounter
+
+    dealt = Party.of(["fighter", "cleric"], 3, seed=5).sheets
+    want = next(r for r in sorted(RACES) if r != dealt[0].race and not RACES[r].parent)
+    ours = Party.of([f" {want.upper()}  Fighter ", "cleric"], 3, seed=5).sheets
+    out.that((ours[0].race, ours[0].cls) == (want, "fighter")
+             and asdict(ours[1]) == asdict(dealt[1]),
+             "a hero has the race that was asked for, and the others are dealt as before",
+             f"{[(s.race, s.cls) for s in ours]}")
+    same = Party.of([f"{dealt[0].race} fighter", "cleric"], 3, seed=5).sheets
+    out.that(asdict(same[0]) == asdict(dealt[0]),
+             "asking for the race that would be dealt changes nothing", "")
+    races, real = [], chargen.spawn
+
+    def spawned(world: Any, who: Any, *rest: Any, **more: Any) -> int:
+        races.append((who.race, who.cls))
+        return real(world, who, *rest, **more)
+
+    setattr(chargen, "spawn", spawned)  # noqa: B010
+    try:
+        field_encounter(7, 3, enemies=["m194"], pcs=[f"{want} fighter", "cleric"])
+        field_encounter(7, 3, enemies=["m194"], party=Party(sheets=ours))
+    finally:
+        setattr(chargen, "spawn", real)  # noqa: B010
+    out.that(races[::2] == [(want, "fighter")] * 2 and races[1] == ("", "cleric"),
+             "and has it on the board, in a single fight and in a day of them", f"{races}")
+    refused = []
+    for bad in ("r99999 fighter", f"{want} {want} fighter", "nobody fighter"):
+        for made in (lambda b=bad: Party.of([b]), lambda b=bad: field_encounter(1, 1, pcs=[b])):
+            try:
+                made()
+            except ValueError:
+                refused.append(bad)
+    out.that(len(refused) == 6, "a race nobody knows is refused", f"{refused}")
+
+
 def a_dead_hero_is_brought_back(out: Result) -> None:
     """The ritual `x0_27`: 500 gp, a night, and a -1 until three milestones. #2201.
 
@@ -202238,6 +202280,10 @@ DRIVERS = {
     "leave_fight": (
         a_party_can_leave_a_fight,
         "a party can leave a fight, and who is caught goes by the foes (#2245)",
+    ),
+    "asked_race": (
+        a_party_can_ask_for_a_race,
+        "a party can be asked for with a race before the class (#2175)",
     ),
     "raise_dead": (
         a_dead_hero_is_brought_back,
