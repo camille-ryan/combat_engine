@@ -159102,19 +159102,20 @@ def the_ai_boosts_itself_before_the_blow(out: Result) -> None:
     from combat_engine.engine.components import Budget, Position, Powers
     from combat_engine.engine.durations import When
     from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies, has_combat_advantage
     from combat_engine.engine.types import ActionType, Condition, Team
     from combat_engine.policy import threat as T
     from combat_engine.policy.doctrine import DoctrinePolicy
 
-    def fight(at: tuple[int, int]) -> tuple[World, Encounter, int]:
+    def fight(at: tuple[int, int], boost: str = "p14285") -> tuple[World, Encounter, int]:
         w = World(bus=Bus(), grid=Grid(30, 12), rng=Rng(3))
         me = chargen.spawn(w, chargen.Character(
             "wizard", 5, chassis="bladesinger"), (4, 6))
         # Its own power only: another boost would do as well.
         known = w.need(me, Powers)
-        known.known = [r for r in known.known if r in ("p14285", "p1424", known.basic)]
-        if "p14285" not in known.known:
-            known.known.append("p14285")
+        known.known = [r for r in known.known if r in (boost, "p1424", known.basic)]
+        if boost not in known.known:
+            known.known.append(boost)
         foe = loader.spawn(w, "m75", at, team=Team.ENEMY)
         enc = Encounter(w)
         enc.start()
@@ -159173,6 +159174,19 @@ def the_ai_boosts_itself_before_the_blow(out: Result) -> None:
     far = picks(w, enc, me)
     out.that(far.ref != "p14285", "with nobody in reach it keeps the boost",
              f"{far.kind} {far.ref}")
+
+    # p15829 gives the edge on every foe.
+    for open_ in (False, True):
+        w, enc, me = fight((5, 6), "p15829")
+        foe = enemies(w, me)[0]
+        if open_:
+            Cast(world=w, me=me, ref="p1424").grants_advantage(on=foe, until=When.ENCOUNTER)
+        got = picks(w, enc, me)
+        out.that(got.ref != "p15829" if open_ else got.ref == "p15829",
+                 "**it does not pay for an edge it has already**" if open_
+                 else "a power that gives the edge is used on a foe that gives none",
+                 f"{got.kind} {got.ref}")
+        out.that(has_combat_advantage(w, me, foe) == open_, "premise: who has the edge")
 
 
 def the_ai_prices_a_round_by_the_light_there_is_now(out: Result) -> None:

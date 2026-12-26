@@ -2804,7 +2804,7 @@ class DoctrinePolicy:
                     or is_stance(world, actor, a.ref) or running(world, actor, a.ref)
                     or not self.leaves_the_blow(world, encounter, actor, a)):
                 continue
-            gain = T.boost_gain(world, actor, a.ref, blow.ref)
+            gain = T.boost_gain(world, actor, a.ref, blow.ref, tuple(blow.targets))
             if gain >= WORTH_A_BOOST:
                 found.append((gain, str(a), a))
         if not found:

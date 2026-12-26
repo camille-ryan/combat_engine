@@ -1067,12 +1067,22 @@ def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
     return got
 
 
-def boost_gain(world: Any, eid: int, ref: str, blow: str) -> float:
-    """What using `ref` first adds to one use of `blow`, in hit points. #2288."""
-    return stance_gain(world, eid, ref, blow)
+def boost_gain(world: Any, eid: int, ref: str, blow: str, targets: tuple[int, ...]) -> float:
+    """What using `ref` first adds to one use of `blow`, in hit points. #2288.
+
+    An edge it gives is worth nothing against targets it already has the edge on.
+    """
+    from combat_engine.engine.dsl import get
+
+    p = get(blow)
+    has = p is not None and all(
+        has_combat_advantage(world, eid, t, blow, mode=p.reach.kind if p.reach else "")
+        for t in targets)
+    return stance_gain(world, eid, ref, blow, frozenset({OPEN} if has else ()))
 
 
-def stance_gain(world: Any, eid: int, ref: str, blow: str = "") -> float:
+def stance_gain(world: Any, eid: int, ref: str, blow: str = "",
+                sort: frozenset[str] = frozenset()) -> float:
     """What standing in this stance adds to the best blow, in hit points a round.
 
     Measured, because the header says nothing and `row_effects` reads only what
@@ -1082,11 +1092,12 @@ def stance_gain(world: Any, eid: int, ref: str, blow: str = "") -> float:
 
     Offence only: a stance that guards or carries reads 0.0 here.
 
-    With `blow`, what it adds to that one row, and it need not be a stance.
+    With `blow`, what it adds to that one row, and it need not be a stance. `sort` is
+    how the baseline opponent stands, as in `row_damage`.
     """
 
     store = memo(world, STANCES)
-    key = (eid, ref, blow)
+    key = (eid, ref, blow, sort)
     got = store.get(key)
     if got is not None:
         return got
@@ -1110,6 +1121,7 @@ def stance_gain(world: Any, eid: int, ref: str, blow: str = "") -> float:
         most = 0.0
         for r in rows:
             _afresh(w, me, foe)
+            _pose_the_sort(w, me, foe, sort)
             try:
                 if taken:
                     _expect(w, me, ref, foe)
