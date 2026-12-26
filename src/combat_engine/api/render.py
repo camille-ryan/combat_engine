@@ -945,7 +945,8 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
 
     by_ref: dict[str, list[int]] = {}
     for i, action in enumerate(options):
-        if action.ref:
+        # A charge carries the ref of the swing it ends with, and is not a way to use it.
+        if action.ref and action.kind == "power":
             by_ref.setdefault(action.ref, []).append(i)
 
     # The same order `session.roster_refs` produces, because the page sends
@@ -972,6 +973,10 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
             why = _stopped(session, actor)
         elif why == "expended":
             why = "already used today" if p.usage is Usage.DAILY else "already used this fight"
+        elif why == "cannot be used right now":
+            why = _barred(session, actor, ref)
+        elif why == "requirement not met" and ref == RANGED:
+            why = "needs a ranged or thrown weapon in hand"
         elif ok and p.out_of_combat:
             why = "not for use in a fight"
         elif ok and (p.trigger or p.triggers) and not p.also_chosen:
@@ -1146,6 +1151,21 @@ def _stopped(session: Session, actor: int) -> str:
 
     words = [c.value for c in active(session.world, actor) if rules(c).cannot_act]
     return f"you are {' and '.join(words)}" if words else "cannot act"
+
+
+def _barred(session: Session, actor: int, ref: str) -> str:
+    """What has taken a power away. For good, or for how long, is not known here."""
+    world = session.world
+    known = world.get(actor, Powers)
+    by = next((e for e in world.effects.of(actor)
+               if e.by and e.label == f"{e.by} forbids {ref}"), None)
+    if by is None or by.by == ref or (known is not None and ref in known.spent_out):
+        return "already used"
+    if by.source == actor and by.by.startswith("cf:"):
+        return "given up for another class feature"
+    if by.source == actor and by.by.startswith("f"):
+        return f"given up for {session.wire.power(by.by)}"
+    return f"{session.wire.power(by.by)} stops it for now"
 
 
 def _stuck(session: Session, actor: int) -> str:

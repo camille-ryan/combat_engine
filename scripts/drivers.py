@@ -107472,6 +107472,62 @@ def a_grey_power_says_what_it_needs(out: Result) -> None:
                  f"a swordsman is told why {ref} is grey", why)
 
 
+def the_bar_is_true_about_what_can_be_used(out: Result) -> None:
+    """A plain blow is lit only when it reaches somebody, whoever a charge would reach. And
+    a power that something has barred says what did, or that it is used up. #2262, #2263."""
+    from combat_engine import chargen
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.api.wire import Wire
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, When, World
+    from combat_engine.engine.components import Team
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    def bar(foe_at: tuple[int, int], by: str = "", ran_out: bool = False) -> tuple[dict, list]:
+        """The fighter's bar on their own turn, with a plain blow barred by `by`."""
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        eid = chargen.spawn(world, chargen.Character("fighter", 5, race="r7", arms=("w3610",)),
+                            (3, 3))
+        foe = dummy.spawn(world, 5, foe_at, team=Team.ENEMY)
+        fight = Encounter(world)
+        fight.start()
+        while fight.advance() != eid:
+            fight.end_turn()
+        if by:
+            who = foe if by.startswith("m") else eid
+            Cast(world, who, by).forbid(
+                "mba", on=eid, until=When.ENCOUNTER, ran_out=ran_out)
+        s = Session(id="drivers:2262", world=world, encounter=fight, wire=Wire(show_names=False),
+                    policy=DoctrinePolicy(), seed=1, level=5, scaling="full")
+        options = s.options()
+        shown = dict(zip(s.roster_refs(), render.roster(s, options), strict=True))
+        return shown, options
+
+    far, options = bar((9, 3))
+    out.that(any(o.kind == "charge" and o.ref == "mba" for o in options),
+             "THE SETUP, a charge reaches a foe six squares off")
+    out.that(not far["mba"].available and far["mba"].option_index is None
+             and "6 away" in (far["mba"].reason or ""),
+             "and the plain blow, which does not, is grey and says so", f"{far['mba'].reason}")
+    near, options = bar((4, 3))
+    kinds = {options[i].kind for i in near["mba"].option_indices}
+    out.that(near["mba"].available and kinds == {"power"}, "beside a foe it is lit",
+             f"{near['mba'].reason} {kinds}")
+    out.that(far["rba"].reason == "needs a ranged or thrown weapon in hand",
+             "a swordsman is told what a shot takes", f"{far['rba'].reason}")
+    feat = next(r for r in REGISTRY if r[0] == "f" and r[1:].isdigit())
+    foes = next(r for r in REGISTRY if r[0] == "m" and r[1].isdigit())
+    mine = "cf:fighter-weaponmaster-f0"
+    for by, spent, want in ((mine, False, "given up for another class feature"),
+                            (feat, False, "given up for "), (foes, False, " stops it for now"),
+                            (feat, True, "already used"), ("mba", False, "already used")):
+        said = bar((4, 3), by, spent)[0]["mba"].reason or ""
+        how = f"{by}, spent" if spent else by
+        out.that(want in said, f"barred by {how}: {want.strip()!r}", said)
+
+
 def a_weapon_items_power_works_with_any_weapon_it_can_be(out: Result) -> None:
     """*"Even if it doesn't have the light thrown or the heavy thrown property"*, and
     *"You make a melee basic attack as a ranged 20 attack with this weapon"*. So what is
@@ -198251,6 +198307,11 @@ DRIVERS = {
     "grey_reasons": (
         a_grey_power_says_what_it_needs,
         "a power that cannot be used says what it needs (#1938)",
+    ),
+    "true_bar": (
+        the_bar_is_true_about_what_can_be_used,
+        "the bar lights a plain blow only when it reaches, and says what barred a power"
+        " (#2262, #2263)",
     ),
     "item_weapons": (
         a_weapon_items_power_works_with_any_weapon_it_can_be,
