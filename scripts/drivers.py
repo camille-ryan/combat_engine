@@ -163058,6 +163058,66 @@ def a_party_can_ask_for_a_race(out: Result) -> None:
     out.that(len(refused) == 6, "a race nobody knows is refused", f"{refused}")
 
 
+def the_party_box_takes_a_race(out: Result) -> None:
+    """A player names a race before the class, by its name, and gets that hero. #2175."""
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.api import app, wire
+    from combat_engine.api.session import SESSIONS
+
+    def asked(words: str) -> str:
+        try:
+            return wire.hero_asked(words)
+        except ValueError as exc:
+            return f"no: {exc}"
+
+    names = {ref: (wire.localisation().get(ref) or {}).get("name", "") for ref in chargen.RACES}
+    if not wire.names_enabled() or not all(names.values()):
+        out.skip("a race is read by its name: the names are not here")
+        return
+    got = {ref: asked(f" {name.upper()}  Fighter ") for ref, name in names.items()}
+    out.that(len(got) > 50 and all(said == f"{ref} fighter" for ref, said in got.items()),
+             "every race is known by its whole name, however it is typed",
+             str([(k, v) for k, v in got.items() if v != f"{k} fighter"][:4]))
+    added = {ref: name.split(" (")[0] for ref, name in names.items() if " (" in name}
+    out.that(bool(added) and all(asked(f"{name} fighter") == f"{ref} fighter"
+                                 for ref, name in added.items()),
+             "and without what stands in brackets behind it", str(len(added)))
+    out.that([asked(w) for w in ("Fighter", "r5 fighter", "c3")] == ["fighter", "r5 fighter", "c3"],
+             "a class alone and refs are read as before", "")
+    lone = asked(names["r5"])
+    known = {n.lower() for n in names.values()} | {n.lower() for n in added.values()}
+    part, whole = next((n.split()[-1], n) for n in sorted(known)
+                       if " " in n and "(" not in n and n.split()[-1] not in known)
+    near = asked(f"{part} fighter")
+    unknown, wrong = asked("zz fighter"), asked(f"{names['r5']} zz")
+    out.that("is an ancestry. Put a class after it" in lone and "no ancestry called zz" in unknown
+             and "no class called zz" in wrong and "wizard" in wrong,
+             "what is not known is said back, with what is missing", f"{lone} {unknown} {wrong}")
+    out.that("Did you mean" in near and whole in near,
+             "and half a name is answered with the whole ones", near)
+
+    made: list[tuple[str, str]] = []
+    real = chargen.spawn
+
+    def spawned(world: Any, who: Any, *rest: Any, **more: Any) -> int:
+        made.append((who.race, who.cls))
+        return real(world, who, *rest, **more)
+
+    with patch.dict(SESSIONS), patch.object(chargen, "spawn", spawned):
+        app.create_encounter(app.NewEncounter(
+            level=1, seed=3, pcs=[f"{names['r5']} fighter", "cleric"], enemies=["m194"]))
+        single = list(made)
+        try:
+            app.create_encounter(app.NewEncounter(level=1, seed=3, pcs=["zz fighter"]))
+            refused = 0
+        except app.HTTPException as exc:
+            refused = exc.status_code
+    out.that(single[:1] == [("r5", "fighter")] and len(single) == 2 and refused == 400,
+             "typed in the box, the hero on the board is of that race", f"{single} {refused}")
+
+
 def a_dead_hero_is_brought_back(out: Result) -> None:
     """The ritual `x0_27`: 500 gp, a night, and a -1 until three milestones. #2201.
 
@@ -203139,6 +203199,10 @@ DRIVERS = {
     "leave_fight": (
         a_party_can_leave_a_fight,
         "a party can leave a fight, and who is caught goes by the foes (#2245)",
+    ),
+    "race_box": (
+        the_party_box_takes_a_race,
+        "a player names a race before the class in the party box (#2175)",
     ),
     "asked_race": (
         a_party_can_ask_for_a_race,

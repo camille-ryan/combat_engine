@@ -26,7 +26,6 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from combat_engine.chargen import CLASSES, class_word
 from combat_engine.engine.events import RoundStart
 from combat_engine.story import Party, llm, tavern
 from combat_engine.story import beat as beat_mod
@@ -41,7 +40,7 @@ from . import story as story_mode
 from .seat import StoryFight
 from .session import SESSIONS, Session
 from .story import STORIES
-from .wire import foe_named, names_enabled
+from .wire import foe_named, hero_asked, names_enabled
 
 WEB = Path(__file__).resolve().parents[3] / "web"
 
@@ -151,13 +150,12 @@ def _group(name: str) -> tuple[Party, list[str], int]:
 
 
 def _classes(names: list[str] | None) -> list[str] | None:
-    """The party box, read. A word that is no class is said back. #2171."""
-    for name in names or ():
-        if class_word(name.strip().lower()) not in CLASSES:
-            raise HTTPException(
-                400, f"there is no class called {name.strip()}. "
-                     f"The classes are {', '.join(sorted(CLASSES))}")
-    return names
+    """The party box, read. What is no class, or no race and class, is said back.
+    #2171, #2175."""
+    try:
+        return [hero_asked(name) for name in names] if names else names
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.post("/api/encounter")
