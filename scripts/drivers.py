@@ -106386,6 +106386,7 @@ def the_page_says_what_a_hero_may_wear(out: Result) -> None:
 def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     """A gate a foe hits, while a hero answers the blow: the damage is the foe's, not the
     hero's, and the gate is not said to be pushed."""
+    from dataclasses import replace
     from types import SimpleNamespace
 
     from combat_engine import chargen
@@ -106396,8 +106397,10 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     from combat_engine.engine.components import Health
     from combat_engine.engine.events import (
         ActionSpent,
+        Boosted,
         ConditionApplied,
         DamageApplied,
+        EffectApplied,
         EffectExpired,
         Forced,
         ForcedMove,
@@ -106477,6 +106480,21 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     out.that(lines == [f"{she} uses {wire.power(answer)}, {he} rolls again: 4,"
                        f" {she} gains 3 temporary hit points"],
              "a die thrown again is told, and hit points that added nothing are not", str(lines))
+    # A trait is switched on as the fight begins, and set off by something later on.
+    watch, begin = "p7419", EffectApplied(source=hero, target=hero, duration="", label="")
+    lines = [told(PowerUsed(actor=hero, power=watch, targets=[], trigger=by), begin,
+                  over(hero, watch)) for by in (None, went)]
+    out.that(lines == [[], [f"{she} uses {wire.power(watch)}"]],
+             "a trait is told when something sets it off, not when it is switched on", str(lines))
+    lines = [told(replace(hurts(5), detail=f"e1[ongoing 5, save ends, ongoing 5 {kind}]"))
+             for kind in ("fire", "untyped")]
+    out.that(lines == [[f"{she} takes 5 from ongoing {what}"] for what in ("fire", "damage")],
+             "ongoing damage says that is what it is", str(lines))
+    lines = told(used(hero, answer), *(Boosted(actor=hero, amount=n, by=answer, rolled_by=foe)
+                                       for n in (3, -2)))
+    out.that(lines == [f"{she} uses {wire.power(answer)}, {he}'s roll goes up by 3,"
+                       f" {he}'s roll goes down by 2"],
+             "what a power did to a roll is told", str(lines))
 
     def shoved(moved: bool) -> tuple[list[str], str]:
         push = ForcedMove(source=foe, target=hero, how=Forced.PUSH, squares=2, power=blow)
@@ -106493,8 +106511,10 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
 
     out.that(ends("cf:rogue-scoundrel-f0 advantage, start of target's next turn") == []
              and ends("cf:rogue-scoundrel-f0 slowed, start of target's next turn") != []
+             and ends(f"{blow} attack-2, end of this turn") == []
+             and ends(f"{blow} attack-2, end of target's next turn") != []
              and ends(f"{blow} advantage, start of target's next turn") != [],
-             "that somebody has now acted is not told as something ending", "")
+             "nor what is over with the turn: neither is told as something ending", "")
 
     def struck(who: int, amount: int) -> list[str]:
         since = len(world.bus.log)

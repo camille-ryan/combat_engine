@@ -1620,7 +1620,10 @@ def _moved(d: dict) -> str:
 
 #: A class's edge over everybody who has not acted yet. It ends for each as they
 #: act, a line for every creature in the fight, and nobody was told it began.
-_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]")
+#: And what lasts only for this turn is over with it, or as soon as it has been of use.
+_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]|, end of this turn\]$")
+#: What damage that comes back every turn is called, in `DamageApplied.detail`.
+_ONGOING = re.compile(r", ongoing \d+ (\w+)\]$")
 
 
 _WHENS = "|".join(re.escape(w.value) for w in When)
@@ -1665,7 +1668,9 @@ def _idle_trait(events: list[Event]) -> bool:
     if p is None or p.action is not ActionType.NONE:
         return False
     kinds = {e.kind for e in events}
-    return not (p.trigger or p.triggers) or ("PowerResolved" in kinds and kinds <= _IDLE)
+    # Something set it off only when it says what did.
+    set_off = (p.trigger or p.triggers) and events[0].wire().get("trigger")
+    return not set_off or ("PowerResolved" in kinds and kinds <= _IDLE)
 
 
 def _name(session: Session, eid: int | None) -> str:
@@ -1740,6 +1745,9 @@ def narrate_span(session: Session, events: list[Event],
                     " as an opportunity attack" if row is not None and row.attack
                     else " as an opportunity action")
                 lines.append(f"{_name(session, d['actor'])} uses {wire.power(d['power'])}{how}")
+        elif kind == "Boosted" and d["amount"]:
+            lines.append(f"{_whose(session, d['rolled_by'])} roll goes "
+                         f"{'up' if d['amount'] > 0 else 'down'} by {abs(d['amount'])}")
         elif kind == "Rerolled" and d["roll"] in ("attack", "save"):
             lines.append(f"{_name(session, d['actor'])} rolls again: {d['new']}")
         elif kind == "TrapSprung":
@@ -1761,7 +1769,11 @@ def narrate_span(session: Session, events: list[Event],
             damage[d["target"]] = damage.get(d["target"], 0) + d["amount"]
             less.setdefault(d["target"], []).append(_less(d))
             floor = d.get("detail", "")
-            by.setdefault(d["target"], set()).add(floor if floor in session.dangers else "")
+            if (lasting := _ONGOING.search(floor)) is not None:
+                floor = f"ongoing {'damage' if lasting[1] == 'untyped' else lasting[1]}"
+            elif floor not in session.dangers:
+                floor = ""
+            by.setdefault(d["target"], set()).add(floor)
         elif kind in ("Healed", "TempHP") and d["amount"] and not d.get("swallowed"):
             verb = "heals" if kind == "Healed" else "gains"
             what = "" if kind == "Healed" else f" temporary hit {_points(d['amount'])}"
