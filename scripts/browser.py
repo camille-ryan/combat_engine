@@ -597,6 +597,9 @@ def _check_attack(page, check: Checks) -> None:  # noqa: ANN001
                    and all("times in 100" in s for s in says[:-1]),
                    "a talk that can become a fight has a button for it, with no odds on it",
                    str(says)[:300])
+        check.that(any("“Speak of the seal.”" in s for s in says)
+                   and not any(re.search("“[a-z]", s) for s in says),
+                   "what a hero does begins with a capital", str(says)[:300])
         ends = {"Insight": "a miss costs nothing.", "Nature": "a miss makes that harder.",
                 "History": "a miss still counts."}
         check.that(all(any(s.startswith(k) and s.endswith(e) for s in says)

@@ -253,7 +253,8 @@ function trySays(o) {
       || "but a miss still counts"}.`,
     together: "Everybody rolls, and enough of you must manage it.",
   }[o.kind];
-  const says = o.does ? `“${o.does.replace(/\.$/, "")}.”` : "";
+  const words = (o.does || "").replace(/\.$/, "");
+  const says = words ? `“${words[0].toUpperCase()}${words.slice(1)}.”` : "";
   return [says, `Works ${o.odds} times in 100.`, does].filter(Boolean).join(" ");
 }
 

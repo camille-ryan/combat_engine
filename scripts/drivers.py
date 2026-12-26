@@ -105394,9 +105394,9 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     from combat_engine.engine.actions import Action
     from combat_engine.engine.components import Mod, Movement, Side, Team
     from combat_engine.engine.durations import When
-    from combat_engine.engine.events import ZoneCreated
+    from combat_engine.engine.events import ForcedMove, ZoneCreated
     from combat_engine.engine.movement import swim_dc
-    from combat_engine.engine.types import ActionType, Defense, Relation
+    from combat_engine.engine.types import ActionType, Condition, Defense, Forced, Relation
     from combat_engine.story.bars import Bars
     from combat_engine.story.module import Obstacle
 
@@ -105479,6 +105479,40 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
              and [s.movement.why_not for s in (dry, wet, swims) if s.movement is not None]
              == ["", f"{wire.label(hero)} could not swim this round", ""],
              "and so is a hero who could not swim", str(wet.movement and wet.movement.why_not))
+
+    # Somebody on the ground is told to stand up, and somebody held that they are held.
+    # The fall goes by several words, as a quake's does.
+    since = len(world.bus.log)
+    fall = world.effects.apply(hero, foe, When.ENCOUNTER, label="the great shaking",
+                               conditions=[Condition.PRONE])
+    fell = render.state(fight).movement
+    world.effects.end(fall, "stood up")
+    rose = render.narrate_span(fight, world.bus.log[since:])
+    since = len(world.bus.log)
+    hold = world.effects.apply(hero, foe, When.ENCOUNTER, label="the great shaking",
+                               conditions=[Condition.IMMOBILIZED])
+    stuck = render.state(fight).movement
+    world.effects.end(hold, "over")
+    let_go = render.narrate_span(fight, world.bus.log[since:])
+    who = wire.label(hero)
+    out.that(fell is not None and stuck is not None and not fell.free and not stuck.free
+             and fell.why_not == f"{who} is lying down. Stand up first: see Other moves"
+             and stuck.why_not == f"{who} is immobilized and can't move",
+             "Move says why a hero stays put",
+             f"{fell and fell.why_not} / {stuck and stuck.why_not}")
+    out.that(f"{who} stands up" in rose and "ends" not in rose
+             and f"{who}: the great shaking ends" in let_go,
+             "the log says who stands up, and has the whole name of what ends",
+             f"{rose} / {let_go}")
+
+    # A quake slides a square at a time: one ride. Two slides of a power stay two.
+    def slid(power: str) -> str:
+        return render.narrate_span(fight, [
+            ForcedMove(target=hero, source=foe, how=Forced.SLIDE, squares=1, power=power)
+            for _ in range(2)])
+    out.that(slid("the great shaking") == f"{who} is slid 2"
+             and slid("p1395").count("is slid 1") == 2, "a quake's slide is one ride",
+             f"{slid('the great shaking')} / {slid('p1395')}")
 
     raw = [e.text for eid in fight.encounter.order for e in render._effects(fight, eid)
            if re.search(r"\w_\w|\bca\b", e.text)]
