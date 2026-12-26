@@ -110411,7 +110411,7 @@ def answers_are_sold_when_a_rest_is_broken(out: Result) -> None:
     """
     import json as js
 
-    from combat_engine.story import Party, asked
+    from combat_engine.story import Party, asked, field_encounter, harvest
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -110480,6 +110480,21 @@ def answers_are_sold_when_a_rest_is_broken(out: Result) -> None:
     out.that("Fact 3." in third and "gone" in third and "gone" not in second
              and asked.offers(c, m) is None and "nobody" in refused(c, m, 0),
              "after three it is gone, with the fourth untold, also over a save", third)
+    # A party that has not fought yet has full pools that nobody has counted. #2029.
+    fresh = met(m)
+    for sheet in fresh.party.sheets:
+        sheet.max_surges, sheet.surges = 0, None
+    full = {h["slot"]: h["surges"] for h in (asked.offers(fresh, m) or {})["heroes"]}
+    asked.buy(fresh, m, 0)
+    fought = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(fresh))))
+    after = {h["slot"]: h["surges"] for h in (asked.offers(fought, m) or {})["heroes"]}
+    harvest(field_encounter(seed=5, level=4, party=fought.party).world, fought.party)
+    out.that(len(full) == 4 and min(full.values()) > 4
+             and after == {**full, 0: full[0] - 1}
+             and [(s.surges, s.max_surges) for s in fought.party.sheets]
+             == [(after[i], full[i]) for i in range(4)],
+             "a hero who has not fought yet pays out of a full pool, and a fight then "
+             "finds one less", f"{full} {after}")
     known = c.told.find("the imp")
     out.that(known is not None and len(known.facts) == 3
              and all(f.source == "earned" for f in known.facts),
