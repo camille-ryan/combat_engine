@@ -11,7 +11,11 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any
 
 from combat_engine.db import FROM_A_BOOK, game
 from combat_engine.engine import (
@@ -93,6 +97,21 @@ def load(ref: str) -> Stock:
         "SELECT * FROM monster_power WHERE monster_ref = ? ORDER BY idx", (ref,)
     ).fetchall()
     return Stock(ref=ref, row=dict(row), abilities=[dict(a) for a in abilities])
+
+
+_cards = threading.local()
+
+
+def card(ref: str) -> Mapping[str, Any]:
+    """A monster's row, read once and kept: a fight asks for it hundreds of times a turn.
+
+    Nobody can write in it. Kept a thread, as `db.game`'s connection is, so it lasts as
+    long as the file it was read from.
+    """
+    kept = _cards.__dict__.setdefault("rows", {})
+    if ref not in kept:
+        kept[ref] = MappingProxyType(load(ref).row)
+    return kept[ref]
 
 
 def _by_type(printed: str | None) -> dict[DamageType, int]:

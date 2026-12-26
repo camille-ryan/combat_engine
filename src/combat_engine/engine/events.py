@@ -3449,6 +3449,8 @@ class Bus:
     def __init__(self) -> None:
         self.log: list[Event] = []
         self._subs: list[Sub] = []
+        #: How often somebody has stopped listening.
+        self._left = 0
         self._next_sub = 0
         self._depth = 0
 
@@ -3477,9 +3479,11 @@ class Bus:
     def off(self, sub: Sub) -> None:
         if sub in self._subs:
             self._subs.remove(sub)
+            self._left += 1
 
     def off_owner(self, owner: int) -> None:
         self._subs = [s for s in self._subs if s.owner != owner]
+        self._left += 1
 
     # -- dispatch ------------------------------------------------------------
 
@@ -3503,8 +3507,10 @@ class Bus:
         # Copy: a listener may subscribe or unsubscribe while this runs, and
         # an interrupt that cancels stops the rest of its own window.
         heard = [s for s in self._subs if s.window is window and isinstance(ev, s.etype)]
+        left = self._left
         for sub in [s for s in heard if not s.late] + [s for s in heard if s.late]:
-            if sub not in self._subs:
+            # Searched for only once somebody has left: it is a walk over every listener.
+            if self._left != left and sub not in self._subs:
                 continue  # removed by an earlier listener in this same window
             if sub.once:
                 self.off(sub)

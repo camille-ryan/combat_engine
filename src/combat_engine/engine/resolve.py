@@ -19,7 +19,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .ammunition import hurl, nock, spend_load
-from .components import Conjuration, Defences, Health, Mods
+from .components import (
+    Conjuration,
+    Defences,
+    Gear,
+    Health,
+    Mods,
+)
 from .conditions import DROPPED
 from .durations import When
 from .events import (
@@ -51,12 +57,15 @@ from .query import (
     cover_waived,
     deals_half,
     defence,
+    distance_between,
     has_combat_advantage,
     is_minion,
     light_concealment,
     power_conditions,
     takes_half,
 )
+from .query import squares as _squares
+from .query import team as _side_of
 from .rng import Roll
 from .types import Condition, DamageType, Defense, Keyword, Relation
 
@@ -352,9 +361,7 @@ def _aimed_through(world: World, attacker: int, target: int) -> int:
     Returns 0 on every board with no such zone, which is every board
     until a row lays one -- one loop over a list that is usually empty.
     """
-    from .movement import _line
-    from .query import squares as _squares
-    from .query import team as _side_of
+    from combat_engine.engine.movement import _line
 
     worst = 0
     for _eid, zone in world.zones.all():
@@ -630,9 +637,7 @@ def _implement_for(world, attacker: int, power: str) -> str:  # noqa: ANN001
     direction here: a gate reading this is then false rather than wrong,
     exactly as the `weapon` key's own note says of a missing weapon.
     """
-    from .components import Gear
-    from .dsl import get, keywords_of
-    from .types import Keyword
+    from combat_engine.engine.dsl import get, keywords_of
 
     row = get(power)
     if row is None or Keyword.IMPLEMENT not in keywords_of(world, attacker, row):
@@ -1369,7 +1374,7 @@ def _is_basic(
     of them is not a basic attack and must not collect a modifier that says
     "with basic attacks". #1298.
     """
-    from .dsl import basics_of
+    from combat_engine.engine.dsl import basics_of
 
     return bool(power and power in basics_of(world, attacker, "", augment))
 
@@ -1384,7 +1389,7 @@ def _is_ranged(ref: str, branch: int = 0, world: World | None = None,
     ranges: its melee half takes no cover from bodies and its ranged half
     does.
     """
-    from .dsl import get, reach_of
+    from combat_engine.engine.dsl import get, reach_of
 
     p = get(ref)
     if p is None:
@@ -1475,7 +1480,7 @@ def _reach_kind(power: str, branch: int, world: World | None = None,
     express. Empty string rather than None for a missing row, so a gate's
     `ctx["reach"] in (...)` is false instead of raising.
     """
-    from .dsl import get, reach_of
+    from combat_engine.engine.dsl import get, reach_of
 
     p = get(power)
     if p is None:
@@ -1514,13 +1519,10 @@ def _long_range(
     moved the reach and left the -2 where it was, so every extra square
     it bought was targetable and penalised.
     """
-    from .components import Gear
-    from .dsl import _stretched, get
-    from .query import distance_between
-    from .types import Keyword
+    from combat_engine.engine.dsl import _stretched, get
 
     p = get(power)
-    from .dsl import keywords_of
+    from combat_engine.engine.dsl import keywords_of
 
     if p is None or Keyword.WEAPON not in keywords_of(world, attacker, p):
         return 0
@@ -1546,7 +1548,6 @@ def _long_range(
 
 
 def _mods(world: World, eid: int, what: str, ctx: dict) -> int:
-    from .components import Mods
 
     mods = world.get(eid, Mods)
     return mods.total(what, ctx) if mods else 0
