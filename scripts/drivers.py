@@ -102278,6 +102278,10 @@ def a_hero_is_cured_of_a_disease(out: Result) -> None:
              and len(said["d"]) == 2,
              "somebody who knows the ritual does it just before their scene and just after",
              f"{said}")
+    priest = [o["missing"] for o in cure.offers(
+        at("b"), book(healer={"who": "Sister Ada", "raises": True}))]
+    out.that(len(priest) == 2 and all("Nobody here" in x for x in priest),
+             "and one who only raises the dead can't", f"{priest}")
     camp = at("d")
     camp.party.sheets[2].carried = {cure.RITUAL: 1}
     best = table.lay(camp.party, seed=1)
@@ -102363,6 +102367,7 @@ def a_hero_is_cured_of_a_disease(out: Result) -> None:
     odd: tuple[dict[str, Any], ...] = (
         {"healer": {"who": "Ada"}}, {"healer": {"who": "", "heal": 3}},
         {"healer": {"who": "Ada", "heal": "3"}},
+        {"healer": {"who": "Ada", "raises": False}},
         {"kind": "combat", "foes": [{"count": 1, "role": "brute"}],
          "healer": {"who": "Ada", "heal": 3}},
         {"shop": {"says": "x", "scrolls": ["x0_1"]}})
@@ -161828,6 +161833,59 @@ def a_dead_hero_is_brought_back(out: Result) -> None:
     out.that(alone_with("ai") == (4, 1) and alone_with("human") == (3, 0),
              "a party with no player does it by itself, and one with a player waits to be "
              "told", "")
+
+    # -- somebody in town ---------------------------------------------------
+    # Three books name one who does it, and ask what the ritual costs.
+    def town(**healer: Any) -> Any:
+        """`a` is a fight, `b` the village, `c` to `h` more fights."""
+        return module_mod.parse({
+            "id": "p", "title": "p", "party_level": 1, "start": "a", "scenes": [
+                fight, {"id": "b", "kind": "roleplay", "exits": ["c"],
+                        "healer": {"who": "Sister Ada", **healer}},
+                {**fight, "id": "c", "exits": ["d"]}, {**fight, "id": "d", "exits": []}]},
+            Path("p"))
+
+    def two(gold: int = 200, scroll: int = 0) -> save_mod.Campaign:
+        """Two heroes are a player's, and one of the two dies."""
+        who = camp(gold, scroll)
+        who.control = ["human", "human", "ai", "ai"]
+        return dies(who)
+
+    village, bought, kept = town(raises=True), two(), two(scroll=1)
+    offer = raising.offers(bought, village)[0]
+    said = " ".join(getattr(x, "shown", "")
+                    for x in run_mod.bring_back(bought, village, 0).lines)
+    run_mod.bring_back(kept, village, 0)
+    out.that((offer["by"], offer["missing"], offer["ask"], offer["price"])
+             == ("Sister Ada", "", True, 500) and "scroll" not in offer["takes"] + said
+             and "Sister Ada" in said and [s.coins for s in bought.party.sheets] == [75] * 4
+             and bought.rests == 1 and bought.party.sheets[1].weak == 3
+             and kept.party.sheets[2].carried.get(raising.RITUAL) == 1,
+             "somebody in town who knows it does it for 500 gp and a night, and a party with "
+             "a scroll keeps it", f"{offer} | {said[:200]}")
+    where = {}
+    for at, (been, scene) in {"before": (["a"], "b"), "after": (["a", "b"], "c"),
+                              "gone": (["a", "b", "c"], "d")}.items():
+        who = two()
+        who.visited, who.scene = been, scene
+        where[at] = not raising.offers(who, village)[0]["missing"]
+    curer = raising.offers(two(), town(heal=5))[0]["missing"]
+    broke = raising.offers(two(124), village)[0]["missing"]
+    out.that(where == {"before": True, "after": True, "gone": False}
+             and "Nobody" in curer and "the party has 496" in broke,
+             "only just before that scene and just after, only for the gold, and one who "
+             "only cures the sick can't", f"{where} | {curer} | {broke}")
+    # Camille, #2198: the story ends "unless someone living in your party has" it.
+    ruled = raising.offers(dies(camp(scroll=0)), village)[0]["missing"]
+    out.that("Nobody in the party" in ruled
+             and not raising.offers(dies(camp()), village)[0]["missing"],
+             "once the player's last hero is dead only the party's own scroll "
+             "helps", ruled)
+    crew = camp(scroll=0)
+    crew.control = ["ai"] * 4
+    run_mod.step(dies(crew), village, god=True, record=False)
+    out.that(len(crew.party.sheets) == 4 and crew.rests == 1,
+             "a party with no player goes to them by itself")
 
     # -- the -1 -------------------------------------------------------------
     def rolls(weak: int) -> list[int]:

@@ -100,8 +100,9 @@ EXTRAS = (
           {"shop": {"says": "The stall has a few good things.", "top": 3, "dealers": [
               {"name": "Old Wren", "place": "at the stall", "ways": ["now", "auction"],
                "says": "She buys what others won't touch."}]}}),
-    Extra("any", "Somebody here can cure a disease. `heal` is what they add to a Heal check.",
-          {"healer": {"who": "Mother Ash", "heal": 9}}),
+    Extra("any", "Somebody here can cure a disease, or raise the dead (`raises`), for what "
+          "the ritual costs. `heal` is what they add to a Heal check, and only for a cure.",
+          {"healer": {"who": "Mother Ash", "heal": 9, "raises": True}}),
     Extra("any", "What is read depends on how the quests went. Use `done`, `undone`, or "
           "`among` with `least` or `most`.",
           {"read_if": [{"done": ["hold-the-gate"], "says": "The gate still stands."},

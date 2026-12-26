@@ -5500,13 +5500,15 @@ def bring_back(campaign: Campaign, module: Module, at: int) -> Step:
         raise ValueError(why)
     made = Step(scene=here)
     cost, slept = raising.price(), _already_rested(campaign, module)
-    slot = raising.back_in(campaign, at)
+    slot, priest = raising.back_in(campaign, module, at)
     name = _who(campaign, slot)
-    made.say(f"{name} is back: {cost} gp and a scroll, and -1 for "
+    made.say(f"{name} is back: {cost} gp{'' if priest else ' and a scroll'}, and -1 for "
              f"{raising.WEAK_FOR} milestones.", "scene",
-             f"The party carries {name} somewhere quiet and works through the "
-             f"night. It costs {cost} gold and uses up the scroll. By morning {name} "
-             f"opens their eyes. {raising.weak(name)}")
+             (f"The party carries {name} to {priest}, who works through the night. It "
+              f"costs {cost} gold." if priest else
+              f"The party carries {name} somewhere quiet and works through the "
+              f"night. It costs {cost} gold and uses up the scroll.")
+             + f" By morning {name} opens their eyes. {raising.weak(name)}")
     campaign.told.remember(
         name, f"{name} died, and the party brought them back to life.",
         where=campaign.scene or here.id)
