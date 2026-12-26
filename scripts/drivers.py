@@ -105856,6 +105856,8 @@ def a_death_between_scenes_is_settled(out: Result) -> None:
     ill = "x5_18"
     bad: Any = lambda *_args, **_kw: SimpleNamespace(total=1)  # noqa: E731
 
+    nobody: Any = lambda _story: None  # noqa: E731
+
     def ready(then: str = "", humans: tuple[int, ...] = (0,), gold: int = 0) -> Any:
         """A story between two scenes, with nobody hurt."""
         story = (wire.start(str(path), seed=5, god=True, on_death=then) if then
@@ -105911,7 +105913,7 @@ def a_death_between_scenes_is_settled(out: Result) -> None:
                  "or it asks whom they play now", told(now))
         kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
         del wire.STORIES[story.id]
-        again = wire.state(wire.reopen(story.id, director=lambda _s: None))
+        again = wire.state(wire.reopen(story.id, director=nobody))
         out.that(kept["bereft"] and asks(again), "and a restart asks it again", told(again))
         for sick, humans, what in (((1,), (0,), "a companion"),
                                    ((0,), (0, 1), "one of the player's two"),
@@ -105937,6 +105939,10 @@ def a_death_between_scenes_is_settled(out: Result) -> None:
             story.campaign.party.sheets[1].carried[raising.RITUAL] = scrolls
             story.campaign.party.sheets[0].afflictions = {ill: 2}
             offered = wire.state(story)["raisable"]
+            with patch.object(raising, "at_blows", lambda *_a: "Not now."):
+                waits = wire.state(story)["raisable"]
+            out.that(len(offered) == 1 and not waits,
+                     "nobody is raised between a talk and its fight", f"{offered} {waits}")
             with patch.object(table_mod.Table, "check", bad):
                 app.raise_story(story.id, app.Raise(at=offered[0]["at"]))
                 app.say_story(story.id, app.Said(pick=0))

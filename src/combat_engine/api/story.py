@@ -390,7 +390,7 @@ def _bring_back(story: Story, one: dict[str, Any]) -> None:
 
 def _brought_back(story: Story) -> str:
     """The party raises the player's last hero if it can. `""`, or why not. #2198."""
-    lost = [o for o in raising.offers(story.campaign) if o["control"] == "human"]
+    lost = [o for o in raising.offers(story.campaign, story.module) if o["control"] == "human"]
     able = next((o for o in reversed(lost) if not o["missing"]), None)
     if able is None:
         return lost[-1]["missing"] if lost else "Nobody can bring them back."
@@ -417,7 +417,7 @@ def _to_raise(story: Story) -> dict[str, Any] | None:
     """The next of the dead a player is to be asked about."""
     if story.campaign.ended not in ("", "module") or not _playing(story.campaign):
         return None
-    return next((o for o in raising.offers(story.campaign) if o["ask"]), None)
+    return next((o for o in raising.offers(story.campaign, story.module) if o["ask"]), None)
 
 
 def raisable(story: Story) -> list[dict[str, Any]]:
@@ -425,12 +425,12 @@ def raisable(story: Story) -> list[dict[str, Any]]:
     if rests(story) is None or not _playing(story.campaign):
         return []
     return [{"at": o["at"], "name": o["name"]}
-            for o in raising.offers(story.campaign) if not o["missing"]]
+            for o in raising.offers(story.campaign, story.module) if not o["missing"]]
 
 
 def raise_dead(story: Story, at: int) -> None:
     """The player thought again about one of the dead."""
-    one = next((o for o in raising.offers(story.campaign)
+    one = next((o for o in raising.offers(story.campaign, story.module)
                 if o["at"] == at and any(r["at"] == at for r in raisable(story))), None)
     if one is None:
         raise ValueError("Nobody can be brought back now.")
@@ -767,12 +767,11 @@ def ill(story: Story) -> list[dict[str, Any]]:
 
 
 def cure(story: Story, slot: int, ref: str) -> None:
-    """The player has the ritual worked on a hero, who can die of it."""
+    """The player has the ritual worked on a hero, who can die of it. Where it can't be
+    done `cure_mod.cure` says why, and changes nothing."""
     one = next((o for o in ill(story) if (o["slot"], o["ref"]) == (slot, ref)), None)
     if one is None:
         raise ValueError("There is nothing to cure now.")
-    if one["missing"]:
-        raise ValueError(one["missing"])
 
     def body() -> None:
         _off_the_road(story, lambda: cure_mod.cure(story.campaign, story.module, slot, ref),
