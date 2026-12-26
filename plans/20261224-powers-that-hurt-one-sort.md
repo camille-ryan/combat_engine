@@ -50,3 +50,17 @@ So it sees the upper half of the guess and may miss the lower.
 | better by more than the range, and monsters not worse by more than theirs | it goes in |
 | can't tell | it stays out, and #2089 says so. Control may weigh the plain fault it mends |
 | worse by more than the range | it stays out, and the moments it lost are looked at |
+
+## Changed before anything was played, 26 December 2026
+
+The single moments above were never played. Since then #2205 and #2211 went by whole days, with
+"no harm" as the line for a plain fault in a sum. This is one too, so it is judged the same way.
+
+* **400 days where it can matter**: a hero has a power whose price differs for some foe of that day.
+  Picked by what is dealt, before anything is played: the first 400 from seed 56,000,000 up, in step
+  over the levels. Of 210 days a level that is 84 at level 1, 155 at 5 and 161 at 10.
+* Heroes with the fix (`sorts-again`, `678c69dc`) against heroes without (`halved-damage`, `5bae5dea`),
+  the same days and the same monsters. Monsters are not tried: it changed almost none of their choices.
+* **It goes in if** the day score is not down by more than its margin, nothing breaks, and a turn is less
+  than 10% longer. If the score is up by more than 5 points, Camille is asked first.
+* Expected: too small to see. Margin about 2.5 to 3.5 points.
