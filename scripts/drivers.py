@@ -195389,6 +195389,87 @@ def a_success_is_not_rolled_again(out: Result) -> None:
              "THE CONTROL: a foe still spoils a hero's success", f"{spoiled}")
 
 
+def a_bonus_waits_for_a_roll_it_can_save(out: Result) -> None:
+    """A bonus added to a missed roll is not spent where it can't help. #2268.
+
+    The cards: *"you miss with an attack or fail a saving throw"*, then a bonus to that
+    roll. Used on the first miss, it was spent 82 times in 158 on one it could not save.
+    A person is still asked, since the card leaves it to them.
+    """
+    from dataclasses import replace
+
+    from combat_engine.engine import AC, Cast, Condition, Team, When
+    from combat_engine.engine.components import Side
+    from combat_engine.engine.events import AttackRolled, PowerUsed, SavingThrow
+    from combat_engine.engine.types import Window
+    from combat_engine.policy import install
+    from combat_engine.story import Party, table
+
+    asked: list[tuple[bool, str]] = []
+
+    def used(ref: str, attack: bool, who: str = "nobody",
+             slot: int = 0) -> dict[int, set[bool]]:
+        """By how far short the roll fell (0 when it was good), was the row used?"""
+        got: dict[int, set[bool]] = {}
+        for seed in range(60):
+            sheets = Party.of(["fighter", "cleric", "rogue"], seed=3).sheets
+            sheets[slot] = replace(sheets[slot], powers=[*sheets[slot].powers, ref])
+            laid = table.lay(Party(sheets=sheets), seed=seed)
+            me, foe, w = laid.who(0), laid.who(1), laid.world
+            w.need(foe, Side).team = Team.ENEMY
+            if who == "computer":
+                install(w, laid.encounter, {})
+            fired: list[str] = []
+            short: list[int] = []
+            w.bus.on(PowerUsed, lambda ev, fired=fired: fired.append(ev.power))
+            w.bus.on(AttackRolled, lambda ev, short=short: short.append(
+                0 if ev.result.hit else 99 if ev.result.natural == 1
+                else ev.result.target_defence - ev.result.total))
+            w.bus.on(SavingThrow, lambda ev, short=short: short.append(
+                0 if ev.saved else 10 - ev.natural - ev.bonus), window=Window.BEFORE)
+            if who == "person":
+                def person(_who: int, kind: str, options: list[Any], _said: str,
+                           short: list[int] = short) -> Any:
+                    if kind == "trigger" and ref in options:
+                        asked.append((short[0] > 4, options[0]))
+                        return ref
+                    return options[0]
+                w.decider = person
+            if attack:
+                Cast(world=w, me=me, ref="driver").attack(6, AC, on=foe)
+            else:
+                Cast(world=w, me=foe, ref="driver").condition(
+                    Condition.SLOWED, on=me, until=When.SAVE_ENDS)
+                Cast(world=w, me=me, ref="driver").save(on=me)
+            got.setdefault(short[0], set()).add(ref in fired)
+        return got
+
+    def fair(got: dict[int, set[bool]], most: int) -> bool:
+        """Used on every one it can reach, on no other, and both were seen."""
+        return (all(v == {0 < k <= most} for k, v in got.items())
+                and any(0 < k <= most for k in got) and any(k > most for k in got))
+
+    for who in ("nobody", "computer"):
+        got = used("p13213", True, who)
+        out.that(fair(got, 4), f"a +4 goes on a miss by 1 to 4 and no other ({who} to ask)",
+                 f"{got}")
+    got = used("p13213", False)
+    out.that(fair(got, 4), "and the same for a failed saving throw", f"{got}")
+    got = used("i1509p2", True)
+    out.that(fair(got, 6), "**a die counts at its most**, so 1d6 goes on a miss by up to 6",
+             f"{got}")
+    got = used("p2565", True, slot=2)
+    out.that(all(v == {k > 0} for k, v in got.items()) and any(k > 6 for k in got),
+             "THE CONTROL: a row that does something else as well is used on any "
+             "miss of a friend",
+             f"{got}")
+    got = used("p13213", True, "person")
+    out.that(all(v == {k > 0} for k, v in got.items()) and set(asked) == {
+        (True, ""), (False, "p13213")},
+             "a person is asked after every miss, may say yes to any, and is offered No "
+             "first where it can't help", f"{set(asked)} {got}")
+
+
 def a_hit_is_not_rolled_again(out: Result) -> None:
     """The same for an attack that hit and a save that was made. #2129.
 
@@ -199579,6 +199660,10 @@ DRIVERS = {
         "a campaign character's trained skills do not change per encounter"
         " -- they were re-rolled off the fight's seed, 4 of 4 classes"
         " (#793)",
+    ),
+    "bonus_waits": (
+        a_bonus_waits_for_a_roll_it_can_save,
+        "a bonus added to a missed roll is kept for one it can save (#2268)",
     ),
     "disliked_rolls": (
         a_success_is_not_rolled_again,
