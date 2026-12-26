@@ -1820,7 +1820,7 @@ async function openEncounter(encounterId) {
 const asked = new URLSearchParams(location.search);
 const tale = asked.get("fight") && asked.get("story")
   ? { fight: asked.get("fight"), story: asked.get("story") } : null;
-const storyBar = Object.fromEntries(["story-bar", "story-says", "story-auto", "story-back"]
+const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-auto", "story-back"]
   .map((id) => [id.slice(6), document.getElementById(id)]));
 
 const toStory = () => { location.href = `./story.html?story=${tale.story}`; };
@@ -1830,10 +1830,69 @@ function renderStoryBar(s) {
   const over = s.status === "finished";
   storyBar.bar.hidden = false;
   storyBar.auto.hidden = over;
-  storyBar.says.textContent = over
-    ? "The fight is over. The story is waiting for you." : "This fight is part of your story.";
+  const run = s.run;
+  storyBar.says.textContent = run?.left ? "You ran. The story is waiting for you."
+    : over ? "The fight is over. The story is waiting for you."
+      : run?.soon ? "Your party runs as soon as this turn is over." : "This fight is part of your story.";
+  storyBar.run.hidden = over || !run || run.soon;
+  storyBar.run.setAttribute("aria-disabled", String(Boolean(run?.why_not)));
+  storyBar.run.title = run?.why_not || "";
+  if (storyBar.run.hidden || run.why_not) runWays = false;
+  drawRunWays(run);
   storyBar.back.textContent = over ? "Go on with the story" : "Back to the story";
 }
+
+/** Is the choice of how to run open? */
+let runWays = false;
+
+/** How to run: who comes along, whether the foes follow, and what it costs. */
+function drawRunWays(run) {
+  const box = storyBar.ways;
+  box.hidden = !runWays;
+  clear(box);
+  if (!runWays) return;
+  const says = document.createElement("p");
+  says.textContent = "Leave this fight? Nobody gets anything for it, and these foes will be ready for you next time.";
+  box.append(says);
+  for (const way of run.ways) {
+    const go = document.createElement("button");
+    go.type = "button";
+    go.textContent = way.label;
+    go.addEventListener("click", () => runAway(way.how));
+    const about = document.createElement("span");
+    about.textContent = way.says;
+    const row = document.createElement("div");
+    row.append(go, about);
+    box.append(row);
+  }
+  const stay = document.createElement("button");
+  stay.type = "button";
+  stay.textContent = "Stay and fight";
+  stay.addEventListener("click", () => { runWays = false; drawRunWays(run); });
+  box.append(stay);
+}
+
+async function runAway(how) {
+  if (busy) return;
+  runWays = false;
+  busy = true;
+  render();
+  say("");
+  try {
+    commit(await postJSON(`/api/encounter/${state.id}/run`, { how }));
+  } catch (e) {
+    say(e.message, "bad");
+  } finally {
+    busy = false;
+    if (!anim.busy()) render();
+  }
+}
+
+storyBar.run.addEventListener("click", () => {
+  if (state.run?.why_not) return say(state.run.why_not, "bad");
+  runWays = !runWays;
+  drawRunWays(state.run);
+});
 
 /** Answer the story: 0 goes on once the fight is over, 1 lets the computer finish it. */
 async function tellStory(pick) {

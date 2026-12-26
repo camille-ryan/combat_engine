@@ -439,6 +439,13 @@ function draw(st) {
   drawFinds(st.finds || []);
   drawRests(st.rests, st.raisable || [], st.ill || [], st.selling);
   drawShop(st.shop || "", st.shopper || 0, st.for_sale || 0);
+  const held = st.held || [];
+  $("held").hidden = !held.length;
+  $("held").replaceChildren(...held.map((words) => {
+    const line = document.createElement("p");
+    line.textContent = words;
+    return line;
+  }));
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);
   const mayEnd = typing && st.asking.options.length > 0;
@@ -463,6 +470,7 @@ function draw(st) {
     wiped: "The adventure is over. None of the heroes lived.",
     hero: "Your hero is dead. The story is over.",
     late: "Time ran out. The adventure is over.",
+    taken: "Your hero is a prisoner, and nobody got them out. The story is over.",
   }[st.ended] || "The adventure is over.";
   const onward = st.over && !asking && st.ended === "module";
   $("next").hidden = !onward;

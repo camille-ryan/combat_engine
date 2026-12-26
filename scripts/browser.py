@@ -1184,6 +1184,86 @@ def _check_buyer(page, check: Checks) -> None:  # noqa: ANN001
         page.keyboard.press("Escape")
 
 
+def _check_run(page, check: Checks) -> None:  # noqa: ANN001
+    """A player runs from a story's fight, or reads why nobody can. #2245."""
+    base = page.url.split("/story.html")[0]
+    run, ways = page.locator("#story-run"), page.locator("#story-ways")
+
+    def fought(tmp: str, leaving: dict) -> str:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "x", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "The gate", "exits": ["b"],
+                 "foes": [{"count": 2, "name": "x", "rank": "elite", "role": "soldier"}],
+                 "leaving": leaving},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "fights": True})
+        page.goto(f"{base}/story.html?story={made}")
+        offer = page.locator("#choices button", has_text="Play the fight")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        page.click("#advance")
+        _became(page, lambda: offer.count() == 1, 15000)
+        offer.click()
+        page.wait_for_url("**fight=*")
+        _set_speed(page, "instant")
+        _became(page, run.is_visible, 30000)
+        return made
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fought(tmp, {"shut": "The gate has come down behind you."})
+        run.click(force=True)  # grey to Playwright, and a player can press it
+        check.that(run.get_attribute("aria-disabled") == "true" and not ways.is_visible()
+                   and _became(page, lambda: "The gate has come down behind you."
+                               in page.locator("#status").inner_text()),
+                   "where nobody can run the button is grey, and says why when pressed",
+                   page.locator("#status").inner_text())
+
+        made = fought(tmp, {"taken": "prisoner"})
+        sent: list[str] = []
+        page.on("request", lambda r: sent.append(r.url) if r.url.endswith("/run") else None)
+        run.click()
+        told = ways.inner_text()
+        stay = ways.get_by_role("button", name="Stay and fight")
+        if stay.count():
+            stay.click()
+        shut = not ways.is_visible()
+        check.that("They take prisoners." in told and "Nobody gets anything" in told and shut
+                   and not sent and run.is_visible(),
+                   "it says first what it costs, and the player may think again",
+                   f"{told} {sent}")
+        if sent:
+            return
+        run.click()
+        ways.get_by_role("button", name="Run", exact=True).click()
+        says = page.locator("#story-says")
+        check.that(_became(page, lambda: says.inner_text().startswith("You ran."), 15000)
+                   and len(sent) == 1 and not run.is_visible() and not ways.is_visible(),
+                   "a second press runs, and the fight is over", says.inner_text())
+        page.locator("#story-back").click()
+        page.wait_for_url("**/story.html*")
+        choices = page.locator("#choices button")
+        check.that(_became(page, lambda: choices.count() == 3, 15000)
+                   and "Run, climb and jump" in choices.first.inner_text(),
+                   "and the story asks how to get away", str(choices.all_inner_texts())[:200])
+
+        mine, held = f"**/api/story/{made}", "Bo is a prisoner. Win the fight to free them."
+
+        def caught(route, _request) -> None:  # noqa: ANN001
+            now = route.fetch()
+            route.fulfill(response=now, json={**now.json(), "held": [held]})
+
+        empty = not page.locator("#held").is_visible()
+        page.route(mine, caught)
+        page.reload()
+        check.that(empty and _became(page, lambda: page.locator("#held").is_visible()
+                                        and page.locator("#held").inner_text() == held),
+                   "whom the foes have is on the story's page, and nothing where they have "
+                   "nobody", page.locator("#held").inner_text())
+        page.unroute(mine)
+        page.goto(f"{base}/story.html")
+
+
 def _check_find(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks what a find is, where the book leaves it open. #2216."""
     base = page.url.split("/story.html")[0]
@@ -1742,6 +1822,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_shop(page, check)
     _check_dealers(page, check)
     _check_buyer(page, check)
+    _check_run(page, check)
     _check_find(page, check)
     _check_doors(page, check)
     _check_attack(page, check)

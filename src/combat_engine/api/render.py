@@ -139,6 +139,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         economy=economy(session),
         movement=movement(session, options),
         pending=pending(session),
+        run=dto.RunDTO.model_validate(run) if (run := session.running()) else None,
         seq=len(world.bus.log),
         scaling=world.scaling.describe(),
     )

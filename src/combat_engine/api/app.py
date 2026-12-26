@@ -38,6 +38,7 @@ from . import dto, render, replay, restart
 from . import hero as hero_mode
 from . import looks as looks_mode
 from . import story as story_mode
+from .seat import StoryFight
 from .session import SESSIONS, Session
 from .story import STORIES
 from .wire import foe_named, names_enabled
@@ -263,6 +264,25 @@ def aim(encounter_id: str, body: AimRequest) -> dto.EncounterStateDTO:
 def end_turn(encounter_id: str) -> dto.EncounterStateDTO:
     session = _session(encounter_id)
     session.end_turn()
+    return render.state(session)
+
+
+class Running(BaseModel):
+    """`carry` the fallen along, or go `alone`."""
+
+    how: str
+
+
+@app.post("/api/encounter/{encounter_id}/run")
+def run_away(encounter_id: str, body: Running) -> dto.EncounterStateDTO:
+    """The party runs from a story's fight. #2245."""
+    session = _session(encounter_id)
+    if not isinstance(session, StoryFight):
+        raise HTTPException(409, "Only a story's fight can be run from.")
+    try:
+        session.run(body.how)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return render.state(session)
 
 

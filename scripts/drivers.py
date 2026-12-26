@@ -105600,7 +105600,7 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     nowhere: Any = SimpleNamespace()
     seat: Any = Seat(nowhere)
     seat._shown = True
-    seat.fight = SimpleNamespace(ask=asked.append)
+    seat.fight = SimpleNamespace(ask=asked.append, runs="")
     free, paid = Way("speak up", "free"), Way("tip the brazier", "standard")
     for ways in ([free], [free, paid], [paid]):
         seat.offer(sides[True][0], ways)
@@ -107772,6 +107772,189 @@ def a_spent_strike_leaves_the_forecast(out: Result) -> None:
              f"{len(old)} of {asked}: {old[:3]}")
 
 
+def the_fight_page_has_a_way_to_run(out: Result) -> None:
+    """A player says "run" on the page of a story's fight: who is carried or left, when it
+    happens, and what the story then says and asks. #2245."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app, render
+    from combat_engine.api import story as wire
+    from combat_engine.api.seat import StoryFight
+    from combat_engine.api.session import SESSIONS
+    from combat_engine.engine import DamageType
+    from combat_engine.engine.components import Health, Side, Team
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.story import away, table
+
+    with (tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES),
+          patch.dict(SESSIONS), patch.object(wire, "KEPT", Path(tmp) / "open")):
+        path = Path(tmp) / "module.json"
+
+        def fought(mine: int = 0, lever: bool = False,
+                   **leaving: Any) -> tuple[Any, Any, list[int]]:
+            """A fight that lasts, at the first moment the player is asked something."""
+            path.write_text(json.dumps({
+                "id": "x", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                    {"id": "a", "kind": "combat", "name": "The gate", "exits": ["b"],
+                     "foes": [{"count": 2, "name": "x", "rank": "elite", "role": "soldier"}],
+                     **({"leaving": leaving} if leaving else {}),
+                     **({"obstacles": [{"what": "a rusted lever", "action": "minor",
+                                        "skill": "athletics", "dc": 13}]} if lever else {})},
+                    {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+            story = wire.start(str(path), seed=5, scripted=True, fights=True)
+            story.campaign.control = ["human" if i == mine else "ai" for i in range(4)]
+            wire.advance(story)
+            fight = SESSIONS[story.gate.question.options[0]["id"]]
+            assert isinstance(fight, StoryFight)
+            while fight.gate.question is not None and not lever:
+                fight.answer(len(fight.gate.question.options) - 1)
+            return story, fight, table.characters(fight.world)
+
+        def runs(fight: Any, how: str = "alone") -> str:
+            try:
+                app.run_away(fight.id, app.Running(how=how))
+            except app.HTTPException as exc:
+                return f"{exc.status_code} {exc.detail}"
+            return ""
+
+        def turns(fight: Any) -> int:
+            return sum(isinstance(e, TurnStart) for e in fight.world.bus.log)
+
+        def lines(story: Any) -> list[str]:
+            return [ln["text"].strip() for ln in story.lines]
+
+        def falls(fight: Any, eid: int) -> None:
+            """By a real blow, so that everything a fall brings comes with it."""
+            has = fight.world.need(eid, Health)
+            if has.hp > 0:
+                foe = next(e for e, s in fight.world.each(Side) if s.team is Team.ENEMY)
+                deal_damage(fight.world, foe, eid, has.hp + has.temp + 1, DamageType.UNTYPED)
+
+        # -- on the player's own turn ------------------------------------------
+        story, fight, _party = fought(taken="prisoner")
+        before: Any = render.state(fight).run
+        out.that([(w.how, w.label) for w in before.ways] == [("alone", "Run")]
+                 and "They take prisoners." in before.ways[0].says and not before.why_not,
+                 "with everybody standing there is one way to run, and it says what the foes "
+                 "do", str(before))
+        began = turns(fight)
+        said = runs(fight)
+        after: Any = render.state(fight)
+        out.that(said == "" and after.status == "finished" and after.run.left
+                 and turns(fight) - began <= 1 and not after.pending,
+                 "it ends the turn, and the fight is over before anybody else moves",
+                 f"{said} {after.status} {after.run} {turns(fight) - began}")
+        out.that(story.gate.question.kind == "fight" and runs(fight).startswith("409"),
+                 "the story waits for the player, who can't run twice", runs(fight))
+        wire.say(story, "", "", 0)
+        out.that("You turn and run, back the way you came." in lines(story)
+                 and story.gate.question is not None and story.gate.question.kind == "try",
+                 "then the story asks how to get away", f"{lines(story)[-3:]}")
+
+        story, fight, _party = fought(lever=True, taken="prisoner")
+        q, began = fight.gate.question, turns(fight)
+        said = runs(fight)
+        out.that(q is not None and q.kind == "way" and said == "" and fight.over and fight.left
+                 and turns(fight) - began <= 1,
+                 "pressed while the page asks about something else here, it is the same",
+                 f"{q and q.kind} {said} {fight.over} {turns(fight) - began}")
+
+        fight.world.terrain = frozenset({*getattr(fight.world, "terrain", ()), "aquatic"})
+        fight.left, fight.over = False, False
+        rolls = len(fight.world.bus.log)
+        wet: Any = fight.running()
+        out.that(len(fight.world.bus.log) == rolls and wet["ways"][0]["says"].startswith(
+                     "They may"),
+                 "in deep water it is not sure, and looking rolls no dice",
+                 f"{len(fight.world.bus.log) - rolls} {wet}")
+
+        # -- where nobody can ----------------------------------------------------
+        story, fight, _party = fought(shut="The gate has come down behind you.")
+        shut: Any = render.state(fight).run
+        out.that(shut.why_not == "The gate has come down behind you." and not shut.ways
+                 and runs(fight) == f"409 {shut.why_not}" and fight.awaiting,
+                 "where nobody can leave the page says why, and the fight goes on", str(shut))
+        plain = render.state(wire_session()).run
+        out.that(plain is None, "a single fight has no such button", str(plain))
+
+        # -- somebody is down, and has the place before the player's hero --------
+        story, fight, party = fought(mine=2, taken="prisoner")
+        name, me = story.campaign.persona(0).name, story.campaign.persona(2).name
+        falls(fight, party[0])
+        who = fight.wire.label(party[0])
+        now: Any = render.state(fight).run
+        ways = now.ways
+        out.that([(w.how, w.label) for w in ways] == [
+                     ("carry", f"Run, and carry {who}"),
+                     ("alone", f"Run, and leave {who} behind")],
+                 "with one on the floor it asks who carries whom", str(ways))
+        runs(fight, "alone")
+        wire.say(story, "", "", 0)
+        asked = story.gate.question
+        held = wire.state(story)["held"]
+        out.that(asked is not None and asked.kind == "try"
+                 and {o["who"] for o in asked.options} == {me},
+                 "with one hero fewer it is still the player's own who is asked",
+                 str(asked and [o["who"] for o in asked.options]))
+        out.that(len(held) == 1 and held[0].lower().startswith(f"{name.lower()} is a prisoner")
+                 and "The gate" in held[0] and not re.search(r"\d", held[0]),
+                 "who was left is on the page, and where, and not for how long", str(held))
+
+        # -- the player's only hero is down --------------------------------------
+        def asked_again(taken: str) -> tuple[Any, Any, list[int]]:
+            story, fight, party = fought(taken=taken)
+            falls(fight, party[0])
+            fight.end_turn()
+            return story, fight, party
+
+        story, fight, party = asked_again("prisoner")
+        rounds = []
+        for _ in range(3):
+            q = fight.gate.question
+            if q is None or q.kind != "run":
+                break
+            rounds.append(fight.world.round)
+            # Still on the floor, whoever helped.
+            falls(fight, party[0])
+            fight.answer(0)
+        out.that(len(rounds) > 1 and len(set(rounds)) == len(rounds),
+                 "with no hero of theirs standing the player is asked, once a round",
+                 str(rounds))
+
+        with patch.object(away, "RESCUED", 0):
+            story, fight, party = asked_again("prisoner")
+            q = fight.gate.question
+            shown = [str(o) for o in q.options] if q else []
+            fight.answer(len(shown) - 1)
+            wire.say(story, "", "", 0)
+            now = wire.state(story)
+        out.that(shown[:1] == ["Fight on"] and "behind" in shown[-1]
+                 and now["ended"] == "taken" and now["over"] and now["asking"] is None
+                 and not any("is dead" in ln for ln in lines(story)),
+                 "left as a prisoner nobody frees, the story ends, and nobody is called dead",
+                 f"{shown} {now['ended']} {lines(story)[-3:]}")
+        story, fight, party = asked_again("eaten")
+        q = fight.gate.question
+        fight.answer(len(q.options) - 1 if q else 0)
+        wire.say(story, "", "", 0)
+        out.that(wire.state(story)["ended"] == "hero"
+                 and "Your hero is dead, and the story ends here. The foes have the body."
+                 in lines(story),
+                 "left to be eaten, their hero is dead, and it says who has the body",
+                 f"{wire.state(story)['ended']} {lines(story)[-3:]}")
+
+
+def wire_session() -> Any:
+    """A fight that belongs to no story."""
+    from combat_engine.api.session import Session
+
+    return Session.create(seed=3, level=1, pcs=["fighter", "cleric"])
+
+
 def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     """A story's fight asks the player for their own hero and nobody else, and is
     otherwise the fight it was. #2161.
@@ -107863,6 +108046,9 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                           if tries <= 12 else next(o for o in options if o.kind == "end"))
                 fight.act(options.index(choice))
                 continue
+            if question.kind == "run":
+                fight.answer(0)  # the computer's heroes never run
+                continue
             kinds.append((question.kind, question.chooser))
             if question.kind == "opening":
                 said: Any = True
@@ -107936,7 +108122,13 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
 
             with patch.object(seat_mod, "perform", falls):
                 fight.act(next(i for i, o in enumerate(fight.options()) if o.kind != "end"))
-            while not fight.over and asked < 60:
+            for _ in range(90):
+                if fight.over:
+                    break
+                # The others can run, and the player is asked that. #2245.
+                if fight.gate.question is not None and fight.gate.question.kind == "run":
+                    fight.answer(0)
+                    continue
                 asked += 1
                 if fight.gate.question is not None:
                     fight.answer(len(fight.gate.question.options) - 1)
@@ -200189,6 +200381,10 @@ DRIVERS = {
     "gear_page": (
         the_page_says_what_a_hero_may_wear,
         "a player sees what an item would change and puts it on between scenes (#2156)",
+    ),
+    "run_button": (
+        the_fight_page_has_a_way_to_run,
+        "a player runs from a story's fight, on its page (#2245)",
     ),
     "own_fight": (
         a_player_plays_their_own_hero_in_a_story,

@@ -163,12 +163,13 @@ def why_not(world: World, scene: Scene, party: list[int], *, cornered: bool) -> 
 
 
 def plan(world: World, scene: Scene, party: list[int], sheets: list[Sheet],
-         how: str) -> Plan:
-    """Who gets out, who is carried, and who is last."""
+         how: str, *, speed_of: Callable[[World, int], int] = speed) -> Plan:
+    """Who gets out, who is carried, and who is last. In deep water asking a speed rolls
+    dice: a page that only looks brings a `speed_of` that doesn't."""
     up = [i for i, eid in enumerate(party) if can_act(world, eid)]
     fallen = sorted((i for i in range(len(party)) if i not in up),
                     key=lambda i: not alive(world, party[i]))
-    pace = {i: speed(world, party[i]) for i in up}
+    pace = {i: speed_of(world, party[i]) for i in up}
     # The quickest carry, so that as few as can be are left at a crawl.
     hands = sorted(up, key=lambda i: -pace[i])
     carries = dict(zip(hands, fallen, strict=False)) if how == CARRY else {}
@@ -177,7 +178,7 @@ def plan(world: World, scene: Scene, party: list[int], sheets: list[Sheet],
     foes, page = _foes(world), scene.leaving or Leaving()
     last = min(up, key=lambda i: (pace[i], sheets[i].hp or 0, i))
     chased = not page.stays and max(
-        (speed(world, e) for e in foes), default=0) >= pace[last]
+        (speed_of(world, e) for e in foes), default=0) >= pace[last]
     fate = page.taken or kind_of_end(world, foes)
     return Plan(
         behind=[sheets[i] for i in fallen if i not in carries.values()],

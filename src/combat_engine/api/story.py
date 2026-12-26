@@ -56,6 +56,7 @@ from combat_engine.engine.dsl import get
 from combat_engine.story import (
     Party,
     _one_use,
+    away,
     fielded,
     llm,
     maker,
@@ -403,6 +404,8 @@ def _brought_back(story: Story) -> str:
     """The party raises the player's last hero if it can. `""`, or why not. #2198."""
     lost = [o for o in raising.offers(story.campaign, story.module) if o["control"] == "human"]
     able = next((o for o in reversed(lost) if not o["missing"]), None)
+    if able is None and any(c["control"] == "human" for c in away.held(story.campaign)):
+        return "The foes have the body."
     if able is None:
         return lost[-1]["missing"] if lost else "Nobody can bring them back."
     _bring_back(story, able)
@@ -482,6 +485,8 @@ def _bereaved(story: Story) -> None:
     """What the death of the player's last hero does. Unsettled, nobody is asked
     anything and the computer plays the adventure to its end. #2197, #2198."""
     campaign = story.campaign
+    if campaign.ended == "taken":
+        return  # nobody died, and it is told already
     if not story.bereft or not any(not s.down for s in campaign.party.sheets):
         return  # with nobody alive the adventure has its own ending
     if not (why := _brought_back(story)):
@@ -536,14 +541,14 @@ def _chooser(story: Story) -> challenge_mod.Chooser | None:
     `None` with nobody to ask. What is open and how likely it is are `offers`' to say.
     """
     campaign = story.campaign
-    mine = [i for i, who in enumerate(campaign.control) if who == "human"]
-    if not mine:
+    if "human" not in campaign.control:
         return None
 
     def choose(run: challenge_mod.Running,
                table: Table) -> tuple[int, str] | challenge_mod.Pick:
         made: dict[tuple, tuple[int, challenge_mod.Offer]] = {}
-        for slot in mine:
+        # Asked anew: whoever was left behind in a fight has no place any more.
+        for slot in (i for i, who in enumerate(campaign.control) if who == "human"):
             for offer in challenge_mod.offers(run, table, slot):
                 # A check the whole party rolls is one choice, whoever asks for it, and
                 # so is ending the talk with a sword.
@@ -711,6 +716,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         made = run_mod.step(
             story.campaign, story.module,
             record=True, god=story.god, seat=seat,
+            leave=seat.runs if seat is not None else None,
             director=director,
             ask_human=ask,
             choose=_chooser(story),
@@ -1295,6 +1301,24 @@ def _fight_now(question: Any) -> dict[str, Any] | None:
             "over": not isinstance(fight, StoryFight) or fight.over}
 
 
+_HELD = {
+    "prisoner": "{who} is a prisoner. Win {fight} to free them, and don't wait too long.",
+    "eaten": "{who} is dead. Win {fight} to find what is left of them.",
+    "raised": "{who} is dead, and walks again. Beat them in {fight}.",
+    "dead": "{who} is dead, and lies where they fell. Win {fight} to get there."}
+
+
+def _held(story: Story) -> list[str]:
+    """Whom the foes have since the party ran, and how to get them back. How many nights
+    a prisoner has is not for the player to know. #2245."""
+    rooms = {s.where: s.name for s in story.module.scenes.values()
+             if s.kind == "combat" and s.name}
+    return [_HELD[c["fate"]].format(
+        who=c["name"][:1].upper() + c["name"][1:],
+        fight=f"the fight “{rooms[c['room']]}”" if c["room"] in rooms
+        else "the fight you ran from") for c in away.held(story.campaign)]
+
+
 def state(story: Story) -> dict[str, Any]:
     """What the page needs to draw. The hand-maintained wire contract."""
     # **`.scenes.get` rather than `.scene()`**, which is a bare dict index
@@ -1319,8 +1343,9 @@ def state(story: Story) -> dict[str, Any]:
         "over": story.over,
         # `module` when it was played to its end, `wiped` when the party died, `hero`
         # when the player's own hero did, `late` when time ran out. Only the first can
-        # play on.
+        # play on. `taken`: a prisoner, and nobody got them out.
         "ended": story.campaign.ended,
+        "held": _held(story),
         "level": _level(story),
         "god": story.god,
         # **The DM's own phase**, where `thinking` used to be inferred from
