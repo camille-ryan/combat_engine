@@ -18,13 +18,17 @@
 <!-- Settings. `dnd4e.godmode` and `dnd4e.scripted` live in localStorage
      beside the fight page's `dnd4e.freeform` and `dnd4e.speed`. -->
 <div id="settings" class="settings-panel" hidden>
-  <h2>Settings</h2>
+  <div id="kept" hidden>
+    <h2>Go on with a story</h2>
+    <div id="kept-list" class="kept-list"></div>
+  </div>
+  <h2>Start a new story</h2>
   <label><input type="checkbox" id="opt-god">
     God mode &mdash; the party wins every fight without one being played
   </label>
   <p class="settings-note">
-    No board is built. Nothing a god-mode run shows is evidence about
-    combat, and each skipped fight says so in the transcript.
+    For reading the story only. No fight is on a board, and the page says so
+    each time one is skipped.
   </p>
   <label><input type="checkbox" id="opt-scripted">
     No model &mdash; canned answers, no ollama needed
@@ -44,11 +48,17 @@
       <option value="ready">Four heroes made for me</option>
     </select>
   </label>
-  <label>Seed <input type="number" id="opt-seed" value="0" min="0"></label>
-  <label>Module <input type="text" id="opt-module"
-      value="scripts/fixtures/modules/sunken-mill.json"></label>
+  <label>Adventure
+    <select id="opt-module">
+      <option value="scripts/fixtures/modules/sunken-mill.json">sunken-mill (level 2)</option>
+    </select>
+  </label>
+  <label>Dice number
+    <input type="number" id="opt-seed" min="0" placeholder="new dice">
+  </label>
+  <p class="settings-note">Leave it empty. The same number gives the same dice again.</p>
   <div class="settings-buttons">
-    <button id="start" type="button">Start a new campaign</button>
+    <button id="start" type="button">Start</button>
     <button id="settings-close" type="button">Close</button>
   </div>
   <p id="start-why" class="settings-note" role="status"></p>
@@ -69,6 +79,7 @@
     <button id="listen" type="button" title="Your hero says nothing, and the others go on." hidden>Just listen</button>
     <button id="give-up" type="button" hidden>Give up</button>
     <button id="end-scene" type="button" hidden>End the scene</button>
+    <p id="tries" class="choices-hint" hidden></p>
   </div>
 
   <div id="choosing" class="choosing" hidden>
