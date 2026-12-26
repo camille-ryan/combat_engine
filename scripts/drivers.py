@@ -161974,6 +161974,324 @@ def a_spirit_strikes_through_a_hero(out: Result) -> None:
     out.that(bad == [True] * 3, "and a spirit without its numbers or words is refused", "")
 
 
+def a_party_can_leave_a_fight(out: Result) -> None:
+    """Everybody standing goes back; the slowest or the fallen may be caught, and what
+    becomes of them goes by the page or by the kind of foe. #2245."""
+    import json
+    from collections import Counter
+
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.components import Conditions, Health, Ident
+    from combat_engine.engine.query import combatants
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import Condition
+    from combat_engine.story import Party, away, raising
+    from combat_engine.story import module as module_mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+    from combat_engine.story.reflavour import Reflavour
+
+    PEOPLE, BEASTS, UNDEAD, THINGS, SLOW = "m188", "m4591", "m5537", "m1932c0", "m3435"
+
+    def book(ref: str = PEOPLE, leaving: dict | None = None, doors: bool = False,
+             **more: object) -> module_mod.Module:
+        two = {"id": "b", "name": ref, "kind": "combat", "readiness": "asleep", "exits": ["c"],
+               "foes": [{"refs": [ref], "count": 2}], "if_wiped": "The hall is quiet.",
+               "treasure": {"coins": 100}, **more}
+        if leaving is not None:
+            two["leaving"] = leaving
+        start: dict = {"id": "a", "kind": "roleplay", "exits": ["b"]}
+        if doors:
+            start |= {"exits": ["b", "c"], "doors": [
+                {"to": "b", "says": "A hall."}, {"to": "c", "says": "A stair."}]}
+        return module_mod.parse(
+            {"id": "p", "title": "p", "party_level": 1, "party_size": 4, "start": "a",
+             "scenes": [start, two, {"id": "c", "kind": "roleplay", "exits": []}]},
+            Path("p"))
+
+    def camp(seed: int = 3) -> save_mod.Campaign:
+        made = save_mod.Campaign(module="p", seed=seed, scene="b", visited=["a"],
+                                 party=Party.of(["fighter", "cleric", "rogue", "wizard"],
+                                                1, seed=3))
+        made.control = ["ai", "human", "ai", "ai"]
+        made.personas = [save_mod.Persona(name=n) for n in ("Ada", "Bo", "Cy", "Di")]
+        made.formation = ["front", "back", "middle", "back"]
+        return made
+
+    class Looks:
+        """At the table only to see the board."""
+
+        def __init__(self) -> None:
+            self.world: Any = None
+            self.called_: dict[int, str] = {}
+            self.up: list[str] = []
+            self.ready: list[bool] = []
+
+        def sit(self, world, encounter, policy):  # noqa: ANN001, ANN202
+            self.world = world
+            return policy
+
+        def called(self, eid: int, name: str) -> None:
+            self.called_[eid] = name
+
+        def holds(self, actor: int) -> bool:
+            return False
+
+        def rise(self) -> None: ...
+
+    def side(world, team) -> list[int]:  # noqa: ANN001
+        return sorted(e for e in combatants(world) if world.need(e, Side).team is team)
+
+    def play(who: save_mod.Campaign, module: module_mod.Module, how: str = away.CARRY,
+             down: tuple[int, ...] = (), dead: tuple[int, ...] = (), kill: int = 0,
+             **more: Any) -> tuple:
+        """The scene, left at its first turn with these heroes on the floor."""
+        seat: Any = Looks()
+        asked: list[str] = []
+
+        def leave(why: str) -> str:
+            asked.append(why)
+            if len(asked) == 1:
+                world = seat.world
+                heroes, foes = side(world, Team.PC), side(world, Team.ENEMY)
+                for slot in (*down, *dead):
+                    has = world.need(heroes[slot], Health)
+                    deal_damage(world, heroes[slot], heroes[slot],
+                                has.hp + (999 if slot in dead else 1))
+                for eid in foes[:kill] if kill >= 0 else foes[kill:]:
+                    deal_damage(world, heroes[0], eid, 999)
+                seat.up = [world.need(e, Ident).ref for e in foes]
+                seat.ready = [Condition.SURPRISED in {
+                    c for c in Condition if world.need(e, Conditions).has(c)} for e in foes]
+            return how
+
+        def exactly(scene, **rest):  # noqa: ANN001, ANN003, ANN202
+            got = resolve(scene, **rest)
+            got.refs, got.traps = [module.scenes["b"].name] * 2, 0
+            got.flavours = [Reflavour() for _ in got.refs]
+            return got
+
+        resolve = run_mod.resolve
+        setattr(run_mod, "resolve", exactly)  # noqa: B010
+        try:
+            made = run_mod.step(who, module, record=False, seat=seat, leave=leave, **more)
+        finally:
+            run_mod.resolve = resolve
+        return made, seat, asked
+
+    def names(who: save_mod.Campaign) -> list[str]:
+        return [p.name for p in who.personas]
+
+    def fates(who: save_mod.Campaign) -> list[tuple[str, str]]:
+        return [(c.one.name, c.fate) for c in who.caught]
+
+    def copy(who: save_mod.Campaign) -> save_mod.Campaign:
+        return save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(who))))
+
+    def told(made: run_mod.Step) -> str:
+        return " ".join(line.shown for line in made.lines)
+
+    # -- leaving -----------------------------------------------------------
+    easy = book(SLOW)
+    ours = camp()
+    ours.party.sheets[0].xp = 7
+    before = sum(s.coins for s in ours.party.sheets)
+    made, seat, _ = play(ours, easy, kill=1)
+    out.that((made.outcome, made.next_id, ours.scene, ours.visited, ours.won)
+             == ("left", "b", "b", ["a"], [])
+             and ours.party.sheets[0].xp == 7 and not ours.record
+             and sum(s.coins for s in ours.party.sheets) == before and not ours.looted,
+             "a fight the party left is still to come, and pays no XP and no treasure",
+             f"{made.outcome} {ours.scene} {ours.visited} {ours.party.sheets[0].xp}")
+    out.that(not ours.caught and not made.challenge_tries and names(ours) == [
+        "Ada", "Bo", "Cy", "Di"],
+             "foes slower than the slowest hero do not catch anybody", f"{fates(ours)}")
+    out.that(any(seat.ready), "the foes sleep the first time", f"{seat.ready}")
+    ours = copy(ours)
+    _, seat, _ = play(ours, easy)
+    out.that(len(seat.up) == 1 and not any(seat.ready),
+             "when the party is back the dead are still dead, and the others are awake, "
+             "also after a save", f"{seat.up} {seat.ready}")
+    ours = camp()
+    ours.camps = [[1, 1]]
+    first = run_mod.why_not_rest(ours, easy, night=True)
+    play(ours, easy)
+    out.that(bool(first) and not run_mod.why_not_rest(ours, easy, night=True),
+             "a party that slept and then ran from a fight may sleep again", f"{first!r}")
+    maps = book(SLOW, doors=True)
+    ours = camp()
+    play(ours, maps, later=True)
+    out.that({d.to for d in run_mod.ways_on(ours, maps)} == {"b", "c"} and ours.scene == "b",
+             "with more doors open the party may go elsewhere", f"{ours.fork}")
+
+    # -- who can ------------------------------------------------------------
+    made, _, asked = play(camp(), book(leaving={"shut": "The door is shut."}))
+    out.that(made.outcome != "left" and set(asked) == {"The door is shut."},
+             "where the page says nobody can leave, nobody does, and the player is told why",
+             f"{made.outcome} {set(asked)}")
+    ours = camp()
+    ours.put_off = "c"
+    made, _, asked = play(ours, easy)
+    out.that(made.outcome != "left" and all(asked),
+             "nor from those who broke a rest", f"{made.outcome}")
+    ours = camp()
+    plain = run_mod.step(ours, easy, record=False)
+    out.that(plain.outcome in ("won", "lost") and not ours.left,
+             "a party nobody asks fights to the end", plain.outcome)
+
+    # -- the chase ----------------------------------------------------------
+    slowest = "Ada"
+    seen: Counter = Counter()
+    wrong = []
+    for seed in range(1, 25):
+        ours = camp(seed)
+        made, seat, _ = play(ours, book())
+        lost = sum(not t.success for t in made.challenge_tries if t.rolled) >= 3
+        seen["caught" if ours.caught or "Rescued" in " ".join(made.lines) else "away"] += 1
+        if [n for n, _ in fates(ours)] != ([slowest] if lost else []):
+            wrong.append((seed, lost, fates(ours)))
+    out.that(not wrong and len(seen) == 2,
+             "foes who are fast enough give chase: win it and all are away, lose it and "
+             "the slowest hero is caught", f"{dict(seen)} {wrong[:3]}")
+    alone = [play(camp(s), book(), away.ALONE, down=(3,)) for s in range(1, 9)]
+    carry, rolls = [], set()
+    for seed in range(1, 17):
+        ours = camp(seed)
+        made, *_ = play(ours, book(), down=(3,))
+        carry.append([n for n, _ in fates(ours)])
+        rolls |= {(t.rolled_by, made.challenge[1] - sum(
+            not a.success for a in made.challenge_tries if a.rolled))
+            for t in made.challenge_tries}
+    out.that(rolls == {(3, 1)}, "everybody on their feet runs, nobody on the floor does, "
+             "and one who is carried is a failure to begin with", f"{rolls}")
+    out.that(all("Di" in told(m) and "prisoner" in told(m) for m, *_ in alone)
+             and [] in carry and any(len(c) == 2 and "Di" in c for c in carry)
+             and all(len(c) in (0, 2) for c in carry),
+             "one who fell is caught if left behind; carried, they get away or are caught "
+             "together with who carries them", f"{carry}")
+    made, *_ = play(camp(), book(SLOW, {"taken": "dead"}), down=(3,))
+    quick, *_ = play(camp(), book("m4454"), down=(3,))
+    out.that(not made.challenge_tries and not quick.challenge_tries,
+             "foes at a crawl catch nobody, not even one with a friend on their back", "")
+    made, *_ = play(camp(), book(leaving={"stays": True, "says": "Nobody follows."}))
+    out.that(not made.challenge_tries and "Nobody follows." in told(made),
+             "where the page says they stay, nobody gives chase", told(made))
+
+    # -- what becomes of them -------------------------------------------------
+    def left_one(ref: str, slot: int = 3, seed: int = 3, dead: bool = False,
+                 leaving: dict | None = None) -> save_mod.Campaign:
+        ours = camp(seed)
+        play(ours, book(ref, {"stays": True, **(leaving or {})}), away.ALONE,
+             down=() if dead else (slot,), dead=(slot,) if dead else ())
+        return ours
+
+    got = {ref: fates(left_one(ref)) for ref in (PEOPLE, BEASTS, UNDEAD, THINGS)}
+    out.that(got == {PEOPLE: [("Di", "prisoner")], BEASTS: [("Di", "eaten")],
+                     UNDEAD: [("Di", "raised")], THINGS: [("Di", "dead")]},
+             "people take prisoners, beasts eat, the undead raise, and the rest leave them "
+             "where they fell", f"{got}")
+    got = [fates(left_one(PEOPLE, leaving={"taken": "eaten"})),
+           fates(left_one(PEOPLE, dead=True))]
+    out.that(got == [[("Di", "eaten")], [("Di", "dead")]],
+             "the page wins over that, and a dead hero is nobody's prisoner", f"{got}")
+
+    def win(ours: save_mod.Campaign, ref: str) -> tuple:
+        mine = copy(ours)
+        return mine, *play(mine, book(ref), "", kill=9)
+
+    ours = left_one(PEOPLE)
+    held = away.held(ours)
+    mine, made, *_ = win(ours, PEOPLE)
+    out.that(len(ours.party.sheets) == len(ours.personas) == len(ours.formation) == 3
+             and held == [{"name": "Di", "fate": "prisoner", "room": "b", "control": "ai"}]
+             and made.outcome == "won" and names(mine) == ["Ada", "Bo", "Cy", "Di"]
+             and mine.formation == ["front", "back", "middle", "back"] and not mine.caught
+             and not mine.dead and (mine.party.sheets[3].hp or 1) > 0,
+             "a prisoner is out of the party, and back where they stood once it wins that "
+             "fight", f"{held} {made.outcome} {names(mine)}")
+    ours = left_one(BEASTS)
+    none = raising.offers(ours)
+    mine, made, *_ = win(ours, BEASTS)
+    out.that(not none and [d.name for d in mine.dead] == ["Di"] and not mine.caught
+             and len(mine.party.sheets) == 3,
+             "one who was eaten can only be raised once the party has won that fight",
+             f"{none} {[d.name for d in mine.dead]}")
+    ours = left_one(UNDEAD)
+    mine, made, seat, _ = win(ours, UNDEAD)
+    out.that(seat.up == [UNDEAD] * 3 and list(seat.called_.values()).count("Di") == 1
+             and len(made.enemies) == 2 and [d.name for d in mine.dead] == ["Di"],
+             "one who was raised fights beside them the next time, by name, pays no XP, "
+             "and is the party's again once beaten", f"{seat.up} {seat.called_}")
+    mine = copy(ours)
+    play(mine, book(UNDEAD, {"stays": True}), away.CARRY, kill=2)
+    _, seat2, _ = play(mine, book(UNDEAD, {"stays": True}), away.CARRY)
+    beaten = copy(ours)
+    stays = book(UNDEAD, {"stays": True})
+    play(beaten, stays, kill=-1)
+    _, seat3, _ = play(beaten, stays)
+    out.that(len(seat3.up) == 2 and "Di" not in seat3.called_.values()
+             and fates(beaten) == [("Di", "raised")],
+             "beaten once, they do not walk again, and no other foe is gone for it",
+             f"{seat3.up} {seat3.called_}")
+    out.that(len(seat2.up) == 1, "and one of them killed does not stand in for another",
+             f"{seat2.up}")
+
+    # -- how long -------------------------------------------------------------
+    nights = Counter(left_one(PEOPLE, seed=s).caught[0].nights for s in range(1, 30))
+    out.that(set(nights) == {1, 2, 3, 4, 5, 6}, "a prisoner has 1d6 long rests",
+             f"{sorted(nights.items())}")
+    ours = left_one(PEOPLE)
+    ours.caught[0].nights = 2
+    there = []
+    for _ in range(2):
+        ours.visited.append("a")
+        said = run_mod.rest(ours, book(), night=True)
+        there.append(len(ours.caught))
+    out.that(there == [1, 0] and "too late for Di" in told(said) and not ours.dead,
+             "and is gone for good after the last of them", f"{there}")
+
+    # -- the player's own -------------------------------------------------------
+    ends = Counter()
+    for seed in range(1, 41):
+        ours = left_one(PEOPLE, slot=1, seed=seed)
+        ends[ours.ended or "back"] += 1
+        good = (names(ours) == ["Ada", "Bo", "Cy", "Di"] and ours.scene == "b"
+                if not ours.ended else ours.scene == "" and not ours.fork)
+        if not good:
+            ends["wrong"] += 1
+    out.that(set(ends) == {"back", "taken"} and 11 <= ends["back"] <= 29,
+             "the player's last hero is got out about half the time, and else the story "
+             "ends", f"{dict(ends)}")
+    out.that(all(not left_one(PEOPLE, seed=s).ended for s in range(1, 9)),
+             "that is not asked about anybody else", "")
+    ours = camp()
+    ours.control[0] = "human"
+    play(ours, book(leaving={"stays": True}), away.ALONE, down=(1,))
+    out.that(not ours.ended and fates(ours) == [("Bo", "prisoner")],
+             "nor while another hero of the player's is free", f"{ours.ended!r}")
+    ended = []
+    for seed in range(1, 25):
+        ours = camp(seed)
+        made, *_ = play(ours, book(), away.ALONE, down=(0, 1, 2))
+        ended.append(ours.ended)
+        if ours.ended == "wiped" and "The hall is quiet." not in told(made):
+            ended.append("unsaid")
+    out.that({"wiped"} < set(ended) and "unsaid" not in ended,
+             "when nobody is left the story ends as it does for a party that is beaten",
+             f"{Counter(ended)}")
+
+    # -- the page -------------------------------------------------------------
+    refused = []
+    bads: tuple[Any, ...] = ({}, {"taken": "sold"}, {"shut": "No.", "stays": True}, {"stays": 1},
+                {"run": True}, "no")
+    for bad in bads:
+        try:
+            book(leaving=bad)
+        except module_mod.ModuleError:
+            refused.append(bad)
+    out.that(len(refused) == 6, "what the page can't mean is refused", f"{refused}")
+
+
 def a_dead_hero_is_brought_back(out: Result) -> None:
     """The ritual `x0_27`: 500 gp, a night, and a -1 until three milestones. #2201.
 
@@ -201870,6 +202188,10 @@ DRIVERS = {
     "gripped": (
         a_spirit_strikes_through_a_hero,
         "a spirit that got into a hero strikes at a friend, once (#2029)",
+    ),
+    "leave_fight": (
+        a_party_can_leave_a_fight,
+        "a party can leave a fight, and who is caught goes by the foes (#2245)",
     ),
     "raise_dead": (
         a_dead_hero_is_brought_back,

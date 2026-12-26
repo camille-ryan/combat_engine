@@ -159,6 +159,23 @@ def pay(campaign: Campaign, cost: int) -> None:
         cost -= part
 
 
+def put_back(campaign: Campaign, one: Dead) -> int:
+    """Into the party again, where they stood. Their slot."""
+    sheets = campaign.party.sheets
+    # Lists that run beside `sheets` by index and may be short of it.
+    for n in range(len(campaign.personas), len(sheets)):
+        campaign.personas.append(campaign.persona(n))
+    for n in range(len(campaign.control), len(sheets)):
+        campaign.control.append(campaign.controls(n))
+    slot = min(one.slot, len(sheets))
+    if one.place and len(campaign.formation) >= slot:
+        campaign.formation.insert(slot, one.place[0])
+    sheets.insert(slot, one.sheet)
+    campaign.personas.insert(slot, one.who)
+    campaign.control.insert(slot, one.control)
+    return slot
+
+
 def back_in(campaign: Campaign, module: Module, at: int) -> tuple[int, str]:
     """Pay, use up the scroll and put them back where they stood. Their slot, and
     who did it if it was nobody of the party's: then no scroll is used."""
@@ -174,18 +191,7 @@ def back_in(campaign: Campaign, module: Module, at: int) -> tuple[int, str]:
         if not holder.carried[RITUAL]:
             del holder.carried[RITUAL]
     del campaign.dead[at]
-    sheets = campaign.party.sheets
-    # Lists that run beside `sheets` by index and may be short of it.
-    for n in range(len(campaign.personas), len(sheets)):
-        campaign.personas.append(campaign.persona(n))
-    for n in range(len(campaign.control), len(sheets)):
-        campaign.control.append(campaign.controls(n))
-    slot = min(one.slot, len(sheets))
-    if one.place and len(campaign.formation) >= slot:
-        campaign.formation.insert(slot, one.place[0])
-    sheets.insert(slot, one.sheet)
-    campaign.personas.insert(slot, one.who)
-    campaign.control.insert(slot, one.control)
+    slot = put_back(campaign, one)
     Party(sheets=[one.sheet]).rest(extended=True)
     one.sheet.weak = WEAK_FOR
     return slot, priest

@@ -662,7 +662,8 @@ def group_attempt(run: Running, table: Table, skill: str) -> Attempt:
     target = printed or dc_for(run.level, band)
     # Only the standing characters roll, for #808's reason: a character at or
     # below 0 hit points is not participating in the scene.
-    rolling = [i for i, sheet in enumerate(table.party.sheets) if not sheet.down]
+    rolling = [i for i, sheet in enumerate(table.party.sheets)
+               if sheet.hp is None or sheet.hp > 0]
     need = needed_of(threshold, len(rolling))
     beat = sum(
         1 for i in rolling
