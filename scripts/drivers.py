@@ -156766,9 +156766,9 @@ def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
 def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     """The AI's price for a blow against the blow really struck. #1941, #2033, #2085.
 
-    Four things it left out: a rogue's extra against somebody it has the edge on, an
+    Five things it left out: a rogue's extra against somebody it has the edge on, an
     extra that answers the attack being made, one used up by the first outcome tried,
-    and rolling twice for the better.
+    rolling twice for the better, and a bonus added after a near miss.
     """
     from combat_engine import chargen, story
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
@@ -156815,6 +156815,8 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
         ("rogue", "mba", "p12710", True, "one that needs the edge as well"),
         ("warden", "p9818", "", False, "**a power that rolls twice for the better**"),
         ("warden", "mba", "", False, "control: a plain blow"),
+        ("fighter", "mba", "p13213", False, "**a bonus added after a near miss** (#2101)"),
+        ("ranger", "p851", "p13213", False, "the same with two swings, for one of them"),
     ):
         w, me = alone(cls, ref, *([also] if also else []))
         ai = T._at_once(w, me, ref, sort=frozenset({T.OPEN}) if edge else frozenset())
@@ -198175,7 +198177,7 @@ DRIVERS = {
     ),
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
-        "the AI's price holds what an attack sets off (#1941, #2033, #2085)",
+        "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,
