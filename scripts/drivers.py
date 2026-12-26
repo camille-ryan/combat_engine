@@ -105509,6 +105509,15 @@ def a_kept_story_is_listed_to_go_back_to(out: Result) -> None:
         wire.keep(first)
         out.that([g["over"] for g in wire.kept()] == [True, False],
                  "and whether it is finished", str(wire.kept())[:300])
+        # Another story's file can go between being listed and being looked at.
+        (wire.KEPT / "gone.json").symlink_to(wire.KEPT / "nowhere")
+        try:
+            wire.keep(second)
+            left = {g["id"] for g in wire.kept()}
+        except FileNotFoundError as exc:
+            left = str(exc)
+        out.that(left == {first.id, second.id},
+                 "a file that has just been tidied away stops neither", str(left)[:300])
 
 
 def the_board_marks_where_a_task_can_be_done(out: Result) -> None:

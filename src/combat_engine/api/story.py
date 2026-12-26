@@ -37,6 +37,7 @@ words stay. #1945.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -187,9 +188,17 @@ def keep(story: Story, *, making: bool = False) -> None:
         "making": making,
         **{name: getattr(story, name) for name in _FIELDS}}))
     new.replace(where)  # whole or not at all: the server may stop at any time
-    old = sorted(KEPT.glob("*.json"), key=lambda p: p.stat().st_mtime)[:-KEEP]
-    for path in old:
+    for path in _files()[KEEP:]:
         path.unlink(missing_ok=True)
+
+
+def _files() -> list[Path]:
+    """The stories kept, the newest first. Another one may be tidied away meanwhile."""
+    aged = []
+    for path in KEPT.glob("*.json"):
+        with contextlib.suppress(FileNotFoundError):
+            aged.append((path.stat().st_mtime, path))
+    return [path for _when, path in sorted(aged, reverse=True)]
 
 
 _FIELDS = ("streaming", "lines", "notes", "god", "scripted", "over", "outcome",
@@ -239,7 +248,7 @@ def kept() -> list[dict[str, Any]]:
     be read, or whose adventure is gone.
     """
     found = []
-    for path in sorted(KEPT.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+    for path in _files():
         try:
             raw = json.loads(path.read_text())
             module, campaign = _shelved(raw["path"]), raw["campaign"]

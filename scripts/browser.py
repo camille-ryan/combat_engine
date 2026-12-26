@@ -585,8 +585,8 @@ def _check_attack(page, check: Checks) -> None:  # noqa: ANN001
                 {"id": "b", "kind": "combat", "name": "The fight", "exits": ["c"],
                  "foes": [{"count": 1, "name": "x", "rank": "standard"}]},
                 {"id": "c", "kind": "roleplay", "exits": []}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         ways, on = page.locator("#choices button:enabled"), page.locator("#advance")
         _became(page, on.is_visible)
@@ -767,8 +767,8 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
                     "what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
                     "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
                     "broken": "The gate comes down."}})}]}))
-        made = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "fights": True}).json()["id"]
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "fights": True})
         page.goto(f"{base}/story.html?story={made}")
         offer = page.locator("#choices button", has_text="Play the fight")
         on = page.locator("#advance")
@@ -858,8 +858,8 @@ def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
                  "puzzle": {"prompt": asks, "answers": ["river stone wind"], "tries": 4}},
                 {"id": "q", "kind": "roleplay", "name": "Q", "exits": ["z"]},
                 {"id": "z", "kind": "roleplay", "name": "Z", "exits": []}]}))
-        made = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True}).json()["id"]
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True})
         page.goto(f"{base}/story.html?story={made}")
         prompt, give = page.locator("#asking-prompt"), page.locator("#give-up")
         _became(page, lambda: page.locator("#advance").is_visible())
@@ -924,8 +924,8 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
                  "npcs": [{"name": "Old Tom", "wants": "company"}],
                  "grants": [{"what": ref} for ref in given]},
                 {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True})
         page.goto(f"{base}/story.html?story={story}")
         opens = page.locator(".hero-gear")
         _became(page, lambda: page.locator("#advance").is_visible() and opens.count() == 5)
@@ -1006,8 +1006,8 @@ def _check_shop(page, check: Checks) -> None:  # noqa: ANN001
                  "foes": [{"refs": ["m194"], "count": 1}], "treasure": {"coins": 4000}},
                 {"id": "b", "kind": "roleplay", "name": "B", "exits": [],
                  "shop": {"says": "A stall by the road.", "top": 5}}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         go = page.locator("#shop button")
         _became(page, lambda: page.locator("#advance").is_visible())
@@ -1081,8 +1081,8 @@ def _check_dealers(page, check: Checks) -> None:  # noqa: ANN001
                      {"name": "Old Tom", "place": "at the mill", "ways": ["now"]},
                      {"name": "Old Bet", "place": "at the well",
                       "ways": ["for you", "auction"]}]}}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         go = page.get_by_role("button", name="Go to the shop")
         out = page.get_by_role("button", name="Out for sale")
@@ -1147,8 +1147,8 @@ def _check_find(page, check: Checks) -> None:  # noqa: ANN001
                  "treasure": {"finds": [{"level": 7, "of": ["weapon", "implement"],
                                          "rarity": "Common", "count": 12}]}},
                 {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         finds = page.locator("#finds button")
         _became(page, lambda: page.locator("#advance").is_visible())
@@ -1221,8 +1221,8 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
                                     "start": "a", "scenes": rooms}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         doors = page.locator("#choices button:visible")
 
@@ -1584,6 +1584,14 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
     left = page.locator("#next-module option").all_inner_texts()
     check.that(not any(o.startswith(("Toll road", "Sunken mill")) for o in left),
                "and neither finished adventure is offered again", str(left))
+
+
+def _begun(page, base: str, ask: dict) -> str:  # noqa: ANN001
+    """A new story's id. Refused, the server's reason is the error."""
+    said = page.request.post(f"{base}/api/story", data=ask)
+    if not said.ok:
+        raise RuntimeError(f"no story: {said.status} {said.text()[:300]}")
+    return said.json()["id"]
 
 
 def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN001
