@@ -5502,14 +5502,16 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
             || r.right > b.right + 1 || r.bottom > b.bottom + 1).length];
     }""")
     board = served[-1]["board"]
-    over = sum(not (0 <= x < board["width"] and 0 <= y < board["height"])
-               for z in board["zones"] for x, y in z["squares"])
-    if over:
-        check.that(drawn > 0 and not outside, "an aura over the edge is drawn only on the board",
-                   f"{outside} of {drawn} squares outside")
+    laid = [(x, y) for z in board["zones"] for x, y in z["squares"]]
+    over = sum(not (0 <= x < board["width"] and 0 <= y < board["height"]) for x, y in laid)
+    # What reaches past the edge is cut off there by the server. #2285.
+    if any(x in (0, board["width"] - 1) or y in (0, board["height"] - 1) for x, y in laid):
+        check.that(drawn > 0 and not outside and not over,
+                   "an aura over the edge is drawn only on the board",
+                   f"{outside} of {drawn} squares outside, {over} sent")
     else:
         check.skip("an aura over the edge is drawn only on the board",
-                   "no aura reaches past the edge on this seed")
+                   "no aura reaches the edge on this seed")
     _set_freeform(page, False)  # as it was found; the day is played with it off
     check.that(not problems, "no script errors on the 3D table", "; ".join(problems[:3]))
     problems.clear()
