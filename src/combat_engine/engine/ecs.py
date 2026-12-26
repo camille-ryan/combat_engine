@@ -298,9 +298,9 @@ class World:
         the waiver is per-creature and a square made rough by two swarms is
         rough either way for whoever is exempt from only one.
         """
-        from .components import Mods
-        from .movement import shares_space
-        from .query import squares
+        from combat_engine.engine.components import Mods
+        from combat_engine.engine.movement import shares_space
+        from combat_engine.engine.query import squares
 
         out: dict[Any, int] = {}
         for eid, mods in self.each(Mods):
@@ -836,7 +836,8 @@ class World:
         return component
 
     def get[C](self, eid: int, ctype: type[C]) -> C | None:
-        return self._stores.get(ctype, {}).get(eid)
+        store = self._stores.get(ctype)
+        return None if store is None else store.get(eid)
 
     def need[C](self, eid: int, ctype: type[C]) -> C:
         got = self.get(eid, ctype)
@@ -857,7 +858,8 @@ class World:
         return [store[eid] for store in self._stores.values() if eid in store]
 
     def has(self, eid: int, ctype: type) -> bool:
-        return eid in self._stores.get(ctype, {})
+        store = self._stores.get(ctype)
+        return store is not None and eid in store
 
     def drop(self, eid: int, ctype: type) -> None:
         self._stores.get(ctype, {}).pop(eid, None)
@@ -872,6 +874,13 @@ class World:
                 yield eid, store[eid]
 
     def having(self, *ctypes: type) -> Iterator[int]:
+        if len(ctypes) == 2 and all(c in self._stores for c in ctypes):
+            # The common question, asked thousands of times a turn.
+            one, two = (self._stores[c] for c in ctypes)
+            for eid in self._alive:
+                if eid in one and eid in two:
+                    yield eid
+            return
         for eid in self._alive:
             if all(self.has(eid, c) for c in ctypes):
                 yield eid

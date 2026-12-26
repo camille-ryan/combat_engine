@@ -428,7 +428,7 @@ class Triggers:
         # One guard at the door means no row needs to know. #1567.
         if getattr(ev, "silent", False):
             return
-        from .dsl import REGISTRY
+        from combat_engine.engine.dsl import REGISTRY
 
         if not _could_answer(REGISTRY.changed, type(ev), window):
             return
@@ -487,7 +487,7 @@ class Triggers:
         0 unless it says otherwise, so this reads as before for all but
         the handful that do.
         """
-        from .dsl import _IN_FLIGHT, REGISTRY, get, usable
+        from combat_engine.engine.dsl import _IN_FLIGHT, REGISTRY, get, usable
 
         known = self.world.get(eid, Powers)
         could = _could_answer(REGISTRY.changed, type(ev), window)

@@ -5119,7 +5119,7 @@ class Cast:
         )
 
     def _declared(self):  # noqa: ANN202
-        from .dsl import get
+        from combat_engine.engine.dsl import get
 
         return get(self.ref)
 
@@ -5222,7 +5222,7 @@ class Cast:
         A one-line hop to `dsl.keywords_of` so the eleven reads in this file
         do not each have to import it and name `self.me`.
         """
-        from .dsl import keywords_of
+        from combat_engine.engine.dsl import keywords_of
 
         return keywords_of(self.world, self.me, p)
 

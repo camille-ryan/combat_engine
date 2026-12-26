@@ -22,11 +22,14 @@ from typing import TYPE_CHECKING, Any
 
 from ._weapon_reach import BY_WEAPON, GIVES
 from .cast import Cast
+from .components import Build, Gear, Mods, Position, Powers, Stats
 from .grid import Square, area_burst, blast, blast_placements, spread
 from .monster_math import NORMAL
+from .query import action_barred as _barred
 from .query import (
     alive,
     allies,
+    can_act,
     # **Added to the existing module-level import, not a local one.**
     # `query` is already imported here at module scope, so this costs no
     # new edge and cannot create a cycle -- and `candidates` is on the
@@ -34,6 +37,7 @@ from .query import (
     # module-lookup on every menu draw. `#1390`.
     compelled_targets,
     creatures,
+    defence,
     enemies,
     line_of_effect,
     my_hits_this_turn,
@@ -43,6 +47,7 @@ from .query import (
     squares,
     targetable,
 )
+from .query import distance_between as _apart
 from .skills import SKILLS
 from .triggers import Trigger
 from .types import (
@@ -56,6 +61,7 @@ from .types import (
     Size,
     Usage,
 )
+from .types import Relation as _Relation
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -1446,9 +1452,6 @@ class Attack:
         weapon it should take proficiency from is the one in hand or the one
         being fired.
         """
-        from .cast import Cast
-        from .components import Stats
-
         actor = roller(world, actor, self.by)
         if self.printed is not None:
             stats = world.get(actor, Stats)
@@ -1480,7 +1483,6 @@ class Attack:
         `c.rolls_with` override: without it a swap laid on a named row is
         silently not applied, so every caller that knows its ref passes it.
         """
-        from .components import Build, Powers, Stats
 
         who = roller(world, actor, self.by)
         # **Before the header is read at all.** "You may use Dexterity
@@ -1502,7 +1504,6 @@ class Attack:
                 return self.ability[0]
             return max(self.ability, key=stats.mod)
         if self.ability is Pick.BY_WEAPON:
-            from .components import Gear
 
             gear = world.get(who, Gear)
             heavy = bool(gear) and any(
@@ -2964,14 +2965,12 @@ class Power:
         line = self.attack_of(branch, augment)
         if line is None:
             return None
-        from .components import Gear
 
         gear = world.get(actor, Gear) if weapon else None
         if gear is not None and gear.aiming != weapon:
             with gear.taking(weapon):
                 return self.hit_chance(world, actor, target, branch, augment, weapon)
-        from .query import defence
-        from .resolve import forecast_ctx, situational_attack
+        from combat_engine.engine.resolve import forecast_ctx, situational_attack
 
         # The roll adds up the situation with the same call, so a mark, a prone
         # attacker and "+1 while you hold a staff" are in both. #2173.
@@ -4366,7 +4365,6 @@ def _stretched(
     paragraph is about. Callers that genuinely have no base to scale pass
     none, and a factor then changes nothing rather than guessing one.
     """
-    from .components import Mods
 
     mods = world.get(actor, Mods)
     if mods is None or not mods.items:
@@ -4485,9 +4483,6 @@ def _lenders(world: World, actor: int, r: Range,
     The rest of the proviso is unchanged: on the board, and in line of
     effect.
     """
-    from .components import Position as _Position
-    from .query import distance_between as _apart
-    from .types import Relation as _Relation
 
     out: list[int] = []
     for lender in world.relations.targets(_Relation.CASTS_FROM, actor):
@@ -4547,7 +4542,7 @@ def _lenders(world: World, actor: int, r: Range,
         # The companion filter, both ways round: see the docstring.
         if ("companion" in words) != (r.from_ == "companion"):
             continue
-        if not (world.get(lender, _Position)
+        if not (world.get(lender, Position)
                 and line_of_effect(world, actor, lender)):
             continue
         # **The distance proviso, which this check had none of.** A card
@@ -4849,7 +4844,6 @@ def basics_of(
     the form every non-psionic row has and the only one those six name. See
     `Power.basic_at`.
     """
-    from .components import Powers
 
     known = world.get(actor, Powers)
     if known is None:
@@ -5481,7 +5475,6 @@ def keywords_of(world: Any, actor: int | None, p: Any) -> frozenset[Keyword]:
     `p` may be None -- a basic attack has no declared row -- and an actor
     with no `Powers` answers the header, which is every monster.
     """
-    from .components import Powers
 
     if p is None:
         return frozenset()
@@ -5563,8 +5556,6 @@ def usable(
     -- so an encounter attack that has just been spent would otherwise refuse
     the very repeat the card is printed to cause.
     """
-    from .components import Gear, Mods, Powers
-    from .query import can_act
 
     # **An unfinished row is refused outright**, and this is the whole
     # safety of letting one be written at all. A `todo` row is still in
@@ -5805,7 +5796,6 @@ def usable(
                 "may take only "
                 f"{', '.join(sorted(powers.only_actions))}"
             )
-        from .query import action_barred as _barred
 
         # **The condition KEY is not read here, deliberately.** `#1676`
         # adds `acts_despite_under`, and the obvious move is to test it
@@ -6439,11 +6429,9 @@ def _apparent(world: World, actor: int, target: int) -> int:
     modifier context already carries everywhere else. Capped at four
     halvings, because a stacked hold is a loop and nothing prints two.
     """
-    from .components import Mods as _Mods
-    from .query import distance_between as _apart
 
     gap = _apart(world, actor, target)
-    mods = world.get(actor, _Mods)
+    mods = world.get(actor, Mods)
     if mods is None or not mods.items:
         return gap
     for _ in range(min(
@@ -6945,11 +6933,11 @@ def use(
     # hands the swing over, so returning False loses the attack and nothing
     # else.
     if granted_by >= 0 and granted_by != actor and p.is_attack and chosen:
-        from .components import Mods as _Mods
+        from .components import Mods
         from .events import Note as _Note
         from .query import team as _team
 
-        mods = world.get(actor, _Mods)
+        mods = world.get(actor, Mods)
         if mods is not None and mods.total("no_forced_ally_attack") > 0:
             mine = _team(world, actor)
             if any(_team(world, t) is mine for t in chosen):
