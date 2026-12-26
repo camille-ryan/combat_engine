@@ -44,6 +44,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.strikers import pay_extra
+from combat_engine.content.items.weapon import by_this, with_this
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -412,7 +413,7 @@ def i2950p1(c: Cast) -> None:
         foe = ctx.get("target")
         return foe is not None and any(c.is_(x, on=foe) for x in helpless)
 
-    c.bonus("damage", 0, dice=dice, on=c.me, until=When.EONT, when=gate)
+    c.bonus("damage", 0, dice=dice, on=c.me, until=When.EONT, when=with_this(c, gate))
 
 
 @power(
@@ -440,7 +441,7 @@ def i2954x1(c: Cast) -> None:
     target=EACH_ENEMY,
     attack=Attack(STR, vs=WILL),
     trigger="you reduce an enemy to 0 hit points with this weapon",
-    on=Trigger(Dropped, by_me, "you drop an enemy with this weapon"),
+    on=Trigger(Dropped, by_this("i2989p1"), "you drop an enemy with this weapon"),
 )
 def i2989p1(c: Cast) -> None:
     """`Dropped` carries `source`, so `by_me` is the whole predicate. A
@@ -704,14 +705,9 @@ def i3099p1(c: Cast) -> None:
     target=SELF,
 )
 def i3135x1(c: Cast) -> None:
-    """The marker here had it backwards. `Cast.deals`'s own docstring calls
-    itself an override of the type the power named, and `Cast._typed` does
-    no such thing: it recolours a blow only when the card left it untyped
-    **and** the row carries `Keyword.WEAPON`. That is the printed line word
-    for word -- "all untyped damage dealt by weapon attacks" -- so nothing
-    is missing."""
+    """Untyped damage only: a blow that is already fire stays fire."""
     c.resist(3 + 2 * c.enhancement, DamageType.FIRE, on=c.me)
-    c.deals(DamageType.COLD, on=c.me)
+    c.deals(DamageType.COLD, on=c.me, from_=DamageType.UNTYPED, when=with_this(c))
 
 
 @power(
@@ -962,7 +958,8 @@ def i453x1(c: Cast) -> None:
     "resist 5 all" writes for a sword. Twice the enhancement, read off
     the item's own column."""
     c.ignore_resistance(
-        2 * c.enhancement, DamageType.UNTYPED, on=c.me, until=When.ENCOUNTER
+        2 * c.enhancement, DamageType.UNTYPED, on=c.me, until=When.ENCOUNTER,
+        when=with_this(c),
     )
 
 
@@ -1063,7 +1060,7 @@ def i692p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i820p1"), "you hit with the weapon"),
 )
 def i820p1(c: Cast) -> None:
     """`partial=True` is the line the card draws: ordinary cover and
@@ -1554,7 +1551,7 @@ def i1676p1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.FIRE, Keyword.THUNDER],
     trigger="you deal damage using this weapon",
-    on=Trigger(Hit, by_me, "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i1702p1"), "you hit with this weapon"),
 )
 def i1702p1(c: Cast) -> None:
     """Declared on the `Hit` rather than on `DamageRolled`: the body of the
@@ -1942,7 +1939,7 @@ def i2531x1(c: Cast) -> None:
     a critical, which would hand out 24 every time."""
 
     def struck(ev: Hit) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i2531x1")(c.world, c.me, ev):
             return
         mv = c.world.get(ev.target, Movement)
         fly = mv.modes.get("fly", 0) if mv is not None else 0
@@ -1964,7 +1961,7 @@ def i2531x1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     trigger="you hit an airborne target using this weapon",
-    on=Trigger(Hit, by_me, "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i2531p1"), "you hit with this weapon"),
 )
 def i2531p1(c: Cast) -> None:
     """`safe=True` is "takes no damage from the fall"; the card keeps the
@@ -2715,7 +2712,7 @@ def i1494x1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit an enemy with an opportunity attack using this weapon",
     on=Trigger(
-        Hit, both(by_me, by_opportunity), "you hit with an opportunity attack"
+        Hit, both(by_this("i1494p1"), by_opportunity), "you hit with an opportunity attack"
     ),
     keywords=[Keyword.AUGMENTABLE],
 )
@@ -2908,7 +2905,7 @@ def i1737p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2195p1"), "you hit with the weapon"),
 )
 def i2195p1(c: Cast) -> None:
     """*"The target is dazed until the end of your next turn. If the target
@@ -3345,15 +3342,15 @@ def i3142x1(c: Cast) -> None:
     """
     c.bonus(
         "damage", c.enhancement, kind="power", on=c.me, until=When.ENCOUNTER,
-        when=_against(c, "undead"),
+        when=with_this(c, _against(c, "undead")),
     )
     if c.is_evil(on=c.me):
-        c.damage(5 + c.level, DamageType.RADIANT, on=c.me)
+        c.damage(5 + c.level, dtype=DamageType.RADIANT, on=c.me)
 
     def crumble(ev: Any) -> None:
         foe = getattr(ev, "target", None)
         if (
-            getattr(ev, "attacker", None) == c.me
+            by_this("i3142x1")(c.world, c.me, ev)
             and foe is not None
             and c.is_minion(on=foe)
             and c.is_kind("undead", on=foe)
@@ -3379,7 +3376,7 @@ def i3142x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an undead creature with this weapon",
-    on=Trigger(Hit, _struck_kind("undead"), "you hit an undead creature"),
+    on=Trigger(Hit, both(_struck_kind("undead"), by_this("i3142p1")), "you hit an undead creature"),
 )
 def i3142p1(c: Cast) -> None:
     c.push(3)

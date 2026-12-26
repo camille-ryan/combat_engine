@@ -36,6 +36,7 @@ from typing import Any
 
 from combat_engine.content.features.builds import SWORDMAGE_F1_OPTIONS
 from combat_engine.content.items.feet import _grabbing
+from combat_engine.content.items.weapon import by_this, with_this
 from combat_engine.content.powers.monk.level_0 import FLURRIES
 from combat_engine.content.powers.warden import in_any_form
 from combat_engine.engine import (
@@ -807,7 +808,7 @@ def i1397x1(c: Cast) -> None:
     question has an answer rather than needing a new verb."""
 
     def on_swing(ev: AttackDeclared) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i1397x1")(c.world, c.me, ev):
             return
         if query.concealment_of(c.world, c.me) is not Cover.SUPERIOR:
             return
@@ -861,7 +862,7 @@ def i1473x1(c: Cast) -> None:
     word: the stack is not spent by the crit that collects it."""
 
     def on_crit(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.critical:
+        if by_this("i1473x1")(c.world, c.me, ev) and ev.critical:
             c.bonus("crit_damage", 0, dice=c.w(), on=c.me, until=When.ENCOUNTER)
 
     c.watch(Hit, on_crit, until=When.ENCOUNTER)
@@ -897,7 +898,7 @@ def i1473p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit an enemy with your p5093 power using this weapon",
-    on=Trigger(Hit, _by_row("p5093"), "you hit with your p5093 power"),
+    on=Trigger(Hit, both(_by_row("p5093"), by_this("i1489p1")), "you hit with your p5093 power"),
 )
 def i1489p1(c: Cast) -> None:
     """The spec names the row outright, so the trigger is a comparison on
@@ -1428,7 +1429,8 @@ def i2154p1(c: Cast) -> None:
     """Declared before the swing, so the damage bonus is laid with
     `once=True` and spent on the roll it was bought for."""
     c.bonus(
-        "damage", 2 * c.enhancement, kind="power", on=c.me, until=When.EOT, once=True
+        "damage", 2 * c.enhancement, kind="power", on=c.me, until=When.EOT, once=True,
+        when=lambda ctx: not ctx.get("ranged"),
     )
     c.penalty(AC, 2, on=c.me, until=When.EONT)
 
@@ -1594,8 +1596,8 @@ def i2711x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") is not None
-        and query.has_combat_advantage(c.world, c.me, ctx["target"]),
+        when=with_this(c, lambda ctx: ctx.get("target") is not None
+                       and query.has_combat_advantage(c.world, c.me, ctx["target"])),
     )
 
 
@@ -1931,7 +1933,7 @@ def i3147p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit an adjacent enemy with an attack using this weapon",
-    on=Trigger(Hit, by_me, "you hit an adjacent enemy with this weapon"),
+    on=Trigger(Hit, by_this("i3154p1"), "you hit an adjacent enemy with this weapon"),
 )
 def i3154p1(c: Cast) -> None:
     """The destination is named by the card, so it is worked out rather
@@ -1955,7 +1957,8 @@ def i3154p1(c: Cast) -> None:
     target=SELF,
 )
 def i3155p1(c: Cast) -> None:
-    c.bonus("attack", 2, kind="power", on=c.me, until=When.ENCOUNTER, once=True)
+    c.bonus("attack", 2, kind="power", on=c.me, until=When.ENCOUNTER, once=True,
+            when=with_this(c))
 
 
 @power(
@@ -2271,7 +2274,8 @@ def i529x1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit an enemy that has an aura with this weapon",
     on=Trigger(
-        Hit, _hit_a_creature_with_an_aura, "you hit an enemy that has an aura"
+        Hit, both(_hit_a_creature_with_an_aura, by_this("i567p1")),
+        "you hit an enemy that has an aura",
     ),
 )
 def i567p1(c: Cast) -> None:
@@ -2344,7 +2348,7 @@ def i691p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with an attack using the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i828p1"), "you hit with the weapon"),
 )
 def i828p1(c: Cast) -> None:
     """"Cannot teleport" is `c.forbid(keyword=Keyword.TELEPORTATION)`, the
@@ -2883,7 +2887,7 @@ def i1840x1(c: Cast) -> None:
     me = c.me
     c.bonus(
         "damage", c.con_mod, on=me, until=When.ENCOUNTER,
-        when=lambda ctx: in_any_form(c.world, me),
+        when=with_this(c, lambda ctx: in_any_form(c.world, me)),
     )
 
 
@@ -3219,7 +3223,7 @@ def i2723p2(c: Cast) -> None:
     reach=Ranged(20),
     target=ONE_CREATURE,
     trigger="you hit an enemy with a ranged attack using this weapon",
-    on=Trigger(Hit, both(by_me, by_ranged), "you hit with a ranged attack"),
+    on=Trigger(Hit, both(by_this("i2729p1"), by_ranged), "you hit with a ranged attack"),
 )
 def i2729p1(c: Cast) -> None:
     """`c.cannot_attack` bars everything or one named victim and takes no
@@ -3698,7 +3702,8 @@ def i3059x1(c: Cast) -> None:
 
     def on_kill(ev: Dropped) -> None:
         if ev.source == c.me and sworn(c.world, c.me, ev.actor):
-            c.bonus("damage", 0, dice=dice, on=c.me, until=When.EONT, once=True)
+            c.bonus("damage", 0, dice=dice, on=c.me, until=When.EONT, once=True,
+                    when=with_this(c))
 
     c.watch(Dropped, on_kill, until=When.ENCOUNTER)
 
@@ -3759,7 +3764,7 @@ def i3141x1(c: Cast) -> None:
     plus = c.enhancement
 
     def on_kill(ev: Dropped) -> None:
-        if ev.source == c.me:
+        if by_this("i3141x1")(c.world, c.me, ev):
             c.temp_hp(5 + plus, on=c.me)
 
     c.watch(Dropped, on_kill, until=When.ENCOUNTER)
@@ -3775,7 +3780,7 @@ def i3141x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING, Keyword.NECROTIC],
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_me, "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i3141p1"), "you hit an enemy with this weapon"),
 )
 def i3141p1(c: Cast) -> None:
     """The heal is the damage the card actually dealt, not the number it
@@ -3909,7 +3914,7 @@ def i3152p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="you hit an adjacent enemy with an attack using this weapon",
-    on=Trigger(Hit, by_me, "you hit an adjacent enemy with this weapon"),
+    on=Trigger(Hit, by_this("i3153p1"), "you hit an adjacent enemy with this weapon"),
 )
 def i3153p1(c: Cast) -> None:
     c.push(5)
@@ -4335,7 +4340,7 @@ def i1266p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_me, "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i1266p2"), "you hit an enemy with this weapon"),
 )
 def i1266p2(c: Cast) -> None:
     foe = c.target
@@ -4497,7 +4502,7 @@ def i1730x1(c: Cast) -> None:
     restriction rather than a gate."""
 
     def on_kill(ev: Dropped) -> None:
-        if ev.source == c.me:
+        if by_this("i1730x1")(c.world, c.me, ev):
             c.temp_hp(5, on=c.me)
 
     c.watch(Dropped, on_kill, until=When.ENCOUNTER)
@@ -4596,7 +4601,7 @@ def i1905x1(c: Cast) -> None:
             return False
         return not (c.kinds_of(on=foe) & {"undead", "construct"})
 
-    c.bonus("attack", 1, on=c.me, until=When.ENCOUNTER, when=gate)
+    c.bonus("attack", 1, on=c.me, until=When.ENCOUNTER, when=with_this(c, gate))
 
 
 @power(
@@ -4609,7 +4614,7 @@ def i1905x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i1905p1"), "you hit with the weapon"),
 )
 def i1905p1(c: Cast) -> None:
     c.damage("1d8", dtype=DamageType.NECROTIC)
@@ -4717,7 +4722,7 @@ def i2367x1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.CONJURATION],
     trigger="you slay a living creature with an attack using this weapon",
-    on=Trigger(Dropped, _killed_by_me, "you drop an enemy with this weapon"),
+    on=Trigger(Dropped, by_this("i2437p1"), "you drop an enemy with this weapon"),
 )
 def i2437p1(c: Cast) -> None:
     """Written. The card's whole second paragraph is one parameter now:
@@ -4789,7 +4794,7 @@ def i2437p2(c: Cast) -> None:
 )
 def i2855x1(c: Cast) -> None:
     def on_kill(ev: Dropped) -> None:
-        if ev.source != c.me:
+        if not by_this("i2855x1")(c.world, c.me, ev):
             return
         for w in (c.me, *c.within(1, side="ally")):
             c.bonus(
@@ -4888,7 +4893,8 @@ def i2976p1(c: Cast) -> None:
     if foe is None:
         return
     c.bonus(
-        "attack", 2, kind="power", on=c.me, until=When.EONT, when=_aimed_at(foe)
+        "attack", 2, kind="power", on=c.me, until=When.EONT,
+        when=with_this(c, _aimed_at(foe)),
     )
     c.bonus(
         "damage",
@@ -4897,7 +4903,7 @@ def i2976p1(c: Cast) -> None:
         kind="power",
         on=c.me,
         until=When.EONT,
-        when=_aimed_at(foe),
+        when=with_this(c, _aimed_at(foe)),
     )
 
 
@@ -4915,7 +4921,8 @@ def i2976p1(c: Cast) -> None:
     ),
 )
 def i3056p1(c: Cast) -> None:
-    c.damage("1d8")
+    # The page prints a die for each five levels, and so does the bonus.
+    c.damage(f"{max(1, c.enhancement)}d8")
 
 
 @power(
@@ -5475,7 +5482,7 @@ def i1468p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2373p1"), "you hit with the weapon"),
 )
 def i2373p1(c: Cast) -> None:
     """The surge is spent and pays nothing back, which is exactly
@@ -5704,7 +5711,7 @@ def i2183x1(c: Cast) -> None:
             on=c.me,
             until=When.EONT,
             once=True,
-            when=_aimed_at(ev.attacker),
+            when=with_this(c, _aimed_at(ev.attacker)),
         )
 
     c.watch(Hit, on_crit, until=When.ENCOUNTER)
@@ -5732,7 +5739,7 @@ def i2579p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2579p2"), "you hit with the weapon"),
 )
 def i2579p2(c: Cast) -> None:
     """`escalate` is the printed "First Failed Save", and it fires on every
@@ -6167,7 +6174,7 @@ def i1075x1(c: Cast) -> None:
     reach=Ranged(20),
     target=ONE_CREATURE,
     trigger="you miss with a ranged attack using this weapon",
-    on=Trigger(Miss, both(by_me, by_ranged), "you miss with a ranged attack"),
+    on=Trigger(Miss, both(by_this("i1075p1"), by_ranged), "you miss with a ranged attack"),
 )
 def i1075p1(c: Cast) -> None:
     """The weapon not returning is bookkeeping with no consequence here.

@@ -161979,6 +161979,156 @@ def a_spirit_strikes_through_a_hero(out: Result) -> None:
     out.that(bad == [True] * 3, "and a spirit without its numbers or words is refused", "")
 
 
+def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
+    """Cards that say "with this weapon" pay for its own blows, not a spell's. #2284.
+
+    The spell and the swing are played for real, by one caster with the item in hand,
+    and each row is asked about what they put on the bus.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.engine import Gear, When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Mods, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import AttackRolled, DamageRolled, Dropped, Hit
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Condition, DamageType, Keyword, Usage
+
+    kinds = (Hit, AttackRolled, DamageRolled)
+
+    def played(world: World, me: int, ref: str) -> dict[Any, Any]:
+        """What my own use of `ref` puts on the bus, first of each kind."""
+        world.need(me, Powers).known.append(ref)
+        seen: list[Any] = []
+        for kind in kinds:
+            world.bus.on(kind, seen.append)
+        world.rng.loaded = 20
+        use(world, me, ref, targets=[enemies(world, me)[0]], spend=False)
+        return {k: next((e for e in seen if isinstance(e, k) and e.ctx.get("power") == ref
+                         and me == getattr(e, "attacker", getattr(e, "source", None))), None)
+                for k in kinds}
+
+    def lands(ref: str) -> bool:
+        world, me, _ = _board("i849x1", 1)
+        return all(played(world, me, ref).values())
+
+    spell = next((ref for ref, p in sorted(REGISTRY.items())
+                  if ref.startswith("p") and p.level == 1 and p.attack is not None
+                  and Keyword.IMPLEMENT in p.keywords and Keyword.WEAPON not in p.keywords
+                  and p.usage is Usage.AT_WILL and not p.todo and not p.dropped
+                  and lands(ref)), "")
+    out.that(spell != "", "there is a spell this caster can cast and hit with", spell)
+    if not spell:
+        return
+
+    def asked(row: str) -> Any:
+        """The question the row's trigger puts to an event."""
+        on: Any = REGISTRY[row].on
+        return on.when
+
+    def blows(row: str) -> tuple[World, int, dict[str, Any]]:
+        got = {}
+        for name, ref in (("swing", "mba"), ("spell", spell)):
+            world, me, _ = _board(row, 1)
+            got[name] = played(world, me, ref)
+        return world, me, got
+
+    answers = ("i1266p2", "i1319p1", "i1702p1", "i1905p1", "i2054p1", "i2169p1", "i2195p1",
+               "i2373p1", "i2531p1", "i2579p2", "i3141p1", "i3153p1", "i3154p1", "i696p1",
+               "i820p1", "i828p1")
+    wrong, missed = [], []
+    for ref in answers:
+        world, me, got = blows(ref)
+        asks = asked(ref)
+        if got["spell"][Hit] is None or asks(world, me, got["spell"][Hit]):
+            wrong.append(ref)
+        if got["swing"][Hit] is None or not asks(world, me, got["swing"][Hit]):
+            missed.append(ref)
+    out.that(not wrong, "a spell that hits sets off none of the cards that answer a hit "
+             "with this weapon", f"{wrong}")
+    out.that(not missed, "and a swing of it sets off each of them", f"{missed}")
+
+    # A foe at full health who cannot see: what every one of these asks for besides.
+    pays = {"i849x1": DamageRolled, "i2711x1": DamageRolled, "i453x1": DamageRolled,
+            "i2950p1": DamageRolled, "i3155p1": AttackRolled}
+    loose, dead = [], []
+    for ref, kind in pays.items():
+        world, me, got = blows(ref)
+        foe = enemies(world, me)[0]
+        world.need(foe, Health).hp = world.need(foe, Health).max_hp
+        c = Cast(world=world, me=me, ref=ref)
+        c.condition(Condition.BLINDED, on=foe, until=When.ENCOUNTER)
+        mods = world.need(me, Mods)
+        had = [id(m) for m in mods.items]
+        REGISTRY[ref].body(c)
+        laid = [m for m in mods.items if id(m) not in had]
+        says = {name: [m.when is None or m.when({**got[name][kind].ctx, "target": foe})
+                       for m in laid] for name in got}
+        if any(says["spell"]):
+            loose.append(ref)
+        if not laid or not all(says["swing"]):
+            dead.append(ref)
+    out.that(not loose, "nor does a spell get what such a card adds to a roll", f"{loose}")
+    out.that(not dead, "and a swing gets it", f"{dead}")
+
+    types = {}
+    for given in (DamageType.UNTYPED, DamageType.FIRE):
+        world, me, _ = _board("i3135x1", 1)
+        dealt: list[Any] = []
+        world.bus.on(DamageRolled, dealt.append)
+        world.rng.loaded = 20
+        c = Cast(world=world, me=me, ref="mba")
+        c.target = enemies(world, me)[0]
+        c.damage("1d8", dtype=given)
+        types[given] = dealt[0].dtype
+    out.that(types == {DamageType.UNTYPED: DamageType.COLD, DamageType.FIRE: DamageType.FIRE},
+             "one card turns untyped damage cold and leaves fire alone", f"{types}")
+
+    counted = {}
+    for other in (False, True):
+        world, me, _ = _board("i828p1", 1)
+        gear = world.need(me, Gear)
+        if other:
+            plain = replace(chargen.PRINTED["w3741"])
+            gear.weapons.append(plain)
+            gear.wield(plain)
+        hit = played(world, me, "mba")[Hit]
+        counted[hit.ctx["weapon"]] = asked("i828p1")(world, me, hit)
+    out.that(list(counted.values()) == [True, False] and "w3741" in counted,
+             "a swing of the plain blade in the other hand is not a hit with this weapon",
+             f"{counted}")
+
+    dice = {}
+    for plus in (1, 2, 3, 4, 5):
+        world, me, _ = _board("i849x1", 1)
+        for arm in world.need(me, Gear).weapons:
+            if arm.item == "i849":
+                arm.enhancement = plus
+        mods = world.need(me, Mods)
+        had = [id(m) for m in mods.items]
+        REGISTRY["i849x1"].body(Cast(world=world, me=me, ref="i849x1"))
+        dice[plus] = next(m.dice for m in mods.items if id(m) not in had)
+    out.that([d[0] for d in dice.values()] == ["1d6", "1d6", "2d6", "2d6", "3d6"],
+             "one card's extra dice grow at item levels 11 and 21", f"{dice}")
+
+    left = {}
+    for ref in ("mba", spell):
+        world, me, _ = _board("i1730x1", 1)
+        foe = enemies(world, me)[0]
+        world.need(foe, Health).hp = 1
+        gone: list[Any] = []
+        world.bus.on(Dropped, gone.append)
+        world.need(me, Powers).known.append(ref)
+        world.rng.loaded = 20
+        use(world, me, ref, targets=[foe], spend=False)
+        left[ref] = (bool(gone), world.need(me, Health).temp)
+    out.that(left == {"mba": (True, 5), spell: (True, 0)},
+             "a kill with the weapon gives what its card says, and a kill with a spell "
+             "does not", f"{left}")
+
+
 def a_card_may_say_any_melee_weapon(out: Result) -> None:
     """A magic weapon whose card says `any melee` or the like fits what it says. #2282.
 
@@ -202053,6 +202203,10 @@ DRIVERS = {
     "gripped": (
         a_spirit_strikes_through_a_hero,
         "a spirit that got into a hero strikes at a friend, once (#2029)",
+    ),
+    "with_this_weapon": (
+        with_this_weapon_is_not_with_a_spell,
+        "cards that say with this weapon pay for its own blows and no spell's (#2284)",
     ),
     "any_melee": (
         a_card_may_say_any_melee_weapon,
