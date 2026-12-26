@@ -163728,7 +163728,7 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine import query as Q
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.dsl import get
     from combat_engine.engine.expect import expected
     from combat_engine.engine.grid import Grid
@@ -163738,6 +163738,9 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     world = World(Grid(30, 12), Rng(3), Bus())
     me = chargen.spawn(world, chargen.Character("ranger", 5, [], race="r7"), (5, 5))
     foe = loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+    # A +4 for one miss a fight is in the price, and is not in the odds asked for here.
+    known = world.need(me, Powers)
+    known.known = [ref for ref in known.known if ref != "p13213"]
 
     def odds(ref: str) -> float:
         return get(ref).hit_chance(world, me, foe)
