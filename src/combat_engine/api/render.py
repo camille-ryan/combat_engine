@@ -28,6 +28,7 @@ from combat_engine.engine import (
     Stats,
     Team,
     get,
+    traps,
     usable,
 )
 from combat_engine.engine.actions import legal
@@ -276,10 +277,16 @@ def _things(session: Session) -> list[dto.ThingDTO]:
         if not (trap.sprung or _noticed(world, trap)):
             continue
         pos = world.get(eid, Position)
+        awake = world.get(eid, Initiative) is not None
         out.append(dto.ThingDTO(
             id=wire.thing(eid), kind="trap",
             squares=sorted(pos.squares) if pos else [],
             label=wire.power(trap.ref), sprung=trap.sprung,
+            does=dangers.trap(trap, awake, world.round),
+            # One that is spent or turned off hits nobody.
+            covers=[] if trap.disabled or (trap.sprung and not awake)
+            else sorted((traps.plate if dangers.only_who_woke_it(trap)
+                         else traps.covers)(world, eid)),
         ))
     for eid, prop in world.each(Scenery):
         pos = world.get(eid, Position)

@@ -105566,6 +105566,109 @@ def the_board_marks_where_a_task_can_be_done(out: Result) -> None:
         wire.say(story, "", "", 1)
 
 
+def the_board_says_what_a_trap_can_do(out: Result) -> None:
+    """Pointing at a trap somebody found says what sets it off and whom it attacks, and
+    lights the squares that aren't safe. The engine's own attacks are the measure. #2075."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.content import terrain
+    from combat_engine.db import game
+    from combat_engine.engine import traps
+    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.events import EnterSquare
+    from combat_engine.engine.query import creatures
+
+    session = Session.create(seed=7)
+    world = session.world
+    world.grid.blocking.clear()
+    for eid, _ in list(world.each(Trap)):
+        world.despawn(eid)
+    at = (6, 6)
+    who = sorted(creatures(world))
+    hero = next(e for e in who if (session.wire.id(e) or "").startswith("pc"))
+
+    for other in who:
+        if other != hero:
+            world.despawn(other)
+
+    def stand(eid: int, square: Any) -> None:
+        world.grid.lift(eid)
+        world.need(eid, Position).square = square
+        world.grid.place(eid, frozenset({square}))
+
+    def lay(ref: str) -> tuple[int, Any]:
+        row = dict(game().execute("select * from trap where ref = ?", (ref,)).fetchone())
+        eid = terrain.arm(world, at, level=row["level"] or 1, ref=ref, printed=row)
+        world.need(eid, Trap).perception_dc = 10
+        world.need(eid, Trap).found = True
+        return eid, world.need(eid, Trap)
+
+    def shown(eid: int) -> Any:
+        mine = [t for t in render._things(session) if t.kind == "trap"
+                and t.id == session.wire.thing(eid)]
+        return mine[0] if mine else None
+
+    def hits(eid: int, squares: Any) -> set:
+        """Where this hero has to stand for it to attack them, asked of the engine."""
+        found = set()
+        for sq in squares:
+            stand(hero, sq)
+            if hero in traps.prey(world, eid):
+                found.add(sq)
+        return found
+
+    floor = [(x, y) for x in range(world.grid.width) for y in range(world.grid.height)]
+
+    stand(hero, (1, 1))
+    eid, trap = lay("t:8")
+    one = shown(eid)
+    out.that(one is not None and set(one.covers) == hits(eid, floor) and len(one.covers) == 9,
+             "a burst lights every square it hits and no other", str(one)[:200])
+    out.that(one is not None and "comes within 1 square sets it off" in one.does
+             and "everybody within 1 square, against Fortitude" in one.does
+             and "takes 1d10 poison damage" in one.does,
+             "and says how near is too near, whom it hits and for how much",
+             one and one.does)
+    trap.disabled = True
+    off = shown(eid)
+    out.that(off is not None and not off.covers and "turned off" in off.does,
+             "one that is turned off lights nothing and says so", str(off)[:200])
+    trap.disabled = False
+    stand(hero, (6, 7))
+    world.bus.emit(EnterSquare(hero, (6, 7)))
+    spent = shown(eid)
+    out.that(trap.sprung and spent is not None and not spent.covers
+             and spent.does == "It has gone off.",
+             "nor does one that has gone off", str(spent)[:200])
+    world.despawn(eid)
+
+    stand(hero, (1, 1))
+    eid, trap = lay("t:71")
+    shot = shown(eid)
+    out.that(shot is not None and set(shot.covers) == {at}
+             and "attacks whoever set it off, against Armor" in shot.does,
+             "one that shoots only whoever steps on it lights just that square",
+             str(shot)[:200])
+    world.despawn(eid)
+
+    eid, trap = lay("t:7")
+    waits = shown(eid)
+    out.that(waits is not None and set(waits.covers) == hits(eid, floor)
+             and "From then on it attacks every round" in waits.does
+             and "one creature up to 10 squares away" in waits.does,
+             "one that goes on shooting lights as far as it shoots", str(waits)[:300])
+    traps.wake(world, eid)
+    woken = shown(eid)
+    out.that(woken is not None and woken.does.startswith("Every round it attacks one")
+             and "sets it off" not in woken.does and bool(woken.covers),
+             "and once awake it says that and not how to set it off", woken and woken.does)
+    trap.spares_foes = True
+    out.that("leaves your foes alone" in shown(eid).does,
+             "one that spares its own side says so", shown(eid).does)
+    trap.found, trap.perception_dc = False, 99
+    out.that(shown(eid) is None, "**and one nobody has found is not shown at all**")
+
+
 def the_board_says_what_a_danger_does(out: Result) -> None:
     """A crevasse on the map says what it does to whoever goes in, by the page's numbers.
     So does the zone of a power, by its card."""
@@ -198950,6 +199053,10 @@ DRIVERS = {
     "marked_place": (
         the_board_marks_where_a_task_can_be_done,
         "a task in one place of the room is marked there, on the player's own turn (#2241)",
+    ),
+    "trap_said": (
+        the_board_says_what_a_trap_can_do,
+        "a trap that was found says what it does and lights where it hits (#2075)",
     ),
     "danger_said": (
         the_board_says_what_a_danger_does,

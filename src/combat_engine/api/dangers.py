@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable
 
+from combat_engine.engine.components import Trap
 from combat_engine.engine.grid import Square, spread
 from combat_engine.story.bars import PARTY, Bars
 from combat_engine.story.danger import FOES, SWIMMERS, Danger
@@ -89,6 +90,60 @@ def gate(bars: Bars, locks: tuple[Obstacle, ...] = ()) -> str:
     if bars.slips:
         said.append("These slip between the bars: "
                     f"{_and([s.title() for s in bars.slips])}.")
+    return " ".join(said)
+
+
+def _near(squares: int) -> str:
+    return f"within {squares} square{'s'[:squares > 1]}"
+
+
+def only_who_woke_it(it: Trap) -> bool:
+    """Is whoever sets it off the one it attacks? One that goes on attacking only wakes
+    then, and picks from whoever is in reach on its own turn."""
+    return it.initiative is None and (it.shape in ("", "melee") or it.aims == "trigger")
+
+
+def trap(it: Trap, awake: bool, now: int) -> str:
+    """What sets a trap off, whom it attacks and what a hit does. #2075."""
+    if it.disabled:
+        return "It is turned off, and does nothing."
+    if it.sprung and not awake:
+        return "It has gone off."
+    said = ["It is held up for now."] if (it.delayed_until or 0) >= now > 0 else []
+    if not awake:
+        who = "One of you who" if it.spares_foes or it.woken_by == "heroes" else "Whoever"
+        said.append(f"{who} {f'comes {_near(it.wakes)}' if it.wakes else 'steps on it'} "
+                    "sets it off." + (" From then on it attacks every round."
+                                      if it.initiative is not None else ""))
+    who = "one creature" if it.aims == "trigger" else "everybody"
+    if only_who_woke_it(it):
+        whom = "whoever set it off"
+    elif it.shape == "melee":
+        whom = f"one creature {_near(it.size) if it.size else 'on it'}"
+    elif it.shape == "ranged":
+        whom = f"one creature up to {it.range} squares away"
+    elif it.shape == "blast":
+        whom = f"{who} in a patch beside it, {it.size} square{'s'[:it.size > 1]} wide"
+    elif it.shape == "area":
+        whom = f"{who} {_near(it.size)} of a spot up to {it.range} squares away"
+    else:
+        whom = f"{who} {_near(it.size) if it.size else 'on it'}"
+    against = next((v for k, v in _AGAINST.items() if it.defence and k.startswith(it.defence)), "")
+    does = []
+    if it.damage:
+        sort = f"{_and(list(it.damage_types))} " if it.damage_types else ""
+        does.append(f"takes {it.damage} {sort}damage")
+    if it.rider[0]:
+        sort = f"{it.rider[1]} " if it.rider[1] else ""
+        does.append(f"{'' if it.damage else 'takes '}{it.rider[0]} ongoing {sort}damage until a"
+                    " save ends it")
+    if it.condition:
+        does.append(f"is {_and([c.lower() for c in it.condition])} until a save ends it")
+    said.append(f"{'Every round it' if awake else 'It'} attacks {whom}"
+                f"{f', against {against}' if against else ''}."
+                + (f" Whoever is hit {_and(does)}." if does else ""))
+    if it.spares_foes or it.aims == "enemies":
+        said.append("It leaves your foes alone.")
     return " ".join(said)
 
 

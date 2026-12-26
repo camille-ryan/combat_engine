@@ -3291,7 +3291,7 @@ def _check_animation(page, check: Checks) -> None:  # noqa: ANN001
 ANIM_SEED = 4
 #: Its opening turn throws two damage dice for one blow, which a fight of single dice
 #: cannot show going wrong.
-DICE_SEED = 14
+DICE_SEED = 41
 #: A trap goes off in its first turns: an attack with no mini behind it.
 SPRUNG_SEED = 2
 
@@ -4916,12 +4916,16 @@ def _check_skip(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
         [...document.querySelectorAll("#log .narration")].map(n => n.innerText)]""")
     if seen:
         skip.click()
-    # Asked for by the check itself, since the page's own answer comes down the stream.
-    now = page.evaluate("id => fetch(`/api/encounter/${id}`).then(r => r.json())", served[-1]["id"])
-    there = {a["id"]: _middle(a) for a in now["actors"]}
-    check.that(_became(page, lambda: _where(page) == there and "playing" not in _table(page)
+    # Asked for by the check itself, since the page's own answer comes down the stream. Each
+    # time anew: a foe may still be making up its mind when the first one is given.
+    def there() -> dict:
+        now = page.evaluate("id => fetch(`/api/encounter/${id}`).then(r => r.json())",
+                            served[-1]["id"])
+        return {a["id"]: _middle(a) for a in now["actors"]}
+    check.that(_became(page, lambda: _where(page) == there() and "playing" not in _table(page)
                        and skip.is_hidden(), timeout=3000),
-               "Skip ahead puts everybody where the server has them", f"{_where(page)} vs {there}")
+               "Skip ahead puts everybody where the server has them",
+               f"{_where(page)} vs {there()}")
     check.that(_became(page, lambda: page.locator(
         "#bar:not(.busy) .bar-end:enabled, #bar:not(.busy) .bar-prompt").count() > 0,
         timeout=3000), "and hands the turn back, with buttons that work",
@@ -4934,7 +4938,7 @@ def _check_skip(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
         from.addEventListener("narration", e => {
             all.push(JSON.parse(e.data).text);
             clearTimeout(quiet); quiet = setTimeout(end, 700); });
-    })""", now["id"])
+    })""", served[-1]["id"])
     def turns(all_: list[str]) -> list[str]:
         return [n.split("'s turn")[0] for n in all_ if n.split(",")[0].endswith("'s turn")]
 
