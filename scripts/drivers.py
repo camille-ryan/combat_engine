@@ -162121,6 +162121,72 @@ def a_spirit_strikes_through_a_hero(out: Result) -> None:
     out.that(bad == [True] * 3, "and a spirit without its numbers or words is refused", "")
 
 
+def a_card_may_say_any_melee_weapon(out: Result) -> None:
+    """A magic weapon whose card says `any melee` or the like fits what it says. #2282.
+
+    What each weapon is comes from the printed table here, not from what the check reads.
+    """
+    import json
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.db import game
+    from combat_engine.story import Party, wear
+
+    printed = {r["ref"]: r for r in game().execute("SELECT * FROM weapon")}
+    arms = {ref: chargen.PRINTED[ref] for ref in printed if ref in chargen.PRINTED}
+
+    def is_so(word: str, row: Any) -> bool:
+        one, near = row["hands"] == "one-handed", bool(row["melee"])
+        return {
+            "any melee": near,
+            "any ranged": not near,
+            "any thrown": "thrown" in row["properties"] or bool(near and row["range_short"]),
+            "any one-handed melee": near and one,
+            "any one-handed weapon": one,
+            "any melee except reach weapon": near and row["reach"] < 2,
+            "maces": row["grp"] == "mace",
+        }[word]
+
+    cards = [(r["ref"], r["base"]) for r in game().execute(
+        "SELECT ref, base FROM item WHERE slot = 'weapon' AND enh_to = 'attack_damage'")]
+    fists = {"w3678"}
+    wrong, none, told = [], [], 0
+    for ref, base in cards:
+        fits = {a for a, arm in arms.items() if chargen._fits_base(base, arm, "")}
+        if not fits:
+            none.append(ref)
+        words = [w.lower() for w in json.loads(base)]
+        if words and all(w.startswith("any ") or w == "maces" for w in words):
+            told += 1
+            want = {a for a in arms if a not in fists
+                    and any(is_so(w, printed[a]) for w in words)}
+            wrong += [(ref, a) for a in fits ^ want]
+    out.that(told >= 72 and not wrong,
+             "each card that says `any melee` or the like fits those weapons and no other",
+             f"{told} cards, {len(wrong)} wrong: {wrong[:4]}")
+    out.that(not none, "every magic weapon fits something", f"{none[:8]}")
+    held = [w for w in chargen.IMPLEMENTS.values()]
+    out.that(bool(held) and not any(chargen._fits_base('["any melee"]', w, "") for w in held),
+             "an orb or a staff that is cast through is no melee weapon", f"{len(held)}")
+    fist = chargen.PRINTED["w3678"]
+    out.that(fist.natural and not chargen._fits_base('["any melee"]', fist, ""),
+             "nor is a bare fist", "")
+
+    card, seen = "i1730", {True: set(), False: set()}
+    for seed in range(1, 9):
+        for sheet in Party.of(["fighter", "ranger", "wizard", "rogue"], 5, seed=seed).sheets:
+            arm = wear._bare(sheet).main
+            near = bool(arm and arm.ref in printed and printed[arm.ref]["melee"])
+            seen[near].add(wear.refusal(sheet, card))
+    out.that(seen[True] == {""} and seen[False] == {"This hero fights with something else."},
+             "a hero with a sword may put such a find on, and one with a bow may not", f"{seen}")
+    swords = {m.ref for seed in range(200) for m in chargen.treasure(
+        chargen.Character("fighter", 5), Random(seed))}
+    out.that(bool(swords & {r for r, b in cards if b == '["any melee"]'}),
+             "and such weapons are dealt", f"{len(swords)}")
+
+
 def a_dead_hero_is_brought_back(out: Result) -> None:
     """The ritual `x0_27`: 500 gp, a night, and a -1 until three milestones. #2201.
 
@@ -202306,6 +202372,10 @@ DRIVERS = {
     "gripped": (
         a_spirit_strikes_through_a_hero,
         "a spirit that got into a hero strikes at a friend, once (#2029)",
+    ),
+    "any_melee": (
+        a_card_may_say_any_melee_weapon,
+        "a magic weapon whose card says any melee weapon fits every melee weapon (#2282)",
     ),
     "raise_dead": (
         a_dead_hero_is_brought_back,
