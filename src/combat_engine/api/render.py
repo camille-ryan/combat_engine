@@ -65,6 +65,7 @@ from combat_engine.engine.query import (
     is_,
     speed,
     squares,
+    surge_value,
 )
 from combat_engine.engine.types import ActionType, Condition, Defense, Relation, Usage
 from combat_engine.engine.zones import Zone
@@ -1340,6 +1341,33 @@ def _triggered(session: Session, q: Any) -> str:
     return f"{said}: {_name(session, who)}, {left} hit point{'' if left == 1 else 's'} left"
 
 
+def _in_use(world: World) -> PowerUsed | None:
+    """The power being used right now: the last one begun that is not over."""
+    over: dict[tuple[int, str], int] = {}
+    for e in reversed(world.bus.log):
+        if isinstance(e, PowerResolved):
+            over[e.actor, e.power] = over.get((e.actor, e.power), 0) + 1
+        elif isinstance(e, PowerUsed):
+            if not over.get((e.actor, e.power)):
+                return e
+            over[e.actor, e.power] -= 1
+    return None
+
+
+def _surge(session: Session, who: int) -> str:
+    """Who heals this hero, what a surge is worth, and how many are left. #2286."""
+    world, health = session.world, session.world.need(who, Health)
+    use = _in_use(world)
+    by = "" if use is None else (
+        f" It is for {session.wire.power(use.power)}." if use.actor == who
+        else f" {_name(session, use.actor)} uses {session.wire.power(use.power)}.")
+    worth = surge_value(world, who)
+    left = f", and {health.surges} surge{'' if health.surges == 1 else 's'} left" if (
+        health.surges > 0) else ""
+    return (f"Spend a healing surge?{by} {_name(session, who)} has {max(0, health.hp)} of "
+            f"{health.max_hp} hit points{left}. A surge is worth {worth}.")
+
+
 def _asks(session: Session, q: Any) -> str:
     """The question in words. Which weapon is asked with only the power's ref. #2160."""
     if q.kind == "weapon":
@@ -1353,9 +1381,12 @@ def _asks(session: Session, q: Any) -> str:
         if foe is not None:
             return (f"Mark {_name(session, foe)}? It is then worse at hitting anybody but"
                     f" {_name(session, q.chooser)}.")
+    if q.kind == "may" and q.prompt in ("spend a healing surge", "spend a surge"):
+        return _surge(session, q.chooser)
     said = session.wire.in_text(q.prompt)
     # "spend a healing surge" alone reads as an order.
-    ends = "?" if q.kind == "may" and said[-1:] not in "?.!" else ""
+    asks = q.kind == "may" or said.lower().startswith(("who ", "which ", "what ", "where "))
+    ends = "?" if asks and said[-1:] not in "?.!" else ""
     return said[:1].upper() + said[1:] + ends
 
 

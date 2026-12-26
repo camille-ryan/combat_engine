@@ -163061,6 +163061,57 @@ def a_party_can_ask_for_a_race(out: Result) -> None:
     out.that(len(refused) == 6, "a race nobody knows is refused", f"{refused}")
 
 
+def a_surge_is_asked_for_in_full(out: Result) -> None:
+    """Asked for a healing surge, a player reads who heals whom, with what, how hurt they
+    are, what a surge is worth and how many are left. `p1455` heals. #2286."""
+    from combat_engine.api import render
+    from combat_engine.engine.components import Health, Side, Team
+    from combat_engine.engine.query import surge_value
+
+    session = wire_session()
+    world, wire = session.world, session.wire
+    tank, healer = sorted(e for e, side in world.each(Side) if side.team is Team.PC)[:2]
+    asked: dict[int, list[str]] = {}
+
+    def heals(whom: int, hp: int, surges: int) -> None:
+        """The healer's own power, through the page's own way of acting."""
+        health = world.need(whom, Health)
+        for _ in range(12):
+            if session.gate.question is not None:
+                session.answer(0)
+            elif at := [i for i, o in enumerate(session.options())
+                        if session.current == healer and o.ref == "p1455"
+                        and o.targets == (whom,)]:
+                health.hp, health.surges = hp, surges
+                session.act(at[0])
+                break
+            else:
+                for eid in (tank, healer):  # on their feet until it is their turn again
+                    world.need(eid, Health).hp = world.need(eid, Health).max_hp
+                session.end_turn()
+        while (q := session.gate.question) is not None:
+            asked.setdefault(whom, []).append(render._asks(session, q))
+            session.answer(0)
+
+    heals(tank, 5, 2)
+    heals(healer, 9, 1)
+    power = wire.power("p1455")
+    full, worth = world.need(tank, Health).max_hp, surge_value(world, tank)
+    said = asked.get(tank, [])
+    out.that(f"Spend a healing surge? {wire.label(healer)} uses {power}. {wire.label(tank)} has "
+             f"5 of {full} hit points, and 2 surges left. A surge is worth {worth}." in said,
+             "it says who heals whom, with what, and all the numbers", f"{said}")
+    out.that("Who is healed?" in said, "and the question before it reads as one", f"{said}")
+    own = asked.get(healer, [])
+    out.that(any(f"It is for {power}." in w and "1 surge left" in w for w in own),
+             "healing themselves, a hero is told which power it is for", f"{own}")
+    # Nothing is being used: an old power is not blamed.
+    world.need(tank, Health).surges = 0
+    idle = render._surge(session, tank)
+    out.that(power not in idle and "left" not in idle and "uses" not in idle,
+             "a power that is over is not named, nor are surges that are not there", idle)
+
+
 def the_page_is_sent_the_board_and_no_more(out: Result) -> None:
     """A power laid near an edge reaches past it. The page draws only the board. #2285."""
     from combat_engine.api import render
@@ -203224,6 +203275,10 @@ DRIVERS = {
     "leave_fight": (
         a_party_can_leave_a_fight,
         "a party can leave a fight, and who is caught goes by the foes (#2245)",
+    ),
+    "surge_asked": (
+        a_surge_is_asked_for_in_full,
+        "a healing surge is asked for with who, what for and the numbers (#2286)",
     ),
     "board_edge": (
         the_page_is_sent_the_board_and_no_more,
