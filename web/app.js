@@ -225,6 +225,9 @@ function renderBoard(s) {
   aimed = null;
   aimedAt = null;
   drawBoard(s);
+  const water = document.getElementById("water");
+  water.textContent = s.board?.water || "";
+  water.hidden = !water.textContent;
   renderMovement(s.movement);
   renderPendingSquares(s.pending);
   if (table) table.show(s);
@@ -470,11 +473,14 @@ function renderPending(p) {
     if (a.index === p.default) line.appendChild(div("option-usage", "the engine's pick"));
     b.appendChild(line);
     b.addEventListener("click", () => answer(p.chooser, a.index));
-    b.addEventListener("mouseenter", () => highlightSquares(a.squares));
+    b.addEventListener("mouseenter", () => highlightSquares(litBy(a)));
     b.addEventListener("mouseleave", () => highlight(null));
     el.actions.appendChild(b);
   }
 }
+
+/** What lights up while an answer is pointed at. */
+const litBy = (a) => (a.shows?.length ? a.shows : a.squares);
 
 /** Light up a bare list of squares — an answer's place on the board. */
 function highlightSquares(squares) {
@@ -1062,7 +1068,7 @@ function renderBar(s) {
   const mine = Boolean(s.awaiting_input) && !s.pending;
   const moves = movementRows(s).map(([name, mode, squares, note]) => ({
     name, mode, squares, note,
-    reason: !costPayable(s, "move") ? "no move action left" : squares.length ? null : "nowhere to go from here",
+    reason: !costPayable(s, "move") ? "no move action left" : squares.length ? null : s.movement?.why_not || "nowhere to go from here",
   }));
   let choices = null;
   if (s.pending) {
@@ -1072,7 +1078,7 @@ function renderBar(s) {
     choices = {
       prompt: withNames(s.pending.prompt).replace(/([^.?!])$/, onMap ? "$1." : "$1") + (onMap ? " Click a lit square." : ""),
       answers: (onMap ? [] : answers).map((a) => ({
-        label: withNames(a.label), squares: a.squares, onPick: () => answer(s.pending.chooser, a.index),
+        label: withNames(a.label), squares: litBy(a), onPick: () => answer(s.pending.chooser, a.index),
       })),
     };
   } else if (offered && mine) {
@@ -1175,9 +1181,24 @@ function appendNarration(n) {
   // put the divider in when it changes.
   if (typeof n.round === "number" && n.round !== shownRound) {
     shownRound = n.round;
-    appendLog(div("log-round", `Round ${n.round}`));
+    tellLater(n.seq, div("log-round", `Round ${n.round}`));
   }
-  appendLog(div("narration", n.text));
+  tellLater(n.seq, div("narration", n.text));
+}
+
+// Lines about what the table has still to act out, oldest first. Shown as they came, a
+// line told how the round ended while the first mini was still walking.
+let held = [];
+
+/** Put a line in the log once the board has shown event `seq`. Without one, after the
+ * line before it. */
+function tellLater(seq, row) {
+  if (!held.length && !anim.busy()) appendLog(row);
+  else held.push({ seq: seq ?? held.at(-1)?.seq ?? animatedThrough, row });
+}
+
+function tellUpTo(seq) {
+  while (held.length && held[0].seq <= seq) appendLog(held.shift().row);
 }
 
 function setRawShown(shown) {
@@ -1331,7 +1352,34 @@ async function nextEncounter() {
  */
 function commit(next) {
   pendingState = next;
-  maybeCommit();
+  if (skipping) skipAhead();
+  else maybeCommit();
+}
+
+// Others' turns are acted out one by one, and a round of twenty takes over a minute.
+// Only the player hurries it: by itself the board never jumps.
+const skipButton = document.getElementById("skip-ahead");
+let skipping = false;
+
+function skipAhead() {
+  skipping = !pendingState; // pressed before the server had finished: as soon as it has
+  if (skipping) return;
+  animatedThrough = Math.max(animatedThrough, pendingState.seq ?? 0);
+  anim.reset();
+  takeBoard();
+}
+skipButton.addEventListener("click", skipAhead);
+
+/** Whose turn is being acted out. The board shown is still the one before it. */
+function actingNow(actorId) {
+  const who = (state?.actors || []).find((a) => a.id === actorId);
+  if (!who) return;
+  el.turn.textContent = `${who.label || who.id} is acting`;
+  el.turn.className = "turn";
+  skipButton.hidden = false;
+  for (const chip of document.querySelectorAll("#order [data-actor]")) {
+    chip.classList.toggle("current", chip.dataset.actor === actorId);
+  }
 }
 
 // Let a held snapshot through once the board has caught up with it, or after
@@ -1371,6 +1419,11 @@ function force() {
     catchUp = setTimeout(force, CATCH_UP_MS);
     return;
   }
+  takeBoard();
+}
+
+/** The held snapshot takes the board, whatever is still being acted out. */
+function takeBoard() {
   if (!pendingState) return;
   // Whatever was half-aimed described the board before this snapshot. **Unless it is the
   // same board again**, which the stream sends when it connects: that one arrives after a
@@ -1392,6 +1445,8 @@ function render() {
   // stale total behind made the *next* walk start from it — a creature would
   // slide to a square it was not on while the game had it in the right one.
   anim.reset();
+  tellUpTo(Infinity); // the board is about to show all of it
+  skipButton.hidden = true;
   // A crosshair only while a click would actually do something. It used to be
   // on for the whole of a freeform turn, which was true when a bare click
   // walked and is a lie now that one does not.
@@ -1571,7 +1626,7 @@ function connect() {
       const { n, text } = JSON.parse(e.data);
       if (n <= lastTold) return; // said again on a reconnect
       lastTold = n;
-      appendLog(div("narration told", text));
+      tellLater(null, div("narration told", text));
     } catch (err) {
       console.warn("bad story line", err, e.data);
     }
@@ -1750,6 +1805,7 @@ async function openEncounter(encounterId) {
   lastSeq = -1;
   lastNarration = lastTold = -1;
   shownRound = null;
+  held = [];
   // Everything already in the log happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one
   // step at a time, before it will accept a click.
@@ -1842,6 +1898,7 @@ async function start(again = null) {
   lastSeq = -1;
   lastNarration = lastTold = -1;
   shownRound = null;
+  held = [];
   // Everything already in the log happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one
   // step at a time, before it will accept a click.
@@ -1910,7 +1967,14 @@ document.addEventListener("click", (ev) => {
 anim.init({
   tokenFor: (actorId) =>
     el.board.querySelector(`.token[data-actor="${CSS.escape(actorId)}"]`),
-  onIdle: maybeCommit,
+  onReached: tellUpTo,
+  onIdle() {
+    tellUpTo(Infinity);
+    maybeCommit();
+    // Drawn while the page still waited, and nothing else is coming to draw it again.
+    if (state && !settling() && el.bar?.classList.contains("busy")) render();
+  },
+  onTurn: actingNow,
 });
 
 // The board's one gesture: pick something, then click a square.

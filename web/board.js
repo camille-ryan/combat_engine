@@ -71,13 +71,14 @@ export function hpFraction(actor) {
 }
 
 export function shortLabel(label) {
-  const words = String(label).trim().split(/\s+/);
+  // What stands in brackets is a second name, and no part of a short one.
+  const bare = String(label).replace(/\s*\([^)]*\)/g, "").trim();
+  const words = (bare || String(label).trim()).split(/\s+/);
   if (words.length === 1) return words[0].length > 8 ? words[0].slice(0, 6) : words[0];
-  return words
-    .map((w) => w[0])
-    .join("")
-    .slice(0, 4)
-    .toUpperCase();
+  // Which one of several it is stays whole: 1, 11 and 12 are not one creature.
+  const number = /^\d+$/.test(words.at(-1)) ? words.pop() : "";
+  const first = words.map((w) => w[0]).join("").slice(0, number ? 3 : 4);
+  return first.toUpperCase() + number;
 }
 
 /**
@@ -288,5 +289,11 @@ export function renderOrder(s) {
     });
 
     orderLayer.appendChild(chip);
+  }
+  // Whose turn it is stays in sight when there are too many to show.
+  const now = orderLayer.querySelector(".current");
+  if (now) {
+    orderLayer.scrollLeft = now.offsetLeft - orderLayer.offsetLeft
+      - (orderLayer.clientWidth - now.clientWidth) / 2;
   }
 }

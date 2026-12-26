@@ -72,7 +72,8 @@ function addLines(lines) {
     // `line-<kind>` is what `style.css` colours and what `browser.py`
     // asserts on. Renaming one is a two-file change.
     el.className = `line line-${line.kind}`;
-    el.textContent = line.text;
+    // Adventures are typed with two hyphens for a dash.
+    el.textContent = line.text.replaceAll(" -- ", " \u2014 ");
     box.appendChild(el);
   }
   state.shown = lines.length;
@@ -86,8 +87,11 @@ function heroSays(hero) {
   const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
   return hero.dead ? "dead" : [
     unhurt(hero) ? "unhurt" : `${hero.hp} of ${hero.hp_max} hit points`,
-    hero.surges === null ? "all healing surges" : count(hero.surges, "healing surge"),
+    hero.surges === null ? "all healing surges"
+      : hero.surges_max ? `${hero.surges} of ${count(hero.surges_max, "healing surge")}`
+        : count(hero.surges, "healing surge"),
     ...(hero.items ? [count(hero.items, "item")] : []),
+    ...(hero.weak ? ["still weak from being dead: -1 to attack, to save and to use a skill"] : []),
   ].join(", ");
 }
 
@@ -111,8 +115,8 @@ function heroChip(hero, gear) {
   if (gear) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "hero-gear";
-    b.textContent = "Gear";
+    b.className = `hero-gear${hero.better ? " hero-better" : ""}`;
+    b.textContent = hero.better ? "Gear: something better in the pack" : "Gear";
     b.setAttribute("aria-label", `Gear: ${hero.name}`);
     b.addEventListener("click", gear);
     chip.append(b);
@@ -227,6 +231,7 @@ function drawChoices(asked) {
 }
 
 function tryName(o, several) {
+  if (o.kind === "attack") return o.does[0].toUpperCase() + o.does.slice(1).replace(/\.$/, "");
   const does = o.kind === "help" ? `help ${o.leads} with ${o.ref}`
     : o.kind === "together" ? `${o.ref}, all together` : o.ref;
   const said = several && o.kind !== "together" ? `${o.who}: ${does}` : does;
@@ -235,13 +240,18 @@ function tryName(o, several) {
 
 /** What a choice in a skill challenge does, and how likely it is. The server works it out. */
 function trySays(o) {
+  if (o.kind === "attack") return "The talk ends here, and a fight begins.";
+  if (o.kind === "help") {
+    return `${o.leads}'s try works about ${o.theirs} times in 100. Your help works ${o.odds} times in 100 and makes it easier. If you slip, it gets harder.`;
+  }
   const does = {
     lead: "",
-    assist: "It only makes the next try easier, but a miss still counts.",
+    assist: `It only makes the next try easier, ${
+      { nothing: "and a miss costs nothing", harder: "and a miss makes that harder" }[o.miss]
+      || "but a miss still counts"}.`,
     together: "Everybody rolls, and enough of you must manage it.",
-    help: "Makes their try easier. If you slip, you make it harder.",
   }[o.kind];
-  const says = o.does && o.kind !== "help" ? `“${o.does.replace(/\.$/, "")}.”` : "";
+  const says = o.does ? `“${o.does.replace(/\.$/, "")}.”` : "";
   return [says, `Works ${o.odds} times in 100.`, does].filter(Boolean).join(" ");
 }
 
@@ -283,7 +293,13 @@ function drawFinds(finds) {
   }));
 }
 
-/** The two rests, between scenes. What stops one is written beside it. After them, any
+/** What a rest gives, said before it is pressed. */
+const GIVES = {
+  short: "Five minutes. Healing surges heal the hurt, and encounter powers come back.",
+  night: "Health, healing surges and every power come back. Once a day.",
+};
+
+/** The two rests, between scenes. What one gives, or what stops it, is beside it. After them, any
  * of the dead who were left and can still be brought back. */
 function drawRests(rests, raisable) {
   $("rests").hidden = !rests;
@@ -301,10 +317,9 @@ function drawRests(rests, raisable) {
       state.rests = "";
       rest(night);
     });
-    if (!why) return [b];
     const says = document.createElement("span");
-    says.className = "rest-why";
-    says.textContent = why;
+    says.className = why ? "rest-why" : "rest-gives";
+    says.textContent = why || GIVES[night ? "night" : "short"];
     return [b, says];
   }), ...raisable.map(({ at, name }) => {
     const b = document.createElement("button");
@@ -315,14 +330,17 @@ function drawRests(rests, raisable) {
       state.rests = "";
       await go("raise", { at });
     });
+    b.className = "rest-raise";
     return b;
   }));
 }
 
 function draw(st) {
   $("module-name").textContent = st.module || "Story";
-  $("scene-line").textContent = st.scene_name
-    ? `${st.scene_name} (${st.scene_kind})` : "";
+  // Between scenes the server is on the next one already, and its name gives it away. The
+  // book's own number for it is no help to a player.
+  $("scene-line").textContent = st.dressing ? ""
+    : (st.scene_name || "").replace(/^(encounter|session)\s[\w-]+:\s*/i, "");
   // Drawn only when it changes: a poll must not swap a button under a click.
   const party = JSON.stringify([st.id, st.dressing, st.heroes]);
   if (party !== state.party) {
@@ -348,7 +366,7 @@ function draw(st) {
   // A puzzle is kept in sight: guesses and hints push it up the page. #2207.
   const puzzle = typing && st.asking.kind === "puzzle";
   const fresh = puzzle && (st.lines || []).at(-1)?.text.trim() === st.asking.prompt.trim();
-  $("speech").placeholder = puzzle ? "type your answer" : "say something, or describe what you do";
+  $("speech").placeholder = puzzle ? "say it in your own words" : "say something, or describe what you do";
   $("asking-prompt").textContent = puzzle ? (fresh ? "What is your answer?" : st.asking.prompt)
     : asking && st.asking.kind === "tell" ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
       : "What would you like to do?";
@@ -358,7 +376,8 @@ function draw(st) {
   $("moment").textContent = `This is a moment for ${theirs.join(" and ")}. Speak first, or let them go on.`;
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || st.asking.kind !== "say";
-  $("give-up").hidden = !puzzle;
+  $("give-up").hidden = $("tries").hidden = !puzzle;
+  $("tries").textContent = `You get ${st.tries} tries, and a wrong one may earn you a hint. If you give up, the story still goes on.`;
   $("over").hidden = !st.over || asking;
   $("over").textContent = {
     wiped: "The adventure is over. None of the heroes lived.",
@@ -417,8 +436,8 @@ function watch() {
 
 async function start() {
   const body = {
-    module: $("opt-module").value.trim(),
-    seed: Number($("opt-seed").value) || 0,
+    module: $("opt-module").value,
+    seed: $("opt-seed").value === "" ? Math.floor(Math.random() * 1e6) : Number($("opt-seed").value) || 0,
     god: $("opt-god").checked,
     scripted: $("opt-scripted").checked,
     fights: $("opt-fights").checked,
@@ -458,8 +477,13 @@ function open(st) {
 /** Back from making a hero, or from a reload. */
 async function resume(id) {
   const res = await fetch(`/api/story/${encodeURIComponent(id)}`);
-  if (res.ok) open(await res.json());
-  else $("settings").hidden = false;
+  if (res.ok) {
+    open(await res.json());
+    return;
+  }
+  $("settings").hidden = false;
+  listKept();
+  if (res.status === 404) $("start-why").textContent = "That story is gone. Only the newest 30 are kept.";
 }
 
 /**
@@ -492,12 +516,30 @@ async function leaveIt() {
   await go("hero");
 }
 
+/** The stories to go back to, the last one played first. #2243. */
+async function listKept() {
+  const res = await fetch("/api/stories");
+  const found = (res.ok ? await res.json() : []).filter((k) => k.id !== state.id);
+  $("kept").hidden = !found.length;
+  $("kept-list").replaceChildren(...found.map((k) => {
+    const link = document.createElement("a");
+    const [name, says] = [document.createElement("b"), document.createElement("span")];
+    link.href = `./story.html?story=${k.id}`;
+    name.textContent = k.scene && !k.over ? `${k.adventure}: ${k.scene}` : k.adventure;
+    const when = new Date(k.when * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    says.textContent = `${k.over ? "Finished. " : ""}${k.heroes.join(", ")}. Last played ${when}.`;
+    link.append(name, says);
+    return link;
+  }));
+}
+
+const adventure = (f) => new Option(`${f.id} (level ${f.level})`, f.module);
+
 /** List what this party could play next. The server leaves out what it has finished. */
 async function offerNext(st) {
   const res = await fetch(`/api/story/${st.id}/next`);
   const found = res.ok ? await res.json() : [];
-  $("next-module").replaceChildren(...found.map(
-    (f) => new Option(`${f.id} (level ${f.level})`, f.module)));
+  $("next-module").replaceChildren(...found.map(adventure));
   $("next-module").disabled = $("play-on").disabled = !found.length;
   $("next-why").textContent = found.length
     ? `Your heroes are level ${st.level}. They start out rested.`
@@ -542,7 +584,7 @@ async function advance() {
 
 // -- wiring ----------------------------------------------------------------
 
-$("settings-open").addEventListener("click", () => { $("settings").hidden = false; });
+$("settings-open").addEventListener("click", () => { $("settings").hidden = false; listKept(); });
 $("settings-close").addEventListener("click", () => { $("settings").hidden = true; });
 $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
@@ -564,7 +606,15 @@ onRestart({
 });
 const known = new URLSearchParams(location.search).get("story");
 if (known) resume(known);
-else $("settings").hidden = false;
+else {
+  $("settings").hidden = false;
+  listKept();
+}
+fetch("/api/adventures").then((res) => (res.ok ? res.json() : [])).then((found) => {
+  const chosen = $("opt-module").value;
+  if (found.length) $("opt-module").replaceChildren(...found.map(adventure));
+  if (found.some((f) => f.module === chosen)) $("opt-module").value = chosen;
+});
 fetch("/api/party").then((res) => (res.ok ? res.json() : { names: [] })).then(({ names }) => {
   $("opt-heroes").append(...names.map((n) => new Option(`My group: ${n}`, `group:${n}`)));
 });
