@@ -32,6 +32,18 @@ AUCTION_KEEPS = 10
 AUCTION_WAIT = 1
 AUCTION_BIDDERS = 3
 
+# What one buyer has to spend at once on one visit, counted in full prices. A village
+# can buy what is worth a level 5 item, and a town a level 10 one. #2246.
+VILLAGE_BUYS = 1000
+TOWN_BUYS = 5000
+
+# A hero may ask around for one more buyer: a Streetwise check at the middle number for
+# the party's level. This is how much more they pay than a dealer, in hundredths, and
+# how much more if the check is so far over it.
+ASKING_PAYS = 10
+ASKING_PAYS_WELL = 20
+ASKING_WELL_BY = 5
+
 
 def wrong(now: dict) -> list[str]:
     """What can't be right about these numbers, in words."""
@@ -42,12 +54,16 @@ def wrong(now: dict) -> list[str]:
 
     out = [off(name, 0, 100) for name in (
         "COMMON", "UNCOMMON", "RARE", "FOR_YOU_KEEPS", "AUCTION_KEEPS")]
-    out += [off(name, 0, 1000) for name in ("NOW_PAYS", "AUCTION_LOW", "AUCTION_HIGH")]
+    out += [off(name, 0, 1000) for name in (
+        "NOW_PAYS", "AUCTION_LOW", "AUCTION_HIGH", "ASKING_PAYS", "ASKING_PAYS_WELL")]
+    out += [off(name, 1, 100_000_000) for name in ("VILLAGE_BUYS", "TOWN_BUYS")]
     out += [off(name, 1, 100) for name in (
-        "FOR_YOU_SHORTEST", "FOR_YOU_LONGEST", "AUCTION_WAIT", "AUCTION_BIDDERS")]
+        "FOR_YOU_SHORTEST", "FOR_YOU_LONGEST", "AUCTION_WAIT", "AUCTION_BIDDERS",
+        "ASKING_WELL_BY")]
     if not any(out):
         out = [f"{low} is {now[low]}, and {high} is only {now[high]}" for low, high in (
-            ("FOR_YOU_SHORTEST", "FOR_YOU_LONGEST"), ("AUCTION_LOW", "AUCTION_HIGH"))
+            ("FOR_YOU_SHORTEST", "FOR_YOU_LONGEST"), ("AUCTION_LOW", "AUCTION_HIGH"),
+            ("VILLAGE_BUYS", "TOWN_BUYS"), ("ASKING_PAYS", "ASKING_PAYS_WELL"))
             if now[low] > now[high]]
     return [line for line in out if line]
 

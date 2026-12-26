@@ -14,7 +14,7 @@ from combat_engine.db import game
 
 from . import cure, market, raising
 from .line import Line, Thing
-from .sale import Dealer
+from .sale import SIZES, Dealer
 from .sale import read as read_dealers
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -45,6 +45,8 @@ class Shop:
     scrolls: tuple[str, ...] = ()
     #: Who deals in what is not common. `sale.py`.
     dealers: tuple[Dealer, ...] = ()
+    #: `village` or `town`, for what a buyer here can pay. `""` is bigger, and no limit.
+    size: str = ""
 
     @property
     def stock(self) -> tuple[tuple[str, int, int], ...]:
@@ -64,14 +66,17 @@ class Shop:
 
 def read(raw: Any, where: str, problems: list[str]) -> Shop | None:
     """A shop off the page, or `None` with the reason in `problems`."""
-    if (not isinstance(raw, dict) or set(raw) - {"says", "top", "also", "scrolls", "dealers"}
+    if (not isinstance(raw, dict) or set(raw) - {
+                "says", "top", "also", "scrolls", "dealers", "size"}
+            or raw.get("size", "") not in ("", *SIZES)
             or not str(raw.get("says", "")).strip()
             or type(raw.get("top", 30)) is not int or not 0 <= raw.get("top", 30) <= 30
             or not isinstance(raw.get("also", []), list)
             or not isinstance(raw.get("scrolls", []), list)):
         problems.append(
             f"{where}: a shop is 'says', and maybe 'top' (a level, 0 to 30), 'dealers', "
-            f"'also' and 'scrolls' (lists of refs); got {raw!r}")
+            f"'size' ({' or '.join(SIZES)}), 'also' and 'scrolls' (lists of refs); "
+            f"got {raw!r}")
         return None
     also = tuple(raw.get("also", ()))
     if bad := [ref for ref in also if _rarity(ref) != "Common"]:
@@ -82,7 +87,7 @@ def read(raw: Any, where: str, problems: list[str]) -> Shop | None:
         problems.append(f"{where}: nobody can use a scroll of {bad} yet")
         return None
     return Shop(str(raw["says"]).strip(), raw.get("top", 30), also, scrolls,
-                read_dealers(raw.get("dealers", []), where, problems))
+                read_dealers(raw.get("dealers", []), where, problems), raw.get("size", ""))
 
 
 def _rarity(ref: Any) -> str:
