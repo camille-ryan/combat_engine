@@ -13,15 +13,22 @@ from typing import TYPE_CHECKING, Any
 from combat_engine.db import game
 
 from . import cure, market, raising
+from .line import Line, Thing
 from .sale import Dealer
 from .sale import read as read_dealers
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Callable
+
     from combat_engine.engine.components import Gear
 
     from . import Sheet
     from .module import Module
     from .save import Campaign
+
+
+#: What a hero nobody plays buys against a bad day: it heals, and one is enough.
+POTION = "i2072"
 
 
 @dataclass(frozen=True)
@@ -169,3 +176,53 @@ def sell(campaign: Campaign, module: Module, slot: int, ref: str) -> str:
     if one[3]:
         return one[3]
     return "" if market.sell(sheet, ref, one[1]) else "This can't be sold."
+
+
+def _wish(sheet: Sheet, stock: tuple[tuple[str, int, int], ...],
+          most: int) -> tuple[str, int] | None:
+    """What a hero nobody plays would buy for this much: ref and level.
+
+    What raises a bonus most, or fills an empty place, and of those the cheapest. If
+    there is none, a potion, unless they have one.
+    """
+    from . import wear
+
+    near = [one for one in stock if one[2] <= most and wear.wearable(one[0])]
+    if near:
+        gear = wear._bare(sheet)
+        up, _cost, ref, level = max(
+            (wear.gain(sheet, ref, wear.plus_at(ref, level), gear), -cost, ref, level)
+            for ref, level, cost in near)
+        if up:
+            return ref, level
+    if sheet.carried.get(POTION, 0):
+        return None
+    return next(((ref, level) for ref, level, cost in stock
+                 if ref == POTION and cost <= most), None)
+
+
+def by_themselves(campaign: Campaign, module: Module, say: Callable[[Line], None]) -> None:
+    """The heroes nobody plays spend their own gold, one thing each. #2261.
+
+    Never so much that the party could not pay to raise somebody.
+    """
+    from . import wear
+
+    shop = here(campaign, module)
+    if shop is None:
+        return
+    stock = shop.stock
+    for slot, sheet in enumerate(campaign.party.sheets):
+        if campaign.controls(slot) == "human" or sheet.down:
+            continue
+        spare = sum(s.coins for s in raising._packs(campaign)) - raising.price()
+        wish = _wish(sheet, stock, min(sheet.coins, spare))
+        if wish is None or not market.buy(sheet, *wish):
+            continue
+        ref, level = wish
+        worn = wear.wearable(ref) and not wear.put_on(sheet, ref)
+        what = "something new" if worn else "a potion"
+        say(Line(f"Bought: {ref} for {market.price(ref, level)}.", "note",
+                 f"{campaign.persona(slot).name} buys {what} for "
+                 f"{market.price(ref, level):,} gold{' and puts it on' if worn else ''}.",
+                 (Thing(ref, what),)))

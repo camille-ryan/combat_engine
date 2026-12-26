@@ -110408,6 +110408,82 @@ def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
              "one that could not be played is refused", f"{said}")
 
 
+def a_computers_hero_goes_shopping(out: Result) -> None:
+    """`shop.by_themselves`, played through `run.step`. #2261.
+
+    In six adventures one of 15 could pay for a lasting item at their last shop, so a
+    potion is most of what they buy. The 500 gold a raising costs stays in the party.
+    """
+    from combat_engine.story import Party, market, raising, shop
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def played(coins: list[int], *, top: int | None = 30, control: str = "ai",
+               potion: int = 0, steps: int = 1) -> tuple[Any, list[Any]]:
+        at: dict[str, Any] = {} if top is None else {"shop": {"says": "A stall.", "top": top}}
+        m = mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "exits": ["b"]},
+                {"id": "b", "kind": "roleplay", "exits": ["c"], **at},
+                {"id": "c", "kind": "roleplay", "exits": []}]}, Path("p"))
+        c = save_mod.Campaign(module="p", seed=5, scene="a", party=Party.of(
+            ["fighter", "cleric", "rogue", "wizard"], 3, seed=5))
+        c.control = [control, "ai", "ai", "ai"]
+        for sheet, gold in zip(c.party.sheets, coins, strict=True):
+            sheet.coins, sheet.carried, sheet.kit = gold, {}, []
+            if potion:
+                sheet.carried = {shop.POTION: potion}
+        said = [x for _ in range(steps)
+                for x in run_mod.step(c, m, record=False, god=True).lines
+                if x.startswith("Bought")]
+        return c, said
+
+    def potions(c: Any) -> list[int]:
+        return [s.carried.get(shop.POTION, 0) for s in c.party.sheets]
+
+    cost = market.price(shop.POTION)
+    c, said = played([900, 200, cost, cost - 1])
+    kit = [len(s.kit) for s in c.party.sheets]
+    out.that(kit == [1, 0, 0, 0] and c.party.sheets[0].kit[0]["plus"] > 0
+             and not c.party.sheets[0].carried and potions(c) == [0, 1, 1, 0],
+             "one who can pay for something that raises a bonus buys it and puts it on, and "
+             "the others buy a potion if they have the gold", f"{kit} {potions(c)} {said}")
+    spent = 900 - c.party.sheets[0].coins
+    cheapest = min(p for r, at, p in shop.Shop("x").stock if at and _raises(c, r, at))
+    out.that(spent == cheapest and c.party.sheets[1].coins == 200 - cost
+             and len(said) == 3 and f"{spent} gold and puts it on" in said[0].shown
+             and "a potion" in said[1].shown and said[1].things[0].ref == shop.POTION,
+             "for its price, the cheapest of those as good, and the player is told",
+             f"{spent} {cheapest} {[x.shown for x in said]}")
+    keeps = raising.price()
+    just, under = (played([keeps - 100 + n, 100, 0, 0], top=5)[0] for n in (cost, cost - 1))
+    out.that(potions(just) == [1, 0, 0, 0] and potions(under) == [0] * 4
+             and sum(s.coins for s in just.party.sheets) == keeps,
+             "the party always keeps what it costs to raise somebody",
+             f"{potions(just)} {potions(under)}")
+    c, _ = played([200] * 4, top=5, control="human")
+    out.that(potions(c) == [0, 1, 1, 1] and c.party.sheets[0].coins == 200,
+             "a player's hero buys nothing unasked", f"{potions(c)}")
+    twice, had = played([300] * 4, top=5, steps=2)[0], played([300] * 4, top=5, potion=1)[0]
+    out.that(potions(twice) == [1] * 4 and potions(had) == [1] * 4
+             and all(s.coins == 300 for s in had.party.sheets),
+             "one potion is enough", f"{potions(twice)} {potions(had)}")
+    none = [potions(played([300] * 4, top=n)[0]) for n in (4, None)]
+    out.that(none == [[0] * 4] * 2, "and only where there is a shop, and it has them",
+             f"{none}")
+
+
+def _raises(c: Any, ref: str, level: int) -> bool:
+    """Whether it would raise a bonus of the first hero, with nothing on, the most."""
+    from dataclasses import replace
+
+    from combat_engine.story import wear
+
+    bare = replace(c.party.sheets[0], kit=[])
+    return wear.gain(bare, ref, wear.plus_at(ref, level)) == c.party.sheets[0].kit[0]["plus"]
+
+
 def answers_are_sold_when_a_rest_is_broken(out: Result) -> None:
     """`asked.py`. #2029.
 
@@ -199756,6 +199832,10 @@ DRIVERS = {
     "journey": (
         the_party_travels_as_far_as_its_slowest_member,
         "a day's travel is the slowest pace over the stated going (#937)",
+    ),
+    "goes_shopping": (
+        a_computers_hero_goes_shopping,
+        "a computer's hero spends gold on what helps, and the party keeps enough (#2261)",
     ),
     "answers_sold": (
         answers_are_sold_when_a_rest_is_broken,

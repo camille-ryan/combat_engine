@@ -90,6 +90,7 @@ from . import (
     raising,
     reached,
     sale,
+    shop,
     tension,
     treasure,
     ways_through,
@@ -5782,14 +5783,15 @@ def take(campaign: Campaign, module: Module, to: str = "", *,
 
 
 def _dealers(campaign: Campaign, module: Module, made: Step) -> None:
-    """What happens by itself between two scenes: things are sold (#2244), and a
-    computer's heroes are cured (#1389)."""
+    """What happens by itself between two scenes: things are sold (#2244), a
+    computer's heroes are cured (#1389), and those nobody plays go shopping (#2261)."""
     def say(line: Line) -> None:
         made.say(line, "note")
 
     sale.settle(campaign, module, say)
     sale.sell_spare(campaign, module, say)
     made.lines += cure.by_themselves(campaign, module)
+    shop.by_themselves(campaign, module, say)
 
 
 def step(
