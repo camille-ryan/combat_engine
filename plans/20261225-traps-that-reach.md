@@ -137,3 +137,36 @@ the same in all three ways:
 t:131 prints no damage, so it is never laid, and the fight has two of the three. No mark: harder
 because the page says so is fine. Our one board has no separate rooms, so way 3 may be harder than
 the page.
+
+## What came out, 25 December evening
+
+On e183a518, which holds master 6b5f8e0a. Nothing here was changed after the first fight.
+
+**180 drawn fights, 60 at each of levels 1, 5 and 10:**
+
+| | master | this branch |
+|---|---|---|
+| traps with their own turn | 64 | 77 |
+| of those, awake | 64 | 58 |
+| **of the awake, attacked** (mark: half) | 2 | **41, or 71 in 100** |
+| of all with their own turn, attacked (no mark) | 2 | 41, or 53 in 100 |
+| trap damage to heroes, a fight | 0.9 | 8.6 |
+| trap damage to monsters, a fight | 1.4 | 5.2 |
+| fights won | 170 | 170 |
+| heroes down, all fights | 292 | 292 |
+| heroes dead, all fights | 58 | 66 (+0.04 a fight, +/- 0.11: can't tell) |
+
+The mark is met. More traps can be drawn now, so the two sides don't always have the same trap.
+
+**W9, 60 seeds, five heroes of level 6:**
+
+| | 1. master | 2. general rule | 3. as its page has it |
+|---|---|---|---|
+| won | 60 | 60 | 55 |
+| heroes down, a fight | 0.97 | 1.10 | 3.42 |
+| heroes dead, a fight | 0.15 | 0.15 | 0.63 |
+| damage to heroes, a fight | 163 | 168 | 227 |
+| trap damage to heroes, a fight | 3 | 17 | 58 |
+
+With the general rule W9 is about as easy as today. As its page has it, it is clearly harder. That
+needs the scene to say so, which is the second half of #2250.
