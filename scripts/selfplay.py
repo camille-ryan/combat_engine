@@ -114,11 +114,12 @@ Job = tuple[int, int, tuple[float, ...], dict[str, float], dict[str, float]]
 Key = tuple[tuple[float, ...], int, int]
 
 
-def play(job: Job, ais: tuple[str, str] = ("", "")) -> dict:
+def play(job: Job, ais: tuple[str, str] = ("", ""), before: Any = None) -> dict:
     """One day. A plain dict, so it can cross a process and be saved.
 
     `ais` is a commit for the party's AI and for the monsters', today's if empty.
     An older one brings its own weights.
+    `before` is called with the board and which fight it is, before anybody acts.
     """
     from combat_engine import story
     from combat_engine.engine.components import Health, Ident, Powers, Side
@@ -163,6 +164,8 @@ def play(job: Job, ais: tuple[str, str] = ("", "")) -> dict:
                 if side.team is Team.PC and known and body and body.surges:
                     most += (SURGE * (body.surges + 4) + ACTION_POINT + DEATH
                              + DAILY * len(_dailies(known.known)))
+        if before is not None:
+            before(world, n)
         encounter = Encounter(world)
         for mind in minds.values():
             mind.threat.clear()
