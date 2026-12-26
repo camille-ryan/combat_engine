@@ -760,6 +760,19 @@ def only_the_fallen(world: Any, actor: int, action: Action) -> bool:
             or T.row_damage(world, actor, action.ref) > 0)
 
 
+def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
+    """Several enemies to pick one of, without the fallen while another stands. #2256.
+
+    For a row that aims each swing by itself. `foes` may be older than its last swing,
+    so who is down is asked afresh. Anything else to pick from comes back as it is.
+    """
+    who = [o for o in options if isinstance(o, int)]
+    if not who or not set(who) <= set(enemies(world, actor)):
+        return options
+    up = [e for e in who if not _is_down(world, e) or _undying(world, e)]
+    return up or options
+
+
 def aimed_at_the_standing(world: Any, actor: int, action: Action) -> Action:
     """The same attack on "up to N" enemies, without the fallen among them.
 
@@ -2858,9 +2871,9 @@ class DoctrinePolicy:
 
         Movement choices are aimed: a shift goes toward the nearest enemy if
         the creature is trying to reach one and away if it is hurt, and off a
-        danger either way. The squares on the way there are not looked at. Anything
-        else takes the first option, which is sorted, so it is stable rather
-        than arbitrary.
+        danger either way. The squares on the way there are not looked at. One of
+        several enemies is the first who stands. Anything else takes the first option,
+        which is sorted, so it is stable rather than arbitrary.
         """
         if kind in ("push", "pull", "slide") and options and _is_square(options[0]):
             # Where to shove somebody. Away from its friends, which is the
@@ -2903,6 +2916,8 @@ class DoctrinePolicy:
                         ) if p is not None else 0
             return max(options, key=lambda ref: T.row_damage(
                 world, actor, prompt, (ref, half)))
+        if kind == "choose":
+            options = _the_standing(world, actor, options)
         return options[0]
 
     def react(

@@ -160730,6 +160730,50 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
              str(D.foes(world, foe)))
 
 
+def each_swing_leaves_the_fallen(out: Result) -> None:
+    """A row that aims each of its swings took the first enemy, down or not. #2256."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+
+    def swings(down: tuple[int, ...]) -> tuple[list[int], tuple[int, int]]:
+        """Who is swung at, with these of the two heroes down before it starts."""
+        world = World(Grid(20, 12), Rng(3), Bus())
+        two = tuple(chargen.spawn(world, chargen.Character(cls, 10, [], race="r7"), sq)
+                    for cls, sq in (("fighter", (6, 5)), ("wizard", (6, 7))))
+        foe = loader.spawn(world, "m4928", (5, 6), team=Team.ENEMY)
+        enc = Encounter(world)
+        install(world, enc, {}, default=D.DoctrinePolicy())
+        enc.start()
+        for e in two:
+            hp = world.need(e, Health)
+            hp.max_hp = hp.hp = 500
+        for n in down:
+            world.need(two[n], Health).hp = -3
+        at: list[int] = []
+        world.bus.on(AttackRolled, lambda ev: at.append(ev.target)
+                     if ev.attacker == foe else None)
+        use(world, foe, "m4928a4", targets=[], spend=False)
+        return at, two
+
+    at, two = swings(())
+    out.that(len(at) == 3 and set(at) == {two[0]},
+             "THE CONTROL: three swings, all at the first hero, while both stand", str(at))
+    at, two = swings((0,))
+    out.that(len(at) == 3 and set(at) == {two[1]},
+             "**with that hero down, all three go to the one who stands**", str(at))
+    at, two = swings((0, 1))
+    out.that(len(at) == 3, "with nobody standing it still swings", str(at))
+
+
 def nobody_wastes_an_attack_on_a_gate(out: Result) -> None:
     """A hero threw a daily bomb at the party's own gate, with no foe in the burst. #2221."""
     from combat_engine import chargen
@@ -199654,6 +199698,10 @@ DRIVERS = {
     "leaves_the_fallen": (
         a_monster_leaves_the_fallen_for_somebody_standing,
         "a monster beside a fallen hero goes for one still standing (#2205)",
+    ),
+    "each_swing_leaves_the_fallen": (
+        each_swing_leaves_the_fallen,
+        "a monster that aims each swing goes for somebody standing (#2256)",
     ),
     "wastes_nothing_on_a_gate": (
         nobody_wastes_an_attack_on_a_gate,
