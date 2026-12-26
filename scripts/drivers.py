@@ -106784,6 +106784,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
         PowerResolved,
         PowerUsed,
         Rerolled,
+        SavingThrow,
         TempHP,
         TurnStart,
     )
@@ -106887,6 +106888,14 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
                           " turn]", why="start of turn") for kind in ("ac", "fort")]
     out.that(told(*both) == [f"{he}: second wind ends"],
              "one thing that helped two defences ends once", str(told(*both)))
+    # A breath whose poison ends on a save and leaves a slow behind, as the engine says it.
+    held = "e9[the breath, save ends, ongoing 5 poison]"
+    left = told(SavingThrow(actor=foe, against=held, natural=16, bonus=0, saved=True),
+                ConditionApplied(source=hero, target=foe, condition=Condition.SLOWED,
+                                 duration="save ends"),
+                EffectExpired(actor=foe, what=held, why="saved"))
+    out.that(left == [f"{he} saves, {he}: the breath ends, {he} is slowed"],
+             "what a save ends is told with the save, before what it leaves behind", str(left))
     out.that(ends("cf:rogue-scoundrel-f0 advantage, start of target's next turn") == []
              and ends("cf:rogue-scoundrel-f0 slowed, start of target's next turn") != []
              and ends(f"{blow} attack-2, end of this turn") == []

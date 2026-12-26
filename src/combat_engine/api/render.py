@@ -48,9 +48,11 @@ from combat_engine.engine.events import (
     ConditionApplied,
     Died,
     Dropped,
+    EffectExpired,
     Event,
     PowerResolved,
     PowerUsed,
+    SavingThrow,
     TrapSprung,
 )
 from combat_engine.engine.movement import risk_along, swim_dc
@@ -1712,6 +1714,18 @@ def _whose(session: Session, eid: int | None) -> str:
     return possessive(_name(session, eid))
 
 
+def _saved_first(events: list[Event]) -> list[Event]:
+    """What a save ended, told with the save. The engine says it last, after what the
+    end leaves behind, and then a slow that has just begun reads as if it were over."""
+    out = list(events)
+    for save in [e for e in events if isinstance(e, SavingThrow) and e.saved]:
+        for over in [e for e in out if isinstance(e, EffectExpired) and e.why == "saved"
+                     and (e.actor, e.what) == (save.actor, save.against)]:
+            out.remove(over)
+            out.insert(out.index(save) + 1, over)
+    return out
+
+
 def narrate_span(session: Session, events: list[Event],
                  within: Whose | None = None) -> str:
     """One sentence for one thing that happened. `within` is whose power goes on in it,
@@ -1747,7 +1761,7 @@ def narrate_span(session: Session, events: list[Event],
     def result(said: str) -> None:
         lines.insert(len(lines) - ended, said)
 
-    for event in events:
+    for event in _saved_first(events):
         told = len(lines)
         d = event.wire()
         kind = event.kind
