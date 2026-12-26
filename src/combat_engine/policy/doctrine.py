@@ -690,6 +690,7 @@ def benefits(ref: str) -> bool:
 FOES = "foes"
 BEST = "best"
 COVER = "cover"
+TRAPS = "traps"
 INERT = "inert"
 
 
@@ -1528,24 +1529,37 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
       to an invented expression. `Trap.damage` deliberately stores only the
       printed value, so an empty string is "unpriced" and this returns 0
       rather than pricing a guess.
-    * **the square** -- a trap is a thing in a square, so only a destination
-      standing on one counts.
+    * **the squares it covers** -- `traps.covers`, which is what the trap itself
+      picks from. One stepped on is only set off from its own square, whatever it
+      then hits; one with a turn of its own hits wherever it reaches. #2075.
 
-    Returns a **positive** magnitude; the weight is negative. That matches
-    `threat_conceded`'s shape rather than signing the feature, so a reader
-    comparing two costs is comparing two positive figures.
+    **A trap with its own turn is priced against staying**, so one that covers the
+    room does not nail anybody to the spot. And one that takes a single creature by
+    chance is shared by everybody it could take.
+
+    Positive is a cost, and the weight is negative. Below 0 for getting out of reach.
     """
-    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.components import Initiative, Position, Trap
     from combat_engine.engine.rng import average, dice_or_flat
+    from combat_engine.engine.traps import covers, plate
 
-    worst = 0.0
+    here = _square_of(world, actor)
+    worst = there = now = 0.0
     for eid, trap in world.each(Trap):
         if not trap.found or trap.sprung or trap.disabled:
             continue
         if not trap.damage:
             continue
         spot = world.get(eid, Position)
-        if spot is None or dest not in spot.squares:
+        if spot is None:
+            continue
+        reach = plate(world, eid)
+        ticks = world.get(eid, Initiative) is not None
+        if ticks:
+            store = T.memo(world, TRAPS)
+            if (reach := store.get((_round(world), eid))) is None:
+                reach = store[(_round(world), eid)] = covers(world, eid)
+        if dest not in reach and not (ticks and here in reach):
             continue
         try:
             hurts = average(dice_or_flat(trap.damage))
@@ -1555,8 +1569,17 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
             # the whole square, because another trap in the same square may
             # still be readable.
             continue
-        worst = max(worst, T.risked(world, actor, hurts))
-    return worst
+        cost = T.risked(world, actor, hurts)
+        if not ticks:
+            worst = max(worst, cost)
+            continue
+        if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
+            others = sum(not squares(world, e).isdisjoint(reach)
+                         for e in creatures(world) if e != actor and alive(world, e))
+            cost /= 1 + others
+        there += cost * (dest in reach)
+        now += cost * (here in reach)
+    return worst + there - now
 
 
 def _burning(

@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from random import Random
 from typing import Any
 
+from . import asked
+
 DIE = 20
 
 
@@ -51,6 +53,8 @@ class Event:
     grips: Grips | None = None
     #: The creatures of a room nearby come, and are fought where the party lay.
     calls: Calls | None = None
+    #: Somebody who sells answers, until the party moves on.
+    sells: asked.Sells | None = None
 
 
 @dataclass(frozen=True)
@@ -147,7 +151,9 @@ def read(raw: Any, where: str, problems: list[str]) -> Unquiet | None:
                                 _read_grips(one["grips"], at, problems)
                                 if "grips" in one else None,
                                 _read_calls(one["calls"], at, problems)
-                                if "calls" in one else None))
+                                if "calls" in one else None,
+                                asked.read(one["sells"], at, problems)
+                                if "sells" in one else None))
     add, places = raw.get("add", 0), raw.get("where") or ()
     if type(add) is not int or add < 0:
         problems.append(f"{where}: 'add' is a whole number")
