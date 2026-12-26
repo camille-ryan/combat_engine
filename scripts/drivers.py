@@ -107934,6 +107934,7 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
             now = wire.state(story)
         out.that(shown[:1] == ["Fight on"] and "behind" in shown[-1]
                  and now["ended"] == "taken" and now["over"] and now["asking"] is None
+                 and not now["held"]
                  and not any("is dead" in ln for ln in lines(story)),
                  "left as a prisoner nobody frees, the story ends, and nobody is called dead",
                  f"{shown} {now['ended']} {lines(story)[-3:]}")
