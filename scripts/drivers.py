@@ -154940,6 +154940,18 @@ def a_disease_moves_at_an_extended_rest(out: Result) -> None:
              "the card names the stages that get a check", str(Counter(
                  (g.stages, g.checks) for g in known.values())))
 
+    from unittest import mock
+
+    mute = sorted(known)[0]
+    card = game().execute("SELECT spec FROM disease WHERE ref = ?", (mute,)).fetchone()[0]
+    reads = af._checks
+    with mock.patch.object(af, "_checks", lambda s: 0 if s == card else reads(s)):
+        left, why = af.printed.__wrapped__(), af.refused()
+    out.that(reads("The target makes a check.") == 0 and mute not in left
+             and "which stages" in why.get(mute, "") and len(left) + len(why) == whole,
+             "and a card that does not say is refused by name, not dropped",
+             f"{why.get(mute)}")
+
     def after(what: str, stage: int, total: int) -> str:
         """The night of somebody ill with the real card, when every roll is `total`."""
         def fixed(_t: Any, _i: int, skill: str, dc: int, **_k: Any) -> CheckResult:

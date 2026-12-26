@@ -147,6 +147,13 @@ class Printed:
     checks: int
 
 
+def _checks(spec: str) -> int:
+    """The highest stage with a check: *"makes an Endurance check if it is at stage 1, 2,
+    or 3"*. 0 for a card that does not say, and `refused` names it."""
+    said = re.search(r"if it is at stage([^.]*)\.", spec or "")
+    return max(map(int, re.findall(r"\d+", said[1])), default=0) if said else 0
+
+
 @lru_cache(maxsize=1)
 def printed() -> dict[str, Printed]:
     """Every tickable disease by ref. Read once; `game.db` does not move.
@@ -167,18 +174,16 @@ def printed() -> dict[str, Printed]:
         if shape not in TRACKED:
             continue
         skill = (skills or "").strip()
-        if not skill or "," in skill:
+        if not skill or "," in skill or not (checks := _checks(spec)):
             continue
         try:
             out[ref] = Printed(
                 ref=ref, level=int(level), skill=skill,
                 improve_dc=int(improve), worsen_dc=int(worsen),
                 stages=int(stages),
-                # "makes an Endurance check if it is at stage 1, 2, or 3".
-                checks=max(map(int, re.findall(r"\d+", re.findall(
-                    r"if it is at stage([^.]*)\.", spec)[0]))),
+                checks=checks,
             )
-        except (TypeError, ValueError, IndexError):
+        except (TypeError, ValueError):
             # A row whose numbers do not parse is an extraction fault and
             # is dropped rather than defaulted: a disease with an invented
             # DC would tick wrongly and silently, which is worse than one
@@ -197,8 +202,8 @@ def refused() -> dict[str, str]:
     from combat_engine.db import game
 
     out: dict[str, str] = {}
-    for ref, level, skills, shape in game().execute(
-        "SELECT ref, level, check_skills, dc_shape FROM disease"
+    for ref, level, skills, shape, spec in game().execute(
+        "SELECT ref, level, check_skills, dc_shape, spec FROM disease"
     ):
         skill = (skills or "").strip()
         if shape not in TRACKED:
@@ -210,6 +215,8 @@ def refused() -> dict[str, str]:
             out[ref] = "names no check skill, so there is no roll to make"
         elif "," in skill:
             out[ref] = f"names a choice of skills ({skill}), which is a decision"
+        elif not _checks(spec):
+            out[ref] = "does not say at which stages there is a check"
     return out
 
 
