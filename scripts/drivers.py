@@ -110375,6 +110375,109 @@ def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
              "one that could not be played is refused", f"{said}")
 
 
+def answers_are_sold_when_a_rest_is_broken(out: Result) -> None:
+    """`asked.py`. #2029.
+
+    From one printed page: something breaks a rest and will answer three questions,
+    each for 100 gp or a healing surge. After the third it is gone.
+    """
+    import json as js
+
+    from combat_engine.story import Party, asked
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    four = [{"says": f"Fact {n}."} for n in "1234"]
+
+    def built(answers: Any = None, **over: Any) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
+                {"id": s, "kind": "roleplay", "exits": [e] if e else []}
+                for s, e in (("a", "b"), ("b", "c"), ("c", ""))],
+            "unquiet": [{"where": ["a", "b"], "events": [{
+                "least": 2, "says": "It grins.", "sells": {
+                    "who": "the imp", "gp": 100, "answers": answers or four} | over}]}]},
+            Path("p"))
+
+    def met(m: Any, scenes: int = 1) -> Any:
+        """A party whose rest it has just broken, after a trip through the save."""
+        c = save_mod.Campaign(module="p", seed=5, scene="a", party=Party.of(
+            ["fighter", "cleric", "rogue", "wizard"], 4, seed=5))
+        for _ in range(scenes):
+            c.unquiet.clear()
+            run_mod.step(c, m, record=False, god=True)
+        for _ in range(9):
+            if c.unquiet.get("0", {}).get("done"):
+                break
+            run_mod.rest(c, m)
+        for sheet in c.party.sheets:
+            sheet.coins, sheet.max_surges, sheet.surges = 60, 8, 2
+        return save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+
+    def refused(c: Any, m: Any, slot: int | None = None) -> str:
+        try:
+            asked.buy(c, m, slot)
+        except ValueError as err:
+            return str(err)
+        return ""
+
+    m = built()
+    c = met(m)
+    one = asked.offers(c, m) or {}
+    out.that((one.get("who"), one.get("gp"), one.get("purse"), one.get("left"),
+              one.get("missing"), len(one.get("heroes", []))) == ("the imp", 100, 240, 3, "", 4),
+             "it offers three answers, at the page's price", f"{one}")
+    first = asked.buy(c, m)[0].shown
+    out.that("Fact 1." in first and "100 gold" in first
+             and sum(s.coins for s in c.party.sheets) == 140
+             and all(s.surges == 2 for s in c.party.sheets),
+             "one for gold costs the gold, and no surge", first)
+    second = asked.buy(c, m, 2)[0].shown
+    out.that("Fact 2." in second and [s.surges for s in c.party.sheets] == [2, 2, 1, 2]
+             and sum(s.coins for s in c.party.sheets) == 140,
+             "one for a surge costs that hero one, and no gold", second)
+    c.party.sheets[1].surges = 0
+    out.that("no healing surge" in refused(c, m, 1)
+             and [h["slot"] for h in (asked.offers(c, m) or {})["heroes"]] == [0, 2, 3],
+             "a hero with none left can't give one")
+    for sheet in c.party.sheets:
+        sheet.coins = 24
+    poor = refused(c, m)
+    out.that("the party has 96" in poor and sum(s.coins for s in c.party.sheets) == 96
+             and len(c.unquiet["0"]["selling"]["told"]) == 2,
+             "nor a party without the gold, and it is told nothing", poor)
+    c = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(c))))
+    third = asked.buy(c, m, 0)[0].shown
+    out.that("Fact 3." in third and "gone" in third and "gone" not in second
+             and asked.offers(c, m) is None and "nobody" in refused(c, m, 0),
+             "after three it is gone, with the fourth untold, also over a save", third)
+    known = c.told.find("the imp")
+    out.that(known is not None and len(known.facts) == 3
+             and all(f.source == "earned" for f in known.facts),
+             "the DM knows what the party was told")
+
+    c = met(m)
+    run_mod.step(c, m, record=False, god=True)
+    out.that(asked.offers(c, m) is None and "nobody" in refused(c, m),
+             "once the party has moved on there is nobody to ask")
+    late = built([{"says": "Old news.", "before": "b"}, {"says": "Older.", "before": "c"}])
+    out.that([(asked.offers(c, late) or {}).get("left") for c in (met(late), met(late, 2))]
+             == [2, 1] and "Older." in asked.buy(met(late, 2), late)[0].shown,
+             "an answer about a place the party has been in is not sold")
+
+    wrong = []
+    for bad in ({"gp": 0}, {"who": " "}, {"answers": [{"says": ""}]}, {"most": 0},
+                {"cost": 3}, {"answers": [{"says": "x", "before": "nowhere"}]}):
+        try:
+            built(**bad)
+            wrong.append("")
+        except mod.ModuleError as err:
+            wrong.append(str(err))
+    out.that(all("'sells' is" in w for w in wrong[:5]) and "not a scene" in wrong[5],
+             "and a page that says it wrong is refused", f"{wrong}")
+
+
 def a_rest_is_broken_by_the_pages_table(out: Result) -> None:
     """`Module.unquiet`. #2029.
 
@@ -199274,6 +199377,10 @@ DRIVERS = {
     "journey": (
         the_party_travels_as_far_as_its_slowest_member,
         "a day's travel is the slowest pace over the stated going (#937)",
+    ),
+    "answers_sold": (
+        answers_are_sold_when_a_rest_is_broken,
+        "who breaks a rest may sell answers, for gold or a healing surge (#2029)",
     ),
     "cure": (
         a_hero_is_cured_of_a_disease,

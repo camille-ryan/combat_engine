@@ -75,6 +75,7 @@ from . import (
     Sheet,
     affliction,
     arrival_squares,
+    asked,
     bands_of,
     cure,
     field_encounter,
@@ -5526,6 +5527,8 @@ def _broken(campaign: Campaign, module: Module, here: Scene, made: Step, *,
             if event.grips is not None:
                 grip_mod.take_hold(
                     campaign, event.grips, seed_for(campaign, here, "grips"))
+            if event.sells is not None:
+                asked.begin(campaign, kept, event.least)
             if event.scene:
                 campaign.put_off, campaign.scene = campaign.scene, event.scene
                 campaign.wants_rest = "night" if night else ""
