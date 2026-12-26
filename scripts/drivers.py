@@ -106395,18 +106395,24 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     from combat_engine.engine import Bus, Grid, World
     from combat_engine.engine.components import Health
     from combat_engine.engine.events import (
+        ActionSpent,
         ConditionApplied,
         DamageApplied,
         EffectExpired,
         Forced,
         ForcedMove,
+        MoveEnd,
+        MoveStart,
+        OpportunityWindow,
         PowerResolved,
         PowerUsed,
+        Rerolled,
+        TempHP,
         TurnStart,
     )
     from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.rng import Rng
-    from combat_engine.engine.types import Condition, DamageType
+    from combat_engine.engine.types import ActionType, Condition, DamageType
 
     world = World(Grid(20, 20), Rng(1), Bus())
     foe = loader.spawn(world, "m194", (5, 5))
@@ -106447,6 +106453,30 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     out.that(lines[-1] == (f"{she} goes on" + ("" if wire.show_names else f" with {ruled}")
                            + f", {she} takes 2"),
              "a rule with no printed name shows no ref for one", str(lines))
+
+    # A blow at an opening says so, and what it broke into goes on in a line of its own.
+    shot, swing = wire.power(blow), wire.power("mba")
+    spent = ActionSpent(actor=hero, cost=ActionType.OPPORTUNITY)
+    opening = OpportunityWindow(actor=hero, provoker=foe, why="")
+    took = [opening, spent, used(hero, "mba"), over(hero, "mba")]
+    went = MoveEnd(actor=foe, at=(5, 5), kind_="walk")
+    chance = f"{she} uses {swing} as an opportunity attack"
+    lines = [told(begun, *took, hurts(7), over(foe, blow)),
+             told(MoveStart(actor=foe, kind_="walk", to=(5, 5)), *took, went),
+             told(begun, opening, hurts(7), over(foe, blow))]
+    out.that(lines == [[f"{he} uses {shot}", chance, f"{he} goes on with {shot}, {she} takes 7"],
+                       [chance, f"{he} moves to (5, 5)"],
+                       [f"{he} uses {shot}, {she} takes 7"]],
+             "a blow at an opening says so, and an opening nobody took is not told", str(lines))
+    lines = told(opening, spent, used(hero, answer), over(hero, answer))
+    out.that(lines == [f"{she} uses {wire.power(answer)} as an opportunity action"],
+             "and what is no attack is not called one", str(lines))
+    lines = told(used(hero, answer), Rerolled(actor=foe, roll="attack", by=answer, old=15, new=4),
+                 TempHP(source=hero, target=hero, amount=2, swallowed=True),
+                 TempHP(source=hero, target=hero, amount=3), over(hero, answer))
+    out.that(lines == [f"{she} uses {wire.power(answer)}, {he} rolls again: 4,"
+                       f" {she} gains 3 temporary hit points"],
+             "a die thrown again is told, and hit points that added nothing are not", str(lines))
 
     def shoved(moved: bool) -> tuple[list[str], str]:
         push = ForcedMove(source=foe, target=hero, how=Forced.PUSH, squares=2, power=blow)

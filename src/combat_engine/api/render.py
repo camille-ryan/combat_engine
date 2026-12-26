@@ -42,6 +42,7 @@ from combat_engine.engine.dsl import (
 )
 from combat_engine.engine.durations import When
 from combat_engine.engine.events import (
+    ActionSpent,
     AttackRolled,
     ConditionApplied,
     Died,
@@ -1524,8 +1525,13 @@ def _wire_value(wire: Wire, key: str, value):  # noqa: ANN001, ANN202
 #: Events that begin a new sentence. Everything after one, up to the next,
 #: is part of the same thing happening.
 SPAN_STARTS = {
-    "RoundStart", "TurnStart", "PowerUsed", "MoveStart", "OpportunityWindow",
+    "RoundStart", "TurnStart", "PowerUsed", "MoveStart",
 }  # fmt: skip
+
+
+def _opening(event: Event) -> bool:
+    """Whether somebody is about to strike at an opening. Spent just before the blow."""
+    return isinstance(event, ActionSpent) and event.cost is ActionType.OPPORTUNITY
 
 
 #: Somebody's power, as (who, which).
@@ -1545,6 +1551,8 @@ class Telling:
         #: The powers begun and not over, the innermost last.
         self._open: list[Whose] = []
         self._over = False
+        #: The blows among them struck at an opening. A walk goes on after one.
+        self._blows: list[Whose] = []
         #: The power the sentence in hand goes on with, when it does not begin with one.
         self._within: Whose | None = None
 
@@ -1555,20 +1563,29 @@ class Telling:
 
     def add(self, event: Event) -> tuple[list[Event], Whose | None]:
         """Take the next event. Returns the sentence it ends, empty if it ends none."""
-        starts = event.kind in SPAN_STARTS
+        # What is spent on an opening begins the sentence, and the blow goes on with it.
+        blow = isinstance(event, PowerUsed) and bool(self._span) and _opening(
+            self._span[0]) and not any(isinstance(e, PowerUsed) for e in self._span)
+        starts = _opening(event) or (event.kind in SPAN_STARTS and not blow)
         done = self.close() if starts or self._over else ([], None)
         if event.kind == "TurnStart":
             self._open.clear()  # one that never said it was over
+            self._blows.clear()
         if not self._span:
             self._within = self._open[-1] if self._open and not starts else None
         self._over = False
         self._span.append(event)
         if isinstance(event, PowerUsed):
             self._open.append((event.actor, event.power))
+            if blow:
+                self._blows.append(self._open[-1])
         elif isinstance(event, PowerResolved) and (event.actor, event.power) in self._open:
             while self._open.pop() != (event.actor, event.power):
                 pass
             self._over = bool(self._open)
+            if (event.actor, event.power) in self._blows:
+                self._blows.remove((event.actor, event.power))
+                self._over = True
         return done
 
 
@@ -1718,7 +1735,13 @@ def narrate_span(session: Session, events: list[Event],
             continue  # a push on what can't be moved: it did not happen
         if kind == "PowerUsed":
             if not _idle_trait(events):
-                lines.append(f"{_name(session, d['actor'])} uses {wire.power(d['power'])}")
+                row = get(d["power"])
+                how = "" if not _opening(events[0]) else (
+                    " as an opportunity attack" if row is not None and row.attack
+                    else " as an opportunity action")
+                lines.append(f"{_name(session, d['actor'])} uses {wire.power(d['power'])}{how}")
+        elif kind == "Rerolled" and d["roll"] in ("attack", "save"):
+            lines.append(f"{_name(session, d['actor'])} rolls again: {d['new']}")
         elif kind == "TrapSprung":
             lines.append(f"{_name(session, d['trap'])} goes off")
         elif kind == "AttackRolled":
@@ -1739,7 +1762,7 @@ def narrate_span(session: Session, events: list[Event],
             less.setdefault(d["target"], []).append(_less(d))
             floor = d.get("detail", "")
             by.setdefault(d["target"], set()).add(floor if floor in session.dangers else "")
-        elif kind in ("Healed", "TempHP") and d["amount"]:
+        elif kind in ("Healed", "TempHP") and d["amount"] and not d.get("swallowed"):
             verb = "heals" if kind == "Healed" else "gains"
             what = "" if kind == "Healed" else f" temporary hit {_points(d['amount'])}"
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
@@ -1779,11 +1802,6 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
             lines.append(f"{_whose(session, d['actor'])} turn")
-        elif kind == "OpportunityWindow":
-            lines.append(
-                f"{_name(session, d['actor'])} gets an opportunity attack on "
-                f"{_name(session, d['provoker'])}"
-            )
         # Everything ends with the fight. Told, it buries the last blow.
         elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
               and not _SLOW.search(d["what"])):
