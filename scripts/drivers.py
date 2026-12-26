@@ -162199,7 +162199,7 @@ def each_swing_leaves_the_fallen(out: Result) -> None:
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install
 
-    def swings(down: tuple[int, ...]) -> tuple[list[int], tuple[int, int]]:
+    def swings(down: tuple[int, ...]) -> tuple[list[int], tuple[int, ...]]:
         """Who is swung at, with these of the two heroes down before it starts."""
         world = World(Grid(20, 12), Rng(3), Bus())
         two = tuple(chargen.spawn(world, chargen.Character(cls, 10, [], race="r7"), sq)
