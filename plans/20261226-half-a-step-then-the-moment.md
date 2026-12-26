@@ -123,6 +123,9 @@ then whole days against today's AI:
 
 * Desktop, 10 jobs, at the 667 pairs an hour of last night. No local model, no graphics card.
 * Seeds not used before: night A from 76,000,000, night B from 78,000,000 and 82,000,000.
-* On one commit of master, noted here before the first pair. Both show on the live page (#2257).
-* To build: night A needs a new step in `scripts/nudge.py`. Night B needs settings that can look at
+* On one commit of master, noted here before the first pair: the next update if it is live by 20:00,
+  with its new database, and a2fd7c23 if not. Both show on the live page (#2257).
+* **The guess of 2.4 ± 0.6 comes from days on 6b5f8e0a**, an older game. Both sides of a pair always
+  play the same game, but the hill may have moved a little since.
+* Night A is built (`scripts/nudge.py --night half`) and tried on 3 pairs. Night B still needs settings that can look at
   the moment, for training only, and the three-way draw.
