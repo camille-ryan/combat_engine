@@ -51,6 +51,7 @@ from combat_engine.engine.events import (
     Event,
     PowerResolved,
     PowerUsed,
+    TrapSprung,
 )
 from combat_engine.engine.movement import risk_along, swim_dc
 from combat_engine.engine.query import (
@@ -265,7 +266,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
     `grid.place`, so they have been blocking movement with nothing drawn to
     say why, which is the more visible half of the bug.
 
-    A trap only once it is `sprung` or somebody has noticed it: an unsprung
+    A trap only once it has gone off or somebody has noticed it: an unsprung
     one is hidden by construction, and shipping every trap's square would
     tell the player something no character has discovered.
     """
@@ -273,8 +274,10 @@ def _things(session: Session) -> list[dto.ThingDTO]:
 
     world, wire = session.world, session.wire
     out: list[dto.ThingDTO] = []
+    # One that attacks every round is never `sprung`, and its first shot gives it away.
+    fired = {ev.trap for ev in world.bus.log if isinstance(ev, TrapSprung)}
     for eid, trap in world.each(Trap):
-        if not (trap.sprung or _noticed(world, trap)):
+        if not (trap.sprung or eid in fired or _noticed(world, trap)):
             continue
         pos = world.get(eid, Position)
         awake = world.get(eid, Initiative) is not None
@@ -294,6 +297,9 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             id=wire.thing(eid), kind="scenery",
             squares=sorted(pos.squares) if pos else [],
             label=prop.kind or "object",
+            does="Nobody can walk through it."
+            if pos and any(world.grid.occupant(sq) == eid for sq in pos.squares)
+            else "Anybody can walk through it.",
         ))
     for eid, conj in world.each(Conjuration):
         pos = world.get(eid, Position)

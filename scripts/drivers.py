@@ -105587,9 +105587,13 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
     who = sorted(creatures(world))
     hero = next(e for e in who if (session.wire.id(e) or "").startswith("pc"))
 
+    foe = next(e for e in who if e != hero and not (session.wire.id(e) or "").startswith("pc"))
     for other in who:
-        if other != hero:
+        if other not in (hero, foe):
             world.despawn(other)
+    # Nobody but the hero is in reach of anything until it is wanted.
+    world.grid.lift(foe)
+    world.need(foe, Position).square = (-90, -90)
 
     def stand(eid: int, square: Any) -> None:
         world.grid.lift(eid)
@@ -105667,6 +105671,18 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
              "one that spares its own side says so", shown(eid).does)
     trap.found, trap.perception_dc = False, 99
     out.that(shown(eid) is None, "**and one nobody has found is not shown at all**")
+    # A monster in its way: a hero hit would be asked something, and nobody answers here.
+    stand(foe, (6, 7))
+    world.grid.lift(hero)
+    world.need(hero, Position).square = (0, 0)
+    traps.go_off(world, eid, foe)
+    out.that(not trap.sprung and shown(eid) is not None and bool(shown(eid).covers),
+             "but once it has attacked it is there to see, found or not", str(shown(eid))[:200])
+
+    for solid, want in ((True, "Nobody can walk"), (False, "Anybody can walk")):
+        prop = terrain.put(world, (9, 9 if solid else 10), kind="crate", solid=solid)
+        said = next(t.does for t in render._things(session) if t.id == session.wire.thing(prop))
+        out.that(said.startswith(want), f"scenery says so: {want.lower()} through it", said)
 
 
 def the_board_says_what_a_danger_does(out: Result) -> None:
@@ -105771,7 +105787,8 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     out.that(stand.pop("an iron statue", "") == "statue" and set(stand.values()) == {""}
              and prop("The Fire Pit") == prop("a campfire") == "campfire"
              and prop("the stone faces") == prop("a stable") == ""
-             and set(built) == set(_PROPS.values()),
+             # A plant is asked for by its own name: `terrain.dress` puts them there.
+             and set(built) == {*_PROPS.values(), "plant"},
              "a statue has its model on the table and a pit has none, and the page can "
              "build every model that is asked for", str((stand, built)))
     reach = [max(abs(x - at[0][0]), abs(y - at[0][1])) for over, at in on if at for x, y in over]

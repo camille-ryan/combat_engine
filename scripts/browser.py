@@ -3923,6 +3923,9 @@ AIMLESS_SEED = 7
 #: maybe one board in six.
 TRAP_SEED = 33
 
+#: A fight with a plant in the room, which anybody may walk through.
+PLANT_SEED = 24
+
 #: A fight that opens with a wall hiding somebody and with somebody under a condition.
 #: Another wall has somebody just out of its cover, and must stay solid.
 HIDDEN_SEED = 18
@@ -4979,6 +4982,17 @@ def _check_trap_lit(page, check: Checks, served: list[dict]) -> None:  # noqa: A
     check.that(_became(page, lambda: "hl-reach" not in _table(page).get("lit", "")),
                "and no longer once the pointer leaves it", str(_table(page).get("lit")))
 
+    _restart(page, PLANT_SEED, served)
+    plants = [t for t in served[-1]["board"]["things"] if t["label"] == "plant"]
+    here = {f"plant@{x + 0.5:g},{y + 0.5:g}" for t in plants for x, y in t["squares"]}
+    drawn = {p.split(":")[0] for p in _table(page).get("props", "").split()}
+    check.that(bool(here) and here <= drawn, "a plant is a small plant there, not a crate",
+               f"{here} on the wire, {drawn} on the table")
+    found = _point_until(page, {",".join(map(str, plants[0]["squares"][0]))} if plants else set())
+    said = page.locator("#card").inner_text()
+    check.that(bool(found) and "Anybody can walk through it" in said,
+               "and its card says anybody can walk through it", said[:120])
+
 
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                     served: list[dict], calls: list[str]) -> None:
@@ -5272,7 +5286,10 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                "a danger of the room is named on the 3D table in the colour of what it is, "
                "and an aura is not",
                str(_table(page).get("named")))
-    models = _table(page).get("props", "").split()
+    # The room's own plants stand there too: those on the wire, and no more.
+    grown = {f"plant@{x + 0.5:g},{y + 0.5:g}" for t in served[-1]["board"]["things"]
+             if t["label"] == "plant" for x, y in t["squares"]}
+    models = [m for m in _table(page).get("props", "").split() if m.rsplit(":", 1)[0] not in grown]
     check.that(models[:1] == ["campfire@4.5,4.5:up"] and len(models) == 2
                and models[1].endswith(":aside"),
                "one that has a model stands on its square, and steps aside for whoever is there",

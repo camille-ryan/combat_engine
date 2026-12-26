@@ -961,6 +961,14 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     for (const thing of board.things || []) {
       for (const sq of thing.squares || []) {
         const { x, z } = squaresToWorld([sq]);
+        const model = thing.kind === "scenery" && makeProp(THREE, thing.label, "");
+        if (model) {
+          model.position.set(x, 0, z);
+          model.userData.thing = thing;
+          overlay.add(model);
+          models.push({ model, x, z, span: 1, what: thing.label });
+          continue;
+        }
         let mesh;
         if (thing.kind === "trap") {
           mesh = new THREE.Mesh(
