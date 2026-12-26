@@ -156688,6 +156688,67 @@ def a_row_is_asked_about_every_event_its_trigger_names(out: Result) -> None:
     out.that(not lost, "no declared row is left out for having no window", f"{lost[:5]}")
 
 
+def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
+    """`p5330` prints "One undead creature in the burst". #2089.
+
+    The AI prices a row on a practice opponent of no sort, so it read 0 damage
+    against everybody. `m100` is undead and `m1007` is not.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.query import kinds_of
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    ref = "p5330"
+
+    def against(monster: str) -> dict[str, Any]:
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character("cleric", 5, []), (5, 6))
+        w.need(hero, Powers).known.append(ref)
+        foe = loader.spawn(w, monster, (7, 6), team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(3):
+            if w.turn == hero:
+                break
+            enc.advance()
+        pol = D.DoctrinePolicy()
+        use = next(a for a in legal(w, enc, hero) if a.ref == ref and foe in a.targets)
+        got = {"undead": "undead" in kinds_of(w, foe),
+               "damage": T.expected_vs(w, hero, ref, foe),
+               "score": pol.score(w, enc, hero, use),
+               "paid": pol.weighed(w, enc, hero, use).get("is_power", 0.0),
+               "plain": T.sort_of(w, "mba", foe),
+               "none": T.row_damage(w, hero, ref)}
+        T.expected_vs(w, hero, "mba", foe)
+        made = T.memo(w, T.BOARDS)[hero]
+        got["left"] = kinds_of(made[0], made[2])
+        return got
+
+    dead, alive = against("m100"), against("m1007")
+    out.that(dead["undead"] and not alive["undead"],
+             "premise: one of the two monsters is undead")
+    out.that(dead["damage"] > 3, "**it is priced with its damage against the undead one**",
+             f"{dead['damage']:.1f}")
+    out.that(alive["damage"] == 0 and dead["none"] == 0,
+             "and with none against the other", f"{alive['damage']} {dead['none']}")
+    out.that(dead["paid"] > 0 and alive["paid"] == 0,
+             "**and a use that hurts nobody it names is not paid as a power**",
+             f"{dead['paid']} {alive['paid']}")
+    out.that(not dead["plain"],
+             "a row that never asks the sort is measured once for everybody",
+             f"{sorted(dead['plain'])}")
+    out.that("undead" not in dead["left"],
+             "and the practice opponent is nobody's sort again for the next row",
+             f"{sorted(dead['left'])}")
+
+
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
     """The book, on both numbers a weapon prints: past the second a square "can't
     be targeted", and past the first the attack "takes a -2 penalty". For a thrown
@@ -197970,6 +198031,11 @@ DRIVERS = {
     "only_who_could_answer": (
         a_row_is_asked_about_every_event_its_trigger_names,
         "an event is put to every row that could answer it (#1941)",
+    ),
+    "priced_by_sort": (
+        a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
+        "a power that only hurts undead is worth its damage to them and nothing to others"
+        " (#2089)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,
