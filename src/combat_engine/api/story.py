@@ -1310,7 +1310,10 @@ _HELD = {
 
 def _held(story: Story) -> list[str]:
     """Whom the foes have since the party ran, and how to get them back. How many nights
-    a prisoner has is not for the player to know. #2245."""
+    a prisoner has is not for the player to know. Once the story is over nobody can be
+    got back. #2245."""
+    if story.over:
+        return []
     rooms = {s.where: s.name for s in story.module.scenes.values()
              if s.kind == "combat" and s.name}
     return [_HELD[c["fate"]].format(
