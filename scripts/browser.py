@@ -3784,6 +3784,16 @@ def _check_things(page, check: Checks, state: dict | None) -> None:  # noqa: ANN
         "hovering it says what it is",
         f"card read: {card.inner_text()[:60]!r}",
     )
+    lit = page.locator("#highlights > .hl-reach")
+    check.that(
+        bool(trap["covers"]) and trap["does"] in card.inner_text()
+        and _became(page, lambda: lit.count() == len(trap["covers"])),
+        f"it says what it does, and lights the {len(trap['covers'])} squares not safe to be on",
+        f"{lit.count()} lit; card read: {card.inner_text()[:200]!r}",
+    )
+    page.mouse.move(2, 2)
+    check.that(_became(page, lambda: lit.count() == 0),
+               "and they go out when the pointer leaves it", f"{lit.count()} still lit")
 
 
 def _check_enumerated_move(page, check: Checks) -> None:  # noqa: ANN001
@@ -4953,6 +4963,23 @@ def _check_skip(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
     pace(was)
 
 
+def _check_trap_lit(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """Pointing at a trap on the 3D table lights where it hits, and no longer after."""
+    _restart(page, TRAP_SEED, served)
+    trap = next((t for t in served[-1]["board"]["things"] if t["kind"] == "trap"), None)
+    if not trap:
+        check.skip("pointing at a trap on the 3D table lights where it hits", "no trap here")
+        return
+    found = _point_until(page, {",".join(map(str, sq)) for sq in trap["squares"]})
+    want = f"hl-reach:{len(trap['covers'])}"
+    check.that(bool(found) and _became(page, lambda: want in _table(page).get("lit", "")),
+               "pointing at a trap on the 3D table lights where it hits",
+               f"{found}: {_table(page).get('lit')!r}, not {want}")
+    page.mouse.move(2, 2)
+    check.that(_became(page, lambda: "hl-reach" not in _table(page).get("lit", "")),
+               "and no longer once the pointer leaves it", str(_table(page).get("lit")))
+
+
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                     served: list[dict], calls: list[str]) -> None:
     """Play a turn on the 3D table with nothing but the mouse. #1857.
@@ -5141,6 +5168,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
 
     _check_looks(page, check, served)
     _check_counters(page, check, served)
+    _check_trap_lit(page, check, served)
 
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
     # is the claim: a mini seen on a square it neither started nor finished on.
