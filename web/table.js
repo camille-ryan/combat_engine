@@ -28,6 +28,7 @@ import {
   onBoard,
   squaresOutline,
   squaresToWorld,
+  nameSpot,
   worldDelta,
   worldToSquare,
   standsStill,
@@ -917,10 +918,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     host.dataset.props = models.map((m) => `${m.what}@${m.x},${m.z}:${m.model.visible ? "up" : "aside"}`).join(" ");
   }
 
-  function buildOverlay(board) {
+  function buildOverlay(board, standing) {
     for (const o of [...overlay.children]) throwAway(o);
     models = [];
     const named = [];
+    const spots = [];
+    const taken = standing.flatMap((a) => (a.squares?.length ? a.squares : [a.square]));
     // Clear plastic templates, laid on the map.
     // Two braziers are one sort of thing, and share a colour. Two auras are not.
     const sort = (zone) => (zone.owner ? zone.id : zone.label);
@@ -952,17 +955,21 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         const at = zone.prop_at?.length ? zone.prop_at : [];
         const high = at.length ? setUp(zone, at, board, colour) : 0;
         const wide = Math.max(320, 90 + zone.label.length * 46);
-        const name = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(zone.label, "#fff4dc", wide), transparent: true, depthWrite: false }));
-        const { x, z } = squaresToWorld(high ? at : squares);
+        const name = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(zone.label, "#fff4dc", wide), transparent: true, depthWrite: false, depthTest: false }));
+        // Over the walls too: half a name is no name.
+        name.renderOrder = 1;
+        const { x, z } = high ? squaresToWorld(at) : nameSpot(squares, taken);
         name.scale.set((0.6 * wide) / 128, 0.6, 1);
         name.position.set(x, high ? high + 0.25 : 0.4, z);
         // The pointer goes through the words to what is under them.
         name.raycast = () => {};
         overlay.add(name);
         named.push(`${zone.label} ${colour}`);
+        spots.push(`${x},${z}`);
       }
     });
     host.dataset.named = named.join("|");
+    host.dataset.namedAt = spots.join("|");
     for (const thing of board.things || []) {
       for (const sq of thing.squares || []) {
         const { x, z } = squaresToWorld([sq]);
@@ -1025,7 +1032,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     walking.clear();
     settle();
     const fresh = buildGround(snapshot.board);
-    buildOverlay(snapshot.board);
+    buildOverlay(snapshot.board, snapshot.actors || []);
     actors = new Map((snapshot.actors || []).map((a) => [a.id, a]));
 
     for (const [id, s] of stands) {

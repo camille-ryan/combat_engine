@@ -5267,6 +5267,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         now = answer.json()
         if route.request.method == "POST" and now.get("board"):
             now["board"]["difficult"] += [[8, 8], [9, 9]]
+            mine = now["actors"][0]["square"]
             now["board"]["zones"] += [
                 {"id": "zone_900", "owner": None, "label": "a fire pit",
                  "squares": [[x, y] for x in (4, 5) for y in (4, 5)],
@@ -5279,7 +5280,10 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                 {"id": "zone_903", "owner": None, "squares": [[8, 8]], "label": "a pool",
                  "made_of": "water"},
                 {"id": "zone_904", "owner": None, "squares": [[8, 6]], "label": "a haze",
-                 "made_of": ""}]
+                 "made_of": ""},
+                # In pieces: nothing in the middle, somebody on one and beside another.
+                {"id": "zone_905", "owner": None, "label": "embers", "made_of": "fire",
+                 "squares": [mine, [mine[0], mine[1] + 1], [15, 0], [15, 11]]}]
         route.fulfill(response=answer, json=now)
 
     makes = re.compile(r"/api/encounter$")
@@ -5287,12 +5291,15 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     _restart(page, AURA_SEED, served)
     page.unroute(makes)
     pits = lambda: _table(page).get("named", "").split("|")  # noqa: E731
-    check.that(_became(page, lambda: len(pits()) == 4)
+    check.that(_became(page, lambda: len(pits()) == 5)
                and pits()[:3] == ["a fire pit #ff5a1f"] * 2 + ["a pool #2f8fe0"]
                and pits()[3].startswith("a haze #"),
                "a danger of the room is named on the 3D table in the colour of what it is, "
                "and an aura is not",
                str(_table(page).get("named")))
+    spots = _table(page).get("namedAt", "").split("|")
+    check.that(spots[2:4] == ["8.5,8.5", "8.5,6.5"] and spots[4] in ("15.5,0.5", "15.5,11.5"),
+               "each name is on its own place, and away from whoever stands there", str(spots))
     rough = _table(page).get("rough", "").split()
     check.that("9,9" in rough and "8,8" not in rough,
                "slow ground has stones on it, and slow water has none", str(rough))
