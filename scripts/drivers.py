@@ -23604,6 +23604,10 @@ def _theme_board(ref: str, *, have: bool = True, race: str = "r7", level: int = 
     them = loader.spawn(world, foe, (14, 6), team=Team.ENEMY)
     if ally is not None:
         chargen.spawn(world, chargen.Character("fighter", 5, race="r7"), ally)
+    # A +4 to one save a fight goes to a save it can turn, and that is not the same one
+    # with `ref` and without. #2268.
+    for _, hand in world.each(Powers):
+        hand.known = [r for r in hand.known if r != "p13213"]
     Encounter(world).start()
     return world, me, them
 
