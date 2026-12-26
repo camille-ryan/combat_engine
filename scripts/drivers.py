@@ -161988,11 +161988,12 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
     from dataclasses import replace
 
     from combat_engine import chargen
+    from combat_engine.content.items.weapon import with_this
     from combat_engine.engine import Gear, When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods, Powers
     from combat_engine.engine.dsl import REGISTRY, use
-    from combat_engine.engine.events import AttackRolled, DamageRolled, Dropped, Hit
+    from combat_engine.engine.events import AttackRolled, DamageRolled, Dropped, EffectApplied, Hit
     from combat_engine.engine.query import enemies
     from combat_engine.engine.types import Condition, DamageType, Keyword, Usage
 
@@ -162035,9 +162036,11 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
             got[name] = played(world, me, ref)
         return world, me, got
 
-    answers = ("i1266p2", "i1319p1", "i1702p1", "i1905p1", "i2054p1", "i2169p1", "i2195p1",
-               "i2373p1", "i2531p1", "i2579p2", "i3141p1", "i3153p1", "i3154p1", "i696p1",
-               "i820p1", "i828p1")
+    answers = ("i1043p1", "i1128p1", "i1231p1", "i1266p2", "i1306p2", "i1319p1", "i1363p2",
+               "i1468p1", "i1702p1", "i1739p2", "i1762p1", "i1905p1", "i2054p1", "i2116p1",
+               "i2169p1", "i2175p1", "i2195p1", "i2373p1", "i2389p1", "i2402p1", "i2531p1",
+               "i2579p2", "i2882p1", "i2931p1", "i3141p1", "i3153p1", "i3154p1",
+               "i696p1", "i820p1", "i828p1", "i936p1")
     wrong, missed = [], []
     for ref in answers:
         world, me, got = blows(ref)
@@ -162049,6 +162052,79 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
     out.that(not wrong, "a spell that hits sets off none of the cards that answer a hit "
              "with this weapon", f"{wrong}")
     out.that(not missed, "and a swing of it sets off each of them", f"{missed}")
+
+    # The same spell cast through the blade is one of its blows: "the weapon works like a
+    # normal implement".
+    through = {}
+    for item in ("i828p1", "i849x1", "i1730x1"):
+        world, me, _ = _board(item, 1)
+        gear = world.need(me, Gear)
+        gear.weapons = [w for w in gear.weapons if w.item]
+        c = Cast(world=world, me=me, ref=item)
+        c.as_implement(on=me)
+        if item == "i1730x1":
+            world.need(enemies(world, me)[0], Health).hp = 1
+        cast = played(world, me, spell)
+        if item == "i828p1":
+            through["a hit"] = asked(item)(world, me, cast[Hit])
+        elif item == "i1730x1":
+            through["a kill"] = world.need(me, Health).temp == 5
+        else:
+            through["a bonus"] = with_this(c)(cast[DamageRolled].ctx)
+    world, me, _ = _board("i828p1", 1)
+    world.need(me, Gear).weapons.append(replace(chargen.ROD))
+    cast = played(world, me, spell)
+    out.that(cast[Hit].ctx["implement"] == "w:rod" and not asked("i828p1")(world, me, cast[Hit]),
+             "and one cast through a rod in the other hand does not",
+             f"{cast[Hit].ctx['implement']}")
+    out.that(through == {"a hit": True, "a bonus": True, "a kill": True},
+             "a spell cast through the blade counts as a blow with it", f"{through}")
+
+    # What a row lays on the board when it hears a hit.
+    laid_by: dict[str, tuple[int, int]] = {}
+    for row in ("i3391x1", "i3145x1", "i1711x1", "i1275x1"):
+        counts = []
+        for ref in ("mba", spell):
+            world, me, _ = _board(row, 1)
+            for arm in world.need(me, Gear).weapons:
+                arm.enhancement = max(2, arm.enhancement)
+            for eff in [e for e in world.effects.live.values() if e.label.startswith(row)]:
+                world.effects.end(eff, "asked again")
+            REGISTRY[row].body(Cast(world=world, me=me, ref=row))
+            heard: list[Any] = []
+            world.bus.on(EffectApplied, heard.append)
+            played(world, me, ref)
+            counts.append(sum(e.label.startswith(row) for e in heard))
+        laid_by[row] = (counts[0], counts[1])
+    out.that(all(n > 0 and not m for n, m in laid_by.values()),
+             "a row that waits for a hit with the weapon does its work on a swing and "
+             "nothing on a spell", f"{laid_by}")
+
+    # "Your next attack": the same blow with and without the row, twice over.
+    sums = []
+    for armed in (False, True):
+        world, me, _ = _board("i1711x1", 1)
+        foe = world.need(enemies(world, me)[0], Health)
+        foe.max_hp = foe.hp = 500
+        for eff in [e for e in world.effects.live.values() if e.label.startswith("i1711x1")]:
+            world.effects.end(eff, "asked again")
+        if armed:
+            REGISTRY["i1711x1"].body(Cast(world=world, me=me, ref="i1711x1"))
+        rolls: list[Any] = []
+        world.bus.on(DamageRolled, rolls.append)
+        dealt = []
+        for _ in range(2):
+            rolls.clear()
+            played(world, me, "mba")
+            dealt.append(sum(e.amount for e in rolls))
+        sums.append(dealt)
+    out.that([y - x for x, y in zip(*sums, strict=True)] == [0, 2],
+             "extra damage on the next attack is not paid on the hit that earned it",
+             f"{sums}")
+
+    world, me, got = blows("i1079p1")
+    out.that(not asked("i1079p1")(world, me, got["swing"][Hit]),
+             "a power for hitting a devil is not spent on somebody else", "")
 
     # A foe at full health who cannot see: what every one of these asks for besides.
     pays = {"i849x1": DamageRolled, "i2711x1": DamageRolled, "i453x1": DamageRolled,

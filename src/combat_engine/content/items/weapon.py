@@ -25,7 +25,7 @@ landed and two rows here use it.
 
 A great many lines read "using this weapon". `with_this` is the gate for a
 bonus and `by_this` the predicate for a hit, a miss or a kill. **Rows without
-them pay on every attack, spells too**: they were written before the damage
+them pay on every attack, any spell too**: they were written before the damage
 step knew the weapon, and only those of #2284 have been put right.
 """
 
@@ -91,6 +91,7 @@ from combat_engine.engine import (
     power,
     query,
 )
+from combat_engine.engine.resolve import _implement_for
 
 ITEM = "item"
 
@@ -196,12 +197,17 @@ def _rank(size: Size) -> int:
     return _SIZES.index(size)
 
 
-def _is_it(world: World, me: int, item: str, swung: str) -> bool:
+def _is_it(world: World, me: int, item: str, swung: str, through: str) -> bool:
     """Did the blow come through the weapon this item is on? #2284.
 
     `swung` is the weapon's ref, or `""` for a spell. If nothing in hand is known to be
     the item, any weapon counts: the character has it for as long as the row is armed.
+
+    `through` is what a spell was cast through. A blade used as an implement "works like a
+    normal implement", and loses only its nonmagical properties.
     """
+    if through == item:
+        return True
     gear = world.get(me, Gear)
     mine = {w.ref for w in gear.weapons if w.item == item} if gear is not None else set()
     return bool(swung) and (not mine or swung in mine)
@@ -212,8 +218,13 @@ def by_this(ref: str) -> Callable[[World, int, Any], bool]:
     item = ref.split("x")[0].split("p")[0]
 
     def check(world: World, me: int, ev: Any) -> bool:
-        swung = getattr(ev, "weapon", "") or (getattr(ev, "ctx", None) or {}).get("weapon")
-        return by_me(world, me, ev) and _is_it(world, me, item, swung or "")
+        if not by_me(world, me, ev):
+            return False
+        ctx = getattr(ev, "ctx", None) or {}
+        swung = getattr(ev, "weapon", "") or ctx.get("weapon") or ""
+        # A kill carries the power and not the implement.
+        through = ctx.get("implement") or _implement_for(world, me, getattr(ev, "power", ""))
+        return _is_it(world, me, item, swung, through)
 
     return check
 
@@ -225,7 +236,7 @@ def with_this(
     world, me, item = c.world, c.me, c._my_item
 
     def gate(ctx: dict[str, Any]) -> bool:
-        return (_is_it(world, me, item, ctx.get("weapon") or "")
+        return (_is_it(world, me, item, ctx.get("weapon") or "", ctx.get("implement") or "")
                 and (also is None or also(ctx)))
 
     return gate
@@ -398,7 +409,7 @@ def i3391x1(c: Cast) -> None:
     every power that has one target and close enough for the rest."""
 
     def first_hit(ev: Hit) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i3391x1")(c.world, c.me, ev):
             return
         foe = ev.target
         c.penalty(
@@ -758,7 +769,7 @@ def i1446x1(c: Cast) -> None:
     with another item bonus to damage, which is the printed rule."""
     c.bonus(
         "damage", c.enhancement, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=_bigger(c),
+        when=with_this(c, _bigger(c)),
     )
 
 
@@ -1506,7 +1517,7 @@ def i2169p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2175p1"), "you hit with the weapon"),
 )
 def i2175p1(c: Cast) -> None:
     c.dazed(on=_struck(c), until=When.EONT)

@@ -767,7 +767,7 @@ def i3145x1(c: Cast) -> None:
     state: dict[str, Any] = {"foe": None, "mods": []}
 
     def wound(ev: Hit) -> None:
-        if ev.attacker != c.me or flag["spent"]:
+        if not by_this("i3145x1")(c.world, c.me, ev) or flag["spent"]:
             return
         flag["spent"] = True
         if ev.target != state["foe"]:
@@ -778,7 +778,7 @@ def i3145x1(c: Cast) -> None:
         state["mods"].append(
             c.bonus(
                 "damage", plus, kind="power", on=c.me, until=When.ENCOUNTER,
-                stacks=True, when=_aimed_at(ev.target),
+                stacks=True, when=with_this(c, _aimed_at(ev.target)),
             )
         )
 
@@ -1112,10 +1112,10 @@ def i924x1(c: Cast) -> None:
         row = get(ctx.get("power", ""))
         return row is not None and row.reach.kind == "melee"
 
-    granted = c.gains_advantage(swung, until=When.ENCOUNTER, on=c.me)
+    granted = c.gains_advantage(with_this(c, swung), until=When.ENCOUNTER, on=c.me)
 
     def seen(ev: Hit) -> None:
-        if ev.attacker == c.me and granted is not None:
+        if by_this("i924x1")(c.world, c.me, ev) and granted is not None:
             c.world.effects.end(granted, "the weapon became visible")
 
     c.watch(Hit, seen, until=When.ENCOUNTER, once=True)
@@ -1130,7 +1130,7 @@ def i924x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i936p1"), "you hit with the weapon"),
 )
 def i936p1(c: Cast) -> None:
     c.immobilized(until=When.SAVE_ENDS)
@@ -1233,7 +1233,7 @@ def i1065x1(c: Cast) -> None:
     target=SELF,
     trigger="you attack a demon with this weapon",
     on=Trigger(
-        AttackDeclared, _struck_kind("demon"), "you attack a demon",
+        AttackDeclared, both(by_this("i1065p1"), _struck_kind("demon")), "you attack a demon",
         window=Window.BEFORE,
     ),
 )
@@ -1245,9 +1245,10 @@ def i1065p1(c: Cast) -> None:
     what is being hit rather than spent on one blow -- a damage rider
     cannot be spent by the attack roll the way the attack bonus is, and
     the hold runs out at the end of the turn either way."""
-    c.bonus("attack", 5, kind="power", on=c.me, until=When.EOT, once=True)
+    c.bonus("attack", 5, kind="power", on=c.me, until=When.EOT, once=True,
+            when=with_this(c))
     c.ignore_resistance(
-        None, on=c.me, until=When.EOT, when=_against(c, "demon")
+        None, on=c.me, until=When.EOT, when=with_this(c, _against(c, "demon"))
     )
 
 
@@ -1291,7 +1292,7 @@ def i1069p1(c: Cast) -> None:
 def i1069p2(c: Cast) -> None:
     c.bonus(
         "attack", 5, kind="power", on=c.me, until=When.EONT, once=True,
-        when=_against(c, "demon"),
+        when=with_this(c, _against(c, "demon")),
     )
 
 
@@ -1325,10 +1326,10 @@ def i1123p1(c: Cast) -> None:
     it."""
     c.bonus(
         "attack", 5, kind="power", on=c.me, until=When.EOT, once=True,
-        when=_against(c, "dragon"),
+        when=with_this(c, _against(c, "dragon")),
     )
     c.ignore_resistance(
-        None, on=c.me, until=When.EOT, when=_against(c, "dragon")
+        None, on=c.me, until=When.EOT, when=with_this(c, _against(c, "dragon"))
     )
 
 
@@ -1377,7 +1378,7 @@ def i1275x1(c: Cast) -> None:
     than adding a second one behind it."""
 
     def struck(ev: Hit) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i1275x1")(c.world, c.me, ev):
             return
         for eff in list(c.world.effects.of(ev.target)):
             if eff.source == c.me and eff.label.startswith(f"{c.ref} forbids"):
@@ -1603,11 +1604,12 @@ def i1761x1(c: Cast) -> None:
     is laid as a 2 rather than as a second 1."""
     if not c.build("race:r5"):
         return
-    c.bonus("damage", 1, kind="item", on=c.me, until=When.ENCOUNTER)
+    c.bonus("damage", 1, kind="item", on=c.me, until=When.ENCOUNTER, when=with_this(c))
 
     def racial(ev: PowerUsed) -> None:
         if ev.actor == c.me and ev.power == "p1452":
-            c.bonus("damage", 2, kind="item", on=c.me, until=When.ENCOUNTER)
+            c.bonus("damage", 2, kind="item", on=c.me, until=When.ENCOUNTER,
+                    when=with_this(c))
 
     c.watch(PowerUsed, racial, until=When.ENCOUNTER)
 
@@ -2230,12 +2232,12 @@ def i3149p1(c: Cast) -> None:
     happened yet when the minor action is spent."""
     c.bonus(
         "damage", 3, kind="power", on=c.me, until=When.EOT, once=True,
-        when=_against(c, "dragon"),
+        when=with_this(c, _against(c, "dragon")),
     )
 
     def down(ev: Hit) -> None:
         if (
-            ev.attacker == c.me
+            by_this("i3149p1")(c.world, c.me, ev)
             and "dragon" in c.kinds_of(on=ev.target)
             and c.may("knock the dragon prone")
         ):
@@ -3167,7 +3169,7 @@ def i3055x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_me, "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i3055p1"), "you hit with this weapon"),
 )
 def i3055p1(c: Cast) -> None:
     """`c.on_attack` is "whenever that creature attacks", which is the

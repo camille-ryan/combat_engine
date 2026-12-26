@@ -173,6 +173,16 @@ def _against(c: Cast, *words: str):  # noqa: ANN202
     return gate
 
 
+def _struck_kind(word: str):  # noqa: ANN202
+    """Predicate: the creature I hit is one of these. In the trigger and not the body, so
+    the row is not spent on somebody else."""
+
+    def pred(world: World, me: int, ev: Any) -> bool:
+        return word in query.kinds_of(world, ev.target)
+
+    return pred
+
+
 def _of_type(dtype: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
         return ctx.get("dtype") == dtype
@@ -788,7 +798,7 @@ def i1363p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i1363p2"), "you hit with the weapon"),
 )
 def i1363p2(c: Cast) -> None:
     c.damage("1d8", dtype=DamageType.COLD)
@@ -1048,7 +1058,7 @@ def i1619x1(c: Cast) -> None:
                 count.pop(who, None)
 
     def on_miss(ev: Miss) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i1619x1")(c.world, c.me, ev):
             return
         foe = ev.target
         drop(foe)
@@ -1059,13 +1069,13 @@ def i1619x1(c: Cast) -> None:
             c.world.effects.end(old, "i1619x1")
         count[foe] = count.get(foe, 0) + 1
         fresh = c.bonus(
-            "attack", count[foe], on=c.me, until=When.ENCOUNTER, when=_aimed_at(foe)
+            "attack", count[foe], on=c.me, until=When.ENCOUNTER, when=with_this(c, _aimed_at(foe)),
         )
         if fresh is not None:
             holds[foe] = fresh
 
     def on_hit(ev: Hit) -> None:
-        if ev.attacker == c.me:
+        if by_this("i1619x1")(c.world, c.me, ev):
             drop(None)
 
     c.watch(Miss, on_miss, until=When.ENCOUNTER)
@@ -1407,7 +1417,7 @@ def i2060p1(c: Cast) -> None:
     reach=Ranged(20),
     target=ONE_CREATURE,
     trigger="you hit a target with this weapon",
-    on=Trigger(Hit, by_me, "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i2116p1"), "you hit with this weapon"),
 )
 def i2116p1(c: Cast) -> None:
     """"A target of your choice" is any enemy, including the one just hit."""
@@ -1468,7 +1478,7 @@ def i2188x1(c: Cast) -> None:
     reach=Ranged(20),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2402p1"), "you hit with the weapon"),
 )
 def i2402p1(c: Cast) -> None:
     if "reptile" in c.kinds_of():
@@ -1675,7 +1685,7 @@ def i2821p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.THUNDER],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2882p1"), "you hit with the weapon"),
 )
 def i2882p1(c: Cast) -> None:
     c.damage("1d8", dtype=DamageType.THUNDER)
@@ -2211,7 +2221,7 @@ def i510p1(c: Cast) -> None:
         on=c.me,
         until=When.ENCOUNTER,
         once=True,
-        when=_against(c, "aberrant"),
+        when=with_this(c, _against(c, "aberrant")),
     )
 
 
@@ -2421,7 +2431,7 @@ def i834x1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal attack power using this weapon",
     on=Trigger(
-        Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with a primal power"
+        Hit, both(by_this("i845p1"), by_keyword(Keyword.PRIMAL)), "you hit with a primal power"
     ),
 )
 def i845p1(c: Cast) -> None:
@@ -2467,7 +2477,7 @@ def i867x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i1043p1"), "you hit with the weapon"),
 )
 def i1043p1(c: Cast) -> None:
     """The burn and the penalty to its saves are one hold, not two: applied
@@ -2587,7 +2597,7 @@ def i1231x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_me, "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i1231p1"), "you hit an enemy with this weapon"),
 )
 def i1231p1(c: Cast) -> None:
     """One blow that is fire and necrotic at once -- shrugged off only as
@@ -2743,7 +2753,7 @@ def i1699p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.SLEEP],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i1762p1"), "you hit with the weapon"),
 )
 def i1762p1(c: Cast) -> None:
     """The secondary attack has a flat bonus rather than an ability, so it
@@ -4389,7 +4399,7 @@ def i1306p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i1306p2"), "you hit with the weapon"),
 )
 def i1306p2(c: Cast) -> None:
     c.damage("1d6", dtype=DamageType.FIRE)
@@ -4441,6 +4451,8 @@ def i1711x1(c: Cast) -> None:
     spent on the next roll against the same creature."""
     count: dict[int, int] = {}
     holds: dict[int, Effect] = {}
+    # "Your next attack": a hit is heard before its own damage is rolled.
+    later: list[bool] = []
 
     def drop(keep: int | None) -> None:
         for who in list(holds):
@@ -4449,7 +4461,7 @@ def i1711x1(c: Cast) -> None:
                 count.pop(who, None)
 
     def on_miss(ev: Miss) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i1711x1")(c.world, c.me, ev):
             return
         foe = ev.target
         drop(foe)
@@ -4465,15 +4477,16 @@ def i1711x1(c: Cast) -> None:
             kind="power",
             on=c.me,
             until=When.ENCOUNTER,
-            when=_aimed_at(foe),
+            when=with_this(c, _aimed_at(foe)),
         )
         if fresh is not None:
             holds[foe] = fresh
 
     def on_hit(ev: Hit) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i1711x1")(c.world, c.me, ev):
             return
         drop(None)
+        later.clear()
         c.bonus(
             "damage",
             2,
@@ -4481,9 +4494,14 @@ def i1711x1(c: Cast) -> None:
             on=c.me,
             until=When.EONT,
             once=True,
-            when=_aimed_at(ev.target),
+            when=with_this(c, lambda ctx, foe=ev.target: later and ctx.get("target") == foe),
         )
 
+    def swings(ev: AttackDeclared) -> None:
+        if ev.attacker == c.me:
+            later.append(True)
+
+    c.watch(AttackDeclared, swings, until=When.ENCOUNTER, window=Window.BEFORE)
     c.watch(Miss, on_miss, until=When.ENCOUNTER)
     c.watch(Hit, on_hit, until=When.ENCOUNTER)
 
@@ -4531,7 +4549,7 @@ def i1739p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.LIGHTNING],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i1739p2"), "you hit with the weapon"),
 )
 def i1739p2(c: Cast) -> None:
     foe = c.target
@@ -4704,7 +4722,7 @@ def i2367x1(c: Cast) -> None:
     plus = c.enhancement
 
     def on_hit(ev: Hit) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i2367x1")(c.world, c.me, ev):
             return
         p = get(ev.power)
         if p is not None and Keyword.ARCANE in p.keywords:
@@ -5466,7 +5484,7 @@ def i1468x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i1468p1"), "you hit with the weapon"),
 )
 def i1468p1(c: Cast) -> None:
     c.pull(1)
@@ -5566,13 +5584,11 @@ def i1079x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.RADIANT],
     trigger="you hit a devil with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, both(by_this("i1079p1"), _struck_kind("devil")), "you hit with the weapon"),
 )
 def i1079p1(c: Cast) -> None:
     """The creature's type words are the gate, and the board carries
     them."""
-    if "devil" not in c.kinds_of():
-        return
     c.damage("1d8", dtype=DamageType.RADIANT)
     c.blinded(until=When.SAVE_ENDS)
 
@@ -5784,7 +5800,7 @@ def i2590p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2931p1"), "you hit with the weapon"),
 )
 def i2931p1(c: Cast) -> None:
     """"Continues to run its course as normal" is what moving the hold
@@ -6265,7 +6281,7 @@ def i1128x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="you hit with this weapon",
-    on=Trigger(Hit, by_me, "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i1128p1"), "you hit with this weapon"),
 )
 def i1128p1(c: Cast) -> None:
     """Same shape as the property above, and the same blanket skill key."""
@@ -6943,7 +6959,7 @@ def i2359p1(c: Cast) -> None:
 )
 def i2389x1(c: Cast) -> None:
     def on_kill(ev: Dropped) -> None:
-        if ev.source == c.me:
+        if by_this("i2389x1")(c.world, c.me, ev):
             c.conceal(on=c.me, until=When.EONT)
 
     c.watch(Dropped, on_kill, until=When.ENCOUNTER)
@@ -6959,7 +6975,7 @@ def i2389x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.ZONE],
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_me, "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2389p1"), "you hit an enemy with this weapon"),
 )
 def i2389p1(c: Cast) -> None:
     """"Heavily obscured" is a zone that sight does not cross. Dismissing
