@@ -1959,6 +1959,8 @@ body.tabletop:not(.replay-page) .table-stage {
 /* One row still, when the wide buttons have only their words. */
 @media (max-width: 1420px) {
   .bar .bar-open svg { display: none; }
+  .bar-strip .bar-icon { width: 2.75rem; height: 2.75rem; }
+  .bar .bar-open { height: 2.75rem; }
   .bar .bar-open { padding: 0 0.5rem; }
   .bar-strip { column-gap: 0.6rem; }
 }
