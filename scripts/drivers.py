@@ -145188,7 +145188,7 @@ def a_bargain_costs_what_the_page_says(out: Result) -> None:
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
 
-    def built(**more: Any) -> Any:
+    def built(then: Sequence[dict[str, Any]] = (), **more: Any) -> Any:
         return mod.parse({
             "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
                 {"id": "a", "kind": "skill_challenge", "complexity": 1, "failures": 5,
@@ -145203,7 +145203,7 @@ def a_bargain_costs_what_the_page_says(out: Result) -> None:
                                {"skill": "nature", "dc": 90}], **more},
                 {"id": "b", "kind": "combat", "exits": ["c"],
                  "foes": [{"name": "zz", "role": "brute"}]},
-                {"id": "c", "kind": "roleplay", "exits": []}]}, Path("<driver>"))
+                {"id": "c", "kind": "roleplay", "exits": []}, *then]}, Path("<driver>"))
 
     def play(skills: str, purse: int = 100) -> tuple[Any, list[int], Any]:
         campaign = run_mod.begin(built(), seed=3)
@@ -145232,9 +145232,37 @@ def a_bargain_costs_what_the_page_says(out: Result) -> None:
     lost, purses, _ = play("arcana bluff bluff nature nature nature")
     out.that((lost.challenge, lost.next_id, sum(purses)) == ((1, 5, False), "b", 307),
              "and nor does a lost talk cost any", f"{lost.challenge} {purses}")
-    out.that(any("103 gold" in ln and "have 67" in ln for ln in lines)
-             and any("does not have it" in ln for ln in lines),
-             "and was told the price, and its own purse, before it began", f"{lines}")
+    first = [next(ln.shown for ln in play("history", purse=n)[0].lines if "will cost" in ln)
+             for n in (0, 16, 20, 100)]
+    out.that(any("does not have it" in ln for ln in lines)
+             and "have 0." in first[0] and "at least 50" in first[0]
+             and ["no deal" in x and "However well" in x for x in first] == [
+                 True, False, False, False]
+             and all("103 gold" in x and "as little as 50" in x and "can't pay" in x
+                     for x in first[1:]) and "have 55" in first[1] and "have 67" in first[2],
+             "and was told the price, the least it can be, its own purse and what comes "
+             "of not having it, before it began", f"{first}")
+
+    # The talk is over and the fight is next: no rest between them. #2254.
+    said: dict[str, list[Any]] = {}
+    for how, skills in (("lost", "arcana bluff bluff nature nature nature"),
+                        ("won", "history history history history")):
+        # Won, it leads to a fight as well, and that one has not begun.
+        book = built([{"id": "d", "kind": "combat", "exits": ["c"],
+                       "foes": [{"name": "zz", "role": "brute"}]}],
+                     attack="Attack", exits=["d"])
+        campaign, left = run_mod.begin(book, seed=3), skills.split()
+        for sheet in campaign.party.sheets:
+            sheet.coins = 100
+        step = run_mod.step(campaign, book, record=False,
+                            choose=lambda _r, _t, left=left: (
+                                0, left.pop(0)) if left else (-1, ""))
+        said[how] = [step.next_id, *(run_mod.why_not_rest(campaign, book, night=n)
+                                     for n in (False, True))]
+    out.that((said["lost"][0], said["won"][0]) == ("b", "d")
+             and all("fight" in x for x in said["lost"][1:])
+             and not any("fight" in x for x in said["won"][1:]),
+             "a talk that ends in a fight leaves no time to rest before it", f"{said}")
     step, purses, _ = play("bluff bluff history bluff history history history")
     tries = [a.counted for a in step.challenge_tries]
     out.that(tries[:4] == ["failure", "failure", "success", "skill capped"]

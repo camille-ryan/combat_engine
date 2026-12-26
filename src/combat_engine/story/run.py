@@ -129,6 +129,7 @@ from .module import (
     Cost,
     Find,
     FoeSpec,
+    Gift,
     Haul,
     Module,
     Obstacle,
@@ -2827,8 +2828,7 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     if scene.attack:
         step.say("If the talk goes wrong, it comes to a fight.", "note")
     if scene.gift:
-        step.say(f"Agreeing will cost the party up to {scene.gift.gp:,} gold. They have "
-                 f"{_purse(campaign)}.", "note")
+        step.say(_the_price(scene.gift, _purse(campaign)), "note")
     if narrated:
         run = _challenge_beats(campaign, module, scene, step, table,
                                director, ask_human or beat_mod.silent,
@@ -2882,6 +2882,18 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
         else:
             raising.pay(campaign, owed_)
             step.say(f"The party gives up {owed_:,} gold for it.", "note")
+
+
+def _the_price(gift: Gift, purse: int) -> str:
+    """What a player should know before the first try. #2255."""
+    least = min([gift.gp, *(gp for _at, gp in gift.less)])
+    if purse < least:
+        return (f"Agreeing will cost the party at least {least:,} gold, and they have "
+                f"{purse:,}. However well they talk, there will be no deal.")
+    return (f"Agreeing will cost the party {gift.gp:,} gold"
+            + (f", or as little as {least:,} if they use {plain.words(gift.skill)} well"
+               if least < gift.gp else "")
+            + f". They have {purse:,}. If they can't pay, there is no deal.")
 
 
 def _purse(campaign: Campaign) -> int:
@@ -5347,6 +5359,9 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
                      if s in module.scenes), None)
     if here is not None and here.no_rest:
         return here.no_rest
+    # A talk has just turned into its fight. #2254.
+    if here is not None and here.attack and campaign.scene == here.on_failure:
+        return "Not now. The talk is over, and the fight is about to start."
     if not night:
         return ""
     if here is not None and here.no_night and not here.night_costs \
