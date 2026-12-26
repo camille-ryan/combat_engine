@@ -25,3 +25,13 @@ show it.
 **Time to think is the risk.** Counted on 12 fights it does about 13% more work a turn, and about 3% more
 a fight, which is shorter. If a turn is over 10% longer on the days, it is trimmed and timed again.
 Only the time: the score is not played again.
+
+## Changed the same morning, before any day was played
+
+A fourth thing the price left out goes in the same days: a bonus added after a near miss (#2101,
+branch `near-misses`). It is the same kind of fault, in the same sum, and it saves 95 minutes of play.
+
+* New is now `near-misses`. Old, the days, the seeds and the marks stay as above.
+* One result decides all four. If it fails, they are played apart to see which one it was.
+* On the page check's test day the party now loses the third fight, so one of its 225 checks was skipped.
+  That is one day of dice. These 600 are what tells.
