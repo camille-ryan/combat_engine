@@ -526,6 +526,13 @@ function open(st) {
   watch();
 }
 
+/** The stories to go on with, and a new one. With none open there is nothing to close it to. */
+function showStart() {
+  $("settings").hidden = false;
+  $("settings-close").hidden = !state.id;
+  listKept();
+}
+
 /** Back from making a hero, or from a reload. */
 async function resume(id) {
   const res = await fetch(`/api/story/${encodeURIComponent(id)}`);
@@ -533,8 +540,7 @@ async function resume(id) {
     open(await res.json());
     return;
   }
-  $("settings").hidden = false;
-  listKept();
+  showStart();
   if (res.status === 404) $("start-why").textContent = "That story is gone. Only the newest 30 are kept.";
 }
 
@@ -642,7 +648,7 @@ async function advance() {
 
 // -- wiring ----------------------------------------------------------------
 
-$("settings-open").addEventListener("click", () => { $("settings").hidden = false; listKept(); });
+$("settings-open").addEventListener("click", showStart);
 $("settings-close").addEventListener("click", () => { $("settings").hidden = true; });
 $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
@@ -664,10 +670,7 @@ onRestart({
 });
 const known = new URLSearchParams(location.search).get("story");
 if (known) resume(known);
-else {
-  $("settings").hidden = false;
-  listKept();
-}
+else showStart();
 fetch("/api/adventures").then((res) => (res.ok ? res.json() : [])).then((found) => {
   const chosen = $("opt-module").value;
   if (found.length) $("opt-module").replaceChildren(...found.map(adventure));

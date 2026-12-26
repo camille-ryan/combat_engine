@@ -693,7 +693,11 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
         page.click("#settings-open")
         check.that(_became(page, lambda: page.locator("#kept-list a").count() > 0)
                    and link.count() == 0, "and is not offered while it is open")
+        shut = page.locator("#settings-close")
+        could = shut.is_visible()
         page.goto(base + "/story.html")
+        check.that(could and page.locator("#start").is_visible() and shut.is_hidden(),
+                   "the start page can be closed only onto a story")
     first = page.locator("#opt-death").input_value()
     sent: list[dict] = []
 
