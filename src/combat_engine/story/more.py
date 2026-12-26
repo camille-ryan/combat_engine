@@ -96,12 +96,17 @@ EXTRAS = (
     Extra("any", "What happens in the night, if they sleep here.",
           {"asleep": "You all dream of the same well."}),
     Extra("any", "A shop or a dealer. `top` is the highest level of item it has. `dealers` buy "
-          "what is rare: `now`, `for you` or `auction`. `scrolls` and `also` take refs.",
-          {"shop": {"says": "The stall has a few good things.", "top": 3, "dealers": [
+          "what is rare: `now`, `for you` or `auction`. `scrolls` and `also` take refs. "
+          "`size` is `village` or `town`: buyers there can't pay for everything. `purse` is "
+          "the gold one of them has to spend, if the page says.",
+          {"shop": {"says": "The stall has a few good things.", "top": 3, "size": "village",
+                    "dealers": [
               {"name": "Old Wren", "place": "at the stall", "ways": ["now", "auction"],
+               "purse": 300,
                "says": "She buys what others won't touch."}]}}),
-    Extra("any", "Somebody here can cure a disease. `heal` is what they add to a Heal check.",
-          {"healer": {"who": "Mother Ash", "heal": 9}}),
+    Extra("any", "Somebody here can cure a disease, or raise the dead (`raises`), for what "
+          "the ritual costs. `heal` is what they add to a Heal check, and only for a cure.",
+          {"healer": {"who": "Mother Ash", "heal": 9, "raises": True}}),
     Extra("any", "What is read depends on how the quests went. Use `done`, `undone`, or "
           "`among` with `least` or `most`.",
           {"read_if": [{"done": ["hold-the-gate"], "says": "The gate still stands."},
@@ -148,6 +153,10 @@ EXTRAS = (
            "dangers": [{"name": "the burning floor", "says": "The floor is on fire.",
                         "when": ["enter"], "follows": "the miller", "damage": "1d6",
                         "near": 1, "quenched": True, "spares": ["foes"]}]}),
+    Extra("combat", "Water on one side of the room that reaches the middle, in one piece: "
+          "`inward`.",
+          {"dangers": [{"name": "the lake", "says": "Black water fills the east side.",
+                        "position": "east", "inward": True, "slow": "water"}]}),
     Extra("combat", "Oil is harmless until it is `lit` by that sort of damage. A river that "
           "carries you may go over a waterfall: `falls` is what that does.",
           {"dangers": [{"name": "an oil pool", "says": "Oil lies on the floor.",
@@ -295,6 +304,7 @@ EXTRAS = (
 OWN = {
     "id": "the draft has it", "kind": "the draft has it", "scenes": "the draft has them",
     "pages": "written as `_pages`", "tries": "read off `primary` and `secondary`",
+    "more": "a buyer who was found by asking around",
     "does": "written straight into `throws`",
 }
 
