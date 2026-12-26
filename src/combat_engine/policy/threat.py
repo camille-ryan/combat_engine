@@ -329,8 +329,10 @@ def keep_up(world: Any) -> None:
         for eid in creatures(world))
     moved = seen.get("standing", standing) != standing
     seen["standing"] = standing
-    # An effect changes the chance to hit as well, with nobody moving.
-    laid = [e.id for eid in creatures(world) for e in world.effects.of(eid)]
+    # An effect changes the chance to hit as well, with nobody moving. So does one on a
+    # thing, like a lantern hung up or sent ahead. #2287.
+    laid = [(e.id, (at := world.get(e.owner, Position)) and at.square)
+            for e in world.effects.live.values()]
     moved = moved or seen.get("laid", laid) != laid
     seen["laid"] = laid
     # A power used up by a miss leaves no effect behind, and its owner can do less. #2088.

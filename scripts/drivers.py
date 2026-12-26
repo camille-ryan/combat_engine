@@ -159092,6 +159092,66 @@ def the_ai_prices_a_round_by_the_powers_still_unspent(out: Result) -> None:
              "with nothing spent, what was worked out is kept", f"{len(kept)} kept")
 
 
+def the_ai_prices_a_round_by_the_light_there_is_now(out: Result) -> None:
+    """In the dark a hero hangs up a lantern, and later sends it off. #2287.
+
+    The lantern is no creature, and nobody moves. Each price is set against one asked
+    with nothing remembered.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies, light_level
+    from combat_engine.engine.types import Light
+    from combat_engine.policy import threat as T
+
+    w, me, _ = _board("i1321x1", 1)
+    for eff in list(w.effects.of(me)):
+        w.effects.end(eff, "driver")
+    for y in range(w.grid.height):
+        for x in range(w.grid.width):
+            w.grid.light[(x, y)] = Light.DARK.value
+    here, foe = w.need(me, Position).square, enemies(w, me)[0]
+
+    def both() -> tuple[float, float]:
+        """After something has happened: the kept price of my round, then a fresh one."""
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        kept = T.per_round(w, me, anywhere=True)
+        T.clear()
+        T.keep_up(w)
+        return kept, T.per_round(w, me, anywhere=True)
+
+    lamp = Cast(world=w, me=me, ref="i1321x1").leave_hanging("i1321", light=2, on=me)
+    out.that(lamp is not None, "premise: the lantern hangs beside its owner")
+    if lamp is None:
+        return
+    at = w.need(foe, Position).square
+    lit = both()
+    out.that(light_level(w, at) == "bright" and abs(lit[0] - lit[1]) < 1e-6,
+             "premise: the foe is lit and the price is the fresh one", f"{lit}")
+    away = max(((x, y) for x in range(w.grid.width) for y in range(w.grid.height)),
+               key=lambda sq: max(abs(sq[0] - at[0]), abs(sq[1] - at[1])))
+    place(w, lamp, away)
+    gone = both()
+    out.that(light_level(w, at) == "dark" and gone[1] < lit[1] - 0.1,
+             "premise: in the dark its round is worth less", f"{lit[1]:.2f} {gone[1]:.2f}")
+    out.that(abs(gone[0] - gone[1]) < 1e-6,
+             "**the lantern is sent off and the price drops at once**", f"{gone}")
+    place(w, lamp, here)
+    near = both()
+    out.that(abs(near[0] - near[1]) < 1e-6 and near[1] > gone[1],
+             "**and it comes back and the price rises**", f"{near}")
+    # A second one laid far off, then near: nothing moves, only the effect is new.
+    place(w, lamp, away)
+    both()
+    Cast(world=w, me=me, ref="i1321x1").light(2, on=w.spawn(Position(here)))
+    new = both()
+    out.that(abs(new[0] - new[1]) < 1e-6 and new[1] > gone[1],
+             "**and a new light prices like that as well**", f"{new}")
+
+
 def a_round_is_priced_the_same_with_hopeless_attacks_skipped(out: Result) -> None:
     """The best attack is found without the exact chance to hit of every one. #2047.
 
@@ -201405,6 +201465,10 @@ DRIVERS = {
     "prices_follow_spent_powers": (
         the_ai_prices_a_round_by_the_powers_still_unspent,
         "a creature that has used up its best power is priced without it at once (#2088)",
+    ),
+    "prices_follow_the_light": (
+        the_ai_prices_a_round_by_the_light_there_is_now,
+        "a lantern hung up or sent ahead changes at once what a round is worth (#2287)",
     ),
     "hopeless_attacks_are_skipped": (
         a_round_is_priced_the_same_with_hopeless_attacks_skipped,
