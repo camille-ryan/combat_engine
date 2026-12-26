@@ -41773,6 +41773,161 @@ def a_zero_damage_row_says_why(out: Result) -> None:
              " while `#314` is undecided")
 
 
+def a_trap_hits_what_its_card_reaches(out: Result) -> None:
+    """A trap with a burst or a shot attacked only who stood on its own square. #2075."""
+    import json
+
+    from combat_engine import chargen
+    from combat_engine.content import loader, terrain
+    from combat_engine.engine import Bus, Rng, World, traps
+    from combat_engine.engine.components import Health, Initiative, Trap
+    from combat_engine.engine.events import AttackDeclared, EnterSquare, TurnStart
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import kinds_of
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    def room(at: tuple[int, int] = (10, 10), turn: int | None = 4, wall: Any = (),
+             **card: Any) -> tuple[Any, int, list[int], list[int]]:
+        """Heroes 0, 2 and 6 squares from the trap, a monster 1 off, and what it hits."""
+        world = World(Grid(24, 24), Rng(5), Bus())
+        for sq in wall:
+            world.grid.blocking.add(sq)
+        who = [chargen.spawn(world, chargen.Character(cls, 5, [], race="r7"), sq)
+               for cls, sq in (("fighter", (10, 10)), ("cleric", (12, 10)),
+                               ("wizard", (10, 16)))]
+        who.append(loader.spawn(world, "m1000", (9, 9), team=Team.ENEMY))
+        row = {"ref": "t:0", "level": 5, "perception_dc": None, "attack": 40,
+               "defence": "reflex", "damage": "1d6", "damage_types": None,
+               "initiative": turn, "disable_skill": None, "disable_dc": None,
+               "rider": None, "secondary_attack": None, "secondary_defence": None,
+               "secondary_rider": None, "shape": None, "size": None, "range": None,
+               "aims": None, "spares": None, "wakes": None, "woken_by": None,
+               **card}
+        eid = terrain.arm(world, at, level=5, printed=row)
+        hit: list[int] = []
+        world.bus.on(AttackDeclared, lambda ev: hit.append(ev.target))
+        return world, eid, who, hit
+
+    def ticks(world: Any, eid: int, hit: list[int]) -> set[int]:
+        world.bus.emit(TurnStart(actor=eid, round=world.round))
+        got = set(hit)
+        hit.clear()
+        return got
+
+    world, eid, (on, near, far, foe), hit = room()
+    out.that(ticks(world, eid, hit) == {on}, "a card that says no reach: its own square")
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2)
+    out.that(ticks(world, eid, hit) == {on, near, foe},
+             "**a burst 2 hits everybody within 2, monsters too, and nobody farther**")
+    traps.disable(world, eid)
+    out.that(not ticks(world, eid, hit), "and nobody at all once it is disabled")
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2, aims="enemies")
+    out.that(ticks(world, eid, hit) == {on, near},
+             "**one that names enemies spares the monsters**")
+    world, eid, (on, near, far, foe), hit = room(
+        shape="burst", size=2, wall=[(11, y) for y in range(24)])
+    out.that(ticks(world, eid, hit) == {on, foe}, "**and nobody behind a wall**")
+
+    hurt = {}
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2, turn=None,
+                                                 damage="3d6")
+    before = {e: world.need(e, Health).hp for e in (on, near)}
+    world.need(eid, Trap).attack = 60
+    traps.go_off(world, eid, on)
+    hurt = {e: before[e] - world.need(e, Health).hp for e in before}
+    out.that(set(hit) == {on, near, foe} and world.need(eid, Trap).sprung,
+             "**stepped on, a burst hits all in it, once, and is done**", f"{hit}")
+    out.that(len(set(hurt.values())) == 1 and min(hurt.values()) > 0,
+             "and the damage is rolled once for all of them", f"{hurt}")
+
+    taken = set()
+    for rnd in range(1, 30):
+        world, eid, (on, near, far, foe), hit = room((10, 13), shape="ranged", range=3)
+        world.round = rnd
+        got = ticks(world, eid, hit)
+        taken |= got
+        if len(got) != 1:
+            break
+    out.that(len(got) == 1, "**a shot takes one creature**", f"{got}")
+    out.that(taken == {on, near, far}, "**any one in range by chance, and nobody out of it**",
+             f"{taken} of {[on, near, far, foe]}")
+    world, eid, (on, near, far, foe), hit = room((10, 13), shape="ranged", range=3)
+    world.need(on, Health).hp = world.need(near, Health).hp = -1
+    got = set()
+    for world.round in range(1, 20):
+        world.need(far, Health).hp = 30
+        got |= ticks(world, eid, hit)
+    out.that(got == {far}, "**and somebody standing before somebody down**", f"{got}")
+
+    world, eid, (on, near, far, foe), hit = room((10, 13), shape="blast", size=3)
+    got = ticks(world, eid, hit)
+    out.that(got in ({on}, {near}, {on, near}, {far}, {on, foe}, {on, near, foe}),
+             "a blast hits one side of the trap, and not both", f"{got}")
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2, aims="trigger")
+    traps.go_off(world, eid, near)
+    out.that(hit == [near], "**a burst at whoever set it off takes only that one**", f"{hit}")
+
+    # -- what sets it off -----------------------------------------------
+    # A word the monster has and no hero does.
+    only = kinds_of(world, foe) - {w for e in (on, near, far) for w in kinds_of(world, e)}
+    world, eid, (on, near, far, foe), hit = room(
+        shape="burst", size=2, spares=json.dumps(sorted(only)[:1]))
+    out.that(ticks(world, eid, hit) == {on, near}, "**a kind its card leaves out is spared**")
+
+    def comes(world: Any, eid: int, who: int, sq: tuple[int, int]) -> bool:
+        world.bus.emit(EnterSquare(actor=who, square=sq))
+        return world.get(eid, Initiative) is not None
+
+    world, eid, (on, near, far, foe), hit = room((18, 18), wakes=2, shape="burst", size=5)
+    out.that(world.get(eid, Initiative) is None, "**one that waits for somebody has no turn yet**")
+    out.that(not comes(world, eid, far, (15, 18)), "three squares off does not wake it")
+    out.that(comes(world, eid, far, (16, 18)),
+             "**and two squares off does, for a card that says 2**")
+    world, eid, (on, near, far, foe), hit = room((18, 18), wakes=2)
+    traps.fire(world, eid, far, why="probe")
+    out.that(not world.need(eid, Trap).sprung,
+             "and a fumble that sets it off in its sleep does not spend it")
+    enc = Encounter(world)
+    enc.start()
+    slept = eid not in enc.order
+    out.that(slept and comes(world, eid, far, (17, 18)) and eid in enc.order,
+             "**woken in a fight, it gets its place in the order**")
+    world, eid, (on, near, far, foe), hit = room((18, 18), wakes=2, woken_by="heroes")
+    out.that(not comes(world, eid, foe, (17, 18)) and comes(world, eid, far, (17, 18)),
+             "**one that waits for the heroes lets a monster walk by**")
+    world, eid, (on, near, far, foe), hit = room((18, 18), turn=None, wakes=1,
+                                                 woken_by="heroes")
+    comes(world, eid, foe, (17, 18))
+    quiet = not hit
+    comes(world, eid, far, (17, 18))
+    out.that(quiet and hit == [far], "**and so does one that goes off once**", f"{hit}")
+
+    # -- what a scene may say about it ----------------------------------
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2, wakes=0)
+    traps.spare_foes(world, eid)
+    out.that(traps.wake(world, eid) and world.get(eid, Initiative) is not None,
+             "a scene can wake one that waits")
+    out.that(ticks(world, eid, hit) == {on, near} and not traps.sets_off(world, eid, foe),
+             "**and tell it to leave the monsters alone**")
+
+    # -- what the AI makes of it ----------------------------------------
+    world, eid, (on, near, far, foe), hit = room(shape="burst", size=2)
+    out.that(D._hazard_at(world, far, (10, 12)) == 0, "THE CONTROL: not found, not feared")
+    world.need(eid, Trap).found = True
+    D.forget()
+    out.that(D._hazard_at(world, far, (10, 12)) > 0 == D._hazard_at(world, far, (10, 13)),
+             "**a found trap is feared where it reaches, and not a square farther**")
+    out.that(D._hazard_at(world, near, (11, 10)) == 0 > D._hazard_at(world, near, (13, 10)),
+             "**and somebody in reach already is not kept there by it, but drawn out**")
+    out.that(world.get(eid, Initiative) is not None, "THE CONTROL: that one has a turn")
+    world, eid, (on, near, far, foe), hit = room((10, 12), turn=None, shape="burst", size=2)
+    world.need(eid, Trap).found = True
+    out.that(D._hazard_at(world, far, (10, 12)) > 0 == D._hazard_at(world, far, (10, 13)),
+             "one that is stepped on is feared on its own square only")
+
+
 def an_ongoing_trap_takes_a_turn(out: Result) -> None:
     """A trap whose block prints an initiative acts on its own count.
 
@@ -41813,6 +41968,8 @@ def an_ongoing_trap_takes_a_turn(out: Result) -> None:
     printed = game().execute(
         "SELECT * FROM trap WHERE initiative IS NOT NULL "
         "AND attack IS NOT NULL AND level IS NOT NULL AND damage IS NOT NULL "
+        # One that is awake from the start. `trap_reach` has the ones that wait. #2075.
+        "AND wakes IS NULL "
         "AND level <= 5 ORDER BY level DESC, ref LIMIT 1"
     ).fetchone()
     out.that(printed is not None,
@@ -41825,6 +41982,7 @@ def an_ongoing_trap_takes_a_turn(out: Result) -> None:
     def armed(*, ongoing: bool, on_top: bool):  # noqa: ANN202
         """A board with one trap, its kind chosen, and maybe somebody on it."""
         row = dict(printed)
+        row["shape"] = None    # its own square only; `trap_reach` has the rest. #2075.
         if not ongoing:
             # The single-shot case is **the same printed row with the
             # modifier taken away**, so the two branches differ by the one
@@ -156461,6 +156619,7 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
 
     from combat_engine.content.terrain import lay_named
     from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.events import TurnStart
     from combat_engine.engine.turns import Encounter
     from combat_engine.story import cast_list, field_encounter, intake, xp
     from combat_engine.story import module as mod
@@ -156523,6 +156682,35 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
             f"is not said to the players",
             f"{step.armed}, {paid} each, {step.notes}",
         )
+
+    # -- what the scene may say of them: `t:135` waits, by its card -----
+    waits = "t:135"
+
+    def opened(seed: int, **say: Any) -> tuple[bool, int, list[int], list[int]]:
+        """Did the trap go first, the trap, the order without it, and who had a turn."""
+        world = field_encounter(seed, 5, enemies=plain.enemies, traps=0).world
+        lay_named(world, [waits], seed, **say)
+        enc, had = Encounter(world), []
+        world.bus.on(TurnStart, lambda ev: had.append(ev.actor))
+        enc.start()
+        eid = next(e for e, _ in world.each(Trap))
+        order = [e for e in enc.order if e != eid]
+        was_first = enc.order[0] == eid
+        while world.round == 1 and world.turn is not None and len(had) <= len(order):
+            enc.advance()
+        return was_first, eid, order, had
+
+    out.that(all(eid not in had for _, eid, _, had in map(opened, range(4))),
+             "a trap that waits for a trigger has no turn in round 1")
+    went = [opened(seed, awake={waits}, spares={waits}) for seed in range(24)]
+    out.that(all(eid in had for _, eid, _, had in went),
+             "**one the scene wakes has its turn in round 1**")
+    ahead = [order[0] in had for first, _, order, had in went if first]
+    out.that(bool(ahead) and all(ahead),
+             "**and where it goes first, the creature behind it keeps its turn**",
+             f"{ahead}")
+    out.that(all(e in had for _, _, order, had in went for e in order[:1]),
+             "and nobody at the head of the order is passed over")
 
     made = field_encounter(5, 5, enemies=plain.enemies, traps=0)
     lay_named(made.world, [good] * 24, 5)
@@ -161699,6 +161887,8 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
 
     world, hero, eid = board()
     trap = world.need(eid, Trap)
+    # One that hits its own square only. `trap_reach` has the ones that reach. #2075.
+    trap.shape = ""
 
     # -- the field that had to exist ---------------------------------------
     out.that(trap.damage != "",
@@ -187096,6 +187286,8 @@ def firing_a_trap_records_that_it_sprang(out: Result) -> None:
         row = printed_trap(3, random.Random(seed))
         if not row:
             continue
+        if row.get("initiative") and row.get("wakes") is not None:
+            continue        # asleep until somebody comes near. #2075
         picks.setdefault("ongoing" if row.get("initiative") else "single",
                          seed)
     out.that({"ongoing", "single"} <= set(picks),
@@ -201005,6 +201197,9 @@ DRIVERS = {
         " and is spent at the start of the holder's next turn whether or"
         " not the trigger ever came (#996)",
     ),
+    "trap_reach": (
+        a_trap_hits_what_its_card_reaches,
+        "a trap with a burst, a blast or a shot hits whom its card reaches (#2075)"),
     "ongoing_trap": (
         an_ongoing_trap_takes_a_turn,
         "a trap whose block prints an initiative acts on its own count,"

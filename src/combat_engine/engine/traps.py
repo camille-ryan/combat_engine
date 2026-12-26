@@ -31,16 +31,20 @@ caller -- so the action, when it lands, has something to set.
 
 from __future__ import annotations
 
+from random import Random
 from typing import TYPE_CHECKING
 
-from .components import Health, Initiative, Trap
+from .components import Health, Initiative, Position, Side, Trap
 from .durations import When
 from .events import Note, TrapSprung
+from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
-from .types import Condition, DamageType, Defense
+from .rng import dice_or_flat
+from .types import Condition, DamageType, Defense, Team
 
 if TYPE_CHECKING:
     from .ecs import World
+    from .grid import Square
 
 #: What the reactivation roll has to beat on a d20. The page says "a 50%
 #: chance each round", and a d20 at 11+ is that -- expressed on a die the
@@ -182,9 +186,151 @@ def _secondary(world: World, eid: int, victim: int, trap: Trap) -> bool:
     return True
 
 
+def covers(world: World, eid: int) -> frozenset[Square]:
+    """Every square this trap can hit from where it is. #2075.
+
+    The one answer to that question: `prey` picks from it, and the AI prices it.
+    """
+    trap, at = world.get(eid, Trap), world.get(eid, Position)
+    if trap is None or at is None:
+        return frozenset()
+    own = frozenset(at.squares)
+    far = {"melee": trap.size, "burst": trap.size, "blast": trap.size,
+           "ranged": trap.range, "area": trap.range + trap.size}.get(trap.shape, 0)
+    if far <= 0:
+        return own
+    # A square behind a wall is out of it. A trap has no body in its own square, so
+    # whoever stands there is hit too.
+    return own | frozenset(
+        s for s in spread(own, far) if world.grid.inside(s)
+        and world.grid.line_of_effect(at.square, s))
+
+
+def plate(world: World, eid: int) -> frozenset[Square]:
+    """The squares that set it off: its own, or as far as its card says. #2075."""
+    trap, at = world.get(eid, Trap), world.get(eid, Position)
+    if trap is None or at is None:
+        return frozenset()
+    own = frozenset(at.squares)
+    if trap.wakes <= 0:
+        return own
+    return own | frozenset(
+        s for s in spread(own, trap.wakes) if world.grid.inside(s)
+        and world.grid.line_of_effect(at.square, s))
+
+
+def sets_off(world: World, eid: int, who: int) -> bool:
+    """Would this creature set it off by being on its plate? #2075."""
+    from .query import alive
+
+    trap, side = world.get(eid, Trap), world.get(who, Side)
+    # Health is what tells a creature from the scenery and the zones.
+    if trap is None or world.get(who, Health) is None or not alive(world, who):
+        return False
+    if trap.woken_by != "heroes" and not trap.spares_foes:
+        return True
+    return side is None or side.team is Team.PC
+
+
+def wake(world: World, eid: int) -> bool:
+    """It is set off: from now on it has a turn. False if it has none to take. #2075."""
+    trap = world.get(eid, Trap)
+    if trap is None or trap.initiative is None or world.get(eid, Initiative) is not None:
+        return False
+    world.add(eid, Initiative(bonus=trap.initiative))
+    enc = getattr(world, "encounter", None)
+    if enc is not None and getattr(enc, "started", False):
+        enc.join(eid)
+    return True
+
+
+def spare_foes(world: World, eid: int) -> None:
+    """The scene says this trap leaves its monsters alone. #2250."""
+    world.need(eid, Trap).spares_foes = True
+
+
+def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
+    """Who this trap attacks when it goes off now. #2075.
+
+    `victim` is whoever set it off. A card with no shape read, and a melee that was set
+    off, attack that one. A burst is around the trap. A shot, an area and a melee on the
+    trap's own turn take one creature in reach **by chance, because a trap has no mind**,
+    and a blast faces it. Somebody standing before somebody down, as for everybody. #328.
+    """
+    from .query import alive, creatures, kinds_of, line_of_sight, squares
+
+    trap, at = world.get(eid, Trap), world.get(eid, Position)
+    if trap is None or at is None:
+        return []
+    if victim is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"):
+        return [victim]
+    spared = trap.aims == "enemies" or trap.spares_foes
+
+    def among(area: frozenset[Square]) -> list[int]:
+        return [e for e in sorted(creatures(world)) if alive(world, e)
+                and not area.isdisjoint(squares(world, e))
+                and not (trap.spares and kinds_of(world, e) & set(trap.spares))
+                and not (spared and (side := world.get(e, Side)) is not None
+                         and side.team is not Team.PC)]
+
+    near = among(covers(world, eid))
+    one = trap.shape in ("melee", "ranged") or trap.aims == "trigger"
+    if not near or (trap.shape in ("", "burst") and not one):
+        return near
+    if victim in near:
+        mark = victim
+    else:
+        seen = near if trap.shape not in ("ranged", "area") else [
+            e for e in near if line_of_sight(world, eid, e)
+            and min(distance(at.square, s) for s in squares(world, e)) <= trap.range]
+        up = [e for e in seen if world.need(e, Health).hp > 0] or seen
+        if not up:
+            return []
+        # Dice of its own, so a trap that looks about moves nobody else's roll.
+        mark = Random(f"{world.rng.seed}/{eid}/{world.round}").choice(up)
+    if one:
+        return [mark]
+    body = squares(world, mark)
+    if trap.shape == "area":
+        middle = min(body, key=lambda s: (distance(s, at.square), s))
+        blast = area_burst(middle, trap.size)
+    else:
+        own = frozenset(at.squares)
+        # The placement that has the mark nearest its middle.
+        middle = min((c for c, area in blast_placements(own, trap.size).items()
+                      if not area.isdisjoint(body)), default=None,
+                     key=lambda c: (min(distance(c, s) for s in body), c))
+        if middle is None:
+            return [mark]       # it stands on the trap itself
+        blast = blast_placements(own, trap.size)[middle]
+    origin = middle if trap.shape == "area" else at.square
+    return among(frozenset(s for s in blast if world.grid.line_of_effect(origin, s)))
+
+
+def go_off(
+    world: World, eid: int, victim: int | None = None, *, by: int = 0,
+    why: str = "stepped", attack_bonus: int | None = None, damage: str = "",
+) -> int:
+    """The trap goes off at everybody it can hit. How many it hit. #2075.
+
+    One attack roll each, and the damage rolled once for all of them.
+    """
+    trap = world.get(eid, Trap)
+    if trap is None or suppressed(world, eid):
+        return 0
+    hits = 0
+    dice = damage or trap.damage
+    marks = prey(world, eid, victim)
+    rolled = world.rng.roll(dice_or_flat(dice)).total if dice and len(marks) > 1 else None
+    for who in marks:
+        hits += fire(world, eid, who, by=by, why=why, attack_bonus=attack_bonus,
+                     damage=damage, rolled=rolled)
+    return hits
+
+
 def fire(
     world: World, eid: int, victim: int, *, by: int = 0, why: str = "stepped",
-    attack_bonus: int | None = None, damage: str = "",
+    attack_bonus: int | None = None, damage: str = "", rolled: int | None = None,
 ) -> bool:
     """Set a trap off at one creature. True if the attack hit.
 
@@ -250,7 +396,7 @@ def fire(
     # signal `arm` does: a trap in the initiative order has an
     # `Initiative` component, which is exactly what `query.turn_takers`
     # tests for.
-    if world.get(eid, Initiative) is None:
+    if world.get(eid, Initiative) is None and trap.initiative is None:
         trap.sprung = True
     world.bus.emit(TrapSprung(trap=eid, victim=victim, by=by, why=why))
     # Through `resolve.attack` with the trap itself as the attacker, so
@@ -261,7 +407,8 @@ def fire(
         return False
     if dice:
         kinds = tuple(DamageType(k) for k in trap.damage_types)
-        world.damage(eid, victim, world.rng.roll(dice).total,
+        world.damage(eid, victim,
+                     world.rng.roll(dice_or_flat(dice)).total if rolled is None else rolled,
                      kinds[0] if kinds else DamageType.UNTYPED,
                      detail=trap.ref, dtypes=kinds if len(kinds) > 1 else ())
     # **And the printed save-ends burn, which nothing applied.**
