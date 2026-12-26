@@ -94,9 +94,10 @@ def rungs(ref: str) -> tuple[tuple[int, int], ...]:
     return tuple(
         (int(row["level"]), int(row["cost"]))
         for row in game().execute(
-            "SELECT level, cost FROM item_step"
-            " WHERE ref = ? AND cost > 0 ORDER BY level",
-            (ref,),
+            "SELECT level, cost FROM item_step WHERE ref = ? AND cost > 0"
+            # A scroll costs what the ritual does.
+            " UNION SELECT level, price FROM ritual WHERE ref = ? ORDER BY level",
+            (ref, ref),
         )
     )
 
