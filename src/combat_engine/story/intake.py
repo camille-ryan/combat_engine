@@ -111,7 +111,7 @@ from .importer import (
     kind_of,
     not_a_scene,
 )
-from .module import KINDS
+from .module import KINDS, ROLES
 
 #: The only scene kind that loads carrying nothing. See the module
 #: docstring: `rest` also loads and would heal a party nobody wrote a scene
@@ -709,6 +709,46 @@ def _proper(name: str, body: str) -> bool:
     return True
 
 
+def _one(word: str) -> str:
+    """A creature's name with its last word singular, in a form to compare."""
+    out = " ".join(re.findall(r"[a-z0-9']+", word.lower().replace("\u2019", "'")))
+    for many, one in (("wolves", "wolf"), ("dwarves", "dwarf"), ("thieves", "thief"),
+                      ("men", "man"), ("ies", "y"), ("ches", "ch"), ("shes", "sh"),
+                      ("xes", "x"), ("sses", "ss")):
+        if out.endswith(many):
+            return out[:-len(many)] + one
+    return out[:-1] if out.endswith("s") and not out.endswith(("ss", "us")) else out
+
+
+#: The line over a creature's numbers: who, a level, and what shape of foe.
+#: "Level 5 Encounter" is the whole fight and has no role, so it is not one.
+_CARD = re.compile(
+    r"^[ \t]*(?:\d{1,2}[ \t]+)?(?P<who>[A-Za-z][^\n:;!?.]{1,60}?)[ \t]*(?:\([^()\n]{1,14}\))?"
+    r"[ \t]*,?\s+Level[ \t]+(?P<level>\d{1,2})[ \t]+(?:(?P<rank>Elite|Solo|Minion)\b[ \t]*)?"
+    rf"(?P<role>{'|'.join(ROLES)})?\b", re.I | re.M)
+
+
+def carded(foe: dict, body: str) -> dict:
+    """A roster line with the level, role and rank off its own card. #2068.
+
+    Read only when nothing we have answers to the name, and then they decide
+    who stands in. A page of another edition prints no such line and gives none.
+    """
+    said = str(foe.get("name", ""))
+    whole, parts = _one(said), {_one(x) for x in said.split(",")} - {""}
+    for hit in _CARD.finditer(body):
+        if not (hit["rank"] or hit["role"]):
+            continue
+        who = _one(hit["who"])
+        # Never part against part: two dragons "of the hill" are two dragons.
+        if whole and (who == whole or who in parts
+                      or whole in {_one(x) for x in hit["who"].split(",")}):
+            got = {"level": int(hit["level"]), "role": (hit["role"] or "").lower(),
+                   "rank": (hit["rank"] or "").lower()}
+            return {**{k: v for k, v in got.items() if v}, **foe}
+    return foe
+
+
 def _ranked(foe: dict, body: str) -> dict:
     """A roster line of one proper-named creature is a boss, so: `elite`.
 
@@ -777,7 +817,7 @@ def enrich_scene(module_id: str, scene: dict, *,
             if not foes and roster is not None:
                 foes = roster(body)
             if foes:
-                out["foes"] = [_ranked(f, body) for f in foes]
+                out["foes"] = [_ranked(carded(f, body), body) for f in foes]
                 if traps := traps_in(body):
                     out["traps"] = traps
             else:

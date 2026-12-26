@@ -169,6 +169,19 @@ def find_by_name(name: str) -> str:
     return ""
 
 
+def _kind_of(spec: FoeSpec) -> str:
+    """What stands after the comma, for somebody with a name of their own.
+
+    "Such a one, young dragon" is a young dragon. Without this it was whatever
+    shared a word with one, and that was a dragon of another colour. Only of the
+    page's rank, or of one that comes in hurt, which a page prices as less.
+    """
+    kind = find_by_name(spec.name.rpartition(",")[2]) if "," in spec.name else ""
+    if not kind or not usable(kind):
+        return ""
+    return kind if spec.hurt or _facts(kind)[4] == spec.rank else ""
+
+
 @lru_cache(maxsize=4096)
 def _facts(ref: str) -> tuple[int, int, frozenset[str], str, str]:
     """`(xp, level, words, role, rank)` for one creature."""
@@ -578,6 +591,10 @@ def _draw_for(
     if pitch_at != wanted and note not in out.notes:
         out.notes.append(note)
     named = find_by_name(spec.name) if spec.name else ""
+    moved = 0
+    if not named and (kind := _kind_of(spec)):
+        # The page's own numbers for this one are that kind's, some levels off.
+        named, moved = kind, (spec.level or _facts(kind)[1]) - _facts(kind)[1]
     tier = ""
     pool: list[str] = []
 
@@ -671,6 +688,10 @@ def _draw_for(
     # tier from words, and a card is not a word. #985.
     if spec.powers:
         flavour = replace(flavour, powers=spec.powers)
+    if moved and tier == BY_NAME:
+        flavour = replace(flavour, levels=moved)
+    if spec.hp or spec.hurt or spec.spent:
+        flavour = replace(flavour, hp=spec.hp, hurt=spec.hurt, spent=spec.spent)
     if spec.quits:
         flavour = replace(flavour, quits=spec.quits)
     if spec.stands:

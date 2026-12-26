@@ -25,6 +25,7 @@ from functools import lru_cache
 
 from combat_engine.db import localisation
 from combat_engine.engine import Ident, Side, Team, World
+from combat_engine.engine.components import Barrier
 from combat_engine.engine.zones import Zone
 
 
@@ -42,6 +43,13 @@ def printed_name(ref: str) -> str:
     if not names_enabled():
         return ""
     return (localisation().get(ref) or {}).get("name") or ""
+
+
+def printed_rules(ref: str) -> str:
+    """The printed rules of `ref`, an item's block, or `""` when there are none to show."""
+    if not names_enabled():
+        return ""
+    return (localisation().get(ref) or {}).get("rules_text") or ""
 
 
 #: An item block's ref: the item, then `p` for a Power or `x` for a Property,
@@ -131,6 +139,9 @@ class Wire:
     """One encounter's translation table, both ways."""
 
     to_wire: dict[int, str] = field(default_factory=dict)
+    #: The gates and walls among them, which break and do not die. Kept here because one
+    #: is off the board before its last lines are told.
+    built: set[int] = field(default_factory=set)
     to_eid: dict[str, int] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     #: `labels` in the possessive, read from the localisation rather than built
@@ -153,6 +164,8 @@ class Wire:
             counts[prefix] = counts.get(prefix, 0) + 1
             wid = f"{prefix}_{counts[prefix]}"
             w.to_wire[eid] = wid
+            if world.get(eid, Barrier) is not None:
+                w.built.add(eid)
             w.to_eid[wid] = eid
             w.labels[wid] = w._label(ident, table, counts)
             w.possessives[wid] = w._possessive(ident, table, w.labels[wid])
@@ -258,6 +271,7 @@ class Wire:
         this method gets a name instead of a ref -- the event log and the
         option label included, which is where `i3152p1` was showing up.
         """
+        ref = ref.removesuffix(" aura")  # some rows name their aura so
         if not self.show_names:
             return ref
         entry = localisation().get(ref) or {}
@@ -475,6 +489,8 @@ class Wire:
             counts[prefix] += 1
             wid = f"{prefix}_{counts[prefix]}"
             self.to_wire[eid] = wid
+            if world.get(eid, Barrier) is not None:
+                self.built.add(eid)
             self.to_eid[wid] = eid
             self.labels[wid] = self._label(ident, table, counts)
 

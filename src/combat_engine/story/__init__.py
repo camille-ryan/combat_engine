@@ -434,6 +434,16 @@ class Sheet:
     #: the party, which is why it lives with the wear rather than with the
     #: request.
     carried: dict[str, int] = field(default_factory=dict)
+    #: Of what is carried, by ref: the `plus` it has, and which of its powers
+    #: were `used` before it was taken off. `wear` keeps it. #2156.
+    packed: dict[str, dict] = field(default_factory=dict)
+    #: Milestones left of the -1 a hero has who came back from the dead. #2201.
+    weak: int = 0
+    #: How many magic items this hero was given, so that nobody gets them all.
+    finds: int = 0
+    #: A spirit is in this hero, and this is what the players hear when it strikes.
+    #: Theirs to find out, so no page and no prompt may have it. #2029.
+    gripped: str = ""
     #: One-use items `chargen` **dealt** this character, `ref -> count`.
     #: Camille's ruling on `#1233`: two per generated character, random
     #: from any consumable.
@@ -459,11 +469,9 @@ class Sheet:
     #: a visible inventory wants. `Sheet.character` expands it to one entry
     #: per copy, which is what `Gear.carried` holds.
     #:
-    #: What this does **not** fix: `carried`'s own gap, that a potion a
-    #: module hands the party still cannot be drunk (`#935`). The two piles
-    #: want merging and that is a separate question -- `harvest` writes
-    #: this one back off the board, and it could not tell which pile a
-    #: survivor came from if both were fielded.
+    #: A found potion stays in `carried` and goes into a fight beside these.
+    #: The dealt ones are taken to go first, so `harvest` can tell which pile
+    #: is short. #2238.
     consumables: dict[str, int] = field(default_factory=dict)
     #: Alternative rewards, `ref -> the level it was gained at`. **Not in
     #: `carried`, and that separation is the whole point of the field.**
@@ -657,6 +665,20 @@ class Sheet:
             if self.surges is not None:
                 self.surges = max(0, self.surges + surges)
 
+    def fit_out(self, seed: int) -> None:
+        """Deal magic items for every place that is empty, and keep them. #2213.
+
+        For a hero who has just left level 1, where there are none to deal. With
+        an empty kit they were dealt a new one by every fight.
+        """
+        from dataclasses import asdict
+        from random import Random
+
+        worn = {k["slot"] for k in self.kit}
+        self.kit = [*self.kit, *(asdict(one) for one in chargen.treasure(
+            self.character, Random(f"{seed}:{self.cls}:gear"))
+            if one.slot not in worn)]
+
     @property
     def character(self) -> chargen.Character:
         """The build request this sheet is a record of."""
@@ -717,10 +739,20 @@ class Sheet:
             # refs where `Character.gear` holds whole `Magic` records.
             carried=tuple(
                 ref
-                for ref, count in sorted(self.consumables.items())
+                for ref, count in sorted(
+                    [*self.consumables.items(), *_one_use(self.carried).items()])
                 for _ in range(max(0, count))
             ),
         )
+
+
+def _one_use(carried: dict[str, int]) -> dict[str, int]:
+    """Which of what is in a pack is used up by using it: potions and the like."""
+    from combat_engine.db import game
+
+    return {ref: count for ref, count in carried.items() if count > 0 and game().execute(
+        "SELECT 1 FROM item WHERE ref = ? "
+        "AND category IN ('Consumable', 'Alchemical Item')", (ref,)).fetchone()}
 
 
 @dataclass
@@ -1094,6 +1126,8 @@ class Party:
             sheet.vestiges_used.clear()
             if extended:
                 sheet.spent = dict.fromkeys(sheet.kept_back, 0)
+                for held in sheet.packed.values():
+                    held["used"] = {}
                 sheet.per_day.clear()
                 # *"When you next take an extended rest, the effect
                 # ends."* The extended fork is the whole of that clause --
@@ -1153,11 +1187,12 @@ class Party:
                 continue
             sheet.failures = 0
             sheet.stable = False
-            for ref in list(sheet.spent):
-                row = get(ref)
-                if ref not in sheet.kept_back and (
-                        row is None or row.usage is not Usage.DAILY):
-                    del sheet.spent[ref]
+            for spent in (sheet.spent, *(h["used"] for h in sheet.packed.values())):
+                for ref in list(spent):
+                    row = get(ref)
+                    if ref not in sheet.kept_back and (
+                            row is None or row.usage is not Usage.DAILY):
+                        del spent[ref]
             sheet.heal()
             sheet.stabilise()
 
@@ -1248,9 +1283,14 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
     dying character is a thing the player has to know: it is the difference
     between a fight at four and a fight at three and a body.
     """
-    from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.components import ActionPoints, Health, Mod, Mods, Powers
     from combat_engine.engine.events import RoundStart
 
+    from .raising import WEAK_AT
+
+    if sheet.weak:
+        mods = world.get(eid, Mods) or world.add(eid, Mods())
+        mods.items += [Mod(what, -1, label="back from the dead") for what in WEAK_AT]
     said = ""
     health = world.get(eid, Health)
     if health is not None:
@@ -1421,10 +1461,20 @@ def harvest(world: World, party: Party) -> None:
         # simply be filed under `kit`.
         gear = world.get(eid, Gear)
         if gear is not None:
-            left: dict[str, int] = {}
-            for ref in gear.carried:
-                left[ref] = left.get(ref, 0) + 1
-            sheet.consumables = left
+            # Only what this hero came with: a holy symbol and an assassin's
+            # vials are dealt anew by every fight, and piled up. #2238.
+            dealt: dict[str, int] = {}
+            pack = _one_use(sheet.carried)
+            for ref in {*sheet.consumables, *pack}:
+                left = gear.carried.count(ref)
+                kept = min(pack.get(ref, 0), left)
+                if ref in pack:
+                    sheet.carried[ref] = kept
+                    if not kept:
+                        del sheet.carried[ref]
+                if rest := min(sheet.consumables.get(ref, 0), left - kept):
+                    dealt[ref] = rest
+            sheet.consumables = dealt
         health = world.get(eid, Health)
         if health is not None:
             sheet.hp = health.hp
@@ -2009,6 +2059,10 @@ def wall_at(shape: Shape) -> int:
     return shape.width // 2 - 1
 
 
+#: The kinds with a wall across them. A `gated` one has a single way through,
+#: in the middle, for `bars.py` to stand in. #2053.
+WALLED = ("divided", "gated")
+
 #: How wide each way through a divided room's wall is, in squares.
 WAY = 3
 
@@ -2020,9 +2074,12 @@ def ways_through(shape: Shape) -> list[list[tuple[int, int]]]:
     fit through less and a foe that starts cut off is not in the fight. Two
     of them, and a third in a room tall enough to leave wall between.
     """
-    if shape.kind != "divided":
+    if shape.kind not in WALLED:
         return []
     x, high = wall_at(shape), shape.height
+    if shape.kind == "gated":
+        top = (high - WAY) // 2
+        return [[(x, y) for y in range(top, top + WAY)]]
     tops = [1, high - WAY - 1]
     if high >= 16:
         tops.insert(1, high // 2 - 1)
@@ -2040,7 +2097,7 @@ def corners_of(shape: Shape) -> set[tuple[int, int]]:
     """
     if shape.kind == "rectangle":
         return set()
-    if shape.kind == "divided":
+    if shape.kind in WALLED:
         x = wall_at(shape)
         ways = {sq for way in ways_through(shape) for sq in way}
         return {(x, y) for y in range(shape.height)} - ways
@@ -2074,7 +2131,7 @@ def pillars_of(
     gap = max(2, across) + 1
     solid = corners_of(shape)
     # `field_encounter` clears the ground beside a dividing wall.
-    clear = set() if shape.kind != "divided" else {
+    clear = set() if shape.kind not in WALLED else {
         x for x in range(shape.width) if abs(x - wall_at(shape)) <= 3}
     free = [(x, y) for x in range(4, shape.width - 4)
             for y in range(shape.height) if x not in clear]
@@ -2213,6 +2270,16 @@ def arrival_squares(
     return free
 
 
+def over_the_wall(world: World, how_many: int) -> list[tuple[int, int]]:
+    """Free squares at the foot of a `gated` room's wall, on the party's side."""
+    grid = world.grid
+    wall = wall_at(Shape(grid.width, grid.height))
+    middle = grid.height // 2
+    return [(x, y) for x in range(wall - 1, wall - 4, -1)
+            for y in sorted(range(grid.height), key=lambda y: -abs(y - middle))
+            if grid.passable((x, y)) and grid.occupant((x, y)) is None][:how_many]
+
+
 def field_encounter(
     seed: int,
     level: int = 1,
@@ -2290,7 +2357,7 @@ def field_encounter(
     # **`level=` matters**: `dress` takes it to decide what a trap on this board
     # is worth, and one of the two copies this replaces did not pass it.
     terrain.dress(world, seed, level=level, traps=traps, solid=solid)
-    if room.kind == "divided":
+    if room.kind in WALLED:
         # No pillar near the wall, or a big creature can't get to a way through.
         wall = corners_of(room)
         world.grid.blocking -= {
@@ -2367,7 +2434,7 @@ def field_encounter(
         for eid in list(world.entities)
         if (spot := world.get(eid, Position)) is not None
     }
-    if room.kind == "divided":
+    if room.kind in WALLED:
         # Their own side of the wall, however many of them there are.
         standing_now |= {(x, y) for x in range(wall_at(room) + 1)
                          for y in range(room.height)}

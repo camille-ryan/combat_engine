@@ -20,7 +20,7 @@ from pathlib import Path
 
 from combat_engine.db import game
 from combat_engine.engine import query
-from combat_engine.engine.components import Gear, Ident, Weapon
+from combat_engine.engine.components import Barrier, Gear, Ident, Weapon
 from combat_engine.engine.ecs import World
 
 from . import dto
@@ -121,6 +121,9 @@ def _weapon(weapon: Weapon) -> dto.MiniWeaponDTO:
 
 def mini(world: World, eid: int) -> dto.MiniDTO:
     ref = world.need(eid, Ident).ref
+    if world.get(eid, Barrier) is not None:
+        # `bars:` is a scene's gate, across a gap. Any other is a wall a power raised.
+        return dto.MiniDTO(shape="gate" if ref == "bars:" else "wall")
     gear = world.get(eid, Gear) or Gear()
     held = [_weapon(w) for w in gear.held]
     stowed = [_weapon(w) for w in gear.weapons if w.ref in gear.stowed]

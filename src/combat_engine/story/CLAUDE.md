@@ -12,7 +12,7 @@ between all of them. The combat engine is a thing this drives.
 | | |
 |---|---|
 | `__init__.py` | fields **one** encounter: `field_encounter`, `opposition`, the XP budget, `Party`/`Sheet`/`harvest`. Predates everything else here. |
-| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle is tried unasked and costs an action. **A letter, map or confession found once it is over goes in `finds`.** **What hurts whoever goes near it goes in `dangers`** (`danger.py`, `thrown.py`): the page's numbers, squares of our own. **A map's rooms list their `doors`** (`doors.py`), and `exits` stays the book's own order: a party nobody asks walks that. |
+| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle costs an action, and the computer tries only one that gives something. **A letter, map or confession found once it is over goes in `finds`.** **What hurts whoever goes near it goes in `dangers`** (`danger.py`, `thrown.py`): the page's numbers, squares of our own. **An earthquake is a `quake`** (`quake.py`). **A gate or bars that shut one side out are `bars`** in a `gated` room (`bars.py`). **A page's "you have 8 hours" is a `deadlines`** (`deadline.py`), counted in nights. **A map's rooms list their `doors`** (`doors.py`), and `exits` stays the book's own order: a party nobody asks walks that. |
 | `importer.py` | an adventure you own, out of a PDF and into a draft worth filling in. |
 | `cast_list.py` | *four of something goblin-ish* → refs. Name, then theme, then shape. |
 | `reflavour.py` | wearing a stat block as something else. |
@@ -374,11 +374,11 @@ design.
   and never comes. Waves are **not** in `refs`. An arrival needs all of
   `loader.spawn`, `Encounter.join`, `join(beside=)` and `apply_flavour`.
 * **An ally is a `FoeSpec`**, deliberately the same type, so it is drawn by
-  the same tiers. **It is there from the start**: a later one is refused. Drawn
-  **before** a penny is spent and their worth is added to what the
-  opposition may cost — at **their own XP**, not a standard monster each. The
-  XP share divides by characters *plus* allies. An ally is not a character:
-  the party still holds its own sheets.
+  the same tiers. **It is there from the start**: a later one is refused.
+  **`lived` names the fight they must have survived.** Drawn **before** a penny
+  is spent; their worth is added to what the opposition may cost, at **their
+  own XP**, not a standard monster each. The XP share divides by characters
+  *plus* allies. An ally is no character: the party still holds its own sheets.
 * **A dressed trap is priced as a standard monster** and paid for out of the
   budget. DMG2 prices a single-shot trap as a minion and an ongoing one as a
   standard — and since `#956` gave a trap a turn, about half of what `dress`
@@ -412,7 +412,7 @@ design.
   before any rest** — an extended rest sets `hp = None`, which erases the
   number that says somebody died. `personas`, `control` and `formation` run
   parallel to `sheets` by index, so the assertion is ordered tuples, never a
-  length.
+  length. **They wait in `Campaign.dead`**, and `raising.py` can bring one back.
 * **Exposure uses fixed DCs, not a level band.** `dc.py` scales because a
   challenge is pitched at the party; weather is not, and reading these off
   `dc(level, band)` would make frigid cold *easier* for a stronger party. A
@@ -442,10 +442,10 @@ design.
   stay failed. **Any kind of scene may grant one.** Its `xp` is the whole
   party's figure, it goes at the top of the module and never on a scene, and
   one resting on a fight needs the fight won.
-* **A found item is carried, not worn**, and that is the whole reason no
-  `winrate` run is owed: nothing in a fight reads `Sheet.carried`.
-  **Equipping from inventory is the part that would owe the measurement**,
-  and there is no action for it.
+* **A find goes in the pack, and `wear.py` puts it on**, between scenes only.
+  It must fit, and what was used stays used. **The computer's heroes wear what
+  is better at once; a player's hero never changes alone.** `Sheet.kit` is what a
+  fight reads, never `Sheet.carried`.
 * **`ITEM_STEPS` descends**, because the page lists parcel 1 as the best.
   A parcel at a level the database prices nothing at is **dropped rather
   than retried elsewhere** — substituting would hide a gap in the corpus. An

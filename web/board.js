@@ -23,7 +23,7 @@ import {
   thingCard,
   zoneCard,
 } from "./card.js";
-import { onBoard, boardPixelSize, place, squareRect, squaresRect } from "./coords.js";
+import { onBoard, boardPixelSize, place, squareRect, squaresRect, standsStill } from "./coords.js";
 import { clear, div } from "./dom.js";
 
 /**
@@ -71,13 +71,14 @@ export function hpFraction(actor) {
 }
 
 export function shortLabel(label) {
-  const words = String(label).trim().split(/\s+/);
+  // What stands in brackets is a second name, and no part of a short one.
+  const bare = String(label).replace(/\s*\([^)]*\)/g, "").trim();
+  const words = (bare || String(label).trim()).split(/\s+/);
   if (words.length === 1) return words[0].length > 8 ? words[0].slice(0, 6) : words[0];
-  return words
-    .map((w) => w[0])
-    .join("")
-    .slice(0, 4)
-    .toUpperCase();
+  // Which one of several it is stays whole: 1, 11 and 12 are not one creature.
+  const number = /^\d+$/.test(words.at(-1)) ? words.pop() : "";
+  const first = words.map((w) => w[0]).join("").slice(0, number ? 3 : 4);
+  return first.toUpperCase() + number;
 }
 
 /**
@@ -249,6 +250,7 @@ export function renderOrder(s) {
   const boardLayer = layer("board");
   clear(orderLayer);
   for (const a of s.actors || []) {
+    if (standsStill(a)) continue;
     const down = isDown(a);
     const chip = div(`unit side-${a.side || "npc"}`);
     chip.dataset.actor = a.id;
@@ -287,5 +289,11 @@ export function renderOrder(s) {
     });
 
     orderLayer.appendChild(chip);
+  }
+  // Whose turn it is stays in sight when there are too many to show.
+  const now = orderLayer.querySelector(".current");
+  if (now) {
+    orderLayer.scrollLeft = now.offsetLeft - orderLayer.offsetLeft
+      - (orderLayer.clientWidth - now.clientWidth) / 2;
   }
 }

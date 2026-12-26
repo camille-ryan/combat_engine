@@ -20,9 +20,12 @@ from typing import TYPE_CHECKING, Any
 
 from combat_engine.engine import Action, Encounter, World, legal, perform
 from combat_engine.engine.components import Health
+from combat_engine.story import Shape, corners_of, ways_through
 from combat_engine.story.seat import Way
 from combat_engine.story.table import characters
 
+from . import dangers
+from .render import one_thing
 from .session import SESSIONS, Question, Session
 from .wire import Wire
 
@@ -205,6 +208,14 @@ class Seat:
         #: The adventure's own names for its creatures.
         self.names: dict[int, str] = {}
 
+    def _doorways(self, world: World) -> list[list[tuple[int, int]]]:
+        """The ways through a wall this scene's room has, if it was built with one."""
+        scene = self.story.module.scenes.get(self.story.campaign.scene or "")
+        if scene is None or not scene.room:
+            return []
+        room = Shape(world.grid.width, world.grid.height, scene.room[2])
+        return ways_through(room) if corners_of(room) <= world.grid.blocking else []
+
     def sit(self, world: World, encounter: Encounter, policy: Any) -> Any:
         campaign = self.story.campaign
         party = characters(world)
@@ -217,6 +228,13 @@ class Seat:
             wire=Wire.of(world), policy=policy, seed=campaign.seed,
             level=min(s.level for s in campaign.party.sheets), scaling="full",
             saved=dict(zip(party, campaign.party.sheets, strict=False)), mine=mine)
+        self.fight.doorways = self._doorways(world)
+        scene = self.story.module.scenes.get(campaign.scene or "")
+        if scene is not None:
+            foes = [f.name for f in scene.foes]
+            self.fight.dangers = {d.name: dangers.words(d, foes) for d in scene.dangers}
+            self.fight.made_of = {d.name: dangers.made_of(d) for d in scene.dangers}
+            self.fight.bars = dangers.gate(scene.bars, scene.obstacles) if scene.bars else ""
         for slot, eid in enumerate(party):
             self.fight.wire.call(eid, campaign.persona(slot).name)
         self._shown, self.names = False, {}
@@ -237,7 +255,8 @@ class Seat:
         """A line of the story's, put in the board's log where it belongs."""
         fight = self.fight
         if fight is not None and not fight.over and words.strip():
-            fight.told.append((len(fight.world.bus.log), words.strip()))
+            fight.told.append((len(fight.world.bus.log),
+                               words.strip().replace(" -- ", " \u2014 ")))
 
     def holds(self, actor: int) -> bool:
         return (self.fight is not None and self.fight.by_hand
@@ -248,10 +267,22 @@ class Seat:
         if self.fight is None:
             return None
         self.show()
+        free = [way.action == "free" for way in ways]
+        ask = ("It costs no action. Will you?" if all(free) else "Will you?" if any(free)
+               else "Spend an action on it?")
+        # One thing that several skills can do is said once, above them.
+        one = f": {ways[0].what}" if one_thing(ways) else ""
         said = self.fight.ask(Question(
-            "way", actor, "There is something else to do here. Spend an action on it?",
-            [*ways, LEAVE]))
+            "way", actor, f"There is something else to do here{one}. {ask}", [*ways, LEAVE]))
         return ways.index(said) if isinstance(said, Way) else None
+
+    def far(self, actor: int, way: Way, squares: frozenset[tuple[int, int]]) -> None:
+        """Mark on the board where they would have to start a turn for this."""
+        if self.fight is None:
+            return
+        now = (actor, self.fight.world.round)
+        self.fight.places = [p for p in self.fight.places if p[:2] == now]
+        self.fight.places.append((*now, way.what, dangers.place(way), squares))
 
     def show(self) -> None:
         """Tell the story page there is a fight, the first time the player is needed."""

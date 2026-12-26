@@ -20,7 +20,8 @@ class Way:
 
     #: The page's words for it, or the skill's name where the page has none.
     what: str
-    #: `standard`, `move` or `minor`: what it costs, paid if they say yes.
+    #: What it costs, paid if they say yes: `standard`, `move`, `minor`, or
+    #: `free` for nothing.
     action: str
     #: What is rolled. Empty where the page asks for the action and no roll.
     skill: str = ""
@@ -56,6 +57,11 @@ class Seat(Protocol):
     def offer(self, actor: int, ways: list[Way]) -> int | None:
         """As their turn starts: which of these, by index, or none of them.
         Asked only of a hero this holds, and only what they can pay for."""
+        ...
+
+    def far(self, actor: int, way: Way, squares: frozenset[tuple[int, int]]) -> None:
+        """As their turn starts: this could be offered from one of these squares, and
+        they are on none of them. Asked only of a hero this holds. #2241."""
         ...
 
     def rise(self) -> None:

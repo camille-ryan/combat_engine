@@ -287,23 +287,23 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
     `id:` carries the seq so a browser's own `Last-Event-ID` reconnect
     resumes where it left off rather than replaying the fight.
     """
-    span: list = []
+    telling = render.Telling()
+    for event in session.world.bus.log[:cursor]:
+        telling.add(event)
+    telling.close()  # told before this reader came
     # The round as of the line being told. The fight itself may be a round ahead.
     at = next((e.round for e in reversed(session.world.bus.log[:cursor])
                if isinstance(e, RoundStart)), 1)
 
-    def sentence() -> str | None:
-        """Close the open span and turn it into one readable line."""
-        if not span:
-            return None
-        text = render.narrate_span(session, span)
-        last = span[-1]
-        span.clear()
+    def sentence(done: tuple[list, render.Whose | None]) -> str | None:
+        """One finished span as one readable line."""
+        span, within = done
+        text = render.narrate_span(session, span, within)
         if not text:
             return None
         payload = {
             "round": at,
-            "seq": last.seq + 1,
+            "seq": span[-1].seq + 1,
             "text": text,
         }
         return f"event: narration\ndata: {json.dumps(payload)}\n\n"
@@ -315,7 +315,7 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
         nonlocal said
         out: list[str] = []
         while said < len(session.told) and session.told[said][0] <= upto:
-            out += [f for f in [sentence()] if f]
+            out += [f for f in [sentence(telling.close())] if f]
             payload = {"n": said, "text": session.told[said][1]}
             out.append(f"event: told\ndata: {json.dumps(payload)}\n\n")
             said += 1
@@ -330,7 +330,7 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
         if cursor >= len(log):
             # Caught up. Close whatever sentence is open, so the last thing
             # that happened is on screen rather than waiting for the next.
-            frame = sentence()
+            frame = sentence(telling.close())
             if frame:
                 yield frame
             yield ": keep-alive\n\n"
@@ -352,13 +352,11 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
                 yield frame
             event = log[cursor]
             cursor += 1
-            if span and render.starts_span(event):
-                frame = sentence()
-                if frame:
-                    yield frame
+            frame = sentence(telling.add(event))
+            if frame:
+                yield frame
             if isinstance(event, RoundStart):
                 at = event.round
-            span.append(event)
             payload = render.event_dto(session, event).model_dump()
             yield (
                 f"id: {payload['seq']}\n"
@@ -828,6 +826,19 @@ class PlayOn(BaseModel):
     module: str
 
 
+class Wearing(BaseModel):
+    """Put `ref` on in `place`. With no `ref`, take off what is there."""
+
+    ref: str = ""
+    place: str
+
+
+class Raise(BaseModel):
+    """Which of the dead, as `raisable` numbers them."""
+
+    at: int
+
+
 class Rest(BaseModel):
     night: bool = False
 
@@ -904,6 +915,83 @@ def rest_story(story_id: str, body: Rest) -> dict:
     return story_mode.state(made)
 
 
+@app.post("/api/story/{story_id}/raise")
+def raise_story(story_id: str, body: Raise) -> dict:
+    """Ask again about one of the dead whom the player had left. #2201."""
+    made = _story(story_id)
+    try:
+        story_mode.raise_dead(made, body.at)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
+class Picked(BaseModel):
+    """What a find is, who carries it, and how many finds were open on the page."""
+
+    ref: str
+    slot: int
+    open: int
+
+
+@app.get("/api/story/{story_id}/finds/{at}")
+def read_find(story_id: str, at: int) -> dict:
+    """All that an open find may be. #2216."""
+    try:
+        return story_mode.pick_page(_story(story_id), at)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/story/{story_id}/finds/{at}")
+def pick_find(story_id: str, at: int, body: Picked) -> dict:
+    made = _story(story_id)
+    try:
+        story_mode.pick_find(made, at, body.ref, body.slot, body.open)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
+def _hero_of(story_id: str, slot: int) -> story_mode.Story:
+    made = _story(story_id)
+    if not 0 <= slot < len(made.campaign.party.sheets):
+        raise HTTPException(404, "no such hero")
+    return made
+
+
+@app.get("/api/story/{story_id}/heroes/{slot}/gear")
+def read_gear(story_id: str, slot: int) -> dict:
+    """What a hero wears, and what in the pack could go on. #2156."""
+    try:
+        return story_mode.gear(_hero_of(story_id, slot), slot)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/story/{story_id}/heroes/{slot}/gear")
+def change_gear(story_id: str, slot: int, body: Wearing) -> dict:
+    """Put something on, or with no `ref` take off what is in `place`."""
+    made = _hero_of(story_id, slot)
+    try:
+        story_mode.change_gear(made, slot, body.ref, body.place)
+        return story_mode.gear(made, slot)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/stories")
+def kept_stories() -> list[dict]:
+    """The stories to go back to, the last one played first. #2243."""
+    return story_mode.kept()
+
+
+@app.get("/api/adventures")
+def adventures() -> list[dict]:
+    """What there is to play, for whoever starts a story."""
+    return story_mode.adventures()
+
+
 @app.get("/api/story/{story_id}/next")
 def next_stories(story_id: str) -> list[dict]:
     return story_mode.next_up(_story(story_id))
@@ -927,7 +1015,7 @@ def say_story(story_id: str, body: Said) -> dict:
     asked = made.gate.question
     if asked is None or asked.kind == "hero":
         raise HTTPException(409, "nothing is waiting for a line")
-    picks = asked.kind in ("choose", "try", "fight", "door", "heir")
+    picks = asked.kind in ("choose", "try", "fight", "door", "heir", "raise")
     ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
     if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")

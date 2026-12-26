@@ -113,4 +113,5 @@ def read(raw: Any, where: str, foes: tuple[str, ...],
         bad(f"does not know {', '.join(odd)}")
     if len(problems) > before:
         return None
-    return Rite(**words, **numbers, **lists, action=action)
+    got: dict[str, Any] = {**words, **numbers, **lists, "action": action}
+    return Rite(**got)

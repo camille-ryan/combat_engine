@@ -24,6 +24,11 @@ class ZoneDTO(BaseModel):
     owner: str | None
     squares: list[Square]
     label: str
+    #: What it does to whoever is in it, in words. `""` when nothing says.
+    does: str = ""
+    #: "water", "hole" or a sort of damage, for its colour. "task" is a place where
+    #: there is something to do. `""` is any colour.
+    made_of: str = ""
 
 
 class ThingDTO(BaseModel):
@@ -55,10 +60,14 @@ class BoardDTO(BaseModel):
     width: int
     height: int
     blocking: list[Square]
+    #: Each way through a wall that crosses the room, as its squares in a line. #2149.
+    doorways: list[list[Square]] = Field(default_factory=list)
     difficult: list[Square]
     obscuring: list[Square] = Field(default_factory=list)
     zones: list[ZoneDTO]
     things: list[ThingDTO] = Field(default_factory=list)
+    #: The whole room is deep water: what that does to everybody. `""` when it is not.
+    water: str = ""
 
 
 class ConditionDTO(BaseModel):
@@ -156,7 +165,8 @@ class MiniDTO(BaseModel):
     """The parts of a creature's paper mini. `api/mini.py` fills it, `web/minis.js` draws it."""
 
     #: An outline from `mini_shapes.tsv`. Empty when nobody has said, which the page draws
-    #: as a lettered counter.
+    #: as a lettered counter. `gate` and `wall` are no creature: they stand still across
+    #: their squares and take no turn.
     shape: str = ""
     head: str = ""
     #: Empty is "not known to wear any", which is most monsters.
@@ -179,6 +189,8 @@ class ActorDTO(BaseModel):
     label: str
     #: What a hero the player named is: their class. Empty where `label` says it.
     calling: str = ""
+    #: A gate or bars: whom it holds back, and how to be rid of it. Empty for a creature.
+    does: str = ""
     side: str
     square: Square
     squares: list[Square]
@@ -296,6 +308,8 @@ class MovementDTO(BaseModel):
     paths: dict[str, list[Square]] = Field(default_factory=dict)
     #: Why a risky square is risky, keyed "x,y".
     warnings: dict[str, str] = Field(default_factory=dict)
+    #: Why there is nowhere to walk, when the page could not tell by itself.
+    why_not: str = ""
 
 
 class EconomyDTO(BaseModel):
@@ -307,6 +321,8 @@ class PendingAnswerDTO(BaseModel):
     index: int
     label: str
     squares: list[Square] = Field(default_factory=list)
+    #: Only to light while it is pointed at: a click there is not this answer.
+    shows: list[Square] = Field(default_factory=list)
     actor: str | None = None
 
 

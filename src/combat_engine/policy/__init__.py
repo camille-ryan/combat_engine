@@ -399,12 +399,8 @@ def features(
         # correct measurement is a weight that loses whenever the
         # measurement gets more correct.
         #
-        # **`coup_de_grace` is deliberately untouched**, which is the
-        # *"generally"* in the ruling and the printed rule: finishing a
-        # helpless creature is an action the book gives, `is_coup_de_grace`
-        # is 6.0, and it scores on its own kind rather than on these two
-        # terms. So the body can still be finished on purpose; it just
-        # stops being the most attractive thing to swing at.
+        # The flat an action earns for being an attack goes too, when nobody else is
+        # hit: `doctrine.only_the_fallen`. #2205.
         from .threat import chance
 
         arm = (action.weapon, action.branch) if action.weapon or action.branch else None
@@ -498,9 +494,8 @@ def features(
             # how a monster came to spend an action point on a body it had just
             # dropped, and an encounter power on one at -2 hp, with four healthy
             # targets standing. `threat_removed` skips these for the same reason
-            # (#316); the flat pair was left behind. Finishing a dying creature is
-            # still reachable: `is_coup_de_grace` is 6.0 and #318 prices an
-            # `Undying` one.
+            # (#316); the flat pair was left behind. An `Undying` one is still
+            # worth finishing, and #318 prices that.
             continue
         hurt += max(0.0, 1.0 - health.hp / max(1, health.max_hp))
         nearly += float(health.bloodied)
@@ -541,7 +536,9 @@ def features(
                 world, actor, declared):
             f["swaps_stance"] = float(world.effects.stance_of(actor) is not None)
 
-    foes = [e for e in enemies(world, actor) if alive(world, e)]
+    from .doctrine import foes as standing
+
+    foes = standing(world, actor)
     if foes:
         f["nearest_enemy"] = float(min(distance_between(world, actor, e) for e in foes))
         f["enemies_left"] = float(len(foes))

@@ -28,6 +28,7 @@ ITEMS = {
     "Mount": "an animal to ride",
     "Companion": "an animal to travel with",
     "Familiar": "a small magic creature to travel with",
+    "ritual": "a scroll with a ritual on it",
 }
 
 
@@ -40,7 +41,8 @@ ROLES = {"artillery": "shooter", "brute": "bruiser", "controller": "caster",
 def item(ref: str) -> str:
     """What sort of thing this item is."""
     row = game().execute(
-        "SELECT category FROM item WHERE ref = ?", (ref,)).fetchone()
+        "SELECT category FROM item WHERE ref = ? UNION ALL "
+        "SELECT 'ritual' FROM ritual WHERE ref = ?", (ref, ref)).fetchone()
     return ITEMS.get(row[0] if row else "", "an item")
 
 

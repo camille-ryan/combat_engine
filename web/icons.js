@@ -70,6 +70,9 @@ const GLYPHS = {
   crown: ["!M8 36 V14 L17 23 L24 10 L31 23 L40 14 V36 Z"],
   horned: ["!M24 20 m-8 0 a8 8 0 1 0 16 0 a8 8 0 1 0 -16 0", "M17 14 L10 5 M31 14 L38 5", "!M11 41 C11 32 17 29 24 29 C31 29 37 32 37 41 Z"],
   winged: ["!M24 12 m-5 0 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0", "!M19 20 H29 L27 40 H21 Z", "!M17 21 L4 11 L8 30 Z", "!M31 21 L44 11 L40 30 Z"],
+  let_go: ["!M20 16 H28 V35 L24 42 L20 35 Z", "M13 16 H35", "M24 6 V16", "M9 24 V35 M39 24 V35"],
+  sheathe: ["!M23 15 L33 22 L17 43 L7 36 Z", "M21 8 L40 21", "M32 13 L38 5"],
+  bare: ["M24 8 L38 13 V24 C38 32 31 38 24 41 C17 38 10 32 10 24 V13 Z", "M7 41 L41 7"],
   flag: ["M14 8 V41", "!M14 9 H37 L31 17 L37 25 H14 Z"],
 };
 
@@ -96,7 +99,11 @@ const ACTIONS = {
   grab: ["claw", "#8a4a2c"], aid_attack: ["hand", CLOTH], aid_defence: ["shield", CLOTH],
   diversion: ["mask", "#6a4b7a"], feint: ["mask", "#6a4b7a"], hide: ["eye", "#3a3f4c"],
   search: ["eye", CLOTH], spot: ["eye", CLOTH], delay: ["clock", CLOTH], end: ["flag", "#7a3030"],
-  coup_de_grace: ["axe", "#7a2020"],
+  coup_de_grace: ["axe", "#7a2020"], let_go: ["let_go", CLOTH], drop: ["let_go", CLOTH],
+  sheathe: ["sheathe", CLOTH], shield_off: ["bare", STEEL], shield_on: ["shield", CLOTH],
+  wield: ["sword", CLOTH], pick_up: ["hand", CLOTH], take_object: ["hand", CLOTH],
+  hang_up: ["hand", CLOTH], shed_light: ["sun", CLOTH], cow: ["mask", "#6a4b7a"],
+  release_grab: ["hand", CLOTH], stabilise: ["heart", "#2f8a5a"],
 };
 
 /** `corner` is a small letter that tells two like pictures apart. */

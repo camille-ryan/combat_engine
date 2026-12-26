@@ -100,9 +100,30 @@ const COAT = {
   "cog-ball": BRASSY, "cog-box": BRASSY, "cog-wedge": BRASSY, "cog-star": BRASSY,
 };
 
+/** Colours a creature may have in its name: its hide, and its wings or crest. */
+const NAMED = {
+  white: ["#e6ebee", "#a9c3d4"], black: ["#35333d", "#5b4a66"], red: ["#b3352b", "#7a2420"],
+  blue: ["#3f6fb5", "#2b4a80"], green: ["#4f8f45", "#33632f"], brown: ["#8a6238", "#5f4326"],
+  gray: ["#8b9097", "#62676e"], grey: ["#8b9097", "#62676e"], gold: ["#d4a62e", "#a5781c"],
+  golden: ["#d4a62e", "#a5781c"], silver: ["#bcc5cf", "#8793a1"], copper: ["#b8693a", "#4f8f7a"],
+  bronze: ["#9c7434", "#5f7a4a"], brass: ["#c9a35a", "#8f6a2e"], purple: ["#77509a", "#4f3470"],
+};
+const HUE = new RegExp(`\\b(${Object.keys(NAMED).join("|")})(scale)?\\b`, "i");
+
+/**
+ * What the name says of a monster's colour, or nothing. Of somebody dressed it may mean
+ * their clothes, their hair or their mood, so there only one named for its scales counts.
+ */
+function hueOf(label, shape) {
+  const [, word, scale] = HUE.exec(label) || [];
+  if (!word || (shape === "person" && !scale)) return {};
+  const [hide, wings] = NAMED[word.toLowerCase()];
+  return shape === "person" ? { skin: hide } : { skin: hide, cloth: hide, trim: wings };
+}
+
 /** A monster stands the way it fights. Heroes keep the plain stance their looks are picked in. */
-function poseOf({ side, role, mini }) {
-  if (side === "pc") return "";
+function poseOf({ role, mini }, hero) {
+  if (hero) return "";
   return mini.head === "corpse" ? "shamble" : POSES[role] ? role : "";
 }
 
@@ -114,11 +135,13 @@ export function recipeFor(actor) {
   const mini = actor.mini;
   if (!mini || !DRAW[mini.shape]) return { letters: letters(actor.label), side: actor.side };
   // By label and not id, less its number: three of one monster look like a set.
-  const roll = dice(seedOf(actor.side === "pc" ? actor.id + actor.label : String(actor.label).replace(/\s*\d+$/, "")));
+  // The side they came in on, which is in the id. One who changes sides keeps their clothes.
+  const hero = /^n?pc_/.test(actor.id) ? actor.id.startsWith("pc") : actor.side === "pc";
+  const roll = dice(seedOf(hero ? actor.id + actor.label : String(actor.label).replace(/\s*\d+$/, "")));
   const pick = (list) => list[Math.floor(roll() * list.length)];
   return {
     ...mini,
-    pose: poseOf(actor),
+    pose: poseOf(actor, hero),
     role: actor.role,
     hair: pick(HAIR),
     cloth: pick(CLOTH),
@@ -126,6 +149,7 @@ export function recipeFor(actor) {
     style: Math.floor(roll() * 3),
     beard: mini.head === "dwarf" || (mini.head === "human" && roll() < 0.3),
     skin: pick(COAT[mini.shape] || SKIN[mini.head] || PEOPLE),
+    ...(hero ? {} : hueOf(String(actor.label), mini.shape)),
   };
 }
 
