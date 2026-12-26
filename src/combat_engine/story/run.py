@@ -5377,9 +5377,8 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
                      if s in module.scenes), None)
     if here is not None and here.no_rest:
         return here.no_rest
-    # A talk has just turned into its fight. #2254.
-    if here is not None and here.attack and campaign.scene == here.on_failure:
-        return "Not now. The talk is over, and the fight is about to start."
+    if why := raising.at_blows(campaign, module):
+        return why
     if not night:
         return ""
     if here is not None and here.no_night and not here.night_costs \
@@ -5483,6 +5482,8 @@ def bring_back(campaign: Campaign, module: Module, at: int) -> Step:
     """
     here = next((module.scenes[s] for s in reversed(campaign.visited)
                  if s in module.scenes), module.scenes[module.start])
+    if why := raising.at_blows(campaign, module):
+        raise ValueError(why)
     made = Step(scene=here)
     cost, slept = raising.price(), _already_rested(campaign, module)
     slot = raising.back_in(campaign, at)
@@ -5584,7 +5585,7 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     if not before and "human" not in {
             *(campaign.controls(i) for i in range(len(campaign.party.sheets))),
             *(d.control for d in campaign.dead)}:
-        while (at := next((o["at"] for o in raising.offers(campaign) if o["ask"]),
+        while (at := next((o["at"] for o in raising.offers(campaign, module) if o["ask"]),
                           None)) is not None and not campaign.ended:
             made.lines += bring_back(campaign, module, at).lines
         if campaign.finished:
