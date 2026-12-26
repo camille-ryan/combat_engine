@@ -42,6 +42,7 @@ from combat_engine.engine.dsl import (
 )
 from combat_engine.engine.durations import When
 from combat_engine.engine.events import (
+    AttackRolled,
     ConditionApplied,
     Died,
     Dropped,
@@ -1320,6 +1321,13 @@ def _asks(session: Session, q: Any) -> str:
         return f"Which weapon for {session.wire.power(q.prompt)}?"
     if q.kind == "trigger":
         return _triggered(session, q)
+    if q.kind == "may" and q.prompt == "mark it":
+        # Asked as the roll lands, so the last one this hero made is the one it is about.
+        foe = next((e.target for e in reversed(session.world.bus.log)
+                    if isinstance(e, AttackRolled) and e.attacker == q.chooser), None)
+        if foe is not None:
+            return (f"Mark {_name(session, foe)}? It is then worse at hitting anybody but"
+                    f" {_name(session, q.chooser)}.")
     said = session.wire.in_text(q.prompt)
     # "spend a healing surge" alone reads as an order.
     ends = "?" if q.kind == "may" and said[-1:] not in "?.!" else ""

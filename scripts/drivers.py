@@ -105180,6 +105180,16 @@ def a_players_fight_is_told_plainly(out: Result) -> None:
     me, foe = fight.encounter.order[:2]
     rolls = [AttackRolled(attacker=me, target=foe, power=strike, vs=Defense.AC, natural=9,
                           bonus=4, total=13, defence=15, advantage=False)]
+    fight.world.bus.log.append(rolls[0])
+    fight.world.bus.log.append(AttackRolled(
+        attacker=foe, target=me, power=strike, vs=Defense.AC, natural=9, bonus=4, total=13,
+        defence=15, advantage=False))
+    marks = render._asks(fight, SimpleNamespace(kind="may", options=[], chooser=me,
+                                                prompt="mark it"))
+    del fight.world.bus.log[-2:]
+    out.that(marks.startswith(f"Mark {render._name(fight, foe)}?")
+             and marks.endswith(f"anybody but {render._name(fight, me)}."),
+             "a mark says whom it goes on, and what it does", marks)
     spent = EffectExpired(actor=me, what=strike, why="used")
     miss = Miss(attacker=me, target=foe, power=strike)
     temp = [TempHP(source=me, target=me, amount=n) for n in (1, 2)]
