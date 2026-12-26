@@ -112629,7 +112629,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     trained.weights = {k: -3.0 * v - 1.0 for k, v in pol.weights.items()}
     taught = {1: 0, 2: 0}
     skipped = {1: 0, 2: 0}
-    posed = wasted = fickle = kicked = stood = 0
+    posed = onward = wasted = fickle = kicked = stood = 0
     repriced = {1: 0, 2: 0}
     misprinted: list[tuple[int, str, float, float]] = []
     unknown = {1: 0, 2: 0}
@@ -112702,7 +112702,11 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                             rest = [a for a in options
                                     if not any(reach.get(e) == nigh for e in a.targets)]
                             left_to = D.nearest_only(w, me, rest)
-                            wasted += mind == 1 and not any(
+                            # A burst that catches both is no attack on the next alone.
+                            on = mind == 1 and any(
+                                e in reach for a in rest for e in a.targets if a.available)
+                            onward += on
+                            wasted += on and not any(
                                 e in reach for a in left_to for e in a.targets
                                 if a.available)
                             fickle += str(pol.act(w, enc, me, options[::-1])) != pick
@@ -112814,8 +112818,9 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     out.that(skipped[2] > 0, "at 2 it goes for the farther one", f"{skipped[2]}")
     out.that(stood >= 5 and kicked == 0, "with the nearest already down it leaves them for one who"
              " is standing", f"{kicked} of {stood}")
-    out.that(wasted == 0, "with nobody nearer to attack it still attacks the farther",
-             f"{wasted} of {posed} left with no attack")
+    out.that(onward >= 5 and wasted == 0,
+             "with nobody nearer to attack it still attacks the farther",
+             f"{wasted} of {onward} left with no attack")
     out.that(fickle == 0, "the order it is offered things in changes nothing, ties"
              " included", f"{fickle}")
 
@@ -158481,9 +158486,18 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
              f"{before}, kept {after}, fresh {fresh}")
 
     # One that hands its owner combat advantage and touches no number itself. #2137.
-    alone, _ = ask()
+    # It counts for a blow on an enemy it is had on, and not for one on nobody. #2033.
+    def on_the_enemy() -> tuple[float, float]:
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        kept = T.expected_vs(w, me, "mba", foe)
+        T.clear()
+        T.keep_up(w)
+        return kept, T.expected_vs(w, me, "mba", foe)
+
+    alone, _ = on_the_enemy()
     lent = c.bonus("gains_ca_when", 1, on=me, until=When.ENCOUNTER)
-    ahead, fresh = ask()
+    ahead, fresh = on_the_enemy()
     out.that(ahead == fresh > alone, "**one that gives combat advantage is noticed too**",
              f"{alone}, kept {ahead}, fresh {fresh}")
     if lent is not None:
@@ -158871,6 +158885,130 @@ def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
     out.that("undead" not in dead["left"],
              "and the practice opponent is nobody's sort again for the next row",
              f"{sorted(dead['left'])}")
+
+
+def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
+    """The AI's price for a blow against the blow really struck. #1941, #2033, #2085.
+
+    Five things it left out: a rogue's extra against somebody it has the edge on, an
+    extra that answers the attack being made, one used up by the first outcome tried,
+    rolling twice for the better, and a bonus added after a near miss.
+    """
+    from combat_engine import chargen, story
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Ident, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied, Hit
+    from combat_engine.engine.types import Relation
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def struck(w: Any, me: int, ref: str, edge: bool, n: int = 600) -> float:
+        """What it deals on average, really rolled, before any later turn."""
+        b, m, foe = T.board(w, me)
+        dealt = 0
+        for i in range(n):
+            T.scrub(b, m, foe)
+            if edge:
+                b.effects.apply(foe, m, When.ENCOUNTER, by="measured",
+                                relations=[(Relation.GRANTS_CA_TO, foe, m)])
+            b.rng = Rng(i)
+            h = b.need(foe, Health)
+            h.hp = h.max_hp = 10**6
+            at = len(b.bus.log)
+            get(ref).body(Cast(world=b, me=m, ref=ref, target=foe, targets=[foe]))
+            dealt += sum(ev.amount for ev in b.bus.log[at:]
+                         if isinstance(ev, DamageApplied) and ev.target == foe)
+        return dealt / n
+
+    def alone(cls: str, *refs: str) -> tuple[Any, int]:
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character(cls, 5, []), (4, 6))
+        w.need(me, Powers).known[:] = list(refs)
+        return w, me
+
+    def close(ai: float, real: float) -> bool:
+        return abs(ai - real) < max(0.6, 0.1 * real)
+
+    for cls, ref, also, edge, say in (
+        ("paladin", "mba", "p13447", False, "**an extra that answers a hit or a miss**"),
+        ("paladin", "mba", "p13553", False, "**one that answers the attack being made**"),
+        ("rogue", "mba", "p12710", True, "one that needs the edge as well"),
+        ("warden", "p9818", "", False, "**a power that rolls twice for the better**"),
+        ("warden", "mba", "", False, "control: a plain blow"),
+        ("fighter", "mba", "p13213", False, "**a bonus added after a near miss** (#2101)"),
+        ("ranger", "p851", "p13213", False, "the same with two swings, for one of them"),
+    ):
+        w, me = alone(cls, ref, *([also] if also else []))
+        ai = T._at_once(w, me, ref, sort=frozenset({T.OPEN}) if edge else frozenset())
+        real = struck(w, me, ref, edge)
+        out.that(close(ai, real), f"{say} is in the price", f"AI {ai:.1f}, real {real:.1f}")
+
+    # -- a dealt rogue in a fight, against one enemy it has the edge on and one not
+    # This rogue has no second roll to turn a miss into a hit, so its price goes straight
+    # with its odds.
+    f = story.field_encounter(910012, 5, party=story.Party.of(story.PARTY, 5, seed=910012))
+    w = f.world
+    Encounter(w).start()
+    D.forget()
+    rogue = next(e for e, k in w.each(Powers) if "cf:rogue-scoundrel-f4" in k.known)
+    foe = next(iter(D.foes(w, rogue)))
+    shut = T.expected_vs(w, rogue, "mba", foe)
+    chance = get("mba").hit_chance(w, rogue, foe)
+    w.effects.apply(foe, rogue, When.ENCOUNTER, relations=[(Relation.GRANTS_CA_TO, foe, rogue)])
+    D.forget()
+    wide = T.expected_vs(w, rogue, "mba", foe)
+    now = get("mba").hit_chance(w, rogue, foe)
+    out.that(wide > 1.2 * shut * now / chance,
+             "**a rogue sees more in an enemy it has the edge on** than the better odds",
+             f"{shut:.1f} then {wide:.1f}, odds {chance:.2f} then {now:.2f}")
+    b, m, them = T.board(w, rogue)
+    T.scrub(b, m, them)
+    T._pose_the_sort(b, m, them, frozenset({T.OPEN}))
+    fair = T.row_damage(w, rogue, "mba", sort=frozenset({T.OPEN})) * now / (
+        get("mba").hit_chance(b, m, them) or 1.0)
+    out.that(abs(wide - fair) < 0.01, "and the better odds are counted once, not twice",
+             f"{wide:.2f}, should be {fair:.2f}")
+
+    # -- a feature that pays on the first hit only: every outcome has it, every time
+    w = story.field_encounter(910001, 5, party=story.Party.of(story.PARTY, 5, seed=910001)).world
+    cleric = next(e for e, i in w.each(Ident) if i.ref == "c:cleric")
+    known = w.need(cleric, Powers).known
+    if "f1677" not in known:
+        known.append("f1677")
+    Encounter(w).start()
+    D.forget()
+    b, m, them = T.board(w, cleric)
+    T.scrub(b, m, them)
+    ears = lambda: {e.label for e in b.effects.of(m) if T._listens(e)}  # noqa: E731
+    had = ears()
+    for e in [e for e in b.effects.of(m) if T._listens(e)]:
+        b.effects.end(e, "used")
+    gone = ears()
+    T.scrub(b, m, them)
+    out.that(had and not gone and ears() == had,
+             "a feature used up on the practice board is listening again for the next try",
+             f"{had} {gone} {ears()}")
+    at_hit: list[set[str]] = []
+
+    def use_up(ev: Any) -> None:
+        at_hit.append(ears())
+        for e in [e for e in b.effects.of(m) if T._listens(e)]:
+            b.effects.end(e, "used")
+
+    b.bus.on(Hit, use_up)
+    T._expect(b, m, "mba", them)
+    out.that(len(at_hit) > 1 and all("f1677 trigger" in x for x in at_hit),
+             "and for the next outcome of the same one", f"{at_hit}")
+    for e in [e for e in w.effects.of(cleric) if T._listens(e)]:
+        w.effects.end(e, "used")
+    D.forget()
+    b, m, them = T.board(w, cleric)
+    T.scrub(b, m, them)
+    out.that(not ears(), "**but not one already used up in the fight itself**", f"{ears()}")
 
 
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
@@ -200618,6 +200756,10 @@ DRIVERS = {
         a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
+    ),
+    "a_price_counts_extras": (
+        a_price_counts_what_the_attack_sets_off,
+        "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,
