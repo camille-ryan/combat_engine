@@ -142,7 +142,8 @@ tuning. It said a day gives tuning one number, and learning about 180. What has 
 
 * **No change to the game.** `scripts/nudge.py` plays the night, and `scripts/selfplay.py` already
   takes other settings for one side. It goes from step to step, and stops, by itself.
-* On a commit of master after tonight's push, noted here first.
+* On master 6b5f8e0a, merged into this branch before the first play. The counts of changed choices
+  above are from the master before it (0b238f9a), and were not taken again.
 * **Seeds of its own:** checks from 69,000,000, step 2 from 70,000,000, step 3 from 74,000,000.
 * Kept for later: every day's draws, seed, score, and what the party had left before each fight.
 * Python, numpy and scikit-learn. No local model, no graphics card.
