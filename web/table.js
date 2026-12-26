@@ -1375,7 +1375,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     const p = ray.ray.intersectPlane(floor, new THREE.Vector3());
     const key = p && worldToSquare(p.x, p.z).join();
     const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
-    return actor ? { actor } : null;
+    if (actor) return { actor };
+    // So does the edge round a trap, whose tile is smaller than its square.
+    const thing = overlay.children.map((o) => o.userData.thing)
+      .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
+    return thing ? { thing } : null;
   }
 
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
