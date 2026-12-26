@@ -147,3 +147,34 @@ tuning. It said a day gives tuning one number, and learning about 180. What has 
 * **Seeds of its own:** checks from 69,000,000, step 2 from 70,000,000, step 3 from 74,000,000.
 * Kept for later: every day's draws, seed, score, and what the party had left before each fight.
 * Python, numpy and scikit-learn. No local model, no graphics card.
+
+## What came out, 26 December 2026
+
+**The new settings are not better than today's.** 6,603 pairs, none broke.
+
+* **Step 1, the mistake:** found. 15.2 points worse, give or take 4.8.
+* **Step 2:** double less half, each give or take 1.53. The one that does nothing came out at
+  -0.94, within luck.
+
+| setting | double less half | goes on |
+|---|---|---|
+| `is_power` | +5.78 | doubled |
+| `is_charge` | -5.85 | halved |
+| `hp_swing` | +3.91 | doubled |
+| `threat_conceded` | +3.56 | doubled |
+| `is_action_point` | -1.93 | no |
+| `healing_given` | -1.68 | no |
+| `reach_gained` | -0.87 | no |
+| `reserve_cost` | -0.01 | no |
+
+* **Step 3, those four together against today's: +0.23, give or take 1.84.** The mark was the
+  whole range above 0. Level 1: +0.81 ± 2.98. Level 5: +0.31 ± 3.61. Level 10: -0.44 ± 2.95.
+  Days lost, of 100: 32.0 against 31.8. Dead a day: 1.40 against 1.42.
+
+**What it says:** one end is worse than the other, but today's does as well as the better ends. A
+gain of more than about 2 points from these four, moved this way together, is ruled out.
+
+**What it doesn't say:** whether a smaller step would gain a little, or whether one of the four
+helps and another takes it back. They were only played together.
+
+Mark 6, other monsters, was for a winner, so it is not played. Nothing goes in the game.
