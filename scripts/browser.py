@@ -1389,6 +1389,44 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: cures.count() == 0) and sent == [{"slot": 2, "ref": "x2"}],
                    "and the one pressed is cured", str(sent))
         page.unroute_all(behavior="wait")
+
+        # Somebody who sells answers: what pays for one, and what is left to buy. #2029.
+        sent.clear()
+        sells = [{"who": "the imp", "gp": 100, "purse": 1240, "left": 3, "missing": "",
+                  "heroes": [{"slot": 1, "name": "Bo", "surges": 4}]},
+                 {"who": "the imp", "gp": 100, "purse": 40, "left": 1, "heroes": [],
+                  "missing": "Not enough gold."}, None]
+
+        def asking(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append(route.request.post_data_json)
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            route.fulfill(response=answer, json=answer.json() | {
+                "asking": None, "rests": [{"night": False, "why": ""}],
+                "selling": sells[min(len(sent), 2)]})
+
+        page.route(re.compile(rf"/api/story/{story}(/ask)?$"), asking)
+        page.goto(f"{base}/story.html?story={story}")
+        gold = page.locator("#rests button:visible", has_text="Buy an answer for 100 gold")
+        surge = page.locator("#rests button:visible", has_text="healing surge of Bo")
+        beside = "b => b.nextElementSibling.innerText"
+        check.that(_became(page, lambda: gold.count() == 1 and surge.count() == 1)
+                   and "The imp has 3 more answers" in gold.evaluate(beside)
+                   and "1,240 gold" in gold.evaluate(beside)
+                   and "Bo has 4 left" in surge.evaluate(beside),
+                   "whoever sells answers says what one costs, and who can pay",
+                   page.locator("#rests").inner_text())
+        surge.click()
+        check.that(_became(page, lambda: surge.count() == 0 and gold.count() == 1
+                           and gold.is_disabled())
+                   and gold.evaluate(beside) == "Not enough gold." and sent == [{"slot": 1}],
+                   "a surge pays for one, and what can't be paid says why", str(sent))
+        sent.append({})
+        page.reload()
+        check.that(_became(page, lambda: page.locator("#rests button:visible").count() == 1),
+                   "and once all are sold nothing is offered",
+                   page.locator("#rests").inner_text())
+        page.unroute_all(behavior="wait")
         page.goto(f"{base}/story.html?story={story}")
 
 

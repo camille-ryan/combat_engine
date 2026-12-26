@@ -105999,6 +105999,73 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
                      f"{now['over']} {now['ended']}")
 
 
+def the_page_can_buy_an_answer(out: Result) -> None:
+    """Whoever broke the party's rest sells answers for gold or a healing surge. The page
+    offers it between scenes, to a party somebody plays. #2029."""
+    import json
+    import tempfile
+    from unittest.mock import patch
+
+    from fastapi import HTTPException
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+
+    page = {"id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+        {"id": s, "kind": "roleplay", "exits": [e] if e else []}
+        for s, e in (("a", "b"), ("b", "c"), ("c", ""))],
+        "unquiet": [{"where": ["a"], "events": [{"least": 2, "says": "It grins.", "sells": {
+            "who": "the imp", "gp": 100, "answers": [{"says": f"Fact {n}."} for n in "1234"]}}]}]}
+
+    def refused(slot: int | None) -> tuple[int, str]:
+        try:
+            app.ask_story(story.id, app.Ask(slot=slot))
+        except HTTPException as no:
+            return no.status_code, str(no.detail)
+        return 0, ""
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps(page))
+        story = wire.start(str(path), seed=5, god=True)
+        wire.advance(story)
+        for _ in range(20):
+            if wire.state(story)["asking"] is None:
+                break
+            wire.say(story, "I look around.", "")
+        out.that(wire.state(story)["selling"] is None and refused(None)[0] == 409,
+                 "nobody sells before a rest is broken", f"{refused(None)}")
+        c = story.campaign
+        c.unquiet["0"] = {"selling": {"least": 2, "at": len(c.visited), "told": []}}
+        for sheet in c.party.sheets:
+            sheet.coins, sheet.max_surges, sheet.surges = 30, 8, 2
+        one = wire.state(story)["selling"] or {}
+        out.that((one.get("who"), one.get("gp"), one.get("purse"), one.get("left"))
+                 == ("the imp", 100, 120, 3) and len(one["heroes"]) == 4,
+                 "then the page is told who sells, for what, and who can pay", str(one))
+        first, after = refused(None), wire.state(story)
+        out.that(first == (0, "") and "Fact 1." in str(story.lines[-1:])
+                 and after["selling"]["left"] == 2
+                 and after["selling"]["purse"] == 20 and after["selling"]["missing"],
+                 "gold buys the first, and the story tells it", str(story.lines[-1:]))
+        out.that(refused(None) == (409, after["selling"]["missing"]),
+                 "too little gold is refused in words", str(refused(None)))
+        second = refused(2)
+        # Every one of them bought is written down, and a server started again has it.
+        kept = json.loads(next((Path(tmp) / "open").rglob("*.json")).read_text())
+        out.that(second == (0, "") and [s.surges for s in c.party.sheets] == [2, 2, 1, 2]
+                 and "Fact 2." in json.dumps(kept),
+                 "a hero's surge buys the next, and it is kept", f"{second} {story.lines[-1:]}")
+        c.control = ["ai"] * 4
+        out.that(wire.state(story)["selling"] is None and refused(1)[0] == 409,
+                 "a party nobody plays buys nothing", str(refused(1)))
+        c.control = ["human", "ai", "ai", "ai"]
+        third = refused(0)
+        out.that(third == (0, "") and wire.state(story)["selling"] is None and refused(1)[0] == 409,
+                 "after three there is nobody left to ask", str(refused(1)))
+
+
 def a_death_between_scenes_is_settled(out: Result) -> None:
     """A hero can die of a disease in the night, or of the ritual that cures it. When it is
     the player's last, the story ends there or asks whom they play now, as after a scene.
@@ -198782,6 +198849,10 @@ DRIVERS = {
     "going_on": (
         going_on_twice_plays_one_scene,
         "Continue pressed while a scene is played does nothing (#2163)",
+    ),
+    "ask_page": (
+        the_page_can_buy_an_answer,
+        "an answer can be bought between scenes, for gold or a healing surge (#2029)",
     ),
     "death_between_scenes": (
         a_death_between_scenes_is_settled,

@@ -312,11 +312,25 @@ function cureSays(o) {
   return `${pays} It ${risk}.${o.hurt ? " Rest first: the less hurt, the safer." : ""}`;
 }
 
+/** The ways to pay whoever sells answers: gold, or a healing surge of one of the heroes. #2029. */
+function answerWays({ who, gp, purse, left, missing, heroes }) {
+  const more = `${who[0].toUpperCase()}${who.slice(1)} has ${left} more ${left === 1 ? "answer" : "answers"} to sell, until you move on.`;
+  return [
+    { label: `Buy an answer for ${gp} gold`, slot: null, missing,
+      says: missing || `${more} The party has ${purse.toLocaleString("en")} gold.` },
+    ...heroes.map(({ slot, name, surges }) => ({
+      label: `Pay with a healing surge of ${name}`, slot,
+      says: `${name} has ${surges} left. A night's sleep brings them back.`,
+    })),
+  ];
+}
+
 /** The two rests, between scenes. What one gives, or what stops it, is beside it. After them, any
- * of the dead who were left and can still be brought back, and what the living can be cured of. */
-function drawRests(rests, raisable, ill) {
+ * of the dead who were left and can still be brought back, what the living can be cured of, and
+ * whoever sells answers. */
+function drawRests(rests, raisable, ill, selling) {
   $("rests").hidden = !rests;
-  const now = JSON.stringify([rests, raisable, ill]);
+  const now = JSON.stringify([rests, raisable, ill, selling]);
   if (now === state.rests) return;
   state.rests = now;
   $("rests").replaceChildren(...(rests || []).flatMap(({ night, why }) => {
@@ -359,6 +373,20 @@ function drawRests(rests, raisable, ill) {
     says.className = o.missing ? "rest-why" : o.kills ? "rest-risk" : "rest-gives";
     says.textContent = cureSays(o);
     return [b, says];
+  }), ...(selling ? answerWays(selling) : []).flatMap(({ label, slot, missing, says }) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.disabled = Boolean(missing);
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      state.rests = "";
+      await go("ask", { slot });
+    });
+    const beside = document.createElement("span");
+    beside.className = missing ? "rest-why" : "rest-gives";
+    beside.textContent = says;
+    return [b, beside];
   }));
 }
 
@@ -409,7 +437,7 @@ function draw(st) {
   state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
   drawFinds(st.finds || []);
-  drawRests(st.rests, st.raisable || [], st.ill || []);
+  drawRests(st.rests, st.raisable || [], st.ill || [], st.selling);
   drawShop(st.shop || "", st.shopper || 0, st.for_sale || 0);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);

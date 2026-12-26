@@ -865,6 +865,12 @@ class Cure(BaseModel):
     ref: str
 
 
+class Ask(BaseModel):
+    """Whose healing surge pays for an answer. None is gold."""
+
+    slot: int | None = None
+
+
 class Rest(BaseModel):
     night: bool = False
 
@@ -958,6 +964,17 @@ def cure_story(story_id: str, body: Cure) -> dict:
     made = _story(story_id)
     try:
         story_mode.cure(made, body.slot, body.ref)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
+@app.post("/api/story/{story_id}/ask")
+def ask_story(story_id: str, body: Ask) -> dict:
+    """Buy an answer from whoever sells them. #2029."""
+    made = _story(story_id)
+    try:
+        story_mode.ask(made, body.slot)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return story_mode.state(made)
