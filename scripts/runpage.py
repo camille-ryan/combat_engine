@@ -2,6 +2,7 @@
 """A small live page that shows how a learning run is going. #2257.
 
     uv run --extra train scripts/runpage.py desktop:work/policy-night/logs/nudge.jsonl
+    uv run --extra train scripts/runpage.py desktop:work/half/logs/half.jsonl --night half
     uv run --extra train scripts/runpage.py logs/other.jsonl --pairs 50,500,200
 
 Then open http://127.0.0.1:8780. It only reads: the run's file, once a minute, and only
@@ -35,7 +36,8 @@ import selfplay
 
 TITLES = ("Does the run see a mistake made on purpose?",
           "Which settings are off? All of them tried at once",
-          "The better settings together, against today's")
+          "The better settings together, against today's",
+          "The same four settings moved half as far, against today's")
 #: What each setting decides, in words.
 WORDS = {
     "is_power": "how much any attack counts, before its damage",
@@ -245,7 +247,8 @@ def body(run: Run) -> str:
     count = {s: sum(r["step"] == s for r in rows) for s in nudge.PAIRS}
     at = next((s for s in nudge.PAIRS if count[s] < total(s)), None)
     if end:
-        out.append(f"<p class=big>The run is over.</p><p>It ended after step {end[0]}"
+        out.append(f"<p class=big>The run is over.</p><p>It ended after step"
+                   f" {list(nudge.PAIRS).index(end[0]) + 1}"
                    + (f": {html.escape(end[1])}.</p>" if end[1] else ", the last one.</p>"))
     elif at:
         head, more = "", "The speed is not known yet."
@@ -256,14 +259,15 @@ def body(run: Run) -> str:
             more = f"Done around {clock(now + left * 3600)}. Speed: {speed:.0f} pairs an hour."
             if rest > left:
                 more += f" If every step is played, the run ends around {clock(now + rest * 3600)}."
-        out.append(f"<p class=big>Step {at} of {len(nudge.PAIRS)}{head}</p><p>{more}</p>")
+        out.append(f"<p class=big>Step {list(nudge.PAIRS).index(at) + 1} of {len(nudge.PAIRS)}"
+                   f"{head}</p><p>{more}</p>")
         if now - changed > QUIET:
             out.append("<p class=warn>&#9888; No new pair for"
                        f" {long((now - changed) / 3600)}. The run may have stopped.</p>")
-    for step in nudge.PAIRS:
+    for n, step in enumerate(nudge.PAIRS, 1):
         some = [r for r in rows if r["step"] == step]
         broke, all_ = sum("broke" in r for r in some), total(step)
-        out.append(f"<section><h2>Step {step}. {html.escape(TITLE[step])}</h2>"
+        out.append(f"<section><h2>Step {n}. {html.escape(TITLE[step])}</h2>"
                    f"<progress max={all_} value={min(len(some), all_)}></progress>"
                    f"<p>{len(some):,} of {all_:,} pairs played, {100 * len(some) / all_:.0f}%."
                    f"{f' {broke or None} broke.' if some else ''}</p>")
@@ -326,14 +330,16 @@ def main() -> int:
     ap.add_argument("file", help="the run's pairs: a path, or host:path")
     ap.add_argument("--pairs", help="pairs a level for each step, as 134,1267,800"
                                     " (without it, the sizes in nudge.py)")
+    ap.add_argument("--night", choices=nudge.NIGHTS, default="settings", help="which night")
     ap.add_argument("--title", action="append", default=[], help="a step's title, in order")
     ap.add_argument("--port", type=int, default=8780)
     ap.add_argument("--every", type=int, default=60, help="seconds between reads")
     args = ap.parse_args()
+    nudge.PAIRS = dict(nudge.NIGHTS[args.night])
     if args.pairs:
         nudge.PAIRS = {n: int(p) for n, p in enumerate(args.pairs.split(","), 1)}
-    said = (*args.title, *TITLES[len(args.title):])
-    TITLE.update({s: said[s - 1] if s <= len(said) else "" for s in nudge.PAIRS})
+    TITLE.update({s: TITLES[s - 1] if s <= len(TITLES) else "" for s in nudge.PAIRS})
+    TITLE.update(zip(nudge.PAIRS, args.title, strict=False))
     run = Run(args.file)
 
     class Handler(BaseHTTPRequestHandler):

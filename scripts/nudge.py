@@ -8,6 +8,9 @@ A night in three steps, each only if the one before allows it: a mistake put in 
 purpose, all settings at once, and the ones that went on against today's AI. The plan
 and its pass marks are `plans/20261225-nudge-the-settings.md`; nothing here adds days.
 
+`--night half` is a night of its own, one step: the four settings that went on, moved half
+as far, against today's AI. `plans/20261226-half-a-step-then-the-moment.md`.
+
 **A pair is the same day played twice from the same start.** In step 2 every setting is
 drawn at half or at double, and the second day has each the other way round. So one pair
 says something about all of them.
@@ -41,9 +44,13 @@ SETTINGS = ("is_power", "hp_swing", "is_charge", "healing_given", "is_action_poi
 NOTHING = "nothing at all"
 #: The mistake put in on purpose: ending the turn is worth nearly an attack.
 MISTAKE = {"is_end": 5.0}
-SEEDS = {1: 69_000_000, 2: 70_000_000, 3: 74_000_000}
-#: Pairs a level.
-PAIRS = {1: 134, 2: 1267, 3: 800}
+#: What went on in the settings night, and which way.
+WENT_ON = {"is_power": 1, "hp_swing": 1, "is_charge": -1, "threat_conceded": 1}
+SEEDS = {1: 69_000_000, 2: 70_000_000, 3: 74_000_000, 4: 76_000_000}
+#: Pairs a level for each step of a night.
+NIGHTS = {"settings": {1: 134, 2: 1267, 3: 800}, "half": {4: 1200}}
+#: Those of the night that is played or read.
+PAIRS = dict(NIGHTS["settings"])
 #: More broken pairs than this, of 100, and the night stops.
 BROKEN = 1.0
 #: How far the setting that does nothing may be off, in errors: luck does it 1 time in 100.
@@ -61,6 +68,24 @@ def draws(level: int, seed: int) -> dict[str, int]:
 def nudged(draw: dict[str, int], way: int) -> dict[str, float]:
     today = selfplay._weights("")
     return {k: today[k] * 2.0 ** (way * draw[k]) for k in SETTINGS}
+
+
+def halfway() -> dict[str, float]:
+    """Half of a doubling, or of a halving, for the four that went on."""
+    today = selfplay._weights("")
+    return {k: today[k] * 2.0 ** (way / 2) for k, way in WENT_ON.items()}
+
+
+def first(step: int, draw: dict[str, int], better: dict[str, float]) -> dict[str, float]:
+    """What the first day of a pair changes. Nothing found in step 2 is today's AI."""
+    if step == 1:
+        return MISTAKE
+    if step == 2:
+        return nudged(draw, 1)
+    if step == 4:
+        return halfway()
+    today = selfplay._weights("")
+    return better or {k: today[k] for k in SETTINGS}
 
 
 def day(level: int, seed: int, changes: dict[str, float]) -> dict:
@@ -186,7 +211,7 @@ def show(rows: list[dict]) -> None:
                   f" 100, dead {sum(d['dead'] for d in days) / len(days):.2f} a day, at the round"
                   f" limit {sum(d['stalled'] for d in days)}, seconds a turn"
                   f" {sum(d['turn'] for d in days) / len(days):.3f}")
-        if step == 3:
+        if step >= 3:
             print("  **better**" if mid - off > 0 else "  **not shown to be better**")
 
 
@@ -226,7 +251,10 @@ def main() -> int:
     ap.add_argument("--read", action="store_true")
     ap.add_argument("--trial", type=int, default=0, metavar="N",
                     help="only N pairs of each step a level, from other seeds, no scores shown")
+    ap.add_argument("--night", choices=NIGHTS, default="settings", help="which night")
     args = ap.parse_args()
+    PAIRS.clear()
+    PAIRS.update(NIGHTS[args.night])
     rows = load(args.out)
     if args.read:
         show(rows)
@@ -237,7 +265,6 @@ def main() -> int:
     if args.out.exists() and not args.out.read_bytes().endswith(b"\n"):
         with args.out.open("a") as f:
             f.write("\n")
-    today = selfplay._weights("")
     pool = multiprocessing.get_context("spawn").Pool(args.jobs, maxtasksperchild=8)
     with pool, args.out.open("a") as f:
         for step in PAIRS:
@@ -253,9 +280,7 @@ def main() -> int:
                     if (level, seed) in done:
                         continue
                     draw = draws(level, seed) if step == 2 else {}
-                    one = (MISTAKE if step == 1 else nudged(draw, 1) if step == 2
-                           else better or {k: today[k] for k in SETTINGS})
-                    jobs.append((step, level, seed, one,
+                    jobs.append((step, level, seed, first(step, draw, better),
                                  nudged(draw, -1) if step == 2 else {}, draw))
             print(time.strftime("%H:%M"), f"step {step}: {len(jobs)} pairs to play", flush=True)
             for n, row in enumerate(pool.imap_unordered(pair, jobs), 1):
