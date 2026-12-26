@@ -105,13 +105,13 @@ def buy(campaign: Campaign, module: Module, slot: int | None = None) -> list[Lin
         if one["missing"]:
             raise ValueError(one["missing"])
         raising.pay(campaign, sells.gp)
-        paid = f"{sells.gp} gold is gone before your eyes."
+        paid = f"{sells.gp} gold vanishes from your purses."
     else:
         hero = next((h for h in one["heroes"] if h["slot"] == slot), None)
         if hero is None:
             raise ValueError("This hero has no healing surge to give.")
         campaign.party.sheets[slot].surges = hero["surges"] - 1
-        paid = f"Something sucks the life out of {hero['name']}, who loses a healing surge."
+        paid = f"{hero['name']} pays, turns pale, and loses a healing surge."
     at = sells.left(on["told"], campaign.visited)[0]
     on["told"].append(at)
     says = sells.answers[at].says
