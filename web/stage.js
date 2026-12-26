@@ -10,7 +10,7 @@
  */
 
 import * as anim from "./anim.js";
-import { actorsById, withNames } from "./board.js";
+import { actorsById, showReach, withNames } from "./board.js";
 import { openLooks } from "./looks.js";
 import { creatureCard, hideCard, moveCard, showCard, thingCard, zoneCard } from "./card.js";
 
@@ -61,6 +61,7 @@ export function createStage({ onSwitch, onPoint, onPick, onLook = () => {}, onFa
         if (now && now === over) moveCard(ev);
         else if (now) showCard(hoverCard(found), ev);
         else hideCard();
+        if (now !== over) showReach(found && found.thing);
         over = now;
       },
     });

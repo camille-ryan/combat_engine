@@ -255,7 +255,9 @@ export function thingCard(thing) {
   card.appendChild(div("card-kind", thing.kind === "trap"
     ? (thing.sprung ? "trap — sprung" : "trap — spotted, not yet sprung")
     : thing.kind));
-  card.appendChild(div("card-lead", `${(thing.squares || []).length} squares`));
+  const wide = (thing.squares || []).length;
+  card.appendChild(div("card-lead", `${wide} square${wide === 1 ? "" : "s"}`));
+  if (thing.does) card.appendChild(div("card-does", thing.does));
   return card;
 }
 

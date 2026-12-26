@@ -1389,6 +1389,44 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: cures.count() == 0) and sent == [{"slot": 2, "ref": "x2"}],
                    "and the one pressed is cured", str(sent))
         page.unroute_all(behavior="wait")
+
+        # Somebody who sells answers: what pays for one, and what is left to buy. #2029.
+        sent.clear()
+        sells = [{"who": "the imp", "gp": 100, "purse": 1240, "left": 3, "missing": "",
+                  "heroes": [{"slot": 1, "name": "Bo", "surges": 4}]},
+                 {"who": "the imp", "gp": 100, "purse": 40, "left": 1, "heroes": [],
+                  "missing": "Not enough gold."}, None]
+
+        def asking(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append(route.request.post_data_json)
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            route.fulfill(response=answer, json=answer.json() | {
+                "asking": None, "rests": [{"night": False, "why": ""}],
+                "selling": sells[min(len(sent), 2)]})
+
+        page.route(re.compile(rf"/api/story/{story}(/ask)?$"), asking)
+        page.goto(f"{base}/story.html?story={story}")
+        gold = page.locator("#rests button:visible", has_text="Buy an answer for 100 gold")
+        surge = page.locator("#rests button:visible", has_text="healing surge of Bo")
+        beside = "b => b.nextElementSibling.innerText"
+        check.that(_became(page, lambda: gold.count() == 1 and surge.count() == 1)
+                   and "The imp has 3 more answers" in gold.evaluate(beside)
+                   and "1,240 gold" in gold.evaluate(beside)
+                   and "Bo has 4 left" in surge.evaluate(beside),
+                   "whoever sells answers says what one costs, and who can pay",
+                   page.locator("#rests").inner_text())
+        surge.click()
+        check.that(_became(page, lambda: surge.count() == 0 and gold.count() == 1
+                           and gold.is_disabled())
+                   and gold.evaluate(beside) == "Not enough gold." and sent == [{"slot": 1}],
+                   "a surge pays for one, and what can't be paid says why", str(sent))
+        sent.append({})
+        page.reload()
+        check.that(_became(page, lambda: page.locator("#rests button:visible").count() == 1),
+                   "and once all are sold nothing is offered",
+                   page.locator("#rests").inner_text())
+        page.unroute_all(behavior="wait")
         page.goto(f"{base}/story.html?story={story}")
 
 
@@ -3253,7 +3291,7 @@ def _check_animation(page, check: Checks) -> None:  # noqa: ANN001
 ANIM_SEED = 4
 #: Its opening turn throws two damage dice for one blow, which a fight of single dice
 #: cannot show going wrong.
-DICE_SEED = 14
+DICE_SEED = 41
 #: A trap goes off in its first turns: an attack with no mini behind it.
 SPRUNG_SEED = 2
 
@@ -3746,6 +3784,16 @@ def _check_things(page, check: Checks, state: dict | None) -> None:  # noqa: ANN
         "hovering it says what it is",
         f"card read: {card.inner_text()[:60]!r}",
     )
+    lit = page.locator("#highlights > .hl-reach")
+    check.that(
+        bool(trap["covers"]) and trap["does"] in card.inner_text()
+        and _became(page, lambda: lit.count() == len(trap["covers"])),
+        f"it says what it does, and lights the {len(trap['covers'])} squares not safe to be on",
+        f"{lit.count()} lit; card read: {card.inner_text()[:200]!r}",
+    )
+    page.mouse.move(2, 2)
+    check.that(_became(page, lambda: lit.count() == 0),
+               "and they go out when the pointer leaves it", f"{lit.count()} still lit")
 
 
 def _check_enumerated_move(page, check: Checks) -> None:  # noqa: ANN001
@@ -3873,7 +3921,7 @@ AIMLESS_SEED = 7
 #: is laid at all is a coin toss and whether it is *noticed* depends on the
 #: party's Wisdom -- two draws deep, so an unpinned run would check this on
 #: maybe one board in six.
-TRAP_SEED = 24
+TRAP_SEED = 33
 
 #: A fight that opens with a wall hiding somebody and with somebody under a condition.
 #: Another wall has somebody just out of its cover, and must stay solid.
@@ -4878,12 +4926,16 @@ def _check_skip(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
         [...document.querySelectorAll("#log .narration")].map(n => n.innerText)]""")
     if seen:
         skip.click()
-    # Asked for by the check itself, since the page's own answer comes down the stream.
-    now = page.evaluate("id => fetch(`/api/encounter/${id}`).then(r => r.json())", served[-1]["id"])
-    there = {a["id"]: _middle(a) for a in now["actors"]}
-    check.that(_became(page, lambda: _where(page) == there and "playing" not in _table(page)
+    # Asked for by the check itself, since the page's own answer comes down the stream. Each
+    # time anew: a foe may still be making up its mind when the first one is given.
+    def there() -> dict:
+        now = page.evaluate("id => fetch(`/api/encounter/${id}`).then(r => r.json())",
+                            served[-1]["id"])
+        return {a["id"]: _middle(a) for a in now["actors"]}
+    check.that(_became(page, lambda: _where(page) == there() and "playing" not in _table(page)
                        and skip.is_hidden(), timeout=3000),
-               "Skip ahead puts everybody where the server has them", f"{_where(page)} vs {there}")
+               "Skip ahead puts everybody where the server has them",
+               f"{_where(page)} vs {there()}")
     check.that(_became(page, lambda: page.locator(
         "#bar:not(.busy) .bar-end:enabled, #bar:not(.busy) .bar-prompt").count() > 0,
         timeout=3000), "and hands the turn back, with buttons that work",
@@ -4896,7 +4948,7 @@ def _check_skip(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
         from.addEventListener("narration", e => {
             all.push(JSON.parse(e.data).text);
             clearTimeout(quiet); quiet = setTimeout(end, 700); });
-    })""", now["id"])
+    })""", served[-1]["id"])
     def turns(all_: list[str]) -> list[str]:
         return [n.split("'s turn")[0] for n in all_ if n.split(",")[0].endswith("'s turn")]
 
@@ -4909,6 +4961,23 @@ def _check_skip(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
                "and once it is skipped to, has every line, in order",
                f"{lines.count()} of {len(told)}")
     pace(was)
+
+
+def _check_trap_lit(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """Pointing at a trap on the 3D table lights where it hits, and no longer after."""
+    _restart(page, TRAP_SEED, served)
+    trap = next((t for t in served[-1]["board"]["things"] if t["kind"] == "trap"), None)
+    if not trap:
+        check.skip("pointing at a trap on the 3D table lights where it hits", "no trap here")
+        return
+    found = _point_until(page, {",".join(map(str, sq)) for sq in trap["squares"]})
+    want = f"hl-reach:{len(trap['covers'])}"
+    check.that(bool(found) and _became(page, lambda: want in _table(page).get("lit", "")),
+               "pointing at a trap on the 3D table lights where it hits",
+               f"{found}: {_table(page).get('lit')!r}, not {want}")
+    page.mouse.move(2, 2)
+    check.that(_became(page, lambda: "hl-reach" not in _table(page).get("lit", "")),
+               "and no longer once the pointer leaves it", str(_table(page).get("lit")))
 
 
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
@@ -5099,6 +5168,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
 
     _check_looks(page, check, served)
     _check_counters(page, check, served)
+    _check_trap_lit(page, check, served)
 
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
     # is the claim: a mini seen on a square it neither started nor finished on.

@@ -601,6 +601,12 @@ main {
   background: rgba(255, 45, 45, 0.55);
   box-shadow: inset 0 0 0 2px var(--hit);
 }
+/* Where a trap can hit, while it is pointed at. */
+.hl-reach {
+  background: rgba(255, 138, 60, 0.34);
+  outline: 1px solid #ff8a3c;
+}
+
 .hl-path {
   background: rgba(94, 169, 255, 0.22);
   box-shadow: inset 0 0 0 1px var(--path);

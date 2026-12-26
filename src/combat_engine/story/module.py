@@ -4547,7 +4547,9 @@ def parse(raw: dict, path: Path) -> Module:
         d for i, r in enumerate(raw.get("deadlines", ()) or ())
         if (d := read_deadline(r, f"deadline {i + 1}", scenes, problems)))
     broken = [e.scene for t in unquiet for e in t.events if e.scene]
-    for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after))}:
+    for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after)),
+                  *(a.before for t in unquiet for e in t.events if e.sells
+                    for a in e.sells.answers if a.before)}:
         if named not in scenes:
             problems.append(f"unquiet: {named!r} is not a scene")
         elif named in broken and scenes[named].exits:

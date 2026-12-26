@@ -64,6 +64,7 @@ from combat_engine.story import (
     tavern,
     wear,
 )
+from combat_engine.story import asked as asked_mod
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import cure as cure_mod
@@ -781,6 +782,22 @@ def cure(story: Story, slot: int, ref: str) -> None:
     story.gate.run(body)
 
 
+def selling(story: Story) -> dict[str, Any] | None:
+    """Who sells the party an answer, for what, and who can pay it. #2029."""
+    if rests(story) is None or not _playing(story.campaign):
+        return None
+    return asked_mod.offers(story.campaign, story.module)
+
+
+def ask(story: Story, slot: int | None) -> None:
+    """An answer bought: for gold, or for a healing surge of the hero in `slot`."""
+    if selling(story) is None:
+        raise ValueError("There is nobody here to ask.")
+    for line in asked_mod.buy(story.campaign, story.module, slot):
+        story.seen(line, story.campaign.scene or "")
+    keep(story)
+
+
 #: What each place is called, and what is said of an empty one. #2156.
 _WORN = {"weapon": "Weapon", "implement": "Implement", "armor": "Armor", "neck": "Neck",
          "arms": "Arms or shield", "head": "Head", "hands": "Hands", "feet": "Feet",
@@ -1281,6 +1298,7 @@ def state(story: Story) -> dict[str, Any]:
         "dressing": dressing(story),
         "raisable": raisable(story),
         "ill": ill(story),
+        "selling": selling(story),
         "shop": shopping(story),
         "for_sale": len(story.campaign.consigned) if dressing(story) else 0,
         "shopper": next(iter(_shoppers(story)), 0),

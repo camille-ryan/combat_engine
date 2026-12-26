@@ -59,6 +59,7 @@ const TONES = {
   "mv-answer": { colour: "#4b8dff", fill: 0.42, lift: 0.05, pick: true },
   "hl-affected": { colour: "#ff5a5a", fill: 0.36, lift: 0.056, pick: true },
   "hl-target": { colour: "#ffd23f", fill: 0.6, lift: 0.059, pick: true },
+  "hl-reach": { colour: "#ff8a3c", fill: 0.34, lift: 0.054 },
   "hl-path": { colour: "#4aa3ff", fill: 0.5, lift: 0.062 },
   "hl-origin": { colour: "#ffd75e", fill: 0.15, lift: 0.062 },
   "hl-hit": { colour: "#ff2020", fill: 0.62, lift: 0.068 },
@@ -1374,7 +1375,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     const p = ray.ray.intersectPlane(floor, new THREE.Vector3());
     const key = p && worldToSquare(p.x, p.z).join();
     const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
-    return actor ? { actor } : null;
+    if (actor) return { actor };
+    // So does the edge round a trap, whose tile is smaller than its square.
+    const thing = overlay.children.map((o) => o.userData.thing)
+      .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
+    return thing ? { thing } : null;
   }
 
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);

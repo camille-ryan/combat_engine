@@ -28,6 +28,7 @@ from combat_engine.engine import (
     Stats,
     Team,
     get,
+    traps,
     usable,
 )
 from combat_engine.engine.actions import legal
@@ -42,6 +43,8 @@ from combat_engine.engine.dsl import (
 )
 from combat_engine.engine.durations import When
 from combat_engine.engine.events import (
+    ActionSpent,
+    AttackRolled,
     ConditionApplied,
     Died,
     Dropped,
@@ -274,10 +277,16 @@ def _things(session: Session) -> list[dto.ThingDTO]:
         if not (trap.sprung or _noticed(world, trap)):
             continue
         pos = world.get(eid, Position)
+        awake = world.get(eid, Initiative) is not None
         out.append(dto.ThingDTO(
             id=wire.thing(eid), kind="trap",
             squares=sorted(pos.squares) if pos else [],
             label=wire.power(trap.ref), sprung=trap.sprung,
+            does=dangers.trap(trap, awake, world.round),
+            # One that is spent or turned off hits nobody.
+            covers=[] if trap.disabled or (trap.sprung and not awake)
+            else sorted((traps.plate if dangers.only_who_woke_it(trap)
+                         else traps.covers)(world, eid)),
         ))
     for eid, prop in world.each(Scenery):
         pos = world.get(eid, Position)
@@ -945,7 +954,8 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
 
     by_ref: dict[str, list[int]] = {}
     for i, action in enumerate(options):
-        if action.ref:
+        # A charge carries the ref of the swing it ends with, and is not a way to use it.
+        if action.ref and action.kind == "power":
             by_ref.setdefault(action.ref, []).append(i)
 
     # The same order `session.roster_refs` produces, because the page sends
@@ -972,6 +982,10 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
             why = _stopped(session, actor)
         elif why == "expended":
             why = "already used today" if p.usage is Usage.DAILY else "already used this fight"
+        elif why == "cannot be used right now":
+            why = _barred(session, actor, ref)
+        elif why == "requirement not met" and ref == RANGED:
+            why = "needs a ranged or thrown weapon in hand"
         elif ok and p.out_of_combat:
             why = "not for use in a fight"
         elif ok and (p.trigger or p.triggers) and not p.also_chosen:
@@ -1148,6 +1162,21 @@ def _stopped(session: Session, actor: int) -> str:
     return f"you are {' and '.join(words)}" if words else "cannot act"
 
 
+def _barred(session: Session, actor: int, ref: str) -> str:
+    """What has taken a power away. For good, or for how long, is not known here."""
+    world = session.world
+    known = world.get(actor, Powers)
+    by = next((e for e in world.effects.of(actor)
+               if e.by and e.label == f"{e.by} forbids {ref}"), None)
+    if by is None or by.by == ref or (known is not None and ref in known.spent_out):
+        return "already used"
+    if by.source == actor and by.by.startswith("cf:"):
+        return "given up for another class feature"
+    if by.source == actor and by.by.startswith("f"):
+        return f"given up for {session.wire.power(by.by)}"
+    return f"{session.wire.power(by.by)} stops it for now"
+
+
 def _stuck(session: Session, actor: int) -> str:
     """Which condition keeps somebody where they are, and what to do about lying down."""
     from combat_engine.engine.conditions import rules
@@ -1300,6 +1329,13 @@ def _asks(session: Session, q: Any) -> str:
         return f"Which weapon for {session.wire.power(q.prompt)}?"
     if q.kind == "trigger":
         return _triggered(session, q)
+    if q.kind == "may" and q.prompt == "mark it":
+        # Asked as the roll lands, so the last one this hero made is the one it is about.
+        foe = next((e.target for e in reversed(session.world.bus.log)
+                    if isinstance(e, AttackRolled) and e.attacker == q.chooser), None)
+        if foe is not None:
+            return (f"Mark {_name(session, foe)}? It is then worse at hitting anybody but"
+                    f" {_name(session, q.chooser)}.")
     said = session.wire.in_text(q.prompt)
     # "spend a healing surge" alone reads as an order.
     ends = "?" if q.kind == "may" and said[-1:] not in "?.!" else ""
@@ -1496,8 +1532,13 @@ def _wire_value(wire: Wire, key: str, value):  # noqa: ANN001, ANN202
 #: Events that begin a new sentence. Everything after one, up to the next,
 #: is part of the same thing happening.
 SPAN_STARTS = {
-    "RoundStart", "TurnStart", "PowerUsed", "MoveStart", "OpportunityWindow",
+    "RoundStart", "TurnStart", "PowerUsed", "MoveStart",
 }  # fmt: skip
+
+
+def _opening(event: Event) -> bool:
+    """Whether somebody is about to strike at an opening. Spent just before the blow."""
+    return isinstance(event, ActionSpent) and event.cost is ActionType.OPPORTUNITY
 
 
 #: Somebody's power, as (who, which).
@@ -1517,6 +1558,8 @@ class Telling:
         #: The powers begun and not over, the innermost last.
         self._open: list[Whose] = []
         self._over = False
+        #: The blows among them struck at an opening. A walk goes on after one.
+        self._blows: list[Whose] = []
         #: The power the sentence in hand goes on with, when it does not begin with one.
         self._within: Whose | None = None
 
@@ -1527,20 +1570,29 @@ class Telling:
 
     def add(self, event: Event) -> tuple[list[Event], Whose | None]:
         """Take the next event. Returns the sentence it ends, empty if it ends none."""
-        starts = event.kind in SPAN_STARTS
+        # What is spent on an opening begins the sentence, and the blow goes on with it.
+        blow = isinstance(event, PowerUsed) and bool(self._span) and _opening(
+            self._span[0]) and not any(isinstance(e, PowerUsed) for e in self._span)
+        starts = _opening(event) or (event.kind in SPAN_STARTS and not blow)
         done = self.close() if starts or self._over else ([], None)
         if event.kind == "TurnStart":
             self._open.clear()  # one that never said it was over
+            self._blows.clear()
         if not self._span:
             self._within = self._open[-1] if self._open and not starts else None
         self._over = False
         self._span.append(event)
         if isinstance(event, PowerUsed):
             self._open.append((event.actor, event.power))
+            if blow:
+                self._blows.append(self._open[-1])
         elif isinstance(event, PowerResolved) and (event.actor, event.power) in self._open:
             while self._open.pop() != (event.actor, event.power):
                 pass
             self._over = bool(self._open)
+            if (event.actor, event.power) in self._blows:
+                self._blows.remove((event.actor, event.power))
+                self._over = True
         return done
 
 
@@ -1575,7 +1627,10 @@ def _moved(d: dict) -> str:
 
 #: A class's edge over everybody who has not acted yet. It ends for each as they
 #: act, a line for every creature in the fight, and nobody was told it began.
-_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]")
+#: And what lasts only for this turn is over with it, or as soon as it has been of use.
+_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]|, end of this turn\]$")
+#: What damage that comes back every turn is called, in `DamageApplied.detail`.
+_ONGOING = re.compile(r", ongoing \d+ (\w+)\]$")
 
 
 _WHENS = "|".join(re.escape(w.value) for w in When)
@@ -1599,7 +1654,9 @@ def _effect_name(session: Session, what: str) -> str:
     if label.replace("-", "").isalpha():
         # It can be several words, up to how long the effect lasts.
         words = re.match(rf"e\d+\[(.+?), (?:{_WHENS})\b", what)
-        return wire.in_text(words[1] if words else label).replace("-", " ")
+        # A second wind helps four defences, and is one thing.
+        said = re.sub(r" \w+[+-]\d+$", "", words[1]) if words else label
+        return wire.in_text(said).replace("-", " ")
     return wire.power(label)
 
 
@@ -1620,7 +1677,9 @@ def _idle_trait(events: list[Event]) -> bool:
     if p is None or p.action is not ActionType.NONE:
         return False
     kinds = {e.kind for e in events}
-    return not (p.trigger or p.triggers) or ("PowerResolved" in kinds and kinds <= _IDLE)
+    # Something set it off only when it says what did.
+    set_off = (p.trigger or p.triggers) and events[0].wire().get("trigger")
+    return not set_off or ("PowerResolved" in kinds and kinds <= _IDLE)
 
 
 def _name(session: Session, eid: int | None) -> str:
@@ -1690,7 +1749,16 @@ def narrate_span(session: Session, events: list[Event],
             continue  # a push on what can't be moved: it did not happen
         if kind == "PowerUsed":
             if not _idle_trait(events):
-                lines.append(f"{_name(session, d['actor'])} uses {wire.power(d['power'])}")
+                row = get(d["power"])
+                how = "" if not _opening(events[0]) else (
+                    " as an opportunity attack" if row is not None and row.attack
+                    else " as an opportunity action")
+                lines.append(f"{_name(session, d['actor'])} uses {wire.power(d['power'])}{how}")
+        elif kind == "Boosted" and d["amount"]:
+            lines.append(f"{_whose(session, d['rolled_by'])} roll goes "
+                         f"{'up' if d['amount'] > 0 else 'down'} by {abs(d['amount'])}")
+        elif kind == "Rerolled" and d["roll"] in ("attack", "save"):
+            lines.append(f"{_name(session, d['actor'])} rolls again: {d['new']}")
         elif kind == "TrapSprung":
             lines.append(f"{_name(session, d['trap'])} goes off")
         elif kind == "AttackRolled":
@@ -1710,8 +1778,12 @@ def narrate_span(session: Session, events: list[Event],
             damage[d["target"]] = damage.get(d["target"], 0) + d["amount"]
             less.setdefault(d["target"], []).append(_less(d))
             floor = d.get("detail", "")
-            by.setdefault(d["target"], set()).add(floor if floor in session.dangers else "")
-        elif kind in ("Healed", "TempHP") and d["amount"]:
+            if (lasting := _ONGOING.search(floor)) is not None:
+                floor = f"ongoing {'damage' if lasting[1] == 'untyped' else lasting[1]}"
+            elif floor not in session.dangers:
+                floor = ""
+            by.setdefault(d["target"], set()).add(floor)
+        elif kind in ("Healed", "TempHP") and d["amount"] and not d.get("swallowed"):
             verb = "heals" if kind == "Healed" else "gains"
             what = "" if kind == "Healed" else f" temporary hit {_points(d['amount'])}"
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
@@ -1751,11 +1823,6 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
             lines.append(f"{_whose(session, d['actor'])} turn")
-        elif kind == "OpportunityWindow":
-            lines.append(
-                f"{_name(session, d['actor'])} gets an opportunity attack on "
-                f"{_name(session, d['provoker'])}"
-            )
         # Everything ends with the fight. Told, it buries the last blow.
         elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
               and not _SLOW.search(d["what"])):
