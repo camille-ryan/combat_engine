@@ -661,10 +661,10 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     damaged by the act of measuring it. `engine/threat.py` is the caller that
     gets this right, on a scratch board.
     """
-    from .components import Budget, Health, Position, Powers
-    from .dsl import get
-    from .events import DamageApplied
-    from .movement import place
+    from combat_engine.engine.components import Budget, Health, Position, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.movement import place
 
     row = get(ref)
     if row is None or row.body is None:

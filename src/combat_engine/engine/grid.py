@@ -562,9 +562,9 @@ class Grid:
         best = 0
         for a in _corners(src):
             clear = sum(1 for b in _corners(dst) if not _stopped(_trace(a, b), obstacles))
+            if clear == 4:
+                return Cover.NONE
             best = max(best, clear)
-        if best == 4:
-            return Cover.NONE
         if best == 0:
             return Cover.SUPERIOR
         return Cover.PARTIAL

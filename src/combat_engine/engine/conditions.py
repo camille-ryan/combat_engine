@@ -262,7 +262,7 @@ def rules_for(world: Any, eid: int, c: Condition) -> Rules:
     is every creature almost always -- this is on the path of every speed
     and every attack. #508.
     """
-    from .components import Conditions
+    from combat_engine.engine.components import Conditions
 
     base = RULES.get(c, NOTHING)
     held = world.get(eid, Conditions)
