@@ -44,7 +44,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.strikers import pay_extra
-from combat_engine.content.items.weapon import by_this, with_this
+from combat_engine.content.items.weapon import _is_it, by_this, with_this
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -123,7 +123,7 @@ from combat_engine.engine.basic import RANGED
 #: rather than approximated off a single `Miss`.
 from combat_engine.engine.events import Boosted, DamageRolled, PowerResolved
 from combat_engine.engine.query import shaped
-from combat_engine.engine.resolve import retract_miss
+from combat_engine.engine.resolve import _implement_for, retract_miss
 
 ITEM = "item"
 
@@ -609,10 +609,11 @@ def i3050p1(c: Cast) -> None:
     """Two power bonuses do not add and the larger wins, which is exactly
     what the printed "or" means where both halves are true."""
     if c.terrain("aquatic"):
-        c.bonus("attack", 2, kind="power", on=c.me, until=When.EONT, once=True)
+        c.bonus("attack", 2, kind="power", on=c.me, until=When.EONT, once=True,
+                when=with_this(c))
     c.bonus(
         "attack", 5, kind="power", on=c.me, until=When.EONT, once=True,
-        when=_against(c, "water", "aquatic"),
+        when=with_this(c, _against(c, "water", "aquatic")),
     )
 
 
@@ -847,7 +848,7 @@ def i3411x1(c: Cast) -> None:
     it; whoever lands the record should close both groups."""
 
     def hurt(ev: DamageApplied) -> None:
-        if ev.source == c.me and ev.target != c.me:
+        if by_this("i3411x1")(c.world, c.me, ev) and ev.target != c.me:
             c.no_healing(on=ev.target, until=When.EOTNT)
 
     c.watch(DamageApplied, hurt, until=When.ENCOUNTER)
@@ -976,7 +977,7 @@ def i460x1(c: Cast) -> None:
     the card means -- not when the property was armed."""
     c.bonus(
         "damage", 1, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: c.points() >= 1,
+        when=with_this(c, lambda ctx: c.points() >= 1),
     )
 
 
@@ -990,7 +991,7 @@ def i460x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you hit with this weapon",
-    on=Trigger(Hit, by_me, "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i556p1"), "you hit with this weapon"),
 )
 def i556p1(c: Cast) -> None:
     """"Save ends both" is one effect with the ongoing damage hung on it,
@@ -1041,7 +1042,7 @@ def i678p1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.FEAR],
     trigger="you reduce an enemy to 0 hit points with this weapon",
-    on=Trigger(Dropped, by_me, "you drop an enemy with this weapon"),
+    on=Trigger(Dropped, by_this("i692p1"), "you drop an enemy with this weapon"),
 )
 def i692p1(c: Cast) -> None:
     comp = c.companion()
@@ -1418,7 +1419,7 @@ def i1419p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit with this weapon",
-    on=Trigger(Hit, by_me, "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i1419p2"), "you hit with this weapon"),
 )
 def i1419p2(c: Cast) -> None:
     """Out of sight, unable to act and untargetable is `Condition.REMOVED`
@@ -1767,7 +1768,7 @@ def i1880x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with a melee attack using this weapon",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack"),
+    on=Trigger(Hit, both(by_this("i1880p1"), by_melee), "you hit with a melee attack"),
 )
 def i1880p1(c: Cast) -> None:
     """Dazed **and** barred from polymorph powers, on the one save the card
@@ -1812,7 +1813,7 @@ def i2459x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2459p1"), "you hit with the weapon"),
 )
 def i2459p1(c: Cast) -> None:
     """"Reverts to its natural form **and** cannot use powers that have the
@@ -1917,7 +1918,7 @@ def i2516x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.THUNDER],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2516p1"), "you hit with the weapon"),
 )
 def i2516p1(c: Cast) -> None:
     """A separate packet of thunder damage, so it carries its own type --
@@ -2001,7 +2002,7 @@ def i2552x1(c: Cast) -> None:
     trigger="you hit an enemy with a charm power using this weapon",
     on=Trigger(
         Hit,
-        both(by_me, by_keyword(Keyword.CHARM), _by_class("bard")),
+        both(by_this("i2552p1"), by_keyword(Keyword.CHARM), _by_class("bard")),
         "you hit with a bard charm power",
     ),
 )
@@ -2097,7 +2098,7 @@ def i2964x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING, Keyword.NECROTIC],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2964p1"), "you hit with the weapon"),
 )
 def i2964p1(c: Cast) -> None:
     """The die is rolled once and spent twice, because "an equal amount" is
@@ -2263,7 +2264,7 @@ def i3429x1(c: Cast) -> None:
     flag = _once_a_turn(c)
 
     def zap(ev: Hit) -> None:
-        if ev.attacker != c.me or flag["spent"]:
+        if not by_this("i3429x1")(c.world, c.me, ev) or flag["spent"]:
             return
         p = get(ev.power)
         if p is None or not ({Keyword.LIGHTNING, Keyword.THUNDER} & set(p.keywords)):
@@ -2315,7 +2316,7 @@ def i3429p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.RADIANT],
     trigger="you hit a creature with a melee attack using this weapon",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack"),
+    on=Trigger(Hit, both(by_this("i3450p1"), by_melee), "you hit with a melee attack"),
 )
 def i3450p1(c: Cast) -> None:
     c.damage("1d6", dtype=DamageType.RADIANT)
@@ -2389,7 +2390,9 @@ def i690x1(c: Cast) -> None:
     about one creature."""
 
     def whiffed(ev: PowerResolved) -> None:
-        if not _all_missed(c.world, c.me, ev):
+        if not _all_missed(c.world, c.me, ev) or not _is_it(
+                c.world, c.me, c._my_item, ev.rolls[0].weapon,
+                _implement_for(c.world, c.me, ev.power)):
             return
         c.flat(5, on=c.me)
         c.bonus("damage", 0, dice="2d6", on=c.me, until=When.EONT, once=True)
@@ -2439,7 +2442,7 @@ def i968x1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     trigger="you hit with a ranged weapon attack using this weapon",
-    on=Trigger(Hit, both(by_me, by_ranged), "you hit with a ranged attack"),
+    on=Trigger(Hit, both(by_this("i968p1"), by_ranged), "you hit with a ranged attack"),
 )
 def i968p1(c: Cast) -> None:
     foe = c.target
@@ -2537,7 +2540,7 @@ def i991p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with a melee weapon attack using this weapon",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack"),
+    on=Trigger(Hit, both(by_this("i1051p1"), by_melee), "you hit with a melee attack"),
 )
 def i1051p1(c: Cast) -> None:
     """It *is* on the `Hit`. `resolve.attack` hangs `action_point` on the
@@ -2947,7 +2950,7 @@ def i2405x1(c: Cast) -> None:
     flag = _once_a_turn(c)
 
     def burn(ev: Hit) -> None:
-        if ev.attacker != c.me or flag["spent"]:
+        if not by_this("i2405x1")(c.world, c.me, ev) or flag["spent"]:
             return
         flag["spent"] = True
         c.damage("1d6", dtype=DamageType.FIRE, on=ev.target)
@@ -3091,7 +3094,7 @@ def i2730p1(c: Cast) -> None:
 )
 def i3001x1(c: Cast) -> None:
     def felled(ev: Dropped) -> None:
-        if ev.source == c.me:
+        if by_this("i3001x1")(c.world, c.me, ev):
             c.temp_hp(5, on=c.me)
 
     c.watch(Dropped, felled, until=When.ENCOUNTER)
@@ -3107,7 +3110,7 @@ def i3001x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING, Keyword.NECROTIC],
     trigger="you hit an enemy with a melee weapon attack using this weapon",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack"),
+    on=Trigger(Hit, both(by_this("i3001p1"), by_melee), "you hit with a melee attack"),
 )
 def i3001p1(c: Cast) -> None:
     """"Save ends both" is one effect carrying both conditions."""
@@ -3254,12 +3257,12 @@ def i3134x1(c: Cast) -> None:
     splash is dealt flat: it is the weapon's own damage and not a rider on
     any roll."""
     c.resist(3 + 2 * c.enhancement, DamageType.FIRE, on=c.me)
-    c.deals(DamageType.FIRE, on=c.me)
+    c.deals(DamageType.FIRE, on=c.me, from_=DamageType.UNTYPED, when=with_this(c))
     splash = 5 + c.enhancement
     flag = _once_a_turn(c)
 
     def burst(ev: Dropped) -> None:
-        if ev.source != c.me or flag["spent"]:
+        if not by_this("i3134x1")(c.world, c.me, ev) or flag["spent"]:
             return
         flag["spent"] = True
         for foe in c.within(1, of=ev.actor, side="enemy"):
@@ -3601,7 +3604,7 @@ def i3555p1(c: Cast) -> None:
     trigger="you hit a dragon or draconian and the d20 roll is 15 or higher",
     on=Trigger(
         Hit,
-        _struck_kind("dragon", "draconian", natural=15),
+        both(by_this("i3555p2"), _struck_kind("dragon", "draconian", natural=15)),
         "you hit a dragon or draconian on a 15 or better",
     ),
 )
@@ -3710,7 +3713,7 @@ def i553p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with an attack using the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i553p2"), "you hit with the weapon"),
 )
 def i553p2(c: Cast) -> None:
     """The aberrant half's "cannot teleport" is `c.forbid(keyword=)`, which
@@ -3740,8 +3743,10 @@ def i662p1(c: Cast) -> None:
     rather than timed, the way every other printed "or until" in this file
     is: `c.end_effect` takes the hold the laying call handed back."""
     holds = [
-        c.bonus("attack", 2, kind="power", on=c.me, until=When.ENCOUNTER),
-        c.bonus("damage", 2, kind="power", on=c.me, until=When.ENCOUNTER),
+        c.bonus("attack", 2, kind="power", on=c.me, until=When.ENCOUNTER,
+                when=with_this(c)),
+        c.bonus("damage", 2, kind="power", on=c.me, until=When.ENCOUNTER,
+                when=with_this(c)),
         *(c.penalty(d, 5, on=c.me, until=When.ENCOUNTER) for d in _DEFENCES),
         c.resist(5, on=c.me, until=When.ENCOUNTER),
     ]
@@ -3765,7 +3770,7 @@ def i662p1(c: Cast) -> None:
 )
 def i674x1(c: Cast) -> None:
     def felled(ev: Dropped) -> None:
-        if ev.source == c.me:
+        if by_this("i674x1")(c.world, c.me, ev):
             c.conceal(on=c.me, until=When.EONT)
 
     c.watch(Dropped, felled, until=When.ENCOUNTER)
