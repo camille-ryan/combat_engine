@@ -162807,11 +162807,57 @@ def a_party_can_leave_a_fight(out: Result) -> None:
     out.that(made.outcome != "left" and set(asked) == {"The door is shut."},
              "where the page says nobody can leave, nobody does, and the player is told why",
              f"{made.outcome} {set(asked)}")
+
+    # -- one that broke a rest ------------------------------------------------
+    def table(ref: str) -> module_mod.Module:
+        """Something comes for a party that rests at `a`, on almost any throw."""
+        two = {"name": ref, "kind": "combat", "leaving": {"stays": True},
+               "foes": [{"name": "zz", "role": "brute", "count": 2}]}
+        return module_mod.parse(
+            {"id": "p", "title": "p", "party_level": 1, "party_size": 4, "start": "a",
+             "scenes": [{"id": "a", "kind": "roleplay", "exits": ["c"]},
+                        {**two, "id": "b", "exits": []},
+                        {"id": "c", "kind": "roleplay", "exits": []}],
+             "unquiet": [{"where": ["a"], "add": 0, "events": [
+                 {"least": 2, "says": "Steps.", "scene": "b"}]}]}, Path("p"))
+
+    def ambushed(ref: str, seed: int = 3, down: tuple[int, ...] = ()) -> tuple:
+        ours, by = camp(seed), table(ref)
+        ours.scene = "c"
+        ours.party.sheets[0].surges, ours.party.sheets[0].max_surges = 1, 9
+        began = run_mod.rest(ours, by, night=True)
+        if began.outcome != "broken":
+            return ours, by, None
+        made, *_ = play(ours, by, away.ALONE, down=down)
+        return ours, by, made
+
+    ours, by, made = ambushed(PEOPLE)
+    out.that(made is not None and made.outcome == "left"
+             and (ours.scene, ours.put_off, ours.called, ours.wants_rest)
+             == ("c", "", "", "") and ours.party.sheets[0].surges == 1 and ours.rests == 0,
+             "the party may run from what broke its rest: it goes on to where it was going, "
+             "and nothing comes back", f"{ours.scene} {ours.rests}")
+    owed = copy(ours)
+    run_mod._breather(owed, by, run_mod.Step(scene=by.scenes["a"]), before=True)
+    out.that(owed.party.sheets[0].hp == ours.party.sheets[0].hp
+             and len(owed.camps) == len(ours.camps)
+             and made is not None and "takes a short rest" not in told(made)
+             and not run_mod.why_not_rest(ours, by, night=True),
+             "no rest is given in its place, and the party may ask for one again", "")
+    trail: Counter = Counter()
+    for seed in range(1, 25):
+        for ref in (PEOPLE, BEASTS):
+            ours, by, made = ambushed(ref, seed, (3,))
+            if made is not None:
+                trail[ref, len(ours.party.sheets), len(ours.dead), len(ours.caught)] += 1
+    out.that(set(trail) == {(PEOPLE, 4, 0, 0), (PEOPLE, 3, 0, 0), (BEASTS, 3, 1, 0)},
+             "with no room of theirs to win it is settled there: a prisoner is got out or "
+             "never is, and the dead are found", f"{dict(trail)}")
     ours = camp()
-    ours.put_off = "c"
-    made, _, asked = play(ours, easy)
-    out.that(made.outcome != "left" and all(asked),
-             "nor from those who broke a rest", f"{made.outcome}")
+    ours.put_off, ours.called = "c", "a"
+    play(ours, book(leaving={"stays": True}), away.ALONE, down=(3,))
+    out.that(ours.scene == "c" and fates(ours) == [("Di", "prisoner")],
+             "one caught by those from a room close by is held in that room", ours.scene)
     ours = camp()
     plain = run_mod.step(ours, easy, record=False)
     out.that(plain.outcome in ("won", "lost") and not ours.left,
