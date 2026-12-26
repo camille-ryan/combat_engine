@@ -108818,8 +108818,8 @@ def a_foe_is_busy_with_a_rite(out: Result) -> None:
     late = Mine(lambda _w: None)
     late.all = True
     done, _c, _t = play(book(RITE | {"dc": 1}, obstacles=[FREE], xp=9000, foes=[
-        PRIEST | {"rank": "solo"}, GUARDS | {"count": 5}]), seat=late)
-    out.that(done.rite == 3 and not done.rite_broken 
+        PRIEST | {"rank": "solo"}, GUARDS]), seat=late)
+    out.that(done.rite == 3 and not done.rite_broken
              and 3 <= max(late.asked) <= late.spent[-1][0] < done.rounds,
              "once it is completed there is nobody left to free",
              f"last asked in {max(late.asked)} of {done.rounds}, {done.rite} done, {late.spent}")
