@@ -1956,9 +1956,22 @@ body.tabletop:not(.replay-page):not(.with-list) main {
 body.tabletop:not(.replay-page) .table-stage {
   height: calc(100vh - 23.5rem);
 }
+/* One row still, when the wide buttons have only their words. */
+@media (max-width: 1420px) {
+  .bar .bar-open svg { display: none; }
+  .bar .bar-open { padding: 0 0.5rem; }
+  .bar-strip { column-gap: 0.6rem; }
+}
 /* Here the bar needs a second row. */
-@media (max-width: 1390px) {
+@media (max-width: 1270px) {
   body.tabletop:not(.replay-page) .table-stage {
+    height: calc(100vh - 28rem);
+    min-height: 20rem;
+  }
+}
+/* And beside the action list, which takes a third of the width. */
+@media (max-width: 1720px) {
+  body.tabletop.with-list:not(.replay-page) .table-stage {
     height: calc(100vh - 28rem);
     min-height: 20rem;
   }

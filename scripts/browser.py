@@ -747,6 +747,20 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.evaluate("localStorage.removeItem('dnd4e.death')")
 
 
+def _bar_room(page, wide: int) -> tuple[int, int]:  # noqa: ANN001
+    """How many rows the action bar has in a window this wide, and how far it lies over
+    the table. #2283."""
+    page.set_viewport_size({"width": wide, "height": 900})
+    page.evaluate("scrollTo(0, 0)")
+    page.wait_for_timeout(300)
+    rows, over = page.evaluate("""() => [new Set([...document.querySelector('.bar-strip')
+        .children].filter(e => e.offsetHeight)
+        .map(e => Math.round(e.getBoundingClientRect().bottom / 9))).size,
+        Math.round(document.querySelector('#table').getBoundingClientRect().bottom
+                   - document.querySelector('#bar').getBoundingClientRect().top)]""")
+    return rows, over
+
+
 def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
     """A gate across a room is a gate, not somebody standing there, and a wall across one
     is a wall with doorways. #2053, #2208, #2149."""
@@ -800,6 +814,16 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         check.that(gate is not None and now["board"]["doorways"] == [gate["squares"]]
                    and _table(page)["doorways"] == "1",
                    "and the doorway it fills is drawn", str(now["board"]["doorways"]))
+        before, listed = page.viewport_size, page.locator("#show-list")
+        listed.check()
+        room = {wide: _bar_room(page, wide) for wide in (1300, 1500, 1720)}
+        listed.uncheck()
+        room[0] = _bar_room(page, 1300)
+        check.that({rows for rows, _ in room.values()} == {1, 2} and room[0][0] == 1
+                   and all(over <= 0 for _, over in room.values()),
+                   "in a story too the bar never lies over the table, with the list or without",
+                   str(room))
+        page.set_viewport_size(before)
         page.locator("#tabletop").uncheck()
 
         fight = gated(tmp, 1, 3, "divided")
@@ -5320,6 +5344,15 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         check.that(box["y"] + box["height"] <= high,
                    f"End turn is in sight without scrolling, at {wide} by {high}",
                    f"it ends at {box['y'] + box['height']:.0f}")
+    listed = page.locator("#show-list")
+    listed.set_checked(False)
+    alone = {wide: _bar_room(page, wide) for wide in (1280, 1366, 1420, 1421)}
+    listed.set_checked(True)
+    beside = {wide: _bar_room(page, wide) for wide in (1300, 1500, 1720)}
+    check.that({rows for rows, _ in alone.values()} == {1}
+               and all(over <= 0 for _, over in [*alone.values(), *beside.values()]),
+               "on a laptop the bar takes one row, and it never lies over the table",
+               f"{alone} {beside}")
     page.set_viewport_size({"width": 756, "height": 700})
     page.wait_for_timeout(300)
     board, bar = (page.locator(q).bounding_box() for q in ("#table", "#bar"))
