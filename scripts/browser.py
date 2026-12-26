@@ -5178,6 +5178,12 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         check.that(box["y"] + box["height"] <= high,
                    f"End turn is in sight without scrolling, at {wide} by {high}",
                    f"it ends at {box['y'] + box['height']:.0f}")
+    page.set_viewport_size({"width": 756, "height": 700})
+    page.wait_for_timeout(300)
+    board, bar = (page.locator(q).bounding_box() for q in ("#table", "#bar"))
+    check.that(board["y"] + board["height"] <= bar["y"] and board["width"] > 650,
+               "in half a screen the whole board is still in sight over the bar",
+               f"the board {board}, the bar {bar}")
     page.set_viewport_size(before)
 
     _check_looks(page, check, served)
@@ -5260,6 +5266,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         answer = route.fetch()
         now = answer.json()
         if route.request.method == "POST" and now.get("board"):
+            now["board"]["difficult"] += [[8, 8], [9, 9]]
             now["board"]["zones"] += [
                 {"id": "zone_900", "owner": None, "label": "a fire pit",
                  "squares": [[x, y] for x in (4, 5) for y in (4, 5)],
@@ -5286,6 +5293,9 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                "a danger of the room is named on the 3D table in the colour of what it is, "
                "and an aura is not",
                str(_table(page).get("named")))
+    rough = _table(page).get("rough", "").split()
+    check.that("9,9" in rough and "8,8" not in rough,
+               "slow ground has stones on it, and slow water has none", str(rough))
     # The room's own plants stand there too: those on the wire, and no more.
     grown = {f"plant@{x + 0.5:g},{y + 0.5:g}" for t in served[-1]["board"]["things"]
              if t["label"] == "plant" for x, y in t["squares"]}

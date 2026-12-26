@@ -791,7 +791,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   // -------------------------------------------------------------- the ground
 
   function buildGround(board) {
-    const key = JSON.stringify([board.width, board.height, board.blocking, board.doorways, board.difficult, board.obscuring, board.water]);
+    // Water is slow ground too, and has no stones lying on it.
+    const wet = new Set((board.zones || []).filter((z) => z.made_of === "water").flatMap((z) => z.squares.map(String)));
+    const rough = (board.difficult || []).filter((sq) => !wet.has(String(sq)));
+    const key = JSON.stringify([board.width, board.height, board.blocking, board.doorways, rough, board.obscuring, board.water]);
     if (key === groundKey) return false;
     groundKey = key;
     for (const o of [...ground.children]) throwAway(o);
@@ -802,7 +805,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
     const edge = new THREE.MeshStandardMaterial({ color: "#3a2c22", roughness: 0.9 });
     const face = new THREE.MeshStandardMaterial({
-      map: battleMat(width, height, board.difficult || []),
+      map: battleMat(width, height, rough),
       roughness: 0.92,
     });
     const mat = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, height), [edge, edge, face, edge, edge, edge]);
@@ -854,7 +857,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         post(new THREE.Mesh(new THREE.BoxGeometry(deep ? 1.2 : 0.42, 0.1, deep ? 0.42 : 1.2), stone()), 1.35);
       }
     }
-    for (const sq of board.difficult || []) {
+    for (const sq of rough) {
       const { x, z } = squaresToWorld([sq]);
       const roll = dice(seedOf(sq.join()));
       for (let i = 0; i < 9; i++) {
@@ -878,6 +881,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       }
     }
 
+    host.dataset.rough = rough.map(String).join(" ");
     const reach = Math.hypot(width, height) / 2 + 2;
     lamp.target.position.set(width / 2, 0, height / 2);
     lamp.position.set(width / 2 - reach * 0.7, reach * 1.6, height / 2 + reach * 0.25);
@@ -925,7 +929,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       const squares = onBoard(zone.squares, board);
       const colour = STUFF[zone.made_of] || ZONES[sorts.indexOf(sort(zone)) % ZONES.length];
       // One that takes most of the room would hide the map. Its rim and its card are enough.
-      const vast = squares.length * 2 > board.width * board.height;
+      // A flood is what the floor is, and has to look it.
+      const vast = zone.made_of !== "water" && squares.length * 2 > board.width * board.height;
       const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: vast ? 0.05 : STUFF[zone.made_of] && zone.made_of !== "task" ? 0.45 : 0.24, roughness: 0.2, depthWrite: false });
       const rim = new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.5 });
       const lift = 0.012 + i * 0.006;

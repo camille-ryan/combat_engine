@@ -1963,6 +1963,13 @@ body.tabletop:not(.replay-page) .table-stage {
     min-height: 20rem;
   }
 }
+/* No room for two side by side: the log goes under the board, or the bar covers half of it. */
+@media (max-width: 1000px) {
+  body.tabletop:not(.replay-page) main,
+  body.tabletop:not(.replay-page):not(.with-list) main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .list-toggle {
   margin-right: 1rem;
 }
