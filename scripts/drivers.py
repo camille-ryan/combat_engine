@@ -102278,6 +102278,10 @@ def a_hero_is_cured_of_a_disease(out: Result) -> None:
              and len(said["d"]) == 2,
              "somebody who knows the ritual does it just before their scene and just after",
              f"{said}")
+    priest = [o["missing"] for o in cure.offers(
+        at("b"), book(healer={"who": "Sister Ada", "raises": True}))]
+    out.that(len(priest) == 2 and all("Nobody here" in x for x in priest),
+             "and one who only raises the dead can't", f"{priest}")
     camp = at("d")
     camp.party.sheets[2].carried = {cure.RITUAL: 1}
     best = table.lay(camp.party, seed=1)
@@ -102363,6 +102367,7 @@ def a_hero_is_cured_of_a_disease(out: Result) -> None:
     odd: tuple[dict[str, Any], ...] = (
         {"healer": {"who": "Ada"}}, {"healer": {"who": "", "heal": 3}},
         {"healer": {"who": "Ada", "heal": "3"}},
+        {"healer": {"who": "Ada", "raises": False}},
         {"kind": "combat", "foes": [{"count": 1, "role": "brute"}],
          "healer": {"who": "Ada", "heal": 3}},
         {"shop": {"says": "x", "scrolls": ["x0_1"]}})
@@ -110692,6 +110697,82 @@ def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
                   "does not know once", "go together", "is an object", "another obstacle",
                   "once is", "own primary", "own primary"), said, strict=True)),
              "one that could not be played is refused", f"{said}")
+
+
+def a_computers_hero_goes_shopping(out: Result) -> None:
+    """`shop.by_themselves`, played through `run.step`. #2261.
+
+    In six adventures one of 15 could pay for a lasting item at their last shop, so a
+    potion is most of what they buy. The 500 gold a raising costs stays in the party.
+    """
+    from combat_engine.story import Party, market, raising, shop
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def played(coins: list[int], *, top: int | None = 30, control: str = "ai",
+               potion: int = 0, steps: int = 1) -> tuple[Any, list[Any]]:
+        at: dict[str, Any] = {} if top is None else {"shop": {"says": "A stall.", "top": top}}
+        m = mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "exits": ["b"]},
+                {"id": "b", "kind": "roleplay", "exits": ["c"], **at},
+                {"id": "c", "kind": "roleplay", "exits": []}]}, Path("p"))
+        c = save_mod.Campaign(module="p", seed=5, scene="a", party=Party.of(
+            ["fighter", "cleric", "rogue", "wizard"], 3, seed=5))
+        c.control = [control, "ai", "ai", "ai"]
+        for sheet, gold in zip(c.party.sheets, coins, strict=True):
+            sheet.coins, sheet.carried, sheet.kit = gold, {}, []
+            if potion:
+                sheet.carried = {shop.POTION: potion}
+        said = [x for _ in range(steps)
+                for x in run_mod.step(c, m, record=False, god=True).lines
+                if x.startswith("Bought")]
+        return c, said
+
+    def potions(c: Any) -> list[int]:
+        return [s.carried.get(shop.POTION, 0) for s in c.party.sheets]
+
+    cost = market.price(shop.POTION)
+    c, said = played([900, 200, cost, cost - 1])
+    kit = [len(s.kit) for s in c.party.sheets]
+    out.that(kit == [1, 0, 0, 0] and c.party.sheets[0].kit[0]["plus"] > 0
+             and not c.party.sheets[0].carried and potions(c) == [0, 1, 1, 0],
+             "one who can pay for something that raises a bonus buys it and puts it on, and "
+             "the others buy a potion if they have the gold", f"{kit} {potions(c)} {said}")
+    spent = 900 - c.party.sheets[0].coins
+    cheapest = min(p for r, at, p in shop.Shop("x").stock if at and _raises(c, r, at))
+    out.that(spent == cheapest and c.party.sheets[1].coins == 200 - cost
+             and len(said) == 3 and f"{spent} gold and puts it on" in said[0].shown
+             and "a potion" in said[1].shown and said[1].things[0].ref == shop.POTION,
+             "for its price, the cheapest of those as good, and the player is told",
+             f"{spent} {cheapest} {[x.shown for x in said]}")
+    keeps = raising.price()
+    just, under = (played([keeps - 100 + n, 100, 0, 0], top=5)[0] for n in (cost, cost - 1))
+    out.that(potions(just) == [1, 0, 0, 0] and potions(under) == [0] * 4
+             and sum(s.coins for s in just.party.sheets) == keeps,
+             "the party always keeps what it costs to raise somebody",
+             f"{potions(just)} {potions(under)}")
+    c, _ = played([200] * 4, top=5, control="human")
+    out.that(potions(c) == [0, 1, 1, 1] and c.party.sheets[0].coins == 200,
+             "a player's hero buys nothing unasked", f"{potions(c)}")
+    twice, had = played([300] * 4, top=5, steps=2)[0], played([300] * 4, top=5, potion=1)[0]
+    out.that(potions(twice) == [1] * 4 and potions(had) == [1] * 4
+             and all(s.coins == 300 for s in had.party.sheets),
+             "one potion is enough", f"{potions(twice)} {potions(had)}")
+    none = [potions(played([300] * 4, top=n)[0]) for n in (4, None)]
+    out.that(none == [[0] * 4] * 2, "and only where there is a shop, and it has them",
+             f"{none}")
+
+
+def _raises(c: Any, ref: str, level: int) -> bool:
+    """Whether it would raise a bonus of the first hero, with nothing on, the most."""
+    from dataclasses import replace
+
+    from combat_engine.story import wear
+
+    bare = replace(c.party.sheets[0], kit=[])
+    return wear.gain(bare, ref, wear.plus_at(ref, level)) == c.party.sheets[0].kit[0]["plus"]
 
 
 def answers_are_sold_when_a_rest_is_broken(out: Result) -> None:
@@ -162182,6 +162263,59 @@ def a_dead_hero_is_brought_back(out: Result) -> None:
              "a party with no player does it by itself, and one with a player waits to be "
              "told", "")
 
+    # -- somebody in town ---------------------------------------------------
+    # Three books name one who does it, and ask what the ritual costs.
+    def town(**healer: Any) -> Any:
+        """`a` is a fight, `b` the village, `c` to `h` more fights."""
+        return module_mod.parse({
+            "id": "p", "title": "p", "party_level": 1, "start": "a", "scenes": [
+                fight, {"id": "b", "kind": "roleplay", "exits": ["c"],
+                        "healer": {"who": "Sister Ada", **healer}},
+                {**fight, "id": "c", "exits": ["d"]}, {**fight, "id": "d", "exits": []}]},
+            Path("p"))
+
+    def two(gold: int = 200, scroll: int = 0) -> save_mod.Campaign:
+        """Two heroes are a player's, and one of the two dies."""
+        who = camp(gold, scroll)
+        who.control = ["human", "human", "ai", "ai"]
+        return dies(who)
+
+    village, bought, kept = town(raises=True), two(), two(scroll=1)
+    offer = raising.offers(bought, village)[0]
+    said = " ".join(getattr(x, "shown", "")
+                    for x in run_mod.bring_back(bought, village, 0).lines)
+    run_mod.bring_back(kept, village, 0)
+    out.that((offer["by"], offer["missing"], offer["ask"], offer["price"])
+             == ("Sister Ada", "", True, 500) and "scroll" not in offer["takes"] + said
+             and "Sister Ada" in said and [s.coins for s in bought.party.sheets] == [75] * 4
+             and bought.rests == 1 and bought.party.sheets[1].weak == 3
+             and kept.party.sheets[2].carried.get(raising.RITUAL) == 1,
+             "somebody in town who knows it does it for 500 gp and a night, and a party with "
+             "a scroll keeps it", f"{offer} | {said[:200]}")
+    where = {}
+    for at, (been, scene) in {"before": (["a"], "b"), "after": (["a", "b"], "c"),
+                              "gone": (["a", "b", "c"], "d")}.items():
+        who = two()
+        who.visited, who.scene = been, scene
+        where[at] = not raising.offers(who, village)[0]["missing"]
+    curer = raising.offers(two(), town(heal=5))[0]["missing"]
+    broke = raising.offers(two(124), village)[0]["missing"]
+    out.that(where == {"before": True, "after": True, "gone": False}
+             and "Nobody" in curer and "the party has 496" in broke,
+             "only just before that scene and just after, only for the gold, and one who "
+             "only cures the sick can't", f"{where} | {curer} | {broke}")
+    # Camille, #2198: the story ends "unless someone living in your party has" it.
+    ruled = raising.offers(dies(camp(scroll=0)), village)[0]["missing"]
+    out.that("Nobody in the party" in ruled
+             and not raising.offers(dies(camp()), village)[0]["missing"],
+             "once the player's last hero is dead only the party's own scroll "
+             "helps", ruled)
+    crew = camp(scroll=0)
+    crew.control = ["ai"] * 4
+    run_mod.step(dies(crew), village, god=True, record=False)
+    out.that(len(crew.party.sheets) == 4 and crew.rests == 1,
+             "a party with no player goes to them by itself")
+
     # -- the -1 -------------------------------------------------------------
     def rolls(weak: int) -> list[int]:
         """Bonuses on a skill check, an ability check, a death save and an attack."""
@@ -200339,6 +200473,10 @@ DRIVERS = {
     "journey": (
         the_party_travels_as_far_as_its_slowest_member,
         "a day's travel is the slowest pace over the stated going (#937)",
+    ),
+    "goes_shopping": (
+        a_computers_hero_goes_shopping,
+        "a computer's hero spends gold on what helps, and the party keeps enough (#2261)",
     ),
     "answers_sold": (
         answers_are_sold_when_a_rest_is_broken,

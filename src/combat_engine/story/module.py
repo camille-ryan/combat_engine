@@ -1866,7 +1866,8 @@ class Scene:
     quake: Quake | None = None
     #: Where the party can buy and sell, just before this scene and just after.
     shop: Shop | None = None
-    #: Who can cure a disease here, just before this scene and just after. `cure.py`.
+    #: Who can cure a disease here or raise the dead, just before this scene and just
+    #: after. `cure.py`, `raising.py`.
     healer: Healer | None = None
     #: Things in this fight a character can work on with a skill --
     #: a lock, a wall, a pit. **Combat only**, and refused on every

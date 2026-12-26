@@ -36,20 +36,23 @@ TOLL = ((0, 0), (9, 1), (19, 2), (29, 4))
 
 @dataclass(frozen=True)
 class Healer:
-    """Somebody on the page who knows the ritual. Here just before the scene and after."""
+    """Somebody on the page who knows a ritual. Here just before the scene and after."""
 
     who: str
-    #: What they add to a Heal check.
-    heal: int
+    #: What they add to a Heal check. `None` for one who can't cure a disease.
+    heal: int | None = None
+    #: Whether they can bring back the dead: `raising.py`. #2201.
+    raises: bool = False
 
 
 def read(raw: Any, where: str, problems: list[str]) -> Healer | None:
-    if (not isinstance(raw, dict) or set(raw) != {"who", "heal"}
-            or not str(raw["who"]).strip() or type(raw["heal"]) is not int):
-        problems.append(f"{where}: a healer is 'who' and 'heal', what they add to the "
-                        f"check; got {raw!r}")
+    if (not isinstance(raw, dict) or set(raw) - {"who", "heal", "raises"} or len(raw) < 2
+            or not str(raw.get("who", "")).strip() or type(raw.get("heal", 0)) is not int
+            or raw.get("raises", True) is not True):
+        problems.append(f"{where}: a healer is 'who', and 'heal' (what they add to the check "
+                        f"that cures), 'raises' (true) or both; got {raw!r}")
         return None
-    return Healer(str(raw["who"]).strip(), raw["heal"])
+    return Healer(str(raw["who"]).strip(), raw.get("heal"), "raises" in raw)
 
 
 def price() -> int:
@@ -63,14 +66,6 @@ def _level(ref: str, otherwise: int) -> int:
     return int(row["level"]) if row and str(row["level"] or "").strip() else otherwise
 
 
-def _here(campaign: Campaign, module: Module) -> Healer | None:
-    for ident in (*campaign.visited[-1:], campaign.scene):
-        scene = module.scenes.get(ident)
-        if scene is not None and scene.healer:
-            return scene.healer
-    return None
-
-
 def offers(campaign: Campaign, module: Module) -> list[dict]:
     """Every disease a hero has, and what curing it would take, for a page.
 
@@ -81,7 +76,8 @@ def offers(campaign: Campaign, module: Module) -> list[dict]:
            for ref, stage in sorted(s.afflictions.items()) if stage > 0]
     if not ill or campaign.finished:
         return []
-    board, there = table_mod.lay(campaign.party, seed=campaign.seed), _here(campaign, module)
+    board, there = table_mod.lay(campaign.party, seed=campaign.seed), next(
+        (h for h in raising.healers(campaign, module) if h.heal is not None), None)
     holder = next((s for s in raising._packs(campaign) if s.carried.get(RITUAL, 0)), None)
     busy = raising.at_blows(campaign, module)
     purse, out = sum(s.coins for s in raising._packs(campaign)), []
@@ -89,7 +85,7 @@ def offers(campaign: Campaign, module: Module) -> list[dict]:
         # Somebody else, if there is anybody.
         best = board.best("heal", exclude={slot})
         best = slot if best < 0 else best
-        bonus = there.heal if there else board.modifier(best, "heal")
+        bonus = there.heal if there and there.heal is not None else board.modifier(best, "heal")
         bonus -= _level(ref, sheets[slot].level)
         most = board.world.need(board.who(slot), Health).max_hp
         hp = sheets[slot].hp
