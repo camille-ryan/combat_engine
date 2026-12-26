@@ -164121,7 +164121,7 @@ def an_attack_on_up_to_two_takes_the_best_two(out: Result) -> None:
     pol = D.DoctrinePolicy()
     world = World(Grid(30, 12), Rng(3), Bus())
     heroes = [chargen.spawn(world, chargen.Character(cls, 5, [], race="r7"), at)
-              for cls, at in (("fighter", (4, 4)), ("cleric", (4, 5)), ("wizard", (4, 6)))]
+              for cls, at in (("wizard", (4, 4)), ("cleric", (4, 5)), ("fighter", (4, 6)))]
     foe = loader.spawn(world, "m78", (5, 5), team=Team.ENEMY)
     enc = Encounter(world)
     install(world, enc, {}, default=pol)
