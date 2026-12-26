@@ -858,6 +858,13 @@ class Raise(BaseModel):
     at: int
 
 
+class Cure(BaseModel):
+    """Which hero, and of what. Both as `ill` has them."""
+
+    slot: int
+    ref: str
+
+
 class Rest(BaseModel):
     night: bool = False
 
@@ -940,6 +947,17 @@ def raise_story(story_id: str, body: Raise) -> dict:
     made = _story(story_id)
     try:
         story_mode.raise_dead(made, body.at)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
+@app.post("/api/story/{story_id}/cure")
+def cure_story(story_id: str, body: Cure) -> dict:
+    """Have a hero cured of a disease. #1389."""
+    made = _story(story_id)
+    try:
+        story_mode.cure(made, body.slot, body.ref)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return story_mode.state(made)

@@ -9,6 +9,7 @@
 //   POST /api/story/{id}/advance   play the next scene
 //   POST /api/story/{id}/rest      stop between two scenes, for a while or a night
 //   POST /api/story/{id}/raise     ask again about one of the dead
+//   POST /api/story/{id}/cure      have a hero cured of a disease
 //   POST /api/story/{id}/say       the line the person typed
 //   POST /api/story/{id}/hero      a hero the story waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
@@ -302,11 +303,20 @@ const GIVES = {
   night: "Health, healing surges and every power come back. Once a day.",
 };
 
+/** Who works the cure, what it costs, and how often it kills. Nobody presses without that. */
+function cureSays(o) {
+  if (o.missing) return o.missing;
+  const pays = `${o.by} works the cure${o.scroll ? " from a scroll, which is used up" : ""}. It costs ${o.price} gold of the party's ${o.purse.toLocaleString("en")}.`;
+  if (!o.kills) return `${pays} It can't kill ${o.name}.`;
+  const risk = o.kills >= 100 ? `is sure to kill ${o.name}` : `kills ${o.name} ${o.kills} times in 100`;
+  return `${pays} It ${risk}.${o.hurt ? " Rest first: the less hurt, the safer." : ""}`;
+}
+
 /** The two rests, between scenes. What one gives, or what stops it, is beside it. After them, any
- * of the dead who were left and can still be brought back. */
-function drawRests(rests, raisable) {
+ * of the dead who were left and can still be brought back, and what the living can be cured of. */
+function drawRests(rests, raisable, ill) {
   $("rests").hidden = !rests;
-  const now = JSON.stringify([rests, raisable]);
+  const now = JSON.stringify([rests, raisable, ill]);
   if (now === state.rests) return;
   state.rests = now;
   $("rests").replaceChildren(...(rests || []).flatMap(({ night, why }) => {
@@ -335,6 +345,20 @@ function drawRests(rests, raisable) {
     });
     b.className = "rest-raise";
     return b;
+  }), ...ill.flatMap((o) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `Cure ${o.name} of ${o.called}`;
+    b.disabled = Boolean(o.missing);
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      state.rests = "";
+      await go("cure", { slot: o.slot, ref: o.ref });
+    });
+    const says = document.createElement("span");
+    says.className = o.missing ? "rest-why" : o.kills ? "rest-risk" : "rest-gives";
+    says.textContent = cureSays(o);
+    return [b, says];
   }));
 }
 
@@ -385,7 +409,7 @@ function draw(st) {
   state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
   drawFinds(st.finds || []);
-  drawRests(st.rests, st.raisable || []);
+  drawRests(st.rests, st.raisable || [], st.ill || []);
   drawShop(st.shop || "", st.shopper || 0, st.for_sale || 0);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);

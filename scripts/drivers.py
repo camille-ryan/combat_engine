@@ -105831,6 +105831,172 @@ def a_player_goes_on_after_their_hero_dies(out: Result) -> None:
                      f"{now['over']} {now['ended']}")
 
 
+def a_death_between_scenes_is_settled(out: Result) -> None:
+    """A hero can die of a disease in the night, or of the ritual that cures it. When it is
+    the player's last, the story ends there or asks whom they play now, as after a scene.
+    The page shows how often the ritual kills before anybody presses for it. #1389."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from fastapi import HTTPException
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.story import cure, raising
+    from combat_engine.story import table as table_mod
+
+    rooms = [{"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+              "healer": {"who": "Zz Priest", "heal": 5},
+              "shop": {"says": "A stall.", "scrolls": ["x0_6", "x0_27"]}},
+             {"id": "b", "kind": "roleplay", "name": "B", "exits": ["c"]},
+             {"id": "c", "kind": "roleplay", "name": "C", "exits": []}]
+    ill = "x5_18"
+    bad: Any = lambda *_args, **_kw: SimpleNamespace(total=1)  # noqa: E731
+
+    def ready(then: str = "", humans: tuple[int, ...] = (0,), gold: int = 0) -> Any:
+        """A story between two scenes, with nobody hurt."""
+        story = (wire.start(str(path), seed=5, god=True, on_death=then) if then
+                 else wire.start(str(path), seed=5, god=True))
+        story.campaign.control = ["human" if i in humans else "ai" for i in range(4)]
+        wire.advance(story)
+        for _ in range(20):
+            now = wire.state(story)["asking"]
+            if now is None:
+                break
+            wire.say(story, "I look around.", "")
+        for sheet in story.campaign.party.sheets:
+            sheet.coins = gold
+        return story
+
+    def night(story: Any, *sick: int) -> dict[str, Any]:
+        """The player presses for a night's sleep, and these heroes do not wake."""
+        for slot in sick:
+            story.campaign.party.sheets[slot].afflictions = {ill: 2}
+        with patch.object(table_mod.Table, "check", bad):
+            app.rest_story(story.id, app.Rest(night=True))
+        return wire.state(story)
+
+    def treated(story: Any, slot: int, left: int) -> dict[str, Any]:
+        """The player presses for the ritual, and this is what it leaves of the patient."""
+        with patch.object(cure, "_after", lambda now, most, total: left):
+            app.cure_story(story.id, app.Cure(slot=slot, ref=ill))
+        return wire.state(story)
+
+    def ends(now: dict[str, Any]) -> bool:
+        return (now["over"] and now["ended"] == "hero" and now["asking"] is None
+                and now["rests"] is None)
+
+    def asks(now: dict[str, Any]) -> bool:
+        return not now["over"] and (now["asking"] or {}).get("kind") == "heir"
+
+    def told(now: dict[str, Any]) -> str:
+        return f"{now['over']} {now['ended']} {now['asking'] and now['asking']['kind']}"
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "a", "scenes": rooms}))
+        story = ready()
+        now = night(story, 0)
+        out.that(len(story.campaign.dead) == 1 and ends(now)
+                 and "hero is dead" in story.lines[-1]["text"],
+                 "the player's hero dies in the night, and the story ends", told(now))
+        story = ready("companion")
+        now = night(story, 0)
+        out.that(asks(now) and len(now["heroes"]) == 3,
+                 "or it asks whom they play now", told(now))
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        del wire.STORIES[story.id]
+        again = wire.state(wire.reopen(story.id, director=lambda _s: None))
+        out.that(kept["bereft"] and asks(again), "and a restart asks it again", told(again))
+        for sick, humans, what in (((1,), (0,), "a companion"),
+                                   ((0,), (0, 1), "one of the player's two"),
+                                   ((0,), (), "one of a party nobody plays")):
+            now = night(ready("", humans), *sick)
+            out.that(not now["over"] and now["asking"] is None and now["rests"] is not None
+                     and len(now["heroes"]) == 3, f"{what} dies in the night, and it goes on",
+                     told(now))
+        now = night(ready("companion"), 0, 1, 2, 3)
+        out.that(now["over"] and now["ended"] == "wiped" and now["asking"] is None,
+                 "with nobody alive it is the party's end", told(now))
+
+        # The night that brings back one hero is the last of another.
+        whole: Any = lambda now: (not now["over"] and now["asking"] is None  # noqa: E731
+                                  and [h["yours"] for h in now["heroes"]].count(True) == 1)
+        for then, scrolls, right, what in (("", 1, ends, "ends"), ("companion", 1, asks, "asks"),
+                                           ("", 2, whole, "or raises them too, with a scroll")):
+            story = ready(then, (0,), 2000)
+            story.campaign.party.sheets[3].max_hp = 30
+            story.campaign.party.sheets[3].hp = -30
+            story.campaign.bury()
+            raising.leave(story.campaign, 0)
+            story.campaign.party.sheets[1].carried[raising.RITUAL] = scrolls
+            story.campaign.party.sheets[0].afflictions = {ill: 2}
+            offered = wire.state(story)["raisable"]
+            with patch.object(table_mod.Table, "check", bad):
+                app.raise_story(story.id, app.Raise(at=offered[0]["at"]))
+                app.say_story(story.id, app.Said(pick=0))
+            now = wire.state(story)
+            out.that(right(now), f"the night another is raised is the same: it {what}",
+                     f"{told(now)} {[x['text'] for x in story.lines[-4:]]}")
+
+        # The ritual. What it can do is on the page before it is pressed.
+        story = ready("", (0,), 0)
+        story.campaign.party.sheets[0].carried = {cure.RITUAL: 1, raising.RITUAL: 1}
+        page = {o["ref"]: o["why_not"] for o in wire.gear(story, 0)["others"]}
+        out.that("cures one hero" in page.get(cure.RITUAL, "")
+                 and "back to life" in page.get(raising.RITUAL, ""),
+                 "a scroll in the pack says what it is for", f"{page}")
+        stall = wire.shop_page(story, 0)
+        have = {i["ref"]: i["does"] for i in [*stall["stock"], *stall["pack"]]}
+        out.that(sorted(i["ref"] for i in stall["stock"] if i["ref"][:1] == "x")
+                 == sorted((cure.RITUAL, raising.RITUAL))
+                 and "cures one hero" in str(have.get(cure.RITUAL)),
+                 "and so does one for sale", f"{have}")
+        story.campaign.party.sheets[0].carried = {}
+        out.that(wire.state(story)["ill"] == [], "nobody is ill, and there is nothing to cure")
+        story.campaign.party.sheets[0].afflictions = {ill: 1}
+        poor = wire.state(story)["ill"]
+        try:
+            app.cure_story(story.id, app.Cure(slot=0, ref=ill))
+            refused = ""
+        except HTTPException as exc:
+            refused = f"{exc.status_code} {exc.detail}"
+        out.that(len(poor) == 1 and "gold" in poor[0]["missing"]
+                 and refused == f"409 {poor[0]['missing']}"
+                 and story.campaign.party.sheets[0].afflictions == {ill: 1},
+                 "a party without the gold reads why not", f"{poor} {refused}")
+        story = ready("", (0,), 100)
+        sheet = story.campaign.party.sheets[0]
+        sheet.afflictions, sheet.max_hp, sheet.hp = {ill: 1}, 30, 5
+        hurt = wire.state(story)["ill"][0]
+        sheet.hp = None
+        well = wire.state(story)["ill"][0]
+        out.that(hurt["kills"] > well["kills"] and hurt["by"] == "Zz Priest"
+                 and hurt["called"] == wire.printed_name(ill)
+                 and hurt["price"] == cure.price() and hurt["hurt"] and not well["hurt"],
+                 "who does it, the price, and how often it kills, more so when hurt",
+                 f"{hurt} {well}")
+        now = treated(story, 0, 9)
+        out.that(now["ill"] == [] and not now["over"] and sheet.afflictions == {}
+                 and "Zz Priest works the ritual" in story.lines[-1]["text"],
+                 "one who is treated is cured", f"{now['ill']} {story.lines[-1]['text']}")
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        first = kept["campaign"]["party"][0]
+        out.that(not first["afflictions"],
+                 "and it is written down")
+        for then, right, what in (("", ends, "ends"), ("companion", asks, "asks")):
+            story = ready(then, (0,), 100)
+            story.campaign.party.sheets[0].afflictions = {ill: 1}
+            now = treated(story, 0, -99)
+            out.that(right(now) and now["ill"] == [],
+                     f"who dies of the ritual is the same: it {what}", told(now))
+
+
 def the_shop_page_says_what_a_hero_can_buy(out: Result) -> None:
     """The page of a shop: for the player's own hero, what they can buy first, each with
     its price and what is left after, and why not for the rest. #2215."""
@@ -197971,6 +198137,10 @@ DRIVERS = {
     "going_on": (
         going_on_twice_plays_one_scene,
         "Continue pressed while a scene is played does nothing (#2163)",
+    ),
+    "death_between_scenes": (
+        a_death_between_scenes_is_settled,
+        "a death in the night or of a cure is settled as after a scene (#1389)",
     ),
     "heir": (
         a_player_goes_on_after_their_hero_dies,

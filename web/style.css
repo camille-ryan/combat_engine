@@ -1672,6 +1672,7 @@ body.tabletop:not(.replay-page) main {
 .rests[hidden] { display: none; }
 .rest-why, .rest-gives { font-size: .85rem; }
 .rest-gives { opacity: .7; }
+.rest-risk { font-size: .85rem; color: var(--warn); }
 .rest-raise { grid-column: 1 / -1; justify-self: start; }
 .next-adventure { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .next-adventure[hidden] { display: none; }

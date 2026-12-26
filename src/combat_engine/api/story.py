@@ -66,6 +66,7 @@ from combat_engine.story import (
 )
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
+from combat_engine.story import cure as cure_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
@@ -369,12 +370,22 @@ def _playing(campaign: Campaign) -> bool:
                zip(campaign.control, campaign.party.sheets, strict=False))
 
 
-def _bring_back(story: Story, at: int) -> None:
-    """The night it takes to raise a dead hero, which can be one night too many."""
-    for line in run_mod.bring_back(story.campaign, story.module, at).lines:
+def _off_the_road(story: Story, happens: Callable[[], list[Any]], mine: bool) -> None:
+    """Something between two scenes that a hero can die of, and what it says. It is
+    written down here, and `_between` settles it. `mine`: the player was playing
+    somebody, or the hero this brings back is theirs. #1389, #2206."""
+    for line in happens():
         story.seen(line, story.campaign.scene or "")
     story.over = story.over or bool(story.campaign.ended)
+    story.bereft = mine and not _playing(story.campaign)
     keep(story)
+
+
+def _bring_back(story: Story, one: dict[str, Any]) -> None:
+    """The night it takes to raise a dead hero: one too many, or somebody else's last."""
+    _off_the_road(story, lambda: run_mod.bring_back(
+        story.campaign, story.module, one["at"]).lines,
+        _playing(story.campaign) or one["control"] == "human")
 
 
 def _brought_back(story: Story) -> str:
@@ -383,8 +394,7 @@ def _brought_back(story: Story) -> str:
     able = next((o for o in reversed(lost) if not o["missing"]), None)
     if able is None:
         return lost[-1]["missing"] if lost else "Nobody can bring them back."
-    story.bereft = False
-    _bring_back(story, able["at"])
+    _bring_back(story, able)
     return ""
 
 
@@ -395,7 +405,7 @@ def _ask_to_raise(story: Story, one: dict[str, Any]) -> None:
             0, "raise", f"{one['name']} is dead. Bring them back to life?",
             [{k: one[k] for k in ("name", "by", "price", "purse", "takes", "penalty")}])
         if at == 0:
-            _bring_back(story, one["at"])
+            _bring_back(story, one)
             return
         if at == 1:
             raising.leave(story.campaign, one["at"])
@@ -424,7 +434,12 @@ def raise_dead(story: Story, at: int) -> None:
                 if o["at"] == at and any(r["at"] == at for r in raisable(story))), None)
     if one is None:
         raise ValueError("Nobody can be brought back now.")
-    story.gate.run(lambda: _ask_to_raise(story, one))
+
+    def body() -> None:
+        _ask_to_raise(story, one)
+        _between(story)
+
+    story.gate.run(body)
 
 
 def _newcomer(story: Story, level: int) -> bool:
@@ -459,6 +474,7 @@ def _bereaved(story: Story) -> None:
     if not story.bereft or not any(not s.down for s in campaign.party.sheets):
         return  # with nobody alive the adventure has its own ending
     if not (why := _brought_back(story)):
+        _bereaved(story)  # that night can be the last of the one who was raised
         return
     if story.on_death != "companion":
         story.seen(run_mod.Line(
@@ -564,6 +580,7 @@ def _between(story: Story) -> None:
     _bereaved(story)
     while (one := _to_raise(story)) is not None:
         _ask_to_raise(story, one)
+        _bereaved(story)
     if story.campaign.ended == "late":
         return
     _levels(story)
@@ -731,11 +748,36 @@ def rest(story: Story, *, night: bool) -> None:
         raise ValueError("a rest is for between two scenes")
 
     def body() -> None:
-        for line in run_mod.rest(story.campaign, story.module, night=night).lines:
-            story.seen(line, story.campaign.scene or "")
-        # One night too many can lose the adventure. #2206.
-        story.over = story.over or bool(story.campaign.ended)
-        keep(story)
+        _off_the_road(story, lambda: run_mod.rest(
+            story.campaign, story.module, night=night).lines, _playing(story.campaign))
+        _between(story)
+
+    story.gate.run(body)
+
+
+def ill(story: Story) -> list[dict[str, Any]]:
+    """Each disease a hero has, between scenes: who can cure it, for how much, how often
+    in a hundred that kills, and why it can't be done. #1389."""
+    if rests(story) is None:
+        return []
+    return [{**{k: o[k] for k in ("slot", "name", "ref", "by", "scroll", "price", "purse",
+                                  "kills", "missing")},
+             "called": printed_name(o["ref"]) or "the disease", "hurt": o["hp"] < o["most"]}
+            for o in cure_mod.offers(story.campaign, story.module)]
+
+
+def cure(story: Story, slot: int, ref: str) -> None:
+    """The player has the ritual worked on a hero, who can die of it."""
+    one = next((o for o in ill(story) if (o["slot"], o["ref"]) == (slot, ref)), None)
+    if one is None:
+        raise ValueError("There is nothing to cure now.")
+    if one["missing"]:
+        raise ValueError(one["missing"])
+
+    def body() -> None:
+        _off_the_road(story, lambda: cure_mod.cure(story.campaign, story.module, slot, ref),
+                      _playing(story.campaign))
+        _between(story)
 
     story.gate.run(body)
 
@@ -799,11 +841,16 @@ def _told(ref: str, plus: int, level: int = 0) -> dict[str, Any]:
         if plus:
             crit = re.sub(r"\b1d(\d+) ([^+]*?) per plus", rf"{plus}d\1 \2", crit)
         lines.append(f"Critical hit: {crit}")
+    if ref in _SCROLLS:
+        lines.append(f"A scroll of a ritual. {_SCROLLS[ref]}")
     return {"name": printed_name(ref) or ref, "does": lines}
 
 
 _FOUND = "A fight can't use it."
-_SCROLL = "It brings one dead hero back to life, between scenes."
+#: What a ritual's scroll is for. It is no item, so it has no lines of its own.
+_SCROLLS = {raising.RITUAL: "It brings one dead hero back to life, between scenes.",
+            cure_mod.RITUAL: "It cures one hero of one disease, between scenes. "
+                             "The cure can kill whoever is badly hurt."}
 
 
 def _plain_gear(sheet: Any) -> dict[str, str]:
@@ -839,8 +886,10 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
     # Potions and the like, dealt at the start or found: a fight uses either. #2238.
     once = _one_use(sheet.carried)
     others = [{"ref": ref, "count": count, **_told(ref, 0, sheet.level),
-               "why_not": _SCROLL if ref == raising.RITUAL else ""
-               if ref in once or ref in sheet.consumables else _FOUND}
+               # A scroll's one line is why a fight can't use it.
+               **({"does": []} if ref in _SCROLLS else {}),
+               "why_not": _SCROLLS.get(
+                   ref, "" if ref in once or ref in sheet.consumables else _FOUND)}
               for ref in sorted({*sheet.consumables, *sheet.carried} - worn)
               if (count := sheet.consumables.get(ref, 0) + sheet.carried.get(ref, 0)) > 0]
     who = story.campaign.persona(slot).name
@@ -1232,6 +1281,7 @@ def state(story: Story) -> dict[str, Any]:
         "rests": rests(story),
         "dressing": dressing(story),
         "raisable": raisable(story),
+        "ill": ill(story),
         "shop": shopping(story),
         "for_sale": len(story.campaign.consigned) if dressing(story) else 0,
         "shopper": next(iter(_shoppers(story)), 0),

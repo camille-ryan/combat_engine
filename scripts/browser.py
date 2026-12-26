@@ -1346,6 +1346,45 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: again.count() == 1 and not told.is_visible()),
                    "and once one is taken the words are gone", told.inner_text())
         page.unroute_all(behavior="wait")
+
+        # Who is ill, and what the cure can do to them, before anybody presses. #1389.
+        sent.clear()
+        one = {"slot": 0, "ref": "x1", "by": "Ada", "scroll": False, "price": 150,
+               "purse": 1200, "missing": "", "called": "the shakes", "hurt": False, "kills": 0}
+
+        def ailing(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append(route.request.post_data_json)
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            route.fulfill(response=answer, json=answer.json() | {
+                "asking": None, "rests": [{"night": False, "why": ""}], "ill": [] if sent else [
+                    one | {"name": "Bo", "kills": 40, "hurt": True},
+                    one | {"name": "Cy", "kills": 100, "scroll": True},
+                    one | {"name": "Di", "slot": 2, "ref": "x2"},
+                    one | {"name": "Ed", "kills": 5, "missing": "Nobody here knows it."}]})
+
+        page.route(re.compile(rf"/api/story/{story}(/cure)?$"), ailing)
+        page.goto(f"{base}/story.html?story={story}")
+        cures = page.locator("#rests button:visible", has_text="Cure")
+        _became(page, lambda: cures.count() == 4)
+        rows = [cures.nth(i).evaluate(
+            "b => [b.innerText, b.disabled, b.nextElementSibling.innerText]")
+            for i in range(cures.count())]
+        by = {name[5:7]: (off, says) for name, off, says in rows}
+        check.that(len(by) == 4 and rows[0][0] == "Cure Bo of the shakes"
+                   and all(w in by["Bo"][1] for w in (
+                       "Ada works", "150 gold of the party's 1,200", "kills Bo 40 times in 100",
+                       "Rest first"))
+                   and "sure to kill Cy" in by["Cy"][1] and "scroll" in by["Cy"][1]
+                   and "Rest first" not in by["Cy"][1] and "can't kill Di" in by["Di"][1]
+                   and by["Ed"] == (True, "Nobody here knows it.")
+                   and not any(by[w][0] for w in ("Bo", "Cy", "Di")),
+                   "a cure says who does it, its price and how often it kills, or why not",
+                   str(rows))
+        cures.nth(2).click()
+        check.that(_became(page, lambda: cures.count() == 0) and sent == [{"slot": 2, "ref": "x2"}],
+                   "and the one pressed is cured", str(sent))
+        page.unroute_all(behavior="wait")
         page.goto(f"{base}/story.html?story={story}")
 
 
