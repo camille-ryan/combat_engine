@@ -91,7 +91,7 @@ from combat_engine.engine import (
     power,
     query,
 )
-from combat_engine.engine.resolve import _implement_for
+from combat_engine.engine.resolve import _implement_for, forecast_ctx
 
 ITEM = "item"
 
@@ -221,6 +221,9 @@ def by_this(ref: str) -> Callable[[World, int, Any], bool]:
         if not by_me(world, me, ev):
             return False
         ctx = getattr(ev, "ctx", None) or {}
+        if isinstance(ev, AttackDeclared):  # nothing has been rolled, so it says nothing yet
+            row = get(ev.power)
+            ctx = {} if row is None else forecast_ctx(world, me, ev.target, row, ev.vs, ev.branch)
         swung = getattr(ev, "weapon", "") or ctx.get("weapon") or ""
         # A kill carries the power and not the implement.
         through = ctx.get("implement") or _implement_for(world, me, getattr(ev, "power", ""))
