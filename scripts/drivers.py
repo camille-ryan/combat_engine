@@ -105638,7 +105638,8 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
                              {"name": "an iron statue", "says": "A statue.", "when": ["start"],
                               "size": 1, "beside": 1, "damage": "1",
                               "position": "everywhere"}]}]}))
-        story = wire.start(str(path), seed=5)
+        # A seed at which the fight lasts until the player has a turn.
+        story = wire.start(str(path), seed=8)
         story.by_hand_fights = True
         wire.advance(story)
         asked = story.gate.question
@@ -145236,7 +145237,8 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
     )
 
     # -- through a whole fight ---------------------------------------------
-    def play(foes: list[dict], seed: int = 7, hp: int = 0) -> tuple:
+    # A seed whose fight outlasts the first wave; at 7 it is won in one round.
+    def play(foes: list[dict], seed: int = 10, hp: int = 0) -> tuple:
         built = mod.parse(
             {"id": "probe", "party_level": 2, "party_size": 4,
              "start": "wave",
@@ -162551,13 +162553,13 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine.actions import Action, legal
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Stats
     from combat_engine.engine.dsl import get
     from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import ActionType, DamageType, Team
+    from combat_engine.engine.types import Ability, ActionType, DamageType, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install
 
@@ -162611,6 +162613,12 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     out.that(not at(far), "THE CONTROL: nothing it has reaches the one who stands")
     out.that(then.dest is not None and then.dest[0] > 5,
              "**it walks to the one who stands**", str(then))
+    mind = world.need(foe, Stats)
+    clever, mind.scores = mind.scores, {**mind.scores, Ability.INT: 1}
+    dull = pick()
+    out.that(D.mindless(world, foe) and near not in dull.targets,
+             "**and a mindless one leaves the body too**", str(dull))
+    mind.scores = clever
     end = next(a for a in legal(world, enc, foe) if a.kind == "end")
     out.that(all(pol.score(world, enc, foe, a) <= pol.score(world, enc, foe, end)
                  for a in body),
@@ -162647,6 +162655,50 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     out.that(set(D.foes(world, foe)) == {near, far},
              "with nobody standing the fallen count again, so the fight can end",
              str(D.foes(world, foe)))
+
+
+def each_swing_leaves_the_fallen(out: Result) -> None:
+    """A row that aims each of its swings took the first enemy, down or not. #2256."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+
+    def swings(down: tuple[int, ...]) -> tuple[list[int], tuple[int, int]]:
+        """Who is swung at, with these of the two heroes down before it starts."""
+        world = World(Grid(20, 12), Rng(3), Bus())
+        two = tuple(chargen.spawn(world, chargen.Character(cls, 10, [], race="r7"), sq)
+                    for cls, sq in (("fighter", (6, 5)), ("wizard", (6, 7))))
+        foe = loader.spawn(world, "m4928", (5, 6), team=Team.ENEMY)
+        enc = Encounter(world)
+        install(world, enc, {}, default=D.DoctrinePolicy())
+        enc.start()
+        for e in two:
+            hp = world.need(e, Health)
+            hp.max_hp = hp.hp = 500
+        for n in down:
+            world.need(two[n], Health).hp = -3
+        at: list[int] = []
+        world.bus.on(AttackRolled, lambda ev: at.append(ev.target)
+                     if ev.attacker == foe else None)
+        use(world, foe, "m4928a4", targets=[], spend=False)
+        return at, two
+
+    at, two = swings(())
+    out.that(len(at) == 3 and set(at) == {two[0]},
+             "THE CONTROL: three swings, all at the first hero, while both stand", str(at))
+    at, two = swings((0,))
+    out.that(len(at) == 3 and set(at) == {two[1]},
+             "**with that hero down, all three go to the one who stands**", str(at))
+    at, two = swings((0, 1))
+    out.that(len(at) == 3, "with nobody standing it still swings", str(at))
 
 
 def nobody_wastes_an_attack_on_a_gate(out: Result) -> None:
@@ -163031,6 +163083,19 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
              "a square clear of it costs nothing")
     out.that(cost(fire, harm=Harm(("enter",), spares=frozenset({me}))) == 0,
              "**nor does it cost whoever the page spares**")
+
+    # -- a square picked inside a power, which asks `decide` (#2247) ------
+    zone.hindering, zone.harm = "2d6", enter
+    mind = D.DoctrinePolicy()
+    kinds = ("shift", "move", "teleport")
+    out.that([mind.decide(world, me, k, [clear, fire], "") for k in kinds] == [clear] * 3,
+             "**a step a power gives keeps off the fire, though it is nearer the foe**")
+    zone.harm = Harm(("enter",), spares=frozenset({me}))
+    out.that([mind.decide(world, me, k, [clear, fire], "") for k in kinds] == [fire] * 3,
+             "THE CONTROL: spared by it, the same step goes to the nearer square")
+    zone.harm = enter
+    out.that(mind.decide(world, me, "shift", [fire], "") == fire,
+             "and with nowhere else to go it still picks one")
 
     zone.squares = frozenset({here, fire})
     out.that(same(cost(clear, harm=start), -one) and same(cost(fire, harm=start), 0),
@@ -201608,6 +201673,10 @@ DRIVERS = {
     "leaves_the_fallen": (
         a_monster_leaves_the_fallen_for_somebody_standing,
         "a monster beside a fallen hero goes for one still standing (#2205)",
+    ),
+    "each_swing_leaves_the_fallen": (
+        each_swing_leaves_the_fallen,
+        "a monster that aims each swing goes for somebody standing (#2256)",
     ),
     "wastes_nothing_on_a_gate": (
         nobody_wastes_an_attack_on_a_gate,
