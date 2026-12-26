@@ -541,6 +541,9 @@ class Sheet:
     #: tuples, and `Sheet(**{k: v ...})` rebuilds anything JSON-native by
     #: field name. #1101.
     kit: list[dict] = field(default_factory=list)
+    #: The ids of what is with a dealer for them, in `Campaign.consigned`. Here and
+    #: not by name: two heroes can share one, and it can change. #2244.
+    consigned: list[int] = field(default_factory=list)
 
     def per_day_left(self, ref: str, limit: int) -> int:
         """How many uses of that row are left today."""

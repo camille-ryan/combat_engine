@@ -473,6 +473,7 @@ def _open_story(page, base: str) -> None:  # noqa: ANN001
     """
     page.goto(base + "/story.html")
     page.wait_for_selector("#settings", timeout=20000)
+    _open_more(page)
     page.check("#opt-scripted")
     page.check("#opt-god")
     page.fill("#opt-seed", "4")
@@ -596,6 +597,9 @@ def _check_attack(page, check: Checks) -> None:  # noqa: ANN001
                    and all("times in 100" in s for s in says[:-1]),
                    "a talk that can become a fight has a button for it, with no odds on it",
                    str(says)[:300])
+        check.that(any("“Speak of the seal.”" in s for s in says)
+                   and not any(re.search("“[a-z]", s) for s in says),
+                   "what a hero does begins with a capital", str(says)[:300])
         ends = {"Insight": "a miss costs nothing.", "Nature": "a miss makes that harder.",
                 "History": "a miss still counts."}
         check.that(all(any(s.startswith(k) and s.endswith(e) for s in says)
@@ -609,10 +613,16 @@ def _check_attack(page, check: Checks) -> None:  # noqa: ANN001
                    "and pressing it ends the talk", page.locator("#transcript").inner_text()[-300:])
 
 
+def _open_more(page) -> None:  # noqa: ANN001
+    """The choices for trying things out are folded away on the start page."""
+    page.locator("#more").evaluate("(e) => { e.open = true; }")
+
+
 def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     """The player's own hero is played on the board, and the story goes on. #2161."""
     base = page.url.split("/story.html")[0]
     page.goto(base + "/story.html")
+    _open_more(page)
     page.check("#opt-scripted")
     page.uncheck("#opt-god")
     page.check("#opt-fights")
@@ -683,7 +693,11 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
         page.click("#settings-open")
         check.that(_became(page, lambda: page.locator("#kept-list a").count() > 0)
                    and link.count() == 0, "and is not offered while it is open")
+        shut = page.locator("#settings-close")
+        could = shut.is_visible()
         page.goto(base + "/story.html")
+        check.that(could and page.locator("#start").is_visible() and shut.is_hidden(),
+                   "the start page can be closed only onto a story")
     first = page.locator("#opt-death").input_value()
     sent: list[dict] = []
 
@@ -699,17 +713,18 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     _became(page, lambda: len(sent) == 1)
     page.select_option("#opt-death", "companion")
     shelf = page.locator("#opt-module option").all_inner_texts()
-    if any(s.startswith("toll-road") for s in shelf):
+    if any(s.startswith("Toll road") for s in shelf):
         page.select_option("#opt-module", "scripts/fixtures/modules/toll-road.json")
     page.click("#start")
     _became(page, lambda: len(sent) == 2)
+    _open_more(page)
     page.fill("#opt-seed", "7")
     page.click("#start")
     _became(page, lambda: len(sent) == 3)
     page.unroute(begins)
     check.that([s.get("module", "").split("/")[-1] for s in sent[:2]]
                == ["sunken-mill.json", "toll-road.json"]
-               and {"sunken-mill (level 2)", "toll-road (level 3)"} <= set(shelf),
+               and {"Sunken mill (level 2)", "Toll road (level 3)"} <= set(shelf),
                "an adventure is picked from a list", f"{shelf} {sent}")
     check.that(sent[0]["seed"] != sent[1]["seed"] and sent[2]["seed"] == 7,
                "and has new dice each time, unless a number is given",
@@ -719,6 +734,16 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
                and page.locator("#opt-death").input_value() == "companion",
                "a story ends with its player's hero unless they choose to go on, "
                "and the choice is kept", f"{first} {[s.get('on_death') for s in sent]}")
+    page.evaluate("localStorage.setItem('dnd4e.godmode', '1')")
+    page.reload()
+    on = page.locator("#opt-god").is_checked(), page.locator("#opt-god").is_visible()
+    page.evaluate("['godmode', 'scripted'].forEach(k => localStorage.removeItem('dnd4e.' + k))")
+    page.reload()
+    off = page.locator("#opt-god").is_checked(), page.locator("#opt-god").is_visible()
+    check.that(on == (True, True) and off == (False, False)
+               and page.locator("#opt-module").is_visible(),
+               "the choices for trying things out are folded away, but never one that is on",
+               f"{on} {off}")
     page.evaluate("localStorage.removeItem('dnd4e.death')")
 
 
@@ -970,6 +995,145 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: not box.is_visible()), "and Escape shuts it")
 
 
+def _check_shop(page, check: Checks) -> None:  # noqa: ANN001
+    """Between two scenes a player buys and sells, where the book has a shop. #2215."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "s", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}], "treasure": {"coins": 4000}},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": [],
+                 "shop": {"says": "A stall by the road.", "top": 5}}]}))
+        story = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={story}")
+        go = page.locator("#shop button")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        none = go.count()
+        page.click("#advance")
+        there = _became(page, lambda: go.count() == 1 and go.is_visible(), 15000)
+        check.that(none == 0 and there and "A stall by the road." in page.locator(
+                       "#shop").inner_text(),
+                   "a shop is there where the book has one, and not before", str(none))
+        if not there:
+            return
+        read = lambda: page.request.get(  # noqa: E731
+            f"{base}/api/story/{story}/heroes/0/shop").json()
+        full = read()
+        box = page.locator("#gear")
+        cards = box.locator(".shop-stock .gear-item")
+        head = box.locator("h2")
+        go.click()
+        _became(page, lambda: cards.count() > 0)
+        can = [i for i in full["stock"] if not i["why_not"]]
+        first = cards.first.inner_text()
+        check.that(cards.count() == min(60, len(can)) and can[0]["name"] in first
+                   and f"{can[0]['price']:,} gold" in first
+                   and f"Leaves {can[0]['left']:,} gold" in first
+                   and f"{full['gold']:,} gold" in head.inner_text(),
+                   "it lists what the hero can buy, with the price and what is left", first)
+        every = box.locator(".gear-bar input[type=checkbox]")
+        seek = box.locator(".gear-bar input[type=search]")
+        dear = next(i for i in full["stock"] if i["why_not"] and all(
+            i["name"] not in c["name"] for c in can))
+        seek.fill(dear["name"])
+        hidden = box.locator(f'.shop-stock [data-ref="{dear["ref"]}"]').count()
+        every.check()
+        shown = box.locator(f'.shop-stock [data-ref="{dear["ref"]}"]').first
+        check.that(hidden == 0 and shown.count() == 1 and dear["why_not"] in shown.inner_text()
+                   and shown.locator(".gear-act").count() == 0,
+                   "what they can't buy is there for the asking, with the reason", dear["ref"])
+        every.uncheck()
+        seek.fill(can[0]["name"])
+        cards.first.locator(".gear-act").click()
+        sells = box.locator(".gear-pack .gear-act")
+        bought = _became(page, lambda: sells.count() == 1)
+        check.that(bought and f"{can[0]['left']:,} gold" in head.inner_text()
+                   and seek.input_value() == can[0]["name"],
+                   "bought, it is in the pack, the gold is less and the search stays",
+                   head.inner_text())
+        if bought:
+            pays = read()["pack"][0]["pays"]
+            says = sells.first.inner_text()
+            sells.first.click()
+            check.that(_became(page, lambda: sells.count() == 0)
+                       and says == f"Sell one for {pays:,} gold"
+                       and f"{can[0]['left'] + pays:,} gold" in head.inner_text(),
+                       "and it is sold for the price on the button", says)
+        page.keyboard.press("Escape")
+
+
+def _check_dealers(page, check: Checks) -> None:  # noqa: ANN001
+    """A player sells a rare thing: hands it over, sees it is out, and asks it back. #2244."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "r", "party_level": 5, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}],
+                 # One for each hero in turn, and then a second for the player's.
+                 "grants": [{"what": RARE}] * 5},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": [],
+                 "shop": {"says": "A stall by the road.", "top": 1, "dealers": [
+                     {"name": "Old Tom", "place": "at the mill", "ways": ["now"]},
+                     {"name": "Old Bet", "place": "at the well",
+                      "ways": ["for you", "auction"]}]}}]}))
+        story = page.request.post(f"{base}/api/story", data={
+            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        page.goto(f"{base}/story.html?story={story}")
+        go = page.get_by_role("button", name="Go to the shop")
+        out = page.get_by_role("button", name="Out for sale")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        page.click("#advance")
+        _became(page, lambda: go.count() == 1, 15000)
+        read = lambda: page.request.get(  # noqa: E731
+            f"{base}/api/story/{story}/heroes/0/shop").json()
+        mine = next((i for i in read()["pack"] if i["ref"] == RARE), None)
+        if not mine or mine["count"] != 2:
+            check.that(False, "the hero has two rare things to sell", str(mine))
+            return
+        go.click()
+        box = page.locator("#gear")
+        offers = box.locator(f'.gear-pack [data-ref="{RARE}"] .shop-offer')
+        _became(page, lambda: offers.count() == 3)
+        says = offers.all_inner_texts()
+        now, later, held = mine["offers"]
+        check.that(len(says) == 3 and f"Sell it for {now['gold']:,} gold" in says[0]
+                   and f"{later['gold']:,} gold later" in says[1]
+                   and f"{held['least']:,} to {held['most']:,} gold" in says[2]
+                   and box.locator("[data-dealer]").count() == 2,
+                   "each dealer's offer has a button, with the gold on it", str(says))
+        if len(says) != 3:
+            return
+        offers.nth(0).locator(".gear-act").click()
+        sold = _became(page, lambda: f"{now['gold']:,} gold" in box.locator("h2").inner_text())
+        offers.nth(2).locator("input").fill("700")
+        offers.nth(2).locator(".gear-act").click()
+        check.that(sold and _became(page, lambda: offers.count() == 0),
+                   "one is sold at once, and the other goes to the auction",
+                   box.locator("h2").inner_text())
+        page.locator(".gear-close").click()
+        there = _became(page, lambda: out.count() == 1 and "1" in out.inner_text())
+        check.that(there, "what is out for sale stands on the page of the story")
+        if not there:
+            return
+        out.click()
+        back = box.locator(".gear-act")
+        _became(page, lambda: back.count() == 1)
+        told = box.inner_text()
+        back.click()
+        check.that("at least 700 gold" in told and "Old Bet has it, at the well." in told
+                   and _became(page, lambda: "Nothing is out" in box.inner_text())
+                   and [i["count"] for i in read()["pack"] if i["ref"] == RARE] == [1],
+                   "it says who has it and the lowest price, and gives it back", told[:400])
+        page.keyboard.press("Escape")
+        check.that(_became(page, lambda: out.count() == 0),
+                   "and then nothing is out for sale any more")
+
+
 def _check_find(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks what a find is, where the book leaves it open. #2216."""
     base = page.url.split("/story.html")[0]
@@ -1186,6 +1350,45 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: again.count() == 1 and not told.is_visible()),
                    "and once one is taken the words are gone", told.inner_text())
         page.unroute_all(behavior="wait")
+
+        # Who is ill, and what the cure can do to them, before anybody presses. #1389.
+        sent.clear()
+        one = {"slot": 0, "ref": "x1", "by": "Ada", "scroll": False, "price": 150,
+               "purse": 1200, "missing": "", "called": "the shakes", "hurt": False, "kills": 0}
+
+        def ailing(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append(route.request.post_data_json)
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            route.fulfill(response=answer, json=answer.json() | {
+                "asking": None, "rests": [{"night": False, "why": ""}], "ill": [] if sent else [
+                    one | {"name": "Bo", "kills": 40, "hurt": True},
+                    one | {"name": "Cy", "kills": 100, "scroll": True},
+                    one | {"name": "Di", "slot": 2, "ref": "x2"},
+                    one | {"name": "Ed", "kills": 5, "missing": "Nobody here knows it."}]})
+
+        page.route(re.compile(rf"/api/story/{story}(/cure)?$"), ailing)
+        page.goto(f"{base}/story.html?story={story}")
+        cures = page.locator("#rests button:visible", has_text="Cure")
+        _became(page, lambda: cures.count() == 4)
+        rows = [cures.nth(i).evaluate(
+            "b => [b.innerText, b.disabled, b.nextElementSibling.innerText]")
+            for i in range(cures.count())]
+        by = {name[5:7]: (off, says) for name, off, says in rows}
+        check.that(len(by) == 4 and rows[0][0] == "Cure Bo of the shakes"
+                   and all(w in by["Bo"][1] for w in (
+                       "Ada works", "150 gold of the party's 1,200", "kills Bo 40 times in 100",
+                       "Rest first"))
+                   and "sure to kill Cy" in by["Cy"][1] and "scroll" in by["Cy"][1]
+                   and "Rest first" not in by["Cy"][1] and "can't kill Di" in by["Di"][1]
+                   and by["Ed"] == (True, "Nobody here knows it.")
+                   and not any(by[w][0] for w in ("Bo", "Cy", "Di")),
+                   "a cure says who does it, its price and how often it kills, or why not",
+                   str(rows))
+        cures.nth(2).click()
+        check.that(_became(page, lambda: cures.count() == 0) and sent == [{"slot": 2, "ref": "x2"}],
+                   "and the one pressed is cured", str(sent))
+        page.unroute_all(behavior="wait")
         page.goto(f"{base}/story.html?story={story}")
 
 
@@ -1295,8 +1498,8 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
         check.that(False, "a finished adventure offers others to go on to", "none listed")
         return
     offered = page.locator("#next-module option").all_inner_texts()
-    check.that(any(o.startswith("toll-road") for o in offered)
-               and not any(o.startswith("sunken-mill") for o in offered),
+    check.that(any(o.startswith("Toll road") for o in offered)
+               and not any(o.startswith("Sunken mill") for o in offered),
                "a finished adventure offers others to go on to, and not itself", str(offered))
 
     # A party that died is told so, and offered nothing. Only the answer's one word is
@@ -1326,7 +1529,7 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
     lines = page.locator(".line").count()
     page.select_option("#next-module", "scripts/fixtures/modules/toll-road.json")
     page.click("#play-on")
-    check.that(_became(page, lambda: page.locator("#module-name").text_content() == "toll-road"
+    check.that(_became(page, lambda: page.locator("#module-name").text_content() == "Toll road"
                        and page.locator("#over").is_hidden()),
                "Play on opens the adventure that was picked",
                page.locator("#module-name").inner_text() + " / "
@@ -1341,7 +1544,7 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
     _became(page, lambda: page.locator("#next").is_visible())
     page.wait_for_timeout(500)
     left = page.locator("#next-module option").all_inner_texts()
-    check.that(not any(o.startswith(("toll-road", "sunken-mill")) for o in left),
+    check.that(not any(o.startswith(("Toll road", "Sunken mill")) for o in left),
                "and neither finished adventure is offered again", str(left))
 
 
@@ -1440,6 +1643,8 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_gate(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)
+    _check_shop(page, check)
+    _check_dealers(page, check)
     _check_find(page, check)
     _check_doors(page, check)
     _check_attack(page, check)
@@ -1639,6 +1844,7 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         return page.locator("#transcript").inner_text()
 
     page.goto(f"{base}/story.html")
+    _open_more(page)
     page.check("#opt-scripted")
     page.check("#opt-god")
     page.fill("#opt-seed", "4")
@@ -3685,6 +3891,9 @@ AURA_SEED = 7
 #: do not leave the skip standing.
 START_SEED = 4
 
+# An uncommon belt, worth 900 gold to a dealer.
+RARE = "i2659"
+
 #: A hero whose shift can be paid for by the move action or by a minor one. #2172.
 PRICES_SEED = 6
 
@@ -4968,12 +5177,14 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         now = answer.json()
         if route.request.method == "POST" and now.get("board"):
             now["board"]["zones"] += [
-                {"id": "zone_900", "owner": None, "squares": [[4, 4]], "label": "a fire pit",
-                 "made_of": "fire"},
+                {"id": "zone_900", "owner": None, "label": "a fire pit",
+                 "squares": [[x, y] for x in (4, 5) for y in (4, 5)],
+                 "made_of": "fire", "prop": "campfire", "prop_at": [[4, 4]]},
                 {"id": "zone_901", "owner": now["actors"][0]["id"], "squares": [[5, 5]],
                  "label": "an aura"},
-                {"id": "zone_902", "owner": None, "squares": [[6, 6]], "label": "a fire pit",
-                 "made_of": "fire"},
+                {"id": "zone_902", "owner": None, "squares": [now["actors"][0]["square"]],
+                 "label": "a fire pit", "made_of": "fire", "prop": "campfire",
+                 "prop_at": [now["actors"][0]["square"]]},
                 {"id": "zone_903", "owner": None, "squares": [[8, 8]], "label": "a pool",
                  "made_of": "water"},
                 {"id": "zone_904", "owner": None, "squares": [[8, 6]], "label": "a haze",
@@ -4991,6 +5202,11 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                "a danger of the room is named on the 3D table in the colour of what it is, "
                "and an aura is not",
                str(_table(page).get("named")))
+    models = _table(page).get("props", "").split()
+    check.that(models[:1] == ["campfire@4.5,4.5:up"] and len(models) == 2
+               and models[1].endswith(":aside"),
+               "one that has a model stands on its square, and steps aside for whoever is there",
+               str(models))
 
     page.locator("#tabletop").uncheck()
     check.that(

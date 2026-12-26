@@ -162,6 +162,10 @@ def initiative(session: Session) -> list[int]:
 
 def board(session: Session) -> dto.BoardDTO:
     world, wire = session.world, session.wire
+    floor = [(x, y) for x in range(world.grid.width) for y in range(world.grid.height)
+             if (x, y) not in world.grid.blocking]
+    stand = {zone.label: session.props[zone.label] for _eid, zone in world.each(Zone)
+             if zone.label in session.props}
     return dto.BoardDTO(
         width=world.grid.width,
         height=world.grid.height,
@@ -194,6 +198,9 @@ def board(session: Session) -> dto.BoardDTO:
                 does=(session.dangers.get(zone.label)
                       or printed_rules(zone.label.removesuffix(" aura"))),
                 made_of=session.made_of.get(zone.label, ""),
+                prop=stand[zone.label][0] if zone.label in stand else "",
+                prop_at=stand[zone.label][1](zone.squares, floor)
+                if zone.label in stand else [],
             )
             for eid, zone in world.each(Zone)
         ] + [
@@ -1141,6 +1148,19 @@ def _stopped(session: Session, actor: int) -> str:
     return f"you are {' and '.join(words)}" if words else "cannot act"
 
 
+def _stuck(session: Session, actor: int) -> str:
+    """Which condition keeps somebody where they are, and what to do about lying down."""
+    from combat_engine.engine.conditions import rules
+    from combat_engine.engine.query import active
+
+    now = active(session.world, actor)
+    if held := [c.value for c in now if rules(c).cannot_move]:
+        return f"{_name(session, actor)} is {' and '.join(held)} and can't move"
+    if Condition.PRONE in now:
+        return f"{_name(session, actor)} is lying down. Stand up first: see Other moves"
+    return ""
+
+
 def economy(session: Session) -> dto.EconomyDTO:
     actor = session.current
     budget = session.world.get(actor, Budget) if actor else None
@@ -1243,7 +1263,8 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     sank = (mv is not None and _wet(world) and not mv.modes.get("swim")
             and mv.swim_round == world.round and not mv.swim_squares)
     return dto.MovementDTO(
-        why_not=f"{_name(session, actor)} could not swim this round" if sank else "",
+        why_not=(f"{_name(session, actor)} could not swim this round" if sank
+                 else _stuck(session, actor)),
         free=sorted(free),
         risky=sorted(risky),
         shift=sorted(shift),
@@ -1557,6 +1578,9 @@ def _moved(d: dict) -> str:
 _SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]")
 
 
+_WHENS = "|".join(re.escape(w.value) for w in When)
+
+
 def _effect_name(session: Session, what: str) -> str:
     """The name of an effect, out of `Effect.__str__`, which is written for debugging.
 
@@ -1573,7 +1597,9 @@ def _effect_name(session: Session, what: str) -> str:
         return wire.in_text(what)
     label = found[1]
     if label.replace("-", "").isalpha():
-        return label.replace("-", " ")
+        # It can be several words, up to how long the effect lasts.
+        words = re.match(rf"e\d+\[(.+?), (?:{_WHENS})\b", what)
+        return wire.in_text(words[1] if words else label).replace("-", " ")
     return wire.power(label)
 
 
@@ -1695,8 +1721,9 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "ForcedMove":
             floor = d["power"] if d["power"] in session.dangers else ""
             this = (d["target"], _FORCED[d["how"]], floor)
-            # Water carries a square at a time, and that is one ride.
-            if floor and this == shoved:
+            # Water and a quake carry a square at a time, and that is one ride. A quake
+            # goes by plain words, where a power has a ref.
+            if (floor or " " in d["power"]) and this == shoved:
                 lines.pop()
                 far += d["squares"]
             else:
@@ -1736,6 +1763,8 @@ def narrate_span(session: Session, events: list[Event],
             who, what = _name(session, d["actor"]), _effect_name(session, d["what"])
             # A conjured thing or a zone is off the board by now, and has no name left.
             line = f"{who}: {what} ends" if who != "?" else f"{what} ends"
+            if d["why"] == "stood up":
+                line = f"{who} stands up"
             if line not in lines and line != "zone ends":
                 lines.append(line)
                 ended += 1

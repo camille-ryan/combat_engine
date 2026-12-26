@@ -9,6 +9,7 @@
 //   POST /api/story/{id}/advance   play the next scene
 //   POST /api/story/{id}/rest      stop between two scenes, for a while or a night
 //   POST /api/story/{id}/raise     ask again about one of the dead
+//   POST /api/story/{id}/cure      have a hero cured of a disease
 //   POST /api/story/{id}/say       the line the person typed
 //   POST /api/story/{id}/hero      a hero the story waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
@@ -19,7 +20,7 @@
 // existed: who wrote a line governs how much a reader should trust it, and
 // the page is where that has to be visible.
 
-import { openFind, openGear } from "./gear.js";
+import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onRestart } from "./restart.js";
 
@@ -59,6 +60,8 @@ function writeSetting(key, on) {
 function loadSettings() {
   $("opt-god").checked = readSetting(KEYS.god);
   $("opt-scripted").checked = readSetting(KEYS.scripted);
+  // One that is on must not hide: it changes the whole story.
+  $("more").open = $("opt-god").checked || $("opt-scripted").checked;
   $("opt-fights").checked = readSetting(KEYS.fights);
   $("opt-death").value = localStorage.getItem(KEYS.death) === "companion" ? "companion" : "end";
 }
@@ -251,7 +254,8 @@ function trySays(o) {
       || "but a miss still counts"}.`,
     together: "Everybody rolls, and enough of you must manage it.",
   }[o.kind];
-  const says = o.does ? `“${o.does.replace(/\.$/, "")}.”` : "";
+  const words = (o.does || "").replace(/\.$/, "");
+  const says = words ? `“${words[0].toUpperCase()}${words.slice(1)}.”` : "";
   return [says, `Works ${o.odds} times in 100.`, does].filter(Boolean).join(" ");
 }
 
@@ -299,11 +303,20 @@ const GIVES = {
   night: "Health, healing surges and every power come back. Once a day.",
 };
 
+/** Who works the cure, what it costs, and how often it kills. Nobody presses without that. */
+function cureSays(o) {
+  if (o.missing) return o.missing;
+  const pays = `${o.by} works the cure${o.scroll ? " from a scroll, which is used up" : ""}. It costs ${o.price} gold of the party's ${o.purse.toLocaleString("en")}.`;
+  if (!o.kills) return `${pays} It can't kill ${o.name}.`;
+  const risk = o.kills >= 100 ? `is sure to kill ${o.name}` : `kills ${o.name} ${o.kills} times in 100`;
+  return `${pays} It ${risk}.${o.hurt ? " Rest first: the less hurt, the safer." : ""}`;
+}
+
 /** The two rests, between scenes. What one gives, or what stops it, is beside it. After them, any
- * of the dead who were left and can still be brought back. */
-function drawRests(rests, raisable) {
+ * of the dead who were left and can still be brought back, and what the living can be cured of. */
+function drawRests(rests, raisable, ill) {
   $("rests").hidden = !rests;
-  const now = JSON.stringify([rests, raisable]);
+  const now = JSON.stringify([rests, raisable, ill]);
   if (now === state.rests) return;
   state.rests = now;
   $("rests").replaceChildren(...(rests || []).flatMap(({ night, why }) => {
@@ -332,11 +345,49 @@ function drawRests(rests, raisable) {
     });
     b.className = "rest-raise";
     return b;
+  }), ...ill.flatMap((o) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `Cure ${o.name} of ${o.called}`;
+    b.disabled = Boolean(o.missing);
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      state.rests = "";
+      await go("cure", { slot: o.slot, ref: o.ref });
+    });
+    const says = document.createElement("span");
+    says.className = o.missing ? "rest-why" : o.kills ? "rest-risk" : "rest-gives";
+    says.textContent = cureSays(o);
+    return [b, says];
   }));
 }
 
+/** A shop, between scenes, where the book has one. #2215. */
+function drawShop(says, slot, waits) {
+  $("shop").hidden = !says && !waits;
+  const now = JSON.stringify([state.id, says, slot, waits]);
+  if (now === state.shop) return;
+  state.shop = now;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = "Go to the shop";
+  b.addEventListener("click", () => openShop(state.id, slot));
+  const line = document.createElement("span");
+  line.className = "rest-gives";
+  line.textContent = says;
+  // What a dealer has can be looked at anywhere, not only in a shop. #2244.
+  const look = document.createElement("button");
+  look.type = "button";
+  look.textContent = `Out for sale: ${waits}`;
+  look.addEventListener("click", () => openForSale(state.id));
+  const has = document.createElement("span");
+  has.className = "rest-gives";
+  has.textContent = "What the dealers have of yours, and how it stands.";
+  $("shop").replaceChildren(...(says ? [b, line] : []), ...(waits ? [look, has] : []));
+}
+
 function draw(st) {
-  $("module-name").textContent = st.module || "Story";
+  $("module-name").textContent = bookName(st.module || "Story");
   // Between scenes the server is on the next one already, and its name gives it away. The
   // book's own number for it is no help to a player.
   $("scene-line").textContent = st.dressing ? ""
@@ -358,7 +409,8 @@ function draw(st) {
   state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
   drawFinds(st.finds || []);
-  drawRests(st.rests, st.raisable || []);
+  drawRests(st.rests, st.raisable || [], st.ill || []);
+  drawShop(st.shop || "", st.shopper || 0, st.for_sale || 0);
   const asking = Boolean(st.asking);
   const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);
   const mayEnd = typing && st.asking.options.length > 0;
@@ -474,6 +526,13 @@ function open(st) {
   watch();
 }
 
+/** The stories to go on with, and a new one. With none open there is nothing to close it to. */
+function showStart() {
+  $("settings").hidden = false;
+  $("settings-close").hidden = !state.id;
+  listKept();
+}
+
 /** Back from making a hero, or from a reload. */
 async function resume(id) {
   const res = await fetch(`/api/story/${encodeURIComponent(id)}`);
@@ -481,8 +540,7 @@ async function resume(id) {
     open(await res.json());
     return;
   }
-  $("settings").hidden = false;
-  listKept();
+  showStart();
   if (res.status === 404) $("start-why").textContent = "That story is gone. Only the newest 30 are kept.";
 }
 
@@ -525,7 +583,7 @@ async function listKept() {
     const link = document.createElement("a");
     const [name, says] = [document.createElement("b"), document.createElement("span")];
     link.href = `./story.html?story=${k.id}`;
-    name.textContent = k.scene && !k.over ? `${k.adventure}: ${k.scene}` : k.adventure;
+    name.textContent = bookName(k.adventure) + (k.scene && !k.over ? `: ${k.scene}` : "");
     const when = new Date(k.when * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     says.textContent = `${k.over ? "Finished. " : ""}${k.heroes.join(", ")}. Last played ${when}.`;
     link.append(name, says);
@@ -533,7 +591,13 @@ async function listKept() {
   }));
 }
 
-const adventure = (f) => new Option(`${f.id} (level ${f.level})`, f.module);
+const adventure = (f) => new Option(`${bookName(f.id)} (level ${f.level})`, f.module);
+
+/** "sunken-mill" is a file. "Sunken mill" is an adventure. */
+function bookName(id) {
+  const words = id.replaceAll("-", " ");
+  return words[0].toUpperCase() + words.slice(1);
+}
 
 /** List what this party could play next. The server leaves out what it has finished. */
 async function offerNext(st) {
@@ -584,7 +648,7 @@ async function advance() {
 
 // -- wiring ----------------------------------------------------------------
 
-$("settings-open").addEventListener("click", () => { $("settings").hidden = false; listKept(); });
+$("settings-open").addEventListener("click", showStart);
 $("settings-close").addEventListener("click", () => { $("settings").hidden = true; });
 $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
@@ -606,10 +670,7 @@ onRestart({
 });
 const known = new URLSearchParams(location.search).get("story");
 if (known) resume(known);
-else {
-  $("settings").hidden = false;
-  listKept();
-}
+else showStart();
 fetch("/api/adventures").then((res) => (res.ok ? res.json() : [])).then((found) => {
   const chosen = $("opt-module").value;
   if (found.length) $("opt-module").replaceChildren(...found.map(adventure));

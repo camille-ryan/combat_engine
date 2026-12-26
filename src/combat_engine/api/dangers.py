@@ -6,8 +6,9 @@ does to whoever goes in.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 
+from combat_engine.engine.grid import Square, spread
 from combat_engine.story.bars import PARTY, Bars
 from combat_engine.story.danger import FOES, SWIMMERS, Danger
 from combat_engine.story.module import Obstacle
@@ -31,6 +32,34 @@ def made_of(danger: Danger) -> str:
     if danger.type:
         return danger.type
     return "hole" if danger.prone and danger.when == ("enter",) else ""
+
+
+#: Which small model a danger's name asks for. `web/props.js` has one for each.
+_PROPS = {
+    "brazier": "brazier", "hearth": "hearth", "fireplace": "hearth", "furnace": "hearth",
+    "forge": "hearth", "oven": "hearth", "campfire": "campfire", "bonfire": "campfire",
+    "fire pit": "campfire", "table": "table", "statue": "statue", "pillar": "pillar",
+    "column": "pillar", "tree": "tree", "cauldron": "cauldron", "stone": "boulder",
+    "boulder": "boulder", "engine": "engine"}
+
+
+def prop(name: str) -> str:
+    """The model for a danger by how its name ends: "an iron statue". `""` for what lies
+    flat, like a pool, and for what is all over the room."""
+    return next((model for word, model in _PROPS.items()
+                 if name.lower().endswith(" " + word)), "")
+
+
+def stands(danger: Danger, squares: Collection[Square], floor: Collection[Square]
+           ) -> list[Square]:
+    """The thing's own squares, of all those it reaches: a pillar that chills the squares
+    beside it is one square big."""
+    reached, n = frozenset(squares), range(danger.size or 0)
+    if len(reached) <= len(n) ** 2 or not danger.beside:
+        return sorted(reached)
+    blocks = (frozenset((x + i, y + j) for i in n for j in n) for x, y in sorted(reached))
+    return next((sorted(b) for b in blocks
+                 if b <= reached and spread(b, danger.beside) & set(floor) == reached), [])
 
 
 def place(way: Way) -> str:

@@ -690,6 +690,7 @@ def benefits(ref: str) -> bool:
 FOES = "foes"
 BEST = "best"
 COVER = "cover"
+TRAPS = "traps"
 INERT = "inert"
 
 
@@ -758,6 +759,19 @@ def only_the_fallen(world: Any, actor: int, action: Action) -> bool:
     # Some rows swing inside their body and declare no attack, so the damage is asked.
     return (action.kind != "power" or _is_attack(action.ref)
             or T.row_damage(world, actor, action.ref) > 0)
+
+
+def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
+    """Several enemies to pick one of, without the fallen while another stands. #2256.
+
+    For a row that aims each swing by itself. `foes` may be older than its last swing,
+    so who is down is asked afresh. Anything else to pick from comes back as it is.
+    """
+    who = [o for o in options if isinstance(o, int)]
+    if not who or not set(who) <= set(enemies(world, actor)):
+        return options
+    up = [e for e in who if not _is_down(world, e) or _undying(world, e)]
+    return up or options
 
 
 def aimed_at_the_standing(world: Any, actor: int, action: Action) -> Action:
@@ -1528,24 +1542,37 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
       to an invented expression. `Trap.damage` deliberately stores only the
       printed value, so an empty string is "unpriced" and this returns 0
       rather than pricing a guess.
-    * **the square** -- a trap is a thing in a square, so only a destination
-      standing on one counts.
+    * **the squares it covers** -- `traps.covers`, which is what the trap itself
+      picks from. One stepped on is only set off from its own square, whatever it
+      then hits; one with a turn of its own hits wherever it reaches. #2075.
 
-    Returns a **positive** magnitude; the weight is negative. That matches
-    `threat_conceded`'s shape rather than signing the feature, so a reader
-    comparing two costs is comparing two positive figures.
+    **A trap with its own turn is priced against staying**, so one that covers the
+    room does not nail anybody to the spot. And one that takes a single creature by
+    chance is shared by everybody it could take.
+
+    Positive is a cost, and the weight is negative. Below 0 for getting out of reach.
     """
-    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.components import Initiative, Position, Trap
     from combat_engine.engine.rng import average, dice_or_flat
+    from combat_engine.engine.traps import covers, plate
 
-    worst = 0.0
+    here = _square_of(world, actor)
+    worst = there = now = 0.0
     for eid, trap in world.each(Trap):
         if not trap.found or trap.sprung or trap.disabled:
             continue
         if not trap.damage:
             continue
         spot = world.get(eid, Position)
-        if spot is None or dest not in spot.squares:
+        if spot is None:
+            continue
+        reach = plate(world, eid)
+        ticks = world.get(eid, Initiative) is not None
+        if ticks:
+            store = T.memo(world, TRAPS)
+            if (reach := store.get((_round(world), eid))) is None:
+                reach = store[(_round(world), eid)] = covers(world, eid)
+        if dest not in reach and not (ticks and here in reach):
             continue
         try:
             hurts = average(dice_or_flat(trap.damage))
@@ -1555,8 +1582,17 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
             # the whole square, because another trap in the same square may
             # still be readable.
             continue
-        worst = max(worst, T.risked(world, actor, hurts))
-    return worst
+        cost = T.risked(world, actor, hurts)
+        if not ticks:
+            worst = max(worst, cost)
+            continue
+        if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
+            others = sum(not squares(world, e).isdisjoint(reach)
+                         for e in creatures(world) if e != actor and alive(world, e))
+            cost /= 1 + others
+        there += cost * (dest in reach)
+        now += cost * (here in reach)
+    return worst + there - now
 
 
 def _burning(
@@ -2144,6 +2180,8 @@ def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
     is standing. Which attack it uses is still scored, and so is
     which of two equally near, where `act`'s own tie-break keeps a seed the same.
     """
+    # The fallen are in it on purpose, unlike in `foes`: an attack on one has to be seen
+    # here to be dropped below. #2205.
     prey = {e for e in enemies(world, actor) if alive(world, e)}
     aimed = {id(a): got for a in options
              if (a.kind == "charge" or _is_attack(a.ref))
@@ -2855,9 +2893,10 @@ class DoctrinePolicy:
         """Choices inside a power.
 
         Movement choices are aimed: a shift goes toward the nearest enemy if
-        the creature is trying to reach one and away if it is hurt. Anything
-        else takes the first option, which is sorted, so it is stable rather
-        than arbitrary.
+        the creature is trying to reach one and away if it is hurt, and off a
+        danger either way. The squares on the way there are not looked at. One of
+        several enemies is the first who stands. Anything else takes the first option,
+        which is sorted, so it is stable rather than arbitrary.
         """
         if kind in ("push", "pull", "slide") and options and _is_square(options[0]):
             # Where to shove somebody. Away from its friends, which is the
@@ -2880,6 +2919,10 @@ class DoctrinePolicy:
             health = world.get(actor, Health)
             retreat = (health is not None and health.hp < health.max_hp * 0.35
                        and not mindless(world, actor))
+            # Off a danger it knows of where any square is, then as before. #2247.
+            options = [sq for sq in options
+                       if _hazard_at(world, actor, sq) + _walk_burns(world, actor, sq)
+                       <= 0] or options
             foes = [e for e in enemies(world, actor) if alive(world, e)]
             if not foes:
                 return options[0]
@@ -2896,6 +2939,8 @@ class DoctrinePolicy:
                         ) if p is not None else 0
             return max(options, key=lambda ref: T.row_damage(
                 world, actor, prompt, (ref, half)))
+        if kind == "choose":
+            options = _the_standing(world, actor, options)
         return options[0]
 
     def react(
