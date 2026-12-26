@@ -83,6 +83,7 @@ def offers(campaign: Campaign, module: Module) -> list[dict]:
         return []
     board, there = table_mod.lay(campaign.party, seed=campaign.seed), _here(campaign, module)
     holder = next((s for s in raising._packs(campaign) if s.carried.get(RITUAL, 0)), None)
+    busy = raising.at_blows(campaign, module)
     purse, out = sum(s.coins for s in raising._packs(campaign)), []
     for slot, ref in ill:
         # Somebody else, if there is anybody.
@@ -101,7 +102,7 @@ def offers(campaign: Campaign, module: Module) -> list[dict]:
             "bonus": bonus, "hp": now, "most": most,
             "kills": 5 * sum(_after(now, most, die + bonus) <= -(most // 2)
                              for die in range(1, 21)),
-            "missing": (
+            "missing": busy or (
                 "Nobody here knows the ritual that cures a disease, and the party has no "
                 "scroll of it." if there is None and holder is None else
                 f"Curing {name} costs {price()} gold, and the party has {purse:,}."

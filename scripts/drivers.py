@@ -145185,6 +145185,7 @@ def a_bargain_costs_what_the_page_says(out: Result) -> None:
     from pathlib import Path
 
     from combat_engine.story import challenge as ch
+    from combat_engine.story import cure, raising
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
 
@@ -145259,10 +145260,21 @@ def a_bargain_costs_what_the_page_says(out: Result) -> None:
                                 0, left.pop(0)) if left else (-1, ""))
         said[how] = [step.next_id, *(run_mod.why_not_rest(campaign, book, night=n)
                                      for n in (False, True))]
+        campaign.party.sheets[1].afflictions = {"x5_45": 1}
+        campaign.party.sheets[0].max_hp, campaign.party.sheets[0].hp = 30, -30
+        campaign.bury()
+        campaign.party.sheets[1].carried = {raising.RITUAL: 1, cure.RITUAL: 1}
+        campaign.party.sheets[1].coins = 5000
+        said[how] += [raising.offers(campaign, book)[0]["missing"],
+                      cure.offers(campaign, book)[0]["missing"]]
+        if how == "lost":
+            said[how].append("fight" if _refused(
+                lambda c=campaign, b=book: run_mod.bring_back(c, b, 0)) else "raised")
     out.that((said["lost"][0], said["won"][0]) == ("b", "d")
              and all("fight" in x for x in said["lost"][1:])
              and not any("fight" in x for x in said["won"][1:]),
-             "a talk that ends in a fight leaves no time to rest before it", f"{said}")
+             "a talk that ends in a fight leaves no time to rest, raise or cure before it",
+             f"{said}")
     step, purses, _ = play("bluff bluff history bluff history history history")
     tries = [a.counted for a in step.challenge_tries]
     out.that(tries[:4] == ["failure", "failure", "success", "skill capped"]
