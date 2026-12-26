@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection
+from collections.abc import Set as AbstractSet
 from random import Random
 
 from combat_engine.engine import AC, FORT, REF, WILL, World, traps
@@ -76,7 +77,8 @@ _DEFENCES = {"ac": AC, "fortitude": FORT, "reflex": REF, "will": WILL}
 _TRAP_COLUMNS = (
     "ref, level, perception_dc, attack, defence, damage, damage_types, "
     "initiative, disable_skill, disable_dc, rider, "
-    "secondary_attack, secondary_defence, secondary_rider")
+    "secondary_attack, secondary_defence, secondary_rider, "
+    "shape, size, range, aims, spares, wakes, woken_by")
 
 
 def named_trap(ref: str) -> dict | None:
@@ -93,12 +95,18 @@ def named_trap(ref: str) -> dict | None:
     return dict(row) if row else None
 
 
-def lay_named(world: World, refs: list[str], seed: int) -> None:
+def lay_named(
+    world: World, refs: list[str], seed: int, *,
+    awake: AbstractSet[str] = frozenset(), spares: AbstractSet[str] = frozenset(),
+) -> None:
     """Arm these printed traps when the fight starts, between the two sides.
 
     A page says where its traps are and our boards are not its map, so each
     goes on a free square of the scene's own draw. **Its own stream**, so a
     board with traps named keeps the floor it had without them. #2002.
+
+    `awake` are the refs that act from the first round, whatever their card waits for,
+    and `spares` the ones that leave the scene's monsters alone. #2250.
     """
     pick = Random(seed ^ 0x7A4B5)
     width, height = world.grid.width, world.grid.height
@@ -111,7 +119,11 @@ def lay_named(world: World, refs: list[str], seed: int) -> None:
             if row is None or square is None:
                 continue
             spare.add(square)
-            arm(world, square, level=row["level"] or 1, pick=pick, printed=row)
+            eid = arm(world, square, level=row["level"] or 1, pick=pick, printed=row)
+            if ref in spares:
+                traps.spare_foes(world, eid)
+            if ref in awake:
+                traps.wake(world, eid)
 
     world.bus.on(RoundStart, lay, once=True)
 
@@ -888,13 +900,12 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
       what the flag was written for, and a trap that fires every time
       something crosses it grinds a creature down for walking. Unchanged.
     * **a modifier** -- an `Initiative`, a slot in the order, and an attack
-      on its own turn against whoever is standing in its square.
+      on its own turn against whoever it reaches.
 
-    **The geometry is the book's, not invented.** An ongoing trap's area is
-    in `trap.spec` as prose and is unparsed, so there is no column to read
-    -- but DMG2's own example of the category *is* "attacked every round as
-    long as you stand in a square", so the square it occupies is the area it
-    names. `_TRAP_AREA` would be a guessed number and this is a quoted one.
+    **Whom it reaches is on the card**: `shape`, `size` and `range`, read by
+    `traps.prey`. A card that says none of it hits its own square, which is
+    DMG2's own example: "attacked every round as long as you stand in a
+    square". #2075.
 
     `sprung` is deliberately not consulted on that branch: an ongoing trap
     is defined by not being done after one attack.
@@ -944,6 +955,15 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # other trap.
             secondary=_printed_secondary(printed),
             secondary_rider=_printed_rider(printed, "secondary_rider"),
+            # Empty for a card that does not say, and then it is its own square. #2075.
+            shape=(printed or {}).get("shape") or "",
+            size=(printed or {}).get("size") or 0,
+            range=(printed or {}).get("range") or 0,
+            aims=(printed or {}).get("aims") or "",
+            spares=tuple(json.loads((printed or {}).get("spares") or "[]")),
+            initiative=(printed or {}).get("initiative"),
+            wakes=(printed or {}).get("wakes") or 0,
+            woken_by=(printed or {}).get("woken_by") or "",
             # **The condition half, off the hand-checked table above**
             # rather than off a column, for the reason its own note
             # gives: which clause a `(save ends)` governs is a reading,
@@ -975,20 +995,16 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     bonus = printed["attack"] if printed and printed["attack"] is not None else level + 5
     hurts = printed["damage"] if printed and printed["damage"] else f"1d10+{level}"
 
-    def strike(victim: int, why: str = "stepped", by: int = 0) -> None:
-        # **One door, in the engine.** This used to be the attack itself,
-        # and being a closure here is what made a trap unfireable from
-        # anywhere else -- see `Trap.attack`. The fallbacks are passed
-        # rather than stored, so a block that prints no numbers still
-        # attacks and `policy/` can still tell an invented number from a
-        # printed one.
-        traps.fire(world, eid, victim, by=by, why=why,
-                   attack_bonus=bonus, damage=hurts)
+    def strike(victim: int | None = None) -> None:
+        # The fallbacks are passed rather than stored, so a block that prints no
+        # numbers still attacks and `policy/` can still tell an invented number
+        # from a printed one.
+        traps.go_off(world, eid, victim, attack_bonus=bonus, damage=hurts)
 
     ticks = printed.get("initiative") if printed else None
     if ticks is None:
         def stepped(ev: EnterSquare) -> None:
-            if trap.sprung or ev.square != square:
+            if trap.sprung or ev.square not in traps.plate(world, eid):
                 return
             # **A delayed or disabled trap effectively isn't there** -- DMG
             # p84's own words -- so the plate does not go off and `sprung`
@@ -996,9 +1012,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # delay lapses. #955.
             if suppressed(world, eid):
                 return
-            # Health is what tells a creature from the scenery and the
-            # zones, which also walk through squares.
-            if world.get(ev.actor, Health) is None:
+            if not traps.sets_off(world, eid, ev.actor):
                 return
             trap.sprung = True
             strike(ev.actor)
@@ -1010,7 +1024,9 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     # `query.turn_takers` tests for exactly that -- and the modifier is
     # stored as printed so `level_term` takes the level back out of it the
     # way it does for a monster.
-    world.add(eid, Initiative(bonus=ticks))
+    #
+    # **Once it is set off.** A card that names a trigger rolls initiative then, and
+    # one that names none, or the start of the fight, is awake from the start. #2075.
     # **And it has to `join`, or the slot never exists.** `dress` lays its
     # traps from a `RoundStart` watcher -- deliberately, so the floor can be
     # asked whether a square is free -- and `start` rolls initiative
@@ -1023,9 +1039,22 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     # never got a turn at all"), and it rolls the initiative off the
     # component laid above. Guarded on a *started* encounter because `arm`
     # is also called directly, before one exists.
-    enc = getattr(world, "encounter", None)
-    if enc is not None and getattr(enc, "started", False):
-        enc.join(eid)
+    if printed.get("wakes") is None:
+        traps.wake(world, eid)
+    else:
+        from combat_engine.engine.query import squares
+
+        def come_near(ev: EnterSquare | TurnStart) -> None:
+            # `TurnStart` as well: somebody may have been standing there all along.
+            if world.get(eid, Initiative) is not None or suppressed(world, eid):
+                return
+            where = {ev.square} if isinstance(ev, EnterSquare) else squares(world, ev.actor)
+            if traps.sets_off(world, eid, ev.actor) \
+                    and not traps.plate(world, eid).isdisjoint(where):
+                traps.wake(world, eid)
+
+        world.bus.on(EnterSquare, come_near, owner=eid)
+        world.bus.on(TurnStart, come_near, owner=eid)
 
     def each_turn(ev: TurnStart) -> None:
         if ev.actor != eid or ev.ghost:
@@ -1036,14 +1065,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         # rather than leaving the order.
         if suppressed(world, eid):
             return
-        # Whoever is standing in it, and nobody if the square is empty.
-        # The trap is deliberately absent from the occupancy index -- see
-        # above -- so this reads the creature on top of it rather than the
-        # trap itself.
-        victim = world.grid.occupant(square)
-        if victim is None or world.get(victim, Health) is None:
-            return
-        strike(victim)
+        strike()
 
     world.bus.on(TurnStart, each_turn, owner=eid)
     return eid

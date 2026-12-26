@@ -99,6 +99,12 @@ export function tint(layerNode, classes, sq) {
   layerNode.appendChild(h);
 }
 
+/** Light where a trap can hit, while it is pointed at. A picked power's squares stay. */
+export function showReach(thing) {
+  for (const old of document.querySelectorAll("#highlights > .hl-reach")) old.remove();
+  for (const sq of thing?.covers || []) tint(layer("highlights"), "hl hl-reach", sq);
+}
+
 /** The squares one way of moving reaches, in two tones. Risky first, because
  * `scripts/browser.py` clicks `.mv-free` and relies on the build order. */
 function movementTones(movement, mode) {
@@ -211,6 +217,8 @@ export function renderBoard(s) {
       const t = div(`thing thing-${thing.kind}${thing.sprung ? " sprung" : ""}`);
       place(t, squareRect(sq[0], sq[1]));
       hovers(t, () => thingCard(thing));
+      t.addEventListener("mouseenter", () => showReach(thing));
+      t.addEventListener("mouseleave", () => showReach(null));
       boardLayer.appendChild(t);
     }
   }

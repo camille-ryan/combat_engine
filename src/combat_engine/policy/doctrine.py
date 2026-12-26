@@ -690,6 +690,7 @@ def benefits(ref: str) -> bool:
 FOES = "foes"
 BEST = "best"
 COVER = "cover"
+TRAPS = "traps"
 INERT = "inert"
 
 
@@ -773,26 +774,31 @@ def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
     return up or options
 
 
-def aimed_at_the_standing(world: Any, actor: int, action: Action) -> Action:
-    """The same attack on "up to N" enemies, without the fallen among them.
+def aimed_at_the_best(policy: Any, world: Any, encounter: Any, actor: int,
+                      action: Action) -> Action:
+    """The same attack on "up to N" creatures, aimed at those it is worth most on.
 
-    The menu offers such a row once, with whoever comes first in the list. #2205; which
-    of the standing is #2226.
+    The menu offers such a row once, with whoever comes first in the list. #2226. Each
+    is weighed alone, and the fallen are left out (#2205).
     """
-    if action.kind != "power" or len(action.targets) < 2:
+    if action.kind != "power" or not action.targets:
         return action
     p = get(action.ref)
-    if p is None or p.target.everyone or not (
+    if p is None or p.target.everyone or max(p.target.count, len(action.targets)) < 2 or not (
             _is_attack(action.ref) or T.row_damage(world, actor, action.ref) > 0):
         return action
     up = foes(world, actor)
-    if not set(enemies(world, actor)).intersection(action.targets).difference(up):
-        return action
     pool = [e for e in candidates(world, actor, p, action.origin, action.branch,
                                   action.augment) if e in up]
     n = len(action.targets)
+    if not pool or (len(pool) <= n and set(pool) == set(action.targets)):
+        return action
+    if len(pool) > n:
+        worth = {e: policy.score(world, encounter, actor, replace(action, targets=(e,)))
+                 for e in pool}
+        pool.sort(key=lambda e: -worth[e])
     got = pick_targets(world, pool, replace(p.target, count=max(n, p.target.count)))[:n]
-    return replace(action, targets=tuple(got)) if got else action
+    return replace(action, targets=tuple(got))
 
 
 def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
@@ -1541,24 +1547,37 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
       to an invented expression. `Trap.damage` deliberately stores only the
       printed value, so an empty string is "unpriced" and this returns 0
       rather than pricing a guess.
-    * **the square** -- a trap is a thing in a square, so only a destination
-      standing on one counts.
+    * **the squares it covers** -- `traps.covers`, which is what the trap itself
+      picks from. One stepped on is only set off from its own square, whatever it
+      then hits; one with a turn of its own hits wherever it reaches. #2075.
 
-    Returns a **positive** magnitude; the weight is negative. That matches
-    `threat_conceded`'s shape rather than signing the feature, so a reader
-    comparing two costs is comparing two positive figures.
+    **A trap with its own turn is priced against staying**, so one that covers the
+    room does not nail anybody to the spot. And one that takes a single creature by
+    chance is shared by everybody it could take.
+
+    Positive is a cost, and the weight is negative. Below 0 for getting out of reach.
     """
-    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.components import Initiative, Position, Trap
     from combat_engine.engine.rng import average, dice_or_flat
+    from combat_engine.engine.traps import covers, plate
 
-    worst = 0.0
+    here = _square_of(world, actor)
+    worst = there = now = 0.0
     for eid, trap in world.each(Trap):
         if not trap.found or trap.sprung or trap.disabled:
             continue
         if not trap.damage:
             continue
         spot = world.get(eid, Position)
-        if spot is None or dest not in spot.squares:
+        if spot is None:
+            continue
+        reach = plate(world, eid)
+        ticks = world.get(eid, Initiative) is not None
+        if ticks:
+            store = T.memo(world, TRAPS)
+            if (reach := store.get((_round(world), eid))) is None:
+                reach = store[(_round(world), eid)] = covers(world, eid)
+        if dest not in reach and not (ticks and here in reach):
             continue
         try:
             hurts = average(dice_or_flat(trap.damage))
@@ -1568,8 +1587,17 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
             # the whole square, because another trap in the same square may
             # still be readable.
             continue
-        worst = max(worst, T.risked(world, actor, hurts))
-    return worst
+        cost = T.risked(world, actor, hurts)
+        if not ticks:
+            worst = max(worst, cost)
+            continue
+        if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
+            others = sum(not squares(world, e).isdisjoint(reach)
+                         for e in creatures(world) if e != actor and alive(world, e))
+            cost /= 1 + others
+        there += cost * (dest in reach)
+        now += cost * (here in reach)
+    return worst + there - now
 
 
 def _burning(
@@ -2702,7 +2730,7 @@ class DoctrinePolicy:
             keep = set(map(id, worth_standing(world, actor, moves)))
             options = [a for a in options
                        if a.kind not in _STEPS or a.dest is None or id(a) in keep]
-        usable = [aimed_at_the_standing(world, actor, a)
+        usable = [aimed_at_the_best(self, world, encounter, actor, a)
                   for a in options if a.available] or options
         # Emptying a hand is worth something only as half of a swap, so it is not
         # weighed by itself: near enough to ending the turn, a training run that

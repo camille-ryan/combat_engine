@@ -52,9 +52,22 @@ from combat_engine import chargen
 from combat_engine.db import ROOT, game
 from combat_engine.engine.components import Gear
 from combat_engine.engine.dsl import get
-from combat_engine.story import Party, _one_use, fielded, llm, maker, raising, tavern, wear
+from combat_engine.story import (
+    Party,
+    _one_use,
+    fielded,
+    llm,
+    maker,
+    raising,
+    sale,
+    shop,
+    tavern,
+    wear,
+)
+from combat_engine.story import asked as asked_mod
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import challenge as challenge_mod
+from combat_engine.story import cure as cure_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
@@ -358,22 +371,31 @@ def _playing(campaign: Campaign) -> bool:
                zip(campaign.control, campaign.party.sheets, strict=False))
 
 
-def _bring_back(story: Story, at: int) -> None:
-    """The night it takes to raise a dead hero, which can be one night too many."""
-    for line in run_mod.bring_back(story.campaign, story.module, at).lines:
+def _off_the_road(story: Story, happens: Callable[[], list[Any]], mine: bool) -> None:
+    """Something between two scenes that a hero can die of, and what it says. It is
+    written down here, and `_between` settles it. `mine`: the player was playing
+    somebody, or the hero this brings back is theirs. #1389, #2206."""
+    for line in happens():
         story.seen(line, story.campaign.scene or "")
     story.over = story.over or bool(story.campaign.ended)
+    story.bereft = mine and not _playing(story.campaign)
     keep(story)
+
+
+def _bring_back(story: Story, one: dict[str, Any]) -> None:
+    """The night it takes to raise a dead hero: one too many, or somebody else's last."""
+    _off_the_road(story, lambda: run_mod.bring_back(
+        story.campaign, story.module, one["at"]).lines,
+        _playing(story.campaign) or one["control"] == "human")
 
 
 def _brought_back(story: Story) -> str:
     """The party raises the player's last hero if it can. `""`, or why not. #2198."""
-    lost = [o for o in raising.offers(story.campaign) if o["control"] == "human"]
+    lost = [o for o in raising.offers(story.campaign, story.module) if o["control"] == "human"]
     able = next((o for o in reversed(lost) if not o["missing"]), None)
     if able is None:
         return lost[-1]["missing"] if lost else "Nobody can bring them back."
-    story.bereft = False
-    _bring_back(story, able["at"])
+    _bring_back(story, able)
     return ""
 
 
@@ -384,7 +406,7 @@ def _ask_to_raise(story: Story, one: dict[str, Any]) -> None:
             0, "raise", f"{one['name']} is dead. Bring them back to life?",
             [{k: one[k] for k in ("name", "by", "price", "purse", "takes", "penalty")}])
         if at == 0:
-            _bring_back(story, one["at"])
+            _bring_back(story, one)
             return
         if at == 1:
             raising.leave(story.campaign, one["at"])
@@ -396,7 +418,7 @@ def _to_raise(story: Story) -> dict[str, Any] | None:
     """The next of the dead a player is to be asked about."""
     if story.campaign.ended not in ("", "module") or not _playing(story.campaign):
         return None
-    return next((o for o in raising.offers(story.campaign) if o["ask"]), None)
+    return next((o for o in raising.offers(story.campaign, story.module) if o["ask"]), None)
 
 
 def raisable(story: Story) -> list[dict[str, Any]]:
@@ -404,16 +426,21 @@ def raisable(story: Story) -> list[dict[str, Any]]:
     if rests(story) is None or not _playing(story.campaign):
         return []
     return [{"at": o["at"], "name": o["name"]}
-            for o in raising.offers(story.campaign) if not o["missing"]]
+            for o in raising.offers(story.campaign, story.module) if not o["missing"]]
 
 
 def raise_dead(story: Story, at: int) -> None:
     """The player thought again about one of the dead."""
-    one = next((o for o in raising.offers(story.campaign)
+    one = next((o for o in raising.offers(story.campaign, story.module)
                 if o["at"] == at and any(r["at"] == at for r in raisable(story))), None)
     if one is None:
         raise ValueError("Nobody can be brought back now.")
-    story.gate.run(lambda: _ask_to_raise(story, one))
+
+    def body() -> None:
+        _ask_to_raise(story, one)
+        _between(story)
+
+    story.gate.run(body)
 
 
 def _newcomer(story: Story, level: int) -> bool:
@@ -448,6 +475,7 @@ def _bereaved(story: Story) -> None:
     if not story.bereft or not any(not s.down for s in campaign.party.sheets):
         return  # with nobody alive the adventure has its own ending
     if not (why := _brought_back(story)):
+        _bereaved(story)  # that night can be the last of the one who was raised
         return
     if story.on_death != "companion":
         story.seen(run_mod.Line(
@@ -553,6 +581,7 @@ def _between(story: Story) -> None:
     _bereaved(story)
     while (one := _to_raise(story)) is not None:
         _ask_to_raise(story, one)
+        _bereaved(story)
     if story.campaign.ended == "late":
         return
     _levels(story)
@@ -720,13 +749,53 @@ def rest(story: Story, *, night: bool) -> None:
         raise ValueError("a rest is for between two scenes")
 
     def body() -> None:
-        for line in run_mod.rest(story.campaign, story.module, night=night).lines:
-            story.seen(line, story.campaign.scene or "")
-        # One night too many can lose the adventure. #2206.
-        story.over = story.over or bool(story.campaign.ended)
-        keep(story)
+        _off_the_road(story, lambda: run_mod.rest(
+            story.campaign, story.module, night=night).lines, _playing(story.campaign))
+        _between(story)
 
     story.gate.run(body)
+
+
+def ill(story: Story) -> list[dict[str, Any]]:
+    """Each disease a hero has, between scenes: who can cure it, for how much, how often
+    in a hundred that kills, and why it can't be done. #1389."""
+    if rests(story) is None:
+        return []
+    return [{**{k: o[k] for k in ("slot", "name", "ref", "by", "scroll", "price", "purse",
+                                  "kills", "missing")},
+             "called": printed_name(o["ref"]) or "the disease", "hurt": o["hp"] < o["most"]}
+            for o in cure_mod.offers(story.campaign, story.module)]
+
+
+def cure(story: Story, slot: int, ref: str) -> None:
+    """The player has the ritual worked on a hero, who can die of it. Where it can't be
+    done `cure_mod.cure` says why, and changes nothing."""
+    one = next((o for o in ill(story) if (o["slot"], o["ref"]) == (slot, ref)), None)
+    if one is None:
+        raise ValueError("There is nothing to cure now.")
+
+    def body() -> None:
+        _off_the_road(story, lambda: cure_mod.cure(story.campaign, story.module, slot, ref),
+                      _playing(story.campaign))
+        _between(story)
+
+    story.gate.run(body)
+
+
+def selling(story: Story) -> dict[str, Any] | None:
+    """Who sells the party an answer, for what, and who can pay it. #2029."""
+    if rests(story) is None or not _playing(story.campaign):
+        return None
+    return asked_mod.offers(story.campaign, story.module)
+
+
+def ask(story: Story, slot: int | None) -> None:
+    """An answer bought: for gold, or for a healing surge of the hero in `slot`."""
+    if selling(story) is None:
+        raise ValueError("There is nobody here to ask.")
+    for line in asked_mod.buy(story.campaign, story.module, slot):
+        story.seen(line, story.campaign.scene or "")
+    keep(story)
 
 
 #: What each place is called, and what is said of an empty one. #2156.
@@ -788,11 +857,16 @@ def _told(ref: str, plus: int, level: int = 0) -> dict[str, Any]:
         if plus:
             crit = re.sub(r"\b1d(\d+) ([^+]*?) per plus", rf"{plus}d\1 \2", crit)
         lines.append(f"Critical hit: {crit}")
+    if ref in _SCROLLS:
+        lines.append(f"A scroll of a ritual. {_SCROLLS[ref]}")
     return {"name": printed_name(ref) or ref, "does": lines}
 
 
 _FOUND = "A fight can't use it."
-_SCROLL = "It brings one dead hero back to life, between scenes."
+#: What a ritual's scroll is for. It is no item, so it has no lines of its own.
+_SCROLLS = {raising.RITUAL: "It brings one dead hero back to life, between scenes.",
+            cure_mod.RITUAL: "It cures one hero of one disease, between scenes. "
+                             "The cure can kill whoever is badly hurt."}
 
 
 def _plain_gear(sheet: Any) -> dict[str, str]:
@@ -828,8 +902,10 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
     # Potions and the like, dealt at the start or found: a fight uses either. #2238.
     once = _one_use(sheet.carried)
     others = [{"ref": ref, "count": count, **_told(ref, 0, sheet.level),
-               "why_not": _SCROLL if ref == raising.RITUAL else ""
-               if ref in once or ref in sheet.consumables else _FOUND}
+               # A scroll's one line is why a fight can't use it.
+               **({"does": []} if ref in _SCROLLS else {}),
+               "why_not": _SCROLLS.get(
+                   ref, "" if ref in once or ref in sheet.consumables else _FOUND)}
               for ref in sorted({*sheet.consumables, *sheet.carried} - worn)
               if (count := sheet.consumables.get(ref, 0) + sheet.carried.get(ref, 0)) > 0]
     who = story.campaign.persona(slot).name
@@ -861,6 +937,169 @@ def change_gear(story: Story, slot: int, ref: str, place: str) -> None:
         story.gate.run(body)  # one at a time, and never while a scene is played
     except RuntimeError as exc:
         raise ValueError("Gear is for between two scenes.") from exc
+    if why[0]:
+        raise ValueError(why[0])
+
+
+def shopping(story: Story) -> str:
+    """What the page says of the shop here, between two scenes. `""` for none, and where
+    the player has no hero of their own to buy for. #2215."""
+    open_now = shop.here(story.campaign, story.module) if dressing(story) else None
+    return open_now.says if open_now is not None and _shoppers(story) else ""
+
+
+def _shoppers(story: Story) -> list[int]:
+    """The living heroes the player plays. The others look after their own gold."""
+    return [i for i, sheet in enumerate(story.campaign.party.sheets)
+            if story.campaign.controls(i) == "human" and not sheet.down]
+
+
+_ONCE = "Works once"
+
+
+def _slot_of(ref: str) -> str:
+    row = game().execute("SELECT slot FROM item WHERE ref = ?", (ref,)).fetchone()
+    return row["slot"] if row else ""
+
+
+def shop_page(story: Story, slot: int) -> dict[str, Any]:
+    """What is for sale and what this hero could sell, with names and printed rules. What
+    they can buy comes first, and of that what is better than what they wear."""
+    says, at = shopping(story), shop.here(story.campaign, story.module)
+    if not says or at is None:
+        raise ValueError("There is no shop here now.")
+    if slot not in _shoppers(story):
+        raise ValueError("This hero looks after their own gold.")
+    campaign, sheet = story.campaign, story.campaign.party.sheets[slot]
+    bare = wear._bare(sheet)
+    worn = {k["slot"] for k in sheet.kit}
+    stock = []
+    for ref, level, price in at.stock:
+        plus = wear.plus_at(ref, level)
+        why = shop.why_not(sheet, ref, level, bare)
+        # One in the pack already is no reason to buy another.
+        gain = 0 if why or sheet.carried.get(ref) else wear.gain(sheet, ref, plus, bare)
+        place = _slot_of(ref)
+        stock.append({
+            "ref": ref, "level": level, "price": price, "plus": plus, "why_not": why,
+            "left": sheet.coins - price, "label": _WORN.get(place, _ONCE),
+            "better": gain > 0,
+            "helps": "" if gain < 1 else "Better than what is worn now" if place in worn
+                     else "Nothing magic is worn there now",
+            **_told(ref, plus, level)})
+    # What beats something worn goes before what fills an empty place.
+    stock.sort(key=lambda i: (bool(i["why_not"]), not i["better"],
+                              i["helps"].startswith("Nothing"), i["level"], i["name"]))
+    once = _one_use(sheet.carried)
+    pack = []
+    for ref, _level, pays, why in shop.offers(sheet):
+        asked = _dealers_offer(story, slot, ref)
+        pack.append({**_packed(sheet, ref, "Works once" if ref in once else "Not worn"),
+                     "pays": pays, "why_not": "" if asked else why, "offers": asked})
+    # What the others carry and nobody can use. It goes only on the player's word. #2244.
+    spare = []
+    for other, ref in sale.spare(campaign, story.module):
+        theirs = campaign.party.sheets[other]
+        pays = next((o[2] for o in shop.offers(theirs) if o[0] == ref), 0)
+        who = campaign.persona(other).name
+        spare.append({**_packed(theirs, ref, "Not worn"), "slot": other, "pays": pays,
+                      "who": who[:1].upper() + who[1:], "why_not": "",
+                      "offers": _dealers_offer(story, other, ref)})
+    return {
+        "dealers": [{"name": d.name, "place": d.place, "says": d.says}
+                    for d in sale.dealers(campaign, story.module)],
+        "spare": spare,
+        "says": says, "slot": slot, "gold": sheet.coins, "stock": stock,
+        "heroes": [{"slot": i, "name": who[:1].upper() + who[1:]} for i in _shoppers(story)
+                   if (who := campaign.persona(i).name)],
+        "pack": pack}
+
+
+def _packed(sheet: Any, ref: str, otherwise: str) -> dict[str, Any]:
+    """One kind of thing in a pack, for the page of a shop."""
+    plus = sheet.packed.get(ref, {}).get("plus", 0)
+    return {"ref": ref, "label": _WORN.get(_slot_of(ref), otherwise),
+            "count": sheet.carried[ref], "plus": plus,
+            **_told(ref, plus, shop.held_at(sheet, ref))}
+
+
+def _dealers_offer(story: Story, slot: int, ref: str) -> list[dict[str, Any]]:
+    """What each dealer here would do for one rare thing, and for how much gold."""
+    least, most = sale.auction(sale.worth(story.campaign.party.sheets[slot], ref))
+    return [{"dealer": who, "way": way, "gold": gold,
+             "least": least if way == "auction" else gold,
+             "most": most if way == "auction" else gold, "terms": sale.terms(way)}
+            for item, _level, who, way, gold, _why
+            in sale.bids(story.campaign, story.module, slot) if item == ref]
+
+
+def for_sale(story: Story) -> list[dict[str, Any]]:
+    """What is with a dealer: who has it and where, since when, how it stands, and what
+    stops the player from asking for it back. #2244."""
+    if not dressing(story):
+        raise ValueError("That is for between two scenes.")
+    near = {d.name for d in sale.dealers(story.campaign, story.module)}
+    out = []
+    for one in sale.out_for_sale(story.campaign):
+        where = f"{one['dealer']} has it, {one['place']}."
+        at_auction = one["way"] == "auction"
+        least = f" You asked for at least {one['least']:,} gold." if one["least"] else ""
+        if one["sold"]:
+            state = (f"Sold for {one['gold']:,} gold. You get it at the next place with a "
+                     "dealer, or when the adventure ends.")
+        elif one["unsold"]:
+            state = (f"Nobody bid enough. The best bid was {one['gold']:,} gold.{least} It "
+                     "comes back at the next place with a dealer.")
+        elif at_auction:
+            state = f"The auction is still to come.{least} {sale.terms('auction')}"
+        else:
+            state = (f"Not sold yet. It brings {one['gold']:,} gold when it is. "
+                     f"{sale.terms('for you')}")
+        since = ("since the last long rest" if not one["rests"] else "one long rest ago"
+                 if one["rests"] == 1 else f"{one['rests']} long rests ago")
+        out.append({
+            "id": one["id"], "ref": one["ref"], "plus": one["plus"], "sold": one["sold"],
+            "who": one["who"][:1].upper() + one["who"][1:], "where": where,
+            "since": f"Handed over {since}.", "state": state,
+            "why_not": "It is sold already." if one["sold"] else ""
+                       if one["dealer"] in near else f"{where} Go there to ask for it back.",
+            **_told(one["ref"], one["plus"], _level(story))})
+    return out
+
+
+def ask_back(story: Story, ident: int) -> None:
+    """Have something back from a dealer. Refused, the `ValueError` says why."""
+    if not dressing(story):
+        raise ValueError("That is for between two scenes.")
+    _trade(story, lambda: sale.ask_back(story.campaign, story.module, ident))
+
+
+def trade(story: Story, slot: int, ref: str, level: int, sells: bool, dealer: str = "",
+          way: str = "", least: int = 0) -> None:
+    """Buy one thing, or sell one out of the pack: to the shop, or to a dealer if one is
+    named. Refused, the `ValueError` says why."""
+    if not shopping(story):
+        raise ValueError("There is no shop here now.")
+    campaign, module = story.campaign, story.module
+    _trade(story, lambda: (
+        sale.sell_rare(campaign, module, slot, ref, dealer, way, least) if dealer
+        else shop.sell(campaign, module, slot, ref) if sells
+        else shop.buy(campaign, module, slot, ref, level)))
+
+
+def _trade(story: Story, deal: Callable[[], str]) -> None:
+    """Make one deal and save it. `deal` says why not."""
+    why: list[str] = []
+
+    def body() -> None:
+        why.append(deal())
+        if not why[0]:
+            keep(story)
+
+    try:
+        story.gate.run(body)  # one at a time, and never while a scene is played
+    except RuntimeError as exc:
+        raise ValueError("There is no shop here now.") from exc
     if why[0]:
         raise ValueError(why[0])
 
@@ -1058,6 +1297,11 @@ def state(story: Story) -> dict[str, Any]:
         "rests": rests(story),
         "dressing": dressing(story),
         "raisable": raisable(story),
+        "ill": ill(story),
+        "selling": selling(story),
+        "shop": shopping(story),
+        "for_sale": len(story.campaign.consigned) if dressing(story) else 0,
+        "shopper": next(iter(_shoppers(story)), 0),
         "finds": finds(story),
         "challenge": story.challenge,
         "moment": story.moment,

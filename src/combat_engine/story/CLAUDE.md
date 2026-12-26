@@ -412,7 +412,7 @@ design.
   before any rest** — an extended rest sets `hp = None`, which erases the
   number that says somebody died. `personas`, `control` and `formation` run
   parallel to `sheets` by index, so the assertion is ordered tuples, never a
-  length. **They wait in `Campaign.dead`**, and `raising.py` can bring one back.
+  length. **They wait in `Campaign.dead`** for `raising.py`. `falls.py` tends whoever drops outside a fight.
 * **Exposure uses fixed DCs, not a level band.** `dc.py` scales because a
   challenge is pitched at the party; weather is not, and reading these off
   `dc(level, band)` would make frigid cold *easier* for a stronger party. A
@@ -442,10 +442,10 @@ design.
   stay failed. **Any kind of scene may grant one.** Its `xp` is the whole
   party's figure, it goes at the top of the module and never on a scene, and
   one resting on a fight needs the fight won.
-* **A find goes in the pack, and `wear.py` puts it on**, between scenes only.
-  It must fit, and what was used stays used. **The computer's heroes wear what
-  is better at once; a player's hero never changes alone.** `Sheet.kit` is what a
-  fight reads, never `Sheet.carried`.
+* **A find goes in the pack, and `wear.py` puts it on**, between scenes only;
+  a `shop` (`shop.py`) sells common items. It must fit, and what was used stays
+  used. **The computer's heroes wear what is better at once; a player's hero
+  never changes alone.** `Sheet.kit` is what a fight reads, never `carried`.
 * **`ITEM_STEPS` descends**, because the page lists parcel 1 as the best.
   A parcel at a level the database prices nothing at is **dropped rather
   than retried elsewhere** — substituting would hide a gap in the corpus. An

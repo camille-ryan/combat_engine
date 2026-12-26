@@ -20,6 +20,7 @@ from combat_engine.db import game
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from . import Sheet
+    from .module import Module
     from .save import Campaign, Persona
 
 RITUAL = "x0_27"
@@ -78,6 +79,15 @@ def _by(campaign: Campaign) -> str:
     return campaign.persona((has or alive)[0]).name if alive else ""
 
 
+def at_blows(campaign: Campaign, module: Module) -> str:
+    """A talk has just turned into its fight, so there is no time for anything. #2254."""
+    here = next((module.scenes[s] for s in reversed(campaign.visited)
+                 if s in module.scenes), None)
+    if here is not None and here.attack and campaign.scene == here.on_failure:
+        return "Not now. The talk is over, and the fight is about to start."
+    return ""
+
+
 def missing(campaign: Campaign, one: Dead) -> str:
     """Why they cannot be brought back now, for a player to read. `""` if they can."""
     if all(s.down for s in campaign.party.sheets):
@@ -93,12 +103,13 @@ def missing(campaign: Campaign, one: Dead) -> str:
     return ""
 
 
-def offers(campaign: Campaign) -> list[dict]:
+def offers(campaign: Campaign, module: Module | None = None) -> list[dict]:
     """Everybody who waits, for a page. `at` is the number `bring_back` takes, and
-    `ask` is whether the player should be asked now."""
-    out = []
+    `ask` is whether the player should be asked now. With the adventure, it also
+    says when a fight is about to start."""
+    out, now = [], at_blows(campaign, module) if module else ""
     for at, one in enumerate(campaign.dead):
-        lacks = missing(campaign, one)
+        lacks = now or missing(campaign, one)
         out.append({
             "at": at, "name": one.name, "control": one.control,
             "by": _by(campaign),

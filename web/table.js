@@ -36,6 +36,7 @@ import { countersFor, paintCounter } from "./counters.js";
 import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, MINI_HEIGHT, paintMini, seedOf } from "./minis.js";
+import { makeProp } from "./props.js";
 
 const TILT = 0.66;
 const LENS = 20;
@@ -58,6 +59,7 @@ const TONES = {
   "mv-answer": { colour: "#4b8dff", fill: 0.42, lift: 0.05, pick: true },
   "hl-affected": { colour: "#ff5a5a", fill: 0.36, lift: 0.056, pick: true },
   "hl-target": { colour: "#ffd23f", fill: 0.6, lift: 0.059, pick: true },
+  "hl-reach": { colour: "#ff8a3c", fill: 0.34, lift: 0.054 },
   "hl-path": { colour: "#4aa3ff", fill: 0.5, lift: 0.062 },
   "hl-origin": { colour: "#ffd75e", fill: 0.15, lift: 0.062 },
   "hl-hit": { colour: "#ff2020", fill: 0.62, lift: 0.068 },
@@ -884,8 +886,36 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     return true;
   }
 
+  /** The small models on the board, each with the middle of its squares and how wide it is. */
+  let models = [];
+
+  /** A model on its danger's squares, its front to the middle of the room. How high it is. */
+  function setUp(zone, squares, board, colour) {
+    const model = makeProp(THREE, zone.prop, zone.made_of && zone.made_of !== "fire" ? colour : "");
+    if (!model) return 0;
+    const { x, z, span } = squaresToWorld(squares);
+    const big = 1 + (span - 1) * 0.7;
+    model.scale.setScalar(big);
+    model.position.set(x, 0, z);
+    const [dx, dz] = [board.width / 2 - x, board.height / 2 - z];
+    model.rotation.y = Math.abs(dx) > Math.abs(dz) ? (Math.sign(dx) * Math.PI) / 2 : dz < 0 ? Math.PI : 0;
+    overlay.add(model);
+    models.push({ model, x, z, span, what: zone.prop });
+    return new THREE.Box3().setFromObject(model).max.y;
+  }
+
+  /** Whoever stands where a model is must be seen, so it steps aside for them. */
+  function makeRoom() {
+    for (const { model, x, z, span } of models) {
+      model.visible = ![...stands.values()].some((s) => Math.max(
+        Math.abs(s.root.position.x - x), Math.abs(s.root.position.z - z)) < (s.span + span) / 2 - 0.1);
+    }
+    host.dataset.props = models.map((m) => `${m.what}@${m.x},${m.z}:${m.model.visible ? "up" : "aside"}`).join(" ");
+  }
+
   function buildOverlay(board) {
     for (const o of [...overlay.children]) throwAway(o);
+    models = [];
     const named = [];
     // Clear plastic templates, laid on the map.
     // Two braziers are one sort of thing, and share a colour. Two auras are not.
@@ -914,11 +944,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       }
       // A danger of the room itself says what it is. An aura has its hover card. #2155.
       if (!zone.owner && zone.label && squares.length) {
+        const at = zone.prop_at?.length ? zone.prop_at : [];
+        const high = at.length ? setUp(zone, at, board, colour) : 0;
         const wide = Math.max(320, 90 + zone.label.length * 46);
         const name = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(zone.label, "#fff4dc", wide), transparent: true, depthWrite: false }));
-        const { x, z } = squaresToWorld(squares);
+        const { x, z } = squaresToWorld(high ? at : squares);
         name.scale.set((0.6 * wide) / 128, 0.6, 1);
-        name.position.set(x, 0.4, z);
+        name.position.set(x, high ? high + 0.25 : 0.4, z);
         // The pointer goes through the words to what is under them.
         name.raycast = () => {};
         overlay.add(name);
@@ -971,6 +1003,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       .filter((s) => s.counters.length)
       .map((s) => `${s.id}:${s.counters.join(",").replace(/ /g, "_")}`)
       .join(" ");
+    makeRoom();
     seeThrough();
   }
 
@@ -1342,7 +1375,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     const p = ray.ray.intersectPlane(floor, new THREE.Vector3());
     const key = p && worldToSquare(p.x, p.z).join();
     const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
-    return actor ? { actor } : null;
+    if (actor) return { actor };
+    // So does the edge round a trap, whose tile is smaller than its square.
+    const thing = overlay.children.map((o) => o.userData.thing)
+      .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
+    return thing ? { thing } : null;
   }
 
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);

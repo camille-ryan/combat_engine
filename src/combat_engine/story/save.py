@@ -441,6 +441,8 @@ class Campaign:
     #: Finds the page lets a player pick, and nobody has yet: `name` is whose pick
     #: it is, and `level`, `of` and `rarity` are what it may be. #2216.
     picks: list[dict] = field(default_factory=list)
+    #: What a dealer is selling for the party, and since when. `sale.py`.
+    consigned: list[dict] = field(default_factory=list)
     #: Heroes who are dead for good, and might be brought back. #2201.
     dead: list[Dead] = field(default_factory=list)
     spread: int = 2
@@ -669,6 +671,7 @@ def to_dict(campaign: Campaign) -> dict:
         "record": list(campaign.record),
         "formation": list(campaign.formation),
         "picks": [dict(p) for p in campaign.picks],
+        "consigned": [dict(c) for c in campaign.consigned],
         "dead": [asdict(d) for d in campaign.dead],
         "spread": campaign.spread,
         "told": graph_mod.to_dict(campaign.told),
@@ -790,6 +793,7 @@ def from_dict(raw: dict) -> Campaign:
         record=[str(o) for o in raw.get("record", ())],
         formation=[str(b) for b in raw.get("formation", ())],
         picks=[dict(p) for p in raw.get("picks", ())],
+        consigned=[dict(c) for c in raw.get("consigned", ())],
         dead=[Dead(sheet=_sheet(d["sheet"]), who=Persona(**d["who"]), name=d["name"],
                    control=d["control"], slot=d["slot"], place=d["place"],
                    night=d["night"], left=d["left"]) for d in raw.get("dead", ())],

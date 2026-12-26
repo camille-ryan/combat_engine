@@ -1100,9 +1100,8 @@ free"* on the assumption shopping existed, and with this it is thin, but it
 is still that issue's work.
 
 **One assertion of mine read the constant under test** and so could not see
-a plant on it: `cost // market.SALE` shrinks with `SALE`. The divisor is
-pinned to a literal `5` now, with `market.SALE == 5` asserted once -- the
-plant went from reddening 2 assertions to 4.
+a plant on it: `cost // market.SALE` shrinks with `SALE`. The share is
+now a setting in `prices.py`, and the rule puts its own number there first.
 
 ## A recurring character is the same person each time
 

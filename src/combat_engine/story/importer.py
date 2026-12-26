@@ -52,6 +52,7 @@ from pathlib import Path
 
 from combat_engine.db import ROOT
 
+from . import more
 from .module import DIFFICULTY, KINDS, RANKS, ROLES, ModuleError, complexity_table
 from .objective import KINDS as OBJECTIVES
 from .objective import POSITIONS
@@ -998,6 +999,10 @@ Then: `uv run scripts/play.py --validate modules/{module_id}/module.json`
 It reports every problem at once and prints the whole of any closed
 vocabulary you miss, so you should not need this file to look a word up.
 
+**`MORE.md` has the rarer things**, one short example each: quests, traps, dangers
+in the room, doors, foes who run, a warning from an earlier fight, shops. Look
+there before you leave a thing the page says in `brief`.
+
 ## What to fill in
 
 **Every scene** -- two descriptions, and getting them the wrong way round is
@@ -1478,6 +1483,7 @@ def write_brief(into: Path, module_id: str, pages: int, scenes: int,
     )
     where = into / "BRIEF.md"
     where.write_text(text)
+    (into / "MORE.md").write_text(more.page())
     return where
 
 
