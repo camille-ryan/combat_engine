@@ -1048,7 +1048,7 @@ def _check_shop(page, check: Checks) -> None:  # noqa: ANN001
         every.uncheck()
         seek.fill(can[0]["name"])
         cards.first.locator(".gear-act").click()
-        sells = box.locator(".gear-pack .gear-act")
+        sells = box.locator(".gear-pack [data-ref] .gear-act")
         bought = _became(page, lambda: sells.count() == 1)
         check.that(bought and f"{can[0]['left']:,} gold" in head.inner_text()
                    and seek.input_value() == can[0]["name"],
@@ -1132,6 +1132,56 @@ def _check_dealers(page, check: Checks) -> None:  # noqa: ANN001
         page.keyboard.press("Escape")
         check.that(_became(page, lambda: out.count() == 0),
                    "and then nothing is out for sale any more")
+
+
+def _check_buyer(page, check: Checks) -> None:  # noqa: ANN001
+    """A player asks around for one more buyer, once. #2246."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "r", "party_level": 5, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}], "grants": [{"what": RARE}] * 4},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": [],
+                 "shop": {"says": "A stall by the road.", "top": 1, "dealers": [
+                     {"name": "old Tom", "place": "at the mill", "ways": ["now"],
+                      "purse": 10}]}}]}))
+        story = _begun(page, base, {
+            "module": str(path), "seed": BUYER_SEED, "scripted": True, "god": True})
+        page.goto(f"{base}/story.html?story={story}")
+        go = page.get_by_role("button", name="Go to the shop")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        page.click("#advance")
+        _became(page, lambda: go.count() == 1, 15000)
+        go.click()
+        box = page.locator("#gear")
+        offers = box.locator(f'.gear-pack [data-ref="{RARE}"] .shop-offer')
+        look = box.get_by_role("button", name="Ask around for a buyer")
+        _became(page, lambda: offers.count() == 1 and look.count() == 1)
+        poor = offers.first
+        check.that(offers.count() == 1 and poor.inner_text().startswith("Old Tom")
+                   and "old Tom can only buy" in poor.inner_text()
+                   and poor.locator("button").count() == 0,
+                   "a buyer who can't pay says why, and has no button",
+                   poor.inner_text() if offers.count() else "no offer")
+        told = box.locator(".shop-asking")
+        check.that(look.count() == 1 and "times in 100" in told.inner_text(),
+                   "the page says how likely it is to find another buyer")
+        if look.count() != 1:
+            return
+        look.click()
+        check.that(_became(page, lambda: box.locator('[data-dealer="the buyer you found"]')
+                           .count() == 1) and offers.count() == 2 and look.count() == 0
+                   and "Somebody turns up" in told.inner_text(),
+                   "pressed once, the buyer is there with an offer, and the button is gone",
+                   told.inner_text())
+        page.locator(".gear-close").click()
+        go.click()
+        check.that(_became(page, lambda: "already" in told.inner_text())
+                   and look.count() == 0 and offers.count() == 2,
+                   "and so it is when the shop is opened again", told.inner_text())
+        page.keyboard.press("Escape")
 
 
 def _check_find(page, check: Checks) -> None:  # noqa: ANN001
@@ -1691,6 +1741,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_gear(page, check)
     _check_shop(page, check)
     _check_dealers(page, check)
+    _check_buyer(page, check)
     _check_find(page, check)
     _check_doors(page, check)
     _check_attack(page, check)
@@ -3933,6 +3984,8 @@ TRAP_SEED = 33
 
 #: A fight with a plant in the room, which anybody may walk through.
 PLANT_SEED = 24
+#: One whose party finds a buyer when it asks around.
+BUYER_SEED = 3
 
 #: A fight that opens with a wall hiding somebody and with somebody under a condition.
 #: Another wall has somebody just out of its cover, and must stay solid.

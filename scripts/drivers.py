@@ -106820,6 +106820,114 @@ def the_shop_page_sells_rare_things(out: Result) -> None:
                  str(seen))
 
 
+def the_shop_page_asks_around_for_a_buyer(out: Result) -> None:
+    """The button that looks for one more buyer: who asks and how likely it is, what comes
+    of it, and not a second time. And a buyer who can't pay says so. #2246."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine import dc
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.db import game
+    from combat_engine.engine import skills
+    from combat_engine.story import sale, wear
+    from combat_engine.story import table as table_mod
+
+    # Dear, but not worth more than a town's buyer can pay for.
+    [rare] = game().execute(
+        "SELECT i.ref FROM item i JOIN item_step s ON s.ref = i.ref WHERE i.rarity = 'Rare' "
+        "AND i.slot = 'neck' AND s.cost BETWEEN 1000 AND 5000 ORDER BY i.ref LIMIT 1")
+    rare = rare["ref"]
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+
+        def town(seed: int, purse: int = 0) -> Any:
+            path.write_text(json.dumps({
+                "id": "x", "party_level": 3, "party_size": 3, "start": "a", "scenes": [
+                    {"id": "a", "kind": "roleplay", "name": "A", "sets": "A town.",
+                     "exits": ["b"], "shop": {"says": "A stall.", "top": 1, "dealers": [
+                         {"name": "Old Tom", "place": "at the mill",
+                          "ways": ["now", "auction"], **({"purse": purse} if purse else {})}]}},
+                    {"id": "b", "kind": "roleplay", "name": "B", "sets": "A road.",
+                     "exits": []}]}))
+            story = wire.start(str(path), seed=seed)
+            mine = story.campaign.party.sheets[0]
+            mine.coins, mine.carried, mine.packed = 0, {}, {}
+            wear.pack(mine, rare, 5)
+            return story
+
+        def asks(story: Any, slot: int = 0) -> Any:
+            try:
+                return app.ask_around(story.id, slot)
+            except app.HTTPException as exc:
+                return {"why": f"{exc.status_code} {exc.detail}"}
+
+        def offers(page: Any) -> dict[str, int]:
+            return {o["dealer"]: o["gold"] for i in page["pack"] if i["ref"] == rare
+                    for o in i["offers"] if o["way"] == "now"}
+
+        story = town(1)
+        board = table_mod.lay(story.campaign.party, seed=1)
+        best = max(skills.modifier(board.world, e, "streetwise") for e in board.eids)
+        need = dc.dc(3)
+        true = 5 * sum(n + best >= need for n in range(1, 21))
+        first: Any = app.read_shop(story.id, 0)
+        names = [h[:1].upper() + h[1:] for h in (
+            story.campaign.persona(i).name for i in range(3))]
+        out.that(first["asking"]["odds"] == true and 0 < true < 100
+                 and first["asking"]["who"] in names and first["asking"]["why_not"] == "",
+                 "the page says who asks and how often it works",
+                 f"{first['asking']}, {true}, {names}")
+
+        met, missed = None, None
+        for seed in range(1, 40):
+            one = town(seed)
+            page = asks(one)
+            found = [d for d in page["dealers"] if d["name"] == sale.FOUND]
+            if found and met is None:
+                met = (one, page)
+            if not found and missed is None:
+                missed = (one, page)
+            if met and missed:
+                break
+        if not met or not missed:
+            out.that(False, "some look and find a buyer, and some don't", f"{met} {missed}")
+            return
+        story, page = met
+        gold = offers(page)
+        out.that(set(gold) == {"Old Tom", sale.FOUND} and gold[sale.FOUND] > gold["Old Tom"]
+                 and "Somebody turns up" in page["told"]
+                 and [ln["text"] for ln in wire.state(story)["lines"][-1:]] == [page["told"]],
+                 "one found has an offer on the page, a better one, and the story tells it",
+                 f"{gold} {page['told']}")
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())["campaign"]
+        out.that(kept["visit"]["more"] > 0, "and is still there after the game is closed",
+                 str(kept.get("visit")))
+        out.that(set(offers(missed[1])) == {"Old Tom"} and "Nobody new" in missed[1]["told"],
+                 "a miss says that nobody came", missed[1]["told"])
+        again = [(asks(one).get("why", ""), app.read_shop(one.id, 0)["asking"]["why_not"])
+                 for one, _page in (met, missed)]
+        out.that(all(a == f"409 {b}" and b for a, b in again),
+                 "found or not, a second time is refused, and the page says so first",
+                 str(again))
+
+        poor = app.read_shop(town(1, purse=10).id, 0)
+        why = {o["way"]: o["why_not"] for i in poor["pack"] for o in i["offers"]}
+        out.that("Old Tom can only buy" in why["now"] and why["auction"] == ""
+                 and not any(o["why_not"] for i in first["pack"] for o in i["offers"]),
+                 "a buyer who can't pay says so on the page, and only where they pay at once",
+                 str(why))
+        far = town(1)
+        far.campaign.visited, far.campaign.scene = ["a", "b"], ""
+        out.that(asks(far) == {"why": "409 There is no shop here now."},
+                 "where there is no shop nobody can ask", str(asks(far))[:200])
+
+
 def the_page_says_what_a_hero_may_wear(out: Result) -> None:
     """The page about a hero's gear: names, printed rules, what comes off and what cannot
     go on, for the player's own hero to change and between two scenes only. #2156."""
@@ -199732,6 +199840,10 @@ DRIVERS = {
     "sale_page": (
         the_shop_page_sells_rare_things,
         "three ways to sell a rare thing, and what is out for sale (#2244)",
+    ),
+    "buyer_button": (
+        the_shop_page_asks_around_for_a_buyer,
+        "the player looks for one more buyer, and sees who can't pay (#2246)",
     ),
     "gear_page": (
         the_page_says_what_a_hero_may_wear,
