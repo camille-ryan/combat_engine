@@ -28,6 +28,7 @@ import {
   onBoard,
   squaresOutline,
   squaresToWorld,
+  nameSpot,
   worldDelta,
   worldToSquare,
   standsStill,
@@ -791,7 +792,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   // -------------------------------------------------------------- the ground
 
   function buildGround(board) {
-    const key = JSON.stringify([board.width, board.height, board.blocking, board.doorways, board.difficult, board.obscuring, board.water]);
+    // Water is slow ground too, and has no stones lying on it.
+    const wet = new Set((board.zones || []).filter((z) => z.made_of === "water").flatMap((z) => z.squares.map(String)));
+    const rough = (board.difficult || []).filter((sq) => !wet.has(String(sq)));
+    const key = JSON.stringify([board.width, board.height, board.blocking, board.doorways, rough, board.obscuring, board.water]);
     if (key === groundKey) return false;
     groundKey = key;
     for (const o of [...ground.children]) throwAway(o);
@@ -802,7 +806,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
     const edge = new THREE.MeshStandardMaterial({ color: "#3a2c22", roughness: 0.9 });
     const face = new THREE.MeshStandardMaterial({
-      map: battleMat(width, height, board.difficult || []),
+      map: battleMat(width, height, rough),
       roughness: 0.92,
     });
     const mat = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, height), [edge, edge, face, edge, edge, edge]);
@@ -854,7 +858,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         post(new THREE.Mesh(new THREE.BoxGeometry(deep ? 1.2 : 0.42, 0.1, deep ? 0.42 : 1.2), stone()), 1.35);
       }
     }
-    for (const sq of board.difficult || []) {
+    for (const sq of rough) {
       const { x, z } = squaresToWorld([sq]);
       const roll = dice(seedOf(sq.join()));
       for (let i = 0; i < 9; i++) {
@@ -878,6 +882,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       }
     }
 
+    host.dataset.rough = rough.map(String).join(" ");
     const reach = Math.hypot(width, height) / 2 + 2;
     lamp.target.position.set(width / 2, 0, height / 2);
     lamp.position.set(width / 2 - reach * 0.7, reach * 1.6, height / 2 + reach * 0.25);
@@ -913,10 +918,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     host.dataset.props = models.map((m) => `${m.what}@${m.x},${m.z}:${m.model.visible ? "up" : "aside"}`).join(" ");
   }
 
-  function buildOverlay(board) {
+  function buildOverlay(board, standing) {
     for (const o of [...overlay.children]) throwAway(o);
     models = [];
     const named = [];
+    const spots = [];
+    const taken = standing.flatMap((a) => (a.squares?.length ? a.squares : [a.square]));
     // Clear plastic templates, laid on the map.
     // Two braziers are one sort of thing, and share a colour. Two auras are not.
     const sort = (zone) => (zone.owner ? zone.id : zone.label);
@@ -925,7 +932,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       const squares = onBoard(zone.squares, board);
       const colour = STUFF[zone.made_of] || ZONES[sorts.indexOf(sort(zone)) % ZONES.length];
       // One that takes most of the room would hide the map. Its rim and its card are enough.
-      const vast = squares.length * 2 > board.width * board.height;
+      // A flood is what the floor is, and has to look it.
+      const vast = zone.made_of !== "water" && squares.length * 2 > board.width * board.height;
       const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: vast ? 0.05 : STUFF[zone.made_of] && zone.made_of !== "task" ? 0.45 : 0.24, roughness: 0.2, depthWrite: false });
       const rim = new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.5 });
       const lift = 0.012 + i * 0.006;
@@ -947,20 +955,32 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         const at = zone.prop_at?.length ? zone.prop_at : [];
         const high = at.length ? setUp(zone, at, board, colour) : 0;
         const wide = Math.max(320, 90 + zone.label.length * 46);
-        const name = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(zone.label, "#fff4dc", wide), transparent: true, depthWrite: false }));
-        const { x, z } = squaresToWorld(high ? at : squares);
+        const name = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(zone.label, "#fff4dc", wide), transparent: true, depthWrite: false, depthTest: false }));
+        // Over the walls too: half a name is no name.
+        name.renderOrder = 1;
+        const { x, z } = high ? squaresToWorld(at) : nameSpot(squares, taken);
         name.scale.set((0.6 * wide) / 128, 0.6, 1);
         name.position.set(x, high ? high + 0.25 : 0.4, z);
         // The pointer goes through the words to what is under them.
         name.raycast = () => {};
         overlay.add(name);
         named.push(`${zone.label} ${colour}`);
+        spots.push(`${x},${z}`);
       }
     });
     host.dataset.named = named.join("|");
+    host.dataset.namedAt = spots.join("|");
     for (const thing of board.things || []) {
       for (const sq of thing.squares || []) {
         const { x, z } = squaresToWorld([sq]);
+        const model = thing.kind === "scenery" && makeProp(THREE, thing.label, "");
+        if (model) {
+          model.position.set(x, 0, z);
+          model.userData.thing = thing;
+          overlay.add(model);
+          models.push({ model, x, z, span: 1, what: thing.label });
+          continue;
+        }
         let mesh;
         if (thing.kind === "trap") {
           mesh = new THREE.Mesh(
@@ -1012,7 +1032,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     walking.clear();
     settle();
     const fresh = buildGround(snapshot.board);
-    buildOverlay(snapshot.board);
+    buildOverlay(snapshot.board, snapshot.actors || []);
     actors = new Map((snapshot.actors || []).map((a) => [a.id, a]));
 
     for (const [id, s] of stands) {

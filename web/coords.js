@@ -115,6 +115,20 @@ export function squaresToWorld(squares) {
   return { x: left + wide / 2, z: top + deep / 2, span: Math.min(wide, deep) };
 }
 
+/** Where to write the name of some squares: their middle, if that is one of them and
+ * nobody stands there, else the nearest with nobody beside it, or at least nobody on it. */
+export function nameSpot(squares, taken) {
+  const middle = squaresToWorld(squares);
+  const own = new Set(squares.map(String));
+  const held = new Set(taken.map(String));
+  const under = [-0.1, 0.1].flatMap((dx) => [-0.1, 0.1].map((dz) => String(worldToSquare(middle.x + dx, middle.z + dz))));
+  if (under.every((sq) => own.has(sq) && !held.has(sq))) return middle;
+  const free = squares.filter((sq) => !held.has(String(sq)));
+  const quiet = free.filter(([x, y]) => !taken.some(([a, b]) => Math.abs(a - x) < 2 && Math.abs(b - y) < 2));
+  const best = [quiet, free, squares].find((some) => some.length);
+  return squaresToWorld([nearestSquare(best, middle.x, middle.z)]);
+}
+
 /** A gate or a wall: it can be hit, but it is no creature and takes no turn. */
 export function standsStill(actor) {
   return ["gate", "wall"].includes(actor.mini?.shape);

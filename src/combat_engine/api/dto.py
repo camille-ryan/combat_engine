@@ -58,9 +58,9 @@ class ThingDTO(BaseModel):
     #: Trap only: it has fired and not reset. A sprung trap is still drawn --
     #: the flag never clears and a landmark is worth seeing.
     sprung: bool = False
-    #: Trap only: what sets it off and what it does, and the squares it is
-    #: not safe to stand on. #2075.
+    #: What sets a trap off and what it does, or whether scenery is in the way.
     does: str = ""
+    #: Trap only: the squares it is not safe to stand on. #2075.
     covers: list[Square] = Field(default_factory=list)
 
 

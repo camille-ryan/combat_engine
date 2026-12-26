@@ -1054,6 +1054,17 @@ def trade(story_id: str, slot: int, body: Trading) -> dict:
         raise HTTPException(409, str(exc)) from exc
 
 
+@app.post("/api/story/{story_id}/heroes/{slot}/ask-around")
+def ask_around(story_id: str, slot: int) -> dict:
+    """Look for another buyer, and the page of the shop after it. #2246."""
+    made = _hero_of(story_id, slot)
+    try:
+        told = story_mode.ask_around(made)
+        return {**story_mode.shop_page(made, slot), "told": told}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.get("/api/story/{story_id}/for-sale")
 def read_for_sale(story_id: str) -> dict:
     """What waits with a dealer to be sold. #2244."""
