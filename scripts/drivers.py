@@ -163061,6 +163061,28 @@ def a_party_can_ask_for_a_race(out: Result) -> None:
     out.that(len(refused) == 6, "a race nobody knows is refused", f"{refused}")
 
 
+def the_page_is_sent_the_board_and_no_more(out: Result) -> None:
+    """A power laid near an edge reaches past it. The page draws only the board. #2285."""
+    from combat_engine.api import render
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.durations import When
+
+    session = wire_session()
+    world, wide, high = session.world, session.world.grid.width, session.world.grid.height
+    owner = next(eid for eid, _ in world.each(Health))
+    past = frozenset((x, y) for x in range(wide - 2, wide + 2) for y in range(-2, 2))
+    within = {(x, y) for x, y in past if x < wide and y >= 0}
+    for name, how in (("mud", {"difficult": True}), ("fog", {"blocks_sight": True})):
+        world.zones.create(owner, name, past, When.ENCOUNTER, **how)
+    now = render.board(session)
+    far = [sq for sq in [*now.difficult, *now.obscuring, *(s for z in now.zones for s in z.squares)]
+           if not (0 <= sq[0] < wide and 0 <= sq[1] < high)]
+    out.that(not far, "no square past the edge is sent", f"{far[:6]}")
+    out.that(within <= set(now.difficult) and within == set(now.obscuring)
+             and sum(set(z.squares) == within for z in now.zones) == 2,
+             "and every one on the board is", f"{sorted(now.obscuring)}")
+
+
 def the_party_box_takes_a_race(out: Result) -> None:
     """A player names a race before the class, by its name, and gets that hero. #2175."""
     from unittest.mock import patch
@@ -203202,6 +203224,10 @@ DRIVERS = {
     "leave_fight": (
         a_party_can_leave_a_fight,
         "a party can leave a fight, and who is caught goes by the foes (#2245)",
+    ),
+    "board_edge": (
+        the_page_is_sent_the_board_and_no_more,
+        "a power that reaches past the edge is drawn only on the board (#2285)",
     ),
     "race_box": (
         the_party_box_takes_a_race,

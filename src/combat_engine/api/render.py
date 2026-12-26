@@ -9,6 +9,7 @@ same order, so a click cannot do something a policy could not have chosen.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from functools import lru_cache
 from typing import Any
 
@@ -27,6 +28,7 @@ from combat_engine.engine import (
     Side,
     Stats,
     Team,
+    World,
     get,
     traps,
     usable,
@@ -167,6 +169,12 @@ def initiative(session: Session) -> list[int]:
 # --------------------------------------------------------------------------
 
 
+def _on(world: World, squares: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Those on the board. What is laid near an edge reaches past it, and the table drew
+    its rocks beside the board. #2285."""
+    return sorted(sq for sq in squares if world.grid.inside(sq))
+
+
 def board(session: Session) -> dto.BoardDTO:
     world, wire = session.world, session.wire
     floor = [(x, y) for x in range(world.grid.width) for y in range(world.grid.height)
@@ -178,7 +186,7 @@ def board(session: Session) -> dto.BoardDTO:
         height=world.grid.height,
         blocking=sorted(world.grid.blocking),
         doorways=session.doorways,
-        difficult=sorted(world.difficult()),
+        difficult=_on(world, world.difficult()),
         # **The rule existed for nine days before anything served it.**
         # `Zone.blocks_sight` landed in `3905bae`, `query.py` reads it inside
         # line of sight, and `cast.py` lays it -- while this field was `[]`, so
@@ -190,17 +198,17 @@ def board(session: Session) -> dto.BoardDTO:
         # the engine spells it `blocks_sight`. The half that really was missing
         # is the *grade* -- concealment against total concealment -- and that is
         # #424.
-        obscuring=sorted(
+        obscuring=_on(world, (
             square
             for _eid, zone in world.each(Zone)
             if zone.blocks_sight
             for square in zone.squares
-        ),
+        )),
         zones=[
             dto.ZoneDTO(
                 id=wire.zone(eid),
                 owner=wire.id(zone.owner),
-                squares=sorted(zone.squares),
+                squares=_on(world, zone.squares),
                 label=wire.power(zone.label),
                 does=(session.dangers.get(zone.label)
                       or printed_rules(zone.label.removesuffix(" aura"))),
