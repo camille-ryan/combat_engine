@@ -110702,7 +110702,7 @@ def answers_are_sold_when_a_rest_is_broken(out: Result) -> None:
     """
     import json as js
 
-    from combat_engine.story import Party, asked
+    from combat_engine.story import Party, asked, field_encounter, harvest
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -110771,6 +110771,21 @@ def answers_are_sold_when_a_rest_is_broken(out: Result) -> None:
     out.that("Fact 3." in third and "gone" in third and "gone" not in second
              and asked.offers(c, m) is None and "nobody" in refused(c, m, 0),
              "after three it is gone, with the fourth untold, also over a save", third)
+    # A party that has not fought yet has full pools that nobody has counted. #2029.
+    fresh = met(m)
+    for sheet in fresh.party.sheets:
+        sheet.max_surges, sheet.surges = 0, None
+    full = {h["slot"]: h["surges"] for h in (asked.offers(fresh, m) or {})["heroes"]}
+    asked.buy(fresh, m, 0)
+    fought = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(fresh))))
+    after = {h["slot"]: h["surges"] for h in (asked.offers(fought, m) or {})["heroes"]}
+    harvest(field_encounter(seed=5, level=4, party=fought.party).world, fought.party)
+    out.that(len(full) == 4 and min(full.values()) > 4
+             and after == {**full, 0: full[0] - 1}
+             and [(s.surges, s.max_surges) for s in fought.party.sheets]
+             == [(after[i], full[i]) for i in range(4)],
+             "a hero who has not fought yet pays out of a full pool, and a fight then "
+             "finds one less", f"{full} {after}")
     known = c.told.find("the imp")
     out.that(known is not None and len(known.facts) == 3
              and all(f.source == "earned" for f in known.facts),
@@ -165819,6 +165834,126 @@ BRIEF_STRAYS = {
 }
 
 
+def every_example_of_the_importers_second_page_loads(out: Result) -> None:
+    """`MORE.md` shows each rarer thing a scene can hold, with an example. #2068.
+
+    The brief went stale one new field at a time: some 35 were on neither page. So an
+    example is loaded, each of its keys has to matter, and a field nobody names is red.
+    """
+    import copy
+    import dataclasses as dc
+    import re
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import bars, danger, importer, more, sale, shop, thrown
+    from combat_engine.story import module as mod
+
+    foes = [{"count": 1, "name": "the miller", "words": ["human"], "role": "soldier",
+             "rank": "elite", "level": 3}]
+    mates = [{"count": 1, "name": "Tam", "words": ["human"], "role": "soldier",
+              "rank": "minion"}]
+    here: dict[str, dict[str, Any]] = {
+        "roleplay": {"npcs": [{"name": "Tam", "wants": "quiet"}],
+                     "affordances": [{"id": "ask", "what": "ask him", "win": "he knows"}]},
+        "combat": {"foes": [*foes, {**foes[0], "name": "a dog", "at": 3}]},
+        "skill_challenge": {"complexity": 1, "on_failure": "guard-room",
+                            "primary": [{"skill": "arcana", "dc": 15, "what": "read it"}]},
+        "rest": {"extended": True}, "puzzle": {}, "vignette": {}}
+    quests = [{"id": "hold-the-gate", "kind": "major", "done_when": "guard-room"}]
+    kinds = {"any": "roleplay", "challenge": "skill_challenge", "foe": "combat",
+             "ally": "combat", "trap": "combat", "affordance": "roleplay",
+             "skill": "skill_challenge", "module": "roleplay"}
+
+    def book(on: str, put: dict[str, Any]) -> dict[str, Any]:
+        """An adventure with this in its place."""
+        kind = kinds.get(on, on)
+        scene: dict[str, Any] = {"id": "here", "kind": kind, "name": "H", "sets": "x",
+                                 "exits": ["next-room"], **copy.deepcopy(here[kind])}
+        top: dict[str, Any] = {}
+        inside = {"foe": "foes", "affordance": "affordances", "skill": "primary"}
+        if on == "module":
+            top = {**put, "quests": [*quests, *put.get("quests", [])]}
+        elif on in inside:
+            scene[inside[on]][0].update(put)
+            if {"stands", "needs", "when"} & set(put):
+                scene["foes"] = [{**foes[0], "name": "a cat", **put}, *foes]
+        elif on == "ally":
+            scene["allies"] = [{**mates[0], **put}]
+        elif on == "trap":
+            scene["traps"] = [{"name": "a blade", **put}]
+        else:
+            scene.update(put)
+        return {
+            "id": "probe", "party_level": 3, "party_size": 4, "start": "guard-room",
+            "quests": quests, **top,
+            "scenes": [
+                {"id": "guard-room", "kind": "combat", "name": "G",
+                 "foes": [{**foes[0], "quits": {"when": [{"bloodied": True}]}}],
+                 "allies": mates, "exits": ["here"]},
+                scene,
+                {"id": "next-room", "kind": "roleplay", "name": "N", "exits": ["cellar"]},
+                {"id": "cellar", "kind": "combat", "name": "C", "foes": foes,
+                 "allies": mates, "exits": []}]}
+
+    def loads(raw: dict[str, Any]) -> tuple[Any, str]:
+        try:
+            return mod.parse(copy.deepcopy(raw), Path("<driver>")), ""
+        except mod.ModuleError as exc:
+            return None, str(exc)
+
+    def without(put: Any) -> list[tuple[str, Any]]:
+        """The example again and again, each time with one key gone."""
+        got = []
+        if isinstance(put, dict):
+            for key in put:
+                got.append((key, {k: v for k, v in put.items() if k != key}))
+                got += [(f"{key}.{name}", {**put, key: less})
+                        for name, less in without(put[key])]
+        elif isinstance(put, list):
+            for i, one in enumerate(put):
+                got += [(f"{i}.{name}", [*put[:i], less, *put[i + 1:]])
+                        for name, less in without(one)]
+        return got
+
+    refused, idle, tried = [], [], 0
+    for one in more.EXTRAS:
+        whole, why = loads(book(one.on, one.put))
+        if whole is None:
+            refused.append(f"{one.on} {sorted(one.put)}: {why[:300]}")
+            continue
+        for name, less in without(one.put):
+            tried += 1
+            if loads(book(one.on, less))[0] == whole:
+                idle.append(f"{one.on} {name}")
+    out.that(not refused, "every example on the page loads", "\n".join(refused))
+    out.that(tried > 150 and not idle,
+             "and nothing in one is there for nothing: with any key gone it is another "
+             "adventure, or none", f"{tried} tried, idle: {idle}")
+
+    page = more.page()
+    both = importer.BRIEF + page
+    unnamed = sorted(
+        f"{cls.__name__}.{f.name}"
+        for cls in (mod.Module, mod.Scene, mod.FoeSpec, mod.TrapSpec, mod.Quest, mod.Warned,
+                    mod.ReadIf, mod.Quits, mod.Until, mod.Talk, mod.Obstacle, mod.Affordance,
+                    mod.Ambush, mod.Cost, mod.Timed, danger.Danger, bars.Bars, shop.Shop,
+                    sale.Dealer, thrown.Thrown)
+        for f in dc.fields(cls)
+        if f.name not in more.OWN and not re.search(rf"[`\"]{f.name}[`\":]", both))
+    out.that(not unnamed, "everything a scene can hold is named on one page or the other",
+             f"{unnamed}")
+    out.that(all(e.on in more.PLACES and page.count(e.when) == 1 for e in more.EXTRAS)
+             and "`MORE.md`" in importer.BRIEF,
+             "each is on the page once, under its place, and the brief points there")
+    with tempfile.TemporaryDirectory() as tmp:
+        importer.write_brief(Path(tmp), "probe", 3, 2)
+        beside = Path(tmp) / "MORE.md"
+        out.that(beside.exists() and beside.read_text() == page
+                 and all(f"## {more.PLACES[e.on]}" in page for e in more.EXTRAS),
+                 "and an import writes the page beside its brief")
+
+
 def the_importer_brief_and_the_parser_agree(out: Result) -> None:
     """The brief cannot instruct an agent to write a value `parse` refuses.
 
@@ -203440,6 +203575,10 @@ DRIVERS = {
     "divided_room": (
         a_wall_across_a_room_cuts_nobody_off,
         "a wall across a room cuts nobody off (#2056)",
+    ),
+    "brief_more": (
+        every_example_of_the_importers_second_page_loads,
+        "the importer's second page: every example loads, and nothing is left out (#2068)",
     ),
     "brief_agrees": (
         the_importer_brief_and_the_parser_agree,
