@@ -99,6 +99,7 @@ here. That is a real gap in the number, not a bug in the enumeration.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
@@ -187,6 +188,9 @@ def faces(need: int, crit_range: int = 0,
     that produces this outcome, where 10.5 is not. It does mean a rider keyed on
     the *parity* of the roll sees one fixed face per class rather than a spread,
     which is a known bias in the figure and not a large population of rows.
+
+    **A miss gives its highest face instead**, the one a bonus added afterwards can
+    still save. `expected` tries that one first, and the rest apart if it was. #2101.
     """
     floor = 20 - crit_range
     tally: dict[tuple[bool, bool], int] = {}
@@ -195,7 +199,10 @@ def faces(need: int, crit_range: int = 0,
         crit = crits and nat >= floor and nat >= need
         hit = nat >= floor or (nat != 1 and nat >= need)
         tally[(hit, crit)] = tally.get((hit, crit), 0) + 1
-        lowest.setdefault((hit, crit), nat)
+        if hit:
+            lowest.setdefault((hit, crit), nat)
+        else:
+            lowest[(hit, crit)] = nat
     return [(Fraction(n, 20), hit, crit, lowest[(hit, crit)])
             for (hit, crit), n in tally.items()]
 
@@ -245,8 +252,12 @@ class Ledger(Cast):
     explored, so hand this a board kept for measuring and not one being played.
     """
 
-    def _setup(self, prefix: list[tuple[bool, bool, int]]) -> None:
+    def _setup(self, prefix: list[tuple[bool, bool, int]],
+               sums: dict[tuple, tuple[int, int]] | None = None) -> None:
         self._prefix = prefix
+        self._sums = {} if sums is None else sums
+        #: The lowest face a bonus still saves, when it made a hit of the last miss tried.
+        self._saved = 0
         self._at = 0
         #: The kinds of ongoing damage it has laid on its target.
         self.laid_burns: set[DamageType] = set()
@@ -262,11 +273,35 @@ class Ledger(Cast):
 
     # -- the attack roll, dictated -------------------------------------------
 
-    def attack(self, bonus: int, vs: Any, *, on: int | None = None, **kw: Any) -> AttackResult:
+    def _declare(self, who: int, vs: Any) -> Any:
+        """Say that an attack is being made, for what answers that and not a hit. #1941."""
+        from .events import AttackDeclared
+
+        ev: Any = AttackDeclared(attacker=self.me, target=who, power=self.ref, vs=vs)
+        ev.among = tuple(self.targets) or (who,)
+        ev.branch = self.branch
+        ev.opportunity = self.opportunity
+        ev.charge = self.charge
+        ev.granted_by = self.granted_by
+        ev.granted_via = self.granted_via
+        return self.world.bus.emit(ev)
+
+    def attack(self, bonus: int, vs: Any, *, on: int | None = None, keep: str = "",
+               **kw: Any) -> AttackResult:
         who = self._who(on)
         if who is None:
             return AttackResult()
-        if self._at >= len(self._prefix):
+        said = self._declare(who, vs)
+        if said.cancelled:
+            self.result = AttackResult(target=who, cancelled=True)
+            return self.result
+        who, vs = said.target, said.vs
+        # The same outcomes so far mean the same sum, so it is done once and kept.
+        so_far = tuple(self._prefix[:self._at])
+
+        def sums() -> tuple[int, int]:
+            if so_far in self._sums:
+                return self._sums[so_far]
             ctx = self._ctx(who, vs)
             against = defence(self.world, who, vs, ctx)
             # The situational modifiers belong in the bonus the same way they do
@@ -280,9 +315,18 @@ class Ledger(Cast):
                 ca=bool(ctx["advantage"]), charge=self.charge,
                 branch=self.branch, among=tuple(self.targets) or (who,),
             )
-            raise _Rolled(against - total, self._crit_range())
-        hit, crit, natural = self._prefix[self._at]
-        self._at += 1
+            self._sums[so_far] = against, total
+            return against, total
+
+        def need() -> tuple[int, int]:
+            against, total = sums()
+            return against - total, self._crit_range()
+
+        # Rolled twice, it is two rolls to try, and the better or worse one counts. #2085.
+        rolls = [self.dictated(need) for _ in range(2 if keep else 1)]
+        hit, crit, natural = (min if keep == "worst" else max)(rolls)
+        if keep and not hit:
+            natural = 1     # two dice are not told apart: no bonus saves this one
         # **Combat advantage has to be on the result, not only in the bonus.**
         # `Ledger.attack` never set it, so a rider reading
         # `ev.result.advantage` -- which is how a conditional striker's extra
@@ -293,10 +337,24 @@ class Ledger(Cast):
 
         self.result = AttackResult(
             hit=hit, critical=crit, target=who, natural=natural,
-            rolls=[natural],
+            rolls=[face for _, _, face in rolls],
             advantage=has_combat_advantage(self.world, self.me, who, self.ref),
         )
-        self._announce(who)
+        # For a row that asks by how much, or rolls again and needs to know what hits.
+        against, total = sums()
+        self.result.target_defence, self.result.total = against, natural + total
+        rolled = self._at
+        for _ in range(3):
+            was = self.result.hit
+            self._announce(who)
+            # A reroll that turns a miss into a hit is announced again, as in `resolve`.
+            if self.result.hit == was:
+                break
+        # A miss that a bonus made a hit, with no other die rolled: from which face. #2101.
+        if (not hit and self.result.hit and not keep and natural > 1
+                and rolled == self._at == len(self._prefix)
+                and self.result.natural == natural):
+            self._saved = max(2, natural - (self.result.total - self.result.target_defence))
         return self.result
 
     def _announce(self, who: int) -> None:
@@ -341,7 +399,7 @@ class Ledger(Cast):
         ev.granted_via = self.granted_via
         self.world.bus.emit(ev)
 
-    def strike(self, *, plus: int = 0, **kw: Any) -> AttackResult:
+    def strike(self, *, plus: int = 0, keep: str = "", **kw: Any) -> AttackResult:
         from .dsl import get
 
         p = get(self.ref)
@@ -349,7 +407,7 @@ class Ledger(Cast):
         if line is None:
             raise ValueError(f"{self.ref} declared no attack line")
         bonus = line.bonus_for(self.world, self.me, self.ref, self.branch)
-        return self.attack(bonus + plus, line.vs)
+        return self.attack(bonus + plus, line.vs, keep=keep)
 
     def _ctx(self, who: int, vs: Any) -> dict[str, Any]:
         """The attack context, with the keys `resolve.attack` puts in it.
@@ -562,7 +620,9 @@ class _Mean:
 
         if self._script is None:
             return self._real.d20()
-        face = self._script.dictated(need)[2]
+        hit, _, face = self._script.dictated(need)
+        if not hit:
+            face = 1        # as with two dice in `Ledger.attack`
         return Roll(expr="1d20", dice=[face], bonus=0)
 
     def roll(self, expr: str | int) -> Any:
@@ -579,13 +639,15 @@ def expected(world: Any, me: int, ref: str, target: int, *,
              ticks: Fraction = ONGOING_TICKS,
              burns: set[DamageType] | None = None,
              branch: int = 0,
-             paths: list[tuple[float, int, int, float]] | None = None) -> Fraction:
+             paths: list[tuple[float, int, int, float]] | None = None,
+             again: Callable[[], object] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
     `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
     filled with the kinds of ongoing damage any path leaves. `branch` is which half of
     a "Melee or Ranged" line is used. `paths` is filled with each way it can go: how
-    likely, how many rolls hit and missed, and the damage.
+    likely, how many rolls hit and missed, and the damage. `again` is called before each
+    path but the first, to put back anything of the caller's that a path used up.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -610,8 +672,10 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     body = row.body_of(branch) or row.body
     hurt = world.get(target, Health)
 
-    def once(prefix: list[tuple[bool, bool, int]]) -> tuple[Fraction | None, Any]:
-        """One run of the body. Either a value, or the roll it asked for.
+    summed: dict[tuple, tuple[int, int]] = {}
+
+    def once(prefix: list[tuple[bool, bool, int]]) -> tuple[Fraction | None, Any, int]:
+        """One run of the body. Either a value, or the roll it asked for; and `_saved`.
 
         The two are kept apart from `walk` so that the recording below wraps a
         **leaf only**. Recursing inside it would leave the parent's subscription
@@ -635,12 +699,12 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         try:
             c = Ledger(world=world, me=me, ref=ref, target=target,
                        targets=[target], branch=branch)
-            c._setup(prefix)
+            c._setup(prefix, summed)
             world.rng = _Mean(was, c)
             try:
                 body(c)
             except _Rolled as r:
-                return None, r
+                return None, r, c._saved
             # What this Ledger lays it only notes down. One left standing was laid by
             # another power, or by a rider. #2041.
             left = [eff for eff in world.effects.of(target)
@@ -650,7 +714,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 for e in left:
                     burns.update(e.ongoing_types or (e.ongoing[1],))
             return (worth(c.lines, ticks) + sum(foreign)
-                    + ticks * sum(e.ongoing[0] for e in left)), None
+                    + ticks * sum(e.ongoing[0] for e in left)), None, c._saved
         finally:
             world.bus.off(sub)
             world.rng = was
@@ -662,7 +726,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             if (had := world.get(me, kind)) is not None]
 
     def walk(prefix: list[tuple[bool, bool, int]],
-             odds: Fraction = Fraction(1)) -> Fraction:
+             odds: Fraction = Fraction(1), saved: int = 0) -> Fraction:
         # Every path starts from the same board, or one that moved swings at nobody.
         # Not after the last: `threat.stance_gain` wants the stance left standing.
         if prefix:
@@ -676,16 +740,24 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             for had in uses:
                 if world.get(me, type(had)) != had:
                     world.add(me, deepcopy(had))
-        value, rolled = once(prefix)
+            if again is not None:
+                again()
+        value, rolled, low = once(prefix)
+        rest, share = Fraction(0), Fraction(1)
+        if low:
+            # Only the misses from `low` up were made hits. The others are tried apart.
+            far = Fraction(low - 1, prefix[-1][2])
+            rest = far * walk([*prefix[:-1], (False, False, low - 1)], odds * far, saved)
+            share, odds, saved = 1 - far, odds * (1 - far), saved + 1
         if rolled is None:
             if paths is not None and value:
-                hits = sum(hit for hit, _, _ in prefix)
+                hits = sum(hit for hit, _, _ in prefix) + saved
                 paths.append((float(odds), hits, len(prefix) - hits, float(value)))
-            return value if value is not None else Fraction(0)
+            return rest + share * (value or 0)
         if len(prefix) >= cap:
-            return Fraction(0)
-        return sum(
-            (p * walk([*prefix, (hit, crit, nat)], odds * p)
+            return rest
+        return rest + share * sum(
+            (p * walk([*prefix, (hit, crit, nat)], odds * p, saved)
              for p, hit, crit, nat in faces(
                  rolled.need, rolled.crit_range, crits)),
             Fraction(0),
