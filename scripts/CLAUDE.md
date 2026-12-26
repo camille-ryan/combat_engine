@@ -355,6 +355,7 @@ sizes where a win rate is still noise.
 | `heavy.py` | one heavy job at a time on this Mac, on the desktop and on its card. Bare: who has what. `run cpu\|gpu -- <command>` holds a lock for a job that does not take its own. Not a gate |
 | `scorecard.py` | how well the AI is playing, per side against a committed baseline. **AI policy only** |
 | `selfplay.py` | what a fight or a day costs the party in surges, one AI against another. **AI policy only** |
+| `runpage.py` | a live page on this Mac that shows how a learning run is going. **It only reads** |
 | `train.py` | learns the AI's weights by playing, one side at a time; `--resume`, `--show`. Book it with the controller. **AI policy only** |
 | `prices.py` | what a surge, a daily and an action point are worth to the rest of a day, by taking them away at random. Book it with the controller. **AI policy only** |
 | `winrate.py` | how often the party wins. **AI policy only** — see above |
