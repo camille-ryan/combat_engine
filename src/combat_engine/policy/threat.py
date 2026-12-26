@@ -69,7 +69,7 @@ from combat_engine.engine.components import (
 )
 from combat_engine.engine.durations import When, keywords_of
 from combat_engine.engine.events import Note
-from combat_engine.engine.query import alive, creatures
+from combat_engine.engine.query import alive, creatures, kinds_of
 from combat_engine.engine.types import (
     ActionType,
     Condition,
@@ -712,6 +712,57 @@ def _is_terrain_power(ref: str) -> bool:
     return got is not None
 
 
+#: How `query.kinds_of` finds a word laid on a creature.
+POSED = "measured origin:"
+
+
+@cache
+def _asks_the_sort(ref: str) -> bool:
+    """Does this row ask what sort of creature it is aimed at? Read off its code,
+    and off any helper of its own that it calls."""
+    from types import CodeType
+
+    from combat_engine.engine.dsl import get
+
+    def asks(fn: Any, deep: bool) -> bool:
+        todo, home = [getattr(fn, "__code__", None)], getattr(fn, "__globals__", {})
+        while todo:
+            code = todo.pop()
+            if code is None:
+                continue
+            if {"is_kind", "kinds_of"} & set(code.co_names):
+                return True
+            todo += [c for c in code.co_consts if isinstance(c, CodeType)]
+            if deep and any(
+                    getattr(home.get(n), "__module__", "") == fn.__module__
+                    and asks(home[n], False) for n in code.co_names):
+                return True
+        return False
+
+    p = get(ref) if ref else None
+    return p is not None and p.body is not None and asks(p.body, True)
+
+
+def sort_of(world: Any, ref: str, target: int) -> frozenset[str]:
+    """The target's type words, if this row asks for them. Empty for any other row,
+    so that it is measured once and not once for each sort of creature. #2089."""
+    return kinds_of(world, target) if _asks_the_sort(ref) else frozenset()
+
+
+def spares(world: Any, eid: int, ref: str, target: int) -> bool:
+    """Does this row do nothing to a creature of that sort, though it would to another?
+    An attack on the undead aimed at the living, say. #2089."""
+    sort = sort_of(world, ref, target)
+    return bool(sort) and not row_damage(world, eid, ref, sort=sort) and not row_effects(
+        world, eid, ref, sort=sort)
+
+
+def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
+    """Make the baseline opponent count as this sort. `scrub` takes it off again."""
+    for word in sorted(sort):
+        w.effects.apply(foe, me, When.ENCOUNTER, label=f"{POSED}{word}", by="measured")
+
+
 def _pose_the_feature(w: Any, me: int, ref: str) -> None:
     """Put the thing a terrain power comes out of on the measuring board.
 
@@ -767,30 +818,40 @@ def _taking(w: Any, me: int, arm: Arm) -> Any:
     return contextlib.nullcontext() if arm is None or gear is None else gear.taking(arm[0])
 
 
-def row_damage(world: Any, eid: int, ref: str, arm: Arm = None) -> float:
+def _key(eid: int, ref: str, arm: Arm, sort: frozenset[str], *more: str) -> tuple:
+    """Where a price is kept. The sort is in it only for a row that asks."""
+    return (eid, _with(ref, arm), *((sort,) if sort else ()), *more)
+
+
+def row_damage(world: Any, eid: int, ref: str, arm: Arm = None,
+               sort: frozenset[str] = frozenset()) -> float:
     """What one row of `eid`'s would deal to the baseline opponent, in hp.
 
     How hard the row hits, not whether it lands against any particular creature:
     `expected_vs` is what scales it to a real target. Against the baseline so that
     two rows, and two creatures, are comparable.
+
+    `sort` makes the baseline an undead, a demon and so on. Get it from `sort_of`.
     """
-    return _tried(world, eid, ref, (eid, _with(ref, arm)), arm)
+    return _tried(world, eid, ref, _key(eid, ref, arm, sort), arm, sort)
 
 
-def _burns(world: Any, eid: int, ref: str, arm: Arm = None) -> frozenset[DamageType]:
+def _burns(world: Any, eid: int, ref: str, arm: Arm = None,
+           sort: frozenset[str] = frozenset()) -> frozenset[DamageType]:
     """The kinds of ongoing damage the row leaves. Noted when it is tried."""
-    row_damage(world, eid, ref, arm)
-    return memo(world, ROWS).get((eid, _with(ref, arm), "burns"), frozenset())
+    row_damage(world, eid, ref, arm, sort)
+    return memo(world, ROWS).get(_key(eid, ref, arm, sort, "burns"), frozenset())
 
 
-def _at_once(world: Any, eid: int, ref: str, arm: Arm = None) -> float:
+def _at_once(world: Any, eid: int, ref: str, arm: Arm = None,
+             sort: frozenset[str] = frozenset()) -> float:
     """`row_damage` without the ongoing damage it leaves."""
-    return _tried(world, eid, ref, (eid, _with(ref, arm), "at once"), arm,
+    return _tried(world, eid, ref, _key(eid, ref, arm, sort, "at once"), arm, sort,
                   ticks=Fraction(0))
 
 
 def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
-           **kw: Any) -> float:
+           sort: frozenset[str] = frozenset(), **kw: Any) -> float:
     """What the row does on the measuring board, kept under `key`."""
     from combat_engine.engine.dsl import get
     from combat_engine.engine.expect import expected
@@ -811,6 +872,7 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
     _afresh(w, me, foe)
     # After `scrub`, which puts the board back and does not sweep zones.
     _pose_the_feature(w, me, ref)
+    _pose_the_sort(w, me, foe, sort)
     kinds: set[DamageType] = set()
     paths: list[tuple[float, int, int, float]] = []
     if arm is not None:
@@ -821,12 +883,13 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
             _afresh(w, me, foe)
+            _pose_the_sort(w, me, foe, sort)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
             out = float(expected(w, me, ref, foe, burns=kinds, paths=paths, **kw))
     except Exception:
         out, paths = 0.0, []
     store[key] = out
-    store[eid, _with(ref, arm), "burns"] = frozenset(kinds)
+    store[_key(eid, ref, arm, sort, "burns")] = frozenset(kinds)
     # One roll that does nothing on a miss is what most rows are, and needs no paths.
     store[*key, "paths"] = tuple(paths)
     store[*key, "plain"] = all((h, m) == (1, 0) for _, h, m, _ in paths)
@@ -1107,7 +1170,8 @@ class Laid:
 #: has already moved the creature.
 
 
-def row_effects(world: Any, eid: int, ref: str, arm: Arm = None) -> tuple[Laid, ...]:
+def row_effects(world: Any, eid: int, ref: str, arm: Arm = None,
+                sort: frozenset[str] = frozenset()) -> tuple[Laid, ...]:
     """What this row would put on its target: conditions, durations, modifiers.
 
     **No `Power` header declares any of this.** The header carries `attack`,
@@ -1137,7 +1201,7 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None) -> tuple[Laid, 
     # have to be written in the same pass and cannot share a binding. #1095.
     store = memo(world, EFFECTS)
     shoves = memo(world, PUSH)
-    key = (eid, _with(ref, arm))
+    key = _key(eid, ref, arm, sort)
     got = store.get(key)
     if got is not None:
         return got
@@ -1150,6 +1214,7 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None) -> tuple[Laid, 
         return ()
     w, me, foe = made
     _afresh(w, me, foe)
+    _pose_the_sort(w, me, foe, sort)
     try:
         with _taking(w, me, arm):
             expected(w, me, ref, foe, branch=arm[1] if arm else 0)
@@ -1166,6 +1231,8 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None) -> tuple[Laid, 
                    if landed is not None else 0)
     out: dict[tuple, Laid] = {}
     for eff in w.effects.of(foe):
+        if eff.label.startswith(POSED):
+            continue
         conds = tuple(eff.conditions)
         mods = tuple(m for who, m in eff.mods if who == foe)
         ca = False
@@ -1195,12 +1262,13 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None) -> tuple[Laid, 
     return store[key]
 
 
-def row_push(world: Any, eid: int, ref: str, arm: Arm = None) -> int:
+def row_push(world: Any, eid: int, ref: str, arm: Arm = None,
+             sort: frozenset[str] = frozenset()) -> int:
     """How many squares this row shoves its target. Zero for most rows."""
     store = memo(world, PUSH)
-    key = (eid, _with(ref, arm))
+    key = _key(eid, ref, arm, sort)
     if key not in store:
-        row_effects(world, eid, ref, arm)
+        row_effects(world, eid, ref, arm, sort)
     return store.get(key, 0)
 
 
@@ -1464,11 +1532,12 @@ def _over_the_ways(world: Any, eid: int, ref: str, target: int, arm: Arm, dmg: f
     """
     from combat_engine.engine.query import is_minion
 
-    store, key = memo(world, ROWS), (eid, _with(ref, arm))
+    sort = sort_of(world, ref, target)
+    store, key = memo(world, ROWS), _key(eid, ref, arm, sort)
     paths = store.get((*key, "paths"), ())
     if (left == math.inf and store.get((*key, "plain"), True)) or not 0 < base < 1:
         return min(dmg * live / base, left)
-    scale = dmg / row_damage(world, eid, ref, arm)
+    scale = dmg / row_damage(world, eid, ref, arm, sort)
     # A miss does nothing to a minion, whatever the row prints for one.
     spared = any(not hits and misses for _, hits, misses, _ in paths
                  ) and is_minion(world, target)
@@ -1489,11 +1558,13 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
 
     left = float(effective_hp(world, target))
     whole = expected_vs(world, eid, ref, target, arm=arm)
-    paths = memo(world, ROWS).get((eid, _with(ref, arm), "paths"), ())
+    sort = sort_of(world, ref, target)
+    paths = memo(world, ROWS).get(_key(eid, ref, arm, sort, "paths"), ())
     if whole <= 0 or left <= 0 or not paths:
         return max(0.0, min(whole, left))
     dmg = _against(world, eid, ref, target, arm)
-    if max(dealt for *_, dealt in paths) * dmg <= left * row_damage(world, eid, ref, arm):
+    most = max(dealt for *_, dealt in paths) * dmg
+    if most <= left * row_damage(world, eid, ref, arm, sort):
         return min(whole, left)
     live = chance(world, eid, target, get(ref), arm)
     base = _baseline_hit(world, eid, ref, arm)
@@ -1513,7 +1584,8 @@ def _at_most(world: Any, eid: int, ref: str, target: int) -> float:
         return dmg
     # Best at one end or the other, unless it can go one hit *and* one miss: that is
     # likeliest in the middle.
-    paths = memo(world, ROWS).get((eid, ref, "paths"), ())
+    sort = sort_of(world, ref, target)
+    paths = memo(world, ROWS).get(_key(eid, ref, None, sort, "paths"), ())
     both = any(hits and misses for _, hits, misses, _ in paths)
     return max(_over_the_ways(world, eid, ref, target, None, dmg, live / 20, base)
                for live in (range(1, 20) if both else (1, 19)))
@@ -1524,16 +1596,17 @@ def _against(world: Any, eid: int, ref: str, target: int,
     """What the row deals to this target's defences, before its chance to hit."""
     from combat_engine.engine.dsl import get
 
-    dmg = row_damage(world, eid, ref, arm)
+    sort = sort_of(world, ref, target)
+    dmg = row_damage(world, eid, ref, arm, sort)
     if dmg <= 0:
         return 0.0
-    kinds = _burns(world, eid, ref, arm)
+    kinds = _burns(world, eid, ref, arm, sort)
     if kinds:
         p = get(ref)
         chance = save_chance(world, target, burns=kinds,
                              keywords=frozenset(p.keywords) if p is not None else frozenset())
         if chance != SAVE_CHANCE:
-            now = _at_once(world, eid, ref, arm)
+            now = _at_once(world, eid, ref, arm, sort)
             dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
     return after_defences(world, target, row_types(ref), dmg, eid)
@@ -2106,8 +2179,9 @@ def taken_from(world: Any, eid: int, ref: str, target: int,
     if budget <= 0 or (friend and _for_friends(ref)):
         return 0.0
     hurt = risked(world, target, takes_off(world, eid, ref, target, arm))
-    rounds = denial(world, target, row_effects(world, eid, ref, arm),
-                   pushed=row_push(world, eid, ref, arm))
+    sort = sort_of(world, ref, target)
+    rounds = denial(world, target, row_effects(world, eid, ref, arm, sort),
+                   pushed=row_push(world, eid, ref, arm, sort))
     held = budget * min(rounds, float(ROUNDS)) / ROUNDS
     return min(hurt + held, budget)
 

@@ -1835,8 +1835,9 @@ def doctrine_features(
     blind = mindless(world, actor)
     if action.ref:
         arm = (action.weapon, action.branch) if action.weapon or action.branch else None
-        laid = T.row_effects(world, actor, action.ref, arm)
         for t, share in _aimed(world, actor, action):
+            sort = T.sort_of(world, action.ref, t)
+            laid = T.row_effects(world, actor, action.ref, arm, sort)
             theirs = world.get(t, Side)
             if mine is None or theirs is None or not alive(world, t):
                 continue
@@ -1902,7 +1903,7 @@ def doctrine_features(
             # **A shove is the one thing here that is signed by geometry, not side.**
             # See `shove_value`: the same push is good or bad depending on where the
             # creature it wants is standing, and `denial` scores both at zero.
-            shoved = T.row_push(world, actor, action.ref, arm)
+            shoved = T.row_push(world, actor, action.ref, arm, sort)
             if shoved:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
@@ -2619,7 +2620,8 @@ class DoctrinePolicy:
         # zero attack rolls -- a standard action spent on empty floor -- while
         # collecting the full flat `is_power`. Checked here rather than in `inert`
         # because that caches on `(world, actor, ref)` and this depends on targets.
-        nobody = bool(action.ref) and not action.targets and _is_attack(action.ref)
+        nobody = bool(action.ref) and _is_attack(action.ref) and all(
+            T.spares(world, actor, action.ref, t) for t in action.targets)
         # `inert` looks at the target, and a stance changes the one who takes it.
         # One that shows no gain stays idle, so it can never outbid an attack.
         idle = bool(action.ref) and inert(world, actor, action.ref) and not (
