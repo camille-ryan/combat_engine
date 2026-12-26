@@ -2801,7 +2801,8 @@ class DoctrinePolicy:
                     or a.cost not in (ActionType.MINOR, ActionType.FREE)
                     or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
                     or tuple(a.targets) not in ((), (actor,))
-                    or is_stance(world, actor, a.ref) or running(world, actor, a.ref)):
+                    or is_stance(world, actor, a.ref) or running(world, actor, a.ref)
+                    or not self.leaves_the_blow(world, encounter, actor, a)):
                 continue
             gain = T.boost_gain(world, actor, a.ref, blow.ref)
             if gain >= WORTH_A_BOOST:
@@ -2815,6 +2816,18 @@ class DoctrinePolicy:
                 if a.cost is ActionType.MINOR and a is not boost):
             return blow
         return boost
+
+    def leaves_the_blow(self, world: Any, encounter: Encounter, actor: int,
+                        boost: Action) -> bool:
+        """Is the standard action still there after this boost? #2288.
+
+        A minor is paid with the move once the minor is gone, and with the standard after
+        that. A dazed creature has one action in all.
+        """
+        if boost.cost is ActionType.FREE:
+            return True
+        left = world.need(actor, Budget)
+        return left.minor + left.move > 0 and not encounter._one_action(actor)
 
     def weigh(self, f: dict[str, float], action: Action,
               table: dict[str, float] | None = None) -> float:

@@ -159098,9 +159098,11 @@ def the_ai_boosts_itself_before_the_blow(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine import actions as A
-    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Position, Powers
+    from combat_engine.engine.durations import When
     from combat_engine.engine.movement import place
-    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.engine.types import ActionType, Condition, Team
     from combat_engine.policy import threat as T
     from combat_engine.policy.doctrine import DoctrinePolicy
 
@@ -159139,6 +159141,33 @@ def the_ai_boosts_itself_before_the_blow(out: Result) -> None:
     spent = picks(w, enc, me)
     out.that(spent.cost is ActionType.STANDARD and bool(spent.targets),
              "with the boost spent it strikes at once", f"{spent.kind} {spent.ref}")
+
+    def paid(minor: int, move: int, dazed: bool = False) -> tuple[Any, int]:
+        """What it picks with these actions left, and the standards left after that."""
+        w, enc, me = fight((5, 6))
+        left = w.need(me, Budget)
+        left.minor, left.move = minor, move
+        if dazed:
+            Cast(world=w, me=me, ref="p1424").condition(
+                Condition.DAZED, on=me, until=When.ENCOUNTER)
+        menu = A.legal(w, enc, me)
+        out.that(any(a.ref == "p14285" and a.available for a in menu),
+                 "premise: the boost is on the menu", f"{minor} {move} {dazed}")
+        got = DoctrinePolicy().act(w, enc, me, menu)
+        if got.ref == "p14285":
+            A.perform(w, enc, me, got)
+        return got, w.need(me, Budget).standard
+
+    got, left = paid(0, 1)
+    out.that(got.ref == "p14285" and left == 1,
+             "with the minor gone it pays with the move", f"{got.kind} {got.ref} {left}")
+    got, left = paid(0, 0)
+    out.that(got.cost is ActionType.STANDARD and bool(got.targets),
+             "**with only the standard left it strikes, and does not boost**",
+             f"{got.kind} {got.ref} {left}")
+    got, left = paid(1, 1, dazed=True)
+    out.that(got.cost is ActionType.STANDARD and bool(got.targets),
+             "**dazed, with one action in all, it strikes**", f"{got.kind} {got.ref} {left}")
 
     w, enc, me = fight((28, 6))
     far = picks(w, enc, me)
