@@ -9,7 +9,7 @@ nothing stores it; it is recomputed from the board whenever an attack asks.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -2067,7 +2067,7 @@ def prefers_range(world: World, eid: int) -> bool:
     return (stat_block(world, eid).get("role") or "") in _STANDOFF
 
 
-def stat_block(world: World, eid: int) -> dict[str, Any]:
+def stat_block(world: World, eid: int) -> Mapping[str, Any]:
     """The compendium row behind a creature, or `{}` if it has none.
 
     **The one place `query` reaches into `content`.** `engine/CLAUDE.md` counts
@@ -2083,10 +2083,10 @@ def stat_block(world: World, eid: int) -> dict[str, Any]:
     ident = world.get(eid, Ident)
     if ident is None or not ident.ref.startswith("m"):
         return {}
-    from combat_engine.content.loader import load
+    from combat_engine.content.loader import card
 
     try:
-        return load(ident.ref).row
+        return card(ident.ref)
     except Exception:          # a ref with no row is simply typeless
         return {}
 

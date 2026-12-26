@@ -1470,7 +1470,7 @@ class Cast:
 
         return kinds_of(self.world, who)
 
-    def _stat_block(self, who: int | None) -> dict[str, Any]:
+    def _stat_block(self, who: int | None) -> Mapping[str, Any]:
         """The compendium row behind a creature, or `{}` if it has none.
 
         **One of the engine's reaches into `content`, and now it is not.** This
