@@ -101881,6 +101881,17 @@ def a_module_gets_the_party_size_it_asked_for(out: Result) -> None:
     )
 
 
+def _refused(does: Callable[[], Any]) -> bool:
+    """Did it say no, in words?"""
+    from combat_engine.story.module import ModuleError
+
+    try:
+        does()
+    except (ValueError, ModuleError) as no:
+        return bool(str(no))
+    return False
+
+
 def _with_prices(**numbers: Any) -> Any:
     """Run a rule with these selling numbers, whatever `prices.py` has now.
 
@@ -102053,6 +102064,152 @@ def a_party_can_buy_and_sell_against_the_printed_price(out: Result) -> None:
              f"a fifth of level {steps[1][0]} ({steps[1][1]}) is"
              f" {market.sale_price(REF, steps[1][0])};"
              f" level {steps[0][0]} costs {steps[0][1]}")
+
+
+def a_hero_is_cured_of_a_disease(out: Result) -> None:
+    """The ritual that takes a disease away, and what it takes out of the patient. #1389.
+
+    The card: 150 gp and a Heal check, less the disease's level. 0 or lower kills. 9 is
+    all their hit points, 19 a half, 29 a quarter, and from 30 on nothing.
+    """
+    from copy import deepcopy
+    from pathlib import Path
+    from unittest import mock
+
+    from combat_engine.engine.components import Health
+    from combat_engine.story import cure, raising, shop, table
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    ill, other = "x5_18", "x5_66"       # levels 16 and 13
+
+    def book(kind: str = "roleplay", **heals: Any) -> mod.Module:
+        there: dict[str, Any] = {"id": "b", "kind": kind, "sets": "A square.",
+                                 "exits": ["c"], **heals}
+        return mod.parse({
+            "id": "probe", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "sets": "A road.", "exits": ["b"]},
+                there,
+                {"id": "c", "kind": "roleplay", "sets": "A hill.", "exits": ["d"]},
+                {"id": "d", "kind": "roleplay", "sets": "A cave.", "exits": []}]},
+            Path("probe"))
+
+    built = book(healer={"who": "Sister Ada", "heal": 9})
+    begun = run_mod.begin(built, seed=5)
+    begun.scene, begun.visited, begun.control = "b", ["a"], ["human", "ai", "ai", "ai"]
+    board = table.lay(begun.party, seed=1)
+    full = [board.world.need(board.who(i), Health).max_hp for i in range(4)]
+    for one, hp in zip(begun.party.sheets, full, strict=True):
+        one.coins, one.carried, one.max_hp, one.hp = 50, {}, hp, None
+        one.surges = 0
+    begun.party.sheets[0].afflictions = {ill: 2, other: 1}
+    fresh = save_mod.to_dict(begun)
+
+    def at(scene: str = "b", **sheet: Any) -> Any:
+        camp = save_mod.from_dict(deepcopy(fresh))
+        camp.scene = scene
+        camp.visited = {"b": ["a"], "c": ["a", "b"], "d": ["a", "b", "c"]}[scene]
+        for key, value in sheet.items():
+            setattr(camp.party.sheets[0], key, value)
+        return camp
+
+    # Where it can be done, and what it says before.
+    said = {w: [o["missing"] for o in cure.offers(at(w), built)] for w in "bcd"}
+    out.that(said["b"] == said["c"] == ["", ""] and all("Nobody here" in x for x in said["d"])
+             and len(said["d"]) == 2,
+             "somebody who knows the ritual does it just before their scene and just after",
+             f"{said}")
+    camp = at("d")
+    camp.party.sheets[2].carried = {cure.RITUAL: 1}
+    best = table.lay(camp.party, seed=1)
+    who = best.best("heal", exclude={0})
+    one = cure.offers(camp, built)[0]
+    out.that(not one["missing"] and one["scroll"] and one["by"] == camp.persona(who).name
+             and one["bonus"] == best.modifier(who, "heal") - 16,
+             "a scroll serves anywhere, and the best healer of the others uses it", f"{one}")
+    camp.party.sheets[who].afflictions = {ill: 1}
+    nurse = next(o for o in cure.offers(camp, built) if o["slot"] == who)
+    used = deepcopy(camp)
+    used.party.sheets[0].hp = full[0]
+    cure.cure(used, built, 0, ill)
+    out.that(nurse["by"] != nurse["name"] and not any(s.carried for s in (
+                 *used.party.sheets, *(d.sheet for d in used.dead))),
+             "not on themselves, and the scroll is used up", f"{nurse}")
+    camp.party.sheets[1].coins = 0
+    camp.party.sheets[2].coins = 0
+    out.that("150" in cure.offers(camp, built)[0]["missing"] and _refused(
+                 lambda: cure.cure(camp, built, 0, ill)) and ill in
+             camp.party.sheets[0].afflictions and camp.party.sheets[2].carried,
+             "no gold, no cure, and nothing is used up")
+
+    # Each line of the card, from full: the die is set and the bonus is 9 - 16.
+    def goes(total: int, surges: int = 0, **sheet: Any) -> Any:
+        camp = at(surges=surges, **sheet)
+        dice = mock.Mock()
+        dice.randint.return_value = total - cure.offers(camp, built)[0]["bonus"]
+        with mock.patch.object(cure, "Random", return_value=dice):
+            lines = cure.cure(camp, built, 0, ill)
+        return camp, " ".join(x.shown for x in lines)
+
+    hp = full[0]
+    left = {n: goes(n)[0].party.sheets[0].hp for n in (1, 9, 10, 19, 20, 29, 30)}
+    want = {1: 1, 9: 1, 10: hp - hp // 2, 19: hp - hp // 2, 20: hp - hp // 4,
+            29: hp - hp // 4, 30: hp}
+    out.that(left == want, "what it takes out of them is the card's, line by line",
+             f"{left} want {want}")
+    camp, told = goes(15)
+    out.that(camp.party.sheets[0].afflictions == {other: 1}
+             and sum(s.coins for s in camp.party.sheets) == 50 and "150 gold" in told,
+             "one disease goes, whatever the check, and 150 gold with it", told)
+    camp, told = goes(0)
+    out.that(len(camp.party.sheets) == 3 and len(camp.dead) == 1 and "dies" in told
+             and not camp.ended, "a check of 0 or lower kills", told)
+    hurt = goes(5, hp=hp // 3)[0]
+    out.that(len(hurt.dead) == 1 and len(goes(15, hp=hp // 2 + 1)[0].dead) == 0,
+             "and so does a low one for somebody who is badly hurt already")
+    out.that(goes(15, surges=9)[0].party.sheets[0].hp == hp,
+             "what it took is healed with surges, as in a short rest")
+    risk = {h: cure.offers(at(hp=h), built)[0]["kills"] for h in (hp, hp // 3)}
+    out.that(risk == {hp: 35, hp // 3: 80},
+             "the player can read the chance that it kills first", f"{risk}")
+
+    # The computer's own party.
+    camp = at("b")
+    camp.control = ["ai"] * 4
+    camp.party.sheets[0].afflictions = {"x5_18": 2}
+    run_mod.step(camp, built, record=False)
+    safe = at("b")
+    safe.control = ["ai"] * 4
+    kind = book(healer={"who": "Sister Ada", "heal": 16})
+    safe.party.sheets[0].afflictions = {"x5_18": 2}
+    made = run_mod.step(safe, kind, record=False)
+    mine = at("b")
+    run_mod.step(mine, kind, record=False)
+    out.that(camp.party.sheets[0].afflictions and not safe.party.sheets[0].afflictions
+             and any("Sister Ada" in str(getattr(x, "shown", "")) for x in made.lines)
+             and mine.party.sheets[0].afflictions == {ill: 2, other: 1},
+             "a computer's party does it once it can't kill, and a player's never by itself")
+
+    # A shop's scrolls.
+    sells = shop.Shop("x", 0, scrolls=(cure.RITUAL, raising.RITUAL)).stock
+    out.that(sells == ((cure.RITUAL, 6, 360), (raising.RITUAL, 8, 680)),
+             "a shop can have the scrolls, at the ritual's price", f"{sells}")
+    town = book(shop={"says": "A stall.", "top": 0, "scrolls": [cure.RITUAL]})
+    camp = at("b", coins=400)
+    out.that(shop.buy(camp, town, 0, cure.RITUAL, 6) == ""
+             and camp.party.sheets[0].coins == 40
+             and camp.party.sheets[0].carried == {cure.RITUAL: 1},
+             "and what is bought there can be used")
+
+    odd: tuple[dict[str, Any], ...] = (
+        {"healer": {"who": "Ada"}}, {"healer": {"who": "", "heal": 3}},
+        {"healer": {"who": "Ada", "heal": "3"}},
+        {"kind": "combat", "foes": [{"count": 1, "role": "brute"}],
+         "healer": {"who": "Ada", "heal": 3}},
+        {"shop": {"says": "x", "scrolls": ["x0_1"]}})
+    bad = [_refused(lambda k=k: book(**k)) for k in odd]
+    out.that(all(bad), "and a healer or a scroll that makes no sense is refused", f"{bad}")
 
 
 @_with_prices(COMMON=30)
@@ -145939,7 +146096,7 @@ def a_bargain_costs_what_the_page_says(out: Result) -> None:
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
 
-    def built(**more: Any) -> Any:
+    def built(then: Sequence[dict[str, Any]] = (), **more: Any) -> Any:
         return mod.parse({
             "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
                 {"id": "a", "kind": "skill_challenge", "complexity": 1, "failures": 5,
@@ -145954,7 +146111,7 @@ def a_bargain_costs_what_the_page_says(out: Result) -> None:
                                {"skill": "nature", "dc": 90}], **more},
                 {"id": "b", "kind": "combat", "exits": ["c"],
                  "foes": [{"name": "zz", "role": "brute"}]},
-                {"id": "c", "kind": "roleplay", "exits": []}]}, Path("<driver>"))
+                {"id": "c", "kind": "roleplay", "exits": []}, *then]}, Path("<driver>"))
 
     def play(skills: str, purse: int = 100) -> tuple[Any, list[int], Any]:
         campaign = run_mod.begin(built(), seed=3)
@@ -145983,9 +146140,37 @@ def a_bargain_costs_what_the_page_says(out: Result) -> None:
     lost, purses, _ = play("arcana bluff bluff nature nature nature")
     out.that((lost.challenge, lost.next_id, sum(purses)) == ((1, 5, False), "b", 307),
              "and nor does a lost talk cost any", f"{lost.challenge} {purses}")
-    out.that(any("103 gold" in ln and "have 67" in ln for ln in lines)
-             and any("does not have it" in ln for ln in lines),
-             "and was told the price, and its own purse, before it began", f"{lines}")
+    first = [next(ln.shown for ln in play("history", purse=n)[0].lines if "will cost" in ln)
+             for n in (0, 16, 20, 100)]
+    out.that(any("does not have it" in ln for ln in lines)
+             and "have 0." in first[0] and "at least 50" in first[0]
+             and ["no deal" in x and "However well" in x for x in first] == [
+                 True, False, False, False]
+             and all("103 gold" in x and "as little as 50" in x and "can't pay" in x
+                     for x in first[1:]) and "have 55" in first[1] and "have 67" in first[2],
+             "and was told the price, the least it can be, its own purse and what comes "
+             "of not having it, before it began", f"{first}")
+
+    # The talk is over and the fight is next: no rest between them. #2254.
+    said: dict[str, list[Any]] = {}
+    for how, skills in (("lost", "arcana bluff bluff nature nature nature"),
+                        ("won", "history history history history")):
+        # Won, it leads to a fight as well, and that one has not begun.
+        book = built([{"id": "d", "kind": "combat", "exits": ["c"],
+                       "foes": [{"name": "zz", "role": "brute"}]}],
+                     attack="Attack", exits=["d"])
+        campaign, left = run_mod.begin(book, seed=3), skills.split()
+        for sheet in campaign.party.sheets:
+            sheet.coins = 100
+        step = run_mod.step(campaign, book, record=False,
+                            choose=lambda _r, _t, left=left: (
+                                0, left.pop(0)) if left else (-1, ""))
+        said[how] = [step.next_id, *(run_mod.why_not_rest(campaign, book, night=n)
+                                     for n in (False, True))]
+    out.that((said["lost"][0], said["won"][0]) == ("b", "d")
+             and all("fight" in x for x in said["lost"][1:])
+             and not any("fight" in x for x in said["won"][1:]),
+             "a talk that ends in a fight leaves no time to rest before it", f"{said}")
     step, purses, _ = play("bluff bluff history bluff history history history")
     tries = [a.counted for a in step.challenge_tries]
     out.that(tries[:4] == ["failure", "failure", "success", "skill capped"]
@@ -155490,7 +155675,7 @@ def a_disease_moves_at_an_extended_rest(out: Result) -> None:
         before = live.get(ref)
         live[ref] = af.Printed(
             ref=ref, level=2, skill="endurance",
-            improve_dc=improve, worsen_dc=worsen, stages=4)
+            improve_dc=improve, worsen_dc=worsen, stages=4, checks=2)
         try:
             said: list[str] = []
             while not campaign.finished:
@@ -155507,12 +155692,12 @@ def a_disease_moves_at_an_extended_rest(out: Result) -> None:
     ref = sorted(known)[0]
 
     # -- it improves when the check cannot be missed -----------------------
-    got, said = walk(True, ref, 3, improve=-99, worsen=-99)
+    got, said = walk(True, ref, 2, improve=-99, worsen=-99)
     out.that(
-        got.party.sheets[0].afflictions.get(ref) == 2,
+        got.party.sheets[0].afflictions.get(ref) == 1,
         "a check that beats the improve DC moves the disease one stage "
         "back toward cured",
-        f"stage 3 -> {got.party.sheets[0].afflictions.get(ref)}",
+        f"stage 2 -> {got.party.sheets[0].afflictions.get(ref)}",
     )
     out.that(
         any("improves" in n and ref in n for n in said),
@@ -155633,7 +155818,7 @@ def a_disease_moves_at_an_extended_rest(out: Result) -> None:
         party.sheets[0].afflictions[ref] = 2
         live, old = af.printed(), af.printed()[ref]
         live[ref] = af.Printed(ref=ref, level=2, skill=skill, improve_dc=15,
-                               worsen_dc=10, stages=4)
+                               worsen_dc=10, stages=4, checks=2)
         table_mod.Table.check = fixed   # ty: ignore[invalid-assignment]
         try:
             said = af.tick(party, 1)
@@ -155654,6 +155839,62 @@ def a_disease_moves_at_an_extended_rest(out: Result) -> None:
              "told whose it was", f"{helped}")
     out.that(night(5, 20, "wisdom")[0] == 3,
              "but only for an Endurance check", f"{night(5, 20, 'wisdom')}")
+
+    # -- the last stage, and the five cards that kill. #1389 --------------
+    from collections import Counter
+
+    out.that(Counter((g.stages, g.checks) for g in known.values())
+             == {(4, 2): 45, (5, 3): 7, (3, 2): 1},
+             "the card names the stages that get a check", str(Counter(
+                 (g.stages, g.checks) for g in known.values())))
+
+    from unittest import mock
+
+    mute = sorted(known)[0]
+    card = game().execute("SELECT spec FROM disease WHERE ref = ?", (mute,)).fetchone()[0]
+    reads = af._checks
+    with mock.patch.object(af, "_checks", lambda s: 0 if s == card else reads(s)):
+        left, why = af.printed.__wrapped__(), af.refused()
+    out.that(reads("The target makes a check.") == 0 and mute not in left
+             and "which stages" in why.get(mute, "") and len(left) + len(why) == whole,
+             "and a card that does not say is refused by name, not dropped",
+             f"{why.get(mute)}")
+
+    def after(what: str, stage: int, total: int) -> str:
+        """The night of somebody ill with the real card, when every roll is `total`."""
+        def fixed(_t: Any, _i: int, skill: str, dc: int, **_k: Any) -> CheckResult:
+            return CheckResult(skill, total=total, dc=dc, success=total >= dc)
+
+        built = mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 4, "start": "r1",
+             "scenes": [scene(1, "r2", extended=True), scene(2, "", extended=True)]},
+            Path("<driver>"))
+        camp = run_mod.begin(built, seed=3)
+        camp.control = ["human", "ai", "ai", "ai"]
+        camp.party.sheets[0].afflictions[what] = stage
+        table_mod.Table.check = fixed   # ty: ignore[invalid-assignment]
+        try:
+            made = run_mod.step(camp, built, record=False, god=True)
+        finally:
+            table_mod.Table.check = was
+        said = " ".join(str(getattr(x, "shown", x)) for x in made.lines)
+        if camp.dead:
+            return "dead" if "dies of" in said and len(camp.party.sheets) == 3 else "gone"
+        now = camp.party.sheets[0].afflictions.get(what, 0)
+        return f"{now} for good" if "will not help" in said else str(now)
+
+    plain_one = next(r for r, g in known.items() if g.stages == 4 and r not in af.KILLS)
+    out.that([after(plain_one, n, 99) for n in (1, 2, 3)] == ["0", "1", "3 for good"],
+             "at the last stage a rest does not help, and the player is told what does",
+             str([after(plain_one, n, 99) for n in (1, 2, 3)]))
+    fates = {(r, n, t): after(r, n, t) for r, n, t in (
+        ("x5_18", 1, 1), ("x5_18", 2, 1), ("x5_66", 2, 1), ("x5_66", 3, 1),
+        ("x5_66", 3, 99), ("x5_59", 3, 11), ("x5_59", 3, 12),
+        ("x5_81", 2, 1), ("x5_81", 3, 1), ("x5_81", 3, 99),
+        ("x5_91", 3, 1), ("x5_91", 3, 12))}
+    out.that(list(fates.values()) == ["2", "dead", "3", "dead", "2", "dead", "3", "3",
+                                      "dead", "3", "dead", "3"],
+             "five cards kill, each where it says so", f"{fates}")
 
     # -- the control: a SHORT rest is not what a disease responds to -------
     got, said = walk(False, ref, 3, improve=-99, worsen=-99)
@@ -198619,6 +198860,10 @@ DRIVERS = {
     "journey": (
         the_party_travels_as_far_as_its_slowest_member,
         "a day's travel is the slowest pace over the stated going (#937)",
+    ),
+    "cure": (
+        a_hero_is_cured_of_a_disease,
+        "the ritual takes a disease away, at the card's price and risk (#1389)",
     ),
     "affliction": (
         a_disease_moves_at_an_extended_rest,

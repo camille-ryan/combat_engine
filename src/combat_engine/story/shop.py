@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from combat_engine.db import game
 
-from . import market
+from . import cure, market, raising
 from .sale import Dealer
 from .sale import read as read_dealers
 
@@ -34,6 +34,8 @@ class Shop:
     top: int = 30
     #: Refs it has besides, each at its lowest level.
     also: tuple[str, ...] = ()
+    #: Rituals it has a scroll of, at the ritual's price. Only the ones that do something.
+    scrolls: tuple[str, ...] = ()
     #: Who deals in what is not common. `sale.py`.
     dealers: tuple[Dealer, ...] = ()
 
@@ -49,24 +51,30 @@ class Shop:
             "AND s.level = (SELECT MIN(level) FROM item_step WHERE ref = i.ref))) "
             f"AND (i.slot IN ({', '.join('?' * len(kinds))}) "
             "OR i.category IN ('Consumable', 'Alchemical Item')) "
-            "ORDER BY s.level, i.ref", (self.top, *self.also, *kinds)))
+            "ORDER BY s.level, i.ref", (self.top, *self.also, *kinds))) + tuple(
+            (ref, level, cost) for ref in self.scrolls for level, cost in market.rungs(ref))
 
 
 def read(raw: Any, where: str, problems: list[str]) -> Shop | None:
     """A shop off the page, or `None` with the reason in `problems`."""
-    if (not isinstance(raw, dict) or set(raw) - {"says", "top", "also", "dealers"}
+    if (not isinstance(raw, dict) or set(raw) - {"says", "top", "also", "scrolls", "dealers"}
             or not str(raw.get("says", "")).strip()
             or type(raw.get("top", 30)) is not int or not 0 <= raw.get("top", 30) <= 30
-            or not isinstance(raw.get("also", []), list)):
+            or not isinstance(raw.get("also", []), list)
+            or not isinstance(raw.get("scrolls", []), list)):
         problems.append(
-            f"{where}: a shop is 'says', and maybe 'top' (a level, 0 to 30), 'dealers' and "
-            f"'also' (a list of refs); got {raw!r}")
+            f"{where}: a shop is 'says', and maybe 'top' (a level, 0 to 30), 'dealers', "
+            f"'also' and 'scrolls' (lists of refs); got {raw!r}")
         return None
     also = tuple(raw.get("also", ()))
     if bad := [ref for ref in also if _rarity(ref) != "Common"]:
         problems.append(f"{where}: a shop has common items only, and not {bad}")
         return None
-    return Shop(str(raw["says"]).strip(), raw.get("top", 30), also,
+    scrolls = tuple(raw.get("scrolls", ()))
+    if bad := [ref for ref in scrolls if ref not in (cure.RITUAL, raising.RITUAL)]:
+        problems.append(f"{where}: nobody can use a scroll of {bad} yet")
+        return None
+    return Shop(str(raw["says"]).strip(), raw.get("top", 30), also, scrolls,
                 read_dealers(raw.get("dealers", []), where, problems))
 
 

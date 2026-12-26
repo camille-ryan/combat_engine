@@ -78,6 +78,7 @@ drift from the code again.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING
@@ -114,6 +115,13 @@ TRACKED = ("fixed",)
 CURED = 0
 
 
+#: The five cards that kill, and the stage that does it. The last three print no such
+#: stage: at their worst one the hero still rolls, can't get better, and dies of a roll
+#: that would make it worse. #1389. On a 24 there `x5_59` turns the hero into a monster,
+#: and that is left out.
+KILLS = {"x5_18": 3, "x5_66": 4, "x5_59": 4, "x5_81": 4, "x5_91": 4}
+
+
 def worst(got: Printed) -> int:
     """The highest stage this disease prints, which is one below its count.
 
@@ -135,6 +143,15 @@ class Printed:
     improve_dc: int
     worsen_dc: int
     stages: int
+    #: The highest stage with a check. Past it only the ritual helps: `cure.py`.
+    checks: int
+
+
+def _checks(spec: str) -> int:
+    """The highest stage with a check: *"makes an Endurance check if it is at stage 1, 2,
+    or 3"*. 0 for a card that does not say, and `refused` names it."""
+    said = re.search(r"if it is at stage([^.]*)\.", spec or "")
+    return max(map(int, re.findall(r"\d+", said[1])), default=0) if said else 0
 
 
 @lru_cache(maxsize=1)
@@ -150,20 +167,21 @@ def printed() -> dict[str, Printed]:
     from combat_engine.db import game
 
     out: dict[str, Printed] = {}
-    for ref, level, skills, worsen, improve, shape, stages in game().execute(
+    for ref, level, skills, worsen, improve, shape, stages, spec in game().execute(
         "SELECT ref, level, check_skills, worsen_dc, improve_dc, "
-        "dc_shape, stages FROM disease"
+        "dc_shape, stages, spec FROM disease"
     ):
         if shape not in TRACKED:
             continue
         skill = (skills or "").strip()
-        if not skill or "," in skill:
+        if not skill or "," in skill or not (checks := _checks(spec)):
             continue
         try:
             out[ref] = Printed(
                 ref=ref, level=int(level), skill=skill,
                 improve_dc=int(improve), worsen_dc=int(worsen),
                 stages=int(stages),
+                checks=checks,
             )
         except (TypeError, ValueError):
             # A row whose numbers do not parse is an extraction fault and
@@ -184,8 +202,8 @@ def refused() -> dict[str, str]:
     from combat_engine.db import game
 
     out: dict[str, str] = {}
-    for ref, level, skills, shape in game().execute(
-        "SELECT ref, level, check_skills, dc_shape FROM disease"
+    for ref, level, skills, shape, spec in game().execute(
+        "SELECT ref, level, check_skills, dc_shape, spec FROM disease"
     ):
         skill = (skills or "").strip()
         if shape not in TRACKED:
@@ -197,6 +215,8 @@ def refused() -> dict[str, str]:
             out[ref] = "names no check skill, so there is no roll to make"
         elif "," in skill:
             out[ref] = f"names a choice of skills ({skill}), which is a decision"
+        elif not _checks(spec):
+            out[ref] = "does not say at which stages there is a check"
     return out
 
 
@@ -223,7 +243,7 @@ def _cared(by: str) -> str:
     return f", thanks to the {by}'s care" if by else ""
 
 
-def tick(party: Party, seed: int) -> list[str]:
+def tick(party: Party, seed: int) -> list[Line]:
     """Roll each afflicted character's check at an extended rest. #948.
 
     One line per character who rolled, saying which way it went. `[]` when
@@ -254,14 +274,23 @@ def tick(party: Party, seed: int) -> list[str]:
         return []
     known = printed()
     board = table_mod.lay(party, seed=seed)
-    said: list[str] = []
+    said: list[Line] = []
     for slot, sheet in enumerate(sheets):
+        if sheet.down:
+            continue
         who = sheet.cls.replace("-", " ")
         for ref, stage in sorted(dict(sheet.afflictions).items()):
             got = known.get(ref)
             if got is None:
                 # Carried but not tickable -- `refused` says why. Left on
                 # the sheet rather than dropped: the party still has it.
+                continue
+            last = stage + 1 == KILLS.get(ref) and stage > got.checks
+            if stage > got.checks and not last:
+                said.append(Line(
+                    f"{sheet.cls}'s {ref} has no more checks -- stage {stage}", "note",
+                    f"The {who} is badly ill with {_ILL}. Rest will not help any more, "
+                    "only a ritual that cures it.", (Thing(ref, _ILL),)))
                 continue
             # **One roll, compared against both DCs**, and this is the half
             # that was wrong in the first draft. Calling `check` twice --
@@ -279,6 +308,16 @@ def tick(party: Party, seed: int) -> list[str]:
                 care = _way(board.check(nurse, "heal", got.improve_dc).total, got)
                 if _BETTER.index(care) > _BETTER.index(went):
                     went, by = care, sheets[nurse].cls.replace("-", " ")
+            if last and went == "improves":
+                went, by = "holds", ""
+            if went == "worsens" and stage + 1 == KILLS.get(ref):
+                # Past saving, and whoever called takes them out of the party.
+                sheet.max_hp = max(1, sheet.max_hp)
+                sheet.hp = -sheet.max_hp
+                said.append(Line(f"{sheet.cls} dies of {ref}", "scene",
+                                 f"The {who} dies of {_ILL} in the night.",
+                                 (Thing(ref, _ILL),)))
+                break
             now = {"improves": stage - 1, "holds": stage,
                    "worsens": min(stage + 1, worst(got))}[went]
             if now <= CURED:

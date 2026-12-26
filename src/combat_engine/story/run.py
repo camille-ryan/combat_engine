@@ -76,6 +76,7 @@ from . import (
     affliction,
     arrival_squares,
     bands_of,
+    cure,
     field_encounter,
     harvest,
     hearsay,
@@ -128,6 +129,7 @@ from .module import (
     Cost,
     Find,
     FoeSpec,
+    Gift,
     Haul,
     Module,
     Obstacle,
@@ -2826,8 +2828,7 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     if scene.attack:
         step.say("If the talk goes wrong, it comes to a fight.", "note")
     if scene.gift:
-        step.say(f"Agreeing will cost the party up to {scene.gift.gp:,} gold. They have "
-                 f"{_purse(campaign)}.", "note")
+        step.say(_the_price(scene.gift, _purse(campaign)), "note")
     if narrated:
         run = _challenge_beats(campaign, module, scene, step, table,
                                director, ask_human or beat_mod.silent,
@@ -2881,6 +2882,18 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
         else:
             raising.pay(campaign, owed_)
             step.say(f"The party gives up {owed_:,} gold for it.", "note")
+
+
+def _the_price(gift: Gift, purse: int) -> str:
+    """What a player should know before the first try. #2255."""
+    least = min([gift.gp, *(gp for _at, gp in gift.less)])
+    if purse < least:
+        return (f"Agreeing will cost the party at least {least:,} gold, and they have "
+                f"{purse:,}. However well they talk, there will be no deal.")
+    return (f"Agreeing will cost the party {gift.gp:,} gold"
+            + (f", or as little as {least:,} if they use {plain.words(gift.skill)} well"
+               if least < gift.gp else "")
+            + f". They have {purse:,}. If they can't pay, there is no deal.")
 
 
 def _purse(campaign: Campaign) -> int:
@@ -4120,6 +4133,9 @@ def _hold(campaign: Campaign, slot: int, ref: str, level: int) -> str:
     if ref == raising.RITUAL:
         return (", and packs it away. It can bring one dead hero back to life, for "
                 f"{raising.price()} gold and a night's work.")
+    if ref == cure.RITUAL:
+        return (", and packs it away. It can rid one hero of a disease, for "
+                f"{cure.price()} gold.")
     if not wear.gain(sheet, ref, wear.plus_at(ref, level)):
         return ", and packs it away. It is not in use."
     if campaign.controls(slot) == "human":
@@ -5361,6 +5377,9 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
                      if s in module.scenes), None)
     if here is not None and here.no_rest:
         return here.no_rest
+    # A talk has just turned into its fight. #2254.
+    if here is not None and here.attack and campaign.scene == here.on_failure:
+        return "Not now. The talk is over, and the fight is about to start."
     if not night:
         return ""
     if here is not None and here.no_night and not here.night_costs \
@@ -5425,9 +5444,9 @@ def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
         campaign.encounters = 0
         campaign.rests += 1
         campaign.told_worn = False
-        for line in affliction.tick(
-                campaign.party, seed_for(campaign, here, "disease")):
-            made.say(line, "note")
+        _illness(campaign, here, made)
+        if not campaign.party.sheets:
+            return
         # One an adventure is what to expect, and nothing holds them to it.
         less = f", {plain.some(cost, 'healing surge')} short" if cost else ""
         made.say(f"Extended rest: everything back{less}. Night "
@@ -5443,6 +5462,15 @@ def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
     if night:
         _lose_to_time(campaign, module, made)
         _dealers(campaign, module, made)
+
+
+def _illness(campaign: Campaign, here: Scene, made: Step) -> None:
+    """Each disease after a long rest. One of them can be the end of a hero. #1389."""
+    for line in affliction.tick(campaign.party, seed_for(campaign, here, "disease")):
+        made.say(line, line.kind)
+    campaign.bury()
+    if not campaign.party.sheets:
+        campaign.scene, campaign.fork, campaign.ended = "", "", "wiped"
 
 
 def bring_back(campaign: Campaign, module: Module, at: int) -> Step:
@@ -5735,12 +5763,14 @@ def take(campaign: Campaign, module: Module, to: str = "", *,
 
 
 def _dealers(campaign: Campaign, module: Module, made: Step) -> None:
-    """What happens by itself where somebody buys rare things. #2244."""
+    """What happens by itself between two scenes: things are sold (#2244), and a
+    computer's heroes are cured (#1389)."""
     def say(line: Line) -> None:
         made.say(line, "note")
 
     sale.settle(campaign, module, say)
     sale.sell_spare(campaign, module, say)
+    made.lines += cure.by_themselves(campaign, module)
 
 
 def step(
@@ -5967,10 +5997,7 @@ def step(
             # the lockout refused did not happen, so nothing may improve
             # on the strength of it. #948.
             if scene.extended:
-                for line in affliction.tick(
-                    campaign.party, seed_for(campaign, scene, "disease")
-                ):
-                    made.say(line, "note")
+                _illness(campaign, scene, made)
 
     # **Count the encounter and pay the milestone, after the scene played.**
     # Weighted by the printed rule rather than flat -- see
