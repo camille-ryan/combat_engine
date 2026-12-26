@@ -151,12 +151,10 @@ def _risen_as(world: World, foes: list[int]) -> str:
     return world.need(min(foes, key=order), Ident).ref if foes else ""
 
 
-def why_not(world: World, scene: Scene, party: list[int], *, cornered: bool) -> str:
+def why_not(world: World, scene: Scene, party: list[int]) -> str:
     """What stops the party leaving now, in words for a player, or `""`."""
     if scene.leaving is not None and scene.leaving.shut:
         return scene.leaving.shut
-    if cornered:
-        return "They came to find you, and there is nowhere to go back to."
     if not any(can_act(world, eid) for eid in party):
         return "Nobody is able to run."
     return ""
@@ -278,6 +276,27 @@ def rescue(campaign: Campaign, scene: Scene, dice: Random, made: Step) -> None:
     campaign.scene, campaign.fork, campaign.ended = "", "", "taken"
     made.say(f"Not rescued: {name}, {got} against {RESCUED}.", "scene",
              f"The others try to get {name} out, and can't. The story ends here.")
+
+
+def trail_lost(campaign: Campaign, scene: Scene, dice: Random, made: Step) -> None:
+    """These came out of nowhere to break a rest, and there is no room of theirs to win.
+    So it is settled now: the dead are found, and a prisoner is got out or never is."""
+    for one in [c for c in campaign.caught if c.room == scene.where]:
+        name = one.one.name
+        if one.fate != "prisoner":
+            campaign.caught.remove(one)
+            campaign.dead.append(one.one)
+            made.say(f"Found: {name}, dead.", "scene",
+                     f"Later the party goes back, and finds what is left of {name}.")
+        elif (got := dice.randint(1, 100)) <= RESCUED:
+            _free(campaign, one)
+            made.say(f"Rescued: {name}, {got} against {RESCUED}.", "scene",
+                     f"The party follows their trail, and gets {name} out.")
+        else:
+            campaign.caught.remove(one)
+            made.say(f"Not rescued: {name}, {got} against {RESCUED}.", "scene",
+                     f"The party follows their trail, and loses it. Nobody will see "
+                     f"{name} again.")
 
 
 def _free(campaign: Campaign, held: Caught) -> None:

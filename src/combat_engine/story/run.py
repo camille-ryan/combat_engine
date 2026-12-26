@@ -1388,7 +1388,7 @@ def _fight(
         if actor is None:
             break
         if leave is not None:
-            stuck = away_mod.why_not(world, scene, party, cornered=bool(campaign.put_off))
+            stuck = away_mod.why_not(world, scene, party)
             if (how := leave(stuck)) and not stuck:
                 step.leaving = away_mod.plan(world, scene, party,
                                              campaign.party.sheets, how)
@@ -6248,8 +6248,10 @@ def _ran(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
     """The party has left a fight: do they get away, and where are they then? #2245.
 
     The scene is not over, so it is not in `visited` and pays nothing. It is still
-    the next one, unless another door is open.
+    the next one, unless another door is open. **If it broke a rest, that rest is lost**
+    and the party goes on to where it was going, as when it wins.
     """
+    broke = bool(campaign.put_off or campaign.called)
     how, turn = made.leaving, len(campaign.camps)
     assert how is not None
     dice = _stream(campaign, scene, f"caught:{turn}")
@@ -6273,6 +6275,16 @@ def _ran(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
         campaign.left.append(scene.id)
     campaign.camps.append([len(campaign.visited), 2])
     made.next_id = scene.id
+    if broke:
+        # > "should you be able to run from an ambush during a rest? [...] I'd allow it,
+        # > with the rest lost" -- "yes" -- Camille, 2026-12-26
+        made.next_id = campaign.scene = campaign.put_off or scene.id
+        ask = ask and not campaign.put_off
+        campaign.put_off = campaign.called = campaign.wants_rest = ""
+        # A rest that gave nothing, so none is owed for this fight either.
+        campaign.camps.append([len(campaign.visited), 0])
+        made.say("The rest is lost.", "note", "There is no more rest here for now, and "
+                 "nothing comes back.")
     if not campaign.party.sheets:
         made.next_id = campaign.scene = campaign.fork = ""
         campaign.ended = "wiped"
@@ -6280,6 +6292,9 @@ def _ran(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
             if paragraph.strip():
                 made.say(paragraph.strip(), "scene")
     away_mod.rescue(campaign, scene, dice, made)
+    if not campaign.ended and scene.id in {
+            e.scene for t in module.unquiet for e in t.events}:
+        away_mod.trail_lost(campaign, scene, dice, made)
     if campaign.ended:
         made.next_id = ""
     elif ask and campaign.visited and len(doors_mod.ways(
