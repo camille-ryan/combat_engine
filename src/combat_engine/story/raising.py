@@ -6,7 +6,8 @@
 The card: 500 gp, eight hours, dead 30 days at most, and -1 to attack rolls,
 skill checks, saving throws and ability checks until three milestones. A scroll
 serves anybody, whatever the ritual's level, and is used up. No hero can learn a
-ritual yet, so a scroll is the one way there is.
+ritual yet. Somebody the page names may do it where they are (`Scene.healer`), for
+what the ritual costs.
 
 `Campaign.dead` holds who waits. Only between scenes, and nothing here saves.
 """
@@ -20,6 +21,7 @@ from combat_engine.db import game
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from . import Sheet
+    from .cure import Healer
     from .module import Module
     from .save import Campaign, Persona
 
@@ -72,6 +74,26 @@ def _scroll(campaign: Campaign) -> Sheet | None:
     return next((s for s in _packs(campaign) if s.carried.get(RITUAL, 0)), None)
 
 
+def healers(campaign: Campaign, module: Module) -> list[Healer]:
+    """Who the page has where the party stands: the scene just left, and the next."""
+    near = (module.scenes.get(s) for s in (*campaign.visited[-1:], campaign.scene))
+    return [scene.healer for scene in near if scene is not None and scene.healer]
+
+
+def _priest(campaign: Campaign, module: Module | None) -> str:
+    """Who here would do it for the party, or `""`.
+
+    Nobody, once the last hero a player had is dead: by the ruling above only the
+    party's own ritual keeps that story going.
+    """
+    living = [campaign.controls(i) for i, s in enumerate(campaign.party.sheets)
+              if not s.down]
+    if module is None or ("human" not in living
+                          and any(d.control == "human" for d in campaign.dead)):
+        return ""
+    return next((h.who for h in healers(campaign, module) if h.raises), "")
+
+
 def _by(campaign: Campaign) -> str:
     """Who would do it: the living hero with the scroll, or the first alive."""
     alive = [i for i, s in enumerate(campaign.party.sheets) if not s.down]
@@ -88,13 +110,13 @@ def at_blows(campaign: Campaign, module: Module) -> str:
     return ""
 
 
-def missing(campaign: Campaign, one: Dead) -> str:
+def missing(campaign: Campaign, one: Dead, module: Module | None = None) -> str:
     """Why they cannot be brought back now, for a player to read. `""` if they can."""
     if all(s.down for s in campaign.party.sheets):
         return "There is nobody left to do it."
     if campaign.rests - one.night > TOO_LONG:
         return f"{one.name} has been dead for too long."
-    if _scroll(campaign) is None:
+    if _scroll(campaign) is None and not _priest(campaign, module):
         return f"Nobody in the party has a ritual that could bring {one.name} back."
     purse = sum(s.coins for s in _packs(campaign))
     if purse < price():
@@ -106,16 +128,17 @@ def missing(campaign: Campaign, one: Dead) -> str:
 def offers(campaign: Campaign, module: Module | None = None) -> list[dict]:
     """Everybody who waits, for a page. `at` is the number `bring_back` takes, and
     `ask` is whether the player should be asked now. With the adventure, it also
-    says when a fight is about to start."""
+    says when a fight is about to start, and knows who is here to help."""
     out, now = [], at_blows(campaign, module) if module else ""
+    priest = _priest(campaign, module)
     for at, one in enumerate(campaign.dead):
-        lacks = now or missing(campaign, one)
+        lacks = now or missing(campaign, one, module)
         out.append({
             "at": at, "name": one.name, "control": one.control,
-            "by": _by(campaign),
+            "by": priest or _by(campaign),
             "price": price(),
             "purse": sum(s.coins for s in _packs(campaign)),
-            "takes": "It takes a night, and uses up the scroll.",
+            "takes": "It takes a night" + ("." if priest else ", and uses up the scroll."),
             "penalty": weak(one.name),
             "missing": lacks, "ask": not lacks and not one.left,
         })
@@ -136,20 +159,20 @@ def pay(campaign: Campaign, cost: int) -> None:
         cost -= part
 
 
-def back_in(campaign: Campaign, at: int) -> int:
-    """Pay, use up the scroll and put them back where they stood. Their slot."""
+def back_in(campaign: Campaign, module: Module, at: int) -> tuple[int, str]:
+    """Pay, use up the scroll and put them back where they stood. Their slot, and
+    who did it if it was nobody of the party's: then no scroll is used."""
     from . import Party
 
     one = campaign.dead[at]
-    if why := missing(campaign, one):
+    if why := missing(campaign, one, module):
         raise ValueError(why)
-    holder = _scroll(campaign)
-    assert holder is not None
+    priest = _priest(campaign, module)
     pay(campaign, price())
-    carried = holder.carried
-    carried[RITUAL] -= 1
-    if not carried[RITUAL]:
-        del carried[RITUAL]
+    if not priest and (holder := _scroll(campaign)) is not None:
+        holder.carried[RITUAL] -= 1
+        if not holder.carried[RITUAL]:
+            del holder.carried[RITUAL]
     del campaign.dead[at]
     sheets = campaign.party.sheets
     # Lists that run beside `sheets` by index and may be short of it.
@@ -165,4 +188,4 @@ def back_in(campaign: Campaign, at: int) -> int:
     campaign.control.insert(slot, one.control)
     Party(sheets=[one.sheet]).rest(extended=True)
     one.sheet.weak = WEAK_FOR
-    return slot
+    return slot, priest

@@ -34,6 +34,7 @@ than half-reading a file.
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -443,6 +444,9 @@ class Campaign:
     picks: list[dict] = field(default_factory=list)
     #: What a dealer is selling for the party, and since when. `sale.py`.
     consigned: list[dict] = field(default_factory=list)
+    #: This visit to a shop: whether they asked around, and what each buyer has spent.
+    #: `sale._visit`.
+    visit: dict = field(default_factory=dict)
     #: Heroes who are dead for good, and might be brought back. #2201.
     dead: list[Dead] = field(default_factory=list)
     spread: int = 2
@@ -672,6 +676,7 @@ def to_dict(campaign: Campaign) -> dict:
         "formation": list(campaign.formation),
         "picks": [dict(p) for p in campaign.picks],
         "consigned": [dict(c) for c in campaign.consigned],
+        "visit": copy.deepcopy(campaign.visit),
         "dead": [asdict(d) for d in campaign.dead],
         "spread": campaign.spread,
         "told": graph_mod.to_dict(campaign.told),
@@ -794,6 +799,7 @@ def from_dict(raw: dict) -> Campaign:
         formation=[str(b) for b in raw.get("formation", ())],
         picks=[dict(p) for p in raw.get("picks", ())],
         consigned=[dict(c) for c in raw.get("consigned", ())],
+        visit=copy.deepcopy(raw.get("visit", {})),
         dead=[Dead(sheet=_sheet(d["sheet"]), who=Persona(**d["who"]), name=d["name"],
                    control=d["control"], slot=d["slot"], place=d["place"],
                    night=d["night"], left=d["left"]) for d in raw.get("dead", ())],
