@@ -101,6 +101,7 @@ from . import challenge as challenge_mod
 from . import danger as danger_mod
 from . import deadline as deadline_mod
 from . import doors as doors_mod
+from . import falls as falls_mod
 from . import formation as formation_mod
 from . import grip as grip_mod
 from . import quake as quake_mod
@@ -4432,15 +4433,22 @@ def charge(campaign: Campaign, scene: Scene, made: Step) -> None:
         if item.what.endswith(" power"):
             _lose_powers(campaign, item, made)
             continue
-        for sheet in campaign.party.sheets:
+        short: list[tuple[int, int]] = []
+        for slot, sheet in enumerate(campaign.party.sheets):
             if item.what == "surge":
                 if item.lasting:
                     sheet.withheld[ADVENTURE] = (
                         sheet.withheld.get(ADVENTURE, 0) + item.each)
                 have = sheet.surges
-                if have is None or have <= 0:
+                if have is None:
                     continue
                 sheet.surges = max(0, have - item.each)
+                # What a surge that isn't there costs, as in the cold: the hero's level.
+                # A lasting one is paid out of the next day's instead. #2259.
+                if not item.lasting and have < item.each and falls_mod.awake(sheet):
+                    hurt = sheet.level * (item.each - max(0, have))
+                    sheet.hp = (sheet.max_hp if sheet.hp is None else sheet.hp) - hurt
+                    short.append((slot, hurt))
             elif item.what == "action point":
                 sheet.action_points = max(
                     0, sheet.action_points - item.each)
@@ -4451,6 +4459,10 @@ def charge(campaign: Campaign, scene: Scene, made: Step) -> None:
             "note",
             f"Losing costs each of the party {_price(item)}.",
         )
+        for slot, hurt in short:
+            made.say(f"{_who(campaign, slot)} has too few surges and takes {hurt} damage.",
+                     "note", f"{_who(campaign, slot)} has no healing surge left to lose, "
+                     f"and takes {hurt} damage.")
 
 
 def learn(campaign: Campaign, scene: Scene, made: Step) -> None:
@@ -6031,6 +6043,7 @@ def step(
     hoard(campaign, module, scene, made, picks)
     learn(campaign, scene, made)
     search(campaign, scene, made)
+    were_up = falls_mod.standing(campaign)
     charge(campaign, scene, made)
 
     # **The hours the scene took, before the grant and after the body.**
@@ -6054,6 +6067,7 @@ def step(
     # time passing, so it happens whatever kind of scene declared
     # it -- a module can walk the party somewhere and then talk. #937.
     travel(campaign, module, scene, made)
+    falls_mod.tend(campaign, were_up, seed_for(campaign, scene, "falls"), made)
 
     # **After the body, so a fight's grant is a reward rather than a loan.**
     # Unconditional on the outcome, which is the smallest honest version:

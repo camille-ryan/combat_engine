@@ -149803,6 +149803,160 @@ def a_lasting_cost_outlives_every_rest(out: Result) -> None:
              f"{bad}")
 
 
+def a_hero_can_die_outside_a_fight_and_rarely_does(out: Result) -> None:
+    """A surge that isn't there costs hit points, and who drops is seen to. #2259.
+
+    > *"characters should be able to die out of combat. This should even be a possibility
+    > (albeit rare) in skill challenges."* -- Camille, 2026-11-20
+    """
+    import copy
+    import re
+
+    from combat_engine.story import falls
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def book(**more: Any) -> mod.Module:
+        lost = {"id": "c", "kind": "skill_challenge", "name": "C", "exits": ["n"],
+                "complexity": 1, "primary": [{"skill": "athletics", "dc": 60}], **more}
+        return mod.parse({"id": "probe", "party_level": 3, "party_size": 4, "start": "c",
+                          "scenes": [lost, {"id": "n", "kind": "roleplay", "name": "N",
+                                            "exits": []}]}, Path("<driver>"))
+
+    def play(seed: int, hurt: dict[int, tuple[int, int]], **more: Any) -> tuple[Any, Any]:
+        """Lose the scene with `(hp, surges)` on some heroes."""
+        built = book(**more)
+        camp = run_mod.begin(built, seed=seed)
+        for slot, (hp, surges) in hurt.items():
+            camp.party.sheets[slot].hp, camp.party.sheets[slot].surges = hp, surges
+        return camp, run_mod.step(camp, built, record=False)
+
+    one, two = {"cost": [{"what": "surge"}]}, {"cost": [{"what": "surge", "each": 2}]}
+    level = 3
+
+    camp, made = play(3, {0: (20, 0), 1: (20, 1)}, **one)
+    got = [(s.hp, s.surges) for s in camp.party.sheets[:2]]
+    out.that(made.outcome == "lost" and got == [(20 - level, 0), (20, 0)],
+             "a hero with no surge to lose takes their level in damage, and one with a "
+             "surge pays that and nothing else", f"{got}")
+    out.that(sum("no healing surge left to lose" in x.shown for x in made.lines) == 1,
+             "and the player is told whom it hurt")
+    camp, made = play(3, {0: (20, 1)}, **two)
+    got = [(s.hp, s.surges) for s in camp.party.sheets[:1]]
+    out.that(got == [(20 - level, 0)], "of two surges only the missing one hurts", f"{got}")
+    lasting = {"cost": [{"what": "surge", "lasting": True}]}
+    camp, made = play(3, {0: (20, 0)}, **lasting)
+    out.that(camp.party.sheets[0].hp == 20,
+             "one that is gone for the whole adventure is paid tomorrow, not twice",
+             f"{camp.party.sheets[0].hp}")
+
+    # -- somebody drops with friends standing ------------------------------
+    ends: dict[str, int] = {"stable": 0, "up": 0, "dead": 0}
+    for seed in range(12):
+        camp, made = play(seed, {0: (1, 0)}, **one)
+        first = camp.party.sheets[0]
+        how = ("dead" if len(camp.party.sheets) < 4 else "up" if (first.hp or 0) > 0
+               else "stable" if first.stable else "left")
+        ends[how] = ends.get(how, 0) + 1
+        if not any("collapses" in x.shown for x in made.lines):
+            ends["unsaid"] = ends.get("unsaid", 0) + 1
+    out.that(set(ends) == {"stable", "up", "dead"} and ends["stable"] >= 9,
+             "one who drops with three friends by is said to, and nearly always saved: "
+             "nobody is left bleeding", f"{ends}")
+
+    # -- by the numbers, straight on the pass ------------------------------
+    class Said:
+        def __init__(self) -> None:
+            self.lines: list[tuple[str, str, str]] = []
+
+        def say(self, line: str, kind: str = "", shown: str = "") -> None:
+            self.lines.append((line, kind, shown))
+
+    base = run_mod.begin(book(), seed=1)
+    run_mod.step(base, book(), record=False)
+    frozen = copy.deepcopy(save_mod.to_dict(base))
+
+    def pass_(seed: int, hp: dict[int, int], were_up: set[int]) -> tuple[Any, Said]:
+        camp: Any = save_mod.from_dict(copy.deepcopy(frozen))
+        said: Any = Said()
+        for slot, n in hp.items():
+            camp.party.sheets[slot].hp = n
+        falls.tend(camp, were_up, seed, said)
+        return camp, said
+
+    everyone = {0, 1, 2, 3}
+    helped = sum(len(pass_(n, {0: -1}, everyone)[0].party.sheets) < 4 for n in range(150))
+    alone = [pass_(n, dict.fromkeys(everyone, -1), everyone) for n in range(60)]
+    died = sum(4 - len(c.party.sheets) for c, _said in alone)
+    out.that(helped <= 6 and 90 <= died <= 200,
+             "with three to help death is rare, and with nobody to help it is likely",
+             f"{helped} of 150, {died} of 240")
+    left = [(s.hp, s.stable) for c, _said in alone for s in c.party.sheets]
+    out.that({hp for hp, stable in left if not stable} == {1},
+             "a 20 has them back on their feet, at 1", f"{set(left)}")
+    helps = sum(any("Heal " in x[0] for x in s.lines) for _c, s in alone)
+    out.that(helps > 5, "and they go on to help the others", f"{helps} of 60")
+    rose: dict[str, set[int]] = {"under 10": set(), "10 to 19": set()}
+    worst = 0
+    for _camp, said in alone:
+        had: dict[str, int] = {}
+        for text, _kind, _shown in said.lines:
+            if m := re.match(r"(.+) death save (\d+), (\d) failed", text):
+                roll, now = int(m[2]), int(m[3])
+                if roll < 20:
+                    rose["under 10" if roll < 10 else "10 to 19"].add(now - had.get(m[1], 0))
+                had[m[1]], worst = now, max(worst, now)
+    out.that(rose == {"under 10": {1}, "10 to 19": {0}} and worst == 3,
+             "under 10 is a bad save, 10 to 19 changes nothing, and the third bad one is "
+             "the end", f"{rose}, {worst}")
+    camp, said = pass_(5, {0: -400}, everyone)
+    out.that(len(camp.party.sheets) == 3 and len(camp.dead) == 1
+             and not any("Heal" in x[0] for x in said.lines),
+             "past the floor there is nothing to roll for, and the dead one is kept on "
+             "record to be brought back", f"{len(camp.party.sheets)}, {len(camp.dead)}")
+    camp, said = pass_(5, {0: -1}, everyone - {0})
+    out.that(not said.lines and camp.party.sheets[0].hp == -1,
+             "one who lay there before the scene is not thrown for again", f"{said.lines}")
+    order: list[bool] = []
+    for n in range(40):
+        _c, said = pass_(n, {0: -1, 1: -1}, everyone)
+        failed = {"0": 0, "1": 0}
+        names = [x[0].split(" drops")[0] for x in said.lines if " drops" in x[0]]
+        for text, _kind, _shown in said.lines:
+            if m := re.match(r"(.+) death save \d+, (\d) failed", text):
+                failed[str(names.index(m[1]))] = int(m[2])
+            if (m := re.search(r"Heal .* for (.+)\.$", text)) and failed["1"] > failed["0"]:
+                order.append(m[1] == names[1])
+                break
+    out.that(len(order) > 2 and all(order),
+             "the one with more bad saves is helped first", f"{order}")
+    never = [x for n in range(30) for x in pass_(n, {0: -1}, everyone)[1].lines
+             if "Heal " in x[0]]
+    totals = [(int(m[1]), int(m[2])) for x in never
+              if (m := re.search(r"Heal (-?\d+) against (\d+)", x[0]))]
+    out.that(bool(totals) and {b for _a, b in totals} == {15}
+             and max(a for a, _b in totals) > 20,
+             "the check is Heal against 15, with what the helper adds", f"{totals[:5]}")
+
+    # -- everybody goes: the story is over ---------------------------------
+    over = None
+    for seed in range(40):
+        camp, made = play(seed, dict.fromkeys(everyone, (1, 0)), **one)
+        if not camp.party.sheets:
+            over = (camp.ended, camp.scene)
+            break
+    out.that(over == ("wiped", ""), "a party that all dies of it is over", f"{over}")
+    # -- the cold does the same --------------------------------------------
+    cold = 0
+    for seed in range(12):
+        camp, made = play(seed, {0: (1, 0)}, exposure=["frigid cold"], hours=8)
+        first = camp.party.sheets[0] if len(camp.party.sheets) == 4 else None
+        cold += any("collapses" in x.shown for x in made.lines) and (
+            first is None or first.stable or (first.hp or 0) > 0)
+    out.that(cold > 3, "one the cold drops is seen to as well", f"{cold} of 12")
+
+
 def losing_a_scene_costs_something_and_the_plot_goes_on(out: Result) -> None:
     """Camille's ruling -- *"skill challenges should never prevent the plot
     from progressing"* -- was honoured, and that was the whole problem: a
@@ -199227,6 +199381,10 @@ DRIVERS = {
     "lost_costs": (
         losing_a_scene_costs_something_and_the_plot_goes_on,
         "losing a scene costs something and the plot goes on (#975)",
+    ),
+    "falls": (
+        a_hero_can_die_outside_a_fight_and_rarely_does,
+        "a hero can die outside a fight, and rarely does (#2259)",
     ),
     "dead_and_dying": (
         the_dead_leave_the_party_and_the_dying_are_stood_up,

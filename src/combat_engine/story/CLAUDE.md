@@ -412,7 +412,7 @@ design.
   before any rest** — an extended rest sets `hp = None`, which erases the
   number that says somebody died. `personas`, `control` and `formation` run
   parallel to `sheets` by index, so the assertion is ordered tuples, never a
-  length. **They wait in `Campaign.dead`**, and `raising.py` can bring one back.
+  length. **They wait in `Campaign.dead`** for `raising.py`. `falls.py` tends whoever drops outside a fight.
 * **Exposure uses fixed DCs, not a level band.** `dc.py` scales because a
   challenge is pitched at the party; weather is not, and reading these off
   `dc(level, band)` would make frigid cold *easier* for a stronger party. A
