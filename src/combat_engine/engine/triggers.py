@@ -27,9 +27,11 @@ work out who may respond, and ask them.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
+from types import CodeType
 from typing import TYPE_CHECKING, Any
 
 from .components import Powers, Side
@@ -37,6 +39,7 @@ from .events import (
     AttackRolled,
     ConditionApplied,
     Event,
+    Miss,
     RelationSet,
     SavingThrow,
     SkillCheck,
@@ -1302,8 +1305,27 @@ def my_check(*skills: str) -> Callable[[World, int, Event], bool]:
     return check
 
 
+def _only_adds(row: Any) -> int | None:
+    """The most a row adds to a roll already made, or None if it does anything else."""
+    code = getattr(getattr(row, "body", None), "__code__", None)
+    if code is None or "boost_roll" not in code.co_names or not (
+            set(code.co_names) <= {"boost_roll", "roll"}):
+        return None
+    most = 0
+    for said in code.co_consts:
+        if isinstance(said, int):
+            most += max(0, said)
+        elif isinstance(said, str) and (dice := re.fullmatch(r"(\d+)d(\d+)", said)):
+            most += int(dice[1]) * int(dice[2])
+        elif isinstance(said, CodeType):
+            return None
+    return most or None
+
+
 def _wasted(world: World, eid: int, ref: str, ev: Event, window: Window) -> bool:
     """Would this row roll again what its own side has already made? #2128.
+
+    Or add to an attack or a save, where the most it can add changes nothing. #2268.
 
     A check with no number to beat is never one: a better roll there still
     pays. Before the roll settles, `success` is not known yet, so the total
@@ -1320,14 +1342,24 @@ def _wasted(world: World, eid: int, ref: str, ev: Event, window: Window) -> bool
         SkillCheck: ("reroll_check", "actor"),
         SavingThrow: ("reroll_save", "actor"),
         AttackRolled: ("reroll_attack", "attacker"),
+        Miss: ("reroll_attack", "attacker"),
     }.get(type(ev), ("", ""))
     p = get(ref)
     code = getattr(p.body, "__code__", None) if p is not None else None
-    if not verb or code is None or verb not in code.co_names:
+    adds = None if isinstance(ev, SkillCheck) else _only_adds(p)
+    if not verb or code is None or (verb not in code.co_names and adds is None):
         return False
     mine, theirs = world.get(eid, Side), world.get(getattr(ev, who), Side)
     if mine is None or theirs is None or mine.team is not theirs.team:
         return False
+    if adds is not None:
+        if isinstance(ev, SavingThrow):
+            return ev.saved or ev.natural + ev.bonus + adds < 10
+        got = getattr(ev, "result", None)
+        if got is None or ev.target == eid:
+            return False
+        short = got.target_defence - got.total
+        return short <= 0 if got.hit else got.natural == 1 or short > adds
     if isinstance(ev, AttackRolled):
         return (ev.target != eid and "best" not in code.co_consts
                 and bool(getattr(getattr(ev, "result", None), "hit", False)))
