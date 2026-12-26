@@ -106003,10 +106003,10 @@ def a_death_between_scenes_is_settled(out: Result) -> None:
 
     from combat_engine.api import app
     from combat_engine.api import story as wire
-    from combat_engine.story import cure, raising
+    from combat_engine.story import cure, falls, raising
     from combat_engine.story import table as table_mod
 
-    rooms = [{"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+    rooms: list[dict[str, Any]] = [{"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
               "healer": {"who": "Zz Priest", "heal": 5},
               "shop": {"says": "A stall.", "scrolls": ["x0_6", "x0_27"]}},
              {"id": "b", "kind": "roleplay", "name": "B", "exits": ["c"]},
@@ -106159,6 +106159,34 @@ def a_death_between_scenes_is_settled(out: Result) -> None:
             now = treated(story, 0, -99)
             out.that(right(now) and now["ill"] == [],
                      f"who dies of the ritual is the same: it {what}", told(now))
+
+        # Nor does it matter if they drop in a scene without a fight. #2259.
+        rooms[1].update(exposure=["frigid cold"], hours=8)
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "a", "scenes": rooms}))
+        ones: Any = lambda _seed: SimpleNamespace(randint=lambda low, _high: low)  # noqa: E731
+        wiped: Any = lambda now: (now["over"] and now["ended"] == "wiped"  # noqa: E731
+                                  and now["asking"] is None)
+        for then, weak, right, what in (
+                ("", (0,), ends, "it ends"), ("companion", (0,), asks, "it asks"),
+                ("companion", (0, 1, 2, 3), wiped, "all of them are the party's end")):
+            story = ready(then)
+            for slot in weak:
+                sheet = story.campaign.party.sheets[slot]
+                sheet.max_hp, sheet.hp, sheet.surges = 30, 1, 0
+            with patch.object(table_mod.Table, "check", lambda *_a, **_kw: False), \
+                    patch.object(falls, "Random", ones):
+                wire.advance(story)
+                for _ in range(20):
+                    now = wire.state(story)
+                    if (now["asking"] or {}).get("kind") != "say":
+                        break
+                    wire.say(story, "I look around.", "")
+            out.that(right(now) and len(story.campaign.dead) == len(weak)
+                     and story.campaign.visited == ["a", "b"]
+                     and bool(story.campaign.scene) == (then == "companion" and len(weak) == 1),
+                     f"who drops in the cold and dies is the same: {what}",
+                     f"{told(now)} {story.campaign.visited} {story.campaign.scene!r}")
 
 
 def the_shop_page_says_what_a_hero_can_buy(out: Result) -> None:
