@@ -105374,7 +105374,7 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     from combat_engine.api.seat import Seat
     from combat_engine.api.session import Question, Session
     from combat_engine.engine.components import Side, Team
-    from combat_engine.story.seat import Way
+    from combat_engine.story.seat import Tally, Way
 
     fight = Session.create(seed=3, level=1, pcs=["fighter", "cleric", "rogue", "wizard"])
     while fight.gate.busy:
@@ -105424,6 +105424,15 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     fight.gate.question = None
     out.that(shown is not None and shown.answers[0].label == "Speak up (free action)",
              "and its button says it is free", str(shown and shown.answers[0].label))
+
+    # What they add up to, where they do. #2277.
+    for tally in (Tally(1, 4, 0, 3), Tally(0, 1, 2, 3)):
+        seat.offer(sides[True][0], [paid], tally)
+    far = [q.prompt.removeprefix("There is something else to do here. ") for q in asked[-2:]]
+    out.that(far == ["It needs 4 successes before 3 failures. So far: 1 and 0. Spend an action"
+                     " on it?", "It needs 1 success before 3 failures. So far: 0 and 2. Spend"
+                     " an action on it?"],
+             "a challenge says how far along it is", str(far))
 
     # One thing by two skills is said above, and the buttons are the skills.
     seat.offer(sides[True][0], [Way("speak up, so they stay", "free", s, b, 23)
@@ -107500,7 +107509,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             del actor
             return False
 
-        def offer(self, actor: int, ways: list) -> int | None: ...
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None: ...
 
         def far(self, actor: int, way: Any, squares: Any) -> None: ...
 
@@ -110356,7 +110365,7 @@ def a_foe_is_busy_with_a_rite(out: Result) -> None:
             return self.say is not None and (
                 self.all or actor == self.me)
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append(self.world.round)
             return self.say(ways)
 
@@ -110608,7 +110617,7 @@ def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
         def holds(self, actor: int) -> bool:
             return actor == self.me
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append((self.world.round, ways, [
                 self.world.need(e, Side).team is self.world.need(actor, Side).team
                 for w in ways for e in w.hits]))
@@ -111472,6 +111481,7 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
     to that hero with its true price and odds, and costs nothing unless taken;
     and with no seat a fight is what it always was.
     """
+    from itertools import pairwise
     from pathlib import Path
 
     from combat_engine.engine import skills
@@ -111508,6 +111518,7 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
             self.asked: list[tuple] = []
             self.chose: list[int] = []
             self.left: list[tuple] = []
+            self.tallies: list[Any] = []
             self.names: dict[int, tuple] = {}
             self.rose: Any = None
             self.first = -1
@@ -111538,8 +111549,9 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
         def holds(self, actor: int) -> bool:
             return actor in self.held
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append((self.world.round, actor, tuple(ways)))
+            self.tallies.append(tally)
             return self.say(ways) if self.say else None
 
         def far(self, actor: int, way: Any, squares: Any) -> None: ...
@@ -111672,6 +111684,23 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
              "they roll the skill they named, and as many of them in a round as "
              "want to: the limit of one is for heroes the computer plays",
              f"{by} {went.challenge_spent}")
+    # Each time they are asked, against what they had rolled by then. #2277.
+    hard = dict(CHALLENGE, primary=[{**w, "dc": 14} for w in CHALLENGE["primary"]])
+    counts = Mine(lambda _ways: 0, who=lambda heroes: heroes)
+    after = play(scene(**hard), counts)
+    seen_so = [tuple(x or (0, 0, 0, 0)) for x in counts.tallies]
+    steps = [(b[0] - a[0]) + (b[2] - a[2]) for a, b in pairwise(seen_so)]
+    # A line of the log for each roll: "+" for one that counts, "-" for a miss.
+    marks = [hit[1] for ln in told(after)
+             if (hit := re.match(r"\s*([+-]) \w+ +(?:arcana|athletics|thievery) ", ln))]
+    rolled = [(marks[:n].count("+"), marks[:n].count("-")) for n in range(len(marks))]
+    out.that(seen_so[:1] == [(0, 4, 0, 3)] and set(steps) == {1}
+             and any(x[0] for x in seen_so) and any(x[2] for x in seen_so)
+             and rolled == [(x[0], x[2]) for x in seen_so],
+             "and are told each time how far along it is",
+             f"{seen_so} {marks} {after.challenge}")
+    out.that(not any(no.tallies) and bool(no.tallies),
+             "which a lever or a lock has none of", str(no.tallies[:2]))
     one = Mine()
     rest = play(scene(**CHALLENGE), one)
     out.that({a for _r, a, _w in one.asked} == set(one.held)
@@ -144303,7 +144332,7 @@ def an_ally_is_asked_to_change_sides(out: Result) -> None:
             return self.say is not None and actor in (
                 self.heroes if self.every else self.heroes[:1])
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append((self.world.round, [(w.skill, w.action) for w in ways]))
             return self.say(ways)
 
@@ -144592,7 +144621,7 @@ def a_friend_who_helps_and_does_not_fight(out: Result) -> None:
         def holds(self, actor: int) -> bool:
             return self.say is not None and actor in self.heroes
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append((self.world.round, actor, ways[0].action))
             return self.say(ways)
 
@@ -196176,7 +196205,7 @@ class _Willing:
         self.me = self.me or actor
         return not self.only or actor == self.me
 
-    def offer(self, actor: int, ways: list) -> int | None:
+    def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
         return next((i for i, w in enumerate(ways)
                      if not self.only or w.what in self.only), None)
 

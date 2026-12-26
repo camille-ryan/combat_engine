@@ -7,7 +7,7 @@ plays everybody, which is every check and `play.py`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from combat_engine.engine.ecs import World
 from combat_engine.engine.turns import Encounter
@@ -37,6 +37,16 @@ class Way:
         return max(0, min(20, 21 - self.dc + self.bonus)) / 20 if self.skill else 1.0
 
 
+class Tally(NamedTuple):
+    """How far along a challenge is."""
+
+    done: int
+    needs: int
+    failed: int
+    #: This many failures lose it.
+    limit: int
+
+
 class Seat(Protocol):
     """Whoever plays some of the heroes in this fight."""
 
@@ -54,9 +64,10 @@ class Seat(Protocol):
         """Is a person playing this one now?"""
         ...
 
-    def offer(self, actor: int, ways: list[Way]) -> int | None:
+    def offer(self, actor: int, ways: list[Way], tally: Tally | None = None) -> int | None:
         """As their turn starts: which of these, by index, or none of them.
-        Asked only of a hero this holds, and only what they can pay for."""
+        Asked only of a hero this holds, and only what they can pay for.
+        `tally` where they add up to something. #2277."""
         ...
 
     def far(self, actor: int, way: Way, squares: frozenset[tuple[int, int]]) -> None:

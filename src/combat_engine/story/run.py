@@ -153,7 +153,7 @@ from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .rite import Working
 from .save import Campaign, Finished, Persona
-from .seat import Seat, Way
+from .seat import Seat, Tally, Way
 from .standing import stand
 from .sway import Swaying
 
@@ -3067,7 +3067,7 @@ def _asked(seat: Seat, actor: int, run: challenge_mod.Running,
             or o.skill,
             run.scene.action_for(o.skill), o.skill, o.bonus,
             o.dc - (run.pending_bonus if o.kind == "lead" else 0), catches(o.skill))
-        for o in open_])
+        for o in open_], Tally(run.successes, run.needs, run.failures, run.limit))
     return "" if chosen is None else open_[chosen].skill
 
 
