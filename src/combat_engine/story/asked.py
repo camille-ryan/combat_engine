@@ -12,7 +12,10 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from combat_engine.engine.components import Health
+
 from . import raising
+from . import table as table_mod
 from .line import Line
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -78,21 +81,26 @@ def offers(campaign: Campaign, module: Module) -> dict[str, Any] | None:
         return None
     sells, on = now
     purse = sum(s.coins for s in raising._packs(campaign))
+    surges = _surges(campaign)
     return {
         "who": sells.who, "gp": sells.gp, "purse": purse,
         "left": min(sells.most - len(on["told"]),
                     len(sells.left(on["told"], campaign.visited))),
         "missing": "" if purse >= sells.gp else
         f"An answer costs {sells.gp} gold, and the party has {purse:,}.",
-        "heroes": [{"slot": i, "name": campaign.persona(i).name, "surges": _surges(s)}
+        "heroes": [{"slot": i, "name": campaign.persona(i).name, "surges": surges[i]}
                    for i, s in enumerate(campaign.party.sheets)
-                   if not s.down and _surges(s) > 0],
+                   if not s.down and surges[i] > 0],
     }
 
 
-def _surges(sheet: Any) -> int:
-    """What they have left. 0 for one whose pool nobody has counted yet."""
-    return sheet.max_surges if sheet.surges is None else sheet.surges
+def _surges(campaign: Campaign) -> list[int]:
+    """What each has left. A board counts it for one who has not fought yet."""
+    sheets = campaign.party.sheets
+    if all(s.surges is not None for s in sheets):
+        return [s.surges or 0 for s in sheets]
+    board = table_mod.lay(campaign.party, seed=campaign.seed)
+    return [board.world.need(board.who(i), Health).surges for i in range(len(sheets))]
 
 
 def buy(campaign: Campaign, module: Module, slot: int | None = None) -> list[Line]:
