@@ -109990,6 +109990,28 @@ def ground_that_is_only_slow(out: Result) -> None:
              "ending a turn there carries off whoever cannot swim, and it is slow as well",
              f"{got_}")
 
+    # -- a pool that reaches from one side into the middle. #2273 ------------------
+    from combat_engine.story.objective import area
+
+    pools = {}
+    for side in ("east", "north", "south"):
+        world, me, laid = floor(POND | {"position": side, "inward": True})
+        pool = world.need(laid[0], Zone).squares
+        one, todo = set(), [min(pool)]
+        while todo:
+            x, y = todo.pop()
+            if (x, y) in pool and (x, y) not in one:
+                one.add((x, y))
+                todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+        dry = {sq for sq in area(world, side) | area(world, "centre")
+               if distance(sq, world.need(me, Position).square) > 1} - pool
+        pools[side] = (len(laid), one == pool, sorted(dry), len(pool))
+    out.that({k: v[:3] for k, v in pools.items()} == dict.fromkeys(pools, (1, True, []))
+             and pools["east"][3]
+             == 4 * world.grid.height + 4 * (world.grid.width // 2 - 2),
+             "a pool on one side can reach the middle in one piece, no wider than the "
+             "middle is", f"{pools}")
+
     # -- somebody who comes in later ----------------------------------------------
     world, me, _ = floor(POND)
     world.need(me, Movement).modes = {"swim": 6}
@@ -110015,7 +110037,8 @@ def ground_that_is_only_slow(out: Result) -> None:
     for bad in (POND | {"slow": ""}, POND | {"slow": "", "when": ["end"]},
                 POND | {"when": ["end"]}, STREAM | {"when": []},
                 POND | {"hidden": True}, POND | {"position": "somewhere"},
-                POND | {"size": 1, "lit": "fire"}):
+                POND | {"size": 1, "lit": "fire"},
+                POND | {"position": "middle", "inward": True}):
         why: list[str] = []
         if dg.read(bad, "x", why) is not None or not why:
             passed.append(bad)

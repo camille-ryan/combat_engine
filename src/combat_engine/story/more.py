@@ -153,6 +153,10 @@ EXTRAS = (
            "dangers": [{"name": "the burning floor", "says": "The floor is on fire.",
                         "when": ["enter"], "follows": "the miller", "damage": "1d6",
                         "near": 1, "quenched": True, "spares": ["foes"]}]}),
+    Extra("combat", "Water on one side of the room that reaches the middle, in one piece: "
+          "`inward`.",
+          {"dangers": [{"name": "the lake", "says": "Black water fills the east side.",
+                        "position": "east", "inward": True, "slow": "water"}]}),
     Extra("combat", "Oil is harmless until it is `lit` by that sort of damage. A river that "
           "carries you may go over a waterfall: `falls` is what that does.",
           {"dangers": [{"name": "an oil pool", "says": "Oil lies on the floor.",
