@@ -23,20 +23,26 @@ checks the things a browser would notice and a unit of the engine would not:
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextlib
 import itertools
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+#: The stories played here, away from the ones somebody is playing.
+STORIES = tempfile.mkdtemp(prefix="smoke-stories-")
+atexit.register(shutil.rmtree, STORIES, ignore_errors=True)
 
 
 def _printed_feature_names() -> set[str]:
@@ -80,7 +86,7 @@ class Server:
         self.proc: subprocess.Popen | None = None
 
     def __enter__(self) -> Server:
-        env = {**os.environ, "CE_NAMES": "on" if self.names else "off"}
+        env = {**os.environ, "CE_NAMES": "on" if self.names else "off", "CE_OPEN": STORIES}
         self.proc = subprocess.Popen(
             [
                 "uv", "run", "uvicorn", "combat_engine.api.app:app",

@@ -27,3 +27,17 @@ So it matters most at level 1. Most days at 5 and 10 still have none.
   breaks, and a turn is less than 10% longer. No gain is needed: it is a fault in a sum.
 * What I expect: too small to see. Heroes should hit such a creature a little later, and
   the ones that take all of a blow a little sooner.
+
+## What came out, 26 December 2026
+
+**No harm to see. It goes in.** 400 days, 800 played, none broke, every pair with the same start.
+
+| | new | old | difference |
+|---|---|---|---|
+| day score, all levels | 65.1 | 65.2 | -0.1 ± 2.5 |
+| level 1, 258 days | 73.5 | 73.7 | -0.2 ± 2.0 |
+| level 5, 106 days | 50.2 | 49.8 | +0.5 ± 7.5 |
+| level 10, 36 days | 47.9 | 49.3 | -1.4 ± 10.9 |
+
+A day takes 25 seconds both ways. Harm smaller than about 2.5 points can't be ruled out. The monsters
+were not tried with it.

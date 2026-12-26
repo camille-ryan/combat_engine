@@ -322,7 +322,8 @@ def keep_up(world: Any) -> None:
         return
     seen["log"] = told
     standing = tuple(
-        (eid, at.square if (at := world.get(eid, Position)) else None, alive(world, eid))
+        (eid, at.square if (at := world.get(eid, Position)) else None, alive(world, eid),
+         (h := world.get(eid, Health)) is not None and h.hp > 0)
         for eid in creatures(world))
     moved = seen.get("standing", standing) != standing
     seen["standing"] = standing

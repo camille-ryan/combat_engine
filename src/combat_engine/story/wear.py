@@ -222,35 +222,56 @@ def pick_list(campaign: Campaign, at: int) -> list[dict]:
     return [entry for _, entry in sorted(out, key=lambda pair: pair[0])]
 
 
-def choose(party: Party, find: Find, draw: Random) -> tuple[str, int] | None:
-    """An item where the page leaves the choice open, as `(ref, level)`. #2216.
+def _in_turn(party: Party, of: Sequence[str]) -> list[int]:
+    """Whose turn it is for an open find: who was given the least, then who has the
+    weakest of that kind."""
+    def weakest(sheet: Sheet) -> int:
+        worn = {k["slot"]: k["plus"] for k in sheet.kit}
+        return min(worn.get(k, 0) for k in of or PLACES)
+
+    return sorted(range(len(party.sheets)), key=lambda n: (
+        party.sheets[n].finds + len(party.sheets[n].rewards),
+        weakest(party.sheets[n]), n))
+
+
+def whose_pick(campaign: Campaign, find: Find) -> int | None:
+    """The player's hero who picks an open find, or `None`: nobody plays, or the kind
+    has nothing in it. The page says the players decide who receives what, so it is
+    theirs even where nothing on the list is better. #2234."""
+    if not _of_kind(find.level, find.of, find.rarity):
+        return None
+    return next((n for n in _in_turn(campaign.party, find.of)
+                 if campaign.controls(n) == "human"), None)
+
+
+def choose(party: Party, find: Find, draw: Random) -> tuple[str, int, int] | None:
+    """An item where the page leaves the choice open: `(ref, level, slot)`. #2216.
 
     A page that leaves it open says who gets it when the players can't agree: one
     who has none yet, or else the one whose best is the least.
 
     So the hero comes first: who was given the least, and then who has the weakest.
     It is the best of its kind that fits them. Of those as good, it is one of the page's
-    own level, which is what the page promises, or the nearest below it. `None` if there
-    is nothing for anybody.
+    own level, which is what the page promises, or the nearest below it. Where nobody
+    would be better off it is still of the page's kind, for the first who can wear one.
+    `None` if nobody can wear any.
     """
-    kinds, rows = find.of or PLACES, _of_kind(find.level, find.of, find.rarity)
+    rows, order = _of_kind(find.level, find.of, find.rarity), _in_turn(party, find.of)
+    gears = {n: _bare(party.sheets[n]) for n in order}
 
-    def weakest(sheet: Sheet) -> int:
-        worn = {k["slot"]: k["plus"] for k in sheet.kit}
-        return min(worn.get(k, 0) for k in kinds)
+    def pick(n: int, some: list) -> tuple[str, int, int]:
+        near = max(r["level"] for r in some)
+        got = chargen._pick_item(
+            [r for r in some if r["level"] == near], party.sheets[n].cls, draw)
+        return got["ref"], got["level"], n
 
-    for n in sorted(range(len(party.sheets)), key=lambda n: (
-            party.sheets[n].finds + len(party.sheets[n].rewards),
-            weakest(party.sheets[n]), n)):
-        sheet = party.sheets[n]
-        gear = _bare(sheet)
-        gains = [(gain(sheet, r["ref"], r["plus"] or 0, gear), r) for r in rows]
-        top = max((g for g, _ in gains), default=0)
-        if top:
-            best = [r for g, r in gains if g == top]
-            near = max(r["level"] for r in best)
-            got = chargen._pick_item([r for r in best if r["level"] == near], sheet.cls, draw)
-            return got["ref"], got["level"]
+    for n in order:
+        gains = [(gain(party.sheets[n], r["ref"], r["plus"] or 0, gears[n]), r) for r in rows]
+        if top := max((g for g, _ in gains), default=0):
+            return pick(n, [r for g, r in gains if g == top])
+    for n in order:
+        if fits := [r for r in rows if not refusal(party.sheets[n], r["ref"], gears[n])]:
+            return pick(n, fits)
     return None
 
 
