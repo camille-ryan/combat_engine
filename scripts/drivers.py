@@ -107808,10 +107808,12 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
             story = wire.start(str(path), seed=5, scripted=True, fights=True)
             story.campaign.control = ["human" if i == mine else "ai" for i in range(4)]
             wire.advance(story)
-            fight = SESSIONS[story.gate.question.options[0]["id"]]
+            offer = story.gate.question
+            assert offer is not None
+            fight = SESSIONS[offer.options[0]["id"]]
             assert isinstance(fight, StoryFight)
-            while fight.gate.question is not None and not lever:
-                fight.answer(len(fight.gate.question.options) - 1)
+            while (q := fight.gate.question) is not None and not lever:
+                fight.answer(len(q.options) - 1)
             return story, fight, table.characters(fight.world)
 
         def runs(fight: Any, how: str = "alone") -> str:
