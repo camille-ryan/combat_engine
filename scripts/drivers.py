@@ -159092,6 +159092,60 @@ def the_ai_prices_a_round_by_the_powers_still_unspent(out: Result) -> None:
              "with nothing spent, what was worked out is kept", f"{len(kept)} kept")
 
 
+def the_ai_boosts_itself_before_the_blow(out: Result) -> None:
+    """A blade wizard beside a foe, with p14285 (+2 to hit, +5 damage) unspent. #2288."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import actions as A
+    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.policy import threat as T
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    def fight(at: tuple[int, int]) -> tuple[World, Encounter, int]:
+        w = World(bus=Bus(), grid=Grid(30, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(
+            "wizard", 5, chassis="bladesinger"), (4, 6))
+        # Its own power only: another boost would do as well.
+        known = w.need(me, Powers)
+        known.known = [r for r in known.known if r in ("p14285", "p1424", known.basic)]
+        if "p14285" not in known.known:
+            known.known.append("p14285")
+        foe = loader.spawn(w, "m75", at, team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        place(w, foe, at)
+        return w, enc, me
+
+    def picks(w: World, enc: Encounter, me: int) -> Any:
+        return DoctrinePolicy().act(w, enc, me, A.legal(w, enc, me))
+
+    w, enc, me = fight((5, 6))
+    at = w.need(me, Position).square
+    first = picks(w, enc, me)
+    out.that(first.ref == "p14285" and first.cost is ActionType.MINOR,
+             "**beside a foe it uses the boost first**", f"{first.kind} {first.ref} at {at}")
+    A.perform(w, enc, me, first)
+    then = picks(w, enc, me)
+    out.that(then.cost is ActionType.STANDARD and bool(then.targets)
+             and T.row_damage(w, me, then.ref) > 0,
+             "**and strikes with it up**", f"{then.kind} {then.ref}")
+
+    w, enc, me = fight((5, 6))
+    w.need(me, Powers).note_use("p14285", w.round)
+    spent = picks(w, enc, me)
+    out.that(spent.cost is ActionType.STANDARD and bool(spent.targets),
+             "with the boost spent it strikes at once", f"{spent.kind} {spent.ref}")
+
+    w, enc, me = fight((28, 6))
+    far = picks(w, enc, me)
+    out.that(far.ref != "p14285", "with nobody in reach it keeps the boost",
+             f"{far.kind} {far.ref}")
+
+
 def the_ai_prices_a_round_by_the_light_there_is_now(out: Result) -> None:
     """In the dark a hero hangs up a lantern, and later sends it off. #2287.
 
@@ -163830,7 +163884,7 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine.actions import Action, legal
-    from combat_engine.engine.components import Health, Stats
+    from combat_engine.engine.components import Health, Powers, Stats
     from combat_engine.engine.dsl import get
     from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.grid import Grid
@@ -163872,6 +163926,8 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     swung = swing()
     out.that(swung is not None, "THE CONTROL: it swings at a hero who gives it an opening",
              str(swung))
+    # It would use this one first, to strike better. #2288.
+    world.need(foe, Powers).note_use("m1000a2", world.round)
     first = pick()
     out.that(near in first.targets, "THE CONTROL: it hits the hero beside it who stands",
              str(first))
@@ -201465,6 +201521,10 @@ DRIVERS = {
     "prices_follow_spent_powers": (
         the_ai_prices_a_round_by_the_powers_still_unspent,
         "a creature that has used up its best power is priced without it at once (#2088)",
+    ),
+    "boosts_before_the_blow": (
+        the_ai_boosts_itself_before_the_blow,
+        "a power that makes the next blow better is used just before one, and not without (#2288)",
     ),
     "prices_follow_the_light": (
         the_ai_prices_a_round_by_the_light_there_is_now,

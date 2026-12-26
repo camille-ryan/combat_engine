@@ -1067,7 +1067,12 @@ def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
     return got
 
 
-def stance_gain(world: Any, eid: int, ref: str) -> float:
+def boost_gain(world: Any, eid: int, ref: str, blow: str) -> float:
+    """What using `ref` first adds to one use of `blow`, in hit points. #2288."""
+    return stance_gain(world, eid, ref, blow)
+
+
+def stance_gain(world: Any, eid: int, ref: str, blow: str = "") -> float:
     """What standing in this stance adds to the best blow, in hit points a round.
 
     Measured, because the header says nothing and `row_effects` reads only what
@@ -1076,14 +1081,17 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
     counts on those and no others.
 
     Offence only: a stance that guards or carries reads 0.0 here.
+
+    With `blow`, what it adds to that one row, and it need not be a stance.
     """
 
     store = memo(world, STANCES)
-    key = (eid, ref)
+    key = (eid, ref, blow)
     got = store.get(key)
     if got is not None:
         return got
-    rows = [r for r in swings(world, eid) if row_damage(world, eid, r) > 0]
+    rows = [r for r in ([blow] if blow else swings(world, eid))
+            if row_damage(world, eid, r) > 0]
     made = _bench(world, eid) if rows else None
     if made is None or not _runnable(ref):
         store[key] = 0.0
