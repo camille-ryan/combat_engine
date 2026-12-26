@@ -2925,9 +2925,9 @@ class DoctrinePolicy:
             retreat = (health is not None and health.hp < health.max_hp * 0.35
                        and not mindless(world, actor))
             # Off a danger it knows of where any square is, then as before. #2247.
-            options = [sq for sq in options
-                       if _hazard_at(world, actor, sq) + _walk_burns(world, actor, sq)
-                       <= 0] or options
+            risk = {sq: _hazard_at(world, actor, sq) + _walk_burns(world, actor, sq)
+                    for sq in options}
+            options = [sq for sq in options if risk[sq] <= 0] or options
             foes = [e for e in enemies(world, actor) if alive(world, e)]
             if not foes:
                 return options[0]
@@ -2935,7 +2935,9 @@ class DoctrinePolicy:
             def reach(sq: Any) -> int:
                 return min(distance(sq, _square(world, e)) for e in foes)
 
-            return max(options, key=reach) if retreat else min(options, key=reach)
+            # Of two as near, the one out of a trap's reach. #2269.
+            far = -1 if retreat else 1
+            return min(options, key=lambda sq: (far * reach(sq), risk[sq]))
         if kind == "weapon":
             # Shot or thrown outside the menu: the one that does most. `max` keeps the
             # first of two as good, which is what the hero would have used. #2160.

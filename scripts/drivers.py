@@ -163250,13 +163250,14 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
 
     Each price is worked out here from the printed line, not read back.
     """
-    from combat_engine.content import loader
+    from combat_engine.content import loader, terrain
     from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine.actions import legal
-    from combat_engine.engine.components import Movement
+    from combat_engine.engine.components import Movement, Position, Trap
     from combat_engine.engine.durations import When
-    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.grid import Grid, distance
     from combat_engine.engine.query import defence
+    from combat_engine.engine.traps import covers
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Condition, Defense, Team
     from combat_engine.engine.zones import Harm, Zone
@@ -163311,6 +163312,35 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
     zone.harm = enter
     out.that(mind.decide(world, me, "shift", [fire], "") == fire,
              "and with nowhere else to go it still picks one")
+
+    # -- out of a trap's reach, where that is as near the foe (#2269) ------
+    zone.hindering = ""
+    row = {"ref": "t:0", "level": 5, "perception_dc": None, "attack": 5,
+           "defence": "reflex", "damage": "2d6", "damage_types": None, "initiative": 4,
+           "disable_skill": None, "disable_dc": None, "rider": None,
+           "secondary_attack": None, "secondary_defence": None, "secondary_rider": None,
+           "shape": "burst", "size": 2, "range": None, "aims": None, "spares": None,
+           "wakes": None, "woken_by": None}
+    trap = terrain.arm(world, (4, 4), level=5, printed=row)
+    world.need(trap, Trap).found = True
+    inside, outside = (6, 5), (6, 7)
+    foe = next(e for e in D.foes(world, me))
+    gap = {sq: distance(sq, world.need(foe, Position).square)
+           for sq in (inside, outside, clear)}
+    reach = covers(world, trap)
+    out.that(here in reach and inside in reach and not {outside, clear} & reach
+             and gap[inside] == gap[outside] < gap[clear],
+             "premise: it stands in the trap's reach, with two squares as near the foe, "
+             "one in reach and one out", f"{gap}")
+    out.that([mind.decide(world, me, k, [inside, outside], "") for k in kinds]
+             == [outside] * 3,
+             "**of two squares as near the foe, it takes the one out of the trap's reach**")
+    out.that(mind.decide(world, me, "shift", [clear, inside], "") == inside,
+             "THE CONTROL: it goes no farther from the foe to get out")
+    world.need(trap, Trap).found = False
+    out.that(mind.decide(world, me, "shift", [inside, outside], "") == inside,
+             "THE CONTROL: a trap nobody has found changes nothing")
+    world.despawn(trap)
 
     zone.squares = frozenset({here, fire})
     out.that(same(cost(clear, harm=start), -one) and same(cost(fire, harm=start), 0),
