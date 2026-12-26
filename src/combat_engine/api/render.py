@@ -1647,7 +1647,9 @@ def _effect_name(session: Session, what: str) -> str:
     if label.replace("-", "").isalpha():
         # It can be several words, up to how long the effect lasts.
         words = re.match(rf"e\d+\[(.+?), (?:{_WHENS})\b", what)
-        return wire.in_text(words[1] if words else label).replace("-", " ")
+        # A second wind helps four defences, and is one thing.
+        said = re.sub(r" \w+[+-]\d+$", "", words[1]) if words else label
+        return wire.in_text(said).replace("-", " ")
     return wire.power(label)
 
 

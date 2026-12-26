@@ -106762,6 +106762,10 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     def ends(what: str) -> list[str]:
         return told(EffectExpired(actor=foe, what=f"e7[{what}]", why="start of turn"))
 
+    both = [EffectExpired(actor=foe, what=f"e7[second-wind {kind}+2, start of source's next"
+                          " turn]", why="start of turn") for kind in ("ac", "fort")]
+    out.that(told(*both) == [f"{he}: second wind ends"],
+             "one thing that helped two defences ends once", str(told(*both)))
     out.that(ends("cf:rogue-scoundrel-f0 advantage, start of target's next turn") == []
              and ends("cf:rogue-scoundrel-f0 slowed, start of target's next turn") != []
              and ends(f"{blow} attack-2, end of this turn") == []
