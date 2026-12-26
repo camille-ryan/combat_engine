@@ -55,6 +55,12 @@ const BUILD = {
     k.rod(0.2, 0.84, colour || STONE, [0, 0.5, 0], null, 0.23);
     k.box([0.54, 0.1, 0.54], colour || STONE, [0, 0.95, 0]);
   },
+  /** In the corner: anybody may stand here, and what else lies here must show. */
+  plant(k) {
+    for (const [x, z, r] of [[-0.3, -0.3, 0.16], [-0.14, -0.36, 0.11], [-0.36, -0.13, 0.1]]) {
+      k.rock(r, "#4d7a3a", [x, r * 0.8, z]);
+    }
+  },
   tree(k) {
     k.rod(0.07, 0.5, WOOD, [0, 0.25, 0], null, 0.12);
     k.rock(0.34, "#4d7a3a", [0, 0.72, 0]);

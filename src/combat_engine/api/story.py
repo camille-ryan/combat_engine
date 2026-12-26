@@ -37,6 +37,7 @@ words stay. #1945.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -72,6 +73,7 @@ from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
+from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
 from .hero import OFTEN, face
@@ -187,9 +189,17 @@ def keep(story: Story, *, making: bool = False) -> None:
         "making": making,
         **{name: getattr(story, name) for name in _FIELDS}}))
     new.replace(where)  # whole or not at all: the server may stop at any time
-    old = sorted(KEPT.glob("*.json"), key=lambda p: p.stat().st_mtime)[:-KEEP]
-    for path in old:
+    for path in _files()[KEEP:]:
         path.unlink(missing_ok=True)
+
+
+def _files() -> list[Path]:
+    """The stories kept, the newest first. Another one may be tidied away meanwhile."""
+    aged = []
+    for path in KEPT.glob("*.json"):
+        with contextlib.suppress(FileNotFoundError):
+            aged.append((path.stat().st_mtime, path))
+    return [path for _when, path in sorted(aged, reverse=True)]
 
 
 _FIELDS = ("streaming", "lines", "notes", "god", "scripted", "over", "outcome",
@@ -239,7 +249,7 @@ def kept() -> list[dict[str, Any]]:
     be read, or whose adventure is gone.
     """
     found = []
-    for path in sorted(KEPT.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+    for path in _files():
         try:
             raw = json.loads(path.read_text())
             module, campaign = _shelved(raw["path"]), raw["campaign"]
@@ -1005,7 +1015,12 @@ def shop_page(story: Story, slot: int) -> dict[str, Any]:
         spare.append({**_packed(theirs, ref, "Not worn"), "slot": other, "pays": pays,
                       "who": who[:1].upper() + who[1:], "why_not": "",
                       "offers": _dealers_offer(story, other, ref)})
+    asking = sale.asking(campaign, story.module)
     return {
+        "asking": asking and {
+            "who": asking["by"], "why_not": asking["missing"],
+            "odds": round(100 * Way("", "free", "streetwise", asking["bonus"],
+                                    asking["dc"]).odds)},
         "dealers": [{"name": d.name, "place": d.place, "says": d.says}
                     for d in sale.dealers(campaign, story.module)],
         "spare": spare,
@@ -1028,8 +1043,9 @@ def _dealers_offer(story: Story, slot: int, ref: str) -> list[dict[str, Any]]:
     least, most = sale.auction(sale.worth(story.campaign.party.sheets[slot], ref))
     return [{"dealer": who, "way": way, "gold": gold,
              "least": least if way == "auction" else gold,
-             "most": most if way == "auction" else gold, "terms": sale.terms(way)}
-            for item, _level, who, way, gold, _why
+             "most": most if way == "auction" else gold, "terms": sale.terms(way),
+             "why_not": why}
+            for item, _level, who, way, gold, why
             in sale.bids(story.campaign, story.module, slot) if item == ref]
 
 
@@ -1085,6 +1101,26 @@ def trade(story: Story, slot: int, ref: str, level: int, sells: bool, dealer: st
         sale.sell_rare(campaign, module, slot, ref, dealer, way, least) if dealer
         else shop.sell(campaign, module, slot, ref) if sells
         else shop.buy(campaign, module, slot, ref, level)))
+
+
+def ask_around(story: Story) -> str:
+    """Look for one more buyer, and tell what came of it. Refused, the `ValueError` says
+    why. #2246."""
+    if not shopping(story):
+        raise ValueError("There is no shop here now.")
+    told = []
+
+    def deal() -> str:
+        try:
+            line = sale.ask_around(story.campaign, story.module)
+        except ValueError as exc:
+            return str(exc)
+        story.seen(line, story.campaign.scene or "")
+        told.append(story.lines[-1]["text"])
+        return ""
+
+    _trade(story, deal)
+    return told[0]
 
 
 def _trade(story: Story, deal: Callable[[], str]) -> None:

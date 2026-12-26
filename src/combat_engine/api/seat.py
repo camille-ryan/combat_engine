@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from combat_engine.engine import Action, Encounter, World, legal, perform
 from combat_engine.engine.components import Health
 from combat_engine.story import Shape, corners_of, ways_through
-from combat_engine.story.seat import Way
+from combat_engine.story.seat import Tally, Way
 from combat_engine.story.table import characters
 
 from . import dangers
@@ -266,7 +266,7 @@ class Seat:
         return (self.fight is not None and self.fight.by_hand
                 and actor in self.fight.mine)
 
-    def offer(self, actor: int, ways: list[Way]) -> int | None:
+    def offer(self, actor: int, ways: list[Way], tally: Tally | None = None) -> int | None:
         """Something else to do here. The last answer is to leave it, and costs nothing."""
         if self.fight is None:
             return None
@@ -276,8 +276,12 @@ class Seat:
                else "Spend an action on it?")
         # One thing that several skills can do is said once, above them.
         one = f": {ways[0].what}" if one_thing(ways) else ""
+        far = (f" It needs {tally.needs} success{'' if tally.needs == 1 else 'es'} before"
+               f" {tally.limit} failure{'' if tally.limit == 1 else 's'}."
+               f" So far: {tally.done} and {tally.failed}." if tally else "")
         said = self.fight.ask(Question(
-            "way", actor, f"There is something else to do here{one}. {ask}", [*ways, LEAVE]))
+            "way", actor, f"There is something else to do here{one}.{far} {ask}",
+            [*ways, LEAVE]))
         return ways.index(said) if isinstance(said, Way) else None
 
     def far(self, actor: int, way: Way, squares: frozenset[tuple[int, int]]) -> None:

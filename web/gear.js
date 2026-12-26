@@ -216,7 +216,12 @@ let sell = () => {};
 function dealt(item, offer) {
   const box = div("shop-offer");
   const go = (more = {}) => sell(item, { dealer: offer.dealer, way: offer.way, ...more });
-  box.append(div("shop-dealer", offer.dealer + (offer.way === "auction" ? ": an auction" : "")));
+  const name = offer.dealer[0].toUpperCase() + offer.dealer.slice(1);
+  box.append(div("shop-dealer", name + (offer.way === "auction" ? ": an auction" : "")));
+  if (offer.why_not) {
+    box.append(div("gear-why", offer.why_not));
+    return box;
+  }
   if (offer.way === "now") {
     box.append(div("gear-does", offer.terms), button(`Sell it for ${gold(offer.gold)}`, item.name, () => go()));
   } else if (offer.way === "auction") {
@@ -237,6 +242,24 @@ function dealt(item, offer) {
       button(`Hand it over, for ${gold(offer.gold)} later`, item.name, () => go()),
     );
   }
+  return box;
+}
+
+/** Looking for one more buyer: who asks, how likely it is, and what came of it. */
+function another(page, story) {
+  const box = div("shop-asking");
+  const { who, odds, why_not: done } = page.asking;
+  if (page.told || done) {
+    box.append(div("gear-note", page.told || done));
+    return box;
+  }
+  box.append(
+    div("gear-note", `${who} can ask around for somebody who pays more for rare things. It works ${odds} times in 100, and can be tried once on this visit.`),
+    button("Ask around for a buyer", who, () => {
+      at = `/api/story/${story}/heroes/${page.slot}/ask-around`;
+      return ask({});
+    }),
+  );
   return box;
 }
 
@@ -316,10 +339,11 @@ function drawShop(page, story) {
     return ask({ ref: item.ref, page: page.slot, ...deal });
   };
   for (const d of page.dealers) {
-    const line = div("gear-note", `${d.name} deals in rare things, ${d.place}. ${d.says}`.trim());
+    const line = div("gear-note", `${d.name[0].toUpperCase()}${d.name.slice(1)} deals in rare things, ${d.place}. ${d.says}`.trim());
     line.dataset.dealer = d.name;
     pack.append(line);
   }
+  if (page.asking) pack.append(another(page, story));
   pack.append(...page.pack.map(toSell));
   if (!page.pack.length) pack.append(div("gear-none", "Nothing to sell. To sell something worn, take it off first, under Gear."));
   if (page.spare.length) {

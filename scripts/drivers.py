@@ -105562,7 +105562,7 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     from combat_engine.api.seat import Seat
     from combat_engine.api.session import Question, Session
     from combat_engine.engine.components import Side, Team
-    from combat_engine.story.seat import Way
+    from combat_engine.story.seat import Tally, Way
 
     fight = Session.create(seed=3, level=1, pcs=["fighter", "cleric", "rogue", "wizard"])
     while fight.gate.busy:
@@ -105612,6 +105612,15 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     fight.gate.question = None
     out.that(shown is not None and shown.answers[0].label == "Speak up (free action)",
              "and its button says it is free", str(shown and shown.answers[0].label))
+
+    # What they add up to, where they do. #2277.
+    for tally in (Tally(1, 4, 0, 3), Tally(0, 1, 2, 3)):
+        seat.offer(sides[True][0], [paid], tally)
+    far = [q.prompt.removeprefix("There is something else to do here. ") for q in asked[-2:]]
+    out.that(far == ["It needs 4 successes before 3 failures. So far: 1 and 0. Spend an action"
+                     " on it?", "It needs 1 success before 3 failures. So far: 0 and 2. Spend"
+                     " an action on it?"],
+             "a challenge says how far along it is", str(far))
 
     # One thing by two skills is said above, and the buttons are the skills.
     seat.offer(sides[True][0], [Way("speak up, so they stay", "free", s, b, 23)
@@ -105688,6 +105697,15 @@ def a_kept_story_is_listed_to_go_back_to(out: Result) -> None:
         wire.keep(first)
         out.that([g["over"] for g in wire.kept()] == [True, False],
                  "and whether it is finished", str(wire.kept())[:300])
+        # Another story's file can go between being listed and being looked at.
+        (wire.KEPT / "gone.json").symlink_to(wire.KEPT / "nowhere")
+        try:
+            wire.keep(second)
+            left = {g["id"] for g in wire.kept()}
+        except FileNotFoundError as exc:
+            left = str(exc)
+        out.that(left == {first.id, second.id},
+                 "a file that has just been tidied away stops neither", str(left)[:300])
 
 
 def the_board_marks_where_a_task_can_be_done(out: Result) -> None:
@@ -105775,9 +105793,13 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
     who = sorted(creatures(world))
     hero = next(e for e in who if (session.wire.id(e) or "").startswith("pc"))
 
+    foe = next(e for e in who if e != hero and not (session.wire.id(e) or "").startswith("pc"))
     for other in who:
-        if other != hero:
+        if other not in (hero, foe):
             world.despawn(other)
+    # Nobody but the hero is in reach of anything until it is wanted.
+    world.grid.lift(foe)
+    world.need(foe, Position).square = (-90, -90)
 
     def stand(eid: int, square: Any) -> None:
         world.grid.lift(eid)
@@ -105855,6 +105877,18 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
              "one that spares its own side says so", shown(eid).does)
     trap.found, trap.perception_dc = False, 99
     out.that(shown(eid) is None, "**and one nobody has found is not shown at all**")
+    # A monster in its way: a hero hit would be asked something, and nobody answers here.
+    stand(foe, (6, 7))
+    world.grid.lift(hero)
+    world.need(hero, Position).square = (0, 0)
+    traps.go_off(world, eid, foe)
+    out.that(not trap.sprung and shown(eid) is not None and bool(shown(eid).covers),
+             "but once it has attacked it is there to see, found or not", str(shown(eid))[:200])
+
+    for solid, want in ((True, "Nobody can walk"), (False, "Anybody can walk")):
+        prop = terrain.put(world, (9, 9 if solid else 10), kind="crate", solid=solid)
+        said = next(t.does for t in render._things(session) if t.id == session.wire.thing(prop))
+        out.that(said.startswith(want), f"scenery says so: {want.lower()} through it", said)
 
 
 def the_board_says_what_a_danger_does(out: Result) -> None:
@@ -105959,7 +105993,8 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     out.that(stand.pop("an iron statue", "") == "statue" and set(stand.values()) == {""}
              and prop("The Fire Pit") == prop("a campfire") == "campfire"
              and prop("the stone faces") == prop("a stable") == ""
-             and set(built) == set(_PROPS.values()),
+             # A plant is asked for by its own name: `terrain.dress` puts them there.
+             and set(built) == {*_PROPS.values(), "plant"},
              "a statue has its model on the table and a pit has none, and the page can "
              "build every model that is asked for", str((stand, built)))
     reach = [max(abs(x - at[0][0]), abs(y - at[0][1])) for over, at in on if at for x, y in over]
@@ -106785,6 +106820,114 @@ def the_shop_page_sells_rare_things(out: Result) -> None:
                  str(seen))
 
 
+def the_shop_page_asks_around_for_a_buyer(out: Result) -> None:
+    """The button that looks for one more buyer: who asks and how likely it is, what comes
+    of it, and not a second time. And a buyer who can't pay says so. #2246."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine import dc
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.db import game
+    from combat_engine.engine import skills
+    from combat_engine.story import sale, wear
+    from combat_engine.story import table as table_mod
+
+    # Dear, but not worth more than a town's buyer can pay for.
+    [rare] = game().execute(
+        "SELECT i.ref FROM item i JOIN item_step s ON s.ref = i.ref WHERE i.rarity = 'Rare' "
+        "AND i.slot = 'neck' AND s.cost BETWEEN 1000 AND 5000 ORDER BY i.ref LIMIT 1")
+    rare = rare["ref"]
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+
+        def town(seed: int, purse: int = 0) -> Any:
+            path.write_text(json.dumps({
+                "id": "x", "party_level": 3, "party_size": 3, "start": "a", "scenes": [
+                    {"id": "a", "kind": "roleplay", "name": "A", "sets": "A town.",
+                     "exits": ["b"], "shop": {"says": "A stall.", "top": 1, "dealers": [
+                         {"name": "Old Tom", "place": "at the mill",
+                          "ways": ["now", "auction"], **({"purse": purse} if purse else {})}]}},
+                    {"id": "b", "kind": "roleplay", "name": "B", "sets": "A road.",
+                     "exits": []}]}))
+            story = wire.start(str(path), seed=seed)
+            mine = story.campaign.party.sheets[0]
+            mine.coins, mine.carried, mine.packed = 0, {}, {}
+            wear.pack(mine, rare, 5)
+            return story
+
+        def asks(story: Any, slot: int = 0) -> Any:
+            try:
+                return app.ask_around(story.id, slot)
+            except app.HTTPException as exc:
+                return {"why": f"{exc.status_code} {exc.detail}"}
+
+        def offers(page: Any) -> dict[str, int]:
+            return {o["dealer"]: o["gold"] for i in page["pack"] if i["ref"] == rare
+                    for o in i["offers"] if o["way"] == "now"}
+
+        story = town(1)
+        board = table_mod.lay(story.campaign.party, seed=1)
+        best = max(skills.modifier(board.world, e, "streetwise") for e in board.eids)
+        need = dc.dc(3)
+        true = 5 * sum(n + best >= need for n in range(1, 21))
+        first: Any = app.read_shop(story.id, 0)
+        names = [h[:1].upper() + h[1:] for h in (
+            story.campaign.persona(i).name for i in range(3))]
+        out.that(first["asking"]["odds"] == true and 0 < true < 100
+                 and first["asking"]["who"] in names and first["asking"]["why_not"] == "",
+                 "the page says who asks and how often it works",
+                 f"{first['asking']}, {true}, {names}")
+
+        met, missed = None, None
+        for seed in range(1, 40):
+            one = town(seed)
+            page = asks(one)
+            found = [d for d in page["dealers"] if d["name"] == sale.FOUND]
+            if found and met is None:
+                met = (one, page)
+            if not found and missed is None:
+                missed = (one, page)
+            if met and missed:
+                break
+        if not met or not missed:
+            out.that(False, "some look and find a buyer, and some don't", f"{met} {missed}")
+            return
+        story, page = met
+        gold = offers(page)
+        out.that(set(gold) == {"Old Tom", sale.FOUND} and gold[sale.FOUND] > gold["Old Tom"]
+                 and "Somebody turns up" in page["told"]
+                 and [ln["text"] for ln in wire.state(story)["lines"][-1:]] == [page["told"]],
+                 "one found has an offer on the page, a better one, and the story tells it",
+                 f"{gold} {page['told']}")
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())["campaign"]
+        out.that(kept["visit"]["more"] > 0, "and is still there after the game is closed",
+                 str(kept.get("visit")))
+        out.that(set(offers(missed[1])) == {"Old Tom"} and "Nobody new" in missed[1]["told"],
+                 "a miss says that nobody came", missed[1]["told"])
+        again = [(asks(one).get("why", ""), app.read_shop(one.id, 0)["asking"]["why_not"])
+                 for one, _page in (met, missed)]
+        out.that(all(a == f"409 {b}" and b for a, b in again),
+                 "found or not, a second time is refused, and the page says so first",
+                 str(again))
+
+        poor = app.read_shop(town(1, purse=10).id, 0)
+        why = {o["way"]: o["why_not"] for i in poor["pack"] for o in i["offers"]}
+        out.that("Old Tom can only buy" in why["now"] and why["auction"] == ""
+                 and not any(o["why_not"] for i in first["pack"] for o in i["offers"]),
+                 "a buyer who can't pay says so on the page, and only where they pay at once",
+                 str(why))
+        far = town(1)
+        far.campaign.visited, far.campaign.scene = ["a", "b"], ""
+        out.that(asks(far) == {"why": "409 There is no shop here now."},
+                 "where there is no shop nobody can ask", str(asks(far))[:200])
+
+
 def the_page_says_what_a_hero_may_wear(out: Result) -> None:
     """The page about a hero's gear: names, printed rules, what comes off and what cannot
     go on, for the player's own hero to change and between two scenes only. #2156."""
@@ -106955,6 +107098,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
         PowerResolved,
         PowerUsed,
         Rerolled,
+        SavingThrow,
         TempHP,
         TurnStart,
     )
@@ -107058,6 +107202,36 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
                           " turn]", why="start of turn") for kind in ("ac", "fort")]
     out.that(told(*both) == [f"{he}: second wind ends"],
              "one thing that helped two defences ends once", str(told(*both)))
+    # A breath whose poison ends on a save and leaves a slow behind, as the engine says it.
+    held = "e9[the breath, save ends, ongoing 5 poison]"
+    left = told(SavingThrow(actor=foe, against=held, natural=16, bonus=0, saved=True),
+                ConditionApplied(source=hero, target=foe, condition=Condition.SLOWED,
+                                 duration="save ends"),
+                EffectExpired(actor=foe, what=held, why="saved"))
+    out.that(left == [f"{he} saves, {he}: the breath ends, {he} is slowed"],
+             "what a save ends is told with the save, before what it leaves behind", str(left))
+
+    def saves(against: str, saved: bool) -> Any:
+        return SavingThrow(actor=foe, against=against, natural=9, bonus=0, saved=saved)
+
+    burn, spent = "e2[ongoing 5, save ends, ongoing 5 fire]", "e3[ongoing 5, save ends]"
+    rolls = told(saves(burn, True), EffectExpired(actor=foe, what=burn, why="saved"),
+                 saves(spent, True), EffectExpired(actor=foe, what=spent, why="saved"),
+                 saves(held, False), saves("hindering terrain", True))
+    out.that(rolls == [f"{he} saves, {he}: ongoing 5 ends, {he} fails a save against the "
+                       f"breath (9), {he} saves against hindering terrain"],
+             "a save says what it was against, and one ending is told once", str(rolls))
+    page.dangers = {"the burning floor": ""}
+    burnt = told(replace(hurts(5), detail=burn), replace(hurts(2), detail="the burning floor"))
+    mixed = told(replace(hurts(5), detail=burn), hurts(2))
+    page.dangers = {}
+    out.that(burnt == [f"{she} takes 7 from ongoing fire and the burning floor"]
+             and mixed == [f"{she} takes 7"],
+             "damage from two places names both, and neither when one has no name",
+             f"{burnt} {mixed}")
+    gone = told(EffectExpired(actor=0, what=f"e4[zone {answer}, end of source's next turn]",
+                              why="end of turn"))
+    out.that(gone == [f"{wire.power(answer)} ends"], "a zone ends under its own name", str(gone))
     out.that(ends("cf:rogue-scoundrel-f0 advantage, start of target's next turn") == []
              and ends("cf:rogue-scoundrel-f0 slowed, start of target's next turn") != []
              and ends(f"{blow} attack-2, end of this turn") == []
@@ -107640,7 +107814,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             del actor
             return False
 
-        def offer(self, actor: int, ways: list) -> int | None: ...
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None: ...
 
         def far(self, actor: int, way: Any, squares: Any) -> None: ...
 
@@ -110519,7 +110693,7 @@ def a_foe_is_busy_with_a_rite(out: Result) -> None:
             return self.say is not None and (
                 self.all or actor == self.me)
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append(self.world.round)
             return self.say(ways)
 
@@ -110771,7 +110945,7 @@ def a_thing_in_the_room_is_turned_on_them(out: Result) -> None:
         def holds(self, actor: int) -> bool:
             return actor == self.me
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append((self.world.round, ways, [
                 self.world.need(e, Side).team is self.world.need(actor, Side).team
                 for w in ways for e in w.hits]))
@@ -111711,6 +111885,7 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
     to that hero with its true price and odds, and costs nothing unless taken;
     and with no seat a fight is what it always was.
     """
+    from itertools import pairwise
     from pathlib import Path
 
     from combat_engine.engine import skills
@@ -111747,6 +111922,7 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
             self.asked: list[tuple] = []
             self.chose: list[int] = []
             self.left: list[tuple] = []
+            self.tallies: list[Any] = []
             self.names: dict[int, tuple] = {}
             self.rose: Any = None
             self.first = -1
@@ -111777,8 +111953,9 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
         def holds(self, actor: int) -> bool:
             return actor in self.held
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append((self.world.round, actor, tuple(ways)))
+            self.tallies.append(tally)
             return self.say(ways) if self.say else None
 
         def far(self, actor: int, way: Any, squares: Any) -> None: ...
@@ -111911,6 +112088,23 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
              "they roll the skill they named, and as many of them in a round as "
              "want to: the limit of one is for heroes the computer plays",
              f"{by} {went.challenge_spent}")
+    # Each time they are asked, against what they had rolled by then. #2277.
+    hard = dict(CHALLENGE, primary=[{**w, "dc": 14} for w in CHALLENGE["primary"]])
+    counts = Mine(lambda _ways: 0, who=lambda heroes: heroes)
+    after = play(scene(**hard), counts)
+    seen_so = [tuple(x or (0, 0, 0, 0)) for x in counts.tallies]
+    steps = [(b[0] - a[0]) + (b[2] - a[2]) for a, b in pairwise(seen_so)]
+    # A line of the log for each roll: "+" for one that counts, "-" for a miss.
+    marks = [hit[1] for ln in told(after)
+             if (hit := re.match(r"\s*([+-]) \w+ +(?:arcana|athletics|thievery) ", ln))]
+    rolled = [(marks[:n].count("+"), marks[:n].count("-")) for n in range(len(marks))]
+    out.that(seen_so[:1] == [(0, 4, 0, 3)] and set(steps) == {1}
+             and any(x[0] for x in seen_so) and any(x[2] for x in seen_so)
+             and rolled == [(x[0], x[2]) for x in seen_so],
+             "and are told each time how far along it is",
+             f"{seen_so} {marks} {after.challenge}")
+    out.that(not any(no.tallies) and bool(no.tallies),
+             "which a lever or a lock has none of", str(no.tallies[:2]))
     one = Mine()
     rest = play(scene(**CHALLENGE), one)
     out.that({a for _r, a, _w in one.asked} == set(one.held)
@@ -144547,7 +144741,7 @@ def an_ally_is_asked_to_change_sides(out: Result) -> None:
             return self.say is not None and actor in (
                 self.heroes if self.every else self.heroes[:1])
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append((self.world.round, [(w.skill, w.action) for w in ways]))
             return self.say(ways)
 
@@ -144836,7 +145030,7 @@ def a_friend_who_helps_and_does_not_fight(out: Result) -> None:
         def holds(self, actor: int) -> bool:
             return self.say is not None and actor in self.heroes
 
-        def offer(self, actor: int, ways: list) -> int | None:
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
             self.asked.append((self.world.round, actor, ways[0].action))
             return self.say(ways)
 
@@ -196941,7 +197135,7 @@ class _Willing:
         self.me = self.me or actor
         return not self.only or actor == self.me
 
-    def offer(self, actor: int, ways: list) -> int | None:
+    def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
         return next((i for i, w in enumerate(ways)
                      if not self.only or w.what in self.only), None)
 
@@ -200045,6 +200239,10 @@ DRIVERS = {
     "sale_page": (
         the_shop_page_sells_rare_things,
         "three ways to sell a rare thing, and what is out for sale (#2244)",
+    ),
+    "buyer_button": (
+        the_shop_page_asks_around_for_a_buyer,
+        "the player looks for one more buyer, and sees who can't pay (#2246)",
     ),
     "gear_page": (
         the_page_says_what_a_hero_may_wear,

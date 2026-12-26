@@ -1963,6 +1963,13 @@ body.tabletop:not(.replay-page) .table-stage {
     min-height: 20rem;
   }
 }
+/* No room for two side by side: the log goes under the board, or the bar covers half of it. */
+@media (max-width: 1000px) {
+  body.tabletop:not(.replay-page) main,
+  body.tabletop:not(.replay-page):not(.with-list) main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .list-toggle {
   margin-right: 1rem;
 }
@@ -2258,6 +2265,7 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .gear-box button:disabled { opacity: 0.5; cursor: default; }
 .gear-box .gear-item .gear-act { background: #4d6d33; }
 .gear-act { margin-top: 0.5rem; }
+.shop-asking { margin-bottom: 0.9rem; }
 .shop-offer { margin-top: 0.7rem; padding-top: 0.6rem; border-top: 1px solid #cbbd9f; font-size: 0.9rem; }
 .shop-dealer { font-weight: 700; }
 .shop-offer input { width: 6.5rem; padding: 0.2rem 0.4rem; font: inherit; }

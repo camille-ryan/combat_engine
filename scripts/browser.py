@@ -585,8 +585,8 @@ def _check_attack(page, check: Checks) -> None:  # noqa: ANN001
                 {"id": "b", "kind": "combat", "name": "The fight", "exits": ["c"],
                  "foes": [{"count": 1, "name": "x", "rank": "standard"}]},
                 {"id": "c", "kind": "roleplay", "exits": []}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         ways, on = page.locator("#choices button:enabled"), page.locator("#advance")
         _became(page, on.is_visible)
@@ -767,8 +767,8 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
                     "what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
                     "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
                     "broken": "The gate comes down."}})}]}))
-        made = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "fights": True}).json()["id"]
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "fights": True})
         page.goto(f"{base}/story.html?story={made}")
         offer = page.locator("#choices button", has_text="Play the fight")
         on = page.locator("#advance")
@@ -858,8 +858,8 @@ def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
                  "puzzle": {"prompt": asks, "answers": ["river stone wind"], "tries": 4}},
                 {"id": "q", "kind": "roleplay", "name": "Q", "exits": ["z"]},
                 {"id": "z", "kind": "roleplay", "name": "Z", "exits": []}]}))
-        made = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True}).json()["id"]
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True})
         page.goto(f"{base}/story.html?story={made}")
         prompt, give = page.locator("#asking-prompt"), page.locator("#give-up")
         _became(page, lambda: page.locator("#advance").is_visible())
@@ -924,8 +924,8 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
                  "npcs": [{"name": "Old Tom", "wants": "company"}],
                  "grants": [{"what": ref} for ref in given]},
                 {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True})
         page.goto(f"{base}/story.html?story={story}")
         opens = page.locator(".hero-gear")
         _became(page, lambda: page.locator("#advance").is_visible() and opens.count() == 5)
@@ -1006,8 +1006,8 @@ def _check_shop(page, check: Checks) -> None:  # noqa: ANN001
                  "foes": [{"refs": ["m194"], "count": 1}], "treasure": {"coins": 4000}},
                 {"id": "b", "kind": "roleplay", "name": "B", "exits": [],
                  "shop": {"says": "A stall by the road.", "top": 5}}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         go = page.locator("#shop button")
         _became(page, lambda: page.locator("#advance").is_visible())
@@ -1048,7 +1048,7 @@ def _check_shop(page, check: Checks) -> None:  # noqa: ANN001
         every.uncheck()
         seek.fill(can[0]["name"])
         cards.first.locator(".gear-act").click()
-        sells = box.locator(".gear-pack .gear-act")
+        sells = box.locator(".gear-pack [data-ref] .gear-act")
         bought = _became(page, lambda: sells.count() == 1)
         check.that(bought and f"{can[0]['left']:,} gold" in head.inner_text()
                    and seek.input_value() == can[0]["name"],
@@ -1081,8 +1081,8 @@ def _check_dealers(page, check: Checks) -> None:  # noqa: ANN001
                      {"name": "Old Tom", "place": "at the mill", "ways": ["now"]},
                      {"name": "Old Bet", "place": "at the well",
                       "ways": ["for you", "auction"]}]}}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         go = page.get_by_role("button", name="Go to the shop")
         out = page.get_by_role("button", name="Out for sale")
@@ -1134,6 +1134,56 @@ def _check_dealers(page, check: Checks) -> None:  # noqa: ANN001
                    "and then nothing is out for sale any more")
 
 
+def _check_buyer(page, check: Checks) -> None:  # noqa: ANN001
+    """A player asks around for one more buyer, once. #2246."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "r", "party_level": 5, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+                 "foes": [{"refs": ["m194"], "count": 1}], "grants": [{"what": RARE}] * 4},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": [],
+                 "shop": {"says": "A stall by the road.", "top": 1, "dealers": [
+                     {"name": "old Tom", "place": "at the mill", "ways": ["now"],
+                      "purse": 10}]}}]}))
+        story = _begun(page, base, {
+            "module": str(path), "seed": BUYER_SEED, "scripted": True, "god": True})
+        page.goto(f"{base}/story.html?story={story}")
+        go = page.get_by_role("button", name="Go to the shop")
+        _became(page, lambda: page.locator("#advance").is_visible())
+        page.click("#advance")
+        _became(page, lambda: go.count() == 1, 15000)
+        go.click()
+        box = page.locator("#gear")
+        offers = box.locator(f'.gear-pack [data-ref="{RARE}"] .shop-offer')
+        look = box.get_by_role("button", name="Ask around for a buyer")
+        _became(page, lambda: offers.count() == 1 and look.count() == 1)
+        poor = offers.first
+        check.that(offers.count() == 1 and poor.inner_text().startswith("Old Tom")
+                   and "old Tom can only buy" in poor.inner_text()
+                   and poor.locator("button").count() == 0,
+                   "a buyer who can't pay says why, and has no button",
+                   poor.inner_text() if offers.count() else "no offer")
+        told = box.locator(".shop-asking")
+        check.that(look.count() == 1 and "times in 100" in told.inner_text(),
+                   "the page says how likely it is to find another buyer")
+        if look.count() != 1:
+            return
+        look.click()
+        check.that(_became(page, lambda: box.locator('[data-dealer="the buyer you found"]')
+                           .count() == 1) and offers.count() == 2 and look.count() == 0
+                   and "Somebody turns up" in told.inner_text(),
+                   "pressed once, the buyer is there with an offer, and the button is gone",
+                   told.inner_text())
+        page.locator(".gear-close").click()
+        go.click()
+        check.that(_became(page, lambda: "already" in told.inner_text())
+                   and look.count() == 0 and offers.count() == 2,
+                   "and so it is when the shop is opened again", told.inner_text())
+        page.keyboard.press("Escape")
+
+
 def _check_find(page, check: Checks) -> None:  # noqa: ANN001
     """The player picks what a find is, where the book leaves it open. #2216."""
     base = page.url.split("/story.html")[0]
@@ -1147,8 +1197,8 @@ def _check_find(page, check: Checks) -> None:  # noqa: ANN001
                  "treasure": {"finds": [{"level": 7, "of": ["weapon", "implement"],
                                          "rarity": "Common", "count": 12}]}},
                 {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         finds = page.locator("#finds button")
         _became(page, lambda: page.locator("#advance").is_visible())
@@ -1221,8 +1271,8 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
                                     "start": "a", "scenes": rooms}))
-        story = page.request.post(f"{base}/api/story", data={
-            "module": str(path), "seed": 5, "scripted": True, "god": True}).json()["id"]
+        story = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "god": True})
         page.goto(f"{base}/story.html?story={story}")
         doors = page.locator("#choices button:visible")
 
@@ -1586,6 +1636,14 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
                "and neither finished adventure is offered again", str(left))
 
 
+def _begun(page, base: str, ask: dict) -> str:  # noqa: ANN001
+    """A new story's id. Refused, the server's reason is the error."""
+    said = page.request.post(f"{base}/api/story", data=ask)
+    if not said.ok:
+        raise RuntimeError(f"no story: {said.status} {said.text()[:300]}")
+    return said.json()["id"]
+
+
 def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN001
     """The story page: a campaign played over HTTP, and the line kinds.
 
@@ -1683,6 +1741,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_gear(page, check)
     _check_shop(page, check)
     _check_dealers(page, check)
+    _check_buyer(page, check)
     _check_find(page, check)
     _check_doors(page, check)
     _check_attack(page, check)
@@ -3923,6 +3982,11 @@ AIMLESS_SEED = 7
 #: maybe one board in six.
 TRAP_SEED = 33
 
+#: A fight with a plant in the room, which anybody may walk through.
+PLANT_SEED = 24
+#: One whose party finds a buyer when it asks around.
+BUYER_SEED = 3
+
 #: A fight that opens with a wall hiding somebody and with somebody under a condition.
 #: Another wall has somebody just out of its cover, and must stay solid.
 HIDDEN_SEED = 18
@@ -4979,6 +5043,17 @@ def _check_trap_lit(page, check: Checks, served: list[dict]) -> None:  # noqa: A
     check.that(_became(page, lambda: "hl-reach" not in _table(page).get("lit", "")),
                "and no longer once the pointer leaves it", str(_table(page).get("lit")))
 
+    _restart(page, PLANT_SEED, served)
+    plants = [t for t in served[-1]["board"]["things"] if t["label"] == "plant"]
+    here = {f"plant@{x + 0.5:g},{y + 0.5:g}" for t in plants for x, y in t["squares"]}
+    drawn = {p.split(":")[0] for p in _table(page).get("props", "").split()}
+    check.that(bool(here) and here <= drawn, "a plant is a small plant there, not a crate",
+               f"{here} on the wire, {drawn} on the table")
+    found = _point_until(page, {",".join(map(str, plants[0]["squares"][0]))} if plants else set())
+    said = page.locator("#card").inner_text()
+    check.that(bool(found) and "Anybody can walk through it" in said,
+               "and its card says anybody can walk through it", said[:120])
+
 
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                     served: list[dict], calls: list[str]) -> None:
@@ -5164,6 +5239,12 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         check.that(box["y"] + box["height"] <= high,
                    f"End turn is in sight without scrolling, at {wide} by {high}",
                    f"it ends at {box['y'] + box['height']:.0f}")
+    page.set_viewport_size({"width": 756, "height": 700})
+    page.wait_for_timeout(300)
+    board, bar = (page.locator(q).bounding_box() for q in ("#table", "#bar"))
+    check.that(board["y"] + board["height"] <= bar["y"] and board["width"] > 650,
+               "in half a screen the whole board is still in sight over the bar",
+               f"the board {board}, the bar {bar}")
     page.set_viewport_size(before)
 
     _check_looks(page, check, served)
@@ -5246,6 +5327,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         answer = route.fetch()
         now = answer.json()
         if route.request.method == "POST" and now.get("board"):
+            now["board"]["difficult"] += [[8, 8], [9, 9]]
+            mine = now["actors"][0]["square"]
             now["board"]["zones"] += [
                 {"id": "zone_900", "owner": None, "label": "a fire pit",
                  "squares": [[x, y] for x in (4, 5) for y in (4, 5)],
@@ -5258,7 +5341,10 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                 {"id": "zone_903", "owner": None, "squares": [[8, 8]], "label": "a pool",
                  "made_of": "water"},
                 {"id": "zone_904", "owner": None, "squares": [[8, 6]], "label": "a haze",
-                 "made_of": ""}]
+                 "made_of": ""},
+                # In pieces: nothing in the middle, somebody on one and beside another.
+                {"id": "zone_905", "owner": None, "label": "embers", "made_of": "fire",
+                 "squares": [mine, [mine[0], mine[1] + 1], [15, 0], [15, 11]]}]
         route.fulfill(response=answer, json=now)
 
     makes = re.compile(r"/api/encounter$")
@@ -5266,13 +5352,22 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     _restart(page, AURA_SEED, served)
     page.unroute(makes)
     pits = lambda: _table(page).get("named", "").split("|")  # noqa: E731
-    check.that(_became(page, lambda: len(pits()) == 4)
+    check.that(_became(page, lambda: len(pits()) == 5)
                and pits()[:3] == ["a fire pit #ff5a1f"] * 2 + ["a pool #2f8fe0"]
                and pits()[3].startswith("a haze #"),
                "a danger of the room is named on the 3D table in the colour of what it is, "
                "and an aura is not",
                str(_table(page).get("named")))
-    models = _table(page).get("props", "").split()
+    spots = _table(page).get("namedAt", "").split("|")
+    check.that(spots[2:4] == ["8.5,8.5", "8.5,6.5"] and spots[4] in ("15.5,0.5", "15.5,11.5"),
+               "each name is on its own place, and away from whoever stands there", str(spots))
+    rough = _table(page).get("rough", "").split()
+    check.that("9,9" in rough and "8,8" not in rough,
+               "slow ground has stones on it, and slow water has none", str(rough))
+    # The room's own plants stand there too: those on the wire, and no more.
+    grown = {f"plant@{x + 0.5:g},{y + 0.5:g}" for t in served[-1]["board"]["things"]
+             if t["label"] == "plant" for x, y in t["squares"]}
+    models = [m for m in _table(page).get("props", "").split() if m.rsplit(":", 1)[0] not in grown]
     check.that(models[:1] == ["campfire@4.5,4.5:up"] and len(models) == 2
                and models[1].endswith(":aside"),
                "one that has a model stands on its square, and steps aside for whoever is there",

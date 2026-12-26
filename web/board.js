@@ -212,7 +212,9 @@ export function renderBoard(s) {
     }
   });
 
-  for (const thing of board.things || []) {
+  // Traps last: one may lie under a plant, and is what a player has to see.
+  const things = [...(board.things || [])].sort((a, b) => (a.kind === "trap") - (b.kind === "trap"));
+  for (const thing of things) {
     for (const sq of thing.squares || []) {
       const t = div(`thing thing-${thing.kind}${thing.sprung ? " sprung" : ""}`);
       place(t, squareRect(sq[0], sq[1]));
