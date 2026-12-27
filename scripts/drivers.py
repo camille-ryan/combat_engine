@@ -159761,8 +159761,10 @@ def a_door_opens_and_shuts(out: Result) -> None:
     from combat_engine import chargen
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
-    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.actions import door_odds, legal, perform
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.durations import When
     from combat_engine.engine.events import DoorMoved, SkillCheck
     from combat_engine.engine.types import ActionType, Team
     from combat_engine.policy import doctrine as D
@@ -159858,6 +159860,28 @@ def a_door_opens_and_shuts(out: Result) -> None:
     w, enc, hero, _, door = board(locked=99, barred=True, keys=Team.ENEMY)
     out.that("door" not in [a.kind for a in offers(w, enc, hero, *every)],
              "and the other side doesn't")
+
+    # What each roll is for, and the chance on the button with a bonus to only one of them.
+    said = {}
+    for what, kind, door_ in (("stuck", "force_door", {"stuck": 15}),
+                              ("barred", "force_door", {"barred": True}),
+                              ("locked", "open_lock", {"locked": 15})):
+        w, enc, hero, _, _ = board(**door_)
+        act, rolls = offers(w, enc, hero, kind)[0], []
+        plain = door_odds(w, hero, act)
+        c = Cast(world=w, me=hero, ref="i1700x1")
+        c.bonus("ability:str", 5, on=hero, until=When.ENCOUNTER,
+                when=lambda ctx: ctx.get("purpose") == "break objects")
+        w.bus.on(SkillCheck, rolls.append)
+        chance = door_odds(w, hero, act)
+        perform(w, enc, hero, act)
+        said[what] = rolls[0].purpose
+        out.that(round(chance - plain, 6) == (0.25 if what == "barred" else 0)
+                 and round((21 - rolls[0].dc + rolls[0].bonus) / 20, 6) == round(chance, 6),
+                 f"the chance shown on a {what} one is the one rolled, bonus and all",
+                 f"{plain} then {chance}, {rolls[0]}")
+    out.that(said == {"stuck": "door", "barred": "break objects", "locked": "open lock"},
+             "**each roll says what it is for**", f"{said}")
 
     # -- the AI ------------------------------------------------------------
     def turns(who: str = "m1007", *, monster: bool = False, at: tuple[int, int] = (4, 5),

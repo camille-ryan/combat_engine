@@ -3920,10 +3920,16 @@ def door_held(world: World, actor: int, door: Door) -> bool:
     return door.barred or any(sq in world.grid.locked for sq in door.squares)
 
 
-def _force_dc(world: World, door: Door) -> int:
-    """To get a stuck one moving, or to break one that is locked or barred."""
-    shut_fast = door.barred or any(sq in world.grid.locked for sq in door.squares)
-    return door.breaks if shut_fast else door.stuck
+#: What the roll is for, as a row gates a bonus on it and the log tells it. #2300.
+BREAK_PURPOSE, SHOVE_PURPOSE, LOCK_PURPOSE = "break objects", "door", "open lock"
+
+
+def _forcing(world: World, door: Door) -> tuple[int, str]:
+    """The DC and the purpose: to break one that is locked or barred, or to get a
+    stuck one moving."""
+    if door.barred or any(sq in world.grid.locked for sq in door.squares):
+        return door.breaks, BREAK_PURPOSE
+    return door.stuck, SHOVE_PURPOSE
 
 
 def door_odds(world: World, actor: int, action: Action) -> float:
@@ -3933,15 +3939,21 @@ def door_odds(world: World, actor: int, action: Action) -> float:
     door = world.grid.door_at(action.dest)
     if door is None or action.kind == "door":
         return 1.0
+    mods = world.get(actor, Mods)
     if action.kind == "open_lock":
-        mods = world.get(actor, Mods)
-        has = modifier(world, actor, "thievery") + (
+        has = modifier(world, actor, "thievery", purpose=LOCK_PURPOSE) + (
             mods.total("open_lock", {}) if mods is not None else 0)
         need = max(world.grid.locked.get(sq, 0) for sq in door.squares)
     else:
         stats = world.get(actor, Stats)
+        need, purpose = _forcing(world, door)
         has = stats.half_level + stats.mod(Ability.STR) if stats is not None else 0
-        need = _force_dc(world, door)
+        if mods is not None:
+            # As `skills.ability_check` adds them up.
+            key = f"ability:{Ability.STR.value}"
+            ctx = {"actor": actor, "skill": key, "ability": Ability.STR.value,
+                   "natural": None, "purpose": purpose}
+            has += mods.total(key, ctx) + mods.total("ability_check", ctx)
     return max(0.0, min(1.0, (21 - need + has) / 20))
 
 
@@ -5523,14 +5535,12 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         # blanket Thievery bonus -- which is the one thing all three of
         # `f3447`'s readings agreed on, because a standing bonus to the
         # skill would raise every other use of it.
-        from .cast import Cast
-        from .components import Mods
+        from .skills import check
 
         dc = world.grid.locked.get(action.dest, 0)
         mods = world.get(actor, Mods)
         helped = mods.total("open_lock", {}) if mods is not None else 0
-        picker = Cast(world=world, me=actor, ref="action:open_lock")
-        if picker.check("thievery", dc, bonus=helped):
+        if check(world, actor, "thievery", dc, bonus=helped, purpose=LOCK_PURPOSE):
             # Only the lock goes. A door stays shut until somebody opens it, as a
             # minor action. #1936.
             door = world.grid.door_at(action.dest)
@@ -5547,9 +5557,9 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
             return False
         shut = action.kind == "door" and not door.shut
         if action.kind == "force_door":
-            broken = _force_dc(world, door) != door.stuck
-            if not ability_check(world, actor, Ability.STR, _force_dc(world, door),
-                                 purpose="door"):
+            need, purpose = _forcing(world, door)
+            broken = purpose == BREAK_PURPOSE
+            if not ability_check(world, actor, Ability.STR, need, purpose=purpose):
                 return True
             door.broken = broken
         world.grid.swing(door, shut=shut)
