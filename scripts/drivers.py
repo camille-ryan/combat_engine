@@ -154024,9 +154024,11 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         def tap(role: Any, messages: list[dict], schema: Any = None,
                 **_: object) -> str:
             del role
-            if schema is None:
+            form = (schema or {}).get("properties", {})
+            if "lines" in form or "happens" in form or schema is None:
                 sent.append(messages[-1]["content"])
-            return "{}" if schema else "Oda nods."
+            return ('{"lines": [{"who": "Oda", "does": "nods", "says": ""}]}'
+                    if "lines" in form else "{}" if schema else "Oda nods.")
 
         llm.chat = tap  # ty: ignore[invalid-assignment]
         try:
@@ -154055,7 +154057,7 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         f"nights {awake.rests}; {no_p[-160:]!r}",
     )
     out.that(
-        "ATTEMPTED ONLY" not in yes and "asked to rest" in yes,
+        "tries this" not in yes and 'says: "We make camp for the night."' in yes,
         "and is not told in the same breath that asking came to nothing",
         f"{[x for x in yes.splitlines() if 'Fighter' in x]}",
     )
@@ -154107,11 +154109,10 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "and a question beside it is answered as well",
         f"{[str(x) for x in both_m.lines][:6]}; {both_p[-200:]!r}",
     )
-    # Its own words never reach the DM, so what is looked for is the page.
     plain_p, _made, _c = handed("Share out the rest of the gold.")
     out.that(
-        "ASKED TO" not in plain_p and "asked to rest" not in plain_p
-        and "ATTEMPTED ONLY" in plain_p and "Oda: wants company." in plain_p,
+        "ASKED TO" not in plain_p and "Share out the rest" in plain_p
+        and "wants: company" in plain_p,
         "and nobody asking leaves the DM's page as it was",
         f"{plain_p[:200]!r}",
     )
