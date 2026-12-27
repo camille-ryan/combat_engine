@@ -1158,9 +1158,9 @@ function renderBar(s) {
   if (s.pending) {
     const answers = s.pending.answers || [];
     // A question about the map is answered on the map.
-    const onMap = answers.length > MANY_ANSWERS && answers.every((a) => (a.squares || []).length === 1);
+    const onMap = answers.length > MANY_ANSWERS && answers.every((a) => !a.actor && (a.squares || []).length === 1);
     choices = {
-      prompt: withNames(s.pending.prompt).replace(/([^.?!])$/, onMap ? "$1." : "$1") + (onMap ? " Click a lit square." : ""),
+      prompt: withNames(s.pending.prompt).replace(/([^.?!])$/, onMap ? "$1." : "$1") + (onMap ? " Click a lit square." : answers.some((a) => a.actor) ? " Pick here or on the map." : ""),
       answers: (onMap ? [] : answers).map((a) => ({
         label: withNames(a.label), squares: litBy(a), onPick: () => answer(s.pending.chooser, a.index),
       })),
@@ -2152,10 +2152,11 @@ function pick([x, y]) {
   // four of them and working out which four is a rule — so this is a lookup
   // and not a reading of the board.
   if (state.pending) {
-    const found = (state.pending.answers || []).find((a) =>
+    const found = (state.pending.answers || []).filter((a) =>
       (a.squares || []).some((s) => s[0] === x && s[1] === y),
     );
-    if (found) answer(state.pending.chooser, found.index);
+    if (found.length > 1) say("More than one is on that square. Pick by name.", "warn");
+    else if (found.length) answer(state.pending.chooser, found[0].index);
     else say("Nothing to choose on that square.", "warn");
     return;
   }

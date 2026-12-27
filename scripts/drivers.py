@@ -105580,7 +105580,7 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
     from combat_engine.api import render
     from combat_engine.api.seat import Seat
     from combat_engine.api.session import Question, Session
-    from combat_engine.engine.components import Side, Team
+    from combat_engine.engine.components import Position, Side, Size, Team
     from combat_engine.story.seat import Tally, Way
 
     fight = Session.create(seed=3, level=1, pcs=["fighter", "cleric", "rogue", "wizard"])
@@ -105613,6 +105613,19 @@ def a_thrown_thing_says_whom_it_strikes(out: Result) -> None:
              "the page names whom it would strike, friends first", both)
     out.that("your friends" not in said(tuple(foes)) and "strikes" not in none,
              "and names no friend when none is in the way", f"{said(tuple(foes))} / {none}")
+
+    # Asked for one of them, whoever is named can be found and pressed where they stand.
+    big = foes[1]
+    fight.world.need(big, Position).size = Size.LARGE
+    fight.gate.question = Question("choose", sides[True][0], "Who?", [*foes, friend])
+    who = render.pending(fight)
+    fight.gate.question = None
+    assert who is not None
+    out.that([(a.actor, [tuple(sq) for sq in a.squares]) for a in who.answers]
+             == [(fight.wire.id(e), render.squares_of(fight, e)) for e in (*foes, friend)]
+             and len(who.answers[1].squares) == 4,
+             "each creature that may be picked comes with every square it fills",
+             str(who.answers))
 
     # What it costs is on each button. The question above them must not say otherwise.
     asked: list[Any] = []

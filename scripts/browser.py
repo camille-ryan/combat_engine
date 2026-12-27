@@ -5267,6 +5267,7 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     _check_changes_sides(page, check, served)
     _check_plain_words(page, check, served)
     _check_shown(page, check, served)
+    _check_who(page, check, served)
     _check_bar_waits(page, check, served)
     page.locator("#show-list").check()
     _set_freeform(page, True)
@@ -5510,6 +5511,59 @@ def _check_shown(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
                and heard and not sent,
                "pointing at an answer lights whom it strikes, and clicking them is no answer",
                f"{before} {during} {lit.count()} {heard} {sent}")
+
+
+def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """Asked which creature, a player may press its name or the creature, on either board.
+    #2367."""
+    foes: list[dict] = []
+
+    def asks(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        foes[:] = [a for a in now["actors"] if a["side"] != "pc"][:2]
+        now["pending"] = {"kind": "choose", "chooser": now["current"], "prompt": "Who?",
+                          "default": 0, "answers": [
+                              {"index": i, "label": foe["label"], "squares": foe["squares"],
+                               "actor": foe["id"], "shows": []} for i, foe in enumerate(foes)]}
+        route.fulfill(response=answer, json=now)
+
+    sent: list[dict] = []
+
+    def heard(route) -> None:  # noqa: ANN001
+        sent.append(route.request.post_data_json)
+        route.abort()
+
+    makes, says = re.compile(r"/api/encounter$"), re.compile(r"/decide$")
+    ways, lit = page.locator("#bar .bar-choice"), page.locator("#highlights .hl-affected")
+    page.route(says, heard)
+    try:
+        for table in (True, False):
+            where = "the table" if table else "the flat board"
+            page.locator("#tabletop").set_checked(table)
+            page.route(makes, asks)
+            _restart(page, START_SEED, served)
+            page.unroute(makes)
+            rows = ways if table else page.locator("#actions .pending-answer")
+            _became(page, lambda rows=rows: rows.count() == 2 and rows.first.is_enabled())
+            rows.nth(1).dispatch_event("mouseenter")
+            during = lit.count()
+            rows.nth(1).dispatch_event("mouseleave")
+            check.that([during, lit.count()] == [len(foes[1]["squares"]), 0],
+                       f"on {where} pointing at a name lights whoever has it",
+                       f"{during} {lit.count()}")
+            sent.clear()
+            if table:
+                if spot := _point_until(page, {f"{x},{y}" for x, y in foes[1]["squares"]}):
+                    page.mouse.click(spot[0], spot[1])
+            else:
+                page.locator(f'#board .token[data-actor="{foes[1]["id"]}"]').click(force=True)
+            _became(page, lambda: bool(sent), 5000)
+            check.that([s["answer_index"] for s in sent] == [1],
+                       f"and on {where} pressing the creature picks it", f"{sent}")
+    finally:
+        page.unroute(says)
+        page.locator("#tabletop").set_checked(True)
 
 
 def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001

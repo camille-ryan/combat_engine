@@ -1618,9 +1618,9 @@ def pending(session: Session) -> dto.PendingDTO | None:
             word = _weapon_word(session, q.chooser, option)
             answers.append(dto.PendingAnswerDTO(index=i, label=word[:1].upper() + word[1:]))
         elif isinstance(option, int) and not isinstance(option, bool) and q.kind != "amount":
-            answers.append(
-                dto.PendingAnswerDTO(index=i, label=_name(session, option), actor=wire.id(option))
-            )
+            answers.append(dto.PendingAnswerDTO(
+                index=i, label=_name(session, option), actor=wire.id(option),
+                squares=squares_of(session, option)))
         elif isinstance(option, tuple) and len(option) == 2:
             answers.append(
                 dto.PendingAnswerDTO(index=i, label=f"{option}", squares=[option])
