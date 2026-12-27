@@ -82,6 +82,7 @@ from . import (
     bands_of,
     cure,
     field_encounter,
+    gloss,
     harvest,
     hearsay,
     journey,
@@ -4325,6 +4326,9 @@ def _hold(campaign: Campaign, slot: int, ref: str, level: int) -> str:
     if ref == cure.RITUAL:
         return (", and packs it away. It can rid one hero of a disease, for "
                 f"{cure.price()} gold.")
+    if ref == gloss.RITUAL:
+        return (", and packs it away. It lets one hero read any one language for a day, "
+                f"for {gloss.price()} gold.")
     if not wear.gain(sheet, ref, wear.plus_at(ref, level)):
         return ", and packs it away. It is not in use."
     if campaign.controls(slot) == "human":
@@ -4720,7 +4724,8 @@ def _in_words(campaign: Campaign, scene: Scene, step: Step,
     who = [campaign.persona(slot).name or sheet.cls.title()
            for slot, sheet in enumerate(campaign.party.sheets)
            if (slots is None or slot in slots) and not (sheet.hp is not None and sheet.hp <= 0)
-           and tongue.language in sheet.speaks]
+           and (tongue.language in sheet.speaks
+                or gloss.understands(campaign, slot, tongue.language))]
     if who:
         step.say(f"  {', '.join(who)} {'know' if len(who) > 1 else 'knows'} "
                  f"{tongue.language.title()}:", "roll")
@@ -6009,6 +6014,7 @@ def _dealers(campaign: Campaign, module: Module, made: Step) -> None:
     sale.sell_spare(campaign, module, say)
     made.lines += cure.by_themselves(campaign, module)
     shop.by_themselves(campaign, module, say)
+    made.lines += gloss.by_themselves(campaign, module)
 
 
 def step(

@@ -262,6 +262,9 @@ class Sheet:
     #: The languages picked where a page leaves a choice, each as
     #: `<where it is from>:<language>`. `speaks` is all of them. #2176.
     languages: list[str] = field(default_factory=list)
+    #: Rituals bought as a book, by ref, and `Campaign.rests` on that day: a night of
+    #: study comes first. Only `gloss.RITUAL` so far. #1761.
+    rituals: dict[str, int] = field(default_factory=dict)
     #: The abilities the player raised at levels 4 and 8, two for each. Empty is
     #: the dealer's pick. #1951.
     rises: list[str] = field(default_factory=list)
