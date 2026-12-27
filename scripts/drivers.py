@@ -108035,6 +108035,118 @@ def wire_session() -> Any:
     return Session.create(seed=3, level=1, pcs=["fighter", "cleric"])
 
 
+def a_fight_opens_where_it_began(out: Result) -> None:
+    """A new fight is given to the page as it was before anybody's turn, once, and keeping
+    that board changes nothing in the fight. #2384."""
+    import json
+    import tempfile
+    from unittest.mock import patch
+
+    from combat_engine.api import app as wire_app
+    from combat_engine.api import seat as seat_mod
+    from combat_engine.api import session as session_mod
+    from combat_engine.api import story as wire
+    from combat_engine.engine.components import Health, Side, Team
+    from combat_engine.engine.events import TurnEnd
+    from combat_engine.engine.query import squares as occupies
+
+    Session = session_mod.Session
+
+    def stands(of: Any) -> dict:
+        """Where everybody is and what they have left."""
+        return {of.wire.id(eid): (sorted(occupies(of.world, eid)), health.hp)
+                for eid, health in of.world.each(Health) if of.wire.id(eid)}
+
+    def drawn(board: Any) -> dict:
+        return {a.id: (sorted(map(tuple, a.squares)), a.hp) for a in board.actors}
+
+    def quiet(board: Any) -> bool:
+        """Nothing to press while the others are acted out."""
+        return not (board.awaiting_input or board.options or board.pending)
+
+    others_first, hero_first = 0, 0
+    wrong, moved, kept, reads = [], [], [], []
+    for seed in range(1, 9):
+        before: dict = {}
+        fight = Session.create(seed=seed, level=1,
+                               on_fielded=lambda s, to=before: to.update(stands(s)))
+        first = fight.world.need(fight.encounter.order[0], Side).team is Team.PC
+        first_board = fight.opening
+        with patch.object(Session, "look", lambda self: None):
+            plain = Session.create(seed=seed, level=1)
+        if [repr(e) for e in fight.world.bus.log] != [repr(e) for e in plain.world.bus.log]:
+            moved.append(seed)
+        if first:
+            hero_first += 1
+            if first_board is not None:
+                wrong.append((seed, "kept for nothing"))
+            continue
+        others_first += 1
+        if first_board is None:
+            wrong.append((seed, "not kept"))
+            continue
+        if not quiet(first_board) or drawn(first_board) != before \
+                or first_board.current != fight.wire.id(fight.encounter.order[0]) \
+                or any(isinstance(e, TurnEnd) for e in fight.world.bus.log[:first_board.seq]):
+            wrong.append((seed, "not as it began"))
+        if drawn(first_board) != drawn(wire_app.render.state(fight)):
+            kept.append(seed)
+        with patch.dict(session_mod.SESSIONS, {fight.id: fight}):
+            now = wire_app.render.state(fight).seq
+            got = [wire_app.open_encounter(fight.id).seq for _ in range(2)]
+            reads.append(got == [first_board.seq, now] and first_board.seq < now)
+            fight.opening = first_board
+            wire_app.end_turn(fight.id)
+            reads.append(wire_app.open_encounter(fight.id).seq == len(fight.world.bus.log))
+    out.that(others_first > 1 and hero_first > 0 and not wrong,
+             "each stands where they were put, at full, and nothing can be pressed",
+             f"{others_first} {hero_first} {wrong}")
+    out.that(bool(kept), "and by the player's turn that has changed, or this shows nothing",
+             str(kept))
+    out.that(not moved, "keeping it changes no event of the fight", str(moved))
+    out.that(all(reads), "it is given once, and never when the player has moved", str(reads))
+
+    raw = {"id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+        {"id": "a", "kind": "combat", "name": "The yard", "exits": ["b"],
+         "foes": [{"count": 5, "name": "the ash ghouls", "rank": "standard"}]},
+        {"id": "b", "kind": "roleplay", "exits": []}]}
+
+    def played(seed: int) -> tuple[Any, list[str]]:
+        """A story's fight, up to the player's first move."""
+        story = wire.start(str(path), seed=seed, scripted=True, fights=True)
+        wire.advance(story)
+        asked = story.gate.question
+        assert asked is not None and asked.kind == "fight"
+        fight = session_mod.SESSIONS[asked.options[0]["id"]]
+        fight.settled()
+        return fight, [repr(e) for e in fight.world.bus.log]
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), \
+            patch.dict(session_mod.SESSIONS), patch.object(wire, "keep", lambda _story: None):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps(raw))
+        good, ran = [], 0
+        for seed in range(1, 6):
+            fight, log = played(seed)
+            with patch.object(seat_mod.StoryFight, "look", lambda self: None):
+                same = played(seed)[1] == log
+            board = fight.opening
+            now = wire_app.render.state(fight)
+            if board is None:
+                good.append(same and now.current == fight.wire.id(fight.encounter.order[0]))
+                continue
+            ran += 1
+            names = {a.id: a.label for a in now.actors}
+            good.append(same and quiet(board) and board.run is None and board.seq < now.seq
+                        and not any(isinstance(e, TurnEnd)
+                                    for e in fight.world.bus.log[:board.seq])
+                        and all(a.hp == a.hp_max and names[a.id] == a.label
+                                for a in board.actors)
+                        and wire_app.open_encounter(fight.id).seq == board.seq)
+        out.that(ran > 1 and all(good),
+                 "a story's fight opens the same way, with the story's names", f"{ran} {good}")
+
+
 def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     """A story's fight asks the player for their own hero and nobody else, and is
     otherwise the fight it was. #2161.
@@ -204615,6 +204727,10 @@ DRIVERS = {
     "run_button": (
         the_fight_page_has_a_way_to_run,
         "a player runs from a story's fight, on its page (#2245)",
+    ),
+    "fight_opens": (
+        a_fight_opens_where_it_began,
+        "a fight opens on the board as it began, for the page to play from (#2384)",
     ),
     "own_fight": (
         a_player_plays_their_own_hero_in_a_story,

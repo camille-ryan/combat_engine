@@ -354,6 +354,7 @@ class Session:
             encounter.start()
         finally:
             session._setting_up = False
+        session.look()
         session._run_monsters()
         return session
 
@@ -558,6 +559,16 @@ class Session:
             self.encounter.advance()
         finally:
             self._theirs = False
+
+    #: The board as the fight began, before anybody's turn, for the page to play from. Only
+    #: until the player has moved or a page has had it: a reload goes to where it stands. #2384.
+    opening: Any = None
+
+    def look(self) -> None:
+        """Keep the board as it stands now, unless the player has the first turn."""
+        from .render import state
+
+        self.opening = None if self.awaiting else state(self)
 
     def _run_monsters(self) -> None:
         """Play every non-character turn until it is a character's move again."""

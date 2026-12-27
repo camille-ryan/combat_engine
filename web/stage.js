@@ -138,5 +138,6 @@ export function createStage({ onSwitch, onPoint, onPick, onLook = () => {}, onFa
     }
   });
   box.checked = wanted();
-  if (box.checked) use(true);
+  // Kept when the table is there, or is not to be.
+  return box.checked ? use(true) : Promise.resolve();
 }

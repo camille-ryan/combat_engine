@@ -305,6 +305,7 @@ def main() -> int:
         _check_hero(server.base, browser, check)
         _check_languages(server.base, browser, check)
         _check_full_bars(server.base, browser, check)
+        _check_from_start(server.base, browser, check)
 
         _check_swing_doors(browser, check)
         _check_inn(server.base, browser, check)
@@ -4427,6 +4428,8 @@ AURA_SEED = 7
 #: any change to chargen or the dealer deals them a different fight. Pick another then;
 #: do not leave the skip standing.
 START_SEED = 4
+#: Here some creatures go before the first hero.
+OTHERS_FIRST_SEED = 3
 
 # An uncommon belt, worth 900 gold to a dealer.
 RARE = "i2659"
@@ -5331,6 +5334,68 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
             prompt: "Attack?", answers: [{ label: "Yes" }, { label: "No" }] } });
         return [...box.children].map(n => n.className); }""")
     check.that(drawn == ["bar-choices"], "under a question there is no empty box", str(drawn))
+
+
+def _check_from_start(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A new fight is played from its start; one opened again is where it stands. #2384."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.add_init_script("localStorage.setItem('dnd4e.speed', 'normal')")
+    now = page.request.post(f"{base}/api/encounter", data={"seed": OTHERS_FIRST_SEED}).json()
+    squares = {a["id"]: a["square"] for a in now["actors"]}
+    first: list[dict] = []
+    page.on("response", lambda r: first.append(r.json()) if r.url.endswith("/open") else None)
+    turn, skip = page.locator("#turn"), page.locator("#skip-ahead")
+    told = page.locator("#log .narration")
+    ends = page.locator("#bar .bar-end:enabled")
+    where = f"{base}/index.html?fight={now['id']}&story=none"
+    # A busy server is slow to tell the fight, and the board may not run ahead of it.
+    slow = re.compile(r"/events\?")
+
+    def late(route) -> None:  # noqa: ANN001
+        time.sleep(2.5)
+        route.continue_()
+
+    page.route(slow, late)
+    page.goto(where)
+    began = _became(page, lambda: bool(first) and skip.is_visible(), 30000) and not told.count()
+    page.unroute(slow)
+    acts, early = "is acting" in turn.inner_text(), ends.count()
+    if not first or first[0]["seq"] >= now["seq"]:
+        check.skip("a fight is played from its start", "nobody goes before the heroes")
+        page.close()
+        return
+    check.that(began and acts and early == 0,
+               "a new fight opens on somebody else's turn, with nothing to press",
+               f"{turn.inner_text()} {early}")
+    seen: set[str] = set()
+
+    def ours() -> bool:
+        seen.add(turn.inner_text())
+        return turn.inner_text().startswith("Your turn")
+
+    came = _became(page, ours, 90000)
+    others = [a for a in first[0]["actors"] if a["square"] != squares[a["id"]]]
+    acting = [w for w in seen if "is acting" in w]
+    check.that(came and told.count() > 2 and len(acting) > 1 and bool(others)
+               and ends.count() == 1 and skip.is_hidden(),
+               "the others' turns are acted out, and then it is the player's",
+               f"{came} {told.count()} {seen} {len(others)}")
+    page.goto(where)
+    check.that(_became(page, lambda: turn.inner_text().startswith("Your turn"), 20000)
+               and first[1]["seq"] == now["seq"] and skip.is_hidden(),
+               "opened again, it is where it stands", turn.inner_text())
+
+    # The way the page itself begins one, and the button that hurries it.
+    page.route(re.compile(r"/api/encounter$"), lambda r: r.continue_(
+        post_data=json.dumps({"seed": OTHERS_FIRST_SEED})))
+    page.goto(base)
+    began = _became(page, lambda: len(first) == 3 and skip.is_visible(), 30000)
+    acts = "is acting" in turn.inner_text()
+    skip.click()
+    check.that(began and acts
+               and _became(page, lambda: turn.inner_text().startswith("Your turn"), 1500),
+               "one press goes on to the player's turn", turn.inner_text())
+    page.close()
 
 
 def _check_bar_waits(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001

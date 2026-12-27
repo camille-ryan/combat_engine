@@ -125,7 +125,8 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
     session.wire.refresh(session.world)
     world, wire = session.world, session.wire
     actor = session.current
-    options = session.options()
+    # On a creature's turn these would be what it may do, which is nobody's to press.
+    options = session.options() if session.awaiting else []
 
     return dto.EncounterStateDTO(
         id=session.id,
