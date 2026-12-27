@@ -851,6 +851,9 @@ class HeroDraftDTO(BaseModel):
     gains: list[GainDTO] = Field(default_factory=list)
     #: Picks an earlier answer made impossible, as the page should say them.
     undone: list[str] = Field(default_factory=list)
+    #: Every skill, this hero's number beside the best of the party they join, as
+    #: `skilled.beside` tells it. Empty with no party. #2403.
+    skills: list[dict[str, Any]] = Field(default_factory=list)
     #: What the player should know before saving: a picked power that will not work.
     warnings: list[str] = Field(default_factory=list)
     #: Names that would suit, for a player who wants one.

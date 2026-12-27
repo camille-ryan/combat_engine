@@ -2335,6 +2335,8 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.wait_for_selector(".pick", timeout=30000)
     page.locator(".pick[data-ref=ranger]").click()
     page.wait_for_function("!document.body.classList.contains('busy')")
+    check.that(not page.locator("#skills").is_visible(),
+               "a hero with nobody beside them gets no list of the party's skills")
     page.click("#rest")
     page.fill("#hero-name", "Wren")
     page.click("#next")
@@ -2402,13 +2404,31 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that(f"Ask {asked} to join you" in buttons()
                and page.locator(".hero b").all_inner_texts() == who[:2],
                "somebody sent away is gone, and can be asked again", str(buttons()))
+    page.locator("#skills-sum").click()
+
+    def skill(name: str) -> str:
+        return page.locator(f"#skills-list .skill[data-skill={name}]").inner_text()
+
+    offer = page.locator(".choice-button", has_text=f"Ask {asked}").inner_text()
+    better = re.findall(r"([A-Z]\w+) (\+\d+) \((\d+) better\)", offer)
+    before_them = {s.lower(): skill(s.lower()) for s, _, _ in better}
+    short = page.locator("#skills-list .skill:has(.skill-gap)").count()
     press(f"Ask {asked}")
     page.wait_for_function("document.querySelectorAll('.hero').length === 3")
     buttons()
+    grew = {s: (int(n), int(by), int(re.search(r"[+\u2212]\d+", before_them[s.lower()])[0]
+                                     .replace("\u2212", "-")), skill(s.lower()))
+            for s, n, by in better}
+    check.that(bool(grew) and all(n - by == was and f"{asked} +{n}" in now
+                                  for n, by, was, now in grew.values()),
+               "each companion says what they raise and by how much, and it comes true", str(grew))
+    check.that(0 < page.locator("#skills-list .skill:has(.skill-gap)").count() < short,
+               "what nobody is trained in stands out, and gets less as they join", str(short))
     press("Set out")
     page.wait_for_selector("#advance:visible")
     check.that("You set out" in told() and page.locator(".choice-button:visible").count() == 0,
                "and setting out ends the evening")
+    check.that(not page.locator("#skills").is_visible(), "and puts the list of skills away")
     before = len(told())
     page.click("#advance")
     page.wait_for_selector("#speech:visible", timeout=30000)
@@ -2536,6 +2556,21 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and page.locator(".pick[aria-pressed=true]").count() == 0
                and page.locator(".pick .pick-tag").count() == 2,
                "abilities start unpicked, with two suggested")
+    def numbers() -> dict[str, int]:
+        return {r.get_attribute("data-skill"): int(re.search(
+            r"This hero ([+\u2212]\d+)", r.inner_text())[1].replace("\u2212", "-"))
+            for r in page.locator("#skills-list .skill").all()}
+
+    # Dexterity is odd here, so one more point of it shows.
+    was = numbers()
+    pick("dex")
+    now = numbers()
+    pick("dex")
+    check.that(len(was) > 15 and page.locator("#skills").is_visible()
+               and {s for s in was if now[s] == was[s] + 1} == {"acrobatics", "stealth", "thievery"}
+               and numbers() == was,
+               "their skills are listed beside the party's, and follow each choice",
+               f"{was} {now}")
     pick("con")
     pick("wis")
     check.that(page.locator(".pick[data-ref=str]").get_attribute("aria-disabled") == "true"

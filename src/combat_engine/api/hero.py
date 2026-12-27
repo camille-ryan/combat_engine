@@ -33,6 +33,7 @@ from combat_engine.story import save as saves
 from . import dto, hero_gear, hero_names, starting
 from . import looks as looks_mode
 from .mini import HEAD_OF, mini
+from .skilled import beside
 from .wire import Wire, names_enabled
 
 #: The steps in the order a player takes them, with the questions each one holds.
@@ -1109,7 +1110,11 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     # Only what is picked or given: a suggestion is not a training yet.
     unpicked = {q.options[took].ref for slot, q, took, _ in asked.slots
                 if q.key == "skill" and slot not in settled}
-    hero.skills = [_title(s) for s in sorted(sheet.skills) if s not in unpicked]
+    trained_in = [s for s in sheet.skills if s not in unpicked]
+    hero.skills = [_title(s) for s in sorted(trained_in)]
+    skills = beside(party, taken, replace(
+        sheet, skills=trained_in, race=sheet.race if chosen else chargen.NO_RACE)) if any(
+            not s.down for s in party.sheets) else []
     hero.unpicked = len(unpicked)
     if chosen:
         # A feat or theme only suggested gives nothing yet.
@@ -1195,7 +1200,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     return dto.HeroDraftDTO(
         steps=steps, hero=hero, level=level,
         names=hero_names.names_for(sheet.race if chosen else "", set(taken), seed),
-        answers=standing, warnings=warnings,
+        answers=standing, warnings=warnings, skills=skills,
         undone=[_said(slot, ref, wire) for slot, ref in answers.items()
                 if slot not in standing],
     )
@@ -1221,8 +1226,21 @@ def grown(sheet: Sheet, seed: int, answers: dict[str, str]) -> tuple[Sheet, _Ask
     return after, asked
 
 
-def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> dto.HeroDraftDTO:
-    """What a new level gives this hero, and what is left to the player. #1951."""
+def _sure_of(after: Sheet, open_: dict[str, str], questions: dict[str, maker.Question]) -> Sheet:
+    """Without the skills and feats that are only suggested so far."""
+    unsure = {key: {ref for slot, ref in open_.items() if questions[slot].key == key}
+              for key in ("skill", "feat")}
+    return replace(after, skills=[s for s in after.skills if s not in unsure["skill"]],
+                   feats=[f for f in after.feats if f not in unsure["feat"]])
+
+
+def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str],
+                party: Party | None = None, names: tuple[str, ...] = (),
+                place: int = 0) -> dto.HeroDraftDTO:
+    """What a new level gives this hero, and what is left to the player. #1951.
+
+    `party` is who they are in, at `place`, for the list of skills. #2403.
+    """
     after, asked = grown(sheet, seed, answers)
     wire = Wire(show_names=names_enabled())
     was, (hero, gear) = _hero(sheet, wire)[0], _hero(after, wire)
@@ -1304,6 +1322,9 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
     return dto.HeroDraftDTO(
         steps=steps, hero=hero, level=after.level, rising=True, before=was.numbers,
         gains=gains, answers=standing, warnings=warnings,
+        skills=beside(replace(party, sheets=[
+            *party.sheets[:place], sheet, *party.sheets[place + 1:]]), names,
+            _sure_of(after, open_, questions), place) if party else [],
         undone=[_said(slot, ref, wire) for slot, ref in answers.items()
                 if slot not in standing])
 

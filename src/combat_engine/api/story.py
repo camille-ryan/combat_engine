@@ -83,7 +83,7 @@ from . import hero_names, naming, warming, whose
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
-from .skilled import Skilled, spent
+from .skilled import Skilled, beside, spent
 from .wire import names_enabled, printed_name, printed_rules
 
 
@@ -359,8 +359,13 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
     def answer(question: maker.Question) -> int:
         # A list of peoples with their names off would be fifty of the same line.
         bare = question.key == "people" and not names_enabled()
+        names = [campaign.persona(i).name for i in range(len(sheets))]
+        story.skills = Skilled(campaign.party, names).gaps()
         shown = [{"ref": o.ref, "text": o.ref if bare else _unnamed(o.why),
                   "key": question.key,
+                  "skills": [] if o.sheet is None else
+                            [{"ref": row["ref"], "bonus": row["you"], "up": row["up"]}
+                             for row in beside(campaign.party, names, o.sheet) if row["up"]],
                   "mini": face(o.sheet).model_dump() if o.sheet is not None else None}
                  for o in question.options]
         keep(story)
@@ -395,7 +400,7 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         role=roles["match"] if roles else None,
         names_for=lambda race, taken: hero_names.names_for(race, taken, campaign.seed))
     # Nobody at all is a player who backed out of making the first hero.
-    story.gathering, story.told = not sheets, 0
+    story.gathering, story.told, story.skills = not sheets, 0, []
     keep(story)
 
 

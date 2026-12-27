@@ -2272,6 +2272,11 @@ body.tabletop:not(.replay-page) .table-stage {
 .skill { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.7rem; font: inherit; text-align: left; color: #2c241d; background: #f1e7d3; border: 0; border-radius: 6px; }
 .skill span { font-size: 0.88rem; }
 .skill[aria-disabled="false"] { cursor: pointer; }
+.skill:has(.skill-gap) { box-shadow: inset 5px 0 0 #c8553d; }
+.skill-gap { font-size: 0.85rem; font-weight: 700; color: #a03a24; }
+.skill-up { font-size: 0.85rem; font-weight: 700; color: #3f6327; }
+#hero .skills { margin: 0.8rem 0 0; padding: 0; background: none; }
+#hero .skills #skills-list { grid-template-columns: 1fr; }
 .skill-used { color: #55493d; background: #cfc6b8; }
 .skill-used b { text-decoration: line-through; }
 .choice-button { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem 0.8rem; font: inherit; font-size: 0.9rem; text-align: left; color: var(--card-ink); background: var(--card); border: 4px solid transparent; border-radius: 8px; cursor: pointer; }

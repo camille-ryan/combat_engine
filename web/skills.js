@@ -5,7 +5,9 @@ import { hideCard, showCardAbove } from "./card.js";
 import { div } from "./dom.js";
 
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
-const signed = (n) => `${n < 0 ? "\u2212" : "+"}${Math.abs(n)}`;
+export const signed = (n) => `${n < 0 ? "\u2212" : "+"}${Math.abs(n)}`;
+
+const names = (some) => some.map((one) => one.who).join(" and ");
 
 /** Everybody's score, and why one of them can't use it now. */
 function everybody(row) {
@@ -13,8 +15,17 @@ function everybody(row) {
   const head = div("card-head");
   head.append(div("card-name", capital(row.ref)));
   card.append(head);
-  for (const { who, bonus, why } of row.each) card.append(div("", `${who} ${signed(bonus)}${why ? `. ${why}` : ""}`));
+  for (const { who, bonus, why } of row.each) card.append(div("", `${capital(who)} ${signed(bonus)}${why ? `. ${why}` : ""}`));
+  if (row.untrained) card.append(div("card-reason", "Nobody is trained in it."));
   return card;
+}
+
+/** What a row says under the skill's name. `you` is the hero being made or gaining a level. */
+function says(row) {
+  if (row.why) return row.why;
+  const best = row.best.length ? `${names(row.best)} ${signed(row.best[0].bonus)}` : "";
+  if (row.you === undefined) return best || "nobody";
+  return [`This hero ${signed(row.you)}`, best].filter(Boolean).join(", ");
 }
 
 /** Draw `rows` into `box`. `pick(row)` is a press on one that is still open. */
@@ -28,10 +39,11 @@ export function drawSkillList(box, rows, pick = null) {
     el.dataset.skill = row.ref;
     const name = document.createElement("b");
     name.textContent = capital(row.ref);
-    const says = document.createElement("span");
-    says.textContent = row.why || (row.best.length
-      ? `${row.best.map((one) => one.who).join(" and ")} ${signed(row.best[0].bonus)}` : "nobody");
-    el.append(name, says);
+    const what = document.createElement("span");
+    what.textContent = says(row);
+    el.append(name, what);
+    if (row.untrained) el.append(div("skill-gap", "Nobody is trained"));
+    if (row.up) el.append(div("skill-up", `\u25b2 ${row.up} better for the party`));
     const show = () => showCardAbove(everybody(row), el);
     el.addEventListener("pointerenter", show);
     el.addEventListener("pointerleave", hideCard);

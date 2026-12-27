@@ -29,7 +29,7 @@ import { drawHands, WHO, whoSays } from "./hands.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
-import { drawSkillList } from "./skills.js";
+import { drawSkillList, signed } from "./skills.js";
 
 const POLL_MS = 700;
 
@@ -220,6 +220,15 @@ function heroChip(hero, gear, leave) {
   return chip;
 }
 
+/** What somebody would be better at than anyone in the party, most of all first. #2403. */
+function helpsWith(skills) {
+  const most = [...skills].sort((a, b) => b.up - a.up);
+  if (!most.length) return "";
+  const said = most.slice(0, 4).map((s) => `${capital(s.ref)} ${signed(s.bonus)} (${s.up} better)`);
+  const more = most.length - said.length;
+  return `Raises your party in ${said.join(", ")}${more ? `, and ${more} more` : ""}.`;
+}
+
 /** A question answered with a button: who comes along, or a hero to make. */
 function drawChoices(asked) {
   const hero = asked && asked.kind === "hero";
@@ -328,7 +337,7 @@ function drawChoices(asked) {
       // "NAME, a such-and-such: what they do". The name is on the button already.
       const about = o.text.replace(`${person}, `, "");
       return button(person ? `Ask ${person} to join you` : INN[o.ref] || o.ref,
-        person ? about[0].toUpperCase() + about.slice(1) : o.ref === "set out" ? o.text[0].toUpperCase() + o.text.slice(1) : "",
+        person ? [`${capital(about)}.`.replace(/([.!?])\.$/, "$1"), helpsWith(o.skills)].filter(Boolean).join(" ") : o.ref === "set out" ? o.text[0].toUpperCase() + o.text.slice(1) : "",
         () => answer({ pick: i }), o.mini);
     }).filter(Boolean)));
 }

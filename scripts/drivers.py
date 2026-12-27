@@ -108102,6 +108102,75 @@ def a_turn_can_make_a_power_ready(out: Result) -> None:
              str({r: after[r] for r in own}))
 
 
+def a_hero_is_measured_beside_the_party(out: Result) -> None:
+    """A hero being made, or gaining a level, is shown their number in each skill beside the
+    best of the others, how much better the party gets, and what nobody is trained in. #2403."""
+    from dataclasses import replace
+
+    from combat_engine.api import hero
+    from combat_engine.api.skilled import Skilled
+    from combat_engine.engine.skills import SKILLS
+    from combat_engine.story import Party
+    from combat_engine.story import table as tbl
+
+    party = Party.of(level=1, seed=7)
+    names = tuple(f"hero {i}" for i in range(len(party.sheets)))
+    at = len(names)
+
+    def best(sheets: list[Any], skill: str, but: int = -1) -> int:
+        table = tbl.lay(Party(sheets))
+        return max(table.modifier(i, skill) for i in range(len(sheets)) if i != but)
+
+    def rows(answers: dict[str, str], among: Party) -> dict[str, dict]:
+        return {r["ref"]: r for r in hero.draft(1, 3, "", answers, among, names).skills}
+
+    # It helps those beside it, so the others are better with it there.
+    picks = {"class:0": "wizard", "race:0": "r6"}
+    sheet = hero._run(1, 3, party, picks)[0]
+    settled = replace(sheet, skills=["arcana"])
+    now, sheets = rows(picks, party), [*party.sheets, settled]
+    whole = tbl.lay(Party(sheets))
+    out.that(sorted(now) == sorted(SKILLS)
+             and all(r["you"] == whole.modifier(at, s) for s, r in now.items()),
+             "every skill has the number this hero would roll with",
+             str({s: r["you"] for s, r in now.items()}))
+    out.that(all(r["best"][0]["bonus"] == best(sheets, s, at)
+                 and all(b["who"] in names for b in r["best"]) for s, r in now.items()),
+             "and the best of the others beside it, never the hero themselves")
+    up = {s: max(0, best(sheets, s) - best(party.sheets, s)) for s in SKILLS}
+    out.that({s: r["up"] for s, r in now.items()} == up and 0 in up.values()
+             and up["diplomacy"] > 0 and now["diplomacy"]["you"]
+             < now["diplomacy"]["best"][0]["bonus"],
+             "with how much the party gains, from what the hero does for the others too", str(up))
+    trained = {s for one in sheets for s in one.skills}
+    out.that({s for s, r in now.items() if r["untrained"]} == set(SKILLS) - trained != set(),
+             "what nobody is trained in is marked", str(sorted(set(SKILLS) - trained)))
+
+    more = rows(picks | {"skill:0": "history"}, party)["history"]
+    out.that(more["you"] == now["history"]["you"] + 5 and not more["untrained"],
+             "a training counts once it is picked, and not while it is only suggested",
+             f"{now['history']} {more}")
+    gone = Party([replace(s, hp=-99, max_hp=20) for s in party.sheets])
+    out.that(all(s.down for s in gone.sheets) and rows(picks, Party()) == rows(picks, gone) == {},
+             "a hero who joins nobody gets no list")
+
+    was = party.sheets[0]
+    up_to = hero.level_draft(was, "hero 0", 3, {}, party, names, 0)
+    after = hero._sure_of(hero.grown(was, 3, {})[0], {}, {})
+    risen = tbl.lay(Party([after, *party.sheets[1:]]))
+    grew = {r["ref"]: r for r in up_to.skills}
+    out.that(all(r["you"] == risen.modifier(0, s) and all(b["slot"] for b in r["best"])
+                 and r["up"] == max(0, max(risen.modifier(i, s) for i in range(at))
+                                    - best(party.sheets, s)) for s, r in grew.items())
+             and any(r["up"] for r in grew.values()),
+             "one who gains a level is beside the rest of the party, and measured from before",
+             str({s: (r["you"], r["up"]) for s, r in grew.items()}))
+    alone = {r["ref"]: r for r in Skilled(party, list(names)).gaps()}
+    out.that({s for s, r in alone.items() if r["untrained"]}
+             == set(SKILLS) - {s for one in party.sheets for s in one.skills},
+             "and the inn marks what the party still lacks")
+
+
 def a_given_action_says_whose_it_is(out: Result) -> None:
     """An action a power gives while it lasts has that power's name on it, and its card says
     what the power's card says of it. With names off it says neither. #2387."""
@@ -166915,7 +166984,9 @@ def a_storys_model_is_loaded_early(out: Result) -> None:
         out.that(settled(lambda: wire_app.read_story(ident)["waking"])
                  and time.monotonic() - began < 8,
                  "the page is told it is loading, and nobody waits for that")
-        out.that(len(asked) == 1, "one load, for three asks and three jobs with one model",
+        # It says so before the first has reached the host.
+        out.that(settled(lambda: bool(asked)) and len(asked) == 1,
+                 "one load, for three asks and three jobs with one model",
                  str(asked))
         out.that(not wire_app.read_story(quiet)["waking"],
                  "a story with no model has nothing to wait for")
@@ -206384,6 +206455,10 @@ DRIVERS = {
     "own_doing": (
         a_turn_can_make_a_power_ready,
         "a power this turn can make ready stays on the bar (#2378)",
+    ),
+    "skills_beside": (
+        a_hero_is_measured_beside_the_party,
+        "a new hero's skills are shown beside the party's best (#2403)",
     ),
     "given_action": (
         a_given_action_says_whose_it_is,

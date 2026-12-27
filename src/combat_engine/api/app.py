@@ -1313,7 +1313,9 @@ def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
             campaign = _story(body.story).campaign
             return hero_mode.level_draft(
                 campaign.party.sheets[slot].before, campaign.persona(slot).name,
-                campaign.seed, body.answers)
+                campaign.seed, body.answers, campaign.party,
+                tuple(campaign.persona(i).name for i in range(len(campaign.party.sheets))),
+                slot)
         made, level = _awaited(body.story)
         return hero_mode.draft(level, body.seed, "", body.answers, made.campaign.party,
                                tuple(p.name for p in made.campaign.personas))

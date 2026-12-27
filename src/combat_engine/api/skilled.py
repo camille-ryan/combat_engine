@@ -10,11 +10,13 @@ that it is. #2376.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
+from combat_engine.engine.components import Skills
 from combat_engine.engine.skills import SKILLS
-from combat_engine.story import Party
+from combat_engine.story import Party, Sheet
 from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import table as table_mod
 
@@ -22,6 +24,10 @@ from combat_engine.story import table as table_mod
 Shut = Callable[[int, str], str]
 
 TRIED = "Tried it once already."
+
+
+def _at_ease(_slot: int, _skill: str) -> str:
+    return ""
 
 
 def spent(run: challenge_mod.Running) -> Shut:
@@ -46,21 +52,32 @@ class Skilled:
         self._party, self._names = party, names
         self._table: table_mod.Table | None = None
 
-    def _scores(self, skill: str) -> dict[int, int]:
-        """Of those still standing, by slot, the best first."""
+    def _laid(self) -> table_mod.Table:
         if self._table is None:
             # A board of its own. Nothing on it is written back to the party.
             self._table = table_mod.lay(self._party)
-        got = {i: self._table.modifier(i, skill) for i, sheet in enumerate(self._party.sheets)
-               if not sheet.down}
+        return self._table
+
+    def _standing(self) -> list[int]:
+        return [i for i, sheet in enumerate(self._party.sheets) if not sheet.down]
+
+    def scores(self, skill: str) -> dict[int, int]:
+        """Of those still standing, by slot, the best first."""
+        got = {i: self._laid().modifier(i, skill) for i in self._standing()}
         return dict(sorted(got.items(), key=lambda one: -one[1]))
 
-    def told(self, shut: Shut = lambda _slot, _skill: "") -> list[dict[str, Any]]:
+    def untrained(self, skill: str) -> bool:
+        """Is nobody still standing trained in it?"""
+        table = self._laid()
+        has = [table.world.get(table.eids[i], Skills) for i in self._standing()]
+        return not any(one and skill in one.trained for one in has)
+
+    def told(self, shut: Shut = _at_ease) -> list[dict[str, Any]]:
         """Every skill, everybody's score in it, and who is best of those who still may."""
         rows = []
         for skill in sorted(SKILLS):
             each = [{"slot": i, "who": self._names[i], "bonus": bonus, "why": shut(i, skill)}
-                    for i, bonus in self._scores(skill).items()]
+                    for i, bonus in self.scores(skill).items()]
             may = [one for one in each if not one["why"]]
             rows.append({
                 "ref": skill, "each": each,
@@ -71,3 +88,33 @@ class Skilled:
                        else each[0]["why"],
             })
         return rows
+
+    def gaps(self) -> list[dict[str, Any]]:
+        """As `told`, saying too which of them nobody is trained in. #2403."""
+        return [row | {"untrained": self.untrained(row["ref"])} for row in self.told()]
+
+
+def beside(party: Party, names: Sequence[str], sheet: Sheet, slot: int | None = None,
+           ) -> list[dict[str, Any]]:
+    """One hero's number in each skill, next to the best of the others. #2403.
+
+    `sheet` would join the party, or stand in `slot` in place of the hero there, who gains
+    a level. `up` is how much better the party's best gets by it. The others are asked
+    again with the hero among them, since some heroes help those beside them.
+    """
+    at = len(party.sheets) if slot is None else slot
+    sheets = [*party.sheets[:at], sheet, *party.sheets[at + 1:]]
+    after = Skilled(replace(party, sheets=sheets),
+                    [*names[:at], "this hero", *names[at + 1:]])
+    before = Skilled(party, list(names))
+    rows = []
+    for row in after.gaps():
+        others = [one for one in row["each"] if one["slot"] != at]
+        was = max(before.scores(row["ref"]).values(), default=None)
+        now = max(one["bonus"] for one in row["each"])
+        rows.append(row | {
+            "you": next(one["bonus"] for one in row["each"] if one["slot"] == at),
+            "best": [one for one in others if one["bonus"] == others[0]["bonus"]],
+            "up": 0 if was is None else max(0, now - was),
+        })
+    return rows
