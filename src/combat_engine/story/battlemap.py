@@ -14,7 +14,8 @@ A person draws it from the page and can mend it by hand::
 party starts. Every other letter is in the key: a foe's name, a sort of ground, or a
 door the page says more about, as `{"is": "door", "locked": 20}`. A foe's letter
 is on open floor, in its top left square. `{"is": "bars"}` is where the scene's `bars`
-stand, and an obstacle's `position` may be a letter too. A foe who starts on something
+stand, `{"is": "danger"}` where one of its `dangers` is, by its `position`, and an
+obstacle's `position` may be a letter too. A foe who starts on something
 is `{"foe": "the miller", "on": "b"}`.
 
 A `floor` says what is underfoot, for the picture and for nothing else: one word,
@@ -44,7 +45,7 @@ SOLID, SLOW, OPEN = KINDS = ("solid", "rough", "open")
 #: `in`: whoever stands there is harder to hit. `both`: and so is anybody they
 #: attack from there. `past`: it is low, and hides whoever is behind it, not on it.
 IN, BOTH, PAST = COVERS = ("in", "both", "past")
-BARS = "bars"
+BARS, HARM = "bars", "danger"
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,8 @@ class Plan:
     gate: frozenset[Square] = frozenset()
     #: A foe's letter, to the letter of what it stands on.
     under: tuple[tuple[str, str], ...] = ()
+    #: The letters a danger of the scene is at.
+    harms: tuple[str, ...] = ()
 
     @property
     def ways(self) -> set[Square]:
@@ -320,6 +323,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool]],
     leaves: list[tuple[str, Leaf]] = [(DOOR, Leaf())]
     bars: list[str] = []
     under: list[tuple[str, str]] = []
+    harms: list[str] = []
     known = {name.lower() for name, _, _ in foes}
     for letter, said in key.items():
         if len(letter) != 1 or letter in (WALL, FLOOR, ROUGH, PARTY, DOOR, " "):
@@ -334,6 +338,8 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool]],
                 wrong(f"{letter!r} is {said!r}, and no foe here is called that")
         elif said == {"is": BARS}:
             bars.append(letter)
+        elif said == {"is": HARM}:
+            harms.append(letter)
         elif isinstance(said, dict) and said.get("is") == "door":
             if (leaf := _leaf(said)) is None:
                 wrong(f"{letter!r}: a door has {', '.join(NUMBERS)} (a number from 1 to "
@@ -354,7 +360,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool]],
         else:
             ground.append((letter, Ground(said["is"], said["what"].strip(),
                                           said.get("cover", ""), said.get("dim", False))))
-    stood = {ROUGH, *(k for k, g in ground if g.kind != SOLID)}
+    stood = {ROUGH, *harms, *(k for k, g in ground if g.kind != SOLID)}
     for letter, on in under:
         if on not in stood:
             wrong(f"{letter!r} stands on {on!r}, which is no ground on this map")
@@ -366,7 +372,8 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool]],
     plan = Plan(tuple(rows), tuple(ground), tuple(names),
                 _floors(raw.get("floor"), rows, wrong), tuple(leaves),
                 frozenset((x, y) for y, row in enumerate(rows)
-                          for x, one in enumerate(row) if one in bars), tuple(under))
+                          for x, one in enumerate(row) if one in bars), tuple(under),
+                tuple(harms))
     if len(_touching(plan.gate)) > 1:
         wrong("the bars are one gate, so their squares touch")
     if not plan.at(PARTY):

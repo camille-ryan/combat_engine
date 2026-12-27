@@ -169862,6 +169862,7 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
     from combat_engine.engine.grid import distance
     from combat_engine.engine.query import cover_between
     from combat_engine.engine.types import Cover
+    from combat_engine.engine.zones import Zone
     from combat_engine.story import module as mod
     from combat_engine.story import run
 
@@ -169952,6 +169953,34 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
              and any("The gate goes up." in ln.shown for ln in step.lines),
              "whoever stands by the lever pulls it, with no roll, and the gate goes up",
              f"{pulled} {step.outcome} {step.rounds}")
+    # -- a danger at its own squares -----------------------------------------
+    wet = [r.replace("G", "w") for r in ROWS]
+    wet[4] = "#.wwwwww...#"
+    WATER = {"name": "the water", "says": "Deep water.", "position": "w", "slow": "water",
+             "when": ["start"], "skill": "athletics", "dc": 10, "damage": "1"}
+    pool = raw(rows=wet, key={"E": {"foe": "zz foe", "on": "w"}, "w": {"is": "danger"},
+                              "L": KEY["L"]}, bars=None, obstacles=[], dangers=[WATER])
+    laid: list[Any] = []
+
+    def found(self: Any, *a: Any, **k: Any) -> Any:
+        if not laid:
+            laid.append(next(sorted(z.squares) for _, z in self.world.each(Zone)
+                             if z.label == "the water"))
+        return was(self, *a, **k)
+    drawn = {(x, y) for y, r in enumerate(wet) for x, c in enumerate(r) if c in "wE"}
+    with patch.object(Encounter, "start", found):
+        step = run.step(run.begin(mod.parse(pool, Path("<driver>")), seed=2),
+                        mod.parse(pool, Path("<driver>")), record=False)
+    out.that(laid == [sorted(drawn)] and not any("is ours" in ln.shown + str(ln)
+                                                 for ln in step.lines),
+             "a danger lies where its letter is, under a foe as well, and nobody is told "
+             "that is a guess", f"{laid}")
+    out.that(all(refused(b) for b in (
+        {**pool, "scenes": [{**pool["scenes"][0], "dangers": []}]},
+        {**pool, "scenes": [{**pool["scenes"][0], "dangers": [{**WATER, "position": "north"}]}]},
+        raw(dangers=[WATER]))),
+             "a letter with no danger is refused, and so is a danger with no letter")
+
     away = ["#" * 12, *["#" + "." * 10 + "#"] * 5, "#" * 12]
     away[1:3] = ["#pp...G...E#", "#pp...G...L#"]
     split = [r for r in ROWS]

@@ -74,7 +74,7 @@ from .battlemap import Plan
 from .battlemap import read as read_map
 from .cure import Healer
 from .cure import read as read_healer
-from .danger import Danger
+from .danger import EVERYWHERE, Danger
 from .danger import read as read_danger
 from .deadline import Deadline
 from .deadline import read as read_deadline
@@ -3943,7 +3943,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                             "combat scene builds a board")
         # These are put down by our own words for a room, not by square. Until
         # they can be drawn too, a map with one would lie about where it is.
-        if extra := [k for k in ("room", "solid", "dangers", "features",
+        if extra := [k for k in ("room", "solid", "features",
                                  "traps") if raw.get(k)]:
             problems.append(f"{where}: {', '.join(extra)} can't go on a map yet")
         if any(f.stands for f in foes):
@@ -4374,7 +4374,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         problems.append(f"{where}: night_costs needs no_night, which warns them")
     dangers = tuple(
         d for i, r in enumerate(raw.get("dangers", ()) or ())
-        if (d := read_danger(r, f"{where} danger {i + 1}", problems)))
+        if (d := read_danger(r, f"{where} danger {i + 1}", problems,
+                              plan.harms if plan else ())))
     rite = read_rite(raw["rite"], where, tuple(f.name for f in foes), problems
                      ) if raw.get("rite") else None
     aid = read_aid(raw["aid"], where, problems) if raw.get("aid") else None
@@ -4395,6 +4396,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                      ) if raw.get("sway") else None
     bars = read_bars(raw["bars"], where, tuple(f.name for f in foes), problems
                      ) if raw.get("bars") else None
+    if plan and {d.position for d in dangers if not d.follows} - {EVERYWHERE} != {
+            *plan.harms}:
+        problems.append(f"{where}: on a map a danger's 'position' is a letter that is "
+                        f"'danger', or {EVERYWHERE!r}, and each such letter has one")
     if plan and bool(raw.get("bars")) != bool(plan.gate):
         problems.append(f"{where}: 'bars', and a letter on the map that is bars, come "
                         "together")

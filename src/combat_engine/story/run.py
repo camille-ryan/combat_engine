@@ -1062,7 +1062,8 @@ def _fight(
             seat.called(shut, kept.what)
     if scene.dangers:
         for one in danger_mod.lay(world, scene.dangers, board_seed,
-                                  danger_mod.ref_name(calls, world)):
+                                  danger_mod.ref_name(calls, world),
+                                  plan.at if plan else None):
             step.dangers.append(world.need(one, Ident).ref.removeprefix("z:"))
             quench += [one] * any(d.quenched and d.name == step.dangers[-1]
                                   for d in scene.dangers)
@@ -1070,6 +1071,7 @@ def _fight(
             stands = step.dangers.count(danger.name)
             where = (f"Danger: {danger.name}, from under: {danger.follows}."
                      if danger.follows else
+                     f"Danger: {danger.name}, where the page has it." if plan else
                      f"Danger: {danger.name} x{stands}. Where it is, is ours, "
                      "not the page's.")
             if stands and danger.hidden:
