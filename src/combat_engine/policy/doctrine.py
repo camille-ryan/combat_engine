@@ -258,6 +258,7 @@ from . import (
     features,
 )
 from . import threat as T
+from .around import extra, walled_off
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
 #: one dict the policy carries; kept separate here so `scripts/doctrine.py` can report
@@ -1269,7 +1270,7 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
         there = _square_of(world, foe)
         if there is None:
             continue
-        if distance(origin, there) <= size:
+        if distance(origin, there) <= size and not walled_off(world, actor, origin, foe):
             caught += 1
     # A melee or ranged row hits one creature however many are in range; an area
     # one hits everything it covers, and that is the whole difference here.
@@ -1371,7 +1372,8 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
             there = _square_of(world, foe)
             if there is None:
                 continue
-            if 2 <= distance(origin, there) <= span:
+            if (2 <= distance(origin, there) + extra(world, actor, origin, foe) <= span
+                    and not walled_off(world, actor, origin, foe)):
                 best = max(best, T.row_damage(world, actor, basic))
                 break
     # **Hit points, not a share of the enemy pool.** #314. Dividing by the pool made
@@ -2129,7 +2131,8 @@ MINDLESS = 1
 #: waiting, and saving a power for a later fight.
 NOW = frozenset({
     "is_power", "augment_cost", "is_end", "is_move", "is_stand", "is_escape",
-    "is_second_wind", "is_open_lock", "is_move_zone", "is_move_conjuration",
+    "is_second_wind", "is_open_lock", "is_door", "is_force_door",
+    "is_move_zone", "is_move_conjuration",
     "is_close_conjuration", "is_conjuration_attack", "is_crawl",
     "is_coup_de_grace", "targets", "closes_distance", "nearest_enemy", "is_wield",
     "wield_reaches", "is_load", "load_buys_a_shot", "run_penalty",
@@ -2147,6 +2150,7 @@ NOW = frozenset({
 FIXED: dict[str, float] = {
     "is_power": 6.0, "augment_cost": -3.0, "is_end": 0.001, "is_move": -1.0,
     "is_stand": 3.0, "is_escape": 2.5, "is_second_wind": 0.0, "is_open_lock": 0.0,
+    "is_door": 0.0, "is_force_door": 0.0,
     "is_move_zone": 0.0, "is_move_conjuration": 0.0, "is_close_conjuration": 0.0,
     "is_conjuration_attack": 6.0, "is_crawl": 0.0, "is_coup_de_grace": 6.0,
     "targets": 0.0, "closes_distance": 2.0, "nearest_enemy": -0.1, "is_wield": -4.0,
@@ -2228,6 +2232,9 @@ HALVES = frozenset({"sheathe", "let_go", "shield_off", "shield_on"})
 #: How many destinations survive pruning. 16 against the ~210 `legal` offers, which
 #: is where the cost of a turn actually is.
 KEEP = 16
+
+#: More squares than any reach, for an enemy behind a wall.
+FAR = 1000
 
 
 def best_reach(world: Any, actor: int) -> int:
@@ -2373,7 +2380,9 @@ def _can_charge_from(world: Any, actor: int, dest: Any) -> bool:
         return False
     for f in foes(world, actor):
         here = _square_of(world, f)
-        if here is not None and 2 <= distance(dest, here) <= span:
+        if (here is not None and 2 <= distance(dest, here) + extra(
+                world, actor, dest, f) <= span
+                and not walled_off(world, actor, dest, f)):
             return True
     return False
 
@@ -2407,26 +2416,32 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     near = foes(world, actor)
     if not near or len(moves) <= KEEP:
         return moves
+
+    def steps(sq: Any, foe: int) -> int:
+        """To walk, around walls. #2299."""
+        return distance(sq, _square_of(world, foe) or sq) + extra(world, actor, sq, foe)
+
     if mindless(world, actor):
         # Towards whoever is nearest. No square is better for what comes next,
         # none is safer, and being hurt is no reason to leave.
         def straight(a: Action) -> tuple[int, str]:
             to: Any = a.dest
-            return min(distance(to, _square_of(world, f) or to) for f in near), str(a)
+            return min(steps(to, f) for f in near), str(a)
 
         return sorted(moves, key=straight)[:KEEP]
     melee = fights_in_melee(world, actor)
     reach = best_reach(world, actor)
 
     def gap(sq: Any) -> int:
-        return min(distance(sq, _square_of(world, f) or sq) for f in near)
+        return min(steps(sq, f) + (FAR if walled_off(world, actor, sq, f) else 0)
+                   for f in near)
 
     # Which way to walk, as opposed to which squares qualify. See `aim`.
     target = aim(world, actor)
     goal = _square_of(world, target) if target is not None else None
 
     def toward(sq: Any) -> int:
-        return distance(sq, goal) if goal is not None else gap(sq)
+        return steps(sq, target) if goal is not None else gap(sq)
 
     # Camille's two rules, as tiers. The first tier that has anything in it wins, so
     # a creature never considers a worse class of square while a better one exists.
@@ -2985,7 +3000,8 @@ class DoctrinePolicy:
                 return options[0]
 
             def reach(sq: Any) -> int:
-                return min(distance(sq, _square(world, e)) for e in foes)
+                return min(distance(sq, _square(world, e)) + extra(world, actor, sq, e)
+                           for e in foes)
 
             # Of two as near, the one out of a trap's reach. #2269.
             far = -1 if retreat else 1
