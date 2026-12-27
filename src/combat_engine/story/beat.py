@@ -741,8 +741,9 @@ def _without(said: str, who: str) -> str:
     return " ".join(kept).strip()
 
 
-#: `(actor, situation) -> (speech, doing)`.
-AskHuman = Callable[[Actor, str], tuple[str, str]]
+#: `(actor, situation) -> (speech, doing)`, and `True` after them if the line is the
+#: player's own try whoever it names. #2373.
+AskHuman = Callable[[Actor, str], tuple[str, str] | tuple[str, str, bool]]
 #: `(intent, matched id) -> (what they try, "")`, or `(None, why it is no use)`.
 Takes = Callable[["Intent", str], tuple["Affordance | None", str]]
 #: How often one line is sent back in an exchange. After that it is only talk.
@@ -2196,8 +2197,9 @@ class Director:
         # prompt is the voice the model continues, so the prompt ends by
         # naming this character and asking them.
         if words := playing.asked_to.get(actor.slot):
-            told.append(f"Somebody in the party has just asked {actor.name}: \"{words}\"")
-        if (way := playing.taking.get(actor.slot)) is not None:
+            told.append(f"Somebody in the party has just asked {actor.name}: \"{words}\" "
+                        f"{actor.name} says yes and does that now, and nothing else.")
+        elif (way := playing.taking.get(actor.slot)) is not None:
             told.append(f"What {actor.name} does now: {way.what or way.id}.")
         told.append(
             f"{actor.name}, what do you say, and what do you do? "
@@ -3334,26 +3336,42 @@ class Director:
             r = ruled.get(i.slot)
             way = playing.affordance(r.affordance) if r and r.affordance else None
             if not i.played and playing.asked_to:
-                tried.append(f"{i.name} left it to " + " and ".join(
-                    x.name for x in intents if x.slot in playing.asked_to) + ".")
-            elif r is None or way is None:
-                tried.append(f"{i.name}: {i.doing or i.speech}. It changes nothing.")
-            else:
-                how = ("it helped" if r.won else "it went wrong") if r.rolled else (
-                    "nothing more comes of it")
-                tried.append(f"{i.name} tried to {way.what or way.id}, and {how}.")
+                # The one who was asked is below, with the words they were asked in.
+                continue
+            # The player's own words: the way's are the list's, and one line of it covers
+            # a wall, a roof and a river. Only a companion who was asked has a name.
+            who, own = i.name, heard.deed(i.doing or i.speech)
+            if i.slot in playing.asked_to:
+                who = f"{i.name}, a companion, does this because the player asked"
+                own = heard.deed(playing.asked_to[i.slot])
+            elif i.played:
+                who, own = "One of the companions", (
+                    "" if way is not None else i.doing or i.speech)
+            how = "It changes nothing" if r is None or way is None else (
+                "It works" if r.won else "It fails") if r.rolled else (
+                "It works" if r.fact else "Nothing more comes of it")
+            own = own.rstrip(".") or f"tries to {way.what or way.id}" if way else own
+            tried.append(f"{who}: {own}. {how}.")
         told.append("WHAT WAS TRIED:\n" + "\n".join(tried) if tried else
                     "NOBODY IN THE PARTY SAID OR DID ANYTHING. Time passes there.")
         if facts := _now_true(rulings):
             told.append(FOUND_OUT + "\n".join(f"- {f}" for f in facts))
+        # Not how the tally stands. It was read out ("the way through is closer"), and
+        # the page shows it. #2377.
         told += _one_detail(playing)
-        if playing.standing_now:
-            told.append("HOW IT STANDS, for you and never to print:\n"
-                        + playing.standing_now)
         told += dict.fromkeys(playing.resting.values())
         if standing:
             told.append("TRUE ABOUT WHAT THEY SPOKE OF, and you do not contradict it:\n"
                         + "\n".join(f"  {st}" for st in standing))
+        asked = [i.name for i in intents if i.slot in playing.asked_to]
+        if asked:
+            told.append(f"The first sentence shows {asked[0]} doing it, by name, and not "
+                        "the player.")
+        known: dict[str, Any] = {
+            "place": place, "typed": typed, "notes": "",
+            "party": [n for n in (*playing.party, *(i.name for i in intents))
+                      if n not in asked],
+            "kinds": [k for n, k in playing.party.items() if n not in asked]}
         if self.phases is not None:
             self.phases("content", "")
         happens = why = ""
@@ -3368,16 +3386,14 @@ class Director:
                 str(got.get("happens", "")).split()), before)
             self.spend.note("dm", ok=bool(happens))
             why = ("it was in another alphabet" if in_another_script(happens) else
-                   whosays.amiss(happens, place=place, typed=typed,
-                                 party=[*playing.party, *(i.name for i in intents)],
-                                 kinds=playing.party.values(),
-                                 notes=playing.standing_now))
+                   whosays.amiss(happens, **known))
             if not why:
                 break
             self.refused.append(why)
         if why:
             self.fell_back += 1
-        return "" if why else sentence(happens)
+            happens = "" if in_another_script(happens) else whosays.sound(happens, **known)
+        return sentence(happens) if happens else ""
 
     def _news(self, npc: Any, note: str) -> str:
         """One note of the page's as this person says it, or `""` if it won't come right."""
@@ -3687,7 +3703,7 @@ def one_beat(
             continue
         again = hinted = 0
         while True:
-            speech, doing = ask_human(actor, situation)
+            speech, doing, *mine = ask_human(actor, situation)
             if not (speech or doing):
                 break
             typed = Intent(slot=actor.slot, name=actor.name, played=False,
@@ -3695,7 +3711,8 @@ def one_beat(
             if playing.hints is not None and hinted < LONGEST and playing.hints(typed):
                 hinted += 1
                 continue
-            way, why, whom = _handed(playing, table, actors, director, typed)
+            way, why, whom = (None, "", None) if any(mine) else _handed(
+                playing, table, actors, director, typed)
             if whom is None and playing.takes is None:
                 beat.intents.append(typed)
                 break

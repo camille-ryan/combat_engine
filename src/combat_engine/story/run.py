@@ -2369,7 +2369,7 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
         for _ in range(got.tries * 4):
             if attempt == got.tries:
                 break
-            typed, _why = ask_human(
+            typed, *_ = ask_human(
                 beat_mod.Actor(asked, "", campaign.party.sheets[asked].cls, "human"),
                 got.prompt,
             )

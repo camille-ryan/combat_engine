@@ -142191,6 +142191,35 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     got, talk = happens("A staircase leads up.", "A dark corridor opens.")
     out.that("staircase" not in got and "corridor" not in got,
              "and two wrong ones leave it out", got)
+
+    # -- and about what was done. #2377
+    tried = {"look": ("look at the wheel", True), "none": ("", False)}
+    for way, (what, works) in tried.items():
+        talk = Talk([{"happens": wet}], empty)
+        talk.playing.standing_now = "Write the way through as closer than it was."
+        talk.director.match = (  # ty: ignore[invalid-assignment]
+            lambda _p, i, way=way: {i[0].slot: way})
+        talk.says("Athletics: hang from the wheel by my knees (athletics)")
+        got = talk.asked[0].split("WHAT WAS TRIED:\n")[-1].split("\n")[0]
+        out.that(got == "Sten: hang from the wheel by my knees. "
+                 + ("It works." if works else "It changes nothing."),
+                 "what was done is told in the player's own words"
+                 + (", whatever way it was matched to" if works else ""), got)
+        out.that("way through" not in talk.asked[0] and (not what or what not in talk.asked[0]),
+                 "and neither the list's words nor the tally goes with it", talk.asked[0])
+    line = "hang from the wheel by my knees"
+    shown = f"You {line}, and the old boards creak and drip."
+    talk = Talk([{"happens": shown}], empty)
+    out.that(shown in talk.says(line) and len(talk.asked) == 1,
+             "a deed may be shown in some of the player's words")
+    talk = Talk([{"happens": f"You {line}."}, {"happens": shown}], empty)
+    out.that(shown in talk.says(line) and len(talk.asked) == 2,
+             "but not in those and nothing else")
+    talk = Talk([{"happens": "A staircase leads up."},
+                 {"happens": f"{shown} A dark corridor opens."}], empty)
+    got = talk.says(line)
+    out.that(shown in got and "corridor" not in got,
+             "of a reply that is wrong twice, what is right in it is kept", got)
     talk = Talk([{"happens": wet}, {"happens": f"{wet} A frog jumps into the pond."}],
                 empty)
     talk.says("I wait.")
@@ -142424,7 +142453,8 @@ def whoever_is_asked_rolls(out: Result) -> None:
         "could the dwarf have a look at his wound": (3,),
         "I turn to Mira. What do you see out there?": (1,),
         "wizard, tolly.... can one of you work out the pattern?": (1, 2),
-        "can somebody scout ahead?": (1, 2, 3), "who can climb that wall?": (1, 2, 3),
+        "Tolly, make him an offer": (2,), "can somebody scout ahead?": (1, 2, 3),
+        "who can climb that wall?": (1, 2, 3),
         "Tolly, while I'm talking to him see if you can lift the key": (2,),
     }
     for line, want in asks.items():
@@ -142434,6 +142464,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
                  "I climb up after Mira", "Mira told me about the stone", "Well done, Tolly.",
                  "I want to search the desk before Tolly does", "Is Mira all right?",
                  "the wizard in the tower lied to us", "Mira knows the way",
+                 "Tolly makes me laugh",
                  "let us all sneak past", "I pick the lock"):
         got = heard.asked_of(line, party)
         out.that(got is None, f"the player's own, or only talk: {line}", f"{got}")
@@ -142453,7 +142484,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
     sent: list[str] = []
 
     def play(module: Any, typed: str | list[str], names: tuple[str, ...] = ("Tolly", "Mira"),
-             ) -> tuple[Any, list[str], Any]:
+             own: bool | None = None) -> tuple[Any, list[str], Any]:
         camp = run_mod.begin(module, seed=2)
         camp.control = ["human"] + ["ai"] * (len(camp.party.sheets) - 1)
         camp.personas = [save_mod.Persona(name=n) for n in ("Sten", *names)]
@@ -142466,14 +142497,16 @@ def whoever_is_asked_rolls(out: Result) -> None:
             del role
             if "speech" not in schema["properties"]:
                 sent.append(messages[-1]["content"])
-                return {}
+                return {"happens": "Tolly goes up the wall like a cat."}
             prompts.append(messages[-1]["content"])
             return {"speech": "On my way.", "doing": ""}
 
         with patch.object(llm, "structured", canned):
             step = run_mod.step(
                 camp, module, record=False, director=Of(roles=llm.ROLES),
-                ask_human=lambda _a, _s: ("", lines.pop(0) if lines else "goes on"))
+                ask_human=lambda _a, _s: (
+                    "", lines.pop(0) if lines else "goes on",
+                    *(() if own is None else (own,))))
         return step, prompts, table_mod.lay(camp.party, seed=1)
 
     def challenge(caps: dict[str, int] | None = None) -> Any:
@@ -142492,11 +142525,21 @@ def whoever_is_asked_rolls(out: Result) -> None:
     rolled = [r for r in step.played.beats[0].rulings if r.affordance != "none"]
     out.that([r.slot for r in rolled] == [1],
              "and nobody else does in that exchange", f"{rolled}")
-    out.that(any("has just asked Tolly" in p and "climb the wall" in p for p in prompts),
+    out.that(any("has just asked Tolly" in p and "climb the wall" in p
+                 and "does now: " not in p for p in prompts),
              "and is told what was asked of them", f"{prompts[-1:]}")
-    out.that(any("Sten left it to Tolly.\nTolly tried to try athletics, and it helped" in x
-                 for x in sent), "and whoever tells what happens is told who did it",
+    out.that(any("TRIED:\nTolly, a companion, does this because the player asked: Tolly, "
+                 "climb the wall. It works." in x and "shows Tolly doing it" in x for x in sent),
+             "and whoever tells what happens is told who did it",
              sent[0][-400:] if sent else "")
+    for own, slot in ((True, 0), (False, 1)):
+        step, _, _ = play(challenge(), "Tolly, climb the wall", own=own)
+        out.that(("Tolly goes up" in str(step.played.beats[0].reaction)) != own,
+                 "and only the one who was asked may be named in it",
+                 f"{step.played.beats[0].reaction}")
+        out.that(step.challenge_tries[0].slot == slot,
+                 "unless the player says it is their own try" if own else
+                 "which a page may also leave unsaid", f"{step.challenge_tries[0]}")
     for line, skill in (("can somebody climb up?", "athletics"),
                         ("can one of you look for tracks?", "nature")):
         step, _, floor = play(challenge(), line)

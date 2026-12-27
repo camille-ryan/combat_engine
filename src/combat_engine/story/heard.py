@@ -173,6 +173,17 @@ def skill_named(line: str) -> str:
     return _ALSO.get(said, said)
 
 
+def deed(line: str) -> str:
+    """What a line says is done, without the skill it is put down to. #2377.
+
+    "Athletics: run the walls (athletics)" is running the walls.
+    """
+    line = re.sub(rf"\(\s*(?:{_SKILL})(?: check| roll)?\s*\)", "", " ".join(line.split()),
+                  flags=re.I)
+    line = re.sub(rf"^\W*(?:{_SKILL})(?: check| roll)?\s*(?:[:-]+\s*|$)", "", line, flags=re.I)
+    return line.strip(" ()")
+
+
 #: What may still follow. A name may not: "what are our options, captain?" is to them.
 _END = (r"(?:,? (?:here|now|next|then|again|exactly|please|dm|gm|at this point|right now|"
         r"in here|for this|with this|in this (?:challenge|scene)))*\s*[.!?]*$")
@@ -347,7 +358,10 @@ def asked_of(line: str, party: Mapping[int, Collection[str]], *,
                 or (_TO_YOU.match(raw) and (said.endswith("?") or called_on))))
             bare = {first, first.removesuffix("s"), first.removesuffix("es"),
                     first.removesuffix("ing"), first.removesuffix("er"),
-                    "break" if first == "get" else "", first.removesuffix("ies") + "y"}
+                    # "Asel, make an offer", and not "Asel makes me laugh".
+                    "break" if first in ("get", "make", "take", "bring", "put", "set",
+                                         "offer", "keep", "use") else "",
+                    first.removesuffix("ies") + "y"}
             if (not first or (kind != 9 and _WHICH_ONE.match(deed))
                     or (_NO_DEED.match(deed) and not about) or _FOR_ME.search(deed)
                     or (loose and not to_them and not bare & _ORDERS
