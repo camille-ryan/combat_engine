@@ -166632,103 +166632,131 @@ def a_card_claims_only_what_the_engine_does(out: Result) -> None:
     out.that(not bad, "and a door's gives the numbers that are rolled against", str(bad))
 
 
-def a_challenge_shows_what_is_open(out: Result) -> None:
-    """The page's list of a challenge's skills says what a check would really be let do,
-    whose best it is, and nothing the players don't know of yet. #2376."""
+def a_challenge_shows_who_is_best(out: Result) -> None:
+    """In a challenge the page lists every skill with whoever is best at it and the number
+    their roll adds. It never says which the challenge asks for, and one is grey once the
+    party has seen that it's used up. #2376, #2402."""
     import json
     import tempfile
     from unittest.mock import patch
 
     from combat_engine.api import story as wire
-    from combat_engine.api.openings import Openings
+    from combat_engine.api.skilled import Skilled, spent
     from combat_engine.engine.skills import SKILLS
     from combat_engine.story import Party
     from combat_engine.story import challenge as ch
     from combat_engine.story import module as mod
     from combat_engine.story import table as tbl
 
-    raw = {"id": "p", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
-        {"id": "a", "kind": "skill_challenge", "complexity": 2, "exits": ["b"],
-         "caps": {"arcana": 2},
-         "primary": [{"skill": "arcana", "dc": 1, "what": "speak of the seal"},
-                     {"skill": "bluff", "dc": 60, "misses": 1, "what": "tell a tale"},
-                     {"skill": "nature", "dc": 1, "what": "read the ground"}],
-         "secondary": [{"skill": "insight", "dc": 1, "what": "watch them", "grants": "open",
-                        "grants_to": "diplomacy"},
-                       {"skill": "history", "dc": 60, "what": "recall", "miss": "nothing"}]},
-        {"id": "b", "kind": "roleplay", "exits": []}]}
+    def raw(primary: list[dict], secondary: list[dict]) -> dict:
+        return {"id": "p", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
+            {"id": "a", "kind": "skill_challenge", "complexity": 2, "exits": ["b"],
+             "caps": {primary[0]["skill"]: 2}, "primary": primary, "secondary": secondary},
+            {"id": "b", "kind": "roleplay", "exits": []}]}
+
+    asks = raw([{"skill": "arcana", "dc": 1, "what": "speak of the seal"},
+                {"skill": "bluff", "dc": 60, "misses": 1, "what": "tell a tale"},
+                {"skill": "nature", "dc": 1, "what": "read the ground"}],
+               [{"skill": "insight", "dc": 1, "what": "watch them", "grants": "open",
+                 "grants_to": "diplomacy"},
+                {"skill": "history", "dc": 60, "what": "recall", "miss": "nothing"}])
+    other = raw([{"skill": "thievery", "dc": 1, "what": "work the lock"},
+                 {"skill": "heal", "dc": 1, "what": "tend them"},
+                 {"skill": "stealth", "dc": 1, "what": "creep"}], [])
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "m.json"
-        path.write_text(json.dumps(raw))
+        path, second = Path(tmp) / "m.json", Path(tmp) / "n.json"
+        path.write_text(json.dumps(asks))
+        second.write_text(json.dumps(other))
         scene = mod.load(path).scene("a")
         party = Party.of(level=1, seed=7)
         table = tbl.lay(party, seed=4)
         run = ch.open_challenge(scene, party_level=1)
         names = [f"hero {i}" for i in range(len(party.sheets))]
-        page = Openings(party, names)
+        page = Skilled(party, names)
 
         def now() -> dict[str, dict]:
-            return {s["ref"]: s for s in page.told(run)}
+            return {s["ref"]: s for s in page.told(spent(run))}
 
-        def state(skill: str) -> tuple:
-            return tuple(now()[skill][k] for k in ("state", "left", "why"))
+        def best(skill: str, among: Any = None) -> list[tuple[str, int]]:
+            mods = {i: table.modifier(i, skill) for i in among or range(len(names))}
+            return [(names[i], m) for i, m in mods.items() if m == max(mods.values())]
+
+        def shown(row: dict) -> list[tuple[str, int]]:
+            return [(b["who"], b["bonus"]) for b in row["best"]]
 
         first = now()
-        out.that([*first] == ["arcana", "bluff", "nature", "insight", "history"]
-                 and first["arcana"]["what"] == "speak of the seal",
-                 "each skill the page lists is there, in its order and its words", str([*first]))
-        out.that(state("arcana") == ("open", 2, "") and state("insight") == ("helps", 0, ""),
-                 "one that counts says how often, and one that only helps says that",
-                 f"{state('arcana')} {state('insight')}")
-        def best(skill: str) -> dict:
-            mods = [table.modifier(i, skill) for i in range(len(names))]
-            return {"who": [n for n, m in zip(names, mods, strict=True) if m == max(mods)],
-                    "bonus": max(mods)}
+        out.that([*first] == sorted(SKILLS) and len(first) > 15
+                 and not any(s["why"] for s in first.values()),
+                 "every skill is there, in the order of the alphabet, and open", str([*first]))
+        ties = [s for s in SKILLS if len(best(s)) > 1]
+        out.that(bool(ties) and all(shown(first[s]) == best(s) for s in first),
+                 "each names whoever is best at it, or both when they are as good",
+                 str({s: shown(first[s]) for s in ties}))
+        out.that(all({(e["who"], e["bonus"]) for e in s["each"]}
+                     == {(n, table.modifier(i, s["ref"])) for i, n in enumerate(names)}
+                     for s in first.values()), "and has everybody's number behind it")
+        rolled = [ch.attempt(run, table, 0, skill) for skill in ("nature", "arcana")]
+        out.that(all(a.rolled and a.total - a.natural - a.carried
+                     == next(e["bonus"] for e in first[a.skill]["each"] if e["slot"] == a.slot)
+                     for a in rolled),
+                 "it is the number the roll used", str(rolled[0]))
 
-        out.that(all(first[s]["best"] == best(s) for s in first), "and who is best at it",
-                 str({s: first[s]["best"] for s in first}))
-        ties = [s for s in SKILLS if len(best(s)["who"]) > 1]
-        out.that(bool(ties) and all(page._best(s) == best(s) for s in ties),
-                 "and where two are as good, both", str(ties))
-
-        ch.attempt(run, table, 0, "arcana")
-        out.that(state("arcana") == ("open", 1, ""), "a success leaves one fewer",
-                 str(state("arcana")))
+        out.that(now() == first, "nothing is said of what the challenge counts, or how often")
         ch.attempt(run, table, 0, "insight")
-        out.that("diplomacy" in now() and state("diplomacy")[0] == "open"
-                 and state("insight") == ("used", 0, "helped"),
-                 "what a skill opens is told of once it is open, and it is itself used up",
-                 str([*now()]))
         ch.attempt(run, table, 1, "arcana")
         ch.attempt(run, table, 1, "bluff")
         ch.attempt(run, table, 1, "history")
-        out.that([state(s) for s in ("arcana", "bluff", "history")]
-                 == [("used", 0, "won"), ("used", 0, "missed"), ("used", 0, "helped")],
-                 "one that has given all, one that failed, and one that helped are used up",
-                 str([state(s) for s in ("arcana", "bluff", "history")]))
-        # The word is held to what the challenge does with another hero's check.
-        told, rolls = {s: v["state"] != "used" for s, v in now().items()}, {}
+        why = {k: v["why"] for k, v in now().items() if v["why"]}
+        out.that([*why] == ["arcana", "bluff", "history", "insight"]
+                 and "all it gives" in why["arcana"] and "wrong" in why["bluff"]
+                 and "helped" in why["history"] and why["history"] == why["insight"],
+                 "one is out once it has given all, gone wrong or helped, and says so", f"{why}")
+        # What is out is held to what the challenge does with another hero's check.
+        told, rolls = {s: not now()[s]["why"] for s in (*why, "nature", "diplomacy")}, {}
         for skill in told:
-            other = ch.open_challenge(scene, party_level=1)
+            again = ch.open_challenge(scene, party_level=1)
             for name in ("won_with", "spent", "opened", "attempts"):
-                setattr(other, name, type(getattr(run, name))(getattr(run, name)))
-            rolls[skill] = ch.attempt(other, table, 2, skill).rolled
+                setattr(again, name, type(getattr(run, name))(getattr(run, name)))
+            rolls[skill] = ch.attempt(again, table, 2, skill).rolled
         out.that(told == rolls and len(set(rolls.values())) == 2,
-                 "and that is who may still roll, for any hero of the party", f"{told} {rolls}")
+                 "and that is who may still roll", f"{told} {rolls}")
+
+        run = ch.open_challenge(scene, party_level=1)
+        run.needs = run.limit = 99
+        top = now()["athletics"]["best"][0]["slot"]
+        ch.attempt(run, table, top, "athletics", allow=True)
+        row, left = now()["athletics"], [i for i in range(len(names)) if i != top]
+        out.that(shown(row) == best("athletics", left) and not row["why"]
+                 and [bool(e["why"]) for e in row["each"]] == [e["slot"] == top
+                                                              for e in row["each"]],
+                 "one a hero has tried and may not again names the next best", f"{row}")
+        for i in left:
+            ch.attempt(run, table, i, "athletics", allow=True)
+        out.that("Everybody" in now()["athletics"]["why"] and not now()["athletics"]["best"],
+                 "and is out when all of them have")
+        hurt = Party.of(level=1, seed=7)
+        hurt.sheets[top].max_hp, hurt.sheets[top].hp = 20, -10
+        fallen = {r["ref"]: r for r in Skilled(hurt, names).told()}["athletics"]
+        out.that(hurt.sheets[top].down and shown(fallen) == best("athletics", left)
+                 and len(fallen["each"]) == len(left), "nobody who is down is counted",
+                 f"{top} {hurt.sheets[top].down} {best('athletics', left)} {fallen}")
 
         with patch.dict(wire.STORIES), patch.object(wire, "keep", lambda _story: None):
-            story = wire.start(str(path), seed=7, scripted=True)
-            before = [s.hp for s in story.campaign.party.sheets]
-            wire.advance(story)
-            shown = wire.state(story)["skills"]
-            out.that([s["ref"] for s in shown] == [*first]
+            lists = []
+            for each in (second, path):
+                story = wire.start(str(each), seed=7, scripted=True)
+                before = [s.hp for s in story.campaign.party.sheets]
+                wire.advance(story)
+                lists.append(wire.state(story)["skills"])
+            out.that(lists[0] == lists[1] and len(lists[0]) == len(SKILLS)
                      and before == [s.hp for s in story.campaign.party.sheets],
-                     "the page is sent it from the first question on", str(shown)[:200])
+                     "two challenges that ask for other skills send the page the same list",
+                     f"{[len(x) for x in lists]}")
             for _ in range(20):
                 if story.gate.question is None or story.gate.question.kind != "try":
                     break
                 story.gate.answer_free(0)
-            out.that(wire.state(story)["skills"] != shown, "and again after each check")
+            out.that(wire.state(story)["skills"] != lists[1], "it is sent again after each check")
             if story.gate.question is None and not story.over:
                 wire.advance(story)
             out.that(story.campaign.scene != "a" and not wire.state(story)["skills"],
@@ -210807,8 +210835,8 @@ DRIVERS = {
         "each game term on a card is what the engine does there (#2326)",
     ),
     "skills_open": (
-        a_challenge_shows_what_is_open,
-        "the page says which skills a challenge is still open to (#2376)",
+        a_challenge_shows_who_is_best,
+        "the page lists every skill with whoever is best at it (#2376, #2402)",
     ),
     "story_wakes": (
         a_storys_model_is_loaded_early,

@@ -81,9 +81,9 @@ from combat_engine.story.table import Table
 
 from . import hero_names, naming, warming, whose
 from .hero import OFTEN, face
-from .openings import Openings
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
+from .skilled import Skilled, spent
 from .wire import names_enabled, printed_name, printed_rules
 
 
@@ -744,12 +744,12 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         return False
 
     # The heroes' numbers are worked out once for each scene.
-    skills = Openings(story.campaign.party,
-                      [story.campaign.persona(i).name
-                       for i in range(len(story.campaign.party.sheets))])
+    skills = Skilled(story.campaign.party,
+                     [story.campaign.persona(i).name
+                      for i in range(len(story.campaign.party.sheets))])
 
     def watch(run: challenge_mod.Running) -> None:
-        story.skills = skills.told(run)
+        story.skills = skills.told(spent(run))
         story.challenge = {"done": run.successes, "needs": run.needs,
                            "failed": run.failures, "limit": run.limit}
 

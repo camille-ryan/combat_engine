@@ -29,6 +29,7 @@ import { drawHands, WHO, whoSays } from "./hands.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
+import { drawSkillList } from "./skills.js";
 
 const POLL_MS = 700;
 
@@ -389,42 +390,18 @@ function drawWho(st) {
   });
 }
 
-/** Which skills a challenge is still open to. Closed until asked for, and pressing one only
- *  starts a line: nothing is rolled from here. #2376. */
+/** The party's skills in a challenge, closed until asked for. Pressing one only starts a
+ *  line, for whoever is best at it: nothing is rolled from here. #2376, #2402. */
 function drawSkills(skills, typing) {
   $("skills").hidden = !skills.length;
-  const now = JSON.stringify([state.id, skills, typing]);
-  if (now === state.skills) return;
-  state.skills = now;
-  const used = skills.filter((s) => s.state === "used").length;
-  $("skills-sum").textContent = `Skills here: ${skills.length - used} open${used ? `, ${used} used up` : ""}`;
-  $("skills-rule").textContent = `Any limit is the whole party's, not each hero's.${
-    typing ? " Something else can be tried too, once for each hero, but it's hard." : ""}`;
-  $("skills-list").replaceChildren(...skills.map((s) => {
-    const gone = s.state === "used";
-    const row = document.createElement(typing && !gone ? "button" : "div");
-    row.className = `skill skill-${s.state}`;
-    const [name, left, what, best] = ["b", "span", "i", "small"].map((tag) => document.createElement(tag));
-    name.textContent = s.ref[0].toUpperCase() + s.ref.slice(1);
-    left.textContent = {
-      open: s.left === 1 ? "counts once more" : s.left ? `counts ${s.left} more times` : "counts every time",
-      helps: "helps, but doesn't count",
-      used: { won: "used up: the party has had all it gives", missed: "used up: it went wrong too often",
-        helped: "used up: it has helped already" }[s.why],
-    }[s.state] + (s.together && !gone ? ", and everybody rolls" : "");
-    what.textContent = gone ? "" : s.what;
-    best.textContent = s.best && !gone ? `Best: ${s.best.who.join(" and ")} (${s.best.bonus < 0 ? "\u2212" : "+"}${Math.abs(s.best.bonus)})` : "";
-    row.append(...[name, left, what, best].filter((el) => el.textContent));
-    if (row.tagName === "BUTTON") {
-      row.type = "button";
-      row.addEventListener("click", () => {
-        const box = $("speech");
-        box.value = [box.value.trim(), s.what || `I use ${s.ref} to `].filter(Boolean).join(" ");
-        box.focus();
-        typed();
-      });
-    }
-    return row;
+  const yours = ({ slot }) => state.heroes[slot]?.yours;
+  drawSkillList($("skills-list"), skills, typing && ((row) => {
+    const box = $("speech");
+    const start = row.best.some(yours) ? `I use ${row.ref} to ` : `${row.best[0].who}, use ${row.ref} to `;
+    box.value = [box.value.trim(), start].filter(Boolean).join(" ");
+    hideCard();
+    box.focus();
+    typed();
   }));
 }
 
@@ -608,10 +585,10 @@ function draw(st) {
 
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
   drawTally(st.challenge);
-  drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.asked = st.asking?.kind;
   state.fight = st.fight;
   state.heroes = st.heroes;
+  drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
   drawWho(st);
   drawChoices(st.asking);

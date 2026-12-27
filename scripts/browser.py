@@ -3285,17 +3285,26 @@ def _check_god(base: str, browser, check: Checks) -> None:  # noqa: ANN001
 
 
 def _check_skills(page, check: Checks) -> None:  # noqa: ANN001
-    """A challenge's skills, closed by default; pressing one starts a line. #2376."""
+    """A challenge's list of skills, closed by default; pressing one starts a line. #2402."""
     where, says = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/say$")
-    one = {"left": 0, "why": "", "together": False, "best": {"who": ["Ada"], "bonus": 7}}
-    skills = [{**one, "ref": "arcana", "state": "open", "left": 1, "what": "I speak of the seal"},
-              {**one, "ref": "nature", "state": "open", "what": ""},
-              {**one, "ref": "insight", "state": "helps", "what": "I watch them"},
-              {**one, "ref": "bluff", "state": "used", "why": "won", "what": "I tell a tale"}]
+
+    def row(ref: str, *each: tuple, why: str = "") -> dict:
+        told = [{"slot": i, "who": who, "bonus": n, "why": no} for i, who, n, no in each]
+        may = [one for one in told if not one["why"]]
+        return {"ref": ref, "each": told, "why": why,
+                "best": [one for one in may if one["bonus"] == may[0]["bonus"]]}
+
+    skills = [row("arcana", (0, "Ada", 7, ""), (1, "Bo", -1, "")),
+              row("nature", (1, "Bo", 5, ""), (0, "Ada", 2, "")),
+              row("stealth", (1, "Bo", 4, ""), (0, "Ada", 4, "")),
+              row("bluff", (0, "Ada", 6, "It went wrong."), (1, "Bo", 1, "It went wrong."),
+                  why="It went wrong.")]
     now, sent = {"skills": skills}, []
 
     def answer(route) -> None:  # noqa: ANN001
-        route.fulfill(json={**route.fetch().json(), "over": False, "working": False, **now,
+        real = route.fetch().json()
+        heroes = [{**h, "yours": i == 0} for i, h in enumerate(real["heroes"])]
+        route.fulfill(json={**real, "heroes": heroes, "over": False, "working": False, **now,
                             "asking": {"kind": "say", "prompt": "", "options": []}})
 
     def heard(route) -> None:  # noqa: ANN001
@@ -3307,29 +3316,31 @@ def _check_skills(page, check: Checks) -> None:  # noqa: ANN001
     page.route(says, heard)
     page.reload()
     there = _became(page, box.is_visible, 20000)
-    check.that(there and not rows.first.is_visible()
-               and page.locator("#skills-sum").inner_text() == "Skills here: 3 open, 1 used up",
-               "a challenge has its skills in a box that starts closed")
+    check.that(there and not rows.first.is_visible(),
+               "a challenge has a list of skills that starts closed")
     if not there:
         return
-    page.click("#skills-sum")
-    told = rows.all_inner_texts()
-    check.that(len(told) == 4 and "counts once more" in told[0] and "every time" in told[1]
-               and "doesn't count" in told[2] and "used up: the party" in told[3]
-               and all("Best: Ada (+7)" in t for t in told[:3]) and "Best" not in told[3]
-               and "whole party's" in page.locator("#skills-rule").inner_text(),
-               "each says how often it counts, and whose limit it is", str(told))
-    line = page.locator("#speech")
-    line.fill("")
-    rows.nth(0).click()
-    whole = line.input_value()
-    line.fill("")
-    rows.nth(1).click()
-    check.that(whole == "I speak of the seal" and line.input_value().strip() == "I use nature to"
-               and not sent
-               and page.locator("#skills-list button").count() == 3,
-               "pressing one starts a line and sends nothing, and a used one can't be pressed",
-               f"{whole!r} {line.input_value()!r} {sent}")
+    page.click("#skills summary")
+    told = [t.split("\n") for t in rows.all_inner_texts()]
+    check.that([t[-1] for t in told] == ["Ada +7", "Bo +5", "Bo and Ada +4", "It went wrong."]
+               and [t[0] for t in told] == ["Arcana", "Nature", "Stealth", "Bluff"],
+               "each names who is best at it and their score, or why it is out", str(told))
+    rows.nth(0).hover()
+    card = page.locator("#card")
+    check.that(_became(page, card.is_visible) and "Ada +7" in card.inner_text()
+               and "Bo \u22121" in card.inner_text(), "pointing at one shows everybody's",
+               card.inner_text() if card.is_visible() else "no card")
+    line, starts = page.locator("#speech"), []
+    for n in range(4):
+        line.fill("")
+        rows.nth(n).click(force=True)
+        starts.append(line.input_value().strip())
+    check.that(starts == ["I use arcana to", "Bo, use nature to", "I use stealth to", ""]
+               and [r.get_attribute("aria-disabled") for r in rows.all()]
+               == ["false"] * 3 + ["true"]
+               and not sent,
+               "pressing one starts a line for whoever is best, and sends nothing",
+               f"{starts} {sent}")
     page.wait_for_timeout(1600)
     check.that(rows.first.is_visible(), "and it stays open while the page is told more")
     now["skills"] = []
