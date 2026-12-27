@@ -857,7 +857,6 @@ class Encounter:
         return False
 
     def _one_action(self, eid: int) -> bool:
-        from .conditions import rules
 
         return any(rules(c).one_action for c in active(self.world, eid))
 

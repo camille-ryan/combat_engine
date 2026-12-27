@@ -886,6 +886,8 @@ def _can_aim(world: Any, actor: int, p: Any) -> bool:
 
 #: More than `inert_wastes_action` takes away, and far less than a blow.
 ANY_STANCE = 0.75
+#: Hit points a blow must gain before a boost is used up on it.
+WORTH_A_BOOST = 0.5
 
 
 def is_stance(world: Any, actor: int, ref: str) -> bool:
@@ -1835,8 +1837,9 @@ def doctrine_features(
     blind = mindless(world, actor)
     if action.ref:
         arm = (action.weapon, action.branch) if action.weapon or action.branch else None
-        laid = T.row_effects(world, actor, action.ref, arm)
         for t, share in _aimed(world, actor, action):
+            sort = T.sort_of(world, action.ref, t)
+            laid = T.row_effects(world, actor, action.ref, arm, sort)
             theirs = world.get(t, Side)
             if mine is None or theirs is None or not alive(world, t):
                 continue
@@ -1902,7 +1905,7 @@ def doctrine_features(
             # **A shove is the one thing here that is signed by geometry, not side.**
             # See `shove_value`: the same push is good or bad depending on where the
             # creature it wants is standing, and `denial` scores both at zero.
-            shoved = T.row_push(world, actor, action.ref, arm)
+            shoved = T.row_push(world, actor, action.ref, arm, sort)
             if shoved:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
@@ -2619,7 +2622,8 @@ class DoctrinePolicy:
         # zero attack rolls -- a standard action spent on empty floor -- while
         # collecting the full flat `is_power`. Checked here rather than in `inert`
         # because that caches on `(world, actor, ref)` and this depends on targets.
-        nobody = bool(action.ref) and not action.targets and _is_attack(action.ref)
+        nobody = bool(action.ref) and _is_attack(action.ref) and all(
+            T.spares(world, actor, action.ref, t) for t in action.targets)
         # `inert` looks at the target, and a stance changes the one who takes it.
         # One that shows no gain stays idle, so it can never outbid an attack.
         idle = bool(action.ref) and inert(world, actor, action.ref) and not (
@@ -2773,9 +2777,57 @@ class DoctrinePolicy:
         # of them free has the same shape, and a tie-break is the ranker's
         # business rather than the scorer's. 14% of decisions are tied at
         # the top, so this is not a rare branch.
-        return max(usable,
+        best = max(usable,
                    key=lambda a: (self.score(world, encounter, actor, a),
                                   a.kind == "end", str(a)))
+        return best if mindless(world, actor) else (
+            self.boost_first(world, encounter, actor, usable, best))
+
+    def boost_first(self, world: Any, encounter: Encounter, actor: int,
+                    usable: list[Action], blow: Action) -> Action:
+        """The power that makes this blow better, if there is one to use before it. #2288.
+
+        A boost after the blow is worth nothing, and before it the blow always scores
+        more. So it is asked here and not scored. Dailies are left alone: one blow is
+        not enough to say what a day's use is worth.
+        """
+        if (not blow.ref or not blow.targets or blow.cost is not ActionType.STANDARD
+                or T.row_damage(world, actor, blow.ref) <= 0):
+            return blow
+        found: list[tuple[float, str, Action]] = []
+        for a in usable:
+            p = get(a.ref) if a.ref else None
+            if (p is None or a.kind != "power" or p.usage is Usage.DAILY or p.attack is not None
+                    or a.cost not in (ActionType.MINOR, ActionType.FREE)
+                    or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
+                    or tuple(a.targets) not in ((), (actor,))
+                    or is_stance(world, actor, a.ref) or running(world, actor, a.ref)
+                    or not self.leaves_the_blow(world, encounter, actor, a)):
+                continue
+            gain = T.boost_gain(world, actor, a.ref, blow.ref, tuple(blow.targets))
+            if gain >= WORTH_A_BOOST:
+                found.append((gain, str(a), a))
+        if not found:
+            return blow
+        gain, _, boost = max(found, key=lambda one: one[:2])
+        # There is one minor action, and somebody may need it more.
+        if boost.cost is ActionType.MINOR and any(
+                self.score(world, encounter, actor, a) > gain for a in usable
+                if a.cost is ActionType.MINOR and a is not boost):
+            return blow
+        return boost
+
+    def leaves_the_blow(self, world: Any, encounter: Encounter, actor: int,
+                        boost: Action) -> bool:
+        """Is the standard action still there after this boost? #2288.
+
+        A minor is paid with the move once the minor is gone, and with the standard after
+        that. A dazed creature has one action in all.
+        """
+        if boost.cost is ActionType.FREE:
+            return True
+        left = world.need(actor, Budget)
+        return left.minor + left.move > 0 and not encounter._one_action(actor)
 
     def weigh(self, f: dict[str, float], action: Action,
               table: dict[str, float] | None = None) -> float:
@@ -2925,9 +2977,9 @@ class DoctrinePolicy:
             retreat = (health is not None and health.hp < health.max_hp * 0.35
                        and not mindless(world, actor))
             # Off a danger it knows of where any square is, then as before. #2247.
-            options = [sq for sq in options
-                       if _hazard_at(world, actor, sq) + _walk_burns(world, actor, sq)
-                       <= 0] or options
+            risk = {sq: _hazard_at(world, actor, sq) + _walk_burns(world, actor, sq)
+                    for sq in options}
+            options = [sq for sq in options if risk[sq] <= 0] or options
             foes = [e for e in enemies(world, actor) if alive(world, e)]
             if not foes:
                 return options[0]
@@ -2935,7 +2987,9 @@ class DoctrinePolicy:
             def reach(sq: Any) -> int:
                 return min(distance(sq, _square(world, e)) for e in foes)
 
-            return max(options, key=reach) if retreat else min(options, key=reach)
+            # Of two as near, the one out of a trap's reach. #2269.
+            far = -1 if retreat else 1
+            return min(options, key=lambda sq: (far * reach(sq), risk[sq]))
         if kind == "weapon":
             # Shot or thrown outside the menu: the one that does most. `max` keeps the
             # first of two as good, which is what the hero would have used. #2160.

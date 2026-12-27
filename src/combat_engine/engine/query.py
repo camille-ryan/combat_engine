@@ -9,7 +9,7 @@ nothing stores it; it is recomputed from the board whenever an attack asks.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -19,12 +19,11 @@ from .components import (
     Companion,
     Conditions,
     Conjuration,
-    # Two spellings, two different components, and this is the one holding
-    # resistance. `Defenses` above is AC/Fortitude/Reflex/Will.
     Defences,
     Defenses,
     Gear,
     Health,
+    Ident,
     Initiative,
     Mods,
     Movement,
@@ -37,7 +36,11 @@ from .components import (
     Trap,
     Weapon,
 )
-from .conditions import rules, rules_for
+from .conditions import (
+    rules,
+    rules_for,
+)
+from .conditions import rules_for as _rules_for
 from .grid import Square, between, footprint, linked_spread, spread
 from .types import (
     DEFENCES,
@@ -51,6 +54,7 @@ from .types import (
     Size,
     Team,
 )
+from .types import Relation as _Relation
 
 if TYPE_CHECKING:
     from .dsl import Power
@@ -576,7 +580,6 @@ def swung(world: World, eid: int, ctx: dict[str, Any]) -> Weapon | None:
     `ctx` is an attack's or a blow's context. A caller with only a row in mind
     passes `{"power": ref}`.
     """
-    from .components import Gear
 
     gear = world.get(eid, Gear)
     if gear is None or gear.barehanded(ctx.get("power") or ""):
@@ -840,7 +843,6 @@ def off_the_board(world: World, eid: int) -> bool:
     printed phrase is about the *state* and two cards could reach it by
     different words.
     """
-    from .conditions import rules_for as _rules_for
 
     return any(_rules_for(world, eid, c).off_the_board
                for c in active(world, eid))
@@ -1862,7 +1864,6 @@ def lends(world: World, eid: int, what: str) -> int | None:
     composing them would invent a rule no page states -- the same
     reasoning, and the same words, as `dsl._reshaped`.
     """
-    from .types import Relation as _Relation
 
     for lender in world.relations.targets(_Relation.LENDS_NUMBERS, eid):
         words = set(
@@ -2066,7 +2067,7 @@ def prefers_range(world: World, eid: int) -> bool:
     return (stat_block(world, eid).get("role") or "") in _STANDOFF
 
 
-def stat_block(world: World, eid: int) -> dict[str, Any]:
+def stat_block(world: World, eid: int) -> Mapping[str, Any]:
     """The compendium row behind a creature, or `{}` if it has none.
 
     **The one place `query` reaches into `content`.** `engine/CLAUDE.md` counts
@@ -2078,15 +2079,14 @@ def stat_block(world: World, eid: int) -> dict[str, Any]:
     A character, a companion and a summon are all typeless: only an `Ident`
     naming an `m` ref has a block to read.
     """
-    from .components import Ident
 
     ident = world.get(eid, Ident)
     if ident is None or not ident.ref.startswith("m"):
         return {}
-    from combat_engine.content.loader import load
+    from combat_engine.content.loader import card
 
     try:
-        return load(ident.ref).row
+        return card(ident.ref)
     except Exception:          # a ref with no row is simply typeless
         return {}
 
@@ -2959,13 +2959,11 @@ def taking_ongoing(
 
 
 def is_trap(world: World, eid: int) -> bool:
-    from .components import Trap
 
     return world.get(eid, Trap) is not None
 
 
 def is_conjuration(world: World, eid: int) -> bool:
-    from .components import Conjuration
 
     return world.get(eid, Conjuration) is not None
 
@@ -3504,7 +3502,6 @@ def _beside_a_granting_conjuration(world: World, target: int) -> bool:
     the exemption never fired. It takes a board where the conjurer is
     beside its own servant to see that, which is why it is written down.
     """
-    from .components import Conjuration
 
     for other, conj in world.each(Conjuration):
         if other == target or not grants_ca_beside(world, other):
@@ -3570,7 +3567,6 @@ def _side_conjurations(world: World, eid: int) -> list[int]:
     what `Conjuration` carries and it is the same question: the conjurer is
     `eid` itself or one of its allies.
     """
-    from .components import Conjuration
 
     mine = {eid, *allies(world, eid, companions=True)}
     return [
@@ -5100,7 +5096,6 @@ def concealment_cap(
     Laid on the **attacker**, because the printed sentence is about what
     the holder sees.
     """
-    from .components import Mods
 
     mods = world.get(attacker, Mods)
     if mods is None:

@@ -23,18 +23,15 @@ write a `Weapon` at all, because `Gear.weapons` holds per-character copies.
 "The damage ignores resistance" **is** sayable -- `c.ignore_resistance`
 landed and two rows here use it.
 
-One judgement runs through the whole file. A great many lines read "using
-this weapon", and the damage context carries `target`, `power`,
-`opportunity`, `charge`, `dtype`, `dtypes`, `crit`, `ranged`, `advantage`
-and the two granted-swing keys -- not the weapon, and not the hand. A gate
-on the weapon is therefore impossible, and since the character is holding
-the item for as long as the property is armed, these are written as though
-every swing is the item's. That over-applies only for a character wielding
-two weapons of which one is magical.
+A great many lines read "using this weapon". `with_this` is the gate for a
+bonus and `by_this` the predicate for a hit, a miss or a kill. **Rows without
+them pay on every attack, any spell too**: they were written before the damage
+step knew the weapon, and only those of #2284 have been put right.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -67,6 +64,7 @@ from combat_engine.engine import (
     Defense,
     EffectApplied,
     Forced,
+    Gear,
     Healed,
     Hit,
     Keyword,
@@ -93,6 +91,7 @@ from combat_engine.engine import (
     power,
     query,
 )
+from combat_engine.engine.resolve import _implement_for, forecast_ctx
 
 ITEM = "item"
 
@@ -196,6 +195,54 @@ _SIZES = (
 
 def _rank(size: Size) -> int:
     return _SIZES.index(size)
+
+
+def _is_it(world: World, me: int, item: str, swung: str, through: str) -> bool:
+    """Did the blow come through the weapon this item is on? #2284.
+
+    `swung` is the weapon's ref, or `""` for a spell. If nothing in hand is known to be
+    the item, any weapon counts: the character has it for as long as the row is armed.
+
+    `through` is what a spell was cast through. A blade used as an implement "works like a
+    normal implement", and loses only its nonmagical properties.
+    """
+    if through == item:
+        return True
+    gear = world.get(me, Gear)
+    mine = {w.ref for w in gear.weapons if w.item == item} if gear is not None else set()
+    return bool(swung) and (not mine or swung in mine)
+
+
+def by_this(ref: str) -> Callable[[World, int, Any], bool]:
+    """Predicate: I did it, with this weapon. For a hit, a miss or a kill. `ref` is the row's."""
+    item = ref.split("x")[0].split("p")[0]
+
+    def check(world: World, me: int, ev: Any) -> bool:
+        if not by_me(world, me, ev):
+            return False
+        ctx = getattr(ev, "ctx", None) or {}
+        if isinstance(ev, AttackDeclared):  # nothing has been rolled, so it says nothing yet
+            row = get(ev.power)
+            ctx = {} if row is None else forecast_ctx(world, me, ev.target, row, ev.vs, ev.branch)
+        swung = getattr(ev, "weapon", "") or ctx.get("weapon") or ""
+        # A kill carries the power and not the implement.
+        through = ctx.get("implement") or _implement_for(world, me, getattr(ev, "power", ""))
+        return _is_it(world, me, item, swung, through)
+
+    return check
+
+
+def with_this(
+    c: Cast, also: Callable[[dict[str, Any]], bool] | None = None,
+) -> Callable[[dict[str, Any]], bool]:
+    """Gate on a bonus: only a blow made with this weapon, and `also` where given."""
+    world, me, item = c.world, c.me, c._my_item
+
+    def gate(ctx: dict[str, Any]) -> bool:
+        return (_is_it(world, me, item, ctx.get("weapon") or "", ctx.get("implement") or "")
+                and (also is None or also(ctx)))
+
+    return gate
 
 
 def _struck(c: Cast) -> int | None:
@@ -365,7 +412,7 @@ def i3391x1(c: Cast) -> None:
     every power that has one target and close enough for the rest."""
 
     def first_hit(ev: Hit) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i3391x1")(c.world, c.me, ev):
             return
         foe = ev.target
         c.penalty(
@@ -419,14 +466,16 @@ def i849x1(c: Cast) -> None:
     """"At maximum hit points" is `c.wounded` inverted. The extra die is a
     rolled modifier rather than a body line, because the damage is not this
     row's to deal -- it rides on whatever attack lands."""
+    # One die at +1 and +2, two at +3 and +4, three from +5.
+    dice = f"{(max(1, c.enhancement) + 1) // 2}d6"
     c.bonus(
         "damage",
         0,
-        dice="1d6",
+        dice=dice,
         on=c.me,
         until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") is not None
-        and not c.wounded(on=ctx["target"]),
+        when=with_this(c, lambda ctx: ctx.get("target") is not None
+                       and not c.wounded(on=ctx["target"])),
     )
 
 
@@ -442,7 +491,7 @@ def i849x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with a melee weapon attack using this weapon",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit with this weapon"),
+    on=Trigger(Hit, both(by_this("i1028p1"), by_melee), "you hit with this weapon"),
     defect=(
         "the player's arcane defiling power is not in the"
         " compendium: 0 Power or ClassFeature rows name it,"
@@ -525,7 +574,7 @@ def i1138x1(c: Cast) -> None:
         return p is not None and p.reach is not None and p.reach.kind == "area_burst"
 
     def on_hit(ev: Hit) -> None:
-        if ev.attacker != c.me:
+        if not by_this("i1138x1")(c.world, c.me, ev):
             return
         c.penalty("attack", 2, on=ev.target, until=When.EONT, when=gate)
 
@@ -626,7 +675,7 @@ def i1252x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_me, "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i1319p1"), "you hit an enemy with this weapon"),
 )
 def i1319p1(c: Cast) -> None:
     """`once=True` is "your next attack": a one-shot attack bonus is spent
@@ -636,7 +685,7 @@ def i1319p1(c: Cast) -> None:
         return
     c.bonus(
         "attack", 1, kind="power", on=c.me, until=When.ENCOUNTER, once=True,
-        when=lambda ctx: ctx.get("target") == foe,
+        when=with_this(c, lambda ctx: ctx.get("target") == foe),
     )
 
 
@@ -723,7 +772,7 @@ def i1446x1(c: Cast) -> None:
     with another item bonus to damage, which is the printed rule."""
     c.bonus(
         "damage", c.enhancement, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=_bigger(c),
+        when=with_this(c, _bigger(c)),
     )
 
 
@@ -864,7 +913,7 @@ def i1561p1(c: Cast) -> None:
 def i1568x1(c: Cast) -> None:
     """"An additional +1" and no type named, so untyped -- which is the
     difference between this and the item bonus two rows up."""
-    c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER, when=_bigger(c))
+    c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER, when=with_this(c, _bigger(c)))
 
 
 @power(
@@ -888,7 +937,7 @@ def i1580x1(c: Cast) -> None:
     me = c.me
 
     def punish(ev: Any) -> None:
-        if ev.attacker != me:
+        if not by_this("i1580x1")(c.world, c.me, ev):
             return
         plus = c.enhancement
         if plus <= 0:
@@ -1226,7 +1275,7 @@ def i2010x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit a target affected by your curse with this weapon",
-    on=Trigger(Hit, both(by_me, cursed_by_me), "you hit a cursed enemy"),
+    on=Trigger(Hit, both(by_this("i2010p1"), cursed_by_me), "you hit a cursed enemy"),
 )
 def i2010p1(c: Cast) -> None:
     foe = _struck(c)
@@ -1326,7 +1375,7 @@ def i2019p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_me, "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2054p1"), "you hit an enemy with this weapon"),
 )
 def i2054p1(c: Cast) -> None:
     """"Until you are no longer adjacent to it" is not a `When`, so the
@@ -1419,7 +1468,7 @@ def i2125x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you score a critical hit with this weapon",
-    on=Trigger(Hit, _crit_by_me, "you score a critical hit"),
+    on=Trigger(Hit, both(by_this("i2125p1"), _crit_by_me), "you score a critical hit"),
 )
 def i2125p1(c: Cast) -> None:
     """"Before the end of your turn" is what an extra action already
@@ -1436,7 +1485,7 @@ def i2125p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you attack an enemy with this weapon and miss",
-    on=Trigger(Miss, by_me, "you attack an enemy with this weapon and miss"),
+    on=Trigger(Miss, by_this("i2150p1"), "you attack an enemy with this weapon and miss"),
 )
 def i2150p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
@@ -1456,7 +1505,7 @@ def i2150p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2169p1"), "you hit with the weapon"),
 )
 def i2169p1(c: Cast) -> None:
     c.penalty("attack", 2, on=_struck(c), until=When.SAVE_ENDS)
@@ -1471,7 +1520,7 @@ def i2169p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2175p1"), "you hit with the weapon"),
 )
 def i2175p1(c: Cast) -> None:
     c.dazed(on=_struck(c), until=When.EONT)
@@ -1501,7 +1550,7 @@ def i2503x1(c: Cast) -> None:
     target=SELF,
 )
 def i2528x1(c: Cast) -> None:
-    c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER, when=_bigger(c))
+    c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER, when=with_this(c, _bigger(c)))
 
 
 @power(
@@ -1522,7 +1571,7 @@ def i2657x1(c: Cast) -> None:
     )
 
     def on_crit(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.critical:
+        if by_this("i2657x1")(c.world, c.me, ev) and ev.critical:
             c.prone(on=ev.target)
 
     c.watch(Hit, on_crit, until=When.ENCOUNTER)
@@ -1537,7 +1586,7 @@ def i2657x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_me, "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2657p1"), "you hit with the weapon"),
 )
 def i2657p1(c: Cast) -> None:
     c.slide(c.enhancement, on=_struck(c))
@@ -1630,7 +1679,7 @@ def i3011x1(c: Cast) -> None:
     plus = c.enhancement
 
     def on_hit(ev: Hit) -> None:
-        if ev.attacker == c.me:
+        if by_this("i3011x1")(c.world, c.me, ev):
             c.penalty("skill:stealth", plus, on=ev.target, until=When.EONT)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER)
@@ -1720,7 +1769,7 @@ def i3069x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you attack an enemy with a bard attack power using this weapon",
-    on=Trigger(Hit, both(by_me, _bard_power), "you attack with a bard power"),
+    on=Trigger(Hit, both(by_this("i3069p1"), _bard_power), "you attack with a bard power"),
 )
 def i3069p1(c: Cast) -> None:
     """The class gate is back: `Hit` carries `power`.
@@ -1936,7 +1985,7 @@ def i528x1(c: Cast) -> None:
     not a guess at which row an opportunity attack happens to be."""
     c.bonus(
         "attack", 2, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: bool(ctx.get("opportunity")),
+        when=with_this(c, lambda ctx: bool(ctx.get("opportunity"))),
     )
 
 
@@ -1962,15 +2011,14 @@ def i581x1(c: Cast) -> None:
     damage to top up."""
 
     def at_an_object(ev: AttackDeclared) -> None:
-        if ev.attacker == c.me and ev.target in c.scenery():
+        if by_this("i581x1")(c.world, c.me, ev) and ev.target in c.scenery():
             c.maximise(on=c.me, until=When.EOT)
 
     c.watch(AttackDeclared, at_an_object, until=When.ENCOUNTER, window=Window.BEFORE)
     c.bonus(
         "damage", 2, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: "animate" in c.kinds_of(on=ctx.get("target"))
-        if ctx.get("target") is not None
-        else False,
+        when=with_this(c, lambda ctx: ctx.get("target") is not None
+                       and "animate" in c.kinds_of(on=ctx["target"])),
     )
 
 
@@ -1983,7 +2031,7 @@ def i581x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with this weapon",
-    on=Trigger(Hit, by_me, "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i696p1"), "you hit with this weapon"),
 
 )
 def i696p1(c: Cast) -> None:
@@ -2088,7 +2136,8 @@ def i1155x1(c: Cast) -> None:
     the modifier is read, which is the moment the card means."""
     c.bonus(
         "attack", 2, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: bool(ctx.get("opportunity")) and c.points() >= 1,
+        when=with_this(
+            c, lambda ctx: bool(ctx.get("opportunity")) and c.points() >= 1),
     )
 
 
@@ -2162,7 +2211,8 @@ def i1300p1(c: Cast) -> None:
     target=SELF,
     trigger="you make an attack with this weapon that targets AC",
     on=Trigger(
-        AttackDeclared, _vs_ac_by_me, "you attack with this weapon against AC",
+        AttackDeclared, both(by_this("i1318p1"), _vs_ac_by_me),
+        "you attack with this weapon against AC",
         window=Window.BEFORE,
     ),
 )

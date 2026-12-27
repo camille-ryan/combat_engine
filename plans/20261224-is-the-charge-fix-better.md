@@ -117,3 +117,20 @@ On `b33eff11`, 40 moments, 1,600 plays, none broke.
 **A real gap the run sees 4 times in 5:** heroes about 4, monsters about 6. As a rough guess a
 hero's turn is worth 18 and a monster's 13. So it sees about a quarter of a hero's turn, and
 about half of a monster's. A smaller loss for monsters can be missed, and that will be said.
+
+## The monsters again, 2026-12-25
+
+Written before any of these were played.
+
+The 700 moments were played with a fault in the game: a hero who failed a third death save
+fought on (#2193). The heroes' result was clear. The monsters' was narrow, +4.1, give or
+take 3.5, so theirs is played again.
+
+* **300 monster moments**, 10 plays each way, on the same two AIs. The only change to the
+  game is the fix for #2193. New seeds, from 50,000,000. None are added afterwards.
+* It uses a kept copy of the old database, 719ae719, so that nothing else has moved.
+* It runs on the desktop, after the new price days (#314).
+* **The same words as before**: better or worse is outside the range, anything else is
+  "can't tell".
+* **Worse: the fix comes out for monsters**, or a better one is found first. Control hears
+  at once. **Better or "can't tell": it stays**, and is reported as what it is.

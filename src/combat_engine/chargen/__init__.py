@@ -11343,6 +11343,27 @@ def _base_items(column: str | None) -> tuple[str, ...]:
     return tuple(n for n in names if isinstance(n, str) and n != "any")
 
 
+def _shapes(arm: Weapon) -> set[str]:
+    """The wider words a magic weapon's card may use for this one. #2282.
+
+    72 cards say `any melee` or the like, and no weapon has that as its group or its
+    name. Not an implement, which is held and not swung, and not a bare fist, which
+    is nothing an item could be.
+    """
+    if arm.group == "implement" or arm.natural:
+        return set()
+    said = {"any ranged" if arm.ranged else "any melee", f"{arm.group}s"}
+    if arm.thrown or any("thrown" in p for p in arm.properties):
+        said.add("any thrown")
+    if arm.hands == "one-handed":
+        said.add("any one-handed weapon")
+        if not arm.ranged:
+            said.add("any one-handed melee")
+    if not arm.ranged and arm.reach < 2:
+        said.add("any melee except reach weapon")
+    return said
+
+
 def _fits_base(printed: str, arm: Weapon | None, armour: str) -> bool:
     """Does this item go on what the character is actually carrying?
 
@@ -11405,6 +11426,7 @@ def _fits_base(printed: str, arm: Weapon | None, armour: str) -> bool:
 
         mine = {plain(w) for w in
                 (arm.group, arm.category, arm.slug, *arm.properties) if w}
+        mine |= {plain(w) for w in _shapes(arm)}
         return any(plain(n) in mine for n in named)
     return armour.lower() in named or any(armour.lower() in n for n in named)
 

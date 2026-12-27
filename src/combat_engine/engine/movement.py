@@ -30,7 +30,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from .components import Health, Movement, Position
+from .components import (
+    Barrier,
+    Conjuration,
+    Health,
+    Mods,
+    Movement,
+    Position,
+)
 from .events import (
     AdjacencyGained,
     AdjacencyLost,
@@ -46,6 +53,7 @@ from .events import (
 from .grid import Square, distance, footprint, neighbours, spread
 from .grid import distance as grid_distance
 from .query import (
+    active,
     adjacent,
     alive,
     can_move,
@@ -55,7 +63,9 @@ from .query import (
     off_the_board,
     provoked_by_allies,
     squares,
+    team,
 )
+from .query import team as side_of
 from .types import Condition, Forced, Relation, Size
 
 if TYPE_CHECKING:
@@ -561,7 +571,6 @@ def over_a_wall(world: World, eid: int, square: Square) -> int:
     means "not crossable by this creature", which is also the answer for a
     square with no wall in it at all.
     """
-    from .components import Movement
 
     tall = world.zones.height_at(square)
     if tall <= 0:
@@ -577,7 +586,6 @@ def over_a_wall(world: World, eid: int, square: Square) -> int:
     # is a third case and not one of the ruling's two: it is about a
     # creature's reach rather than how it travels, so it crosses a LOW wall
     # and is stopped by a tall one, where a flier crosses either.
-    from .components import Mods
 
     mods = world.get(eid, Mods)
     if mods is not None and mods.items:
@@ -726,7 +734,6 @@ def _threat(world: World, eid: int, against: int | None = None) -> int:
     component lookups and one registry lookup, no iteration over what a creature
     knows.
     """
-    from .components import Mods
 
     mods = world.get(eid, Mods)
     # **Reach does not threaten, and that is the printed rule.** The compendium's
@@ -752,7 +759,6 @@ def _threat(world: World, eid: int, against: int | None = None) -> int:
 
 def phasing(world: World, eid: int) -> bool:
     """Can this creature move through solid things?"""
-    from .components import Movement
 
     mv = world.get(eid, Movement)
     return bool(mv and "phasing" in mv.modes)
@@ -766,7 +772,6 @@ def shares_space(world: World, eid: int) -> bool:
     the best mode a creature has and a creature cannot travel by being
     shared -- and because the printed lines give it a duration.
     """
-    from .components import Mods
 
     mods = world.get(eid, Mods)
     return bool(mods and mods.items and mods.total("shares_space", {}) > 0)
@@ -783,7 +788,6 @@ def _may_squeeze(world: World, eid: int, sq: Square) -> bool:
     An empty kind in the permission means any gap at all, which is what both
     printed rows mean: neither names a sort, they name the property.
     """
-    from .components import Mods
 
     kind = world.grid.porous.get(sq)
     if kind is None:
@@ -825,7 +829,6 @@ def may_enter(world: World, mover: int, occupant: int, *,
     second mechanism. The context names the two participants, the
     convention `query.immune_to` states.
     """
-    from .components import Mods
 
     mods = world.get(mover, Mods)
     if mods is None or not mods.items:
@@ -867,9 +870,7 @@ def opens_to(world: World, mover: int, occupant: int, *,
     first (`blocks_entry`). `may_enter` and `shares_space` are what a card
     grants on top of this. #1858, #1859.
     """
-    from .components import Barrier, Conjuration
-    from .conditions import rules_for
-    from .query import active, team
+    from combat_engine.engine.conditions import rules_for
 
     mine, theirs = team(world, mover), team(world, occupant)
     me, them = world.get(mover, Position), world.get(occupant, Position)
@@ -918,8 +919,6 @@ def blocks_entry(world: World, eid: int, mover: int) -> bool:
     **Enemies only**, as printed. `side` is asked of the mover rather than
     assumed, so an ally walking past is governed by the ordinary rule.
     """
-    from .components import Mods
-    from .query import team as side_of
 
     mods = world.get(eid, Mods)
     shut = mods.total("blocks_entry", {"mover": mover}) if mods and mods.items else 0
@@ -2108,15 +2107,20 @@ def reachable(
                 who for who, where in threat.items() if near & where)
         return got
 
+    # A price only changes along with an arrival, so in between the order stands.
+    ordered = False
     while frontier:
-        frontier.sort(key=lambda s: best[s])
+        if not ordered:
+            frontier.sort(key=best.__getitem__)
+            ordered = True
         node = frontier.pop(0)
         here, used = node
         spent, risked, burnt = best[node]
         # A linked square is one step away like any neighbour. `step` never
         # asked whether a destination was adjacent to where the mover stood,
         # so the search is the only place a rift has to be known about.
-        for nxt in sorted(set(neighbours(here)) | world.grid.links.get(here, frozenset())):
+        linked = world.grid.links.get(here)
+        for nxt in sorted(set(neighbours(here)) | linked if linked else neighbours(here)):
             if nxt in shut:
                 continue
             clear = open_.get(nxt)
@@ -2129,7 +2133,7 @@ def reachable(
                 continue
             full = price(here, nxt)
             provokes = int(bool(threat) and not menaced(here) <= menaced(nxt))
-            enters = sum(
+            enters = 0 if not fires else sum(
                 1 for fire in fires if fire & footprint(nxt, pos.size)
                 and not fire & footprint(here, pos.size))
             # Both ways of entering a rough square: pay for it, or spend
@@ -2154,6 +2158,7 @@ def reachable(
                 best[ahead] = score
                 came[ahead] = [node]
                 frontier.append(ahead)
+                ordered = False
 
     # **One answer per square, taken from the layer that reached it most
     # cheaply.** A square may be in several layers -- reached with a
@@ -2360,7 +2365,6 @@ def lent_squares(world: World) -> dict[int, frozenset[Square]]:
     Empty in every fight with no conjuration lending a square, which is
     almost all of them, and then `threatening_squares` is a plain read.
     """
-    from .components import Conjuration, Mods
 
     out: dict[int, frozenset[Square]] = {}
     for other, conj in world.each(Conjuration):
@@ -2435,7 +2439,8 @@ def _straightest(start: Square, dest: Square, came: dict[Square, list[Square]]) 
         options = [p for p in came.get(node, ()) if p not in seen]
         if not options:
             break
-        node = min(options, key=lambda p: (_off_line(start, dest, p), p))
+        node = options[0] if len(options) == 1 else min(
+            options, key=lambda p: (_off_line(start, dest, p), p))
         seen.add(node)
         path.append(node)
     path.reverse()
