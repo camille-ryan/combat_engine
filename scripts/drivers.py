@@ -199845,19 +199845,23 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     with tempfile.TemporaryDirectory() as tmp, patch.object(unscan, "ENGLISH", Path(tmp) / "no"):
         folder = Path(tmp) / "a" / "pages"
         folder.mkdir(parents=True)
-        (folder / "0003.txt").write_text("Then Fenwick came home. " * 9)
+        (folder / "0003.txt").write_text(
+            "Then Fenwick came home. " * 9 + "Tamsin met Tamsyn. " * 3
+            + "See Hollow and Mallow. " * 9
+            + "Tamsen and Marrow left. ")
         plain = ("the lantern was swinging in the window of the tower and a gray wolf came "
                  "through the forest to the floor of the hall large weaving ")
         (folder / "0001.txt").write_text(plain * 70)
         bad = ("The lantern was swin8in8 in theforest. A 8ray wolf, lar8e as a door, ofthe "
-               "tower. Then Fenwlck and Tamsin came. The f loor of Kel8ar took 2d8 blows at 18 "
+               "tower. Then Fenwlck and Tamsin came. Tamsyn, Tamsen "
+               "and Marrow left. The f loor of Kel8ar took 2d8 blows at 18 "
                "feet, on page 8.")
         (folder / "0002.txt").write_text(bad)
         got = unscan.pages(Path(tmp), "a", 2, 2)[0]
         for word in ("swinging", "the forest", "gray wolf", "large as", "of the", "The floor",
                      "Fenwick"):
             out.that(word in got, f"a misread word the books know is put right: {word}", got)
-        for word in ("Tamsin", "Kel8ar", "2d8", "18 feet", "page 8."):
+        for word in ("Tamsin", "Tamsyn", "Tamsen", "Marrow", "Kel8ar", "2d8", "18 feet", "page 8."):
             out.that(word in got, f"what no book can vouch for stays as scanned: {word}", got)
         out.that("Kel8ar" in unscan.odd(got, Path(tmp)) and "2d8" not in unscan.odd(
             got, Path(tmp)), "and what is left is named, dice apart",
@@ -199922,6 +199926,10 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
              "on a page of hooks nobody is met: one of them is why the party came",
              f"{met.people} {met.errand!r}")
 
+    met, asked = read(hooks.replace("Hook: The Map\n\nA dealer pays them for a map.", ""),
+                      MEET={"people": [person("Tam")]}, ERRAND={"lines": [3, 4]})
+    out.that(met.errand and not met.people, "one hook on a page is still a way to begin",
+             f"{met.errand!r} {asked}")
     met, _ = read(inn.replace("The characters", "They"), SEEN={"aloud": [3], "way": 0},
                   MEET={"people": [person("Orla")]},
                   TELLS={"facts": [{"line": 6, "who": "Orla", "how": "tells"}]})

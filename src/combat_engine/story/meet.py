@@ -161,7 +161,8 @@ _FOR_THE_DM = re.compile(
     r"|\byou (?:might|can|could|should|may) (?:say|have|use|let|also|want|decide|place)\b", re.I)
 #: What the book says the party will do is no news of anybody's.
 _THEY_DO = re.compile(
-    r"(?:[^,.]{0,40}, )?(?:(?:If|After|Once|When|While|As) )?the (?:characters|PCs|heroes|adventurers|party)\b", re.I)
+    r"(?:[^,.]{0,40}, )?(?:(?:If|After|Once|When|While|As) )?"
+    r"the (?:characters|PCs|heroes|adventurers|party)\b", re.I)
 #: A way in still holds the party, but not what might happen or a piece of a map.
 _DM_ONLY = re.compile(r"\b(?:might|may|should|probably|map|you can)\b|\([A-Z]\)", re.I)
 _READ_THIS = re.compile(
