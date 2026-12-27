@@ -60,6 +60,7 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _recharge_when_bloodied,
     _while_bloodied,
 )
+from combat_engine.content.sight import sees_badly
 from combat_engine.db import same_printed_ability
 from combat_engine.engine import (
     AC,
@@ -1549,25 +1550,14 @@ def m4229a0(c: Cast) -> None:
     attack=Attack(vs=REF, printed=6),
 )
 def m4229a1(c: Cast) -> None:
-    """Concealment is a -2 to the attack, and the creature that suffers it is
-    the *target* -- so the hold goes on the target and is gated on whom it is
-    swinging at, which is the only way round to say "it treats everything
-    further off than arm's reach as concealed".
-
-    "Creatures that do not rely on sight are immune" is written: `c.has_sense`
-    asks the target, and a creature seeing by sound or tremor takes nothing
-    from a swarm of insects in its eyes."""
+    """"Creatures that do not rely on sight are immune" is `c.has_sense`, asked of the
+    target: one seeing by sound or tremor takes nothing from a swarm in its eyes."""
     victim = c.target
     if victim is None or not c.strike():
         return
     if c.has_sense("blindsight", on=victim) or c.has_sense("tremorsense", on=victim):
         return
-
-    def at_a_distance(ctx: dict[str, Any]) -> bool:
-        other = ctx.get("target")
-        return other is not None and not adjacent(c.world, victim, other)
-
-    c.penalty("attack", 2, on=victim, until=When.EONT, when=at_a_distance)
+    sees_badly(c, victim, beyond=1)
 
 
 @power(

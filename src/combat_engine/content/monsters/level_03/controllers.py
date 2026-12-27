@@ -19,10 +19,8 @@ rather than an effect put on and taken off as the board changes: the gate
 is asked when the number is read, so nothing has to watch creatures walking
 in and out of a zone and no stored list goes stale.
 
-**Concealment has no state of its own in the engine.** Cover is geometry,
-traced at the moment of the attack. The whole rules content of being
-concealed is the -2 an attacker takes, so the one row that grants it grants
-that number, gated on who is standing where.
+**Concealment is `c.conceal` and its kin**, never a -2 on the attacker: that
+would cost blasts as well, and add to cover. #2323.
 """
 
 from __future__ import annotations
@@ -363,44 +361,20 @@ def m238a2(c: Cast) -> None:
     keywords=[Keyword.ZONE, Keyword.AREA],
 )
 def m238a3(c: Cast) -> None:
-    """A zone with two numbers in it, both written as gated modifiers.
-
-    The penalty rides on every enemy and asks the zone whether that enemy is
-    standing in it at the moment it attacks, so nobody has to watch the
-    crowd move. The concealment is the same trick from the other end: it is
-    a second penalty on the same attackers, asked about the *target*, since
-    -2 to attack rolls against the concealed creature is the whole of what
-    concealment means and the engine keeps no state for it.
-
-    **The two carry different `label=`s and that is load-bearing.** They
-    are two printed sentences, both of which hold for an enemy standing in
-    the fog attacking an ally standing in it -- the card gives -4 there.
-    See the `for` loop below.
+    """The penalty rides on every enemy and asks the zone whether that enemy is standing in
+    it as it attacks. The concealment is the zone's own, for whoever is inside.
 
     "Moving the zone up to 5 squares" when sustained has no expression --
     see the report.
     """
     zone = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR)
-    ours = {c.me, *c.allies()}
 
     def in_the_fog(ctx: dict[str, Any]) -> bool:
         return ctx.get("attacker") in c.world.zones.occupants(zone)
 
-    def shrouded(ctx: dict[str, Any]) -> bool:
-        victim = ctx.get("target")
-        return victim in ours and victim in c.world.zones.occupants(zone)
-
-    # **Two labels, because these are two printed sentences and not one
-    # penalty landing twice.** `Mods.total` buckets penalties by label and
-    # takes the worse, which is 4e's "two from the same source do not
-    # add" -- so unlabelled, both of these carried `m238a3` and an enemy
-    # inside the fog attacking an ally inside it took -2 where the card
-    # gives -4. Silent for as long as the row existed.
     for foe in c.enemies():
-        c.penalty("attack", 2, on=foe, until=When.ENCOUNTER,
-                  when=in_the_fog, label="inside")
-        c.penalty("attack", 2, on=foe, until=When.ENCOUNTER,
-                  when=shrouded, label="concealed")
+        c.penalty("attack", 2, on=foe, until=When.ENCOUNTER, when=in_the_fog)
+    c.conceal_in(zone, side="team")
 
 
 _ALLY_SLIPPED = "an ally uses m238a5"

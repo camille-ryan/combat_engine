@@ -883,12 +883,6 @@ def m2244a2(c: Cast) -> None:
         if not ev.ghost and ev.actor in c.world.zones.occupants(ring):
             bite(ev.actor)
 
-    def concealed(ctx: dict[str, Any]) -> bool:
-        who = ctx.get("target")
-        if who is None or who not in c.world.zones.occupants(ring):
-            return False
-        return who == me or c.is_kind("shadow", on=who)
-
     walked = {"steps": 0}
 
     def stepped(ev: Moved) -> None:
@@ -911,10 +905,14 @@ def m2244a2(c: Cast) -> None:
     hold.subs.append(c.world.bus.on(Moved, stepped, owner=me))
     hold.subs.append(c.world.bus.on(TurnStart, fresh, owner=me))
     hold.subs.append(c.world.bus.on(PowerUsed, gone, owner=me))
-    for foe in c.enemies():
-        veil = c.penalty("attack", 2, on=foe, until=When.ENCOUNTER, when=concealed)
-        if veil is not None:
-            hold.on_end.append(lambda v=veil: c.world.effects.end(v, "the shadows lifted"))
+    for who in (me, *c.allies(), *c.enemies()):
+        if who == me or c.is_kind("shadow", on=who):
+            veil = c.conceal(
+                on=who, until=When.ENCOUNTER,
+                when=lambda ctx, w=who: w in c.world.zones.occupants(ring))
+            if veil is not None:
+                hold.on_end.append(
+                    lambda v=veil: c.world.effects.end(v, "the shadows lifted"))
 
 
 @power(
