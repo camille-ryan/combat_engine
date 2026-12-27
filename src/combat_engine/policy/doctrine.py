@@ -232,6 +232,7 @@ from combat_engine.engine.components import Barrier, Budget, Health, Movement, P
 from combat_engine.engine.dsl import candidates, get, keywords_of, pick_targets
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
+from combat_engine.engine.movement import _SAFE
 from combat_engine.engine.query import (
     alive,
     creatures,
@@ -728,8 +729,13 @@ BEST = "best"
 #: Cover from the nearest enemy, per (round, creature, square). 29,798 calls
 #: for 3.6 seconds, and `Grid.cover` traces corner to corner each time.
 COVER = "cover"
-#: The ways of going that give an opening, as `policy._WALKS`.
-_WALKED = ("move", "run", "charge")
+#: The actions with a square that give no opening. **It lists the safe ones**, so a new way
+#: of going is dangerous until somebody adds it here. First `movement`'s own, then those
+#: where somebody or something else goes, and last those where nobody does. #2390.
+NO_OPENING = _SAFE | {
+    "move_companion", "move_conjuration", "send", "pull_grabbed", "slide_grabbed",
+    "slide_subject", "door", "force_door", "open_lock",
+}
 #: Who may swing at a creature as it moves, and from where, per (round, creature).
 OPENERS = "openers"
 T.PLACED |= {FOES, BEST, COVER, OPENERS}
@@ -1064,7 +1070,7 @@ def provoked(world: Any, actor: int, action: Action) -> list[int]:
     Nobody, for a shift or a teleport. It priced those as a walk, so stepping back with
     care cost as much as turning one's back. #2390.
     """
-    if action.kind not in _WALKED:
+    if action.kind in NO_OPENING:
         return []
     from combat_engine.engine.movement import provoked_along, threats_to
 

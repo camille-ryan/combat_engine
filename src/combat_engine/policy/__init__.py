@@ -539,8 +539,8 @@ def features(
             f["swaps_stance"] = float(world.effects.stance_of(actor) is not None)
 
     from .around import detours, opens_up
+    from .doctrine import NO_OPENING, provoked
     from .doctrine import foes as standing
-    from .doctrine import provoked
 
     foes = standing(world, actor)
     if foes:
@@ -566,7 +566,7 @@ def features(
     # a creature provokes: walking out of an enemy's reach. Measured over 24
     # fights, every one of the party's move-provocations had a shift available
     # and a shift does not provoke. See #258.
-    if action.kind in _WALKS and action.dest is not None:
+    if action.kind not in NO_OPENING and action.dest is not None:
         f["provokes_now"] = float(bool(provoked(world, actor, action)))
     # Stepping out of reach so the *next* action does not provoke. A shift is
     # free of provocation itself, so for a creature whose attacks would provoke
@@ -585,9 +585,6 @@ def features(
 _AT_DOORS = ("door", "force_door", "open_lock")
 
 
-#: Movement that provokes. `movement._SAFE` is the complement and a shift is in
-#: it, which is the whole reason stepping out first works.
-_WALKS = ("move", "run", "charge")
 _SAFE_STEPS = ("shift",)
 
 

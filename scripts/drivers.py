@@ -9266,14 +9266,18 @@ def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
 def a_shift_is_priced_as_safe(out: Result) -> None:
     """A shift provokes nothing, and the AI charged it for the swings a walk to the same
     square would give. The cut to a few squares then dropped it unseen. #2390."""
+    from dataclasses import replace
+
     from combat_engine.content import loader
     from combat_engine.engine import World
     from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.events import Bus
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.rng import Rng
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Team
+    from combat_engine.policy import features
     from combat_engine.policy.doctrine import (
         _STEPS,
         KEEP,
@@ -9312,6 +9316,19 @@ def a_shift_is_priced_as_safe(out: Result) -> None:
     out.that(len(want) >= 3 and want <= got,
              "a shift to a square beside a foe outlives the cut", f"{sorted(want - got)}")
     out.that(any(provoked(w, me, a) for a in kept), "and some of what is kept costs one")
+
+    # Lying down, a creature may only crawl, and a crawl is a walk.
+    Cast(world=w, me=me, ref="mba", target=me, targets=[me]).prone(on=me)
+    crawls = [a for a in legal(w, fight, me) if a.kind == "crawl" and a.available]
+    out.that(len(crawls) >= 5 and all(
+        doctrine_features(w, fight, me, a).get("threat_conceded", 0) > 0
+        and features(w, fight, me, a)["provokes_now"] for a in crawls),
+             "a crawl away from a foe costs what a walk does", f"{len(crawls)} squares")
+    out.that(bool(provoked(w, me, replace(crawls[0], kind="a new way of going"))),
+             "a way of going that nobody has sorted counts as dangerous")
+    out.that(not any(provoked(w, me, replace(crawls[0], kind=k))
+                     for k in ("door", "move_companion", "move_conjuration", "send")),
+             "opening a door or sending somebody else gives nobody a swing")
 
     # From out in the open, squares beside a foe can be had for nothing or for a swing,
     # and the nearest quiet ones are weighed as well.
@@ -113613,6 +113630,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     walked = {1: 0, 2: 0}
     asked = strayed = retreats = steps = 0
     blows: list[tuple[float, float, float]] = []
+    ends: list[tuple[float, float, float]] = []
     for seed in (13, 14):
         threat.clear()
         D.forget()
@@ -113727,8 +113745,16 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                     down = w.get(at, Health)
                     if at not in enemies(w, me) or not down or down.hp <= 0:
                         continue
-                    # Too healthy for any roll to kill: what a blow deals past the last
-                    # hit point is worth nothing, and that is another rule's to check.
+                    # Nearly dead, so that a hit deals more than it has left.
+                    down.hp, hp_was = 2, down.hp
+                    D.forget()
+                    threat.clear()
+                    stats.scores = {**was, Ability.INT: 1}
+                    ends.append((pol.weighed(w, enc, me, a).get("hp_swing", 0.0),
+                                 threat.takes_off(w, me, a.ref, at),
+                                 min(2.0, threat.expected_vs(w, me, a.ref, at))))
+                    down.hp = hp_was
+                    # And too healthy for any roll to kill.
                     hp_was, down.hp = down.hp, 10_000
                     D.forget()
                     threat.clear()
@@ -113812,6 +113838,11 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     out.that(len(blows) >= 10 and all(b[0] == b[2] for b in blows),
              "it prices a blow at the hit points it takes off now",
              f"{[b for b in blows if b[0] != b[2]][:4]} of {len(blows)}")
+    out.that(len(ends) >= 10 and all(got == odds for got, odds, _ in ends),
+             "and one on somebody nearly dead by the odds of finishing them",
+             f"{[e for e in ends if e[0] != e[1]][:4]} of {len(ends)}")
+    out.that(any(abs(odds - plain) > 0.1 for _, odds, plain in ends),
+             "THE CONTROL: that isn't the average cut off at what they have left")
     out.that(any(b[1] != b[2] for b in blows),
              "and at 2 the rounds after it are counted")
 
