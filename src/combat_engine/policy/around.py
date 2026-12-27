@@ -23,8 +23,8 @@ from . import threat as T
 
 Square = tuple[int, int]
 
-#: What one pillar on the exact diagonal costs. Not a wall between two creatures, so
-#: it is left out, and an ordinary room plays as it did.
+#: What one pillar on the exact diagonal costs. Where nothing costs more there is no
+#: wall, so it is left out and an ordinary room plays as it did.
 PILLAR = 1
 
 #: The store on the board, beside `threat`'s own.
@@ -102,10 +102,13 @@ def detours(world: Any, actor: int, foe: int) -> dict[Square, int]:
         side, goal = mine.size.squares, theirs.square
         got = store.get(("far", goal, side))
         if got is None:
-            got = store["far", goal, side] = {
+            got = {
                 sq: more for sq, steps in _steps(world, store, goal, side).items()
                 if (more := steps - max(_off(sq[0], goal[0], side),
-                                        _off(sq[1], goal[1], side))) > PILLAR}
+                                        _off(sq[1], goal[1], side)))}
+            if max(got.values(), default=0) <= PILLAR:
+                got = {}
+            store["far", goal, side] = got
     who[actor, foe] = got
     return got
 

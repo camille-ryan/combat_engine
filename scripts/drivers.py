@@ -159373,6 +159373,8 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
              "a square with the wall in between is none to attack from")
     out.that(around.extra(w, hero, (6, 11), foe) == 0, "past the end of the wall nothing is added")
     long = around.extra(w, hero, (6, 2), foe)
+    out.that(1 in around.detours(w, hero, foe).values(),
+             "beside a wall a single step farther counts")
     enc = Encounter(w)
     enc.start()
     w.turn = hero
