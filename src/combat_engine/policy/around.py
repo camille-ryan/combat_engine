@@ -1,0 +1,179 @@
+"""How much farther it is to walk than it looks, because of what is solid. #2299.
+
+The AI measured every approach in a straight line, so a creature with a wall
+between it and its enemy stood at the wall: the way round leads away first, and
+scored less than standing still. Both sides did it, and the fight ran out of rounds.
+
+**Extra steps and not steps**, so that a board with nothing in the way gives 0 and
+every sum made with it stays what it was.
+
+Creatures in the way are left out on purpose: they move. So is what the ground
+costs, which has terms of its own.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from combat_engine.engine.actions import door_held
+from combat_engine.engine.components import Position
+from combat_engine.engine.movement import phasing
+from combat_engine.engine.query import speed, squares
+
+from . import threat as T
+
+Square = tuple[int, int]
+
+#: What one pillar on the exact diagonal costs. Where nothing costs more there is no
+#: wall, so it is left out and an ordinary room plays as it did.
+PILLAR = 1
+
+NONE: frozenset[Square] = frozenset()
+
+#: The store on the board, beside `threat`'s own.
+AROUND = "around"
+
+
+def _store(world: Any) -> dict:
+    """What is remembered, forgotten when something solid comes or goes."""
+    store = T.memo(world, AROUND)
+    solid, bridged = world.grid.blocking, world.grid.bridged
+    now = (len(world.bus.log), len(solid), len(bridged))
+    if store.get("asked") != now:
+        doors: list = [(d.squares, d.shut, d.stuck, d.barred) for d in world.grid.doors]
+        doors.append(set(world.grid.locked))
+        if (store.get("solid") != solid or store.get("bridged") != bridged
+                or store.get("doors") != doors):
+            store.clear()
+            store["solid"], store["bridged"] = set(solid), set(bridged)
+            store["doors"] = doors
+        store["asked"] = now
+        store["who"] = {}
+    return store
+
+
+def _ways(world: Any, actor: int, *, locked: bool, without: Any = None,
+          ) -> frozenset[Square]:
+    """The squares of shut doors that count as a way through for `actor`. #2300."""
+    return frozenset(
+        sq for d in world.grid.doors
+        if d.shut and d is not without
+        and (locked or d.stuck or not door_held(world, actor, d))
+        for sq in d.squares)
+
+
+def _off(at: int, goal: int, side: int) -> int:
+    """How far one side of a body at `at` is from covering `goal`."""
+    return max(goal - side + 1 - at, at - goal, 0)
+
+
+def _steps(world: Any, store: dict, goal: Square, side: int,
+           ways: frozenset[Square] = NONE) -> dict[Square, int]:
+    """Steps from every square a body `side` squares wide fits in, to covering `goal`.
+
+    `ways` are solid squares to walk through all the same: doors it could open.
+    """
+    key = (goal, side, ways)
+    got = store.get(key)
+    if got is not None:
+        return got
+    grid = world.grid
+    fits = store.get((side, ways))
+    if fits is None:
+        free = {(x, y) for x in range(grid.width) for y in range(grid.height)
+                if (x, y) in ways or grid.passable((x, y))}
+        fits = store[side, ways] = free if side == 1 else {
+            (x, y) for x, y in free
+            if all((x + i, y + j) in free for i in range(side) for j in range(side))}
+    x, y = goal
+    edge = [(x - i, y - j) for i in range(side) for j in range(side)]
+    got = store[key] = dict.fromkeys(edge, 0)
+    far = 0
+    while edge:
+        far += 1
+        after = []
+        for x, y in edge:
+            for sq in ((x - 1, y - 1), (x, y - 1), (x + 1, y - 1), (x - 1, y),
+                       (x + 1, y), (x - 1, y + 1), (x, y + 1), (x + 1, y + 1)):
+                if sq not in got and sq in fits:
+                    got[sq] = far
+                    after.append(sq)
+        edge = after
+    return got
+
+
+def detours(world: Any, actor: int, foe: int) -> dict[Square, int]:
+    """The squares from which `actor` has farther to walk to `foe` than it looks,
+    and by how many steps. Empty where nothing is in the way.
+
+    A square with no way at all is left out, so that nobody is stopped from
+    coming closer. A shut door is a way, and a locked one where there is no other.
+    """
+    if not world.grid.blocking:
+        return {}
+    store = _store(world)
+    who = store["who"]
+    got = who.get((actor, foe))
+    if got is not None:
+        return got
+    mine, theirs = world.get(actor, Position), world.get(foe, Position)
+    if mine is None or theirs is None or phasing(world, actor):
+        got = {}
+    else:
+        side, goal = mine.size.squares, theirs.square
+        ways = _ways(world, actor, locked=False)
+        every = _ways(world, actor, locked=True)
+        got = store.get(("far", goal, side, ways))
+        if got is None:
+            found = _steps(world, store, goal, side, ways)
+            if every != ways:
+                found = _steps(world, store, goal, side, every) | found
+            got = {
+                sq: more for sq, steps in found.items()
+                if (more := steps - max(_off(sq[0], goal[0], side),
+                                        _off(sq[1], goal[1], side)))}
+            if max(got.values(), default=0) <= PILLAR:
+                got = {}
+            store["far", goal, side, ways] = got
+    who[actor, foe] = got
+    return got
+
+
+def extra(world: Any, actor: int, sq: Square | None, foe: int) -> int:
+    """Steps `actor` must add to the straight line to walk from `sq` to `foe`."""
+    return detours(world, actor, foe).get(sq, 0)
+
+
+def walled_off(world: Any, actor: int, sq: Square | None, foe: int) -> bool:
+    """Is something solid between `sq` and `foe`, with a longer way round it?
+
+    A shut door counts though it is on the shortest way: nobody strikes through it.
+    """
+    return (sq in detours(world, actor, foe)
+            or any(d.shut for d in world.grid.doors)) and not any(
+        world.grid.line_of_effect(sq, at) for at in squares(world, foe))
+
+
+def opens_up(world: Any, actor: int, sq: Square | None, foes: list[int],
+             door: Any) -> int:
+    """How many steps nearer the nearest of `foes` comes once `door` is open. #2300.
+
+    Never more than a turn's walk, which is what is asked for where there is no
+    other way at all.
+    """
+    mine = world.get(actor, Position)
+    if sq is None or mine is None:
+        return 0
+    store, side = _store(world), mine.size.squares
+    others = _ways(world, actor, locked=False, without=door)
+
+    def nearest(ways: frozenset[Square]) -> int | None:
+        return min((got for foe in foes if (got := _steps(
+            world, store, world.need(foe, Position).square, side, ways).get(sq))
+            is not None), default=None)
+
+    through, round_ = nearest(others | door.squares), nearest(others)
+    if through is None:
+        return 0
+    walk = max(1, speed(world, actor))
+    return walk if round_ is None else max(0, min(walk, round_ - through))
