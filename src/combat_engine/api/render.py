@@ -271,6 +271,34 @@ def _noticed(world, trap) -> bool:  # noqa: ANN001
     )
 
 
+def _seen_trap(world, eid: int, trap, fired: set[int]) -> bool:  # noqa: ANN001
+    return trap.sprung or eid in fired or _noticed(world, trap)
+
+
+def _aimed_at(session: Session, action: Action) -> list[str]:
+    """Who or what an option is used on, by the ids the board sends them under.
+
+    Looking about is used on nothing: its targets are what is hidden, and are not told.
+    """
+    from combat_engine.engine.components import Trap
+
+    world, wire = session.world, session.wire
+    if action.kind == "search":
+        return []
+    out = []
+    for eid in action.targets:
+        if known := wire.id(eid):
+            out.append(known)
+        elif world.get(eid, Zone) is not None:
+            out.append(wire.zone(eid))
+        elif (trap := world.get(eid, Trap)) is None or _seen_trap(
+            world, eid, trap,
+            {ev.trap for ev in world.bus.log if isinstance(ev, TrapSprung)},
+        ):
+            out.append(wire.thing(eid))
+    return out
+
+
 def _things(session: Session) -> list[dto.ThingDTO]:
     """Traps, scenery and conjurations -- the board's non-creatures.
 
@@ -289,7 +317,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
     # One that attacks every round is never `sprung`, and its first shot gives it away.
     fired = {ev.trap for ev in world.bus.log if isinstance(ev, TrapSprung)}
     for eid, trap in world.each(Trap):
-        if not (trap.sprung or eid in fired or _noticed(world, trap)):
+        if not _seen_trap(world, eid, trap, fired):
             continue
         pos = world.get(eid, Position)
         awake = world.get(eid, Initiative) is not None
@@ -581,7 +609,7 @@ def _threat(session: Session, eid: int) -> float:
 
 
 def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
-    world, wire = session.world, session.wire
+    world = session.world
     actor = session.current
     p = get(action.ref) if action.ref else None
 
@@ -609,7 +637,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         kind=action.kind,
         label=_option_label(session, action, p, actor),
         cost=action.cost.value,
-        targets=[wire.id(t) or str(t) for t in action.targets],
+        targets=_aimed_at(session, action),
         dest=action.dest,
         origin=action.origin,
         weapon=_weapon_word(session, actor, action.weapon) if action.weapon and actor else "",

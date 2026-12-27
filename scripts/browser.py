@@ -5160,6 +5160,104 @@ def _check_trap_lit(page, check: Checks, served: list[dict]) -> None:  # noqa: A
                "and its card says anybody can walk through it", said[:120])
 
 
+def _press_icon(page, name: str) -> None:  # noqa: ANN001
+    """Press an icon of the bar with the mouse, in whichever menu it is."""
+    icon = page.locator("#bar .bar-icon").filter(visible=True).and_(
+        page.locator(f'[aria-label="{name}"]'))
+    for n in range(page.locator("#bar .bar-open").count()):
+        if icon.count():
+            break
+        page.locator("#bar .bar-open").nth(n).click()
+    icon.first.click(timeout=5000)
+
+
+def _check_aim_hint(page, check: Checks, served: list[dict], calls: list[str]) -> None:  # noqa: ANN001
+    """What is picked is said on the table, with what to click for it. #2296, #2298."""
+    seen: dict = {}
+
+    def trapped(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        me = next(a for a in now["actors"] if a["id"] == now["current"])
+        taken = {tuple(sq) for a in now["actors"] for sq in a["squares"]}
+        x, y = me["squares"][0]
+        spot = next([x + i, y + j] for i in (-1, 0, 1) for j in (-1, 0, 1)
+                    if (x + i, y + j) not in taken and 0 <= x + i < now["board"]["width"]
+                    and 0 <= y + j < now["board"]["height"])
+        now["board"]["things"] = [{"id": "thing_90", "kind": "trap", "label": "pit",
+                                   "squares": [spot], "covers": [], "sprung": False}]
+        like = {**now["options"][0], "ref": None, "dest": None, "origin": None, "path": [],
+                "affected": [], "weapon": "", "affordable": True, "forecast": None}
+        now["options"] += [
+            {**like, "index": len(now["options"]), "kind": "search", "cost": "minor",
+             "pays": "minor", "label": "search the area", "targets": []},
+            {**like, "index": len(now["options"]) + 1, "kind": "disable", "cost": "standard",
+             "pays": "standard", "label": "disarm it", "targets": ["thing_90"]}]
+        seen.update(now, spot=spot)
+        route.fulfill(response=answer, json=now)
+
+    def fake(route) -> None:  # noqa: ANN001
+        calls.append(f"200 POST act <- {route.request.post_data}")
+        route.fulfill(json={**seen})
+
+    hint = page.locator("#aim-hint")
+    makes, acts = re.compile(r"/api/encounter$"), re.compile(r"/api/encounter/[^/]+/act$")
+    page.route(makes, trapped)
+    page.route(acts, fake)
+    _restart(page, BLAST_SEED, served)
+    names = {w[1] for w in _bar_icons(page)}
+    look, undo = ("Search", "Disable")
+    check.that({look, undo} <= names and hint.is_hidden(),
+               "nothing is said to click while nothing is picked", f"{sorted(names)}")
+    _press_icon(page, "Move")
+    check.that(_became(page, lambda: hint.is_visible())
+               and hint.locator("span").inner_text() == "Move: click a lit square.",
+               "a picked move says to click a lit square", hint.inner_text())
+    hint.locator("button").click()
+    check.that(_became(page, lambda: hint.is_hidden())
+               and page.locator("#bar .picked, #movement .mv").count() == 0,
+               "and Never mind puts it down")
+    sides = {a["id"]: a["side"] for a in seen["actors"]}
+    kit = [p for p in seen["roster"] if p["available"] and p["affordable"]]
+    strike = next((p for p in kit if not p["footprints"] and p["squares"] and all(
+        sides.get(t) == "npc" for i in p["option_indices"]
+        for t in seen["options"][i]["targets"])), None)
+    blast = next((p for p in kit if p["footprints"]), None)
+    for power, ends in ((strike, "click a lit enemy."),
+                        (blast, "point at a lit square to see what it covers, "
+                                "and click to use it there.")):
+        if power is None:
+            check.skip(f"a picked attack says: {ends}", "nobody has one here")
+            continue
+        _press_icon(page, power["name"])
+        words = f"{power['name']}: {ends}"
+        check.that(_became(page, lambda words=words: hint.is_visible()
+                           and hint.locator("span").inner_text() == words),
+                   f"a picked attack says: {ends}", hint.inner_text())
+        page.keyboard.press("Escape")
+    calls.clear()
+    _press_icon(page, undo)
+    lit = _became(page, lambda: "hl-target:1" in _table(page).get("lit", "").split())
+    at = _point_until(page, {",".join(map(str, seen["spot"]))})
+    quiet = not any("/act" in c or " act " in c for c in calls)
+    if at:
+        page.mouse.click(at[0], at[1])
+    index = len(seen["options"]) - 1
+    check.that(lit and bool(at) and quiet
+               and _became(page, lambda: any(f'"action_index":{index}' in c.replace(" ", "")
+                                             for c in calls)),
+               "a trap to disarm is lit, and a click on it does it", f"{lit} {at} {calls}")
+    _restart(page, BLAST_SEED, served)
+    calls.clear()
+    _press_icon(page, look)
+    check.that(_became(page, lambda: any(f'"action_index":{len(seen["options"]) - 2}' in
+                                         c.replace(" ", "") for c in calls)),
+               "looking about needs no click on the table", f"{calls} {hint.inner_text()}")
+    page.unroute(makes)
+    page.unroute(acts)
+    _restart(page, START_SEED, served)
+
+
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                     served: list[dict], calls: list[str]) -> None:
     """Play a turn on the 3D table with nothing but the mouse. #1857.
@@ -5189,6 +5287,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     )
 
     _check_skip(page, check, served)
+    _check_aim_hint(page, check, served, calls)
     _restart(page, HIDDEN_SEED, served)
     _check_glass(page, check, served[-1])
     _restart(page, START_SEED, served)

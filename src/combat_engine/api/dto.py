@@ -266,6 +266,7 @@ class OptionDTO(BaseModel):
     kind: str
     label: str
     cost: str
+    #: Creatures, things and zones, by the ids the board has for them.
     targets: list[str] = Field(default_factory=list)
     #: Where a move, run or shift ends up. It was only ever in the label
     #: ("move to (3, 4)") and at `path[-1]`, so anything wanting to match a

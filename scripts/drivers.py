@@ -163134,6 +163134,53 @@ def the_page_is_sent_the_board_and_no_more(out: Result) -> None:
              "and every one on the board is", f"{sorted(now.obscuring)}")
 
 
+def an_option_names_what_it_is_used_on(out: Result) -> None:
+    """The page lights and clicks what the board has. What nobody found is not told. #2298."""
+    from combat_engine.api import render
+    from combat_engine.engine.actions import Action, legal
+    from combat_engine.engine.components import Budget, Position, Trap
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import ActionType
+
+    session = wire_session()
+    world, me = session.world, session.current
+    assert me is not None
+    x, y = world.need(me, Position).square
+    beside = next(sq for sq in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
+                  if world.grid.inside(sq))
+    for _, other in world.each(Trap):
+        other.sprung = True  # so that the only one to look for is ours
+    trap = Trap(ref="t:drivers", perception_dc=60, disable_skill="thievery", disable_dc=10)
+    eid = world.spawn(Position(square=beside), trap)
+
+    def told(kind: str) -> list[list[str]]:
+        budget = world.need(me, Budget)
+        budget.standard = budget.minor = 1
+        return [render.option_dto(session, n, a).targets
+                for n, a in enumerate(legal(world, session.encounter, me)) if a.kind == kind]
+
+    out.that(told("search") == [[]], "looking about names nothing that is hidden",
+             str(told("search")))
+    bare = render.option_dto(session, 0, Action(
+        kind="disable", cost=ActionType.STANDARD, targets=(eid,))).targets
+    out.that(bare == [], "nor does anything else, while nobody has seen it", str(bare))
+    trap.perception_dc = 1
+    out.that(told("search") == [[]]
+             and [beside] in [t.squares for t in render.board(session).things],
+             "nor does looking about name one they noticed in passing", str(told("search")))
+    trap.found = True
+    there = {t.id: t.squares for t in render.board(session).things}
+    got = told("disable")
+    out.that(len(got) == 1 and len(got[0]) == 1 and there.get(got[0][0]) == [beside],
+             "a trap to disarm is named as the board names it", f"{got} {there}")
+    zone = world.zones.create(me, "mud", frozenset({beside}), When.ENCOUNTER)
+    spot = next(z.id for z in render.board(session).zones if tuple(z.squares[0]) == beside)
+    got = [render.option_dto(session, 0, Action(
+        kind="move_zone", cost=ActionType.MINOR, targets=(who,))).targets for who in (zone, me)]
+    out.that(got == [[spot], [session.wire.id(me)]], "and so are a zone and a creature",
+             f"{got} {spot}")
+
+
 def the_party_box_takes_a_race(out: Result) -> None:
     """A player names a race before the class, by its name, and gets that hero. #2175."""
     from unittest.mock import patch
@@ -203283,6 +203330,10 @@ DRIVERS = {
     "board_edge": (
         the_page_is_sent_the_board_and_no_more,
         "a power that reaches past the edge is drawn only on the board (#2285)",
+    ),
+    "used_on": (
+        an_option_names_what_it_is_used_on,
+        "an option is used on something the board shows, or names nothing (#2298)",
     ),
     "race_box": (
         the_party_box_takes_a_race,

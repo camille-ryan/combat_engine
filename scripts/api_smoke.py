@@ -842,6 +842,9 @@ def check_stream(server: Server, check: Checks, eid: str) -> list[dict]:
 def check_no_engine_ids(check: Checks, state: dict, events: list[dict]) -> None:
     """Nothing on the wire may be an engine entity id."""
     known = {a["id"] for a in state["actors"]}
+    on_board = known | {
+        one["id"] for kind in ("things", "zones") for one in state["board"][kind]
+    }
     check.that(
         all(a["id"].startswith(("pc_", "npc_")) for a in state["actors"]),
         "every creature is a wire id",
@@ -850,7 +853,7 @@ def check_no_engine_ids(check: Checks, state: dict, events: list[dict]) -> None:
         o
         for o in state["options"]
         for t in o["targets"]
-        if t not in known
+        if t not in on_board
     ]
     check.that(not bad, "every option targets a wire id", str(bad[:3]))
     stray = [
