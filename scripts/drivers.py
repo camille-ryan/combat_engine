@@ -149042,6 +149042,93 @@ def in_a_talked_challenge_only_the_free_help(out: Result) -> None:
              f"{helpers}")
 
 
+def a_typed_challenge_ends_by_its_tally(out: Result) -> None:
+    """**A person's challenge goes on until it is won or lost.** #2365.
+
+    By the book a challenge ends at its successes or its failures and nowhere else. One
+    played by typing stopped after six exchanges and was lost at two of four with one
+    failure; one that needs twelve could not be won at all.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import llm
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    def scene(complexity: int, dc: int, **more: int) -> dict:
+        tried = {"skill": "athletics", "what": "climb", "dc": dc}
+        return {"id": "pX", "party_level": 1, "party_size": 5, "start": "c",
+                "scenes": [
+                    {"id": "c", "kind": "skill_challenge", "name": "C",
+                     "sets": "A long wall.", "complexity": complexity,
+                     "primary": [tried | more],
+                     "on_success": "w", "on_failure": "l", "exits": ["w", "l"]},
+                    {"id": "w", "kind": "roleplay", "name": "W", "sets": "Up.",
+                     "exits": ["l"]},
+                    {"id": "l", "kind": "roleplay", "name": "L", "sets": "Down."}]}
+
+    class Typed(bt.Director):
+        """Matches what the player types to a skill, and nothing else."""
+
+        def joins(self, *_a: Any, **_k: Any) -> list[int]:
+            return []
+
+        def match(self, playing: Any, intents: list[Any]) -> dict[int, str]:
+            del playing
+            return {i.slot: "athletics" if "climb" in i.doing else "none"
+                    for i in intents}
+
+        def react(self, *_a: Any, **_k: Any) -> str:
+            return "The wall is wet."
+
+    def play(raw: dict, says: str, *, hands: bool = True) -> tuple[Any, int]:
+        made = mod.parse(raw, Path("<driver>"))
+        camp = run_mod.begin(made, seed=5)
+        camp.control = ["human"] + ["ai"] * (len(camp.party.sheets) - 1)
+        asked = 0
+
+        def types(_actor: Any, _situation: str) -> tuple[str, str]:
+            nonlocal asked
+            asked += 1
+            return "", says
+
+        step = run_mod.step(camp, made, record=False,
+                            director=Typed(roles=llm.ROLES),
+                            ask_human=types if hands else bt.silent)
+        return step, asked
+
+    long, asked = play(scene(5, 2), "climb")
+    out.that(long.outcome == "won" and long.challenge[0] == 12 and asked == 12
+             and long.next_id == "w",
+             "a challenge that needs twelve is won in twelve exchanges",
+             f"{long.outcome} {long.challenge} after {asked}")
+    hard, asked = play(scene(5, 60), "climb")
+    out.that(hard.outcome == "lost" and hard.challenge[1] == 3 and asked == 3
+             and hard.next_id == "l",
+             "and is lost at the third failure, not before",
+             f"{hard.outcome} {hard.challenge} after {asked}")
+    talk, asked = play(scene(1, 2), "look about")
+    out.that(asked == bt.LONGEST and talk.outcome == "won"
+             and talk.challenge[0] == 4,
+             "somebody who only ever talks is let talk, and the long guard is no "
+             "loss: the party plays on to the end", f"{talk.outcome} after {asked}")
+    out.that(sum("athletics" in str(x) for x in talk.lines) == 4,
+             "with each of those tries on the page",
+             f"{[str(x) for x in talk.lines][-6:]}")
+    alone, _ = play(scene(5, 2), "", hands=False)
+    out.that(alone.outcome == "won" and len(alone.played.beats) == 6,
+             "with nobody typing, six exchanges are told and the party plays on",
+             f"{alone.outcome} {alone.challenge} {len(alone.played.beats)}")
+    dry, asked = play(scene(1, 60, misses=1), "climb")
+    out.that(dry.outcome == "lost" and asked == 1,
+             "and when the last way in is closed, nobody is kept typing",
+             f"{dry.outcome} {dry.challenge} after {asked}")
+    out.that(sum("athletics" in str(x) for x in dry.lines) == 1,
+             "nor is it tried again on their behalf",
+             f"{[str(x) for x in dry.lines][-6:]}")
+
+
 def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     """What losing costs, and what is learned, by successes. #1931.
 
@@ -204428,6 +204515,10 @@ DRIVERS = {
     "campaign_ending": (
         a_dead_party_is_not_a_finished_adventure,
         "a dead party is not a finished adventure (#1230)",
+    ),
+    "typed_challenge": (
+        a_typed_challenge_ends_by_its_tally,
+        "a person's challenge ends by its tally, never by a count of turns (#2365)",
     ),
     "challenge_says": (
         a_challenge_says_what_each_check_meant,
