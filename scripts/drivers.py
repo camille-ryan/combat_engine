@@ -159391,7 +159391,7 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     out.that(0 < small < big, "**somebody too big for the near gap is sent to the far one**",
              f"{small} and {big}")
     # Pillars, as an ordinary room has them.
-    w, _, hero, foe = board({(4, 4), (10, 7), (6, 9), (12, 3)}, "m1007")
+    w, _, hero, foe = board({(4, 4), (10, 4), (6, 9), (12, 6)}, "m1007")
     odd = [sq for sq in ((x, y) for x in range(15) for y in range(12))
            if around.extra(w, hero, sq, foe)]
     out.that(not odd, "a pillar on its own adds nothing", f"{odd}")

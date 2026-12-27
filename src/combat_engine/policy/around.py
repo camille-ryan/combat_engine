@@ -23,6 +23,10 @@ from . import threat as T
 
 Square = tuple[int, int]
 
+#: What one pillar on the exact diagonal costs. Not a wall between two creatures, so
+#: it is left out, and an ordinary room plays as it did.
+PILLAR = 1
+
 #: The store on the board, beside `threat`'s own.
 AROUND = "around"
 
@@ -90,7 +94,8 @@ def extra(world: Any, actor: int, sq: Square | None, foe: int) -> int:
     steps = _steps(world, _store(world), goal, side).get(sq)
     if steps is None:
         return 0
-    return steps - max(_off(sq[0], goal[0], side), _off(sq[1], goal[1], side))
+    more = steps - max(_off(sq[0], goal[0], side), _off(sq[1], goal[1], side))
+    return more if more > PILLAR else 0
 
 
 def walled_off(world: Any, actor: int, sq: Square | None, foe: int) -> bool:
