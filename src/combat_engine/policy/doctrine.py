@@ -244,7 +244,6 @@ from combat_engine.engine.query import (
     notices,
     speed,
     squares,
-    surge_value,
 )
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType, Condition, Keyword, Team, Usage
@@ -2211,10 +2210,9 @@ def doctrine_features(
         # wanted, and for the right reason: it is the output behind the hit points
         # that differs, not the pool they belong to.
         #
-        # `h` is a surge's worth, which is what nearly every such row grants and the
-        # only figure available without running the row -- `heals()` is a body grep,
-        # not a damage line. Capped by the room available, so a top-up on a healthy
-        # creature is worth what it actually restores and not what the row could do.
+        # `h` is what the row gives when it is tried. Capped by the room available, so a
+        # top-up on a healthy creature is worth what it actually restores and not what
+        # the row could do.
         for t in action.targets:
             health = world.get(t, Health)
             if health is None:
@@ -2226,7 +2224,8 @@ def doctrine_features(
             if missing == 0:
                 wasted += 1.0
                 continue
-            given += T.risked(world, t, float(min(missing, surge_value(world, t))))
+            given += T.risked(world, t, min(missing, T.gives_back(
+                world, actor, action.ref, t, arm)))
             if health.hp <= 0 or health.bloodied:
                 dying += 1.0
         if given:

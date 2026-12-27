@@ -9425,6 +9425,59 @@ def a_power_that_hurts_its_user_costs_it(out: Result) -> None:
              "a mindless creature doesn't count the cost")
 
 
+def a_heal_is_worth_what_it_gives(out: Result) -> None:
+    """Every heal was priced as one whole surge, whatever the row gives. #2409."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.components import Health, Mod, Mods, Powers, Side
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import surge_value
+    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    five, two_surges = "p913", "p652"
+    w = World(Grid(20, 12), Rng(3), Bus())
+    me = chargen.spawn(w, chargen.Character("cleric", 8, [], race="r7"), (5, 5))
+    pal = chargen.spawn(w, chargen.Character("fighter", 8, [], race="r7"), (6, 6))
+    loader.spawn(w, "m75", (12, 5), team=Team.ENEMY)
+    w.need(me, Powers).known += [five, two_surges]
+    surge, body = surge_value(w, pal), w.need(pal, Health)
+
+    out.that(T.gives_back(w, me, five, pal) == 5, "a power that gives 5 is worth 5",
+             f"{T.gives_back(w, me, five, pal)}, a surge is {surge}")
+    out.that(T.gives_back(w, me, two_surges, pal) == 2 * surge,
+             "one that gives as much as two surges is worth two",
+             f"{T.gives_back(w, me, two_surges, pal)}")
+    out.that(T.gives_back(w, me, "mba", pal) == surge,
+             "one that gave nothing when it was tried is taken to give a surge, as before")
+    bench = T.memo(w, T.BOARDS)[me]
+    foe = bench[0].need(bench[2], Health), bench[0].need(bench[2], Side)
+    out.that(foe[0].hp == foe[0].max_hp != body.max_hp and foe[1].team is not Team.PC,
+             "and the measuring board is as it was", f"{foe}")
+
+    def given(left: int) -> float:
+        body.hp = left
+        D.forget()
+        T.clear()
+        act = Action(kind="power", cost=ActionType.STANDARD, ref=two_surges, targets=(pal,))
+        return D.doctrine_features(w, None, me, act).get("healing_given", 0.0)
+
+    out.that(abs(given(body.max_hp - 2 * surge) - T.risked(w, pal, 2.0 * surge)) < 0.02,
+             "**and that is what the AI counts**", f"{given(body.max_hp - 2 * surge):.2f}")
+    out.that(abs(given(body.max_hp - 3) - T.risked(w, pal, 3.0)) < 0.02,
+             "but no more than the ally is missing", f"{given(body.max_hp - 3):.2f}")
+    w.need(pal, Mods).items.append(Mod(what="surge_value", value=4, label="a better surge"))
+    body.hp = 10
+    T.clear()
+    out.that(surge_value(w, pal) == surge + 4
+             and T.gives_back(w, me, two_surges, pal) == 2 * (surge + 4),
+             "an ally whose surges are worth more gets more",
+             f"{T.gives_back(w, me, two_surges, pal)}")
+
+
 def a_teleport_asks_nothing_about_sight(out: Result) -> None:
     """`i3469x1` is an empty body, and these are the two clauses it prints.
 
@@ -209223,6 +209276,10 @@ DRIVERS = {
     "a_power_that_hurts_its_user_costs_it": (
         a_power_that_hurts_its_user_costs_it,
         "the AI takes the hit points a power costs its user off that power's worth",
+    ),
+    "a_heal_is_worth_what_it_gives": (
+        a_heal_is_worth_what_it_gives,
+        "the AI counts the hit points a heal gives when tried, not a surge every time",
     ),
     "a_teleport_asks_nothing_about_sight": (
         a_teleport_asks_nothing_about_sight,

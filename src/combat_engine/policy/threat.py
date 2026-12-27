@@ -1061,6 +1061,52 @@ def own_price(world: Any, eid: int, ref: str, arm: Arm = None) -> float:
     return memo(world, ROWS).get(_key(eid, ref, arm, frozenset(), "paid"), 0.0)
 
 
+def gives_back(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> float:
+    """The hit points `ref` is expected to give `target`, if it were nearly dead. #2409.
+
+    Tried on the measuring board, on somebody with the target's hit points and surges. A
+    row that gives nothing there needs something the board hasn't got, and is taken to
+    give a surge, which is what most of them do.
+    """
+    from dataclasses import replace
+
+    from combat_engine.engine.query import surge_value
+
+    real = world.get(target, Health)
+    if real is None:
+        return 0.0
+    surge = surge_value(world, target)
+    store = memo(world, ROWS)
+    key = _key(eid, ref, arm, frozenset(), "gives", target == eid, real.max_hp, surge)
+    got = store.get(key)
+    if got is not None:
+        return got
+    out: list[float] = []
+    made = _bench(world, eid) if _runnable(ref) else None
+    if made is not None:
+        w, me, foe = made
+        _afresh(w, me, foe)
+        who = me if target == eid else foe
+        was, side = w.need(who, Health), w.need(foe, Side)
+        w.add(who, replace(real, hp=1, surges=9, temp=0, surges_from=0))
+        w.add(foe, replace(side, team=w.need(me, Side).team))
+        mods = w.get(foe, Mods)
+        if target != eid:  # its surges are worth what the target's are
+            theirs = world.get(target, Mods)
+            w.add(foe, Mods([*(mods.items if mods else ()), *(
+                m for m in (theirs.items if theirs else ()) if m.what == "surge_value")]))
+        try:
+            with _taking(w, me, arm), contextlib.suppress(Exception):
+                _expect(w, me, ref, foe, given=(who, out),
+                        **({"branch": arm[1]} if arm is not None else {}))
+        finally:
+            w.add(who, was)
+            w.add(foe, side)
+            w.add(foe, mods or Mods())
+    store[key] = sum(out) or float(surge)
+    return store[key]
+
+
 def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
     """The share of `row_damage` this row still does to somebody `gap` squares off.
 
