@@ -2215,7 +2215,8 @@ class Cast:
             row = _get(self.ref)
             if row is not None and Keyword.HEALING in (row.keywords or ()):
                 return _max_of(dice)
-        return self.world.rng.roll(dice).total
+        # Whole already, but for `expect`'s averages, and a body may look it up in a table.
+        return round(self.world.rng.roll(dice).total)
 
     def marked(self, on: int | None = None, *, by: int | None = None,
                via: str = "") -> bool:

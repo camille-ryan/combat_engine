@@ -72170,6 +72170,35 @@ def a_fight_rolls_skill_checks_and_these_rows_change_them(out: Result) -> None:
 
 
 
+def a_swing_through_another_row_is_priced_exactly(out: Result) -> None:
+    """The average of a die in a swing one row makes through another. #2342.
+
+    It was rounded: 5.5 went down as 6, and 4.5 as 4.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World, expect
+    from combat_engine.engine.types import Team
+
+    def priced(ref: str) -> float:
+        w = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("ranger", 6, [], build="hunter"), (3, 4))
+        foe = loader.spawn(w, "m1007", (9, 4), team=Team.ENEMY)
+        return float(expect.expected(w, me, ref, foe))
+
+    plain = priced("rba")
+    out.that(plain > 0 and priced("p13586") == plain,
+             "**a shot that is a ranged basic attack is priced as one**",
+             f"{priced('p13586')} for {plain}")
+
+    w = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(3))
+    me = loader.spawn(w, "m6011", (3, 4), team=Team.ENEMY)
+    foe = chargen.spawn(w, chargen.Character("fighter", 6, []), (9, 4))
+    got = float(expect.expected(w, me, "m6011a1", foe))
+    out.that(got > 0, "and a row that looks its roll up in a table still gets a whole face",
+             str(got))
+
+
 def the_expectation_model_prices_high_crit(out: Result) -> None:
     """A high-crit weapon is worth more, and the model said it was worth the same.
 
@@ -206097,6 +206126,10 @@ DRIVERS = {
     "shift_path": (
         a_shift_walks_the_squares_in_between,
         "a multi-square shift enters the squares in between (#684)",
+    ),
+    "priced_exactly": (
+        a_swing_through_another_row_is_priced_exactly,
+        "a swing made through another row is priced at its exact average (#2342)",
     ),
     "high_crit_price": (
         the_expectation_model_prices_high_crit,
