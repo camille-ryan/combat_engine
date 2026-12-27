@@ -496,6 +496,8 @@ class FoeSpec:
     #: Where it starts, in the page's sense: a word, and a name for `beside`.
     #: None keeps the row everybody is dealt into. #2056.
     stands: tuple[str, str] | None = None
+    #: The foes here who act first, by name: these go right after them all fight. #2297.
+    goes_after: str = ""
 
     @property
     def arrives(self) -> bool:
@@ -2686,6 +2688,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         needs=_as_needs(raw.get("needs"), where, problems),
         quits=_as_quits(raw.get("quits"), where, problems),
         stands=_as_stands(raw.get("stands"), where, problems),
+        goes_after=str(raw.get("goes_after", "")).strip(),
         says=str(raw.get("says", "")).strip(),
     )
 
@@ -3799,6 +3802,12 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             "keep one")
     if any(f.per_hero for f in foes):
         problems.append(f"{where}: per_hero is for allies, not foes")
+    first = {f.name.lower() for f in foes if not f.arrives and not f.goes_after}
+    for f in (*foes, *allies):
+        if f.goes_after and (f in allies or f.arrives or f.goes_after.lower() not in first):
+            problems.append(
+                f"{where}: {f.name} goes after {f.goes_after!r}. Both are foes who are "
+                "here from the start, and nobody waits for one who waits")
     if any(f.lived for f in foes):
         problems.append(f"{where}: lived is for allies, not foes")
     if foes and all(f.when for f in foes):

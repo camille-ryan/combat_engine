@@ -166679,6 +166679,78 @@ def a_gate_holds_one_side_back(out: Result) -> None:
              f"let through: {let}, {refused(raw())}")
 
 
+def some_foes_wait_for_others(out: Result) -> None:
+    """`goes_after`: they act once the others have, and right behind them. #2297."""
+    import copy
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Ident, Initiative
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    FIRST = {"count": 3, "name": "zz small", "role": "skirmisher", "level": 1, "rank": "minion"}
+    LAST = {"count": 2, "name": "zz big", "role": "soldier", "level": 3, "goes_after": "ZZ Small"}
+
+    def raw(*foes: dict) -> dict:
+        return {"id": "probeW", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": list(foes) or [LAST, FIRST]}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def turns(said: dict, seed: int) -> tuple[list[int], list[int], list[tuple[int, int]], Any]:
+        """The small ones, the big ones, and who took a turn in which round."""
+        got: list[Any] = []
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if not got:
+                w, took = self.world, []
+                kin: dict[str, list[int]] = {}
+                for e, s in sorted(w.each(Side)):
+                    if s.team is Team.ENEMY:
+                        kin.setdefault(w.need(e, Ident).ref, []).append(e)
+                three, two = sorted(kin.values(), key=len, reverse=True)
+                got.extend([three, two, took, w])
+                w.bus.on(TurnStart, lambda ev: took.append((ev.round, ev.actor)))
+                return was(self, *a, **k)
+            return was(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        with patch.object(Encounter, "start", begun):
+            run.step(run.begin(book, seed=seed), book, record=False)
+        return got[0], got[1], got[2], got[3]
+
+    late, plain, behind = [], [], []
+    for said, into in ((raw(), late), (raw({**LAST, "goes_after": ""}, FIRST), plain)):
+        for seed in range(1, 9):
+            small, big, took, w = turns(said, seed)
+            one = [a for r, a in took if r == 1]
+            if set(big) <= set(one) and set(small) & set(one):
+                into.append(min(map(one.index, big)) > max(
+                    one.index(s) for s in small if s in one))
+            if into is late:
+                rolls = [w.need(e, Initiative).rolled for e in small]
+                behind.append([min(rolls) - w.need(e, Initiative).rolled for e in big])
+    out.that(len(late) > 3 and all(late), "they act once the ones they wait for have", f"{late}")
+    out.that(not all(plain), "CONTROL: with no such word they often go first", f"{plain}")
+    out.that(bool(behind) and all(b == [1, 1] for b in behind),
+             "and are right behind them for the whole fight", f"{behind}")
+    bad = [raw(LAST), raw(FIRST, {**LAST, "goes_after": "zz nobody"}),
+           raw(FIRST, LAST, {**LAST, "name": "zz more", "goes_after": "zz big"}),
+           raw(FIRST, {**LAST, "at": 3})]
+    out.that(all("goes after" in refused(b) for b in bad) and not refused(raw()),
+             "nobody waits for one who isn't here, or who waits as well",
+             f"{[refused(b)[:60] for b in bad]}")
+
+
 def a_fight_on_the_pages_own_map(out: Result) -> None:
     """`Scene.map`: the board is what was drawn, letter for letter. #2297."""
     import copy
@@ -167318,7 +167390,7 @@ def every_example_of_the_importers_second_page_loads(out: Result) -> None:
             top = {**put, "quests": [*quests, *put.get("quests", [])]}
         elif on in inside:
             scene[inside[on]][0].update(put)
-            if {"stands", "needs", "when"} & set(put):
+            if {"stands", "needs", "when", "goes_after"} & set(put):
                 scene["foes"] = [{**foes[0], "name": "a cat", **put}, *foes]
         elif on == "ally":
             scene["allies"] = [{**mates[0], **put}]
@@ -205140,6 +205212,10 @@ DRIVERS = {
     "deadline": (
         sleeping_past_a_deadline,
         "a page's hours to reach a scene are counted in nights, and can be lost (#2206)",
+    ),
+    "waits_for_others": (
+        some_foes_wait_for_others,
+        "some foes act only once others have, and right after them (#2297)",
     ),
     "battle_map": (
         a_fight_on_the_pages_own_map,

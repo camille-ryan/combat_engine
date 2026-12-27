@@ -51,11 +51,12 @@ from combat_engine.engine.components import (
     Condition,
     Conditions,
     Health,
+    Initiative,
     Position,
     Trap,
 )
 from combat_engine.engine.ecs import World
-from combat_engine.engine.events import Hit, TurnEnd
+from combat_engine.engine.events import Hit, InitiativeRolled, TurnEnd
 from combat_engine.engine.query import alive, bloodied
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
@@ -151,7 +152,7 @@ from .module import (
 )
 from .objective import area, field_thing, watcher
 from .quits import Guest, Part, Quitting
-from .reflavour import Dressed, Wave
+from .reflavour import Dressed, Reflavour, Wave
 from .reflavour import apply as apply_flavour
 from .rite import Working
 from .save import Campaign, Finished, Persona
@@ -960,6 +961,8 @@ def _fight(
             if name:
                 seat.called(eid, name)
     install(world, encounter, {}, default=policy)
+    _in_their_turn(world, encounter, [*zip(
+        _enemy_eids(world), dressed.flavours, strict=False)])
     # Attached before `start()`, which is the same reason the transcript is:
     # the watcher counts the opposition at the first round boundary and a
     # trait armed at the top of round one can already have killed somebody.
@@ -3485,6 +3488,26 @@ def still_beside(campaign: Campaign, scene: Scene) -> tuple[FoeSpec, ...]:
     return tuple(out)
 
 
+def _in_their_turn(world: World, encounter: Encounter,
+                   foes: list[tuple[int, Reflavour]]) -> None:
+    """Whoever `goes_after` others gets the place right behind the last of them.
+
+    Asked again after each opening roll is told, since a card may answer one by
+    changing it, and the order is read off once they are all in.
+    """
+    wait = [(eid, [e for e, g in foes if g.name.lower() == f.goes_after.lower()])
+            for eid, f in foes if f.goes_after]
+
+    def told(_ev: InitiativeRolled) -> None:
+        for eid, them in wait:
+            if them and not encounter.started:
+                world.need(eid, Initiative).rolled = min(
+                    world.need(e, Initiative).rolled for e in them) - 1
+
+    if wait:
+        world.bus.on(InitiativeRolled, told, late=True)
+
+
 def field_allies(world: World, dressed: Dressed,
                  names: dict[int, str] | None = None,
                  plan: Plan | None = None) -> list[str]:
@@ -3571,7 +3594,7 @@ def turned_up(
             if many and warned.brings(spec.name):
                 lines.append(replace(
                     spec, count=many, at=1, every=0, until=0, when=None,
-                    needs=(), stands=None))
+                    needs=(), stands=None, goes_after=""))
         if lines:
             drew = resolve(
                 replace(came, foes=tuple(lines), allies=(), traps=()),
