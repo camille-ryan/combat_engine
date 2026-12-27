@@ -42,6 +42,7 @@ import {
 } from "./board.js";
 import { clear, div, refusal } from "./dom.js";
 import { onFeedback } from "./feedback.js";
+import { drawHands } from "./hands.js";
 import { kept, onRestart, putBack } from "./restart.js";
 import { createStage } from "./stage.js";
 
@@ -1940,7 +1941,7 @@ async function openEncounter(encounterId) {
 const asked = new URLSearchParams(location.search);
 const tale = asked.get("fight") && asked.get("story")
   ? { fight: asked.get("fight"), story: asked.get("story") } : null;
-const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-auto", "story-back"]
+const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-who", "story-hands", "story-auto", "story-back"]
   .map((id) => [id.slice(6), document.getElementById(id)]));
 
 const toStory = () => { location.href = `./story.html?story=${tale.story}`; };
@@ -1959,6 +1960,9 @@ function renderStoryBar(s) {
   storyBar.run.title = run?.why_not || "";
   if (storyBar.run.hidden || run.why_not) runWays = false;
   drawRunWays(run);
+  storyBar.who.hidden = over || !s.hands;
+  storyBar.hands.hidden = storyBar.who.hidden || storyBar.who.getAttribute("aria-expanded") !== "true";
+  if (s.hands) drawHands(storyBar.hands, s.hands.who, s.hands.each, changeHands);
   storyBar.back.textContent = over ? "Go on with the story" : "Back to the story";
 }
 
@@ -1992,14 +1996,30 @@ function drawRunWays(run) {
   box.append(stay);
 }
 
-async function runAway(how) {
-  if (busy) return;
+storyBar.who.addEventListener("click", () => {
+  const open = storyBar.who.getAttribute("aria-expanded") !== "true";
+  storyBar.who.setAttribute("aria-expanded", String(open));
+  storyBar.hands.hidden = !open;
+});
+
+const changeHands = ({ who, one, plays }) => {
+  delete storyBar.hands.dataset.now; // refused or not, it shows what is so
+  return tellFight("hands", one ? { actor_id: one.id, plays } : { who });
+};
+
+const runAway = (how) => {
   runWays = false;
+  return tellFight("run", { how });
+};
+
+/** Tell a story's fight something that is no move on the board. */
+async function tellFight(what, body) {
+  if (busy) return;
   busy = true;
   render();
   say("");
   try {
-    commit(await postJSON(`/api/encounter/${state.id}/run`, { how }));
+    commit(await postJSON(`/api/encounter/${state.id}/${what}`, body));
   } catch (e) {
     say(e.message, "bad");
   } finally {

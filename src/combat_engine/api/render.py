@@ -146,6 +146,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         movement=movement(session, options),
         pending=pending(session),
         run=dto.RunDTO.model_validate(run) if (run := session.running()) else None,
+        hands=dto.HandsDTO.model_validate(who) if (who := session.hands()) else None,
         seq=len(world.bus.log),
         scaling=world.scaling.describe(),
     )

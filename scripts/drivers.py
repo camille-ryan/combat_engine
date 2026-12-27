@@ -108049,6 +108049,224 @@ def wire_session() -> Any:
     return Session.create(seed=3, level=1, pcs=["fighter", "cleric"])
 
 
+def the_player_plays_whom_they_like(out: Result) -> None:
+    """In a story's fights the player plays nobody, their own hero or the whole party, and
+    any one hero otherwise. It changes at any time, and only the fights change. #2399."""
+    import json
+    import tempfile
+    from unittest.mock import patch
+
+    from fastapi import HTTPException
+
+    from combat_engine.api import app as wire_app
+    from combat_engine.api import render, session, whose
+    from combat_engine.api import story as wire
+    from combat_engine.engine.components import Health
+
+    raw = {"id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+        {"id": "a", "kind": "combat", "name": "The yard", "exits": ["b"],
+         "foes": [{"count": 4, "name": "the ash ghouls", "rank": "standard"}],
+         "allies": [{"count": 1, "name": "the old warden", "rank": "standard"}]},
+        {"id": "b", "kind": "roleplay", "exits": []}]}
+
+    def begin(fights: Any = "") -> Any:
+        return wire.start(str(path), seed=7, scripted=True, fights=fights)
+
+    def fight_of(story: Any) -> Any:
+        asked = story.gate.question
+        if asked is None or asked.kind != "fight":
+            return None
+        fight = session.SESSIONS[asked.options[0]["id"]]
+        fight.settled()
+        return fight
+
+    def opened(story: Any) -> Any:
+        wire.advance(story)
+        return fight_of(story)
+
+    def asked_for(fight: Any) -> int | None:
+        question = fight.gate.question
+        return question.chooser if question else fight.current
+
+    def on(fight: Any, *, until: int = 10**6, to: Any = None) -> list[int]:
+        """The stand-in player plays on. Whom they were asked for, and `to` stops it."""
+        whom: list[int] = []
+        while not fight.over and len(whom) < until and not (to and to(asked_for(fight))):
+            question = fight.gate.question
+            whom.append(asked_for(fight))
+            if question is None:
+                options = fight.options()
+                choice = fight.policy.act(fight.world, fight.encounter, fight.current, options)
+                # Some choices leave a turn as it was: no more than a few of them.
+                if whom[-6:].count(whom[-1]) > 5:
+                    choice = next(o for o in options if o.kind == "end")
+                fight.act(options.index(choice))
+            elif question.kind == "way":
+                fight.answer(len(question.options) - 1)
+            else:
+                fight.answer(0)
+        return whom
+
+    def said(story: Any) -> list[bool]:
+        return [h["plays"] for h in wire.state(story)["heroes"]]
+
+    def refused(act: Any) -> bool:
+        try:
+            act()
+        except HTTPException as no:
+            return no.status_code == 409
+        return False
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), \
+            patch.dict(session.SESSIONS), patch.object(wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps(raw))
+
+        # Each of the three choices, and whom the player is asked for in the whole fight.
+        got = {}
+        for who in ("", "own", "all"):
+            story = begin(who)
+            fight = opened(story)
+            whom = set(on(fight)) if fight else set()
+            party = story.seat.party
+            got[who] = (sorted(party.index(e) if e in party else -1 for e in whom), said(story))
+        out.that(got[""] == ([], [False] * 4) and got["own"][0] == [0]
+                 and got["own"][1] == [True, False, False, False]
+                 and got["all"][0] == [0, 1, 2, 3] and got["all"][1] == [True] * 4,
+                 "the player is asked for nobody, for their own hero, or for all four",
+                 f"{got}")
+
+        # From inside the fight, on the player's own turn.
+        story = begin("own")
+        fight = opened(story)
+        party = story.seat.party
+        sid, own = fight.id, fight.wire.id(party[0])
+
+        def tell(**body: Any) -> Any:
+            return wire_app.hands(sid, wire_app.Hands(**body))
+
+        on(fight, to=lambda who: who == party[0] and fight.gate.question is None)
+        shown = render.state(fight).hands
+        warden = next((h for h in shown.each if h.ally), None) if shown else None
+        out.that(shown is not None and shown.who == "own"
+                 and [h.plays for h in shown.each if not h.ally] == [True, False, False, False]
+                 and warden is not None and "warden" in warden.name and not warden.plays,
+                 "the fight says who plays whom, and an ally is the computer's",
+                 f"{shown}")
+        mate = fight.wire.id(party[2])
+        board = tell(actor_id=mate, plays=True)
+        whom = on(fight, until=60, to=lambda who: who == party[2])
+        out.that(board.current == own and asked_for(fight) == party[2]
+                 and set(whom) == {party[0]} and said(story) == [True, False, True, False],
+                 "one companion is taken over, and asked about from their next turn",
+                 f"{board.current} {asked_for(fight)} {whom} {said(story)}")
+        # Handed back in the middle of their turn: the computer goes on from there.
+        before = len(fight.world.bus.log)
+        tell(actor_id=mate, plays=False)
+        rest = on(fight, until=40)
+        out.that(party[2] not in rest and len(fight.world.bus.log) > before
+                 and said(story) == [True, False, False, False],
+                 "handed back in their turn, the computer finishes it, and they ask no more",
+                 f"{rest}")
+
+        story = begin("own")
+        fight = opened(story)
+        sid, party = fight.id, story.seat.party
+        ally = next(h for h in render.state(fight).hands.each if h.ally)
+        eid = fight.wire.eid(ally.id)
+        tell(who="all")
+        alls = {h.id: h.plays for h in render.state(fight).hands.each}
+        tell(actor_id=ally.id, plays=True)
+        whom = on(fight, until=80, to=lambda who: who == eid)
+        out.that(alls.pop(ally.id) is False and all(alls.values()) and len(alls) == 4
+                 and asked_for(fight) == eid and len(fight.options()) > 1
+                 and story.handed == {},
+                 "the whole party leaves an ally out, who can be taken for this one fight",
+                 f"{alls} {whom} {asked_for(fight)} {eid} {story.handed}")
+        foe = next(a.id for a in render.state(fight).actors if a.side == "npc")
+        out.that(refused(lambda: tell(actor_id=foe, plays=True))
+                 and refused(lambda: tell(actor_id="pc_nobody", plays=True))
+                 and refused(lambda: wire_app.hands_story(
+                     story.id, wire_app.Whose(slot=9, plays=True))),
+                 "nobody plays a foe, or somebody who is not there")
+        # Everybody handed over: the computer ends the fight, and the story waits there.
+        tell(actor_id=ally.id, plays=False)
+        tell(who="")
+        fight.settled()
+        out.that(fight.over and fight_of(story) is fight and render.state(fight).hands is None
+                 and refused(lambda: tell(who="own")),
+                 "with everybody handed over the computer plays the fight out",
+                 f"{fight.over} {story.gate.question} {render.state(fight).hands}")
+
+        # Nobody of the player's is standing: the question goes by the same list.
+        story = begin("own")
+        fight = opened(story)
+        party = story.seat.party
+        whose.hand(story, 1, True)
+        with patch.object(fight, "runs", ""):
+            for hurt, asks in (((0,), False), ((0, 1), True)):
+                for slot in hurt:
+                    fight.world.need(party[slot], Health).hp = -1
+                story.seat._asked, seen = -1, []
+
+                def ask(question: Any, seen: list = seen) -> Any:
+                    seen.append(question.kind)
+                    return question.options[0]
+
+                with patch.object(fight, "ask", ask):
+                    story.seat.runs("")
+                out.that((seen == ["run"]) == asks,
+                         f"{len(hurt)} of the player's two down: "
+                         f"{'asked whether the rest run' if asks else 'no question yet'}",
+                         f"{seen}")
+
+        # Between the fights, and over a restart in the middle of a scene.
+        story = begin(True)  # as a page from before the choice asks
+        was = list(story.campaign.control)
+        wire_app.hands_story(story.id, wire_app.Whose(slot=3, plays=True))
+        fight = opened(story)
+        file = wire.KEPT / f"{story.id}.json"
+        kept = json.loads(file.read_text())
+        story.notes = ["something the scene did"]
+        whose.hand(story, 1, True)
+        now = json.loads(file.read_text())
+        wire.STORIES.pop(story.id)
+        again = wire.reopen(story.id, director=lambda _s: None)
+        out.that(said(again) == [True, True, False, True] and again.fights == "own"
+                 and {k for k in now if now[k] != kept[k]} == {"handed"},
+                 "a choice made in the middle of a fight outlasts a restart, and nothing "
+                 "else of the scene is written down",
+                 f"{said(again)} {again.fights} {again.handed}")
+        whose.hand(again, 3, False)
+        whose.hand(again, 1, False)
+        out.that(again.handed == {} and story.campaign.control == was
+                 and again.campaign.control == was == ["human", "ai", "ai", "ai"],
+                 "and nobody's voice in a talk has changed hands",
+                 f"{again.handed} {again.campaign.control}")
+        whose.hand(again, 2, True)
+        ticked = said(again)
+        whose.choose(again, "own")
+        out.that(ticked == [True, False, True, False]
+                 and said(again) == [True, False, False, False],
+                 "the choice for everybody takes back each one before it", f"{said(again)}")
+        # Somebody dies, and the others move up a place.
+        whose.hand(again, 3, True)
+        for each in (again.campaign.party.sheets, again.campaign.personas,
+                     again.campaign.control):
+            if len(each) > 1:
+                del each[1]
+        out.that(said(again) == [True, False, True], "it goes with the hero, not the place",
+                 f"{said(again)} {again.handed}")
+        old = {k: v for k, v in now.items() if k not in ("fights", "handed")}
+        ways = {}
+        for by_hand in (True, False):
+            file.write_text(json.dumps(old | {"by_hand_fights": by_hand}))
+            wire.STORIES.pop(story.id, None)
+            ways[by_hand] = wire.reopen(story.id, director=lambda _s: None).fights
+        out.that(ways == {True: "own", False: ""}, "an old story keeps the choice it had",
+                 f"{ways}")
+
+
 def a_fight_opens_where_it_began(out: Result) -> None:
     """A new fight is given to the page as it was before anybody's turn, once, and keeping
     that board changes nothing in the fight. #2384."""
@@ -206043,6 +206261,10 @@ DRIVERS = {
     "run_button": (
         the_fight_page_has_a_way_to_run,
         "a player runs from a story's fight, on its page (#2245)",
+    ),
+    "who_plays": (
+        the_player_plays_whom_they_like,
+        "the player plays nobody, their own hero or the whole party, by choice (#2399)",
     ),
     "fight_opens": (
         a_fight_opens_where_it_began,

@@ -201,6 +201,10 @@ class Session:
     #: What the gate across the room does, if there is one.
     bars: list[str] = field(default_factory=list)
 
+    def hands(self) -> dict | None:
+        """Who plays whom. Only a story's fight has it."""
+        return None
+
     def running(self) -> dict | None:
         """What there is to say about running from it. Only a story's fight has it."""
         return None

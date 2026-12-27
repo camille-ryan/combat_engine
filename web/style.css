@@ -2351,6 +2351,9 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .story-bar button:hover, .story-bar button:focus-visible { border-color: #a89272; }
 .story-bar button:disabled, .story-bar button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .story-ways { margin: 0 0 0.4rem; padding: 0.6rem 1rem; color: #f1e7d3; background: #2e2620; border-radius: 8px; }
+.hands select { padding: 0.3rem 0.5rem; font: inherit; }
+.hands label { display: inline-block; margin: 0.5rem 0 0 1rem; cursor: pointer; }
+.hands p { margin: 0.5rem 0 0; font-size: 0.9rem; opacity: 0.85; }
 .story-ways p { margin: 0 0 0.5rem; }
 .story-ways div { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 0.5rem; }
 .story-ways button { padding: 0.4rem 0.9rem; font: inherit; color: #f1e7d3; background: #55463a; border: 2px solid transparent; border-radius: 6px; cursor: pointer; }

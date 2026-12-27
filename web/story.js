@@ -25,6 +25,7 @@
 import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { hideCard, showCardAbove } from "./card.js";
 import { div } from "./dom.js";
+import { drawHands, WHO, whoSays } from "./hands.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
@@ -74,7 +75,10 @@ function loadSettings() {
   $("opt-scripted").checked = readSetting(KEYS.scripted);
   // One that is on must not hide: it changes the whole story.
   $("more").open = $("opt-god").checked || $("opt-scripted").checked;
-  $("opt-fights").checked = readSetting(KEYS.fights);
+  $("opt-fights").replaceChildren(...WHO.map(([value, words]) => new Option(words, value)));
+  // "1" is from when it was a box to tick.
+  const fights = localStorage.getItem(KEYS.fights);
+  $("opt-fights").value = fights === "1" ? "own" : WHO.some(([value]) => value === fights) ? fights : "";
   $("opt-death").value = localStorage.getItem(KEYS.death) === "companion" ? "companion" : "end";
 }
 
@@ -227,7 +231,7 @@ function drawChoices(asked) {
   const on = Boolean(asked) && (hero || level || check || fight || door || heir || raise || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
-  const now = on ? JSON.stringify([asked, state.fight]) : "";
+  const now = on ? JSON.stringify([asked, state.fight, state.few]) : "";
   if (now === state.choices) return;
   state.choices = now;
   if (!on) return;
@@ -372,6 +376,17 @@ function drawTally(now) {
     return line;
   };
   $("tally").replaceChildren(row("Successes", now.done, now.needs, "won"), row("Misses", now.failed, now.limit, "lost"));
+}
+
+/** Who plays whom in the fights, for this story. God mode has none to play. #2399. */
+function drawWho(st) {
+  const each = st.heroes.map((h, slot) => ({ slot, name: capital(h.name), plays: h.plays, dead: h.dead })).filter((h) => !h.dead);
+  $("who-plays").hidden = st.god || st.over || !each.length;
+  $("who-plays-sum").textContent = `In a fight, ${whoSays(each)}`;
+  drawHands($("who-plays-list"), st.fights, each, async ({ who, one, plays }) => {
+    delete $("who-plays-list").dataset.now;
+    await go("hands", one ? { slot: one.slot, plays } : { who });
+  });
 }
 
 /** Which skills a challenge is still open to. Closed until asked for, and pressing one only
@@ -597,7 +612,8 @@ function draw(st) {
   state.asked = st.asking?.kind;
   state.fight = st.fight;
   state.heroes = st.heroes;
-  state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
+  state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
+  drawWho(st);
   drawChoices(st.asking);
   drawFinds(st.finds || []);
   drawRests(st.rests, st.raisable || [], st.ill || [], st.unread || [], st.selling);
@@ -699,14 +715,14 @@ async function start() {
     seed: $("opt-seed").value === "" ? Math.floor(Math.random() * 1e6) : Number($("opt-seed").value) || 0,
     god: $("opt-god").checked,
     scripted: $("opt-scripted").checked,
-    fights: $("opt-fights").checked,
+    fights: $("opt-fights").value,
     on_death: $("opt-death").value,
     heroes: $("opt-heroes").value === "ready" ? "ready" : "own",
     group: $("opt-heroes").value.startsWith("group:") ? $("opt-heroes").value.slice(6) : "",
   };
   writeSetting(KEYS.god, body.god);
   writeSetting(KEYS.scripted, body.scripted);
-  writeSetting(KEYS.fights, body.fights);
+  localStorage.setItem(KEYS.fights, body.fights);
   localStorage.setItem(KEYS.death, body.on_death);
   $("start-why").textContent = "";
   let st;

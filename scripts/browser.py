@@ -635,7 +635,7 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     _open_more(page)
     page.check("#opt-scripted")
     page.uncheck("#opt-god")
-    page.check("#opt-fights")
+    page.select_option("#opt-fights", "own")
     page.fill("#opt-seed", "7")
     page.select_option("#opt-heroes", "ready")
     page.click("#start")
@@ -679,6 +679,7 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
                "going back to the story leaves the fight as it is")
     offer.click()
     _became(page, bar.is_visible, 20000)
+    _check_who_plays(page, check, offer)
     page.click("#story-auto")
     # The next scene, or the end: either way the fight is told and nothing hangs.
     told = page.locator(".line", has_text="rounds")
@@ -701,8 +702,9 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: page.locator(".line").count() > 0),
                    "and goes on from there", page.url)
         page.click("#settings-open")
-        check.that(_became(page, lambda: page.locator("#kept-list a").count() > 0)
-                   and link.count() == 0, "and is not offered while it is open")
+        # The list from before it was opened may still be there for a moment.
+        check.that(_became(page, lambda: page.locator("#kept-list a").count() > 0
+                           and link.count() == 0), "and is not offered while it is open")
         shut = page.locator("#settings-close")
         could = shut.is_visible()
         page.goto(base + "/story.html")
@@ -755,6 +757,60 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
                "the choices for trying things out are folded away, but never one that is on",
                f"{on} {off}")
     page.evaluate("localStorage.removeItem('dnd4e.death')")
+
+
+def _check_who_plays(page, check: Checks, offer) -> None:  # noqa: ANN001
+    """Who plays whom is changed inside the fight and beside the story. #2399."""
+    turn, who = page.locator("#turn"), page.locator("#story-who")
+    box, says = page.locator("#story-hands"), page.locator("#who-plays-sum")
+
+    def ticked(where: str) -> list[bool]:
+        return [t.is_checked() for t in page.locator(f"{where} input").all()]
+
+    _became(page, lambda: page.locator("#story-hands input").count() == 4, 20000)
+    folded = box.is_hidden()
+    who.click()
+    check.that(folded and box.is_visible() and ticked("#story-hands") == [True] + [False] * 3
+               and box.locator("select").input_value() == "own",
+               "the fight shows who plays whom, when asked", f"{folded} {ticked('#story-hands')}")
+    mate = box.locator("label").nth(2).inner_text().strip()
+    box.locator("input").nth(2).click()
+    took = _became(page, lambda: ticked("#story-hands") == [True, False, True, False], 20000)
+    theirs = f"Your turn \u2014 {mate}"
+    # The turns between are not this check's: they are ended without the page.
+    fight = re.search(r"^(.*)/index\.html\?fight=([0-9a-f]+)", page.url)
+    at = f"{fight[1]}/api/encounter/{fight[2]}" if fight else ""
+    for _ in range(60):
+        now = page.request.get(at).json()
+        label = next((a["label"] for a in now["actors"] if a["id"] == now["current"]), "")
+        ask = now["pending"]
+        if now["status"] == "finished" or (label == mate and not ask):
+            break
+        if ask:
+            page.request.post(f"{at}/decide", data={
+                "actor_id": ask["chooser"], "answer_index": len(ask["answers"]) - 1})
+        else:
+            page.request.post(f"{at}/end")
+    page.reload()
+    _became(page, lambda: turn.inner_text() == theirs, 20000)
+    check.that(took and turn.inner_text() == theirs,
+               "a companion who is taken over has their turn on the board",
+               f"{took} {turn.inner_text()} {theirs}")
+    page.click("#story-back")
+    _became(page, lambda: offer.count() == 1, 20000)
+    both = says.inner_text()
+    many = page.locator("#choosing-prompt").inner_text()
+    says.click()
+    page.locator("#who-plays-list select").select_option("all")
+    whole = _became(page, lambda: "whole party" in says.inner_text(), 20000)
+    page.locator("#who-plays-list select").select_option("own")
+    alone = _became(page, lambda: ticked("#who-plays-list") == [True] + [False] * 3, 20000)
+    check.that(mate in both and "Your heroes are" in many and whole and alone
+               and "Your hero is" in page.locator("#choosing-prompt").inner_text(),
+               "and it can be changed beside the story, for all or for one",
+               f"{both} | {many} | {whole} {alone} {says.inner_text()}")
+    offer.click()
+    _became(page, page.locator("#story-bar").is_visible, 20000)
 
 
 def _bar_room(page, wide: int) -> tuple[int, int]:  # noqa: ANN001

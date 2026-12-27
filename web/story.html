@@ -40,8 +40,8 @@
       <option value="companion">I go on as a companion or a new hero</option>
     </select>
   </label>
-  <label><input type="checkbox" id="opt-fights">
-    I play my own heroes in a fight, on the board
+  <label>In a fight
+    <select id="opt-fights"></select>
   </label>
   <details id="more">
     <summary>For trying things out</summary>
@@ -73,6 +73,10 @@
     <summary id="skills-sum"></summary>
     <p id="skills-rule" class="skills-rule"></p>
     <div id="skills-list"></div>
+  </details>
+  <details id="who-plays" class="skills" hidden>
+    <summary id="who-plays-sum"></summary>
+    <div id="who-plays-list" class="hands"></div>
   </details>
   <div id="refused" class="warning" role="alert" hidden></div>
 

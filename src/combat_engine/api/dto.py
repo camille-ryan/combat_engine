@@ -426,6 +426,22 @@ class RunDTO(BaseModel):
     left: bool = False
 
 
+class HandDTO(BaseModel):
+    id: str
+    name: str
+    #: The player plays them, and not the computer.
+    plays: bool
+    #: Here for this fight, and none of the party.
+    ally: bool = False
+
+
+class HandsDTO(BaseModel):
+    """Who plays whom in a story's fight. #2399."""
+
+    who: str
+    each: list[HandDTO]
+
+
 class EncounterStateDTO(BaseModel):
     id: str
     round: int
@@ -444,6 +460,7 @@ class EncounterStateDTO(BaseModel):
     movement: MovementDTO | None = None
     pending: PendingDTO | None = None
     run: RunDTO | None = None
+    hands: HandsDTO | None = None
     seq: int = 0
     #: How much a level is worth in this fight. Not in the first attempt's
     #: contract; the page ignores what it does not know, and it belongs on

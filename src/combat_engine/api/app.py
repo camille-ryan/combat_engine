@@ -33,7 +33,7 @@ from combat_engine.story.module import ModuleError
 from combat_engine.story.save import SaveError
 
 from . import day as day_mode
-from . import dto, feedback, render, replay, restart
+from . import dto, feedback, render, replay, restart, whose
 from . import hero as hero_mode
 from . import looks as looks_mode
 from . import story as story_mode
@@ -280,6 +280,31 @@ def aim(encounter_id: str, body: AimRequest) -> dto.EncounterStateDTO:
 def end_turn(encounter_id: str) -> dto.EncounterStateDTO:
     session = _moving(encounter_id)
     session.end_turn()
+    return render.state(session)
+
+
+class Hands(BaseModel):
+    """The same from inside a fight: `who` for everybody, or one of them by `actor_id`."""
+
+    who: whose.Who | None = None
+    actor_id: str = ""
+    plays: bool = False
+
+
+@app.post("/api/encounter/{encounter_id}/hands")
+def hands(encounter_id: str, body: Hands) -> dto.EncounterStateDTO:
+    """Take a hero over, or hand one to the computer, in the middle of a fight. #2399."""
+    session = _moving(encounter_id)
+    if not isinstance(session, StoryFight) or session.seat is None or session.over:
+        raise HTTPException(409, "Only in a story's fight, and while it lasts.")
+    try:
+        if body.who is not None:
+            whose.choose(session.seat.story, body.who)
+        else:
+            eid = session.wire.eid(body.actor_id)
+            session.seat.take(-1 if eid is None else eid, body.plays)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return render.state(session)
 
 
@@ -850,8 +875,9 @@ class NewStory(BaseModel):
     #: yet, filled up at the inn. #1768.
     heroes: Literal["ready", "own"] = "ready"
     group: str = ""
-    #: The player plays their own heroes in a fight, on the board. #2161.
-    fights: bool = False
+    #: Whom the player plays in a fight, on the board. A page from before the choice
+    #: sends yes or no. #2161, #2399.
+    fights: whose.Who | bool = ""
     #: When the player's last hero dies: the story ends, or they go on as a companion. #2198.
     on_death: Literal["end", "companion"] = "end"
 
@@ -976,7 +1002,8 @@ def create_story(body: NewStory | None = None) -> dict:
     try:
         made = story_mode.start(ask.module, seed=ask.seed, god=ask.god,
                                 heroes=ask.heroes, group=ask.group,
-                                scripted=ask.scripted, fights=ask.fights,
+                                scripted=ask.scripted,
+                                fights=ask.fights,
                                 on_death=ask.on_death)
     except (OSError, ModuleError, SaveError) as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -993,6 +1020,28 @@ def wake_story(story_id: str) -> None:
     """The page is open, or somebody is typing: have the storyteller ready. #2369."""
     made = _story(story_id)
     story_mode.wake(made, _director(made).roles)
+
+
+class Whose(BaseModel):
+    """Who plays in the fights: everybody at once by `who`, or one hero by `slot`."""
+
+    who: whose.Who | None = None
+    slot: int = -1
+    plays: bool = False
+
+
+@app.post("/api/story/{story_id}/hands")
+def hands_story(story_id: str, body: Whose) -> dict:
+    """Change who plays whom in the fights, at any time. #2399."""
+    made = _story(story_id)
+    try:
+        if body.who is not None:
+            whose.choose(made, body.who)
+        else:
+            whose.hand(made, body.slot, body.plays)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
 
 
 @app.post("/api/story/{story_id}/advance")
