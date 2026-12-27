@@ -3736,3 +3736,21 @@ what never came up is said as they part. Later scenes count on the party having 
 **A name is given by code.** The model was told who had never met whom, and did not say
 so. Left out: whoever the scene's own text names, "the guard", and anybody whose `hides`
 is about who they are. A story saved before `Campaign.met` counts everybody as known.
+
+## What an import loses, and how it is seen (#2353, #2398, #2404)
+
+An adventure was called very thin after a whole playthrough. A large part was gone
+before play: scenes whose page is mostly somebody talking had nobody in them, so the
+player read a room and moved on. `scripts/openings.py` holds an import against its own
+pages. On seven adventures filled in by hand it found lost talks most often.
+
+**A shape is read by rule.** A stat block's heading prints the rank, a quest prints its
+XP, and "surprised unless" prints its number. The model had been asked for the rank and
+was wrong on about a quarter of the foes with a readable heading.
+
+**Tried and dropped: asking which scene finishes a quest.** Right for 5 of 20, and
+within two scenes for 7. So a quest nobody could place is flagged and not placed.
+
+**Ways to begin are only looked for before anybody has been met or fought.** A talk in
+the middle of a book, where several people each have an errand, reads just like a page
+of openings, and was thrown away as one.

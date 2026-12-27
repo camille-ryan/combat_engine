@@ -28,7 +28,7 @@ between all of them. The combat engine is a thing this drives.
 | `beat.py`, `heard.py`, `whosays.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they know, what it changes; a typed line split into said and done; the form a reply is written on, and what is wrong with one. **A new fault in a reply gets a check in `whosays`**, not a sentence in the prompt. |
 | `graph.py` | what a campaign knows: entities, facts, and where each fact came from. `docs/STORY_GRAPH.md` is the design. |
 | `shelf.py` | which pages of a book are an adventure and which only describe the world. By page, never by book. |
-| `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |
+| `gist.py`, `meet.py`, `printed.py`, `unscan.py` | pages into scenes, run by `scripts/gist.py` after `scripts/convert.py`: who is there and who starts a fight; whom the party talks to, what they tell, ask and offer; what a page prints in a fixed shape (a foe's rank, a quest's XP, who may be surprised); words a scanner misread. **What a rule can read off the page is never asked of a model.** |
 | `sight.py` | what the players are told on arriving in an imported scene: the book's read-aloud text, else its own sentences sorted by rule, else the title. **Never let a model write it**, and never leave `sets` empty: `Scene.seen` falls back to the DM's page. |
 | `reached.py` | which pages a campaign has been to. **A scene it cannot place opens nothing**, never everything. `run._may_say` holds the rest back from the DM. |
 | `hearsay.py` | which facts any local would tell a stranger, marked at import by `ingest.py --common`. An unmarked fact is held back, unless the whole book is unsorted. |
@@ -190,7 +190,7 @@ Any edition, locally:
 ```
 uv run scripts/convert.py <module>          pages into scenes
 uv run scripts/gist.py <module> --url ...   people and fights into scenes
-uv run scripts/gist.py <module> --score     against a key, if there is one
+uv run scripts/openings.py <module> --arm v4   what the import lost; needs no model
 ```
 
 * **No number carries over from another edition** but a count of bodies.
@@ -199,8 +199,8 @@ uv run scripts/gist.py <module> --score     against a key, if there is one
   choice or behind what sets them off.
 * **One short question at a time.** Asked together, a 14B calls everything a
   fight, and an example in the prompt comes back as the answer.
-* **What the page does not say is left blank.** A trigger, a night's rest and
-  a harder fight each need words found on the page.
+* **What the page does not say is left blank, and `openings.py` flags it.** A
+  fault in one adventure is mended in the import, never in that adventure.
 
 ## The graph
 
