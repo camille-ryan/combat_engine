@@ -366,6 +366,9 @@ WHENS = {
     "bloodied_heroes": int,
     #: A d20 at the top of each round after the first comes up this or higher.
     "roll": int,
+    #: Everybody of this name has had a turn, or is dead. They come in right
+    #: behind the last of those and stay there in the order. #2297.
+    "acted": str,
 }
 
 
@@ -1534,6 +1537,8 @@ class Affordance:
     #: On offer only if this quest is done, or only if it is not. #2069.
     if_done: str = ""
     unless_done: str = ""
+    #: On offer only while this person of the scene's is there: see `Npc.lived`. #2304.
+    who: str = ""
 
     def offered(self, quests: dict[str, str]) -> bool:
         """Whether the quests, as they went, leave this open to try."""
@@ -1723,6 +1728,10 @@ class Npc:
     #: that was supposed to make him matter never fired, and he had been
     #: chatting pleasantly for four beats before it would have.
     unseen: str = ""
+    #: Here only if they fought beside the party in this fight and lived; and what is
+    #: read out then. The same name as on that fight's line of allies. #2304.
+    lived: str = ""
+    arrives: str = ""
 
 
 @dataclass(frozen=True)
@@ -2526,6 +2535,11 @@ def _as_when(
         problems.append(
             f"{where}: when and {', '.join(both)} both say when this line "
             "comes; keep one")
+    if word == "acted":
+        if not isinstance(value, str) or not value.strip():
+            problems.append(f"{where}: when acted takes a foe's name, got {value!r}")
+            return None
+        return word, value.strip()
     if WHENS[word] is str:
         if not isinstance(value, str) or not _REF_SHAPED.match(value):
             problems.append(
@@ -3225,6 +3239,8 @@ def _as_npc(raw: Any, where: str, problems: list[str]) -> Npc | None:
         voice=str(raw.get("voice", "")).strip(),
         looks=str(raw.get("looks", "")).strip(),
         unseen=str(raw.get("unseen", "")).strip(),
+        lived=str(raw.get("lived", "")).strip(),
+        arrives=str(raw.get("arrives", "")).strip(),
     )
 
 
@@ -3342,6 +3358,7 @@ def _as_affordance(raw: Any, where: str, problems: list[str]) -> Affordance | No
         flag=str(raw.get("flag", "")).strip(),
         if_done=str(raw.get("if_done", "")).strip(),
         unless_done=str(raw.get("unless_done", "")).strip(),
+        who=str(raw.get("who", "")).strip(),
     )
 
 
@@ -3878,6 +3895,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(
                 f"{where}: {f.name} goes after {f.goes_after!r}. Both are foes who are "
                 "here from the start, and nobody waits for one who waits")
+    here = {f.name.lower() for f in foes if not f.arrives}
+    for f in foes:
+        if f.when and f.when[0] == "acted" and str(f.when[1]).lower() not in here:
+            problems.append(f"{where}: {f.name} comes when {f.when[1]!r} have acted, "
+                            "and no foe of that name is here from the start")
     if any(f.lived for f in foes):
         problems.append(f"{where}: lived is for allies, not foes")
     if any(f.comes_if or f.unless or f.surges for f in foes):
@@ -4051,6 +4073,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 f"{where}: npc {person.name!r} is unseen until "
                 f"{person.unseen!r}, which is not an affordance here"
             )
+        if person.arrives and not person.lived:
+            problems.append(f"{where}: npc {person.name!r} has 'arrives' and no 'lived', "
+                            "so it is always read and belongs in 'sets'")
     details = tuple(
         str(d).strip() for d in raw.get("details", ()) or () if str(d).strip()
     )
@@ -4653,6 +4678,16 @@ def parse(raw: dict, path: Path) -> Module:
                 problems.append(
                     f"scene {scene.id!r}: {a.id!r} puts up flag {a.flag!r}, "
                     "which 'flags' does not declare")
+        for who in scene.npcs:
+            fight = scenes.get(who.lived)
+            if who.lived and (fight is None or all(
+                    a.name != who.name for a in fight.allies)):
+                problems.append(f"scene {scene.id!r}: npc {who.name!r} lived through "
+                                f"{who.lived!r}, which is not a fight with an ally of "
+                                "that name")
+        problems += [f"scene {scene.id!r}: {a.id!r} is about {a.who!r}, who is not an npc here"
+                     for a in scene.affordances
+                     if a.who and all(n.name != a.who for n in scene.npcs)]
         off = scene.ambush.unless if scene.ambush else ""
         problems += [f"scene {scene.id!r}: {f.name!r} puts up flag {f.spared!r}, which "
                      "'flags' does not declare"

@@ -261,10 +261,10 @@ design.
   so a prevented event is retired rather than pending for ever, a
   cancellation is **announced**, and `says` is told to the players — a
   deadline is useless as pacing if it is a secret.
-* **The party rests by itself after a fight, and sleeps when a player asks**
-  (`run.rest`). A page that forbids either tells the players why in `no_rest` or
-  `no_night` (`night_after`: the fights that end it; `night_costs`: they may, for
-  that many surges, **warned once first**). **Only the page refuses a night**; in a rest scene that leaves a short rest.
+* **The party rests by itself after a fight, and sleeps when a player asks, or worn out
+  if no hero is a player's** (`run.rest`; unset `control` is a player's). `no_rest` and `no_night` tell the
+  players why not (`night_after`: the fights that end it; `night_costs`: they may, for that many surges,
+  **warned once first**). **Only the page refuses a night**; a rest scene is then a short rest.
 * **Beats run BEFORE the rest, and the ordering is load-bearing.**
   `Table.strike` harvests the board's counts back over every sheet, so beats
   after the restoration write a board's resource state on top of it.
