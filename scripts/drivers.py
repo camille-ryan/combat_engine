@@ -106108,8 +106108,17 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     bars = Bars("the gate", "party", 60, 5, 10, 5, "x", "y", slips=("rat swarm",))
     said, theirs = gate(bars), gate(replace(bars, holds="foes", slips=()))
     locked = gate(bars, (Obstacle("the lock", "thievery", 22, "standard", opens="It gives."),))
-    out.that("Thievery, 22 or more" in locked and "open it" not in said,
+    out.that("Or open it from next to it, with a standard action: Thievery, 22 or more." in locked
+             and "open it" not in said and "force" not in locked,
              "and that its lock can be picked, where it has one", locked)
+    forced = gate(bars, (Obstacle("the gate", "strength", 25, "standard", opens="It gives."),))
+    lever = gate(bars, (Obstacle("a lever", "", 0, "minor", position="west", opens="It gives."),))
+    twice = gate(bars, (Obstacle("the lock", "thievery", 22, "standard", 2, opens="It gives."),))
+    out.that("Or force it open from next to it, with a standard action: Strength, 25 or more."
+             in forced and "Or open it, with a minor action." in lever
+             and "22 or more, 2 times in a row." in twice,
+             "or that it can be forced, what that takes, and where to stand",
+             f"{forced} / {lever} / {twice}")
     out.that("Nobody on your side" in said and "Attack it" in said and said.endswith("Rat Swarm.")
              and "No foe gets through" in theirs and "slip" not in theirs,
              "a gate says whom it holds and what to do", f"{said} / {theirs}")

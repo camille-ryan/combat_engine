@@ -12,7 +12,7 @@ from combat_engine.engine.components import Trap
 from combat_engine.engine.grid import Square, spread
 from combat_engine.story.bars import PARTY, Bars
 from combat_engine.story.danger import FOES, SWIMMERS, Danger
-from combat_engine.story.module import Obstacle
+from combat_engine.story.module import PLAIN, Obstacle
 from combat_engine.story.seat import Way
 
 _WHEN = {"enter": "comes in here", "start": "starts a turn here", "end": "ends a turn here"}
@@ -80,13 +80,24 @@ def water(dc: int) -> str:
             "and so is fire.")
 
 
+def _opened(lock: Obstacle) -> str:
+    """How a gate is got open without breaking it. A plain ability is main force. #2223."""
+    how = "force it open" if lock.skill in PLAIN else "open it"
+    where = "" if lock.position else " from next to it"
+    takes = f"{'an' if lock.action[:1] in 'aeiou' else 'a'} {lock.action} action"
+    if not lock.skill:
+        return f"Or {how}{where}, with {takes}."
+    need = f", {lock.dc} or more" if lock.dc else ""
+    again = f", {lock.needs} times in a row" if lock.needs > 1 else ""
+    return f"Or {how}{where}, with {takes}: {lock.skill.capitalize()}{need}{again}."
+
+
 def gate(bars: Bars, locks: tuple[Obstacle, ...] = ()) -> str:
     """Whom a gate holds back, and what they can do about it."""
     said = ["Nobody on your side gets through until it breaks. Attack it like a foe."
             if bars.holds == PARTY else
             "No foe gets through until they break it. Hold them off, or shoot through it."]
-    said += [f"Or open it: {o.skill.capitalize()}, {o.dc} or more." for o in locks
-             if o.opens and bars.holds == PARTY]
+    said += [_opened(o) for o in locks if o.opens and bars.holds == PARTY]
     if bars.slips:
         said.append("These slip between the bars: "
                     f"{_and([s.title() for s in bars.slips])}.")
