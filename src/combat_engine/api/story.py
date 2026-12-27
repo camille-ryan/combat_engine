@@ -79,7 +79,7 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
-from . import hero_names
+from . import hero_names, naming
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
@@ -1394,6 +1394,7 @@ def state(story: Story) -> dict[str, Any]:
     scene = story.module.scenes.get(story.campaign.scene or "")
     question = story.gate.question
     better = _better_packed(story)
+    lines, cards = naming.marked(story.module, story.campaign, story.lines)
     return {
         "id": story.id,
         "module": story.module.id,
@@ -1403,7 +1404,9 @@ def state(story: Story) -> dict[str, Any]:
         "scene_kind": scene.kind if scene else "",
         # How many wrong answers its puzzle takes before the party moves on.
         "tries": scene.puzzle.tries if scene and scene.puzzle else 0,
-        "lines": story.lines,
+        "lines": lines,
+        # One for each name the lines hold, as it is written there. #2357.
+        "cards": cards,
         "notes": story.notes,
         "outcome": story.outcome,
         "over": story.over,

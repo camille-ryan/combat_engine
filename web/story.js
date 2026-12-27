@@ -22,6 +22,8 @@
 // the page is where that has to be visible.
 
 import { openFind, openForSale, openGear, openShop } from "./gear.js";
+import { hideCard, showCardAbove } from "./card.js";
+import { div } from "./dom.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
@@ -30,6 +32,7 @@ const POLL_MS = 700;
 
 const state = {
   id: null,
+  cards: {},      // what the party knows of each name in the lines
   shown: 0,      // how many lines are already on the page
   timer: null,
   choices: "",    // the question whose buttons are on the page
@@ -76,6 +79,66 @@ function loadSettings() {
 
 // -- drawing ---------------------------------------------------------------
 
+const KINDS = { hero: "One of your party", person: "A person", place: "A place", group: "A group", creature: "A creature", thing: "A thing", idea: "A belief" };
+const RESULTS = { easy: "an easy", moderate: "a moderate", hard: "a hard" };
+
+/** Put a line on the page with the first of each name in it marked. #2357. */
+function markNames(el, text, names = []) {
+  const found = [];
+  for (const { word, key } of names) {
+    // The dash may have been changed, so the server's words are looked for, not counted to.
+    const safe = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const at = text.search(new RegExp(`(?<![\\p{L}\\p{N}_])${safe}(?![\\p{L}\\p{N}_])`, "u"));
+    if (at >= 0 && !found.some((f) => at < f.at + f.word.length && f.at < at + word.length)) found.push({ at, word, key });
+  }
+  let from = 0;
+  for (const { at, word, key } of found.sort((a, b) => a.at - b.at)) {
+    el.append(text.slice(from, at), nameMark(word, key));
+    from = at + word.length;
+  }
+  el.append(text.slice(from));
+}
+
+function nameMark(word, key) {
+  const mark = document.createElement("span");
+  mark.className = `named named-${state.cards[key]?.kind || "other"}`;
+  mark.textContent = word;
+  mark.tabIndex = 0;
+  mark.setAttribute("role", "button");
+  mark.dataset.key = key;
+  const show = () => {
+    showCardAbove(nameCard(word, state.cards[key] || {}), mark);
+    mark.setAttribute("aria-describedby", "card");
+  };
+  const hide = () => {
+    hideCard();
+    mark.removeAttribute("aria-describedby");
+  };
+  mark.addEventListener("pointerenter", show);
+  mark.addEventListener("focus", show);
+  mark.addEventListener("click", show);
+  mark.addEventListener("pointerleave", hide);
+  mark.addEventListener("blur", hide);
+  mark.addEventListener("keydown", (e) => e.key === "Escape" && hide());
+  return mark;
+}
+
+/** What the party knows of a name. The server sends only what they do know. */
+function nameCard(word, { kind, says = [], rolls = [], first }) {
+  const card = div("name-card");
+  card.append(div("card-name", word));
+  if (KINDS[kind]) card.append(div("card-lead", KINDS[kind]));
+  for (const line of says) card.append(div("card-does", line));
+  for (const roll of rolls.filter((r) => r.says?.length)) {
+    const who = state.heroes[roll.slot]?.name || "Somebody";
+    card.append(div("card-kind", `${who[0].toUpperCase()}${who.slice(1)} knew this, with ${RESULTS[roll.result] || "a"} ${roll.skill} roll:`));
+    for (const line of roll.says) card.append(div("card-does", line));
+  }
+  if (rolls.length && !rolls.some((r) => r.says?.length)) card.append(div("card-kind", "Nobody knew more."));
+  if (first) card.append(div("card-kind", `First named in: ${first}`));
+  return card;
+}
+
 function addLines(lines) {
   const box = $("transcript");
   for (const line of lines.slice(state.shown)) {
@@ -84,11 +147,12 @@ function addLines(lines) {
     // asserts on. Renaming one is a two-file change.
     el.className = `line line-${line.kind}`;
     // Adventures are typed with two hyphens for a dash.
-    el.textContent = line.text.replaceAll(" -- ", " \u2014 ");
+    markNames(el, line.text.replaceAll(" -- ", " \u2014 "), line.names);
     box.appendChild(el);
   }
+  // Only for something new: the page asks again and again, and somebody may be reading back.
+  if (lines.length !== state.shown) box.scrollTop = box.scrollHeight;
   state.shown = lines.length;
-  box.scrollTop = box.scrollHeight;
 }
 
 const unhurt = (hero) => hero.hp === null || hero.hp >= hero.hp_max;
@@ -484,6 +548,7 @@ function draw(st) {
     $("party-line").replaceChildren(...(st.heroes || []).map((hero, slot) =>
       heroChip(hero, st.dressing && !hero.dead && (() => openGear(st.id, slot)), leaves.get(slot))));
   }
+  state.cards = st.cards || {};
   addLines(st.lines || []);
 
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));

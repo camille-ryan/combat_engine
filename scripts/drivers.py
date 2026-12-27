@@ -166626,6 +166626,89 @@ def the_player_picks_a_god(out: Result) -> None:
                  f"{god} {sheet.worships} {up.hero.god} {card.closed}")
 
 
+def names_are_marked(out: Result) -> None:
+    """The DM's text comes with the names in it, and gives nothing away. #2357."""
+    import json
+    from dataclasses import replace
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import graph as graph_mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Persona
+
+    mill = "scripts/fixtures/modules/sunken-mill.json"
+    story = wire.start(mill, seed=7, god=True, scripted=True)
+    # A stranger the graph knows to be somebody else, a place, and an ordinary word.
+    book = graph_mod.Graph()
+    book.add(graph_mod.Entity(id="q", name="Quillon Marsh", kind="creature",
+                              aliases=("Old Tamsin",), facts=[graph_mod.Fact(
+                                  text="Quillon Marsh wears the shape of an old woman.",
+                                  source="page", where="9", quote="the bell is a warning")]))
+    book.add(graph_mod.Entity(id="b", name="Bell", kind="thing"))
+    book.add(graph_mod.Entity(id="h", name="Hollow of Reeds", kind="place"))
+    key = story.module.id
+    before = run_mod._CANON.get(key)
+    run_mod._CANON[key] = book
+
+    def tell(text: str, kind: str = "dm") -> tuple[list[str], dict[str, Any]]:
+        story.lines[:] = [{"n": 0, "kind": kind, "text": text,
+                           "scene": story.campaign.scene}]
+        seen = wire.state(story)
+        return [n["word"] for n in seen["lines"][0].get("names", [])], seen
+
+    try:
+        got, seen = tell("Old Tamsin nods. She came by the Hollow of Reeds, and Old Tamsin smiles.")
+        out.that(got == ["Old Tamsin", "Hollow of Reeds"],
+                 "each name in a line is marked once, as it is written there", str(got))
+        whole = json.dumps([seen["cards"], seen["lines"]])
+        out.that("Quillon" not in whole and "creature" not in whole and "shape" not in whole
+                 and seen["cards"].get("old tamsin", {}).get("kind") == "",
+                 "and says neither who a stranger is, nor what, nor any fact", whole)
+        _, seen = tell("Old Tamsin and Quillon Marsh are both spoken of.")
+        out.that(set(seen["cards"]) == {"old tamsin", "quillon marsh"},
+                 "two names for one person are two cards", str(list(seen["cards"])))
+        got = [tell(t)[0] for t in ("Bell towers stand here.", "They ring the bell.",
+                                    'He says "Bell work is hard."', "They call it the Bell.")]
+        out.that(got == [[], [], [], ["Bell"]],
+                 "a word that opens a sentence, or is written small, is no name", str(got))
+        got = [tell("Old Tamsin waits.", kind)[0]
+               for kind in ("scene", "dm", "mine", "roll", "note")]
+        out.that(got == [["Old Tamsin"], ["Old Tamsin"], [], [], []],
+                 "only the DM's own lines are marked", str(got))
+        story.campaign.personas = [Persona(name="Wrenna Holt")]
+        sheet = story.campaign.party.sheets[0]
+        got, seen = tell("Wrenna draws a breath, and Tamsin does not.")
+        out.that(got == ["Wrenna"] and seen["cards"]["wrenna"]["kind"] == "hero"
+                 and seen["cards"]["wrenna"]["says"] == [
+                     f"{sheet.cls.title()}, level {sheet.level}."],
+                 "a hero is known by part of their name, and the card says who they are",
+                 f"{got} {seen['cards']}")
+        # Somebody in a scene the party has not reached is a name, if that, and not a person.
+        scenes = story.module.scenes
+        there = next(s for s in scenes.values() if s.npcs)
+        who = "Osk Pellam"
+        scenes[there.id] = replace(there, npcs=(replace(there.npcs[0], name=who),))
+        was, been = story.campaign.scene, list(story.campaign.visited)
+        book.add(graph_mod.Entity(id="o", name=who, kind="creature"))
+        run_mod._CANON[key] = replace(book)
+        kinds = []
+        for scene, visited in ((next(s for s in scenes if s != there.id), []), (there.id, [])):
+            story.campaign.scene, story.campaign.visited = scene, visited
+            kinds.append([c["kind"] for c in tell(f"They speak of {who}.")[1]["cards"].values()])
+        story.campaign.scene, story.campaign.visited = was, been
+        out.that(kinds[0] == [""] and kinds[1] == ["person"],
+                 "somebody is called a person once the party has been where they are", str(kinds))
+        kept = [dict(line) for line in story.lines]
+        wire.state(story)
+        out.that(story.lines == kept and "names" not in kept[0],
+                 "the story's own lines are not written on", str(kept[:1]))
+    finally:
+        run_mod._CANON.pop(key, None)
+        if before is not None:
+            run_mod._CANON[key] = before
+        wire.STORIES.pop(story.id, None)
+
+
 def the_player_buys_scores(out: Result) -> None:
     """Ability scores can be bought, at the book's prices and never past the points. #2347."""
     from combat_engine import chargen
@@ -209282,6 +209365,10 @@ DRIVERS = {
     "god_asked": (
         the_player_picks_a_god,
         "a hero's god is asked for, opens the feats that name it, and is kept (#2345)",
+    ),
+    "names_marked": (
+        names_are_marked,
+        "the DM's text comes with the names in it, and gives nothing away (#2357)",
     ),
     "scores_bought": (
         the_player_buys_scores,

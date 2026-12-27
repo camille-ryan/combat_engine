@@ -1667,6 +1667,16 @@ body.tabletop:not(.replay-page) main {
 .transcript { margin: 1rem 0; max-height: 60vh; overflow-y: auto; }
 .line { white-space: pre-wrap; margin: .35rem 0; line-height: 1.45; }
 
+/* A name in the DM's text. Quiet: the line is still read as a line. */
+.named { text-decoration: underline dotted 1px; text-underline-offset: .22em; cursor: help; color: #f0dfb8; }
+.named-hero { color: #a9d0f5; }
+.named-person { color: #f3c98b; }
+.named-place { color: #a8d8b0; }
+.named-group { color: #d9b8ea; }
+.named-creature { color: #f0a99a; }
+.name-card { display: grid; gap: .2rem; }
+.name-card .card-does { margin: 0; padding: 0; }
+
 /* The adventure's own words. The baseline everything else is read against. */
 .line-scene { }
 

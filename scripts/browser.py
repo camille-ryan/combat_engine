@@ -2042,6 +2042,9 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     last = page.locator(".line").last.inner_text()
     check.that(last == "It is dark \u2014 and cold.", "two hyphens are drawn as a dash", last)
     page.unroute(working)
+    _open_story(page, page.url.split("/story.html")[0])
+    _check_names(page, check)
+    _open_story(page, page.url.split("/story.html")[0])
     _check_own_fight(page, check)
     _check_gate(page, check)
     _check_land(page, check)
@@ -3212,6 +3215,65 @@ def _check_god(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                page.locator("#undone").inner_text())
     check.that(not wrong, "picking a god raised no error", str(wrong[:2]))
     page.close()
+
+
+def _check_names(page, check: Checks) -> None:  # noqa: ANN001
+    """Names stand out in the DM's text, and each has a card. #2357."""
+    text = "Osk Pellam waits -- by the Bell. Osk Pellam (the elder) nods to Wrenna."
+    cards = {
+        "osk pellam": {"kind": "person", "says": ["He keeps the ferry."], "first": "The Yard",
+                       "rolls": [{"slot": 1, "skill": "history", "result": "hard",
+                                  "says": ["He was a soldier once."]},
+                                 {"slot": 0, "skill": "history", "result": "nothing"}]},
+        "bell": {"kind": "", "says": [], "first": "",
+                 "rolls": [{"slot": 0, "skill": "arcana", "result": "nothing"}]},
+        "wrenna": {"kind": "hero", "says": ["Rogue, level 2."], "rolls": [], "first": ""}}
+    names = [{"word": "Osk Pellam", "key": "osk pellam"}, {"word": "Bell", "key": "bell"},
+             {"word": "Wrenna", "key": "wrenna"}]
+    where = re.compile(r"/api/story/[0-9a-f]+$")
+    more = [{"kind": "scene", "text": f"Line {n}."} for n in range(40)]
+    asked: list[str] = []
+
+    def answer(route) -> None:  # noqa: ANN001
+        now = route.fetch().json()
+        asked.append(route.request.url)
+        lines = [*now["lines"], *more, {"kind": "dm", "text": text, "names": names}]
+        route.fulfill(json={**now, "lines": lines, "cards": cards, "asking": None,
+                            "over": False, "working": True})
+
+    page.route(where, answer)
+    line = page.locator(".line", has_text="Osk Pellam waits")
+    line.wait_for()
+    marks = line.locator(".named")
+    looks = marks.evaluate_all("all => all.map((e) => getComputedStyle(e).color)")
+    check.that(marks.all_inner_texts() == ["Osk Pellam", "Bell", "Wrenna"]
+               and line.inner_text() == text.replace("--", "\u2014") and len(set(looks)) == 3,
+               "the first of each name in a line stands out, and the words stay as they were",
+               f"{marks.all_inner_texts()} {looks}")
+    card = page.locator("#card")
+    marks.first.hover()
+    said = card.inner_text().split("\n") if card.is_visible() else []
+    who = page.locator("#party-line .hero").nth(1).inner_text().splitlines()[0].split(",")[0]
+    check.that(said == ["Osk Pellam", "A person", "He keeps the ferry.",
+                        f"{who} knew this, with a hard history roll:", "He was a soldier once.",
+                        "First named in: The Yard"],
+               "pointing at one says who it is, and who knew more by which roll", str(said))
+    page.mouse.move(5, 5)
+    gone = card.is_hidden()
+    marks.nth(1).focus()
+    said = card.inner_text().split("\n") if card.is_visible() else []
+    page.keyboard.press("Escape")
+    check.that(gone and said == ["Bell", "Nobody knew more."] and card.is_hidden(),
+               "the keyboard does it too, and it says when nobody knew more", f"{gone} {said}")
+    box = page.locator("#transcript")
+    box.evaluate("(e) => { e.scrollTop = 10; }")
+    polls = len(asked)
+    _became(page, lambda: len(asked) > polls + 1)
+    top = box.evaluate("(e) => e.scrollTop")
+    check.that(len(asked) > polls + 1 and top == 10,
+               "and reading back stays where it is while the page asks for news",
+               f"{len(asked) - polls} polls, at {top}")
+    page.unroute(where)
 
 
 def _check_buying(base: str, browser, check: Checks) -> None:  # noqa: ANN001
