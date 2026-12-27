@@ -32250,6 +32250,7 @@ def a_miss_can_land_on_the_creature_you_ride(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied
     from combat_engine.engine.events import Miss as _Miss
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import enemies
@@ -32305,13 +32306,23 @@ def a_miss_can_land_on_the_creature_you_ride(out: Result) -> None:
         # swung cannot test the clause -- see `sweep`.
         missed: list[int] = []
         world.bus.on(_Miss, lambda ev: missed.append(1))
+        # **Only what the swinger did.** The rider may carry a weapon that
+        # strikes back when it is hit (`i1473p1`, seed 23), and hit points
+        # alone read that as the ridden creature wounding itself.
+        landed: list[int] = []
+
+        def own(ev: DamageApplied) -> None:
+            if ev.source == swinger and ev.target == victim:
+                landed.append(ev.amount)
+
+        world.bus.on(DamageApplied, own)
         sw = Cast(world=world, me=swinger, ref="drivers:swing")
         for _ in range(8):
             sw.basic(on=me)
         return {
             "landed": True,
             "misses": len(missed),
-            "victim": hurt_v.max_hp - hurt_v.hp,
+            "victim": sum(landed),
             "rider": hurt_m.max_hp - hurt_m.hp,
         }
 
