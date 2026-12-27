@@ -62,6 +62,7 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.dsl import AREA_KINDS
 from combat_engine.engine.query import adjacent, squares, team
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -236,8 +237,11 @@ def p10925(c: Cast) -> None:
 
     def covered(ctx: dict) -> bool:
         shooter = ctx["provoker"]
-        return "ranged power" in ctx["why"] and (shooter == me or (
-            team(c.world, shooter) is team(c.world, me) and c.distance(shooter) <= 2))
+        # "Ranged attacks": an area attack still gives the opening.
+        shot = get(ctx["power"])
+        return shot is not None and shot.reach.kind not in AREA_KINDS and (
+            shooter == me or (
+                team(c.world, shooter) is team(c.world, me) and c.distance(shooter) <= 2))
 
     c.no_openings(anybody=True, until=When.ENCOUNTER, when=covered)
 

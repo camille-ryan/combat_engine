@@ -265,10 +265,7 @@ def p11033(c: Cast) -> None:
 def p12743(c: Cast) -> None:
     """No attack roll at all: the whole row is the Effect line.
 
-    Barring opportunity actions is a veto on the window, hung on the same hold
-    as the slow so one thing ends both. Barring *immediate* actions has no gate
-    -- `Rules.no_reactions` is reachable only through daze and stun, and both
-    carry riders this row does not print.
+    The bar on opportunity actions hangs on the slow, so one thing ends both.
     """
     victim = c.target
     if victim is None:
@@ -277,9 +274,8 @@ def p12743(c: Cast) -> None:
     if held is None:
         return
 
-    c.no_openings(on=victim, held=held)
-    if c.first:
-        c.note(f"{c.ref}: immediate actions are also barred, and nothing gates those")
+    c.no_openings(on=victim, held=held, actions=True)
+    c.no_immediate(on=victim, until=When.EONT)
 
 
 @power(

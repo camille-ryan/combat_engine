@@ -429,7 +429,7 @@ def p5857(c: Cast) -> None:
     if burn is None or victim is None:
         return
     held = c.no_immediate(on=victim, until=When.ENCOUNTER)
-    c.no_openings(on=victim, held=burn)
+    c.no_openings(on=victim, held=burn, actions=True)
 
     def saved() -> None:
         if held is not None and not held.ended:

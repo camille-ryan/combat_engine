@@ -237,7 +237,7 @@ def p8242(c: Cast) -> None:
     victim = c.target
     held = c.effect(c.ref, on=victim, until=When.EONT)
     if victim is not None and held is not None:
-        c.no_openings(on=victim, held=held)
+        c.no_openings(on=victim, held=held, actions=True)
 
 
 @power(

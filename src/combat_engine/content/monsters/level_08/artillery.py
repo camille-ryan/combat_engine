@@ -744,7 +744,7 @@ def m2975a2(c: Cast) -> None:
         return
     c.no_immediate(on=victim, until=When.EONT)
 
-    c.no_openings(on=victim, until=When.EONT)
+    c.no_openings(on=victim, until=When.EONT, actions=True)
 
 
 @power(

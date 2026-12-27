@@ -19,7 +19,7 @@ def _no_opportunities(c: Cast, victim: int, until: When) -> Effect | None:
     gave it nothing to hang on. Every other caller ignores the value.
     """
 
-    return c.no_openings(on=victim, until=until)
+    return c.no_openings(on=victim, until=until, actions=True)
 
 
 @power(

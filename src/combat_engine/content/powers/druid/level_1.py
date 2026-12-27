@@ -191,7 +191,7 @@ def p14497(c: Cast) -> None:
     c.damage("1d10", c.wis_mod, dtype=DamageType.LIGHTNING)
     victim = c.target
 
-    c.no_openings(on=victim, until=When.EONT)
+    c.no_openings(on=victim, until=When.EONT, actions=True)
 
 
 @power(

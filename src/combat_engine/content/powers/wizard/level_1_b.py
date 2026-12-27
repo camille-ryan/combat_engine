@@ -145,7 +145,7 @@ def p10137(c: Cast) -> None:
     if not c.strike() or victim is None:
         return
     c.damage("1d6", dtype=DamageType.PSYCHIC)
-    _no_opportunity(c, c.effect(f"{c.ref} no openings", until=When.EONT), victim)
+    c.no_openings(on=victim, until=When.EONT, actions=True)
 
 
 @power(

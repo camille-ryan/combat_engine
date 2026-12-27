@@ -3868,6 +3868,7 @@ def m6024a3(c: Cast) -> None:
     damage=Damage("2d10", 3, kind=LIMITED, half_on_miss=True),
 )
 def m6024a4(c: Cast) -> None:
+    """All of it hangs on the one ongoing damage, and so on the one save."""
     if not c.strike():
         c.hit(half=True)
         return
@@ -3885,10 +3886,9 @@ def m6024a4(c: Cast) -> None:
         if hold in c.world.effects.of(victim):
             c.slide(4, on=victim)
 
-    c.watch(TurnStart, drag, until=When.SAVE_ENDS, on=victim, label=f"{c.ref} drag")
+    c.watch(TurnStart, drag, until=When.ENCOUNTER, on=victim, label=f"{c.ref} drag")
 
-    c.no_openings(on=victim, until=When.SAVE_ENDS,
-                  when=lambda _: hold in c.world.effects.of(victim))
+    c.no_openings(on=victim, held=hold)
 
 
 @power(

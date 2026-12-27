@@ -160906,6 +160906,25 @@ def a_foe_that_cannot_answer_is_no_threat(out: Result) -> None:
                  f"**a foe that is {how} is not feared, not warned of, and doesn't swing**",
                  str(leaving(how)))
 
+    # -- the wider sentence, "cannot take opportunity actions" ----------------
+    for actions in (False, True):
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        me = chargen.spawn(world, chargen.Character("fighter", 3, []), (4, 4))
+        foe = loader.spawn(world, "m1007", (5, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        c = Cast(world=world, me=me, ref="p14497", target=foe, targets=[foe])
+        burn = c.ongoing(5) if actions else None
+        c.no_openings(actions=actions, held=burn)
+        out.that(enc.can_spend(foe, ActionType.OPPORTUNITY) is not actions
+                 and enc.can_spend(foe, ActionType.IMMEDIATE_REACTION),
+                 "**a foe that can't take opportunity actions has none, and can still react**"
+                 if actions else "a foe that can't make opportunity attacks keeps its other ones")
+        if burn is not None:
+            world.effects.end(burn, "saved")
+            out.that(enc.can_spend(foe, ActionType.OPPORTUNITY),
+                     "**and has them back with the save it hangs on**")
+
 
 def a_free_attack_is_known_beforehand(out: Result) -> None:
     """The question asked before a shot and what the shot then opens agree. #2361.
