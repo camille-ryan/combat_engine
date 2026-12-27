@@ -2021,6 +2021,9 @@ def doctrine_features(
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
             removed += -got if ours else got
+        # What it pays out of its own hit points, as if a foe had taken them. #2406.
+        if not blind and (own := T.own_price(world, actor, action.ref, arm)):
+            removed -= T.risked(world, actor, own)
     if removed:
         f["hp_swing"] = removed
     if worse_off:

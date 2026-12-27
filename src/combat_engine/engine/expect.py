@@ -263,6 +263,8 @@ class Ledger(Cast):
         self.laid_burns: set[DamageType] = set()
         #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
         self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
+        #: The same, for what it does to itself.
+        self.own: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
 
     def dictated(self, need: Any) -> tuple[bool, bool, int]:
         """The next roll's outcome, or `_Rolled` to have every one of them tried."""
@@ -463,9 +465,8 @@ class Ledger(Cast):
 
     def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
                                            str | int]) -> None:
-        """Write a line down, unless it is a price this creature pays itself. #2013."""
-        if who != self.me:
-            self.lines.append(line)
+        """Write a line down; a price this creature pays itself goes apart. #2013, #2406."""
+        (self.lines if who != self.me else self.own).append(line)
 
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
                on: int | None = None, **kw: Any) -> int:
@@ -640,14 +641,17 @@ def expected(world: Any, me: int, ref: str, target: int, *,
              burns: set[DamageType] | None = None,
              branch: int = 0,
              paths: list[tuple[float, int, int, float]] | None = None,
+             paid: list[float] | None = None,
              again: Callable[[], object] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
     `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
     filled with the kinds of ongoing damage any path leaves. `branch` is which half of
     a "Melee or Ranged" line is used. `paths` is filled with each way it can go: how
-    likely, how many rolls hit and missed, and the damage. `again` is called before each
-    path but the first, to put back anything of the caller's that a path used up.
+    likely, how many rolls hit and missed, and the damage. `paid` is filled with what the
+    creature loses by its own doing on each, times how likely that is. `again` is called
+    before each path but the first, to put back anything of the caller's that a path used
+    up.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -688,6 +692,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         # points, and the Ledger's own `damage` records rather than calling
         # `deal_damage`, so nothing here is counted twice.
         foreign: list[int] = []
+        nonlocal cost
         sub = world.bus.on(
             DamageApplied,
             # Not what it does to itself: a price paid for hitting is not dealt.
@@ -713,6 +718,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 burns.update(c.laid_burns)
                 for e in left:
                     burns.update(e.ongoing_types or (e.ongoing[1],))
+            cost = worth(c.own, ticks)
             return (worth(c.lines, ticks) + sum(foreign)
                     + ticks * sum(e.ongoing[0] for e in left)), None, c._saved
         finally:
@@ -722,6 +728,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 hurt.hp = before
     stood = {e: at.square for e in (me, target) if (at := world.get(e, Position))}
     live = set(world.effects.live)
+    cost = Fraction(0)
     uses = [deepcopy(had) for kind in (Powers, Budget)
             if (had := world.get(me, kind)) is not None]
 
@@ -743,6 +750,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             if again is not None:
                 again()
         value, rolled, low = once(prefix)
+        spent = cost  # before the misses below run the body again
         rest, share = Fraction(0), Fraction(1)
         if low:
             # Only the misses from `low` up were made hits. The others are tried apart.
@@ -750,6 +758,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             rest = far * walk([*prefix[:-1], (False, False, low - 1)], odds * far, saved)
             share, odds, saved = 1 - far, odds * (1 - far), saved + 1
         if rolled is None:
+            if paid is not None and spent:
+                paid.append(float(odds * spent))
             if paths is not None and value:
                 hits = sum(hit for hit, _, _ in prefix) + saved
                 paths.append((float(odds), hits, len(prefix) - hits, float(value)))

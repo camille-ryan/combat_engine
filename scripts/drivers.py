@@ -9348,6 +9348,83 @@ def a_shift_is_priced_as_safe(out: Result) -> None:
              " are, when some of them cost a swing", f"{away}")
 
 
+def a_power_that_hurts_its_user_costs_it(out: Result) -> None:
+    """The hit points a power takes from its own user were free to the AI. #2406."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Powers, Stats
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.types import Ability, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    always, on_miss = "p3272", "p4070"
+    w = World(Grid(20, 12), Rng(3), Bus())
+    # Not a hero: their own damage bonuses are added to the price they pay. #2405.
+    me = loader.spawn(w, "m75", (5, 5), team=Team.PC)
+    w.need(me, Powers).known += [always, on_miss]
+    foe = loader.spawn(w, "m75", (6, 5), team=Team.ENEMY)
+    fight = Encounter(w)
+    fight.start()
+    while w.turn != me:
+        fight.advance()
+
+    out.that(T.own_price(w, me, "mba") == 0, "THE CONTROL: a plain swing costs its user nothing")
+    out.that(T.own_price(w, me, always) == 5, "5 damage to the user is a price of 5",
+             f"{T.own_price(w, me, always)}")
+    # This one costs 10 after a first miss, and not where a bonus made a hit of it.
+    def missing(world: World, who: int) -> tuple[float, float, int]:
+        """Its price, the chance that the first roll misses, and the ways it can go."""
+        price = T.own_price(world, who, on_miss)
+        ways = T.memo(world, T.ROWS)[T._key(who, on_miss, None, frozenset(), "paths")]
+        return price, 1 - sum(odds for odds, _, missed, _ in ways if not missed), len(ways)
+
+    price, chance, plain = missing(w, me)
+    out.that(0.05 < chance < 0.95 and abs(price - 10 * chance) < 0.02,
+             "10 that only a miss costs is weighed by the chance of missing",
+             f"{price} at {chance}")
+    # This hero can turn some misses into hits, and adds 1 to what the power costs. #2405.
+    theirs = World(Grid(20, 12), Rng(3), Bus())
+    hero = chargen.spawn(theirs, chargen.Character("warlock", 10, [], race="r7"), (5, 5))
+    theirs.need(hero, Powers).known.append(on_miss)
+    loader.spawn(theirs, "m75", (6, 5), team=Team.ENEMY)
+    price, chance, more = missing(theirs, hero)
+    out.that(more > plain and min(abs(price - n * chance) for n in (10, 11)) < 0.02,
+             "a miss that a bonus made into a hit costs nothing", f"{price} at {chance}")
+
+    body, mind = w.need(me, Health), D.DoctrinePolicy()
+    real = T.own_price
+
+    def worth(left: int, charged: bool = True) -> float:
+        body.hp = left
+        D.forget()
+        T.clear()
+        row = next(a for a in legal(w, fight, me) if a.ref == always and foe in a.targets)
+        try:
+            if not charged:
+                T.own_price = lambda *a, **k: 0.0
+            return mind.weighed(w, fight, me, row).get("hp_swing", 0.0)
+        finally:
+            T.own_price = real
+
+    whole = body.max_hp
+    took = {left: worth(left, charged=False) - worth(left) for left in (whole, 10)}
+    body.hp = whole
+    D.forget()
+    T.clear()
+    out.that(took[whole] > 0 and abs(took[whole] - T.risked(w, me, 5.0)) < 0.02,
+             "**and it comes off what the power is worth, as 5 from a foe would**",
+             f"{took[whole]:.2f}")
+    out.that(took[10] > 2 * took[whole], "one with little left pays far more for the same 5",
+             f"{took[10]:.2f} on 10, {took[whole]:.2f} on {whole}")
+    scores = w.need(me, Stats)
+    scores.scores = {**scores.scores, Ability.INT: 1}
+    out.that(worth(whole) == worth(whole, charged=False),
+             "a mindless creature doesn't count the cost")
+
+
 def a_teleport_asks_nothing_about_sight(out: Result) -> None:
     """`i3469x1` is an empty body, and these are the two clauses it prints.
 
@@ -209142,6 +209219,10 @@ DRIVERS = {
         a_shift_is_priced_as_safe,
         "the AI charges a shift for no free swing, and weighs it and the nearest safe"
         " squares beside the rest",
+    ),
+    "a_power_that_hurts_its_user_costs_it": (
+        a_power_that_hurts_its_user_costs_it,
+        "the AI takes the hit points a power costs its user off that power's worth",
     ),
     "a_teleport_asks_nothing_about_sight": (
         a_teleport_asks_nothing_about_sight,

@@ -1031,25 +1031,34 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
     _pose_the_sort(w, me, foe, sort)
     kinds: set[DamageType] = set()
     paths: list[tuple[float, int, int, float]] = []
+    paid: list[float] = []
     if arm is not None:
         kw["branch"] = arm[1]
     try:
         with _taking(w, me, arm):
-            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, **kw)
+            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, paid=paid, **kw)
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
             _afresh(w, me, foe)
             _pose_the_sort(w, me, foe, sort)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
-            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, **kw)
+            paid.clear()
+            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, paid=paid, **kw)
     except Exception:
-        out, paths = 0.0, []
+        out, paths, paid = 0.0, [], []
     store[key] = out
     store[_key(eid, ref, arm, sort, "burns")] = frozenset(kinds)
     # One roll that does nothing on a miss is what most rows are, and needs no paths.
     store[*key, "paths"] = tuple(paths)
+    store[*key, "paid"] = sum(paid)
     store[*key, "plain"] = all((h, m) == (1, 0) for _, h, m, _ in paths)
     return out
+
+
+def own_price(world: Any, eid: int, ref: str, arm: Arm = None) -> float:
+    """The hit points `ref` is expected to cost the creature that uses it. #2406."""
+    row_damage(world, eid, ref, arm)
+    return memo(world, ROWS).get(_key(eid, ref, arm, frozenset(), "paid"), 0.0)
 
 
 def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
