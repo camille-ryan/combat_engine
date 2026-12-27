@@ -255,7 +255,7 @@ function throwAway(object) {
 
 // ------------------------------------------------------------------- table
 
-export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) {
+export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDice = () => false } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -1275,10 +1275,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   /**
    * Roll dice from one mini to land beside another, then lift them and turn their numbers
    * to the viewer: seen from up here, a die lying flat shows its side better than its top.
-   * Resolves once they can be read. They stay a little longer, then go.
+   * Resolves once they can be read. They stay a little longer, then go. With dice switched
+   * off it resolves at once, and nothing waits. #2329.
    */
   async function rollDice(from, beside, seq, sides, numbers, text, colour, ms) {
-    if (!hasDie(sides) || !numbers.length || numbers.some((n) => !(n >= 1 && n <= sides))) return;
+    if (!showsDice() || !hasDie(sides) || !numbers.length || numbers.some((n) => !(n >= 1 && n <= sides))) return;
     const die = dieKind(sides, actors.get(from.id)?.side === "pc" ? "pc" : "npc");
     const right = new THREE.Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw));
     const away = new THREE.Vector3(-Math.sin(view.yaw), 0, -Math.cos(view.yaw));

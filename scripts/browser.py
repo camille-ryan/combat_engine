@@ -4623,6 +4623,25 @@ def _point_until(page, wanted: set[str]):  # noqa: ANN001, ANN202
     return None
 
 
+def _no_dice_unless_asked(page, check: Checks, end, quiet: int) -> int:  # noqa: ANN001
+    """A turn played as the page comes, and then with the dice ticked, in the same fight.
+    Returns the last roll that came before the tick. #2329."""
+    box = page.locator("#dice")
+    check.that(not box.is_checked() and page.evaluate("localStorage.getItem('dnd4e.dice')") is None,
+               "dice are off until somebody ticks them")
+    end.first.click()
+    page.wait_for_timeout(300)
+    _became(page, lambda: not _table(page).get("playing") and end.first.is_enabled(), 60000)
+    seen = [seq for seq in _rolls(page) if seq > quiet]
+    check.that(bool(seen) and not _table(page).get("dice"),
+               "without the tick no die is on the table, and the log has the rolls",
+               f"{len(seen)} rolled, on the table {_table(page).get('dice')!r}")
+    box.check()
+    check.that(page.evaluate("localStorage.getItem('dnd4e.dice')") == "on",
+               "and the tick is kept for the next visit")
+    return max([quiet, *seen])
+
+
 def _check_top_bar(page, check: Checks) -> None:  # noqa: ANN001
     """The settings button is an icon and no wider: a panel elsewhere once shared its class."""
     wide = page.locator("#settings-btn").bounding_box()["width"]
@@ -5902,6 +5921,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         quiet = max([0, *_rolls(page)])
         # The table keeps its list of dice from the last fight, whose numbers overlap.
         page.evaluate("delete document.getElementById('table').dataset.dice")
+        if seed == DICE_SEED:
+            quiet = _no_dice_unless_asked(page, check, end, quiet)
         for _ in range(4):
             began, seen = _where(page), []
             end.first.click()
