@@ -141113,7 +141113,10 @@ def a_combat_scene_is_judged_on_the_objective_its_module_states(
     )
 
     # -- each objective, met and missed ------------------------------------
-    quick = play({"kind": "survive", "rounds": 2})
+    # On a seed whose fight goes on for longer when nobody is counting.
+    long = next((n for n in range(1, 61) if play(None, seed=n).rounds > 3), 0)
+    out.that(long > 0, "one of 60 plain fights is still on after round 3", "none is")
+    quick = play({"kind": "survive", "rounds": 2}, seed=long or 5)
     out.that(
         quick.outcome == "won" and quick.rounds == 2,
         "survive ends the fight the round its duration runs out",
@@ -146059,7 +146062,6 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
     )
 
     # -- through a whole fight ---------------------------------------------
-    # A seed whose fight outlasts the first wave; at 7 it is won in one round.
     def play(foes: list[dict], seed: int = 10, hp: int = 0) -> tuple:
         built = mod.parse(
             {"id": "probe", "party_level": 2, "party_size": 4,
@@ -146072,7 +146074,31 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
         made = run_mod.step(campaign, built, record=False)
         return campaign, made
 
-    plain_c, plain = play([BASE])
+    WORTHY = {"count": 1, "role": "brute", "rank": "standard", "at": 2,
+              "worth": True}
+    FREE = {"count": 1, "role": "brute", "rank": "standard", "at": 2,
+            "worth": False}
+    # **A repeating wave arrives more than once**, which a single arrival
+    # cannot distinguish from a one-off.
+    REPEAT = {"count": 2, "role": "brute", "rank": "standard", "at": 2,
+              "every": 1, "until": 4, "worth": False}
+    # The seed is looked for: one where the fight, with a wave or without, is still
+    # on in round 3, when a wave has come twice, and is won where that is asked.
+    # Never by who came.
+    for seed in range(1, 61):
+        plain_c, plain = play([BASE], seed)
+        if plain.rounds <= 2 or plain.outcome != "won":
+            continue
+        paid_c, paid = play([BASE, WORTHY], seed)
+        unpaid_c, unpaid = play([BASE, FREE], seed)
+        _, many = play([BASE, REPEAT], seed)
+        if paid.outcome == unpaid.outcome == "won" and min(
+                paid.rounds, unpaid.rounds, many.rounds) > 2:
+            break
+    else:
+        out.that(False, "one of 60 fights is still on in round 3, and is won",
+                 "every one was too short, or lost")
+        return
     out.that(
         plain.arrived == [] and plain.enemies and plain.outcome == "won",
         "a scene with no wave fields exactly what it did before and "
@@ -146081,12 +146107,6 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
         f"board={len(plain.enemies)}, arrived={plain.arrived}",
     )
 
-    WORTHY = {"count": 1, "role": "brute", "rank": "standard", "at": 2,
-              "worth": True}
-    FREE = {"count": 1, "role": "brute", "rank": "standard", "at": 2,
-            "worth": False}
-    paid_c, paid = play([BASE, WORTHY])
-    unpaid_c, unpaid = play([BASE, FREE])
     out.that(
         len(paid.arrived) == 1 and len(paid.arrived_worth) == 1
         and len(unpaid.arrived) == 1 and unpaid.arrived_worth == [],
@@ -146116,11 +146136,6 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
         f"{[str(x).strip() for x in paid.lines if 'Reinforcements' in str(x)]}",
     )
 
-    # **A repeating wave arrives more than once**, which a single arrival
-    # cannot distinguish from a one-off.
-    REPEAT = {"count": 2, "role": "brute", "rank": "standard", "at": 2,
-              "every": 1, "until": 4, "worth": False}
-    _, many = play([BASE, REPEAT])
     out.that(
         len(many.arrived) > 2 and many.arrived_worth == [],
         "a repeating wave walks on round after round rather than once -- "
