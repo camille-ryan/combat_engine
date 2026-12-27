@@ -121,9 +121,11 @@ _MEND = _obj(text=_str(2400))
 
 #: The page offers several ways to begin and the DM picks: nobody meets all of them.
 _CHOICES = re.compile(r"\b(?:adventure )?hooks?\b(?=\s*:|\s+below|\s+provides?)", re.I)
+_MORE_HOOKS = re.compile(r"^\W*(?:adventure hooks\b|hook: ?\w)", re.I | re.M)
 #: Not something a person would say, whatever the model thinks.
 _NOT_SAID = re.compile(
-    r"\b(?:XP|DC|DM|HP|AC)\b|\bvs\.|\bquest\b|\bplayers?\b|\bpage \d|\bup to you\b"
+    r"\b(?:XP|DC|DM|HP|AC)\b|\bvs\.|\b\d+ (?:successes|failures)\b"
+    r"|\bquest\b|\bplayers?\b|\bpage \d|\bup to you\b"
     r"|\balternative:|\bread:?$|[+\u2212]\d", re.I)
 _ENTERS = re.compile(
     r"\b(?:comes?|walks?|steps?|strides?|climbs?|descends?|enters?|appears?|arrives?"
@@ -157,16 +159,22 @@ class Meeting:
 _FOR_THE_DM = re.compile(
     r"\b(?:characters?|PCs?|heroes|adventurers|party)\b|\bfor instance\b"
     r"|\byou (?:might|can|could|should|may) (?:say|have|use|let|also|want|decide|place)\b", re.I)
+#: What the book says the party will do is no news of anybody's.
+_THEY_DO = re.compile(
+    r"(?:[^,.]{0,40}, )?(?:(?:If|After|Once|When|While|As) )?the (?:characters|PCs|heroes|adventurers|party)\b", re.I)
 #: A way in still holds the party, but not what might happen or a piece of a map.
 _DM_ONLY = re.compile(r"\b(?:might|may|should|probably|map|you can)\b|\([A-Z]\)", re.I)
-_READ_THIS = re.compile(r"^\W*(?:when [^.]{0,120})?read(?: aloud| the following)?[^.\n]{0,40}:",
-                        re.I | re.M)
+_READ_THIS = re.compile(
+    r"^\W*(?:when [^.]{0,120})?read(?: aloud| the following)?[^.\n]{0,40}:", re.I | re.M)
+#: A sentence and not a heading that stood beside it.
+_WHOLE = re.compile(r"[.!?\u2026:][\"\u201d\u2019)]*$")
 _SPEECH = re.compile(r"\u201c[^\u201d]*(?:\u201d|$)|\"[^\"]*(?:\"|$)")
 
 
 def _aloud(lines: list[str], page: str) -> str:
     """The lines the model picked to read out, if they do speak to the players."""
-    kept = [x for x in lines if x and not _NOT_SAID.search(x) and not _FOR_THE_DM.search(x)]
+    kept = [x for x in lines if _WHOLE.search(x)
+            and not _NOT_SAID.search(x) and not _FOR_THE_DM.search(x)]
     if len(kept) * 2 < len(lines):
         return ""
     said = " ".join(kept)
@@ -212,7 +220,8 @@ def sentences(page: str) -> list[str]:
 
 def as_mended(was: str, now: str) -> str:
     """The mended text, or the scan itself when more than its letters changed."""
-    now = " ".join(now.split())
+    # A small model hands back the switch that keeps it from thinking aloud.
+    now = " ".join(re.sub(r"/no_th\w*", "", now).split())
     close = SequenceMatcher(None, was.lower(), now.lower(), autojunk=False).ratio()
     said = len(was.split())
     return now if close >= .85 and abs(len(now.split()) - said) <= .15 * said + 1 else was
@@ -249,7 +258,8 @@ def reader(role: llm.Role, odd: Callable[[str], list[str]] = lambda _: [],
         try:
             seen = ask(SEEN, body, _SEEN)
             out.aloud = mend(_aloud([at(n) for n in seen.get("aloud", ())], page))
-            way = at(seen.get("way", 0))
+            way = re.sub(r"\s*\([^()]*\)", "", at(seen.get("way", 0)))
+            way = re.sub(r"\bare assumed to be\b", "are", way)
             out.way = mend(way) if len(way.split()) > 5 and not (
                 _NOT_SAID.search(way) or _DM_ONLY.search(way) or way in out.aloud) else ""
             for x in ask(MEET, f"THE PAGE:\n{page}", _MEET).get("people", ()):
@@ -261,12 +271,12 @@ def reader(role: llm.Role, odd: Callable[[str], list[str]] = lambda _: [],
                 comes = x["when"] == "comes" or bool(_ENTERS.search(x["words"]))
                 out.people.append({"name": name, "comes": _coming(x["words"])
                                    if comes and out.people else ""})
-            if len(_CHOICES.findall(page)) > 1:
+            if len(_CHOICES.findall(page)) > 1 or _MORE_HOOKS.search(page):
                 # Nobody on it stands before the party: it is why they set out.
                 out.people.clear()
                 picked = [at(n) for n in ask(ERRAND, body, _ERRAND).get("lines", ())]
                 out.errand = mend(" ".join(dict.fromkeys(
-                    x for x in picked if x and not _NOT_SAID.search(x.replace(
+                    x for x in picked if _WHOLE.search(x) and not _NOT_SAID.search(x.replace(
                         "player character", "")))))
                 return out
             if out.people and not out.aloud and ask(
@@ -287,7 +297,7 @@ def reader(role: llm.Role, odd: Callable[[str], list[str]] = lambda _: [],
             told: list[tuple[int, str]] = []
             for x in facts.get("facts", ()):
                 said, name = at(x["line"]), x["who"]
-                if (not said or _NOT_SAID.search(said) or said[-1] == ":"
+                if (not said or _NOT_SAID.search(said) or said[-1] == ":" or _THEY_DO.match(said)
                         or len(said.split()) < 4 or said in out.aloud):
                     continue
                 if x["how"] == "keeps":
@@ -424,6 +434,8 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
         return next((s for s, them in near if them & named), near[0][0] if near else None)
 
     alive: set[str] = set()
+    spare: set[str] = set()
+    errand = ""
     for scene in list(scenes):
         if scene["kind"] == "rest" or scene["id"].endswith("-if"):
             continue
@@ -436,6 +448,14 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
                 continue
             opens = page == _pages(scene)[0]
             shown = _shown(met)
+            if opens and met.errand and errand:
+                spare.add(scene["id"])
+                say(f"p{page}: more ways to begin, and one is enough")
+                break
+            errand = errand or met.errand
+            if opens and met.errand:
+                # What was read off this page before was the book talking to the DM.
+                scene["sets"] = shown
             if opens and shown and len(str(scene.get("sets", ""))) < max(
                     SAYS_LITTLE, len(scene.get("name", "")) + 5):
                 scene["sets"] = shown
@@ -473,14 +493,19 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
             else:
                 after(scene, talk(page, met, scene, f"meets-p{page}"))
             say(f"p{page}: {names}")
-    order = [s["id"] for s in scenes if not s["id"].endswith("-if")]
+    for sid in spare:
+        on = chain[sid]["exits"]
+        for s in scenes:
+            s["exits"] = [y for x in s.get("exits", ()) for y in (on if x == sid else (x,))]
+    order = [s["id"] for s in scenes if s["id"] not in spare and not s["id"].endswith("-if")]
     first = next((n for n, i in enumerate(order)
                   if i in alive or chain[i]["kind"] == "combat"), 0)
-    gone = set(order[:first]) | {f"{i}-if" for i in order[:first]}
+    left = [*order[:first], *sorted(spare)]
+    gone = {x for i in left for x in (i, f"{i}-if")}
     if first:
         say(f"play begins at {chain[order[first]]['name']!r}; before it, for the DM: "
             + ", ".join(repr(chain[i]["name"]) for i in order[:first]))
     return {**raw, "start": order[first],
             "scenes": [s for s in scenes if s["id"] not in gone],
             "_before": [{k: chain[i].get(k) for k in ("id", "name", "_pages", "brief")}
-                        for i in order[:first]]}
+                        for i in left]}

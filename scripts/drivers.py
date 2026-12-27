@@ -199829,6 +199829,176 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
              "and without the sentence are never even compared")
 
 
+def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
+    """Who the party meets, how a scene opens, and what the scanner misread. #2353.
+
+    The model is canned: which sentence it points at is its own affair, and what is made
+    of the answer is ours.
+    """
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import llm, meet, unscan
+
+    # The scanner.
+    with tempfile.TemporaryDirectory() as tmp, patch.object(unscan, "ENGLISH", Path(tmp) / "no"):
+        folder = Path(tmp) / "a" / "pages"
+        folder.mkdir(parents=True)
+        (folder / "0003.txt").write_text("Then Fenwick came home. " * 9)
+        plain = ("the lantern was swinging in the window of the tower and a gray wolf came "
+                 "through the forest to the floor of the hall large weaving ")
+        (folder / "0001.txt").write_text(plain * 70)
+        bad = ("The lantern was swin8in8 in theforest. A 8ray wolf, lar8e as a door, ofthe "
+               "tower. Then Fenwlck and Tamsin came. The f loor of Kel8ar took 2d8 blows at 18 "
+               "feet, on page 8.")
+        (folder / "0002.txt").write_text(bad)
+        got = unscan.pages(Path(tmp), "a", 2, 2)[0]
+        for word in ("swinging", "the forest", "gray wolf", "large as", "of the", "The floor",
+                     "Fenwick"):
+            out.that(word in got, f"a misread word the books know is put right: {word}", got)
+        for word in ("Tamsin", "Kel8ar", "2d8", "18 feet", "page 8."):
+            out.that(word in got, f"what no book can vouch for stays as scanned: {word}", got)
+        out.that("Kel8ar" in unscan.odd(got, Path(tmp)) and "2d8" not in unscan.odd(
+            got, Path(tmp)), "and what is left is named, dice apart",
+            str(unscan.odd(got, Path(tmp))))
+        out.that((folder / "0002.txt").read_text() == bad, "the page itself isn't touched")
+
+    # One page at a time.
+    def read(page: str, **says: Any) -> Any:
+        asked: list[str] = []
+
+        def canned(_role: Any, messages: list[dict], _schema: dict, **_k: Any) -> dict:
+            system = messages[0]["content"]
+            key = next(k for k in ("SEEN", "MEET", "FIRST", "TELLS", "NEED", "ERRAND",
+                                   "INTENT", "NOW") if getattr(meet, k) == system)
+            asked.append(key)
+            return {"SEEN": {"aloud": [], "way": 0}, "MEET": {"people": []},
+                    "FIRST": {"line": 0, "first": "nothing", "who": ""},
+                    "TELLS": {"facts": []}, "NEED": {"need": []}, "ERRAND": {"lines": []},
+                    "INTENT": {"wants": "help", "doing": "waiting", "hides": ""},
+                    "NOW": {"page": "now", "clue": ""}}[key] | says.get(key, {})
+
+        with patch.object(llm, "structured", canned):
+            met = meet.reader(llm.ROLES["dm"])(page)
+        assert met is not None
+        return met, asked
+
+    def person(name: str, when: str = "there") -> dict[str, str]:
+        return {"name": name, "words": "talks", "when": when}
+
+    inn = ("As the adventure begins, the characters come up a wet road to an inn.\n\n"
+           "Read:\n\nYou see one lamp and an old woman beside it.\n\n"
+           "Orla says the well has been dry for a week.\n\n"
+           "If pressed, Orla admits that she sold the rope.\n\n"
+           "The adventurers then travel to the old mill.")
+    met, _ = read(inn, SEEN={"aloud": [3], "way": 1}, MEET={"people": [person("Orla")]},
+                  TELLS={"facts": [{"line": 4, "who": "Orla", "how": "tells"},
+                                   {"line": 5, "who": "Orla", "how": "keeps"},
+                                   {"line": 1, "who": "Orla", "how": "tells"},
+                                   {"line": 99, "who": "Orla", "how": "tells"}]},
+                  NEED={"need": [4]})
+    out.that(met.aloud == "You see one lamp and an old woman beside it.",
+             "what is read out is the page's own line", met.aloud)
+    out.that([x for _, x in met.tells] == ["Orla says the well has been dry for a week."],
+             "a person has the page's own facts, and a number off the page is nothing",
+             str(met.tells))
+    out.that(len(met.keeps) == 1 and met.need == met.tells, "a secret is kept apart",
+             str(met.keeps))
+
+    story = ('"You know me," said the shade.\n\nThe king of the hill saw it and wept.')
+    met, asked = read(story, SEEN={"aloud": [1, 2], "way": 0},
+                      MEET={"people": [person("the shade")]}, NOW={"page": "about"})
+    out.that(not met.aloud and "NOW" in asked and not met.people,
+             "a tale about other people isn't read out as if the party stood in it",
+             f"{met.aloud!r} {met.people}")
+
+    hooks = ("The player characters are walking to Fenwick.\n\nHook: The Lost Teacher\n\n"
+             "The characters look for their old teacher Tam.\n\nQuest XP: 100 XP.\n\n"
+             "Hook: The Map\n\nA dealer pays them for a map.")
+    met, asked = read(hooks, SEEN={"aloud": [], "way": 1},
+                      MEET={"people": [person("Tam")]}, ERRAND={"lines": [3, 4]})
+    out.that(not met.people and met.errand == "The characters look for their old teacher Tam.",
+             "on a page of hooks nobody is met: one of them is why the party came",
+             f"{met.people} {met.errand!r}")
+
+    met, _ = read(inn.replace("The characters", "They"), SEEN={"aloud": [3], "way": 0},
+                  MEET={"people": [person("Orla")]},
+                  TELLS={"facts": [{"line": 6, "who": "Orla", "how": "tells"}]})
+    out.that(not met.tells, "what the party will do is no news of anybody's", str(met.tells))
+    met, _ = read(inn, MEET={"people": [person("Orla")]},
+                  INTENT={"wants": "", "doing": ""})
+    out.that(not met.people, "somebody with no news and no wish isn't put in a talk")
+
+    # The scenes.
+    def woven(*pages: tuple[str, str, Any], foes: Sequence[int] = ()) -> dict[str, Any]:
+        scenes: list[dict[str, Any]] = []
+        for n, (name, sets, _met) in enumerate(pages, 1):
+            scenes.append({"id": f"s{n}", "kind": "combat" if n in foes else "roleplay",
+                           "name": name, "_pages": f"{n}-{n}", "sets": sets,
+                           "exits": [f"s{n + 1}"] if n < len(pages) else []}
+                          | ({"foes": [{"name": "wolf", "count": 2}]} if n in foes else {}))
+        return meet.fill({"scenes": scenes}, lambda _n: "a page",
+                         lambda n, _b: pages[n - 1][2], say=lambda _x: None)
+
+    def meeting(**kw: Any) -> Any:
+        return meet.Meeting(**kw)
+
+    def walk(raw: dict[str, Any]) -> list[dict[str, Any]]:
+        by, at, way = {s["id"]: s for s in raw["scenes"]}, raw["start"], []
+        while at:
+            way.append(by[at])
+            at = (by[at]["exits"] or [""])[0]
+        return way
+
+    orla = [{"name": "Orla", "comes": "", "wants": "help", "looks": ""}]
+    news = [("Orla", "The well is dry.")]
+    long = "A long line about a place with a door, a lamp, and a wet floor to stand on."
+    raw = woven(("Background", "", meeting()),
+                ("The Inn", "The Inn", meeting(aloud=long, people=orla, tells=news,
+                                               after="wolves", after_line="After the wolves.")),
+                ("Wolves", "Wolves come.", meeting()), foes=(3,))
+    way = walk(raw)
+    out.that(raw["start"] == "s2" and [b["id"] for b in raw["_before"]] == ["s1"],
+             "play begins where something happens, and what is cut is listed",
+             f"{raw['start']} {raw['_before']}")
+    out.that(way[0]["sets"] == long, "a bare title gives way to what is read out", way[0]["sets"])
+    out.that([s["kind"] for s in way] == ["roleplay", "combat", "roleplay"]
+             and not way[0].get("npcs") and way[2]["npcs"][0]["knows"] == ["The well is dry."],
+             "a talk the page puts after a fight comes after it, with the news",
+             str([(s["id"], [n["name"] for n in s.get("npcs", ())]) for s in way]))
+
+    raw = woven(("The Road", long, meeting(aloud=long)),
+                ("The Shrine", long, meeting(people=orla, tells=news)),
+                ("Out", long, meeting(aloud=long)), foes=(2,))
+    way = walk(raw)
+    out.that([s["kind"] for s in way] == ["roleplay", "roleplay", "combat", "roleplay"]
+             and way[1]["npcs"][0]["name"] == "Orla",
+             "a fight that breaks into a talk has the talk before it",
+             str([s["id"] for s in way]))
+    raw = woven(("The Road", long, meeting(aloud=long)),
+                ("The Shrine", long, meeting(people=orla)), foes=(2,))
+    out.that(len(raw["scenes"]) == 2, "somebody in a fight with nothing to tell only fights",
+             str([s["id"] for s in raw["scenes"]]))
+
+    raw = woven(("The Road", "", meeting(way="The characters are walking to Fenwick.",
+                                         errand="The characters look for Tam.")),
+                ("On", long, meeting(aloud=long)))
+    out.that(raw["start"] == "s1" and raw["scenes"][0]["sets"]
+             == "You are walking to Fenwick.\n\nYou look for Tam.",
+             "the players are told how they come to be there, and why",
+             raw["scenes"][0]["sets"])
+    raw = woven(("Ways In", "The villain has a long plan and many words to say about it here.",
+                 meeting(errand="The characters look for Tam.")),
+                ("More Ways", long, meeting(errand="A dealer hires the characters.")),
+                ("On", long, meeting(aloud=long)))
+    out.that([s["id"] for s in walk(raw)] == ["s1", "s3"]
+             and raw["scenes"][0]["sets"] == "You look for Tam."
+             and [b["id"] for b in raw["_before"]] == ["s2"],
+             "one way to begin is told, and a second page of them isn't played",
+             str([(s["id"], s["sets"][:30]) for s in raw["scenes"]]))
+
+
 def an_encounters_gist_becomes_a_scene_the_builder_can_field(
     out: Result,
 ) -> None:
@@ -204755,6 +204925,10 @@ DRIVERS = {
     "found_after": (
         the_party_finds_the_letter_when_the_fight_is_won,
         "a letter or a map is found once the fight is won, and kept (#1964)",
+    ),
+    "page_of_talk": (
+        a_page_of_talk_becomes_somebody_to_meet,
+        "a page with somebody on it becomes a talk, in its place, with the news (#2353)",
     ),
     "says_as_themselves": (
         everybody_speaks_for_themselves,

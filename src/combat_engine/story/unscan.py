@@ -35,7 +35,7 @@ _SWAPS = (
 #: A number, dice, a room, an old rule's name, a web address: digits that belong there.
 _FINE = re.compile(
     r"\d+(?:d\d+)?(?:[+-]\d+)?|\d*d\d+s?|\d+(?:st|nd|rd|th|TH|s|x|gp|sp|cp|pp|lb|ft)"
-    r"|(?i:[a-z]{1,2}\d{1,3}[a-z]?|\d+[a-z])|[A-Z]{2,}\d+|[A-Z][a-z]{2}\d+.*|.*/[A-Z]\d.*|(?:.*\D)?\d+/\d+.*|(?:http|www).*|.*\.(?:com|org|net).*")
+    r"|(?i:[a-z]{1,2}\d{1,3}[a-z]?|\d+[a-z])|[A-Z]{2,}\d+|(?:Str|Con|Dex|Int|Wis|Cha)\d+.*|.*/[A-Z]\d.*|(?:.*\D)?\d+/\d+.*|(?:http|www).*|.*\.(?:com|org|net).*")
 _TOKEN = re.compile(
     r"(?<![\w+])[a-zA-Z0-9/!|~<\\\u00b7)]*[a-zA-Z][a-zA-Z0-9/!|~<\\\u00b7)]*(?![\w+'\u2019\u00ad-])")
 #: What is run together with its neighbour is nearly always one of these.
@@ -43,6 +43,9 @@ _BEFORE = frozenset((
     "of", "the", "and", "to", "in", "you", "your", "from", "with", "for", "their", "is",
     "on", "at", "by", "or", "as"))
 _AFTER = frozenset(("the", "from", "of", "and", "you", "your", "to", "their", "with"))
+
+
+_NOBODY: Counter[str] = Counter()
 
 
 def library(root: Path) -> Counter[str]:
@@ -64,15 +67,17 @@ _shelf = functools.cache(library)
 
 
 @functools.cache
-def _badly(folder: Path) -> bool:
-    return rough("\n".join(f.read_text(errors="replace") for f in sorted(folder.glob("*.txt"))))
+def _book(folder: Path) -> tuple[bool, Counter[str]]:
+    text = "\n".join(f.read_text(errors="replace") for f in sorted(folder.glob("*.txt")))
+    return rough(text), names(text)
 
 
 def pages(root: Path, module_id: str, lo: int, hi: int) -> list[str]:
     """Each page of the range that is there, mended. The files stay as scanned."""
     folder = root / module_id / "pages"
     found = [folder / f"{n:04d}.txt" for n in range(lo, hi + 1)]
-    return [unscan(f.read_text(errors="replace"), _shelf(root), badly=_badly(folder))
+    badly, ours = _book(folder)
+    return [unscan(f.read_text(errors="replace"), _shelf(root), badly=badly, ours=ours)
             for f in found if f.exists()]
 
 
@@ -130,7 +135,22 @@ def rough(text: str) -> bool:
     return slips * 2000 > len(text.split())
 
 
-def unscan(text: str, known: Counter[str], *, badly: bool = False) -> str:
+def names(text: str) -> Counter[str]:
+    """The capitalised words of a book, counted: its own names, spelt mostly right."""
+    return Counter(re.findall(r"\b[A-Z][a-z]{3,}\b", text))
+
+
+def _named(word: str, ours: Counter[str]) -> str:
+    """The name this is a misreading of, if the book often spells it one letter off."""
+    if ours[word] > 2:
+        return ""
+    near = [n for n, times in ours.items() if times >= 5 and len(n) == len(word) and sum(
+        a != b for a, b in zip(n, word, strict=True)) == 1]
+    return max(near, key=lambda n: ours[n], default="")
+
+
+def unscan(text: str, known: Counter[str], *, badly: bool = False,
+           ours: Counter[str] = _NOBODY) -> str:
     """`text` with the misread words the books can vouch for put right."""
 
     def right(m: re.Match[str]) -> str:
@@ -141,9 +161,12 @@ def unscan(text: str, known: Counter[str], *, badly: bool = False) -> str:
             return was
         if core.isalpha():
             new = _parted(core, known)
-            # A capital may begin a name no other page has.
-            if not new and badly and core.islower() and len(core) > 3:
-                new = _swapped(core, known, OFTEN, 1)
+            if not new and badly and len(core) > 3:
+                # A capital may begin a name, so the book's own names come first.
+                if core.istitle():
+                    new = _named(core, ours)
+                if not new and (core.islower() or (core.istitle() and ours[core] < 3)):
+                    new = _like(_swapped(low, known, OFTEN, 1), core)
             return was.replace(core, new) if new else was
         # "wizard/sage" is two words and no slip.
         if all(not x or _known(x.lower(), known) for x in re.split(r"[/)]", core)):
@@ -155,6 +178,7 @@ def unscan(text: str, known: Counter[str], *, badly: bool = False) -> str:
                 return was.replace(core, _like(new, core))
         return was
 
+    text = text.replace("\\V", "W")
     # A scanner's dot between two letters was a hyphen.
     text = re.sub(r"(?<=[a-z0-9])\u00b7(?=[a-z])", "-", text)
 
