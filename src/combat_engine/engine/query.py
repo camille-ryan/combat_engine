@@ -4632,8 +4632,14 @@ def revealed(world: World, who: int) -> bool:
     return any(" revealed" in eff.label for eff in world.effects.of(who))
 
 
+#: What `c.conceal(area=True)` lays beside `"concealment"`: the concealment that counts
+#: against an area attack too. #2321.
+CONCEALED_FROM_AREA = "concealment:area"
+
+
 def concealment_of(
-    world: World, target: int, ctx: dict[str, Any] | None = None
+    world: World, target: int, ctx: dict[str, Any] | None = None, *,
+    what: str = "concealment",
 ) -> Cover:
     """How hard this creature is to see, as an attack penalty.
 
@@ -4654,7 +4660,7 @@ def concealment_of(
     # more than 3 squares away" -- which is how several creatures print it
     # -- could not be written as concealment at all, and was hand-rolled as
     # a bare bonus to defences that wrongly stacked with cover.
-    n = mods.total("concealment", ctx or {})
+    n = mods.total(what, ctx or {})
     if n >= int(Cover.SUPERIOR):
         return Cover.SUPERIOR
     return Cover.PARTIAL if n > 0 else Cover.NONE

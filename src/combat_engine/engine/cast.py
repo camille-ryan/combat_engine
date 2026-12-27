@@ -51,6 +51,7 @@ from .grid import Square, spread
 from .grid import distance as _distance
 from .movement import EDGE_PRONE_WAIVED, forced, shift, teleport, walk
 from .query import (
+    CONCEALED_FROM_AREA,
     UNLIMITED_SENSE,
     adjacent,
     alive,
@@ -14764,8 +14765,12 @@ class Cast:
         on: int | None = None,
         until: When = When.EONT,
         total: bool = False,
+        area: bool = False,
     ) -> Effect | None:
         """"You gain concealment." -2 to attacks against you, -5 if total.
+
+        Area and close attacks are not affected by it, which is the printed rule.
+        `area=True` is for a card that says its own does count against them. #2321.
 
         Defaults to the **caster**: every printed line that grants this says
         "you" or "you and your allies", and the handful aimed elsewhere say
@@ -14787,11 +14792,18 @@ class Cast:
         # stack, so a creature concealed three times over came to 6 and read
         # as *total* concealment -- a -5 nobody printed. Same kind means the
         # larger wins, which is the stacking rule.
-        return self.bonus(
+        held = self.bonus(
             "concealment", 5 if total else 2,
             on=on if on is not None else self.me, until=until,
             kind="concealment", when=when,
         )
+        if area and held is not None:
+            self.bonus(
+                CONCEALED_FROM_AREA, 5 if total else 2,
+                on=on if on is not None else self.me,
+                kind="concealment", when=when, onto=held,
+            )
+        return held
 
     def see_invisible(
         self, *, on: int | None = None, until: When = When.EONT,

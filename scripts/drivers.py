@@ -160971,6 +160971,89 @@ def hiding_is_lost_in_the_open(out: Result) -> None:
              f"{sorted(set(far))} of {len(far)}")
 
 
+def concealment_does_not_stop_a_blast(out: Result) -> None:
+    """Concealment costs melee and ranged attacks, and no others. #2321.
+
+    Glossary 169. All of them paid. One creature's card says its own counts against
+    area attacks as well, so that has to be sayable: `c.conceal(area=True)`.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers, Stats
+    from combat_engine.engine.dsl import get, reach_of, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.resolve import situational_attack
+    from combat_engine.engine.types import Light, Relation, Team
+
+    def lost(ref: str, hide: Any) -> int | None:
+        """What being hard to see takes off the roll."""
+        got: list[int] = []
+        for hidden in (False, True):
+            w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+            me = chargen.spawn(w, chargen.Character("wizard", 6, []), (5, 5))
+            w.need(me, Powers).known[:] = [ref]
+            foe = loader.spawn(w, "m1007", (6, 5), team=Team.ENEMY)
+            if hidden:
+                hide(w, foe)
+            said: list[int] = []
+            w.bus.on(AttackRolled, lambda ev, said=said, foe=foe:
+                     said.append(ev.bonus) if ev.target == foe else None)
+            if reach_of(w, me, get(ref)).kind == "area_burst":
+                use(w, me, ref, origin=(6, 5), spend=False)
+            else:
+                use(w, me, ref, targets=[foe], spend=False)
+            if not said:
+                return None
+            got.append(said[0])
+        return got[0] - got[1]
+
+    def by(**k: Any) -> Any:
+        return lambda w, foe: Cast(world=w, me=foe, ref="m1007").conceal(
+            on=foe, until=When.ENCOUNTER, **k)
+
+    def dark(w: Any, foe: int) -> None:
+        w.grid.light[(6, 5)] = Light.DARK
+
+    # melee, ranged, close burst, close blast, area burst
+    five = ("p13041", "p1167", "p12949", "p9414", "p1553")
+    for what, how, want in (
+        ("**partial concealment", by(), [2, 2, 0, 0, 0]),
+        ("**total concealment", by(total=True), [5, 5, 0, 0, 0]),
+        ("**darkness", dark, [5, 5, 0, 0, 0]),
+    ):
+        got = [lost(ref, how) for ref in five]
+        out.that(got == want, f"{what} costs melee and ranged attacks, and no others**",
+                 f"{got}")
+    said = by(area=True, when=lambda ctx: ctx.get("reach") in ("ranged", "area_burst"))
+    got = [lost(ref, said) for ref in five]
+    out.that(got == [0, 2, 0, 0, 2], "a card that says ranged and area gets both", f"{got}")
+
+    # The one creature whose card says so, in the two forms it comes in.
+    for beast in ("m4258", "m1933c0"):
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), (5, 5))
+        mount = loader.spawn(w, beast, (8, 5), team=Team.ENEMY)
+        rider = loader.spawn(w, "m4709", (8, 6), team=Team.ENEMY)
+        w.need(rider, Stats).level = 6
+
+        def rolls(w: Any = w, me: int = me, both: Any = (mount, rider)) -> list[int]:
+            return [situational_attack(
+                w, me, who, ref, {"attacker": me, "target": who, "power": ref,
+                                  "ranged": ref == "p1167",
+                                  "reach": reach_of(w, me, get(ref)).kind})
+                for who in both for ref in five]
+
+        was = rolls()
+        use(w, mount, f"{beast}a1", spend=False)
+        w.relations.set(Relation.RIDDEN_BY, mount, rider)
+        got = [a - b for a, b in zip(was, rolls(), strict=True)]
+        out.that(got == [0, 2, 0, 0, 2] * 2,
+                 f"{beast} and its rider keep theirs against a blast", f"{got}")
+
+
 def three_lines_blocked_is_superior_cover(out: Result) -> None:
     """One or two lines blocked is cover; three or four is superior cover. #2320.
 
@@ -205054,6 +205137,10 @@ DRIVERS = {
     "hidden_until_in_the_open": (
         hiding_is_lost_in_the_open,
         "hiding is lost without any cover, and a long walk takes a new roll (#2322)",
+    ),
+    "concealment_by_shape": (
+        concealment_does_not_stop_a_blast,
+        "concealment costs melee and ranged attacks only, unless a card says so (#2321)",
     ),
     "superior_cover_by_lines": (
         three_lines_blocked_is_superior_cover,
