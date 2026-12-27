@@ -302,7 +302,7 @@ def main() -> int:
 
         _check_hero(server.base, browser, check)
 
-        _check_doors(browser, check)
+        _check_swing_doors(browser, check)
         _check_inn(server.base, browser, check)
         _check_level(server.base, browser, check)
 
@@ -5291,7 +5291,7 @@ Session.create = classmethod(create)
 """
 
 
-def _check_doors(browser, check: Checks) -> None:  # noqa: ANN001
+def _check_swing_doors(browser, check: Checks) -> None:  # noqa: ANN001
     """A door is one thing however wide: lit, pointed at and opened as one. #2300."""
     with Server(before=DOORS) as server:
         page = browser.new_page(viewport={"width": 1400, "height": 900})

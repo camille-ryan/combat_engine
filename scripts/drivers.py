@@ -164373,16 +164373,26 @@ def the_page_is_told_of_doors(out: Result) -> None:
     who = session.wire.label(me)
     out.that(said == [f"{who} {how} a door" for how in ("opens", "shuts", "breaks down")],
              "and so does the log", str(said))
-    pushed = {}
-    for dc in (1, 60):
-        fight, strong, _door, _gap = posed(stuck=dc)
-        before = len(fight.world.bus.log)
-        perform(fight.world, fight.encounter, strong, next(
-            a for a in legal(fight.world, fight.encounter, strong) if a.kind == "force_door"))
-        pushed[dc] = render.narrate_span(fight, list(fight.world.bus.log)[before:])
-    out.that("vs 1, it gives" in pushed[1] and "opens a door" in pushed[1]
-             and "vs 60, it holds" in pushed[60] and "opens" not in pushed[60],
-             "a push at a stuck one is told with its roll, and when it fails too", str(pushed))
+    tried = {}
+    for what, kind in (("stuck", "force_door"), ("breaks", "force_door"), ("locked", "open_lock")):
+        for dc in (1, 60):
+            fight, one, _door, _gap = posed(**({"locked": 15} | {what: dc} if what != "stuck"
+                                               else {what: dc}))
+            before = len(fight.world.bus.log)
+            perform(fight.world, fight.encounter, one, next(
+                a for a in legal(fight.world, fight.encounter, one) if a.kind == kind))
+            tried[what, dc] = render.narrate_span(fight, list(fight.world.bus.log)[before:])
+    want = {("stuck", 1): ("pushes at", "vs 1, it gives", "opens a door"),
+            ("stuck", 60): ("pushes at", "vs 60, it holds"),
+            ("breaks", 1): ("break a door", "vs 1, it gives", "breaks down a door"),
+            ("breaks", 60): ("break a door", "vs 60, it holds"),
+            ("locked", 1): ("picks at a lock", "vs 1, it opens"),
+            ("locked", 60): ("picks at a lock", "vs 60, it stays shut")}
+    bad = {k: said for k, said in tried.items() if not all(w in said for w in want[k])
+           or (k[1] == 60 and ("opens" in said or "breaks down" in said))}
+    out.that(len(tried) == 6 and not bad and not any("+-" in said for said in tried.values()),
+             "a push, a break and a picked lock are told with the roll, and when they fail too",
+             str(bad))
     door.broken, door.shut = True, False
     now = render.board(session)
     out.that(now.doors == [] and gap in [sorted(map(tuple, w)) for w in now.doorways],

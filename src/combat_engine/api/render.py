@@ -909,7 +909,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"{action.ref} the door"
     if action.kind == "force_door":
         return f"force the door (Strength, {_odds(session, actor, action)})"
-    if action.kind == "open_lock" and session.world.grid.door_at(action.dest) is not None:
+    if action.kind == "open_lock" and action.dest and session.world.grid.door_at(action.dest):
         return f"pick the lock (Thievery, {_odds(session, actor, action)})"
     if action.kind == "shift":
         return f"shift to {tuple(action.dest)}"
@@ -2044,8 +2044,8 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(f"{wire.power(d['label'])} covers {_squares(d['squares'])}")
         elif kind == "SkillCheck" and d["purpose"] in _AT_THE_DOOR:
             does, won, lost = _AT_THE_DOOR[d["purpose"]]
-            lines.append(f"{_name(session, d['actor'])} {does}: {d['natural']}+"
-                         f"{d['total'] - d['natural']} vs {d['dc']}, "
+            lines.append(f"{_name(session, d['actor'])} {does}: {d['natural']}"
+                         f"{d['total'] - d['natural']:+d} vs {d['dc']}, "
                          + (won if d["success"] else lost))
         elif kind == "DoorMoved":
             lines.append(_door_line(_name(session, d["actor"]), d))
