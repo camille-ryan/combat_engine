@@ -145462,7 +145462,7 @@ def only_who_has_the_language_is_told(out: Result) -> None:
              "a theme gives its language at the level it prints", "")
 
     # -- dealt, kept, and read back -----------------------------------------
-    four = ("fighter", "cleric", "rogue", "wizard")
+    four = ["fighter", "cleric", "rogue", "wizard"]
     dealt = [s for n in range(12) for s in Party.of(four, 1, seed=n).sheets]
     out.that(all(len(s.languages) == len(languages.given(
                  s.race, s.feats, s.theme, 1)[1]) for s in dealt)
@@ -145674,7 +145674,7 @@ def a_ritual_reads_what_nobody_can(out: Result) -> None:
     def begin(cls: str, chassis: str, *feats: str, coins: int = 0, scroll: int = 0,
               human: bool = True, theme: str = "", level: int = 1) -> Any:
         """After the yard, with one hero of that class and three who know no rituals."""
-        party = Party.of((cls, "fighter", "rogue", "ranger"), level, seed=3)
+        party = Party.of([cls, "fighter", "rogue", "ranger"], level, seed=3)
         for sheet in party.sheets:
             sheet.race, sheet.languages, sheet.theme, sheet.coins = "r3", [], "", 0
             sheet.feats = []
