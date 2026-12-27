@@ -2295,12 +2295,12 @@ def m3788a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
+    instead_of_basic="charge",
 )
 def m3788a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.as_basic("m3788a1", until=When.ENCOUNTER, on=c.me)
     hits = 0
     for _ in range(2):
         c.use_power("m3788a0", on=victim)

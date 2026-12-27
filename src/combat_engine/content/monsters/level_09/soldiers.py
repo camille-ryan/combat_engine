@@ -254,6 +254,7 @@ def m2988a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=FORT, printed=14),
     damage=Damage("1d6", 3, kind=LIMITED),
+    instead_of_basic="charge",
 )
 def m2988a1(c: Cast) -> None:
     """A shove, and then it follows the falling body and hits it again.
@@ -272,7 +273,6 @@ def m2988a1(c: Cast) -> None:
     c.prone()
     _shift_beside(c, victim, 2)
     use(c.world, c.me, "m2988a0", targets=[victim], spend=False)
-    c.note("m2988a1: when charging, it may swing this in place of a melee basic attack")
 
 
 @power(

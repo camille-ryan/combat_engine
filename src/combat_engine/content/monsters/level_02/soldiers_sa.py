@@ -1141,16 +1141,9 @@ def m4593a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d8", 4),
+    instead_of_basic=("charge", "aegis"),
 )
 def m4593a1(c: Cast) -> None:
-    """"She can use this in place of a melee basic attack when charging or
-    using m4593a4" is `c.as_basic`, filed with no window so both grants pick
-    it up. This creature has no trait row to arm it from, so it is filed on
-    first use -- which makes the substitution available from the second use
-    onward rather than the first, the one way this row differs from its
-    card."""
-    if c.first:
-        c.as_basic(c.ref, until=When.ENCOUNTER)
     if c.strike():
         c.hit()
         c.immobilized(until=When.EONT)
@@ -1241,7 +1234,7 @@ def m4593a4(c: Cast) -> None:
         spot = _free_square_beside(c, ev.attacker)
         if spot is not None:
             c.teleport(10, who=me, to=spot)
-        c.basic(on=ev.attacker)
+        c.basic(on=ev.attacker, window="aegis")
 
     c.arm_trigger(
         Hit, close_in, when=landed_elsewhere,

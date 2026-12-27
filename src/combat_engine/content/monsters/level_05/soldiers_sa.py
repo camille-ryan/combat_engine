@@ -546,13 +546,9 @@ def m1110a0(c: Cast) -> None:
     keywords=[Keyword.THUNDER],
     attack=Attack(vs=FORT, printed=10),
     damage=Damage("1d10", 5, dtype=DamageType.THUNDER, kind=LIMITED),
+    instead_of_basic=("charge", "aegis"),
 )
 def m1110a1(c: Cast) -> None:
-    """"In place of a melee basic attack when charging" and "...when it uses
-    its own immediate reaction" are the same offer made twice -- `c.as_basic`
-    with the default window answers every melee basic attack, charge
-    included, which is one call rather than two."""
-    c.as_basic("m1110a1")
     if c.strike():
         c.hit()
         c.push(2)
@@ -616,7 +612,7 @@ def m1110a3(c: Cast) -> None:
         if sq is None:
             return
         c.teleport(10, to=sq)
-        c.basic(on=foe)
+        c.basic(on=foe, window="aegis")
 
     c.watch(Hit, looked_away, until=When.ENCOUNTER, on=me, label=label)
 

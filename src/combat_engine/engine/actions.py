@@ -3284,19 +3284,22 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
             return True
 
         for ref in swings:
+            swing = get(ref)
+            more = swing.charge_run(world, actor) if swing and swing.charge_run else 0
+            ways = reachable if not more else world.reachable_paths(
+                actor, run + more, kind="charge")
             # **A charge with reach may end at reach, not only adjacent.** Camille's
             # clarification, and it is per *swing* rather than per enemy, because
             # two rows a creature could charge with need not reach equally far. This
             # asked for an adjacent square whatever was being swung, so a reach
             # weapon's one advantage -- hitting from a square that cannot hit back --
             # was unavailable on a charge.
-            swing = get(ref)
             far = swing.reach_of(0).size if swing is not None and swing.reach else 1
             lands = spread(space, max(1, far))
             best = min(
                 (
                     (len(path), dest, path)
-                    for dest, path in reachable.items()
+                    for dest, path in ways.items()
                     # The two printed constraints, in order of what they rule out:
                     # ending too close to where you began, and a square that does
                     # not close. See the docstring for what each was costing.
@@ -4845,6 +4848,13 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
             mover.charging = True
         stood = world.get(actor, Position)
         ran_from = stood.square if stood is not None else None
+        row = get(action.ref)
+        guard = Mod(
+            what="ac", value=row.charge_ac(world, actor) if row and row.charge_ac else 0,
+            label=action.ref, when=lambda ctx: bool(ctx.get("opportunity")))
+        mods = world.get(actor, Mods) if guard.value else None
+        if mods is not None:
+            mods.items.append(guard)
         try:
             # **Through a body rather than round it, when the card allows
             # it and somebody is actually in the way.** #1057.
@@ -4899,11 +4909,21 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         # those spent a point afterwards, and all 14 then attacked again.
             encounter.spend(actor, ActionType.MOVE)
             # Stopped on the way in, it has nobody to swing at. #1891.
-            hit = _charge_arrived(world, actor, action, ran_from) and use(
-                world, actor, action.ref,
-                targets=list(action.targets) or None, spend=True, charge=True,
+            # And what the run made impossible gives way to the plain swing: a row that
+            # needs its user hidden, say. A burst takes in everybody it reaches. #2382.
+            known, ref = world.get(actor, Powers), action.ref
+            arrived = _charge_arrived(world, actor, action, ran_from)
+            if (arrived and row is not None and known is not None and ref != known.basic
+                    and not usable(world, actor, row)[0]):
+                ref, row = known.basic, get(known.basic)
+            burst = row is not None and row.reach_of(0).kind.startswith("close")
+            hit = arrived and use(
+                world, actor, ref, spend=True, charge=True,
+                targets=None if burst else list(action.targets) or None,
             )
         finally:
+            if mods is not None and guard in mods.items:
+                mods.items.remove(guard)
             if mover is not None:
                 mover.charging = was_charging
         budget = world.get(actor, Budget)

@@ -776,10 +776,9 @@ def p2253(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_light_blade,
     requires_text="needs a light blade",
+    instead_of_basic="charge",
 )
 def p2254(c: Cast) -> None:
-    """The Special line -- usable in place of a melee basic when charging --
-    has no header field; `Powers.basic` names one row and this is not it."""
     if c.strike():
         c.damage(c.w(3), c.dex_mod)
         c.shift(2)

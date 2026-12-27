@@ -1870,18 +1870,10 @@ def m3542a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
     damage=Damage("1d12", 3),
+    instead_of_basic="charge",
 )
 def m3542a2(c: Cast) -> None:
-    """The shove is two squares on a charge, read off `c.charge`.
-
-    The printed Special -- "when charging it can use this in place of a melee
-    basic attack" -- is `c.as_basic(window="charge")`, and this creature has
-    no trait row to arm it from, so it is filed on first use. That makes the
-    substitution available from the second charge onward rather than the
-    first, which is the one way this row differs from its card.
-    """
-    if c.first:
-        c.as_basic(c.ref, window="charge", until=When.ENCOUNTER)
+    """The shove is two squares on a charge, read off `c.charge`."""
     if c.strike():
         c.hit()
         if c.crit:

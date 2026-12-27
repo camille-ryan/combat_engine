@@ -2417,6 +2417,7 @@ def m5578a2(c: Cast) -> None:
     charges=True,
     attack=Attack(vs=FORT, printed=11),
     damage=Damage("3d8", 5),
+    instead_of_basic="charge",
 )
 def m5578a3(c: Cast) -> None:
     if c.strike():

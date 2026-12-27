@@ -342,6 +342,7 @@ def p3247(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.HEALING],
     attack=Attack(CHA, vs=AC),
+    instead_of_basic="charge",
 )
 def p3261(c: Cast) -> None:
     """The healing is an Effect line: it lands whether the swing did or not."""
@@ -450,6 +451,7 @@ def p3689(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p7241(c: Cast) -> None:
     bonus, mod = _str_or_cha(c)
