@@ -14538,16 +14538,16 @@ class Cast:
         who = from_
         me = on if on is not None else self.me
 
-        def veto(ev: OpportunityWindow) -> None:
+        def refuses(ev: OpportunityWindow) -> bool:
             if ev.provoker != me or (who is not None and ev.actor != who):
-                return
-            # **The gate is read here, inside the veto**, which is the only place
+                return False
+            # **The gate is read here, off the window**, which is the only thing
             # that knows what opened the window. 13 rows asked for it and they are
             # all of the shape "does not provoke *when you shift*" or "...from the
             # creature you marked" -- conditions on the opening, not on the
             # creature. Keys follow the convention `escape` and `skills` use: the
             # participants by name, plus the reason the window opened.
-            if when is not None and not when(
+            return when is None or when(
                 {"actor": ev.actor, "provoker": ev.provoker, "why": ev.why,
                  # How and by what means the provoker moved, for the rows that
                  # narrow by it. Empty for a window a move did not open. #301.
@@ -14576,11 +14576,13 @@ class Cast:
                  # And as an attack's gate asks both, so that one written for a roll
                  # works here. 12 rows asked and were never answered. #2361.
                  "power": getattr(ev, "by", ""), "charge": ev.kind_ == "charge"}
-            ):
-                return
-            ev.cancel("the power says it does not provoke")
+            )
 
-        return self.watch(
+        def veto(ev: OpportunityWindow) -> None:
+            if refuses(ev):
+                ev.cancel("the power says it does not provoke")
+
+        held = self.watch(
             OpportunityWindow,
             veto,
             until=until,
@@ -14588,6 +14590,8 @@ class Cast:
             on=me,
             label=f"{self.ref} no provoke",
         )
+        held.refuses = refuses
+        return held
 
     def immovable(self, *, until: When = When.EONT, on: int | None = None) -> Effect | None:
         """Cannot be pushed, pulled or slid. The counterpart of `c.no_provoke`.

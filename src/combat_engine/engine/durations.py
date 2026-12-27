@@ -149,6 +149,9 @@ class Effect:
     #: Runs on a failed save. This is how "and worsens" powers are written.
     escalate: Callable[[Effect], None] | None = None
     subs: list[Sub] = field(default_factory=list)
+    #: Would this call off that opportunity window? Set by `Cast.no_provoke`, and asked
+    #: by `dsl.leaves_an_opening` before there is a window to call off. #2361.
+    refuses: Callable[[Any], bool] | None = None
     #: **`object`, not `None`.** These are fire-and-forget undo hooks and
     #: both call sites ignore what they return (`for fn in eff.on_end: fn()`),
     #: so `() -> None` demanded something the callers do not. A dozen are
