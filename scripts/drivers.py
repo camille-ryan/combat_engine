@@ -165862,6 +165862,83 @@ def this_turn_is_whosever_it_is(out: Result) -> None:
     out.that(not is_(world, foe, Condition.SLOWED), "a surprised creature's turn ends it too")
 
 
+def a_next_turn_is_the_next_one(out: Result) -> None:
+    """ "Until the end of your next turn" is one more turn end after this one, laid at any
+    moment of this turn: also when its end has already been gone through. #2325.
+
+    A hold laid on its clock's own turn is marked to outlive that turn's end. Laid by the
+    pass that ends things, or after it, the mark was spent on the next turn's end, and the
+    hold stood a round too long.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import PowerPoints
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnEnd
+    from combat_engine.engine.query import enemies, is_
+    from combat_engine.engine.types import Condition
+
+    def table(ref: str) -> tuple[Any, Any, int, int]:
+        world, me, _ = _board(ref, 1)
+        enc, foe = world.encounter, sorted(enemies(world, me))[0]
+        enc.order = [me, foe, *(e for e in enc.order if e not in (me, foe))]
+        enc.index, world.turn = 0, me
+        return world, enc, me, foe
+
+    def ends(world: Any, enc: Any, whose: int, gone: Callable[[], bool]) -> int:
+        """How many of that creature's turn ends pass before it is gone."""
+        n = 0
+        for _ in range(60):
+            n += world.turn == whose
+            enc.advance()
+            if gone():
+                return n
+        return 0
+
+    def lasts(when: When, by: str, at: str) -> int:
+        """Slow the foe at that moment of a turn of `by`'s: how many ends of theirs it stands."""
+        world, enc, me, foe = table("p5094")
+        whose = me if by == "hero" else foe
+        done: list[int] = []
+
+        def lay() -> None:
+            done.append(1)
+            Cast(world=world, me=me, ref="p5094").slowed(on=foe, until=when)
+
+        def as_it_ends(ev: TurnEnd) -> None:
+            if not done and ev.actor == whose:
+                lay()
+
+        if whose == foe:
+            enc.advance()
+        if at == "during its turn":
+            lay()
+        else:
+            world.bus.on(TurnEnd, as_it_ends, late=at.startswith("after"))
+        return ends(world, enc, whose,
+                    lambda: bool(done) and not is_(world, foe, Condition.SLOWED))
+
+    for when, by, wanted in ((When.EONT, "hero", 2), (When.EOTNT, "foe", 2),
+                             (When.EOTAN, "hero", 3)):
+        for at in ("during its turn", "as its turn ends", "after things ended with it"):
+            got = lasts(when, by, at)
+            out.that(got == wanted,
+                     f"{when.name} laid {at}: gone with end {wanted} of the {by}'s", str(got))
+
+    # A row that lays its hold again as it is sustained, which is paid as the turn ends.
+    world, enc, me, foe = table("i2609p1")
+    world.add(me, PowerPoints(points=1))
+    use(world, me, "i2609p1", spend=False)
+
+    def bare() -> bool:
+        return not any(e.label.startswith("i2609p1") for e in world.effects.of(foe))
+
+    out.that(not bare(), "i2609p1: the foe is denied its concealment")
+    got = ends(world, enc, me, bare)
+    out.that(world.need(me, PowerPoints).points == 0, "one power point sustains it, once")
+    out.that(got == 3, "so it ends with the third turn, not the fourth", str(got))
+
+
 def an_aspect_slows_what_starts_beside_it(out: Result) -> None:
     """p13030 lends the at-wills an Augment 1 that slows on a turn's start. #2316.
 
@@ -208455,6 +208532,10 @@ DRIVERS = {
     "this_turn": (
         this_turn_is_whosever_it_is,
         "until the end of this turn is the turn under way, and of yours is yours (#2318)",
+    ),
+    "next_turn": (
+        a_next_turn_is_the_next_one,
+        "until the end of your next turn is one more, laid at any moment of this one (#2325)",
     ),
     "aspect_slows": (
         an_aspect_slows_what_starts_beside_it,

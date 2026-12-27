@@ -702,8 +702,10 @@ class Effects:
             source=source,
             when=when,
             clock=clock,
+            # Once that turn's end has been gone through, there is no end left to outlive,
+            # and the next one is the one the card means. #2325.
             latch=(when in (When.EONT, When.EOTNT, When.EOTAN)
-                   and self.world.turn == clock),
+                   and self.world.turn == clock and clock != self._gone_by),
             extra_ends=1 if when is When.EOTAN else 0,
             conditions=tuple(conditions),
             mods=list(mods),
