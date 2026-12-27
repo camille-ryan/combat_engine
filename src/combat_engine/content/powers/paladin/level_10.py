@@ -264,11 +264,10 @@ def _hurt_friend_near(world: World, me: int) -> bool:
     requires_text="no ally within 2 squares is hurt",
 )
 def p13565_heal(c: Cast) -> None:
-    """"This damage ignores your immunities and resistances" has no
-    spelling: the ten goes through `deal_damage` like anything else.
+    """"This damage ignores your immunities and resistances."
     """
     c.heal(10)
-    c.flat(10, on=c.me)
+    c.flat(10, on=c.me, unpreventable=True, from_attack=False)
 
 
 @power(

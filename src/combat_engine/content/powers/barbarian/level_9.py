@@ -454,7 +454,8 @@ def p7392(c: Cast) -> None:
 def p7392_damage(c: Cast) -> None:
     """"Once per round as a minor action you can take 5 damage to deal 5 + your
     Constitution modifier damage to an enemy adjacent to you.\""""
-    c.flat(5, on=c.me)
+    # "The damage you take cannot be reduced or negated."
+    c.flat(5, on=c.me, unpreventable=True, from_attack=False)
     c.flat(5 + c.con_mod, from_attack=False)
 
 

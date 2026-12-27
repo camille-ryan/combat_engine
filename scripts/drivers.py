@@ -96198,6 +96198,7 @@ def a_lasting_power_lends_its_own_action(out: Result) -> None:
         world, me, foes, friends = posed(parent)
         mine = world.need(me, Health)
         mine.max_hp = mine.hp = 200
+        mine.temp = 0       # or it soaks up part of the price
         for eid in friends:
             world.need(eid, Health).hp = 5
             world.need(eid, Health).max_hp = 60
@@ -96237,6 +96238,29 @@ def a_lasting_power_lends_its_own_action(out: Result) -> None:
     lost = before[me] - world.need(me, Health).hp
     out.that(won >= 10 and lost == 10, "p13565: the ally gets 10 back and you take 10",
              f"healed {won}, took {lost}")
+
+    # The price is owed whatever the hero shrugs off; the foe's share is not.
+    for parent, word, price in (("p7392", "damage", 5), ("p13565", "heal", 10)):
+        world, me, foes, _fr = posed(parent)
+        for eid in _fr:
+            world.need(eid, Health).hp = 5
+        begin(parent, foes[0] if parent == "p7392" else None, world, me)
+        here = at(world, me)
+        stand(world, foes[0], (here[0] + 1, here[1]))
+        for eid in (me, *foes):
+            Cast(world=world, me=me, ref=parent).resist(5, on=eid)
+        world.need(me, Health).max_hp = world.need(me, Health).hp = 200
+        world.need(me, Health).temp = 0
+        before = hurt(world, me)
+        pick = menu(world, me, f"{parent}:{word}")
+        did = bool(pick) and do(world, me, pick[0])
+        paid = before[me] - world.need(me, Health).hp
+        took = sum(before[e] - world.need(e, Health).hp for e in foes)
+        con = world.need(me, Stats).mod(Ability.CON)
+        out.that(did and paid == price
+                 and took == (max(0, con) if parent == "p7392" else 0),
+                 f"{parent}: with resist 5 to all you still pay {price}, and a"
+                 " foe with it takes 5 less", f"paid {paid}, foes took {took}")
 
     world, me, _fo, _fr, _b, _d = once_a_round("p16122", "grow", False)
     def ring() -> int:
