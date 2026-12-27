@@ -2731,7 +2731,7 @@ def i1662p1(c: Cast) -> None:
             return
         from combat_engine.engine.relations import Relation
 
-        ridden = bool(c.world.relations.sources(Relation.RIDDEN_BY, beast))
+        ridden = bool(c.world.relations.targets(Relation.RIDDEN_BY, beast))
         if ridden and held:
             c.end_effect(held.pop(), on=beast)
         elif not ridden and not held:

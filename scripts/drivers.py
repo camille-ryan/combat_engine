@@ -136470,12 +136470,21 @@ def a_riderless_mount_takes_two_kinds_of_action(out: Result) -> None:
              " how one is declared, so forbidding it would switch the"
              " creature off rather than restrict what it does",
              f"NONE in set: {ActionType.NONE in theirs.forbidden_actions}")
-    world.relations.set(Relation.RIDDEN_BY, me, beast)
+    # Through `c.ride`, as the menu does it. This set the pair by hand and
+    # back to front, and the row read it back to front too.
+    for seat in world.relations.sources(Relation.RIDDEN_BY, me):
+        world.relations.clear(Relation.RIDDEN_BY, seat, me)
+    Cast(world=world, me=me, ref="i1662p1").ride(on=beast)
     world.bus.emit(TurnStart(actor=beast, round=2))
     out.that(not theirs.forbidden_actions,
              "mounted, the restriction lifts on its turn -- which is"
              " where it is read, since `relations.set` emits nothing a"
              " watch could answer",
+             f"{sorted(a.value for a in theirs.forbidden_actions)}")
+    world.relations.clear(Relation.RIDDEN_BY, beast, me)
+    world.bus.emit(TurnStart(actor=beast, round=3))
+    out.that(ActionType.STANDARD in theirs.forbidden_actions,
+             "and it is back once the rider is off",
              f"{sorted(a.value for a in theirs.forbidden_actions)}")
 
     # -- the monster row on the same parameter, whose lifetime differs ----
