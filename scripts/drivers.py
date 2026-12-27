@@ -199881,6 +199881,7 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
         folder.mkdir(parents=True)
         (folder / "0003.txt").write_text(
             "Then Fenwick came home. " * 9 + "Tamsin met Tamsyn. " * 3
+            + "Orrin met Orrik. " * 6
             + "See Hollow and Mallow. " * 9
             + "Tamsen and Marrow left. ")
         plain = ("the lantern was swinging in the window of the tower and a gray wolf came "
@@ -199888,14 +199889,15 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
         (folder / "0001.txt").write_text(plain * 70)
         bad = ("The lantern was swin8in8 in theforest. A 8ray wolf, lar8e as a door, ofthe "
                "tower. Then Fenwlck and Tamsin came. Tamsyn, Tamsen "
-               "and Marrow left. The f loor of Kel8ar took 2d8 blows at 18 "
+               "and Marrow left. Orrin met Orrik. The f loor of Kel8ar took 2d8 blows at 18 "
                "feet, on page 8.")
         (folder / "0002.txt").write_text(bad)
         got = unscan.pages(Path(tmp), "a", 2, 2)[0]
         for word in ("swinging", "the forest", "gray wolf", "large as", "of the", "The floor",
                      "Fenwick"):
             out.that(word in got, f"a misread word the books know is put right: {word}", got)
-        for word in ("Tamsin", "Tamsyn", "Tamsen", "Marrow", "Kel8ar", "2d8", "18 feet", "page 8."):
+        for word in ("Tamsin", "Tamsyn", "Tamsen", "Marrow", "Orrin met Orrik",
+                      "Kel8ar", "2d8", "18 feet", "page 8."):
             out.that(word in got, f"what no book can vouch for stays as scanned: {word}", got)
         out.that("Kel8ar" in unscan.odd(got, Path(tmp)) and "2d8" not in unscan.odd(
             got, Path(tmp)), "and what is left is named, dice apart",
@@ -199905,7 +199907,7 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     # One page at a time.
     prompts: list[str] = []
 
-    def read(page: str, **says: Any) -> Any:
+    def read(page: str, begun: bool = False, **says: Any) -> Any:
         asked: list[str] = []
         prompts.clear()
 
@@ -199922,7 +199924,7 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
                     "NOW": {"page": "now", "clue": ""}}[key] | says.get(key, {})
 
         with patch.object(llm, "structured", canned):
-            met = meet.reader(llm.ROLES["dm"])(page)
+            met = meet.reader(llm.ROLES["dm"])(page, begun)
         assert met is not None
         return met, asked
 
@@ -199975,6 +199977,15 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     out.that(not met.people and met.errand == "The characters look for their old teacher Tam.",
              "on a page of hooks nobody is met: one of them is why the party came",
              f"{met.people} {met.errand!r}")
+    met, _ = read(hooks, begun=True, MEET={"people": [person("Tam")]})
+    out.that([p["name"] for p in met.people] == ["Tam"] and not met.errand,
+             "once play has begun, whoever has a hook to offer stands before the party",
+             f"{met.people} {met.errand!r}")
+    met, asked = read("Hook:\nThe Lost Teacher\n\nThe characters look for Tam.",
+                      ERRAND={"lines": [2]})
+    out.that("ERRAND" in asked, "a hook's title may be on the next line", str(asked))
+    read(hooks, SEEN={"aloud": [], "way": 1},
+         MEET={"people": [person("Tam")]}, ERRAND={"lines": [2, 3, 4, 5]})
     out.that("baron" not in prompts[-1] and "teacher" in prompts[-1],
              "and what the villain is after, printed above the hooks, isn't asked about",
              prompts[-1])
@@ -199992,8 +200003,11 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     out.that(not met.people, "somebody with no news and no wish isn't put in a talk")
 
     # The scenes.
+    told: list[bool] = []
+
     def woven(*pages: tuple[str, str, Any], foes: Sequence[int] = (),
               text: str = "HP 20; Initiative +3") -> dict[str, Any]:
+        told.clear()
         scenes: list[dict[str, Any]] = []
         for n, (name, sets, _met) in enumerate(pages, 1):
             scenes.append({"id": f"s{n}", "kind": "combat" if n in foes else "roleplay",
@@ -200001,7 +200015,8 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
                            "exits": [f"s{n + 1}"] if n < len(pages) else []}
                           | ({"foes": [{"name": "wolf", "count": 2}]} if n in foes else {}))
         return meet.fill({"scenes": scenes}, lambda _n: text,
-                         lambda n, _b: pages[n - 1][2], say=lambda _x: None)
+                         lambda n, _b, begun: told.append(begun) or pages[n - 1][2],
+                         say=lambda _x: None)
 
     def meeting(**kw: Any) -> Any:
         return meet.Meeting(**kw)
@@ -200061,6 +200076,18 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
                 foes=(2,), text="Orla tells of a banker.")
     out.that("combat" in [s["kind"] for s in walk(raw)],
              "a scene the book calls an encounter stays a fight", str(walk(raw)))
+    woven(("The Road", long, meeting(aloud=long)), talk, ("On", long, meeting()))
+    out.that(told == [False, False, True], "play has begun once somebody has been met", str(told))
+    woven(("The Road", long, meeting(aloud=long)), talk, ("On", long, meeting()), foes=(1,))
+    out.that(told == [False, True, True], "or fought", str(told))
+    scenes = [{"id": i, "kind": "roleplay", "name": i, "_pages": f"{n}-{n}", "sets": long,
+               "exits": on} for n, (i, on) in enumerate(
+                   (("a", ["b"]), ("b", ["c"]), ("c", [])), 1)]
+    scenes[0]["affordances"] = [{"id": "go", "leads_to": "b"}]
+    raw = meet.fill({"scenes": scenes}, lambda _n: "a page",
+                    lambda n, _b, _g: meeting(tale=n == 2, aloud=long), say=lambda _x: None)
+    out.that(raw["scenes"][0]["affordances"][0]["leads_to"] == "c",
+             "a choice that led to a scene taken out leads to the one behind it", str(raw))
     raw = woven(("How To Play", "How To Play.", meeting()))
     out.that(len(raw["scenes"]) == 1, "and a book with nothing else keeps its bare title", "")
     for text, first in (("The well is dry. You leave at dawn.", True),

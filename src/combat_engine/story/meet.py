@@ -122,7 +122,7 @@ _MEND = _obj(text=_str(2400))
 #: The page offers several ways to begin and the DM picks: nobody meets all of them.
 _CHOICES = re.compile(r"\b(?:adventure )?hooks?\b(?=\s*:|\s+below|\s+provides?)", re.I)
 _HOOK = re.compile(r"\W*hook:", re.I)
-_MORE_HOOKS = re.compile(r"^\W*(?:adventure hooks\b|hook: ?\w)", re.I | re.M)
+_MORE_HOOKS = re.compile(r"^\W*(?:adventure hooks\b|hook:\s*\w)", re.I | re.M)
 #: Not something a person would say, whatever the model thinks.
 _NOT_SAID = re.compile(
     r"\b(?:XP|DC|DM|HP|AC)\b|\bvs\.|\b\d+ (?:successes|failures)\b"
@@ -234,8 +234,8 @@ def as_mended(was: str, now: str) -> str:
 
 
 def reader(role: llm.Role, odd: Callable[[str], list[str]] = lambda _: [],
-           ) -> Callable[[str], Meeting | None]:
-    """`page text -> Meeting`, or `None` when no model answers.
+           ) -> Callable[..., Meeting | None]:
+    """`(page text, has play begun) -> Meeting`, or `None` when no model answers.
 
     `odd` names the words of a text that look misread: only those are worth a question.
     """
@@ -253,7 +253,7 @@ def reader(role: llm.Role, odd: Callable[[str], list[str]] = lambda _: [],
             return text
         return as_mended(text, str(ask(MEND, text, _MEND).get("text", "")))
 
-    def read(page: str) -> Meeting | None:
+    def read(page: str, begun: bool = False) -> Meeting | None:
         out = Meeting()
         spoken = _SPEECH.findall(page)
         if len(spoken) > 2 and not _US.search(_SPEECH.sub("", page)):
@@ -282,7 +282,8 @@ def reader(role: llm.Role, odd: Callable[[str], list[str]] = lambda _: [],
                 comes = x["when"] == "comes" or bool(_ENTERS.search(x["words"]))
                 out.people.append({"name": name, "comes": _coming(x["words"])
                                    if comes and out.people else ""})
-            if len(_CHOICES.findall(page)) > 1 or _MORE_HOOKS.search(page):
+            if not begun and (
+                    len(_CHOICES.findall(page)) > 1 or _MORE_HOOKS.search(page)):
                 # Nobody on it stands before the party: it is why they set out.
                 out.people.clear()
                 # From the first of them on: what stands before is the villain's plan.
@@ -401,7 +402,7 @@ def _comes_after(met: Meeting, page: str) -> bool:
 
 
 def fill(raw: dict[str, Any], page_text: Callable[[int], str],
-         read: Callable[[int, str], Meeting | None],
+         read: Callable[[int, str, bool], Meeting | None],
          say: Callable[[str], None] = print) -> dict[str, Any]:
     """The same adventure with the people it talks with put in, and a real first scene.
 
@@ -470,11 +471,14 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
     for scene in list(scenes):
         if scene["kind"] == "rest" or scene["id"].endswith("-if"):
             continue
+        # Somebody met or fought: a hook printed from here on is a side job, and
+        # whoever offers it stands before the party.
+        begun = any(s.get("npcs") or s.get("foes") for s in scenes[:scenes.index(scene)])
         for page in _pages(scene):
             if page != _pages(scene)[0] and page in starts:
                 continue
             body = page_text(page)
-            met = read(page, body) if body.strip() else None
+            met = read(page, body, begun) if body.strip() else None
             if met is None:
                 continue
             opens = page == _pages(scene)[0]
@@ -557,6 +561,9 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
         on = chain[sid]["exits"]
         for s in scenes:
             s["exits"] = [y for x in s.get("exits", ()) for y in (on if x == sid else (x,))]
+            for a in s.get("affordances", ()):
+                if a.get("leads_to") == sid:
+                    a["leads_to"] = on[0] if on else ""
     order = [s["id"] for s in scenes if s["id"] not in spare and not s["id"].endswith("-if")]
     first = next((n for n, i in enumerate(order)
                   if i in alive or chain[i]["kind"] == "combat"), 0)

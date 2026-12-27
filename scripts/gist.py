@@ -150,10 +150,10 @@ def main() -> int:
         met = {row["page"]: meet.Meeting(**row["met"]) for row in map(
             json.loads, met_at.read_text().splitlines())}
 
-    def talk(page: int, body: str) -> meet.Meeting | None:
+    def talk(page: int, body: str, begun: bool) -> meet.Meeting | None:
         if page not in met:
             heavy.card(args.url, f"gist.py {args.module}")
-            if (got := ask_meet(body)) is None:
+            if (got := ask_meet(body, begun)) is None:
                 return None
             met[page] = got
             with met_at.open("a") as fh:

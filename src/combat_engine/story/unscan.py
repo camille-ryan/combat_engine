@@ -142,8 +142,6 @@ def names(text: str) -> Counter[str]:
 
 def _named(word: str, ours: Counter[str]) -> str:
     """The name this is a misreading of, if the book often spells it one letter off."""
-    if ours[word] > 2:
-        return ""
     near = [n for n, times in ours.items() if times >= 5 and len(n) == len(word) and sum(
         a != b for a, b in zip(n, word, strict=True)) == 1]
     return max(near, key=lambda n: ours[n], default="")

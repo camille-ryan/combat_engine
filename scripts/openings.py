@@ -67,10 +67,14 @@ def against_the_book(module: module_mod.Module, raw: dict, name: str) -> Found:
     have = Counter(q.xp for q in module.quests)
     out: Found = []
     hooks = []
+    # An import of the first pages has nothing to say of the rest.
+    read = max(int(str(s.get("_pages", max(pages))).split("-")[-1]) for s in raw["scenes"])
     for n, page in pages.items():
         for quest in printed.quests(page, module.party_size, pages.get(n - 1, "")):
             mine = have[quest.xp] > 0
             have[quest.xp] -= mine
+            if n > read:
+                continue
             if quest.hook:
                 hooks.append((mine, n, quest.xp))
             elif not mine:
