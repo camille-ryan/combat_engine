@@ -37,7 +37,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
@@ -51,7 +51,9 @@ from combat_engine.engine.components import (
     Condition,
     Conditions,
     Health,
+    Mods,
     Position,
+    Stats,
     Trap,
 )
 from combat_engine.engine.ecs import World
@@ -129,6 +131,7 @@ from .module import (
     IN_COMBAT_ACTIONS,
     LATER,
     OVER,
+    PLAIN,
     SHELTERED,
     Cost,
     Find,
@@ -3237,13 +3240,41 @@ def _within(world: World, actor: int, position: str, reach: int) -> bool:
 
 def _around(world: World, position: str, reach: int) -> frozenset[tuple[int, int]]:
     """Every square on the board `_within` says yes to."""
-    from combat_engine.engine.grid import spread
-
     from .objective import area
 
-    squares = area(world, position)
-    return frozenset((x, y) for x, y in (spread(squares, reach) if reach else squares)
-                     if 0 <= x < world.grid.width and 0 <= y < world.grid.height)
+    return _ring(world, area(world, position), reach)
+
+
+def _ring(world: World, squares: Iterable[tuple[int, int]],
+          reach: int) -> frozenset[tuple[int, int]]:
+    """These squares and those within `reach` of them, on the board."""
+    from combat_engine.engine.grid import spread
+
+    return frozenset(sq for sq in (spread(set(squares), reach) if reach else squares)
+                     if world.grid.inside(sq))
+
+
+def _beside(world: World, actor: int, squares: Iterable[tuple[int, int]]) -> bool:
+    here = world.get(actor, Position)
+    return here is not None and bool(here.squares & _ring(world, squares, 1))
+
+
+def _knack(world: World, actor: int, skill: str) -> int:
+    """What they add to the roll: for a skill, or for an ability by its name."""
+    from combat_engine.engine import skills
+
+    if skill not in PLAIN:
+        return skills.modifier(world, actor, skill) if skill else 0
+    ability, stats, mods = PLAIN[skill], world.need(actor, Stats), world.get(actor, Mods)
+    key = f"ability:{ability.value}"
+    ctx: dict[str, object] = {"actor": actor, "skill": key, "ability": ability.value,
+                              "purpose": ""}
+    return stats.half_level + stats.mod(ability) + (
+        mods.total(key, ctx) + mods.total("ability_check", ctx) if mods else 0)
+
+
+#: The computer doesn't try to open a gate with a smaller chance than this. Ours.
+LONG_SHOT = 0.25
 
 
 def _obstacle_try(
@@ -3310,6 +3341,22 @@ def _obstacle_try(
         if not (obstacle.stops or obstacle.throws or obstacle.breaks or obstacle.opens) and (
                 seat is None or not seat.holds(actor)):
             continue
+        bonus = _knack(encounter.world, actor, obstacle.skill)
+        want = obstacle.dc or printed_dc(scene.level or encounter.world.round)
+        if obstacle.opens and obstacle.skill:
+            # Nobody is asked to do what no roll of theirs could, and the computer
+            # does not spend its turns on a long shot. #2223.
+            odds = Way(obstacle.what, obstacle.action, obstacle.skill, bonus, want).odds
+            if not odds or (odds < LONG_SHOT and (seat is None or not seat.holds(actor))):
+                continue
+            if not obstacle.position:
+                gate = encounter.world.need(shut, Barrier).squares
+                if not _beside(encounter.world, actor, gate):
+                    step.obstacle_unreachable += 1
+                    if seat is not None and seat.holds(actor):
+                        seat.far(actor, Way(obstacle.what, obstacle.action, obstacle.skill),
+                                 _ring(encounter.world, gate, 1))
+                    continue
         # **A located obstacle is only workable from near it**, which is the
         # half `#1842` filed as missing: without this the party opens a
         # specific door from anywhere on the board. `reach` of 0 means
@@ -3355,12 +3402,9 @@ def _obstacle_try(
             asked = seat is not None and seat.holds(actor)
             if aim is None or not (asked or aim.gain >= thrown_mod.WORTH):
                 continue
-        want = obstacle.dc or printed_dc(
-            scene.level or encounter.world.round)
         if seat is not None and seat.holds(actor) and seat.offer(actor, [Way(
                 obstacle.what, obstacle.action, obstacle.skill,
-                skills.modifier(encounter.world, actor, obstacle.skill)
-                if obstacle.skill else 0, want if obstacle.skill else 0,
+                bonus, want if obstacle.skill else 0,
                 aim.foes + aim.friends if aim else ())]) is None:
             continue
 
@@ -3400,8 +3444,11 @@ def _obstacle_try(
             if done:
                 given()
             return
-        got = skills.check(encounter.world, actor, obstacle.skill, want,
-                           purpose=f"obstacle: {obstacle.what}")
+        why = f"obstacle: {obstacle.what}"
+        got = skills.ability_check(
+            encounter.world, actor, PLAIN[obstacle.skill], want, purpose=why
+        ) if obstacle.skill in PLAIN else skills.check(
+            encounter.world, actor, obstacle.skill, want, purpose=why)
         step.obstacle_rolls.append(
             (actor, obstacle.what, obstacle.skill, bool(got.success)))
         if got.success:

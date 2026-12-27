@@ -167382,14 +167382,16 @@ def a_gate_holds_one_side_back(out: Result) -> None:
         Mod,
         Mods,
         Position,
+        Stats,
     )
     from combat_engine.engine.dsl import Cast
     from combat_engine.engine.durations import When
-    from combat_engine.engine.events import DamageApplied, Moved, TurnStart
+    from combat_engine.engine.events import DamageApplied, Moved, SkillCheck, TurnStart
+    from combat_engine.engine.grid import distance, spread
     from combat_engine.engine.movement import Forced, _clear, forced, reachable
     from combat_engine.engine.query import cover_between, is_
     from combat_engine.engine.resolve import deal_damage
-    from combat_engine.engine.types import Condition, Cover, DamageType, Defense
+    from combat_engine.engine.types import Ability, Condition, Cover, DamageType, Defense, Window
     from combat_engine.story import module as mod
     from combat_engine.story import run
 
@@ -167414,9 +167416,9 @@ def a_gate_holds_one_side_back(out: Result) -> None:
             return str(exc)
         return ""
 
-    def play(said: dict, seed: int, start: Any = None) -> tuple[Any, dict]:
+    def play(said: dict, seed: int, start: Any = None, seat: Any = None) -> tuple[Any, dict]:
         """A fight, and who crossed the wall's column while the gate stood."""
-        saw: dict[str, Any] = {"crossed": 0, "hurt": 0, "fell": 0, "over": []}
+        saw: dict[str, Any] = {"crossed": 0, "hurt": 0, "fell": 0, "over": [], "tried": []}
         was = Encounter.start
 
         def begun(self: Any, *a: Any, **k: Any) -> Any:
@@ -167437,6 +167439,14 @@ def a_gate_holds_one_side_back(out: Result) -> None:
                     saw["hurt"] += ev.amount
                     if saw["hurt"] >= w.need(gate, Health).max_hp:
                         saw["fell"] = w.round
+
+            def tried(ev: SkillCheck) -> None:
+                if ev.purpose.startswith("obstacle: "):
+                    saw["tried"].append((ev.skill, ev.dc, ev.bonus, ev.actor, min(
+                        distance(a, b) for a in w.need(ev.actor, Position).squares
+                        for b in gap), w.round))
+            gap = w.need(gate, Position).squares
+            w.bus.on(SkillCheck, tried, window=Window.AFTER)
             w.bus.on(Moved, moved)
             w.bus.on(DamageApplied, hurt)
             return was(self, *a, **k)
@@ -167451,7 +167461,7 @@ def a_gate_holds_one_side_back(out: Result) -> None:
             return got
         Encounter.start, run.reinforce = begun, came
         try:
-            step = run.step(run.begin(book, seed=seed), book, record=False)
+            step = run.step(run.begin(book, seed=seed), book, record=False, seat=seat)
         except Stop:
             step = None
         finally:
@@ -167578,21 +167588,89 @@ def a_gate_holds_one_side_back(out: Result) -> None:
              and all(x.outcome == "won" for x, _ in shut),
              "a gate that keeps the party out is broken by the party, and it is "
              "not one of the foes to beat", f"{[(s['crossed'], s['hurt']) for _, s in shut]}")
-    step, s = play(raw("party", "artillery", (lock,)), 1)
+    step, s = play(raw("party", "artillery", (lock,), hp=400), 1)
     out.that("It swings open." in says(step) and s["world"].get(s["gate"], Barrier) is None
              and "The gate comes down." not in says(step)
              and [x for *_, x in step.obstacle_rolls] == [True],
              "or opened, by a check nobody makes twice", f"{step.obstacle_rolls}")
 
-    lock["dc"] = 99
-    tough = raw("party", "brute", (lock,), hp=1)
+    # -- forced by plain strength, from beside it ---------------------------
+    wrench = {"what": "the gate itself", "skill": "strength", "dc": 12,
+              "action": "standard", "opens": "It bends."}
+    bent = [play(raw("party", "artillery", (wrench,), hp=400), s) for s in (1, 2, 3, 4)]
+    tries = [x for _, s in bent for x in s["tried"]]
+    stats = bent[0][1]["world"].need(tries[0][3], Stats) if tries else None
+    out.that(stats is not None and {x[:2] for x in tries} == {("ability:str", 12)}
+             and tries[0][2] == stats.half_level + stats.mod(Ability.STR)
+             and any("It bends." in says(x) and s["world"].get(s["gate"], Barrier) is None
+                     for x, s in bent),
+             "or forced by plain Strength, against the page's number", f"{tries}")
+    out.that(bool(tries) and {x[4] for x in tries} == {1},
+             "by somebody who stands right by it, and by nobody else",
+             f"{[x[4] for x in tries]}")
+    hard = [play(raw("party", "brute", (wrench | {"dc": 25},), hp=400), s) for s in (1, 2)]
+    out.that(not any(s["tried"] for _, s in hard) and sum(s["hurt"] for _, s in hard) > 50,
+             "the computer strikes it instead where the odds are poor",
+             f"{[(s['tried'], s['hurt']) for _, s in hard]}")
+
+    class Sits:
+        """A person with every hero, who says no and leaves the play to the computer."""
+
+        def __init__(self) -> None:
+            self.asked: list[Any] = []
+            self.marked: list[Any] = []
+            self.owed: list[int] = []
+
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            self.world, self.heroes = world, {
+                e for e, s in world.each(Side) if s.team is Team.PC}
+            return policy
+
+        def called(self, eid: int, name: str) -> None: ...
+        def rise(self) -> None: ...
+
+        def holds(self, actor: int) -> bool:
+            return actor in self.heroes
+
+        def near(self, actor: int) -> int:
+            return min(distance(a, b) for a in self.world.need(actor, Position).squares
+                       for b in squares)
+
+        def offer(self, actor: int, ways: list, tally: Any = None) -> None:
+            it = self.world.need(actor, Stats)
+            self.owed += [w.bonus - it.half_level - it.mod(Ability.STR) for w in ways]
+            self.asked += [(w, self.near(actor)) for w in ways]
+
+        def far(self, actor: int, way: Any, squares: Any) -> None:
+            self.marked.append((self.near(actor), squares))
+
+    person, never = Sits(), Sits()
+    play(raw("party", "brute", (wrench | {"dc": 20},), hp=400), 1, seat=person)
+    play(raw("party", "brute", (wrench | {"dc": 60},), hp=400), 1, seat=never)
+    beside = {q for q in spread(set(squares), 1) if 0 <= q[1] < 12}
+    out.that(person.asked and all(
+                 w.dc == 20 and 0 < w.odds < 1 and n <= 1 for w, n in person.asked)
+             and any(w.odds < run.LONG_SHOT for w, _ in person.asked)
+             and person.marked and all(
+                 n > 1 and set(at) == beside for n, at in person.marked)
+             and not never.asked and not never.marked,
+             "a player is asked at any odds, shown where to stand, and not "
+             "asked for what no roll could do",
+             f"{person.asked[:2]}, {person.marked[:1]}, {len(never.asked)}")
+
+    out.that(bool(person.owed) and not any(person.owed) and any(
+                 w.bonus > 1 for w, _ in person.asked),
+             "with what they really add to the roll", f"{person.owed}, {person.asked[:3]}")
+
+    lock |= {"dc": 1, "needs": 99}      # it never gives, however well they roll
+    tough = raw("party", "brute", (lock,), hp=130)
     tough["scenes"][0]["foes"][0]["level"] = 8      # a fight that goes on after
     step, s = play(tough, 1)
     fell = s["fell"]
-    out.that(fell and step.obstacle_rolls and all(
-                 r <= fell for r, *_ in step.obstacle_rolls) and step.rounds > fell,
+    out.that(fell and s["tried"] and all(x[-1] <= fell for x in s["tried"])
+             and step.rounds > fell + 1,
              "once it is broken nobody goes on trying the lock",
-             f"broke in round {fell} of {step.rounds}: {step.obstacle_rolls}")
+             f"broke in round {fell} of {step.rounds}: {s['tried']}")
     play(raw("party"), 1, held)
     foes = run._enemy_eids(look["world"])
     out.that(len(foes) == 3 and look["gate"] not in foes,

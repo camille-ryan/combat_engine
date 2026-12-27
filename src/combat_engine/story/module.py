@@ -59,6 +59,7 @@ from typing import Any
 from combat_engine.dc import BANDS
 from combat_engine.engine.cast import TERRAIN_WORDS
 from combat_engine.engine.skills import SKILLS
+from combat_engine.engine.types import Ability
 from combat_engine.story.journey import GOING
 
 from . import doors as doors_mod
@@ -1196,6 +1197,12 @@ class Feature:
     reach: int = 1
 
 
+#: A page that asks for plain Strength, and no skill: a gate forced open. #2223.
+PLAIN = {"strength": Ability.STR, "constitution": Ability.CON,
+         "dexterity": Ability.DEX, "intelligence": Ability.INT,
+         "wisdom": Ability.WIS, "charisma": Ability.CHA}
+
+
 @dataclass(frozen=True)
 class Obstacle:
     """A thing in a fight a character can work on with a skill. `#1837`.
@@ -1234,6 +1241,7 @@ class Obstacle:
     #: door`. Printed when the check is offered and when it is made, so a
     #: reader can tell which of two obstacles was worked on.
     what: str
+    #: A skill, or an ability by its whole name, one of `PLAIN`.
     skill: str
     #: **The printed DC, taken as printed.** Zero means the module stated
     #: none and `dc.py` answers for the scene's level instead -- which is
@@ -1298,6 +1306,7 @@ class Obstacle:
     #: Done, the scene's `rite` comes to nothing more: what the players are told.
     breaks: str = ""
     #: Done, the scene's `bars` are out of the way: what the players are told.
+    #: With no `position` it is the gate itself they work at, so they stand by it.
     opens: str = ""
 
 
@@ -4119,11 +4128,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(f"{at}: opens is what the players are told when the "
                             "bars are out of the way, and it does nothing else")
             continue
-        if skill not in SKILLS and not (
+        if skill not in SKILLS and skill not in PLAIN and not (
                 (stops or ends or throws or breaks or opens) and not skill):
             problems.append(
                 f"{at}: {skill!r} is not a skill. Known: "
-                f"{', '.join(sorted(SKILLS))}")
+                f"{', '.join([*sorted(SKILLS), *PLAIN])}")
             continue
         obstacle_dc = item.get("dc", 0)
         if (not isinstance(obstacle_dc, int) or isinstance(obstacle_dc, bool)
