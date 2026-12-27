@@ -199836,9 +199836,10 @@ def a_printed_rank_and_quest_are_read_off_the_page(out: Result) -> None:
     page = ("3 Marsh Rats (R) Level 1 Minion\nMarsh King (K) Level 3 Solo Brute\n"
             "Marsh Guard Level 2 Soldier\nMarsh Guard Captain Level 4 Elite Soldier\n"
             "The guard is level 9 at heart\nBog Hag Level 3 Elite Lurker\n"
-            "Bog Hag Level 3 Lurker\n")
+            "Bog Hag Level 3 Lurker\nOld Heath Crone Level 3 Elite Lurker\n")
     for name, want in (("Marsh Rat", "minion"), ("Marsh King", "solo"),
                        ("Marsh Guard", "standard"), ("Marsh Guard Captain", "elite"),
+                       ("Marsh Guard of Doom", "standard"), ("The Guard", ""), ("Crone", ""),
                        ("Bog Hag", ""), ("Heron", "")):
         got = printed.rank(name, page)
         out.that(got == want, f"{name} is {want or 'left alone, the page being no help'}", got)
@@ -199902,11 +199903,15 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
         out.that((folder / "0002.txt").read_text() == bad, "the page itself isn't touched")
 
     # One page at a time.
+    prompts: list[str] = []
+
     def read(page: str, **says: Any) -> Any:
         asked: list[str] = []
+        prompts.clear()
 
         def canned(_role: Any, messages: list[dict], _schema: dict, **_k: Any) -> dict:
             system = messages[0]["content"]
+            prompts.append(messages[1]["content"])
             key = next(k for k in ("SEEN", "MEET", "FIRST", "TELLS", "NEED", "ERRAND",
                                    "INTENT", "NOW") if getattr(meet, k) == system)
             asked.append(key)
@@ -199950,6 +199955,10 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
                       MEET={"people": [person("the shade")]})
     out.that(met.tale and not met.people and not asked,
              "a page of talk that never names the party is a tale", f"{met.tale} {asked}")
+    met, asked = read('"You are dead," said the king.\n\n"I am," said the shade.\n\n'
+                      '"Then go," said the king, and the characters may speak now.',
+                      MEET={"people": [person("the king")]})
+    out.that(not met.tale and bool(asked), "and one that does name them isn't", str(asked))
     story = ('"You know me," said the shade.\n\nThe king of the hill saw it and wept.')
     met, asked = read(story, SEEN={"aloud": [1, 2], "way": 0},
                       MEET={"people": [person("the shade")]}, NOW={"page": "about"})
@@ -199966,6 +199975,9 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     out.that(not met.people and met.errand == "The characters look for their old teacher Tam.",
              "on a page of hooks nobody is met: one of them is why the party came",
              f"{met.people} {met.errand!r}")
+    out.that("baron" not in prompts[-1] and "teacher" in prompts[-1],
+             "and what the villain is after, printed above the hooks, isn't asked about",
+             prompts[-1])
 
     met, asked = read(hooks.replace("Hook: The Map\n\nA dealer pays them for a map.", ""),
                       MEET={"people": [person("Tam")]}, ERRAND={"lines": [4, 5]})
@@ -200045,6 +200057,12 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
              and walk(raw)[1]["npcs"][0]["name"] == "Orla" and "foes" not in walk(raw)[1],
              "somebody only talked about, with no fight printed, isn't there to be fought",
              str([(s["id"], s["kind"]) for s in walk(raw)]))
+    raw = woven(("The Road", long, meeting(aloud=long)), ("Encounter 3: The Table", *talk[1:]),
+                foes=(2,), text="Orla tells of a banker.")
+    out.that("combat" in [s["kind"] for s in walk(raw)],
+             "a scene the book calls an encounter stays a fight", str(walk(raw)))
+    raw = woven(("How To Play", "How To Play.", meeting()))
+    out.that(len(raw["scenes"]) == 1, "and a book with nothing else keeps its bare title", "")
     for text, first in (("The well is dry. You leave at dawn.", True),
                         ("You leave at dawn. The well is dry.", False)):
         way = walk(woven(("The Road", long, meeting(aloud=long)), talk, text=text))

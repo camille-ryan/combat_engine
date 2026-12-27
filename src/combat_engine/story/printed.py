@@ -67,8 +67,7 @@ def rank(name: str, page: str) -> str:
     for line in page.splitlines():
         if not (hit := _LEVEL.search(line)) or not mine:
             continue
-        # "3 Ravenous Wolves (R)": how many and the letter on the map are no part of it.
-        theirs = _words(re.sub(r"\([^)]*\)|\b\d+\b", "", line[:hit.start()]))
+        theirs = _words(line[:hit.start()])
         if mine <= theirs or (theirs <= mine and len(theirs) > 1):
             minion = re.search(r"\bminion\b", line[hit.start():], re.I)
             found.setdefault(len(mine ^ theirs), set()).add(
