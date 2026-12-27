@@ -166302,6 +166302,109 @@ def a_card_claims_only_what_the_engine_does(out: Result) -> None:
     out.that(not bad, "and a door's gives the numbers that are rolled against", str(bad))
 
 
+def a_challenge_shows_what_is_open(out: Result) -> None:
+    """The page's list of a challenge's skills says what a check would really be let do,
+    whose best it is, and nothing the players don't know of yet. #2376."""
+    import json
+    import tempfile
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+    from combat_engine.api.openings import Openings
+    from combat_engine.engine.skills import SKILLS
+    from combat_engine.story import Party
+    from combat_engine.story import challenge as ch
+    from combat_engine.story import module as mod
+    from combat_engine.story import table as tbl
+
+    raw = {"id": "p", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
+        {"id": "a", "kind": "skill_challenge", "complexity": 2, "exits": ["b"],
+         "caps": {"arcana": 2},
+         "primary": [{"skill": "arcana", "dc": 1, "what": "speak of the seal"},
+                     {"skill": "bluff", "dc": 60, "misses": 1, "what": "tell a tale"},
+                     {"skill": "nature", "dc": 1, "what": "read the ground"}],
+         "secondary": [{"skill": "insight", "dc": 1, "what": "watch them", "grants": "open",
+                        "grants_to": "diplomacy"},
+                       {"skill": "history", "dc": 60, "what": "recall", "miss": "nothing"}]},
+        {"id": "b", "kind": "roleplay", "exits": []}]}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "m.json"
+        path.write_text(json.dumps(raw))
+        scene = mod.load(path).scene("a")
+        party = Party.of(level=1, seed=7)
+        table = tbl.lay(party, seed=4)
+        run = ch.open_challenge(scene, party_level=1)
+        names = [f"hero {i}" for i in range(len(party.sheets))]
+        page = Openings(party, names)
+
+        def now() -> dict[str, dict]:
+            return {s["ref"]: s for s in page.told(run)}
+
+        def state(skill: str) -> tuple:
+            return tuple(now()[skill][k] for k in ("state", "left", "why"))
+
+        first = now()
+        out.that([*first] == ["arcana", "bluff", "nature", "insight", "history"]
+                 and first["arcana"]["what"] == "speak of the seal",
+                 "each skill the page lists is there, in its order and its words", str([*first]))
+        out.that(state("arcana") == ("open", 2, "") and state("insight") == ("helps", 0, ""),
+                 "one that counts says how often, and one that only helps says that",
+                 f"{state('arcana')} {state('insight')}")
+        def best(skill: str) -> dict:
+            mods = [table.modifier(i, skill) for i in range(len(names))]
+            return {"who": [n for n, m in zip(names, mods, strict=True) if m == max(mods)],
+                    "bonus": max(mods)}
+
+        out.that(all(first[s]["best"] == best(s) for s in first), "and who is best at it",
+                 str({s: first[s]["best"] for s in first}))
+        ties = [s for s in SKILLS if len(best(s)["who"]) > 1]
+        out.that(bool(ties) and all(page._best(s) == best(s) for s in ties),
+                 "and where two are as good, both", str(ties))
+
+        ch.attempt(run, table, 0, "arcana")
+        out.that(state("arcana") == ("open", 1, ""), "a success leaves one fewer",
+                 str(state("arcana")))
+        ch.attempt(run, table, 0, "insight")
+        out.that("diplomacy" in now() and state("diplomacy")[0] == "open"
+                 and state("insight") == ("used", 0, "helped"),
+                 "what a skill opens is told of once it is open, and it is itself used up",
+                 str([*now()]))
+        ch.attempt(run, table, 1, "arcana")
+        ch.attempt(run, table, 1, "bluff")
+        ch.attempt(run, table, 1, "history")
+        out.that([state(s) for s in ("arcana", "bluff", "history")]
+                 == [("used", 0, "won"), ("used", 0, "missed"), ("used", 0, "helped")],
+                 "one that has given all, one that failed, and one that helped are used up",
+                 str([state(s) for s in ("arcana", "bluff", "history")]))
+        # The word is held to what the challenge does with another hero's check.
+        told, rolls = {s: v["state"] != "used" for s, v in now().items()}, {}
+        for skill in told:
+            other = ch.open_challenge(scene, party_level=1)
+            for name in ("won_with", "spent", "opened", "attempts"):
+                setattr(other, name, type(getattr(run, name))(getattr(run, name)))
+            rolls[skill] = ch.attempt(other, table, 2, skill).rolled
+        out.that(told == rolls and len(set(rolls.values())) == 2,
+                 "and that is who may still roll, for any hero of the party", f"{told} {rolls}")
+
+        with patch.dict(wire.STORIES), patch.object(wire, "keep", lambda _story: None):
+            story = wire.start(str(path), seed=7, scripted=True)
+            before = [s.hp for s in story.campaign.party.sheets]
+            wire.advance(story)
+            shown = wire.state(story)["skills"]
+            out.that([s["ref"] for s in shown] == [*first]
+                     and before == [s.hp for s in story.campaign.party.sheets],
+                     "the page is sent it from the first question on", str(shown)[:200])
+            for _ in range(20):
+                if story.gate.question is None or story.gate.question.kind != "try":
+                    break
+                story.gate.answer_free(0)
+            out.that(wire.state(story)["skills"] != shown, "and again after each check")
+            if story.gate.question is None and not story.over:
+                wire.advance(story)
+            out.that(story.campaign.scene != "a" and not wire.state(story)["skills"],
+                     "and not once the scene is another", str(story.campaign.scene))
+
+
 def a_storys_model_is_loaded_early(out: Result) -> None:
     """A story's model is loaded once, in the background, and the page is told so. #2369."""
     import json
@@ -210364,6 +210467,10 @@ DRIVERS = {
     "terms_true": (
         a_card_claims_only_what_the_engine_does,
         "each game term on a card is what the engine does there (#2326)",
+    ),
+    "skills_open": (
+        a_challenge_shows_what_is_open,
+        "the page says which skills a challenge is still open to (#2376)",
     ),
     "story_wakes": (
         a_storys_model_is_loaded_early,

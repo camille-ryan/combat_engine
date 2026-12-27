@@ -374,6 +374,45 @@ function drawTally(now) {
   $("tally").replaceChildren(row("Successes", now.done, now.needs, "won"), row("Misses", now.failed, now.limit, "lost"));
 }
 
+/** Which skills a challenge is still open to. Closed until asked for, and pressing one only
+ *  starts a line: nothing is rolled from here. #2376. */
+function drawSkills(skills, typing) {
+  $("skills").hidden = !skills.length;
+  const now = JSON.stringify([state.id, skills, typing]);
+  if (now === state.skills) return;
+  state.skills = now;
+  const used = skills.filter((s) => s.state === "used").length;
+  $("skills-sum").textContent = `Skills here: ${skills.length - used} open${used ? `, ${used} used up` : ""}`;
+  $("skills-rule").textContent = `Any limit is the whole party's, not each hero's.${
+    typing ? " Something else can be tried too, once for each hero, but it's hard." : ""}`;
+  $("skills-list").replaceChildren(...skills.map((s) => {
+    const gone = s.state === "used";
+    const row = document.createElement(typing && !gone ? "button" : "div");
+    row.className = `skill skill-${s.state}`;
+    const [name, left, what, best] = ["b", "span", "i", "small"].map((tag) => document.createElement(tag));
+    name.textContent = s.ref[0].toUpperCase() + s.ref.slice(1);
+    left.textContent = {
+      open: s.left === 1 ? "counts once more" : s.left ? `counts ${s.left} more times` : "counts every time",
+      helps: "helps, but doesn't count",
+      used: { won: "used up: the party has had all it gives", missed: "used up: it went wrong too often",
+        helped: "used up: it has helped already" }[s.why],
+    }[s.state] + (s.together && !gone ? ", and everybody rolls" : "");
+    what.textContent = gone ? "" : s.what;
+    best.textContent = s.best && !gone ? `Best: ${s.best.who.join(" and ")} (${s.best.bonus < 0 ? "\u2212" : "+"}${Math.abs(s.best.bonus)})` : "";
+    row.append(...[name, left, what, best].filter((el) => el.textContent));
+    if (row.tagName === "BUTTON") {
+      row.type = "button";
+      row.addEventListener("click", () => {
+        const box = $("speech");
+        box.value = [box.value.trim(), s.what || `I use ${s.ref} to `].filter(Boolean).join(" ");
+        box.focus();
+        typed();
+      });
+    }
+    return row;
+  }));
+}
+
 /** What the party found and the player may pick. It can wait. */
 function drawFinds(finds) {
   $("finds").hidden = !finds.length;
@@ -554,6 +593,7 @@ function draw(st) {
 
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
   drawTally(st.challenge);
+  drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.asked = st.asking?.kind;
   state.fight = st.fight;
   state.heroes = st.heroes;
@@ -820,10 +860,13 @@ async function hear() {
 /** Have the storyteller's model loaded by the time it is needed. The server asks for it once. */
 let woken = 0;
 function wake() {
-  if (!state.id || Date.now() - woken < 60000) return;
+  // A tab nobody is looking at has no use for it yet.
+  if (!state.id || document.hidden || Date.now() - woken < 60000) return;
   woken = Date.now();
   fetch(`/api/story/${state.id}/wake`, { method: "POST" }).catch(() => {});
 }
+
+document.addEventListener("visibilitychange", () => { if (!woken) wake(); });
 
 let pause = null;
 function typed() {

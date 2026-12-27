@@ -2046,6 +2046,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_names(page, check)
     _check_hint(page, check)
     _check_waking(page, check)
+    _check_skills(page, check)
     _open_story(page, page.url.split("/story.html")[0])
     _check_own_fight(page, check)
     _check_gate(page, check)
@@ -3226,6 +3227,61 @@ def _check_god(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.close()
 
 
+def _check_skills(page, check: Checks) -> None:  # noqa: ANN001
+    """A challenge's skills, closed by default; pressing one starts a line. #2376."""
+    where, says = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/say$")
+    one = {"left": 0, "why": "", "together": False, "best": {"who": ["Ada"], "bonus": 7}}
+    skills = [{**one, "ref": "arcana", "state": "open", "left": 1, "what": "I speak of the seal"},
+              {**one, "ref": "nature", "state": "open", "what": ""},
+              {**one, "ref": "insight", "state": "helps", "what": "I watch them"},
+              {**one, "ref": "bluff", "state": "used", "why": "won", "what": "I tell a tale"}]
+    now, sent = {"skills": skills}, []
+
+    def answer(route) -> None:  # noqa: ANN001
+        route.fulfill(json={**route.fetch().json(), "over": False, "working": False, **now,
+                            "asking": {"kind": "say", "prompt": "", "options": []}})
+
+    def heard(route) -> None:  # noqa: ANN001
+        sent.append(1)
+        route.abort()
+
+    box, rows = page.locator("#skills"), page.locator("#skills-list .skill")
+    page.route(where, answer)
+    page.route(says, heard)
+    page.reload()
+    there = _became(page, box.is_visible, 20000)
+    check.that(there and not rows.first.is_visible()
+               and page.locator("#skills-sum").inner_text() == "Skills here: 3 open, 1 used up",
+               "a challenge has its skills in a box that starts closed")
+    if not there:
+        return
+    page.click("#skills-sum")
+    told = rows.all_inner_texts()
+    check.that(len(told) == 4 and "counts once more" in told[0] and "every time" in told[1]
+               and "doesn't count" in told[2] and "used up: the party" in told[3]
+               and all("Best: Ada (+7)" in t for t in told[:3]) and "Best" not in told[3]
+               and "whole party's" in page.locator("#skills-rule").inner_text(),
+               "each says how often it counts, and whose limit it is", str(told))
+    line = page.locator("#speech")
+    line.fill("")
+    rows.nth(0).click()
+    whole = line.input_value()
+    line.fill("")
+    rows.nth(1).click()
+    check.that(whole == "I speak of the seal" and line.input_value().strip() == "I use nature to"
+               and not sent
+               and page.locator("#skills-list button").count() == 3,
+               "pressing one starts a line and sends nothing, and a used one can't be pressed",
+               f"{whole!r} {line.input_value()!r} {sent}")
+    page.wait_for_timeout(1600)
+    check.that(rows.first.is_visible(), "and it stays open while the page is told more")
+    now["skills"] = []
+    check.that(_became(page, box.is_hidden), "outside a challenge there is none")
+    page.unroute(says)
+    page.unroute(where)
+    page.reload()
+
+
 def _check_waking(page, check: Checks) -> None:  # noqa: ANN001
     """The page asks for the model on opening, and says when an answer waits for it. #2369."""
     where, asks = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/wake$")
@@ -3250,7 +3306,22 @@ def _check_waking(page, check: Checks) -> None:  # noqa: ANN001
     after = _became(page, lambda: said.is_visible() and "getting ready" not in said.inner_text(),
                     5000)
     page.unroute(asks)
+    page.route(asks, woke)
+    sent.clear()
+    page.add_init_script(
+        "if (sessionStorage.away) Object.defineProperty(document, 'hidden',"
+        " {get: () => 'away' in sessionStorage})")
+    page.evaluate("sessionStorage.away = 1")
+    page.reload()
+    _became(page, said.is_visible, 20000)
+    away = len(sent)
+    page.evaluate("sessionStorage.removeItem('away');"
+                  " document.dispatchEvent(new Event('visibilitychange'))")
+    back = _became(page, lambda: len(sent) == 1, 5000)
+    page.unroute(asks)
     page.unroute(where)
+    check.that(away == 0 and back, "a tab in the background asks once somebody looks at it",
+               f"{away} {len(sent)}")
     check.that(told and opened == 1 and reads and after,
                "a story's model is asked for on opening, and the page says when it waits for that",
                f"{told} {opened} {reads} {after}")

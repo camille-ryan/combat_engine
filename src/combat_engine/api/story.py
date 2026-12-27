@@ -81,6 +81,7 @@ from combat_engine.story.table import Table
 
 from . import hero_names, naming, warming
 from .hero import OFTEN, face
+from .openings import Openings
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
 from .wire import names_enabled, printed_name, printed_rules
@@ -156,6 +157,8 @@ class Story:
     by_hand: bool = False
     #: How the skill challenge being played stands, for the page's counter. #1957.
     challenge: dict[str, int] | None = None
+    #: Its skills, and which of them are still open to the party. #2376.
+    skills: list[dict[str, Any]] = field(default_factory=list)
     #: The player plays their own hero in a fight. Off until the page can. #2161.
     by_hand_fights: bool = False
     #: What the death of the player's last hero does: `end` the story, or go on as a
@@ -708,7 +711,13 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         going_on.append(said)
         return False
 
+    # The heroes' numbers are worked out once for each scene.
+    skills = Openings(story.campaign.party,
+                      [story.campaign.persona(i).name
+                       for i in range(len(story.campaign.party.sheets))])
+
     def watch(run: challenge_mod.Running) -> None:
+        story.skills = skills.told(run)
         story.challenge = {"done": run.successes, "needs": run.needs,
                            "failed": run.failures, "limit": run.limit}
 
@@ -728,7 +737,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
 
     def played() -> None:
         held = None
-        story.challenge = None
+        story.challenge, story.skills = None, []
         mine = _playing(story.campaign)
         if story.streaming:
             # **Swapped on the worker thread, before the scene starts.**
@@ -1445,6 +1454,7 @@ def state(story: Story) -> dict[str, Any]:
         "shopper": next(iter(_shoppers(story)), 0),
         "finds": finds(story),
         "challenge": story.challenge,
+        "skills": story.skills,
         "moment": story.moment,
         "fight": _fight_now(question),
         # Set when the worker is parked waiting for the person to speak.
