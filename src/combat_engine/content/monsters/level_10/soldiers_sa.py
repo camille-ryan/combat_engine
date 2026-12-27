@@ -2912,10 +2912,7 @@ def m5331a1(c: Cast) -> None:
 @power("m5331a2", level=10, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m5331a2(c: Cast) -> None:
     for _ in range(2):
-        near = sorted(c.enemies(), key=c.distance)
-        victim = c.choose(near, f"{c.ref}: which target") if near else None
-        if victim is not None:
-            c.basic(on=victim)
+        c.grant_basic(c.me)
 
 
 @power(
@@ -3055,10 +3052,7 @@ def m5434a2(c: Cast) -> None:
             c.prone(on=victim)
     rider = _qualified_rider(c)
     if rider is not None:
-        near = sorted(c.enemies(), key=lambda f: distance_between(c.world, rider, f))
-        foe = c.choose(near, f"{c.ref}: rider's target") if near else None
-        if foe is not None:
-            c.basic(who=rider, on=foe)
+        c.grant_basic(rider, melee=True)
 
 
 # ==========================================================================
@@ -3117,20 +3111,16 @@ def m5495a2(c: Cast) -> None:
 
 @power("m5495a3", level=10, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m5495a3(c: Cast) -> None:
-    branch = c.choose(["melee", "ranged"], f"{c.ref}: which combo") or "melee"
-    near = sorted(c.enemies(), key=c.distance)
+    ways = ["melee"] if c.in_reach_of("m5495a1") else []
+    if c.in_reach_of("m5495a2"):
+        ways.append("ranged")
+    branch = c.choose(ways, f"{c.ref}: which combo") or "melee"
     if branch == "melee":
-        v1 = c.choose(near, f"{c.ref}: first target") if near else None
-        if v1 is not None:
-            c.use_power("m5495a1", on=v1, spend=False)
-        v2 = c.choose(near, f"{c.ref}: second target") if near else None
-        if v2 is not None:
-            c.use_power("m5495a0", on=v2, spend=False)
+        c.use_on_a_foe("m5495a1", spend=False)
+        c.use_on_a_foe("m5495a0", spend=False)
     else:
         for _ in range(2):
-            v = c.choose(near, f"{c.ref}: target") if near else None
-            if v is not None:
-                c.use_power("m5495a2", on=v, spend=False)
+            c.use_on_a_foe("m5495a2", spend=False)
 
 
 @power(
@@ -3145,17 +3135,11 @@ def m5495a3(c: Cast) -> None:
 def m5495a4(c: Cast) -> None:
     c.no_provoke(until=When.EOT, on=c.me)
     c.jump(4)
-    near = sorted(c.enemies(), key=c.distance)
-    v1 = c.choose(near, f"{c.ref}: first target") if near else None
-    if v1 is not None:
-        c.use_power("m5495a1", on=v1, spend=False)
-        if c.landed:
-            c.slide(3, on=v1)
+    v1 = c.use_on_a_foe("m5495a1", spend=False)
+    if v1 is not None and c.landed:
+        c.slide(3, on=v1)
     c.jump(3)
-    near = sorted(c.enemies(), key=c.distance)
-    v2 = c.choose(near, f"{c.ref}: second target") if near else None
-    if v2 is not None:
-        c.use_power("m5495a1", on=v2, spend=False)
+    c.use_on_a_foe("m5495a1", spend=False)
 
 
 @power(
@@ -3425,20 +3409,10 @@ def m5660a2(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    choice = c.choose(["charge", "attack"], f"{c.ref}: {mate}")
-    if choice == "charge":
-        near = sorted(c.enemies(), key=lambda f: distance_between(c.world, mate, f))
-        foe = c.choose(near, f"{c.ref}: which enemy") if near else None
+    if c.grant_basic(mate) is None:
+        foe = c.whom(c.chargeable(mate), "who to charge", to="swing", by=mate, who=mate)
         if foe is not None:
             c.charge_at(foe, who=mate)
-    else:
-        near = sorted(
-            (f for f in c.enemies() if c.adjacent_to(mate, f)),
-            key=lambda f: distance_between(c.world, mate, f),
-        )
-        foe = c.choose(near, f"{c.ref}: which enemy") if near else None
-        if foe is not None:
-            c.basic(who=mate, on=foe)
 
 
 def _marked_within_attacks_ally(radius: int):  # noqa: ANN202

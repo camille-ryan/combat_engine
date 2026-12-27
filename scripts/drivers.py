@@ -161295,6 +161295,70 @@ def a_free_attack_is_known_beforehand(out: Result) -> None:
              str(seen[True]))
 
 
+def a_monster_swings_at_somebody_in_reach(out: Result) -> None:
+    """Rows of the kind "makes two basic attacks" took the first hero there is. #2341.
+
+    The first hero on this board stands 14 squares off and the second is beside.
+    """
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.events import AttackDeclared
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+
+    def swings(ref: str, *heroes: tuple[int, int], mate: bool = False,
+               ) -> tuple[list[tuple[int, str]], list[int]]:
+        world = World(bus=Bus(), grid=Grid(30, 9), rng=Rng(3))
+        pcs = [chargen.spawn(world, chargen.Character("fighter", 6, []), at) for at in heroes]
+        m = re.match(r"m\d+", ref)
+        assert m is not None
+        me = loader.spawn(world, m.group(), (10, 4), team=Team.ENEMY)
+        who = loader.spawn(world, "m1007", (6, 4), team=Team.ENEMY) if mate else me
+        install(world, Encounter(world), {}, default=D.DoctrinePolicy())
+        got: list[tuple[int, str]] = []
+
+        def seen(ev: AttackDeclared) -> None:
+            if ev.attacker == who:
+                got.append((ev.target, ev.power))
+        world.bus.on(AttackDeclared, seen)
+        row = dsl.get(ref)
+        assert row is not None
+        if ref not in world.need(me, Powers).all:
+            world.need(me, Powers).known.append(ref)
+        cast = Cast(world=world, me=me, ref=ref, targets=[who] if mate else [])
+        cast.target = who if mate else None
+        row.body(cast)
+        return got, pcs
+
+    far, near = (24, 4), (11, 4)
+    twice = ("m3128a2", "m5093a3", "m3988a2", "m5331a2", "m3822a2", "m4322a2", "m2540a3",
+             "m3239a3", "m6547a3", "m6650a3", "m5495a3")
+    for ref in twice:
+        got, (one, two) = swings(ref, far, near)
+        row = dsl.get(got[0][1]) if got else None
+        out.that(len(got) == 2 and all(
+                     t == two or dsl.get(p).reach_of(0).kind == "ranged"  # ty: ignore
+                     for t, p in got),
+                 f"{ref}: both blows, and no melee one at a hero 14 squares off",
+                 f"{got} of {one} {two} {row and row.reach}")
+    got, _ = swings("m3988a2", far)
+    out.that(not got, "with nobody in reach a melee pair is not swung at all", str(got))
+    got, (one, two) = swings("m5843a4", far, near)
+    out.that(got[:1] == [(two, "m5843a2")] and got[1:] in ([], [(one, "m5843a3")]),
+             "\"a different enemy\" is never the same one", str(got))
+    got, (one, two) = swings("m3592a4", far, (5, 4), mate=True)
+    out.that([t for t, _ in got] == [two], "**an ally told to attack hits who is beside it,"
+             " and not who is nearest the one who told it**", str(got))
+    got, _ = swings("m3592a4", (11, 4), mate=True)
+    out.that(not got, "and nobody, with nobody beside it", str(got))
+
+
 def the_hunters_shots(out: Result) -> None:
     """Three rows whose whole effect is "you make a ranged basic attack". #2335.
 
@@ -207477,6 +207541,10 @@ DRIVERS = {
         a_free_attack_is_known_beforehand,
         "asked before a shot, whether it gives a free attack is what the shot then does,"
         " over every row that stops one (#2361)",
+    ),
+    "monster_in_reach": (
+        a_monster_swings_at_somebody_in_reach,
+        "a monster's \"makes two attacks\" goes for somebody it can reach (#2341)",
     ),
     "provokes": (
         a_creature_can_be_made_to_provoke,

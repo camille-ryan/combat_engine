@@ -487,10 +487,8 @@ def m115788a2(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike():
         return
-    beside = [foe for foe in c.enemies() if foe != victim and c.adjacent_to(foe, victim)]
-    prey = beside[0] if beside else next(
-        (foe for foe in c.enemies() if foe != victim), None
-    )
+    prey = c.whom((foe for foe in c.enemies() if foe != victim and c.adjacent_to(foe, victim)),
+                  "who the target attacks", to="swing", by=victim)
     if prey is not None:
         c.grant_attack(victim, on=prey)
 
@@ -941,20 +939,13 @@ def m2540a3(c: Cast) -> None:
     it landed. The named rows are used rather than `c.basic`, because
     `c.use_power` leaves its roll in `c.result` and `c.basic` answers only
     "was it used" -- which cannot tell the printed condition."""
-    beside = _adjacent_foes(c)
-    if beside:
-        c.use_power("m2540a0", on=beside[0])
+    if c.in_reach_of("m2540a0"):
+        c.use_on_a_foe("m2540a0")
         if c.landed:
             c.shift(1)
     else:
-        far = min(c.enemies(), key=c.distance, default=None)
-        if far is not None:
-            c.use_power("m2540a1", on=far)
-    second = min(c.enemies(), key=c.distance, default=None)
-    if second is not None:
-        c.use_power(
-            "m2540a0" if c.adjacent(second) else "m2540a1", on=second
-        )
+        c.use_on_a_foe("m2540a1")
+    c.use_on_a_foe("m2540a0", "m2540a1")
 
 
 _M2540_HIT = "a melee attack hits it"
