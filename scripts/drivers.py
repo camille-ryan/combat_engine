@@ -115791,8 +115791,14 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     lives: list[list[bool]] = []
     reaped = run_mod.harvest
 
+    # Left to the dice, the ones who ran always died first. So on every other seed
+    # the room's own start the first visit on their last hit point.
+    frail = [False]
+
     def who(world: World, foes: list[int], *rest: object) -> list[str]:
         stood.append(list(foes))
+        for eid in foes[:2] if frail[0] else ():
+            world.need(eid, Health).hp = 1
         return real(world, foes, *rest)
 
     def count(world: World, party: object) -> None:
@@ -115810,7 +115816,9 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
         for seed in range(1, 25):
             mine = run_mod.begin(twice, seed=seed)
             mine.scene, mine.fled = "b", {"a": {"zz one": [999, 999]}}
+            frail[0] = seed % 2 == 0
             first = run_mod.step(mine, twice, record=False)
+            frail[0] = False
             if first.quit or len(mine.party.sheets) < 3:
                 continue
             up = lives[-1]
@@ -162908,6 +162916,55 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
              "does not", f"{left}")
 
 
+def two_rows_the_audit_board_seldom_sets_off(out: Result) -> None:
+    """A push that knocks down, and a druid who heartens allies after a critical hit.
+
+    Both are on `never_refs`: the audit's own fights seldom push with the weapon, or
+    crit while the druid is in beast form. Here both things happen.
+    """
+    from combat_engine.content.powers.druid.forms import BEAST, in_beast_form
+    from combat_engine.engine import Gear
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.query import allies, enemies, is_
+    from combat_engine.engine.types import Condition
+
+    fell = {}
+    for ref in ("p1000", "mba"):
+        world, me, _ = _board("i1699p1", 1)
+        world.need(me, Powers).known.append(ref)
+        world.need(me, Gear).shield = 1
+        world.rng.loaded = 19
+        foe = enemies(world, me)[0]
+        use(world, me, ref, targets=[foe], spend=False)
+        fell[ref] = (sum(e.kind == "PowerUsed" and e.power == "i1699p1" for e in world.bus.log),
+                     is_(world, foe, Condition.PRONE))
+    out.that(fell == {"p1000": (1, True), "mba": (0, False)},
+             "a push with the weapon knocks its target down, and a plain blow doesn't",
+             f"{fell}")
+
+    cheered = {}
+    for shaped, face in ((True, 20), (False, 20), (True, 19)):
+        world, me, _ = _board("p12834", 1)
+        for eff in world.effects.of(me):
+            if eff.label == BEAST and not shaped:
+                world.effects.end(eff, "asked without it")
+        friend = next(a for a in allies(world, me) if a != me)
+        before = world.need(friend, Health).temp
+        world.rng.loaded = face
+        crits: list[Any] = []
+        world.bus.on(Hit, crits.append)
+        use(world, friend, "mba", targets=[enemies(world, me)[0]], spend=False)
+        cheered[shaped, face] = (in_beast_form(world, me) == shaped
+                                 and [e.critical for e in crits][:1] == [face == 20],
+                                 world.need(friend, Health).temp > before)
+    out.that(cheered == {(True, 20): (True, True), (False, 20): (True, False),
+                         (True, 19): (True, False)},
+             "a druid in beast form gives temporary hit points when an ally crits, "
+             "and not otherwise", f"{cheered}")
+
+
 def a_card_may_say_any_melee_weapon(out: Result) -> None:
     """A magic weapon whose card says `any melee` or the like fits what it says. #2282.
 
@@ -203183,6 +203240,10 @@ DRIVERS = {
     "with_this_weapon": (
         with_this_weapon_is_not_with_a_spell,
         "cards that say with this weapon pay for its own blows and no spell's (#2284)",
+    ),
+    "seldom_set_off": (
+        two_rows_the_audit_board_seldom_sets_off,
+        "i1699p1 and p12834 work, though the audit board seldom sets them off",
     ),
     "any_melee": (
         a_card_may_say_any_melee_weapon,
