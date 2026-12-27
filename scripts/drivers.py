@@ -160796,6 +160796,179 @@ def a_door_opens_and_shuts(out: Result) -> None:
              f"{got}")
 
 
+def the_player_picks_whom(out: Result) -> None:
+    """"One enemy adjacent to you", partway through a row, is a pick. #2340.
+
+    The rows used to take the first in the list or the nearest. The player is asked, and
+    the AI goes by what the pick is for. Every board puts the right answer last.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import (
+        Gear,
+        Health,
+        Position,
+        Powers,
+        weapon_from_printed,
+    )
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackDeclared, DamageApplied
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import install
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    def board(cls: str, *foes: tuple[int, int], pals: tuple[tuple[str, int, int], ...] = (),
+              level: int = 5, rows: tuple[str, ...] = (),
+              ) -> tuple[Any, Any, int, list[int], list[int]]:
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(cls, level, []), (4, 7))
+        known = w.need(me, Powers).known
+        known += [ref for ref in rows if ref not in known]
+        there = [loader.spawn(w, "m1007", at, team=Team.ENEMY) for at in foes]
+        here = [chargen.spawn(w, chargen.Character(who, level, []), (x, y))
+                for who, x, y in pals]
+        for foe in there:
+            w.need(foe, Health).hp = w.need(foe, Health).max_hp = 200
+        enc = Encounter(w)
+        enc.start()
+        return w, enc, me, there, here
+
+    def answering(w: Any, wanted: Any) -> list[tuple[int, str, list[Any], str]]:
+        asked: list[tuple[int, str, list[Any], str]] = []
+
+        def decide(actor: int, kind: str, options: list[Any], prompt: str) -> Any:
+            asked.append((actor, w.picking.to if w.picking else kind, list(options), prompt))
+            return next((o for o in options if o in wanted), options[0])
+
+        w.decider = decide
+        return asked
+
+    # -- the question ----------------------------------------------------
+    w, _enc, me, foes, _ = board("fighter", (5, 7), (5, 8), (5, 6))
+    c = Cast(w, me, "p12663")
+    asked = answering(w, {foes[2]})
+    out.that(c.whom(foes, "who", to="harm") == foes[2] and len(asked) == 1
+             and asked[0][3].startswith("p12663: "),
+             "**the player picks, and the question names the power**", f"{asked}")
+    out.that(c.whom(foes[:1], "who", to="harm") == foes[0] and c.whom([], "who", to="harm") is None
+             and len(asked) == 1, "with one to pick from, or nobody, nothing is asked")
+    out.that(c.whom(foes[:1], "who", to="harm", optional=True) == foes[0] and len(asked) == 2
+             and len(asked[1][2]) == 2,
+             "a printed *can* is asked even so, with a no among the answers")
+    out.that(w.picking is None, "what it was for is forgotten once it is answered")
+
+    # -- the AI, by what it is for ---------------------------------------
+    w, enc, me, foes, pals = board(
+        "fighter", (5, 7), (5, 8), (5, 6),
+        pals=(("cleric", 3, 7), ("wizard", 3, 8), ("rogue", 3, 6)))
+    ai = DoctrinePolicy()
+    install(w, enc, dict.fromkeys(Team, ai))
+    c = Cast(w, me, "p12663")
+    hp = {eid: w.need(eid, Health) for eid in (*foes, *pals)}
+    hp[foes[2]].hp = 5
+    out.that(c.whom(foes, "who", to="harm", hp=5) == foes[2],
+             "**harm: the one it finishes**")
+    out.that(c.whom(foes, "who", to="swing") == foes[2], "a swing: the one it is likely to finish")
+    hp[foes[0]].hp = 0
+    out.that(c.whom(foes, "who", to="harm", hp=5) == foes[2]
+             and c.whom(foes[:2], "who", to="harm", hp=5) == foes[1],
+             "**never the fallen while another stands**")
+    hp[pals[2]].hp -= 20
+    out.that(c.whom(pals, "who", to="heal") == pals[2], "healing: the friend missing most")
+    hp[pals[1]].hp = 0
+    out.that(c.whom(pals, "who", to="heal") == pals[1], "**and one who is down before them**")
+    hp[pals[1]].hp = hp[pals[1]].max_hp
+    from combat_engine.policy import threat as T
+
+    most = max(pals, key=lambda e: T.output(w, e))
+    out.that(c.whom([p for p in pals if p != most] + [most], "who", to="aid") == most,
+             "help: the friend who deals most", f"{[round(T.output(w, e), 1) for e in pals]}")
+    frail = max(pals, key=lambda e: T.risked(w, e, 1))
+    out.that(c.whom(pals, "who", to="guard") == frail, "cover: the friend with most to lose")
+
+    # -- the rows ----------------------------------------------------------
+    def hurt(w: Any, mark: int) -> list[int]:
+        return [e.target for e in w.bus.log[mark:] if isinstance(e, DamageApplied)]
+
+    def struck(w: Any, mark: int, by: int) -> list[int]:
+        return [e.target for e in w.bus.log[mark:]
+                if isinstance(e, AttackDeclared) and e.attacker == by]
+
+    w, _enc, me, foes, _ = board("fighter", (5, 7), (5, 8), (5, 6), rows=("p12663",))
+    use(w, me, "p12663", spend=False)
+    asked = answering(w, {foes[2]})
+    for _ in range(12):
+        mark = len(w.bus.log)
+        use(w, me, "mba", targets=[foes[0]], spend=False)
+        if hurt(w, mark):
+            break
+    out.that(foes[2] in hurt(w, mark) and foes[1] not in hurt(w, mark),
+             "**`p12663` hurts the one picked beside you**", f"{hurt(w, mark)} of {foes}")
+
+    w, _enc, me, foes, _ = board("sorcerer", (5, 7), (6, 9), (6, 6), rows=("p16235",))
+    asked = answering(w, {foes[2]})
+    w.need(foes[1], Position).square = (6, 8)
+    c = Cast(w, me, "p16235", targets=[foes[0]])
+    for _ in range(12):
+        mark = len(w.bus.log)
+        use(w, me, "p16235", targets=[foes[0]], spend=False)
+        if foes[0] in hurt(w, mark):
+            break
+    out.that(foes[2] in hurt(w, mark) and foes[1] not in hurt(w, mark),
+             "**`p16235`'s arc jumps to the one picked beside the target**",
+             f"{hurt(w, mark)} of {foes}")
+
+    w, _enc, me, foes, pals = board("shaman", (8, 7), (8, 8), (14, 7),
+                                      pals=(("ranger", 7, 7),), rows=("p9740",))
+    asked = answering(w, {foes[1]})
+    mark = len(w.bus.log)
+    use(w, me, "p9740", targets=[pals[0]], spend=False)
+    out.that(struck(w, mark, pals[0])[:1] == [foes[1]] and asked and asked[0][0] == pals[0],
+             "**`p9740`'s friend picks their own target**",
+             f"{struck(w, mark, pals[0])} of {foes}: {asked[:1]}")
+    first = asked[0][2] if asked else []
+    w, _enc, me, foes, pals = board("shaman", (8, 7), (8, 8), (14, 7),
+                                    pals=(("ranger", 7, 7),), rows=("p9740",))
+    gear = w.need(pals[0], Gear)
+    gear.weapons = [must(weapon_from_printed("w3631"), "a bow")]
+    asked = answering(w, {foes[2]})
+    use(w, me, "p9740", targets=[pals[0]], spend=False)
+    out.that(foes[2] not in first and bool(asked) and foes[2] in asked[0][2],
+             "one out of reach is offered only to a friend who can shoot",
+             f"{first}, then {asked[:1]}")
+
+    w, _enc, me, foes, _ = board("psion", (10, 7), (12, 8), (12, 6), rows=("p8233",))
+    asked = answering(w, {foes[2]})
+    for _ in range(12):
+        w.need(foes[0], Position).square = (10, 7)
+        mark = len(w.bus.log)
+        use(w, me, "p8233", targets=[foes[0]], spend=False)
+        if struck(w, mark, foes[0]):
+            break
+    out.that(struck(w, mark, foes[0]) == [foes[2]],
+             "**`p8233`'s target attacks the one picked, and is slid beside them**",
+             f"{struck(w, mark, foes[0])} of {foes}: {asked}")
+
+    w, _enc, me, foes, _ = board("battlemind", (5, 7), (6, 10), (5, 5), rows=("p13042",))
+    spots = answering(w, {0, (5, 6), (4, 6)})
+    use(w, me, "p13042", targets=[foes[0]], spend=False)
+    shifts = [o for _a, kind, o, _p in spots if kind == "shift"]
+    near = {(x, y) for fx, fy in ((6, 10), (5, 5)) for x in range(fx - 1, fx + 2)
+            for y in range(fy - 1, fy + 2)}
+    out.that(len(shifts) == 1 and set(shifts[0]) <= near
+             and w.need(me, Position).square in ((5, 6), (4, 6)),
+             "**`p13042` shifts to the square picked, beside a foe other than the target**",
+             f"{shifts}, now {w.need(me, Position).square}")
+    w, _enc, me, foes, _ = board("battlemind", (5, 7), (8, 10), (8, 4), rows=("p13042",))
+    answering(w, {2, foes[2]})
+    mark = len(w.bus.log)
+    use(w, me, "p13042", targets=[foes[0]], spend=False)
+    out.that(struck(w, mark, me)[-1:] == [foes[2]], "and its charge goes at the one picked",
+             f"{struck(w, mark, me)} of {foes}")
+
+
 def the_hunters_shots(out: Result) -> None:
     """Three rows whose whole effect is "you make a ranged basic attack". #2335.
 
@@ -205337,6 +205510,10 @@ DRIVERS = {
         a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
+    ),
+    "player_picks_whom": (
+        the_player_picks_whom,
+        "a pick partway through a row is the player's, and the AI makes it by worth (#2340)",
     ),
     "hunter_shots": (
         the_hunters_shots,

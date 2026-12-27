@@ -36,6 +36,7 @@ from combat_engine.engine import (
     When,
     distance,
     power,
+    query,
     spread,
 )
 
@@ -378,28 +379,28 @@ def p13320(c: Cast) -> None:
 )
 def p8233(c: Cast) -> None:
     """"Adjacent to an enemy" is an enemy of *yours*, so the target is shoved
-    next to one of its own and made to swing. If it already stands beside one,
-    no slide is needed. Both augments add Charisma to the free swing's damage;
-    Augment 2 slides by Charisma rather than 1 square and dazes the target."""
+    next to one of its own and made to swing: whom, and then the square. Both
+    augments add Charisma to the free swing's damage; Augment 2 slides by Charisma
+    rather than 1 square and dazes the target."""
     spent = augment(c)
     victim = c.target
     if victim is None or not c.strike():
         return
     shove = c.cha_mod if spent == 2 else 1
-    beside = [e for e in c.within(1, of=victim, side="enemy") if e != victim]
-    foe = beside[0] if beside else None
-    if foe is None:
-        for cand in c.enemies():
-            if cand == victim:
-                continue
-            pos = c.world.get(cand, Position)
-            if pos is None:
-                continue
-            spots = sorted(spread({pos.square}, 1))
-            if any(c.slide(shove, on=victim, to=sq) for sq in spots):
-                foe = cand
-                break
+    here = c.world.need(victim, Position).square
+    spots = {
+        foe: [sq for sq in sorted(spread(query.squares(c.world, foe), 1))
+              if sq == here or (distance(sq, here) <= shove and c.world.grid.passable(sq)
+                                and c.world.grid.occupant(sq) is None)]
+        for foe in c.enemies() if foe != victim
+    }
+    foe = c.whom([f for f, to in spots.items() if to], "who it is made to attack",
+                 to="swing", by=victim)
     if foe is not None:
+        to = c.choose(spots[foe], "where to slide it")
+        if to is not None and to != here:
+            c.slide(shove, on=victim, to=to)
+    if foe is not None and c.adjacent_to(foe, victim):
         c.grant_attack(
             victim, on=foe, attack_bonus=c.cha_mod,
             damage_bonus=c.cha_mod if spent else 0,

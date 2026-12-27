@@ -23700,6 +23700,85 @@ class Cast:
         )
         return None if isinstance(picked, _Decline) else picked
 
+    def whom(
+        self, pool: Iterable[int], prompt: str = "", *, to: str, hp: int = 0,
+        by: int | None = None, ways: Mapping[int, Sequence[str]] | None = None,
+        who: int | None = None, optional: bool = False,
+    ) -> int | None:
+        """One creature out of `pool`, picked by the player. *"One enemy adjacent to you."*
+
+        For a pick that comes partway through a row; a row aimed at its pick from the
+        start says so in its header. Lit on the map, under the row's name. Not asked with
+        one to pick from, unless `optional`, which is a printed "can". `None` when it is
+        declined, or when there is nobody. #2340.
+
+        `to` is what is about to happen, which is how the AI picks by worth: `"harm"`
+        (with `hp`), `"swing"` (`by` attacks with a row of `ways`, or its melee basic),
+        `"mark"`, `"aid"`, `"guard"` or `"heal"`. `who` picks, or else the caster.
+        """
+        from .components import Powers
+        from .ecs import Picking
+
+        found = sorted(set(pool))
+        if not found:
+            return None
+        if len(found) == 1 and not optional:
+            return found[0]
+        chooser = self.me if who is None else who
+        swinger = chooser if by is None else by
+        if to == "swing" and ways is None:
+            known = self.world.get(swinger, Powers)
+            ways = dict.fromkeys(found, (known.basic,)) if known is not None else {}
+        before = self.world.picking
+        self.world.picking = Picking(to, hp, swinger, ways or {})
+        try:
+            return self.choose(found, f"{self.ref}: {prompt}", optional=optional,
+                               decline="nobody", who=chooser)
+        finally:
+            self.world.picking = before
+
+    def grant_basic(
+        self, who: int, *, melee: bool = False, attack_bonus: int = 0,
+        damage_bonus: int = 0,
+    ) -> bool:
+        """*"The target can make a basic attack"*, at a foe of its own picking. #2340.
+
+        Offers every foe it can reach from where it stands, with its melee basic
+        attack or its ranged one, and asks which of the two where both would do.
+        "Can", so it may say no. `melee=True` for "a melee basic attack".
+        `c.grant_attack` is the one for a row that names the foe. True if it landed.
+        """
+        from .basic import MELEE, RANGED
+        from .components import Powers
+        from .dsl import candidates, get
+        from .query import enemies
+
+        known, gear = self.world.get(who, Powers), self.world.get(who, Gear)
+        if known is None:
+            return False
+        rows = [known.basic or MELEE]
+        if not melee and (known.ranged not in ("", RANGED)
+                          or (gear is not None and gear.ranged is not None)):
+            rows.append(known.ranged or RANGED)
+        foes = set(enemies(self.world, who))
+        ways: dict[int, list[str]] = {}
+        for ref in rows:
+            row = get(ref)
+            for foe in candidates(self.world, who, row) if row is not None else ():
+                if foe in foes:
+                    ways.setdefault(foe, []).append(ref)
+        if not ways:
+            self.note(f"{self.ref}: nobody in reach to attack")
+        foe = self.whom(ways, "who to attack", to="swing", by=who, ways=ways, who=who,
+                        optional=True)
+        if foe is None:
+            return False
+        ref = ways[foe][0]
+        if len(ways[foe]) > 1:
+            ref = self.choose(ways[foe], "which attack to make", who=who) or ref
+        return self.grant_attack(who, on=foe, ref=ref, attack_bonus=attack_bonus,
+                                 damage_bonus=damage_bonus)
+
     def choose_amount(
         self, high: int, *, low: int = 0, who: int | None = None,
         prompt: str = "", prefer: Callable[[], int] | None = None,

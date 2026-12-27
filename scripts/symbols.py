@@ -1152,7 +1152,7 @@ CATEGORIES: dict[str, dict] = {
                 "variant",
             ]),
             ("asking", ["choose", "choose_amount", "declare", "may",
-                        "note"]),
+                        "note", "whom"]),
         ],
     },
     "gates": {

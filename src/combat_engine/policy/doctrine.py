@@ -776,6 +776,34 @@ def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
     return up or options
 
 
+def _picked(world: Any, actor: int, options: list[Any], what: Any) -> Any:
+    """The creature it does most good to pick, for `Cast.whom`. #2340.
+
+    `max` keeps the first of two as good, and a decline goes last.
+    """
+    def missing(eid: int) -> int:
+        health = world.get(eid, Health)
+        return health.max_hp - health.hp if health is not None else 0
+
+    def worth(eid: int) -> Any:
+        if what.to == "harm":
+            return T.risked(world, eid, what.hp or 1)
+        if what.to == "swing":
+            return max((T.risked(world, eid, T.takes_off(world, what.by, ref, eid))
+                        for ref in what.ways.get(eid, ())), default=0.0)
+        if what.to == "aid":
+            return T.output(world, eid)
+        if what.to == "guard":
+            return T.risked(world, eid, 1)
+        if what.to == "heal":
+            return (_is_down(world, eid), missing(eid))
+        return max((T.takes_off(world, actor, ref, eid)
+                    for ref in T.swings(world, actor)), default=0.0)
+
+    who = [o for o in options if isinstance(o, int)]
+    return max(who, key=worth) if who else options[0]
+
+
 def aimed_at_the_best(policy: Any, world: Any, encounter: Any, actor: int,
                       action: Action) -> Action:
     """The same attack on "up to N" creatures, aimed at those it is worth most on.
@@ -3109,6 +3137,8 @@ class DoctrinePolicy:
                 world, actor, prompt, (ref, half)))
         if kind == "choose":
             options = _the_standing(world, actor, options)
+            if world.picking is not None and not mindless(world, actor):
+                return _picked(world, actor, options, world.picking)
         return options[0]
 
     def react(
