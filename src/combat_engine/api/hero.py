@@ -1076,6 +1076,15 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
     standing = asked.standing
     questions = {slot: q for slot, q, _, _ in asked.slots}
     picked = {slot: q.options[took].ref for slot, q, took, _ in asked.slots}
+    # As on the page for a new hero: a language only suggested is not spoken yet, and a
+    # feat only suggested gives none. #2176.
+    open_ = {slot: picked[slot] for slot in picked if slot not in standing}
+    unsure = {ref for slot, ref in open_.items() if questions[slot].key == "feat"}
+    unsaid = [ref for slot, ref in open_.items()
+              if questions[slot].key == "language" and questions[slot].kind not in unsure]
+    sure = replace(after, feats=[f for f in after.feats if f not in unsure])
+    hero.speaks = [_tongue(word, wire) for word in sure.speaks if word not in unsaid]
+    hero.unspoken = len(unsaid)
     # The new feat first: it is the one slot a fix may fill.
     new = [f for f in after.feats if f not in sheet.feats]
     front = replace(after, feats=[*new, *(f for f in after.feats if f not in new)])

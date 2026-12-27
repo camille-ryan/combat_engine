@@ -165334,10 +165334,13 @@ def the_player_has_writing_read(out: Result) -> None:
 def the_hero_page_asks_for_languages(out: Result) -> None:
     """Each free language is asked for where it comes from, and the sheet says what is
     spoken for certain. #2176."""
+    from unittest.mock import patch
+
     from combat_engine import chargen
     from combat_engine.api import hero
     from combat_engine.chargen import languages
     from combat_engine.db import localisation
+    from combat_engine.story import maker
 
     def seen(level: int = 1, **more: str) -> tuple[Any, list[tuple[str, Any]]]:
         answers = {"class:0": "wizard"} | {k.replace("__", ":"): v for k, v in more.items()}
@@ -165384,6 +165387,34 @@ def the_hero_page_asks_for_languages(out: Result) -> None:
     made, _ = seen(race__0="r51")
     out.that(made.hero.speaks == ["Common", want], "a people's own language has their name",
              str(made.hero.speaks))
+
+    # A new level, for a hero who has settled what their ancestry gives.
+    clever = maker.interview(maker.take_default, cls="wizard", race="r5", seed=1)
+    clever.languages = ["born:giant"]
+
+    def risen(sheet: Any, **more: str) -> tuple[Any, list[tuple[str, int]]]:
+        made = hero.level_draft(sheet, "A", 1, {k.replace("__", ":"): v for k, v in more.items()})
+        return made.hero, [(s.key, len(g.slots)) for s in made.steps for g in s.groups
+                           if g.slots[0].id.startswith("language:")]
+
+    told, asked = risen(clever, feat__0="f150")
+    out.that(asked == [("feat", 3)] and (told.speaks, told.unspoken) == (["Common", "Giant"], 3),
+             "a new level asks for those its feat gives, and none is spoken before it is picked",
+             f"{asked} {told.speaks} {told.unspoken}")
+    told, _ = risen(clever, feat__0="f150", language__f150__0="elven")
+    out.that((told.speaks, told.unspoken) == (["Common", "Giant", "Elven"], 2),
+             "a picked one is", f"{told.speaks} {told.unspoken}")
+    best = hero._Asked._best
+
+    def suggests(self: Any, q: Any, kind: str, slot: str) -> int:
+        refs = [o.ref for o in q.options]
+        return refs.index("f150") if q.key == "feat" else best(self, q, kind, slot)
+
+    with patch.object(hero._Asked, "_best", suggests):
+        told, asked = risen(clever)
+    out.that(asked == [("feat", 3)]
+             and (told.speaks, told.unspoken) == (["Common", "Giant"], 0),
+             "and a feat nobody picked yet gives none", f"{asked} {told.speaks} {told.unspoken}")
 
 
 def an_option_names_what_it_is_used_on(out: Result) -> None:
