@@ -128,6 +128,8 @@ class Role:
     #: leaves the model its own habit. Qwen3 thinks unless told not to, and
     #: that spends `max_tokens` before the answer starts.
     think: bool | None = None
+    #: How hard a hosted model thinks. It always does, and it is paid for.
+    effort: str = "medium"
 
     @property
     def local(self) -> bool:
@@ -357,8 +359,17 @@ def _ollama(role: Role, messages: list[dict], schema: dict | None,
     return text
 
 
+#: Room for a hosted model to think in, on top of the reply. Thinking counts
+#: against the cap there, so a cap of three sentences bought no answer at all. #2397.
+THINKING = 8000
+
+#: What each call to a hosted model used: `(model, tokens in, tokens out)`. A trial
+#: that has a limit on its cost reads this.
+USED: list[tuple[str, int, int]] = []
+
+
 def _anthropic(role: Role, messages: list[dict], schema: dict | None) -> str:
-    """The same turn against the API, for the role somebody upgrades."""
+    """The same turn against the API, for the role somebody upgrades. #2397."""
     try:
         import anthropic
     except ImportError:
@@ -367,22 +378,28 @@ def _anthropic(role: Role, messages: list[dict], schema: dict | None) -> str:
         ) from None
     system = [m["content"] for m in messages if m["role"] == "system"]
     rest = [m for m in messages if m["role"] != "system"]
-    output: dict[str, Any] = {}
+    output: dict[str, Any] = {"effort": role.effort}
     if schema is not None:
-        output["format"] = {"type": "json_schema", "schema": schema}
+        # Takes out what the service won't have, like `maxItems`, and shuts each object.
+        output["format"] = {"type": "json_schema",
+                            "schema": anthropic.transform_schema(schema)}
     try:
         got = anthropic.Anthropic().messages.create(
             model=role.model,
-            max_tokens=role.max_tokens,
+            max_tokens=role.max_tokens + THINKING,
             system="\n\n".join(system) or anthropic.NOT_GIVEN,
-            output_config=output or anthropic.NOT_GIVEN,
+            output_config=output,
             messages=rest,
         )
     except Exception as exc:  # several SDK error shapes
         raise NoModel(f"the API refused: {type(exc).__name__}: {exc}") from exc
+    USED.append((role.model, got.usage.input_tokens, got.usage.output_tokens))
     if got.stop_reason == "refusal":
         raise NoModel("the model declined this one")
-    return next((b.text for b in got.content if b.type == "text"), "")
+    if got.stop_reason != "end_turn":
+        # Cut short, or it never fitted the form: what is there may be half an answer.
+        raise NoModel(f"the model stopped early: {got.stop_reason}")
+    return next((b.text for b in reversed(got.content) if b.type == "text"), "")
 
 
 #: The two phases a streamed reply arrives in, in order. ollama's own

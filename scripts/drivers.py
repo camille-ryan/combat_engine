@@ -171888,6 +171888,71 @@ def foes_notice_a_fight_by_the_books_numbers(out: Result) -> None:
              and not refused(raw()), "CONTROL: the board above is one we take")
 
 
+def a_hosted_model_is_asked_in_a_way_it_answers(out: Result) -> None:
+    """What `llm._anthropic` sends, and what it makes of each way of stopping. #2397.
+
+    A stand-in client: nothing is sent anywhere.
+    """
+    from types import SimpleNamespace as Bag
+    from unittest.mock import patch
+
+    from combat_engine.story import llm, whosays
+    try:
+        import anthropic
+    except ImportError:
+        out.skip("the anthropic SDK isn't installed here")
+        return
+
+    sent: list[dict[str, Any]] = []
+
+    def answers(stop: str, *texts: str) -> Any:
+        def create(**what: Any) -> Any:
+            sent.append(what)
+            return Bag(stop_reason=stop, usage=Bag(input_tokens=11, output_tokens=7), content=[
+                Bag(type="thinking", thinking=""), *(Bag(type="text", text=t) for t in texts)])
+        return patch.object(anthropic, "Anthropic", lambda: Bag(messages=Bag(create=create)))
+
+    role = llm.Role(model="zz", base_url="anthropic", max_tokens=180, effort="low")
+    said = [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hello."}]
+    form = whosays.schema(["A", "B"])
+    before = len(llm.USED)
+    with answers("end_turn", "One moment.", '{"lines": []}'):
+        got = llm.chat(role, said, form)
+        plain = llm.chat(role, said)
+    out.that(got == '{"lines": []}' and plain == got, "the last thing it wrote is the answer", got)
+    out.that(all(w["max_tokens"] >= 4000 for w in sent),
+             "it has room to think as well as to answer", str(sent[0]["max_tokens"]))
+    out.that([w["output_config"].get("effort") for w in sent] == ["low", "low"]
+             and "format" not in sent[1]["output_config"],
+             "how hard it thinks is said each time, and a form only when there is one")
+
+    def objects(part: Any) -> list[dict]:
+        if isinstance(part, list):
+            return [o for x in part for o in objects(x)]
+        if not isinstance(part, dict):
+            return []
+        return [part] * (part.get("type") == "object") + [
+            o for x in part.values() for o in objects(x)]
+    shape = sent[0]["output_config"]["format"]["schema"]
+    out.that(len(objects(shape)) == 2 and all(
+        o.get("additionalProperties") is False for o in objects(shape))
+        and "'maxItems'" not in str(shape) and "maxItems" in str(form),
+        "the form has nothing the service turns away", str(shape))
+    out.that(not any({"temperature", "thinking", "seed"} & set(w) for w in sent),
+             "and nothing it refuses is sent beside it", str(sorted(sent[0])))
+    out.that(llm.USED[before:] == [("zz", 11, 7)] * 2, "what each call used is kept")
+    ended = {}
+    for stop in ("refusal", "max_tokens", "schema_enforcement_failed"):
+        with answers(stop, '{"lines": [{"who": "A"'):
+            try:
+                ended[stop] = llm.chat(role, said, form)
+            except llm.NoModel as exc:
+                ended[stop] = type(exc).__name__
+    out.that(set(ended.values()) == {"NoModel"} and len(llm.USED) == before + 5,
+             "half an answer is no answer, and is counted as paid for", str(ended))
+    del llm.USED[before:]
+
+
 def a_foe_starts_on_its_mount(out: Result) -> None:
     """`rides`: in the mount's space, on the rider's count, in a turn of its own. #2392."""
     import copy
@@ -210623,6 +210688,10 @@ DRIVERS = {
         foes_notice_a_fight_by_the_books_numbers,
         "a foe in another room comes when it sees the party or hears the fight, by the "
         "book's numbers (#2297)",
+    ),
+    "hosted_model": (
+        a_hosted_model_is_asked_in_a_way_it_answers,
+        "a hosted model has room to think, a form it accepts, and no half answers (#2397)",
     ),
     "starts_mounted": (
         a_foe_starts_on_its_mount,
