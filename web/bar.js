@@ -195,7 +195,7 @@ export function drawBar(host, options) {
   host.classList.toggle("busy", Boolean(busy));
   if (choices) {
     const row = div("bar-choices");
-    row.appendChild(div("bar-prompt", choices.prompt));
+    if (choices.prompt) row.appendChild(div("bar-prompt", choices.prompt));
     for (const a of choices.answers) {
       const b = document.createElement("button");
       b.type = "button";

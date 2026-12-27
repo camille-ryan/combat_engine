@@ -107717,7 +107717,7 @@ def two_weapons_are_told_apart(out: Result) -> None:
             odds = [p.hit_chance(world, actor, t, action.branch, weapon=action.weapon) or 0
                     for t in action.targets]
             deals = sum(expected_vs(world, actor, ref, t, arm=arm) for t in action.targets)
-            if (f" with the {word} -> " not in said.label or said.weapon != word
+            if (f" the {word} -> " not in said.label or said.weapon != word
                     or said.forecast.hit_chance != round(sum(odds) / len(odds), 3)
                     or said.forecast.expected_damage != round(deals, 1)):
                 wrong.append((said.label, said.forecast.summary, odds, deals))
@@ -165588,6 +165588,89 @@ def a_card_claims_only_what_the_engine_does(out: Result) -> None:
     out.that(not bad, "and a door's gives the numbers that are rolled against", str(bad))
 
 
+def a_stab_and_a_throw_read_apart(out: Result) -> None:
+    """ "Melee or Ranged weapon": the half used from afar draws an opportunity attack and the
+    one up close does not. Every button says which it is, and which one costs. #2338."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Gear, Ident, Position, Powers, Side, Team
+    from combat_engine.engine.events import OpportunityWindow
+
+    def pose(near: bool) -> tuple[Any, int, int]:
+        session = Session.create(seed=3, level=1, pcs=["rogue"] * 4)
+        while session.gate.busy:
+            session.answer(0)
+        world, me = session.world, session.current
+        assert me is not None
+        teams = {e: side.team for e, side in world.each(Side)}
+        foe = next(e for e, team in teams.items() if team is Team.ENEMY)
+        # Everybody else out of the way, so that one foe is all there is to provoke.
+        for n, (eid, _) in enumerate(list(world.each(Ident))):
+            if eid in teams and world.get(eid, Position) is not None:
+                world.need(eid, Position).square = (n, 11)
+        world.need(me, Position).square = (4, 4)
+        world.need(foe, Position).square = (5, 4) if near else (8, 4)
+        gear = world.need(me, Gear)
+        gear.stowed.clear()
+        gear.weapons[:] = [w for w in gear.weapons if w.thrown and w.group == "light blade"][:1]
+        world.need(me, Powers).known.append("p7396")
+        return session, me, foe
+
+    session, me, foe = pose(near=True)
+    at = session.wire.id(foe)
+    word = session.world.need(me, Gear).weapons[0].slug.replace("-", " ")
+    whole = render.state(session)
+    pairs = list(zip(session.options(), whole.options, strict=True))
+    mine = [(a, o) for a, o in pairs if a.ref == "p7396" and o.targets == [at]]
+    ways = {o.way: o for _, o in mine}
+    out.that(set(ways) == {"melee", "throw"} and len(mine) == 2, "beside a foe there are both",
+             str([o.label for _, o in mine]))
+    out.that(f"stab with the {word}" in ways["melee"].label
+             and f"throw the {word}" in ways["throw"].label,
+             "each says what it does", str([o.label for _, o in mine]))
+    out.that(not ways["melee"].notes and any("opportunity attack" in n
+             for n in ways["throw"].notes), "only the throw warns of the free attack",
+             str([o.notes for _, o in mine]))
+    roster = {r: p for r, p in zip(session.roster_refs(), whole.roster, strict=True)}
+    out.that(roster["p7396"].two_ways and not roster["mba"].two_ways
+             and not roster["rba"].two_ways, "and the page is told there are two ways")
+    plain = {a.ref: o for a, o in pairs if a.ref in ("mba", "rba") and o.targets == [at]}
+    out.that(plain["mba"].way == "melee" and not plain["mba"].notes
+             and plain["rba"].way == "throw" and bool(plain["rba"].notes)
+             and f"throw the {word}" in plain["rba"].label,
+             "so do the two basic attacks", str(plain))
+
+    for i, (a, o) in enumerate(pairs):
+        if a.ref != "p7396" or o.targets != [at]:
+            continue
+        other, _, _ = pose(near=True)
+        before = len(other.world.bus.log)
+        other.act(i)
+        while other.gate.busy:
+            other.answer(0)
+        drew = any(isinstance(e, OpportunityWindow) and e.provoker == me and e.actor == foe
+                   for e in list(other.world.bus.log)[before:])
+        out.that(drew == bool(o.notes), f"what the {o.way} says of it is what happens",
+                 f"{drew} {o.notes}")
+
+    clicked, _, _ = pose(near=True)
+    before = len(clicked.world.bus.log)
+    clicked.aim(clicked.roster_refs().index("p7396"), (5, 4))
+    while clicked.gate.busy:
+        clicked.answer(0)
+    seen = list(clicked.world.bus.log)[before:]
+    out.that(any(e.kind == "PowerUsed" and getattr(e, "power", "") == "p7396" for e in seen)
+             and not any(isinstance(e, OpportunityWindow) and e.provoker == me for e in seen),
+             "a click on somebody in reach is the stab")
+
+    session, me, foe = pose(near=False)
+    far = [o for a, o in zip(session.options(), render.state(session).options, strict=True)
+           if a.ref == "p7396" and o.targets == [session.wire.id(foe)]]
+    out.that([o.way for o in far] == ["throw"] and not far[0].notes,
+             "at range there is the throw alone, and nobody to provoke",
+             str([(o.label, o.notes) for o in far]))
+
+
 def a_mini_changes_hands_when_the_weapon_does(out: Result) -> None:
     """The page is told of a new mini with the event that changed it, for each way a weapon
     leaves a hand or comes into one, and is told of nobody else's. #2330."""
@@ -208822,6 +208905,10 @@ DRIVERS = {
     "mini_hands": (
         a_mini_changes_hands_when_the_weapon_does,
         "a mini changes at the moment a weapon is drawn, dropped or put away (#2330)",
+    ),
+    "stab_or_throw": (
+        a_stab_and_a_throw_read_apart,
+        "a button says stab or throw, and warns of the free attack one draws (#2338)",
     ),
     "terms_true": (
         a_card_claims_only_what_the_engine_does,

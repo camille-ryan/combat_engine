@@ -41,6 +41,8 @@ from combat_engine.engine.dsl import (
     area_of,
     candidates,
     keywords_of,
+    provokes_for,
+    reach_of,
     unmet_requirement,
 )
 from combat_engine.engine.durations import When
@@ -690,6 +692,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
                     source=action.source or None)
         )
 
+    way, doing = _way(session, action, p, actor)
     return dto.OptionDTO(
         index=index,
         kind=action.kind,
@@ -699,6 +702,8 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         dest=action.dest,
         origin=action.origin,
         weapon=_weapon_word(session, actor, action.weapon) if action.weapon and actor else "",
+        way=way,
+        doing=doing,
         affected=affected,
         path=list(action.path),
         forecast=_forecast(session, action, p),
@@ -721,9 +726,11 @@ def _notes(session: Session, action: Action, p) -> list[str]:  # noqa: ANN001
     """
     from combat_engine.engine.query import adjacent, alive
 
-    if p is None or not p.provokes:
-        return []
     actor = session.current
+    # Of the half this option uses: a stab does not provoke and a throw does. #2338.
+    if p is None or actor is None or not provokes_for(
+            session.world, actor, p, action.branch, action.augment):
+        return []
     close = [
         e
         for e in session.world.entities
@@ -736,6 +743,35 @@ def _notes(session: Session, action: Action, p) -> list[str]:  # noqa: ANN001
         return []
     who = ", ".join(session.wire.label(e) for e in close)
     return [f"provokes an opportunity attack from {who}"]
+
+
+def two_ways(world: World, actor: int, p) -> bool:  # noqa: ANN001
+    """Whether this can be used up close and from afar, by this creature."""
+    kinds = {reach_of(world, actor, p, b).kind for b in p.branches}
+    return {"melee", "ranged"} <= kinds
+
+
+def _way(session: Session, action: Action, p, actor: int | None) -> tuple[str, str]:  # noqa: ANN001
+    """How an attack on somebody is made, as one word and as a button says it. #2338."""
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.types import Keyword
+
+    if p is None or actor is None or action.kind != "power" or not p.is_attack_at(action.augment):
+        return "", ""
+    kind = reach_of(session.world, actor, p, action.branch, action.augment).kind
+    if kind not in ("melee", "ranged"):
+        return "", ""
+    gear = session.world.get(actor, Gear)
+    arm = None
+    if gear is not None and Keyword.WEAPON in p.keywords:
+        arm = next((w for w in gear.weapons if w.ref == action.weapon), None) or (
+            gear.main if kind == "melee" else gear.aimed)
+    if arm is None:
+        return kind, "from up close" if kind == "melee" else "from afar"
+    word = _weapon_word(session, actor, arm.ref)
+    if kind == "melee":
+        return kind, f"{'stab' if arm.group in ('light blade', 'spear') else 'hit'} with the {word}"
+    return ("shoot", f"shoot the {word}") if arm.ranged else ("throw", f"throw the {word}")
 
 
 def _weapon_word(session: Session, actor: int, ref: str) -> str:
@@ -876,8 +912,10 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
     wire = session.wire
     if action.kind == "power":
         name = wire.power(action.ref)
-        if action.weapon:
-            name += f" with the {_weapon_word(session, actor, action.weapon)}"
+        way, doing = _way(session, action, p, actor)
+        # Said where it could have been done another way, or is not what one would think.
+        if doing and (action.weapon or way == "throw" or two_ways(session.world, actor, p)):
+            name += f", {doing}"
         who = ", ".join(_name(session, t) for t in action.targets)
         if action.origin is not None:
             spot = f"at {tuple(action.origin)}"
@@ -1147,6 +1185,7 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 ),
                 footprints=_footprints(world, actor, p, aims_at),
                 aimed=[],
+                two_ways=two_ways(world, actor, p),
                 option_index=indices[0] if indices else None,
                 option_indices=indices,
                 option_label=" or ".join(

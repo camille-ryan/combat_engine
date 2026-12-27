@@ -4924,6 +4924,7 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
                "End turn on the bar ends it", f"still {who}")
     _check_bar_unnamed(page, check, state)
     _check_weapons(page, check, served)
+    _check_stab(page, check, served)
     _check_second_move(page, check, served)
     _check_two_prices(page, check, served)
     _check_changes_sides(page, check, served)
@@ -4951,9 +4952,12 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
             by_foe: dict[tuple, list[dict]] = {}
             for o in state["options"]:
                 if o["weapon"] and len(o["targets"]) == 1:
-                    name = o["label"].split(" with the ")[0]
+                    name = re.split(", (?:throw|shoot|stab|hit) ", o["label"])[0]
                     by_foe.setdefault((name, o["targets"][0]), []).append(o)
-            both = {k: v for k, v in by_foe.items() if len(v) == 2}
+            # Beside a foe a click is the stab, and the others are asked for by name. #2338.
+            near = {(re.split(", (?:throw|shoot|stab|hit) ", o["label"])[0], t)
+                    for o in state["options"] if o["way"] == "melee" for t in o["targets"]}
+            both = {k: v for k, v in by_foe.items() if len(v) == 2 and k not in near}
             if both:
                 break
         where = "3D table" if table else "flat board"
@@ -4977,11 +4981,11 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
             page.locator("#actions .option", has_text=name).first.click()
             page.locator(f'#board .token[data-actor="{foe}"]').click(force=True)
             asked, answers = page.locator("#actions .pending-prompt"), page.locator(
-                "#actions .pending-prompt ~ .option", has_text=" with the ")
+                "#actions .pending-prompt ~ .option", has_text=" the ")
         came = _became(page, lambda: asked.count() == 1 and answers.count() == 2)
         said = answers.all_inner_texts()
         check.that(came and asked.inner_text() == "Which weapon?"
-                   and all(any(f"with the {o['weapon']}" in s and o["forecast"]["summary"] in s
+                   and all(any(f"{o['doing']} -> " in s and o["forecast"]["summary"] in s
                                for s in said) for o in ways),
                    f"two weapons are two answers on the {where}, each with its odds",
                    f"{name} {said}")
@@ -4997,6 +5001,140 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
     page.fill("#party", "")
     page.fill("#level", "1")
     page.locator("#tabletop").set_checked(True)
+
+
+#: A level 5 rogue beside two foes, with an attack that stabs, throws or shoots.
+STAB_SEED = 32
+
+
+def _check_stab(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """Beside a foe a click stabs. The throw is its own button, which says that it draws a
+    free attack; and a foe out of reach is not thrown at without that being said. #2338."""
+    page.fill("#party", ", ".join(["Rogue"] * 4))
+    page.fill("#level", "5")
+    page.locator("#tabletop").set_checked(True)
+    _set_freeform(page, False)
+    choices = page.locator("#bar .bar-choice")
+
+    def begin() -> tuple[dict, dict, str, str]:
+        _restart(page, STAB_SEED, served)
+        state = served[-1]
+        power = next(p for p in state["roster"] if p["two_ways"] and p["available"])
+        ways = [state["options"][i] for i in power["option_indices"]]
+        near = next(o["targets"][0] for o in ways if o["way"] == "melee")
+        close = {t for o in ways if o["way"] == "melee" for t in o["targets"]}
+        far = next(t for o in ways for t in o["targets"] if t not in close)
+        # The icon is there before the page has taken the new fight in, and does nothing yet.
+        _became(page, lambda: page.evaluate("""(name) => {
+            const icon = [...document.querySelectorAll('#bar .bar-icon')]
+                .find((e) => e.getAttribute('aria-label') === name);
+            if (icon?.classList.contains('picked')) return true;
+            if (icon?.getAttribute('aria-disabled') === 'false') icon.click();
+            return false;
+        }""", power["name"]))
+        return state, power, near, far
+
+    def click(state: dict, who: str) -> None:
+        spots = {f"{x},{y}" for a in state["actors"] if a["id"] == who for x, y in a["squares"]}
+        spot = _point_until(page, spots)
+        if spot:
+            page.mouse.click(spot[0], spot[1])
+
+    def used(sent: list[dict], state: dict) -> list[dict]:
+        """The options that were really taken, whichever way they were asked for."""
+        return [state["options"][b["action_index"]] for b in sent if "action_index" in b]
+
+    sent: list[dict] = []
+
+    def note(request) -> None:  # noqa: ANN001
+        if request.method == "POST" and request.url.endswith(("/aim", "/act")):
+            sent.append(request.post_data_json)
+
+    page.on("request", note)
+    try:
+        state, power, near, far = begin()
+        ways = [state["options"][i] for i in power["option_indices"]]
+        _became(page, lambda: choices.count() > 0)
+        said = choices.all_inner_texts()
+        doing = {o["doing"] for o in ways if o["way"] != "melee"}
+        check.that(len(said) == len(doing) and all(
+            any(s.lower().startswith(d) and "opportunity attack" in s for s in said)
+            for d in doing), "the throw and the shot each have a button that says what it costs",
+            str(said))
+        log = page.locator("#log .narration")
+        seen = log.count()
+        click(state, near)
+        _became(page, lambda: any(power["name"] in t for t in log.all_inner_texts()[seen:]), 15000)
+        new = log.all_inner_texts()[seen:]
+        check.that(len(sent) == 1 and "square" in sent[0] and any(power["name"] in t for t in new)
+                   and not any("opportunity attack" in t for t in new),
+                   "a click on a foe in reach attacks at once, and draws nothing",
+                   f"{sent} {new}")
+
+        sent.clear()
+        state, power, near, far = begin()
+        _became(page, lambda: choices.count() > 0)
+        throw = choices.filter(has_text="Throw").first
+        throw.click()
+        hint = page.locator("#aim-hint")
+        check.that(_became(page, lambda: "throw the" in hint.inner_text()
+                           and "opportunity attack" in hint.inner_text()) and not sent,
+                   "asking for the throw says so, and costs nothing yet", hint.inner_text())
+        click(state, near)
+        _became(page, lambda: bool(sent), 5000)
+        took = used(sent, state)
+        check.that(len(took) == 1 and took[0]["way"] == "throw" and near in took[0]["targets"],
+                   "and then a click throws", f"{sent} {[o['label'] for o in took]}")
+
+        sent.clear()
+        state, power, near, far = begin()
+        click(state, far)
+        _became(page, lambda: page.locator("#bar .bar-prompt").count() > 0)
+        said = choices.all_inner_texts()
+        check.that(bool(said) and not sent and all("opportunity attack" in s for s in said),
+                   "a foe out of reach is not thrown at before the cost is said",
+                   f"{said} {sent}")
+
+        # The same with nothing to shoot, so that there is one way and nothing to choose.
+        def disarm(route) -> None:  # noqa: ANN001
+            answer = route.fetch()
+            now = answer.json()
+            for p in now.get("roster") or []:
+                p["option_indices"] = [i for i in p["option_indices"]
+                                       if now["options"][i]["way"] != "shoot"]
+            route.fulfill(response=answer, json=now)
+
+        page.route("**/api/encounter", disarm)
+        state, power, near, far = begin()
+        click(state, far)
+        _became(page, lambda: page.locator("#bar .bar-prompt").count() > 0)
+        said = choices.all_inner_texts()
+        check.that(len(said) == 1 and "throw the" in said[0] and "opportunity attack" in said[0]
+                   and not sent, "nor with only one weapon to throw", f"{said} {sent}")
+        page.unroute("**/api/encounter")
+
+        # The flat board has no bar to put the button on.
+        page.locator("#tabletop").set_checked(False)
+        _set_freeform(page, True)
+        _restart(page, STAB_SEED, served)
+        page.locator("#actions .option", has_text=power["name"]).first.click()
+        others = page.locator("#actions .other-way")
+        _became(page, lambda: others.count() > 0)
+        said = others.all_inner_texts()
+        if said:
+            others.filter(has_text="Throw").first.click()
+            page.locator(f'#board .token[data-actor="{near}"]').click(force=True)
+            _became(page, lambda: bool(sent), 5000)
+        took = used(sent, state)
+        check.that(all("opportunity attack" in s for s in said)
+                   and [o["way"] for o in took] == ["throw"],
+                   "the throw can be asked for on the flat board too", f"{said} {sent}")
+    finally:
+        page.remove_listener("request", note)
+        _set_freeform(page, False)
+        page.locator("#tabletop").set_checked(True)
+        page.fill("#party", "")
+        page.fill("#level", "1")
 
 
 def _check_shown(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001

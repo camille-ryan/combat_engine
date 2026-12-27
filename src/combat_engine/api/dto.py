@@ -188,6 +188,8 @@ class PowerDTO(BaseModel):
     shows: list[Square] = Field(default_factory=list)
     footprints: dict[str, list[Square]] = Field(default_factory=dict)
     aimed: list[int] = Field(default_factory=list)
+    #: True when it is made up close or from afar, whichever its user likes. #2338.
+    two_ways: bool = False
     option_index: int | None = None
     option_indices: list[int] = Field(default_factory=list)
     option_label: str | None = None
@@ -309,6 +311,10 @@ class OptionDTO(BaseModel):
     origin: Square | None = None
     #: The weapon it is shot or thrown with, where the hero holds two that could.
     weapon: str = ""
+    #: How an attack on somebody is made: `melee`, `throw`, `shoot`, or `ranged` for one
+    #: with no weapon. `doing` is the same in words: "throw the dagger". #2338.
+    way: str = ""
+    doing: str = ""
     affected: list[Square] = Field(default_factory=list)
     path: list[Square] = Field(default_factory=list)
     forecast: ForecastDTO | None = None
