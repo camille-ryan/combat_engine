@@ -1485,10 +1485,20 @@ function maybeCommit() {
   // snapshot waits for the stream to reach the seq it was taken at.
   const behind = anim.stepMs() > 0 && animatedThrough < (pendingState.seq ?? 0);
   if (behind) {
-    if (catchUp === null) catchUp = setTimeout(force, CATCH_UP_MS);
+    if (catchUp === null) waitFor(lastSeq);
     return;
   }
   force();
+}
+
+/** Give the events that long again, for as long as more of them come. The first of a stream
+ *  may take longer: the server has the whole fight to tell. */
+function waitFor(had, more = 6) {
+  catchUp = setTimeout(() => {
+    if (lastSeq > had) waitFor(lastSeq);
+    else if (lastSeq < 0 && more) waitFor(had, more - 1);
+    else force();
+  }, CATCH_UP_MS);
 }
 
 function force() {
@@ -1520,6 +1530,8 @@ function takeBoard() {
   if (!same) aiming = null;
   state = pendingState;
   pendingState = null;
+  // What this board already shows is not acted out on top of it, however late it is told.
+  animatedThrough = Math.max(animatedThrough, state.seq ?? 0);
   render();
 }
 
@@ -1877,31 +1889,51 @@ async function readGroups() {
   syncConfig();
 }
 
-/** Open one encounter — a standalone fight, or one leg of a day. */
-async function openEncounter(encounterId) {
-  say("Loading the encounter…");
-  const mine = ++starts;
-  try {
-    const fresh = await getJSON(`/api/encounter/${encounterId}`);
-    if (mine !== starts) return;
-    state = fresh;
-  } catch (e) {
-    if (mine !== starts) return;
-    say(`Could not read the encounter: ${e.message}`, "bad");
-    return;
-  }
+/**
+ * Show a fight whose board stands at `now`. The server has already played the turns before
+ * the player's, so a new fight is shown as it began, the log acts those turns out, and `now`
+ * takes the board when they are done. One that was opened before is shown as it stands, and
+ * so is any fight when nothing is acted out. #2384.
+ */
+async function show(now, mine) {
+  const first = anim.stepMs() > 0 ? await postJSON(`/api/encounter/${now.id}/open`) : now;
+  if (mine !== starts) return;
+  state = first.seq < now.seq ? first : now;
   lastSeq = -1;
   lastNarration = lastTold = -1;
   shownRound = null;
   held = [];
-  // Everything already in the log happened before the player was looking.
+  pendingState = null;
+  // Everything up to this board happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one
   // step at a time, before it will accept a click.
   animatedThrough = state.seq ?? -1;
   clear(el.log);
   render();
   say("");
+  if (state !== now) {
+    // A table that came in the middle of a turn would drop the rest of it.
+    await stageReady;
+    if (mine !== starts) return;
+  }
   connect();
+  if (state === now) return;
+  skipButton.hidden = false;
+  commit(now);
+}
+
+/** Open one encounter — a standalone fight, or one leg of a day. */
+async function openEncounter(encounterId) {
+  say("Loading the encounter…");
+  const mine = ++starts;
+  try {
+    const now = await getJSON(`/api/encounter/${encounterId}`);
+    if (mine !== starts) return;
+    await show(now, mine);
+  } catch (e) {
+    if (mine !== starts) return;
+    say(`Could not read the encounter: ${e.message}`, "bad");
+  }
 }
 
 /** A fight that belongs to a story: which one, and the way back to it. #2161. */
@@ -2036,24 +2068,11 @@ async function start(again = null) {
   try {
     const fresh = await postJSON("/api/encounter", { ...encounterBody(), ...again });
     if (mine !== starts) return;
-    state = fresh;
+    await show(fresh, mine);
   } catch (e) {
     if (mine !== starts) return;
     say(`Could not start an encounter: ${e.message}`, "bad");
-    return;
   }
-  lastSeq = -1;
-  lastNarration = lastTold = -1;
-  shownRound = null;
-  held = [];
-  // Everything already in the log happened before the player was looking.
-  // Without this the page opens by replaying the whole fight so far, one
-  // step at a time, before it will accept a click.
-  animatedThrough = state.seq ?? -1;
-  clear(el.log);
-  render();
-  say("");
-  connect();
 }
 
 // ----------------------------------------------------------------- settings
@@ -2242,7 +2261,7 @@ el.board.addEventListener("mouseleave", () => point(null));
 //: One at a time, so the last look picked is the one kept.
 let sending = Promise.resolve();
 
-createStage({
+const stageReady = createStage({
   onLook(actor) {
     if (!actor.looks) return; // not a saved hero: this browser keeps it
     const [url, body] = [`/api/encounter/${state.id}/looks`, { actor_id: actor.id, looks: actor.looks }];

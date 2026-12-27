@@ -273,7 +273,7 @@ class Seat:
     def __init__(self, story: Story) -> None:
         self.story = story
         self.fight: StoryFight | None = None
-        self._shown = False
+        self._shown = self._begun = False
         #: The adventure's own names for its creatures.
         self.names: dict[int, str] = {}
         #: The round the player was last asked whether the others run.
@@ -314,7 +314,7 @@ class Seat:
                 _ways_out, self.fight, scene, party, campaign.party.sheets)
         for slot, eid in enumerate(party):
             self.fight.wire.call(eid, campaign.persona(slot).name)
-        self._shown, self.names = False, {}
+        self._shown, self._begun, self.names = False, False, {}
         return Hands(self.fight, self)
 
     def called(self, eid: int, name: str) -> None:
@@ -378,6 +378,10 @@ class Seat:
         fight = self.fight
         if fight is None:
             return ""
+        if not self._begun:
+            # Nobody has moved. The page plays the turns before the player's from here. #2384.
+            self._begun = True
+            fight.look()
         fight.stuck = why
         how, fight.runs = fight.runs, ""
         if how and why:

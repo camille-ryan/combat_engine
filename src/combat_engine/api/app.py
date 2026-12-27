@@ -127,6 +127,13 @@ def _session(encounter_id: str) -> Session:
     return found
 
 
+def _moving(encounter_id: str) -> Session:
+    """The fight the player is about to do something in. Its beginning is over. #2384."""
+    session = _session(encounter_id)
+    session.opening = None
+    return session
+
+
 @app.get("/api/health")
 async def health() -> dict[str, bool | str]:
     return {"ok": True, "names": names_enabled()}
@@ -189,6 +196,16 @@ def read_encounter(encounter_id: str) -> dto.EncounterStateDTO:
     return render.state(session)
 
 
+@app.post("/api/encounter/{encounter_id}/open")
+def open_encounter(encounter_id: str) -> dto.EncounterStateDTO:
+    """The board to show first: as the fight began, the first time it is asked for, and
+    after that as it stands. #2384."""
+    session = _session(encounter_id)
+    session.settled()
+    opening, session.opening = session.opening, None
+    return opening or render.state(session)
+
+
 # Declared `def`, not `async def`, and deliberately. Everything below this
 # line runs a slice of the fight, which is ordinary blocking Python --
 # `async def` would run it *on* the event loop, and while it ran the event
@@ -197,7 +214,7 @@ def read_encounter(encounter_id: str) -> dto.EncounterStateDTO:
 # FastAPI gives a plain `def` a worker thread, which is what this wants.
 @app.post("/api/encounter/{encounter_id}/act")
 def act(encounter_id: str, body: ActRequest) -> dto.EncounterStateDTO:
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     if not session.awaiting:
         raise HTTPException(409, "not waiting for a decision")
     try:
@@ -228,7 +245,7 @@ def dress(encounter_id: str, body: NewLooks) -> dict[str, bool]:
 @app.post("/api/encounter/{encounter_id}/decide")
 def decide(encounter_id: str, body: DecideRequest) -> dto.EncounterStateDTO:
     """Answer a question a power asked while it was resolving."""
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     if session.gate.question is None:
         raise HTTPException(409, "nothing to decide")
     session.answer(body.answer_index)
@@ -245,7 +262,7 @@ def aim(encounter_id: str, body: AimRequest) -> dto.EncounterStateDTO:
     one of those options and takes it, rather than being a preview: the two
     modes differ in what a player is shown, never in what the engine accepts.
     """
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     if not session.awaiting:
         raise HTTPException(409, "not waiting for a decision")
     square = tuple(body.square)
@@ -261,7 +278,7 @@ def aim(encounter_id: str, body: AimRequest) -> dto.EncounterStateDTO:
 
 @app.post("/api/encounter/{encounter_id}/end")
 def end_turn(encounter_id: str) -> dto.EncounterStateDTO:
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     session.end_turn()
     return render.state(session)
 
@@ -275,7 +292,7 @@ class Running(BaseModel):
 @app.post("/api/encounter/{encounter_id}/run")
 def run_away(encounter_id: str, body: Running) -> dto.EncounterStateDTO:
     """The party runs from a story's fight. #2245."""
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     if not isinstance(session, StoryFight):
         raise HTTPException(409, "Only a story's fight can be run from.")
     try:
