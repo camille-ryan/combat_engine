@@ -82,6 +82,7 @@ from . import (
     bands_of,
     cure,
     field_encounter,
+    friends,
     gloss,
     harvest,
     hearsay,
@@ -675,6 +676,7 @@ def _fight(
         stated_size=module.party_size,
         pitch=pitch,
     )
+    friends.same_as_before(campaign, scene, dressed)
     if pitch != 1.0 and not scene.xp:
         for line in (tension.says(campaign.record, fight=True),
                      tension.why(campaign.record, rested=rested)):
@@ -879,6 +881,7 @@ def _fight(
     dressed.ally_flavours = [a[1] for a in apart]
     dressed.ally_names = [a[2] for a in apart]
     step.allies = field_allies(world, dressed, helpers, plan)
+    friends.as_they_were(campaign, scene, world, helpers)
     if len(step.allies) < len(dressed.allies):
         step.say(
             f"Only {len(step.allies)} of {len(dressed.allies)} allies "
@@ -1256,6 +1259,8 @@ def _fight(
         stood = field_allies(world, Dressed(
             allies=[a[0] for a in them], ally_flavours=[a[1] for a in them],
             ally_names=[a[2] for a in them]), helpers, plan)
+        friends.as_they_were(campaign, scene, world, {
+            eid: name for eid, name in helpers.items() if eid not in before})
         for eid in helpers.keys() - before:
             if seat is not None:
                 seat.called(eid, name)
@@ -1544,11 +1549,14 @@ def _fight(
     step.lost_allies = [name for eid, name in helpers.items()
                         if not alive(world, eid) or eid in swayed]
     if scene.allies:
+        friends.remember(campaign, world, helpers, swayed)
         campaign.beside[scene.id] = dict(Counter(
             name for eid, name in helpers.items()
             if alive(world, eid) and eid not in swayed)
             # Nobody called, so nothing happened to them.
             + Counter({name: len(them) for name, them in waiting_for.items()}))
+        for name in helpers.values():
+            campaign.beside[scene.id].setdefault(name, 0)
         step.uncalled = sorted(waiting_for)
     lived = {part.name for eid in quitting.left if alive(world, eid)
              and (part := world.get(eid, Part)) is not None}
@@ -3628,6 +3636,9 @@ def still_beside(campaign: Campaign, scene: Scene) -> tuple[FoeSpec, ...]:
         if one.lived:
             left = campaign.beside.get(one.lived, {}).get(one.name, 0)
             one = replace(one, count=min(one.count, left))
+        if one.name in (been := campaign.beside.get(scene.id, {})):
+            # This fight again, with whoever is left of them. #2304.
+            one = replace(one, count=min(one.count, been[one.name]))
         if one.count:
             out.append(one)
     return tuple(out)
@@ -5675,6 +5686,7 @@ def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
         for sheet in campaign.party.sheets:
             sheet.withheld[POOR_SLEEP] = cost
     campaign.party.rest(extended=night)
+    friends.rest(campaign, night=night)
     if night:
         they_sleep_too(campaign)
         campaign.encounters = 0
@@ -6206,6 +6218,7 @@ def step(
         else:
             _out_of_the_cold(campaign, scene, made)
             campaign.party.rest(extended=scene.extended and not refused)
+            friends.rest(campaign, night=scene.extended and not refused)
         if denied:
             pass
         elif refused:

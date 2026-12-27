@@ -407,6 +407,8 @@ class Campaign:
     #: Who fought beside the party and lived, by fight: the page's name, and
     #: how many. The last time it was fought is the one that counts. #2017.
     beside: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: How the last fight left each of them, by name. `friends.py`. #2304.
+    worn: dict[str, list[dict]] = field(default_factory=dict)
     #: Languages somebody has for a day by a ritual: `rests` then, and who. #1761.
     glossed: dict[str, list] = field(default_factory=dict)
     #: Who ran from which fight, by scene id: the page's name, and the hit
@@ -674,6 +676,7 @@ def to_dict(campaign: Campaign) -> dict:
         "fired": list(campaign.fired),
         "cleared": {k: dict(v) for k, v in campaign.cleared.items()},
         "beside": {k: dict(v) for k, v in campaign.beside.items()},
+        "worn": copy.deepcopy(campaign.worn),
         "glossed": {k: list(v) for k, v in campaign.glossed.items()},
         "fled": {k: {n: list(hp) for n, hp in v.items()}
                  for k, v in campaign.fled.items()},
@@ -786,6 +789,7 @@ def from_dict(raw: dict) -> Campaign:
         },
         glossed={str(k): [int(v[0]), str(v[1])]
                  for k, v in (raw.get("glossed") or {}).items()},
+        worn=copy.deepcopy(raw.get("worn") or {}),
         beside={
             str(k): {str(n): int(c) for n, c in (v or {}).items()}
             for k, v in (raw.get("beside") or {}).items()

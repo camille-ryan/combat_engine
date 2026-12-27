@@ -146055,6 +146055,184 @@ def a_friend_comes_along_if_the_party_took_them(out: Result) -> None:
              "it has to be a flag or another scene, and none of it is for foes", "")
 
 
+def a_friend_keeps_their_wounds(out: Result) -> None:
+    """Who goes along comes to the next fight as the last one left them. #2304.
+
+    The page's friend has nine healing surges, which only matter if he is hurt between
+    two fights.
+    """
+    import json
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.components import Health, Ident, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Usage
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, save
+    from combat_engine.story.quits import Part
+
+    PAL = {"count": 1, "worth": False, "name": "the friend", "level": 3, "hp": 200,
+           "surges": 9, "rank": "standard", "role": "soldier"}
+
+    def fight(ident: str, exits: list[str], *allies: dict[str, Any]) -> dict[str, Any]:
+        return {"id": ident, "kind": "combat", "name": ident, "exits": exits, "xp": 100,
+                "allies": list(allies),
+                "foes": [{"count": 1, "role": "brute", "rank": "minion"}]}
+
+    def book(second: dict[str, Any], count: int = 1) -> Any:
+        one = {**PAL, "count": count}
+        return mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 4, "start": "first",
+             "scenes": [fight("first", ["last"], one),
+                        fight("last", ["camp"], {**one, **second}),
+                        {"id": "camp", "kind": "rest", "name": "C", "exits": [],
+                         "extended": True}]}, Path("<driver>"))
+
+    built = book({"lived": "first"})
+    State = dict[str, Any]
+
+    def fought(campaign: Any, hurt: tuple[int, int] | None = None, made_of: Any = built,
+               kill: bool = False) -> list[State]:
+        """Play the scene. How each friend stood when it began; then they get `hurt`."""
+        seen: list[State] = []
+        was, ended = Encounter.start, Encounter.finish
+
+        def pals(world: Any) -> list[int]:
+            return [e for e, p in world.each(Part) if p.name == "the friend"]
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if not seen:
+                for eid in pals(self.world):
+                    h, p = self.world.need(eid, Health), self.world.need(eid, Powers)
+                    seen.append({"ref": self.world.need(eid, Ident).ref, "hp": h.hp,
+                                 "surges": h.surges, "used": dict(p.used),
+                                 "known": list(p.known)})
+            return was(self, *a, **k)
+
+        def over(self: Any, *a: Any, **k: Any) -> Any:
+            got = ended(self, *a, **k)
+            for n, eid in enumerate(pals(self.world)):
+                h, p = self.world.need(eid, Health), self.world.need(eid, Powers)
+                if hurt:
+                    h.hp, h.surges = hurt[0] + n * 10, hurt[1]
+                    p.used = dict.fromkeys(p.known, 1)
+                if kill:
+                    h.hp, h.dies_at_zero = 0, True
+            return got
+        # The party takes five minutes after a fight by itself. Here it is asked for.
+        with patch.object(Encounter, "start", begun), patch.object(
+                Encounter, "finish", over), patch.object(run, "_breather"):
+            made = run.step(campaign, made_of, record=False)
+        assert made.outcome == "won", made.outcome
+        return seen
+
+    def after(hurt: tuple[int, int], *rests: bool, count: int = 1,
+              second: dict[str, Any] | None = None) -> list[State]:
+        made_of = book({"lived": "first"} if second is None else second, count)
+        campaign = run.begin(made_of, seed=3)
+        fought(campaign, hurt, made_of)
+        campaign = save.from_dict(json.loads(json.dumps(save.to_dict(campaign))))
+        for night in rests:
+            run._sleep(campaign, made_of, made_of.scenes["first"],
+                       run.Step(scene=made_of.scenes["first"]), night=night)
+        return fought(campaign, made_of=made_of)
+
+    def got(states: list[State]) -> list[tuple[int, int]]:
+        return [(s["hp"], s["surges"]) for s in states]
+
+    once = [r for r in after((70, 4))[0]["known"]
+            if (row := get(r)) is not None and row.usage is not Usage.DAILY]
+    straight = after((70, 4))
+    out.that(got(straight) == [(70, 4)] and once
+             and all(straight[0]["used"].get(r) for r in once),
+             "with no rest he is there as he was, over a save: hit points, surges and "
+             "what he had used up", f"{got(straight)} {straight[0]['used']} {once}")
+    short = after((70, 4), False)
+    out.that(got(short) == [(200, 1)] and not any(short[0]["used"].get(r) for r in once),
+             "a short rest gives his powers back, and a quarter for each surge",
+             f"{got(short)} {short[0]['used']}")
+    out.that(got(after((70, 1), False)) == [(120, 0)],
+             "and no more than he has surges for", "")
+    out.that(got(after((70, 1), True)) == [(200, 9)], "a night gives everything back", "")
+    out.that(got(after((-5, 0), False)) == [(1, 0)]
+             and got(after((-5, 0))) == [(1, 0)],
+             "one who was down is on his feet with 1 hit point", "")
+    out.that(got(after((70, 4), count=2)) == [(70, 4), (80, 4)],
+             "of two with one name, each has their own wounds", "")
+    out.that(got(after((70, 4), second={})) == [(200, 9)],
+             "one the page has not come from there is somebody fresh", "")
+
+    # -- the same creature ------------------------------------------------------
+    def pair(seed: int, second: dict[str, Any], night: bool) -> tuple[str, str]:
+        made_of = book(second)
+        campaign = run.begin(made_of, seed=seed)
+        first = fought(campaign, (70, 4), made_of)[0]["ref"]
+        campaign = save.from_dict(json.loads(json.dumps(save.to_dict(campaign))))
+        if night:
+            run._sleep(campaign, made_of, made_of.scenes["first"],
+                       run.Step(scene=made_of.scenes["first"]), night=True)
+        return first, fought(campaign, made_of=made_of)[0]["ref"]
+
+    fresh = [pair(n, {}, False) for n in range(1, 7)]
+    known = [pair(n, {"lived": "first"}, n % 2 == 0) for n in range(1, 7)]
+    out.that(any(a != b for a, b in fresh) and all(a == b for a, b in known),
+             "somebody drawn is drawn once: the same creature in the next fight, "
+             "after a night too", f"CONTROL, fresh each time: {fresh}; {known}")
+
+    # -- the same fight again ---------------------------------------------------
+    campaign = run.begin(built, seed=3)
+    fought(campaign, (70, 4))
+    campaign.scene = "first"
+    campaign.cleared.clear()
+    again = got(fought(campaign, kill=True))
+    campaign.scene = "first"
+    campaign.cleared.clear()
+    out.that(again == [(70, 4)] and not fought(campaign),
+             "in the same fight again he is still hurt, and once dead he stays dead",
+             f"{again}")
+
+    # -- one who has to be called ----------------------------------------------
+    from combat_engine.story import friends
+
+    later = fight("last", [], {**PAL, "lived": "first"}) | {
+        "foes": [{"count": 3, "role": "brute", "rank": "standard", "hp": 90}],
+        "obstacles": [{"what": "blow the horn", "action": "standard", "calls": {
+            "who": "the friend", "says": "He runs in."}}]}
+    horn = mod.parse({"id": "probe", "party_level": 3, "party_size": 4, "start": "first",
+                      "scenes": [fight("first", ["last"], PAL), later]}, Path("<driver>"))
+    campaign, came = run.begin(horn, seed=3), []
+    fought(campaign, (70, 4), horn)
+    put = friends.as_they_were
+
+    def told(camp: Any, scene: Any, world: Any, stood: dict[int, str]) -> None:
+        put(camp, scene, world, stood)
+        came.extend((world.need(e, Health).hp, world.need(e, Health).surges) for e in stood)
+    with patch.object(friends, "as_they_were", told), patch.object(run, "_breather"):
+        run.step(campaign, horn, record=False)
+    out.that(came == [(70, 4)], "one who has to be called comes as he was too", f"{came}")
+
+    # -- the five minutes after every fight ------------------------------------
+    campaign = run.begin(built, seed=3)
+    breathe = run._breather
+    fought(campaign, (70, 4))
+    breathe(campaign, built, run.Step(scene=built.scenes["first"]))
+    out.that([w["hp"] for w in campaign.worn["the friend"]] == [200],
+             "he heals in the five minutes the party takes after a fight", f"{campaign.worn}")
+
+    # -- a rest that is a scene -------------------------------------------------
+    campaign = run.begin(built, seed=3)
+    fought(campaign, (70, 1))
+    campaign.scene = "camp"
+    run.step(campaign, built, record=False)
+    campaign.scene = "last"
+    out.that(got(fought(campaign)) == [(200, 9)], "a rest on the page counts too", "")
+    old = save.to_dict(campaign)
+    del old["worn"]
+    out.that(save.from_dict(old).worn == {}, "a save from before this still loads", "")
+
+
 def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
     """`Scene` had `foes` and nothing on the other side. #961.
 
@@ -202997,6 +203175,10 @@ DRIVERS = {
     "called_in": (
         an_ally_comes_when_called,
         "a hero spends an action to call an ally in (#2017)",
+    ),
+    "friend_worn": (
+        a_friend_keeps_their_wounds,
+        "a friend who goes along keeps their wounds between fights (#2304)",
     ),
     "comes_along": (
         a_friend_comes_along_if_the_party_took_them,
