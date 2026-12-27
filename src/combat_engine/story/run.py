@@ -34,6 +34,7 @@ like it worked.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from collections import Counter
@@ -85,6 +86,7 @@ from . import (
     friends,
     gloss,
     harvest,
+    heard,
     hearsay,
     journey,
     line_up,
@@ -96,6 +98,7 @@ from . import (
     reached,
     sale,
     shop,
+    sight,
     tension,
     treasure,
     ways_through,
@@ -1779,6 +1782,13 @@ def speaker_picker(campaign: Campaign, scene: Scene) -> beat_mod.Picker:
     return pick
 
 
+def _what_they_are(campaign: Campaign) -> dict[str, str]:
+    """Every hero by name, and what they are: "a deva invoker"."""
+    return {campaign.persona(n).name or s.cls.title():
+            _a(f"{race_word(s.race)} {s.cls}".strip().lower())
+            for n, s in enumerate(campaign.party.sheets)}
+
+
 def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
     """The party as the beat loop sees them: who they are and who plays them.
 
@@ -1837,6 +1847,26 @@ def race_word(ref: str) -> str:
 
     got = localisation().get(ref) or {}
     return str(got.get("name", "")) if isinstance(got, dict) else ""
+
+
+def _a(word: str) -> str:
+    return f"{'an' if word[:1].lower() in 'aeiou' else 'a'} {word}" if word else ""
+
+
+@functools.cache
+def _sorts() -> tuple[str, ...]:
+    """Every class and ancestry a hero can have, one word each.
+
+    Not the ones that are plain words too, or creatures anybody may speak of.
+    """
+    every = {race_word(r).lower().strip("()").split()[-1] for r in chargen.RACES
+             if race_word(r)} | {str(c).lower() for c in chargen.CLASSES}
+    return tuple(sorted(w.strip("()") for w in every if w.strip("()") not in _PLAIN))
+
+
+_PLAIN = frozenset((
+    "assassin", "bugbear", "bullywug", "drow", "duergar", "gnoll", "goblin", "hobgoblin",
+    "human", "kapak", "kobold", "minotaur", "monk", "seeker", "shade", "vampire", "warden"))
 
 
 def sheet_line(sheet: Sheet, who: Persona) -> str:
@@ -2149,6 +2179,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
     # **Per scene, because the stream is keyed on the scene.** The runner
     # owns the draw; `beat.py` only scores the stake. See `speaker_picker`.
     speaks.pick = speaker_picker(campaign, scene)
+    speaks.sorts = _sorts()
     playing = beat_mod.play_scene(
         scene, table, actors_for(campaign),
         speaks,
@@ -2159,9 +2190,12 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         carried=carried,
         may_end=may_end,
         rests=_hears_rest(campaign, module, scene, step),
+        party=_what_they_are(campaign), met=(met := set(campaign.met)),
         # The one draw the beat loop makes -- who the DM turns to -- follows
         # the documented stream shape and so needs the campaign's seed.
     )
+    campaign.met = sorted(met)
+    _still_to_tell(scene, playing, step)
     # Back onto the campaign, so a `once` row stays rolled across a revisit
     # and across a save. `Playing` does not survive the scene.
     campaign.recalled = sorted(playing.asked)
@@ -2170,6 +2204,22 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
     step.played = playing
     if playing.leads_to:
         step.next_id = playing.leads_to
+
+
+def _still_to_tell(scene: Scene, playing: beat_mod.Playing, step: Step) -> None:
+    """Say what the scene's text had somebody tell and the talk never reached. #2353.
+
+    The page has them hear it, and later scenes count on that. Not once it has come to
+    blows: nobody explains then.
+    """
+    if any(r.affordance == beat_mod.START_FIGHT and (r.won or not r.rolled)
+           for b in playing.beats for r in b.rulings):
+        return
+    said = " ".join(b.reaction for b in playing.beats)
+    left = [x for who, x in scene.to_tell
+            if not beat_mod.has_told(said, sight.as_note(x, who))]
+    if left:
+        step.say("  Before you part: " + " ".join(left), "dm")
 
 
 def ground(world: World, scene: Scene) -> str:
@@ -2529,6 +2579,10 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     step.watch(run)
     meant: set[str] = set()
     people = actors_for(campaign)
+    options = _challenge_options(scene)
+    mine_slots = {a.slot for a in people if not a.played}
+    typed = (ask_human is not beat_mod.silent and not director.scripted
+             and any(not a.played for a in people))
     #: How many of `run.attempts` `tell` has already printed. #1146.
     shown = 0
     #: The `Playing` the resolver was handed, so `tell` can read the note
@@ -2561,7 +2615,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         mine = {n for n, a in enumerate(people) if not a.played}
         helping = {i for a in run.attempts[beat_from:] for i, _ in a.helped}
         made = ch.resolve(run, tbl, intent.slot, chosen.skill,
-                          mine | helping | playing.trying)
+                          mine | helping | playing.trying, allow=not intent.played)
         step.watch(run)
         # **The fact comes off the challenge, once.** `scene.means` is the
         # printed sentence for that result, and a fact does not become true
@@ -2607,6 +2661,55 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
                              total=made.total, dc=made.dc,
                              success=made.success) if made.rolled else None,
             won=made.success, fact=fact)
+
+    def way(slot: int) -> Any:
+        """What this companion tries, for `Playing.way`."""
+        led = next((a.skill for a in reversed(run.attempts)
+                    if a.slot in mine_slots), "")
+        skill = ch.way(run, table, slot, led, {a.slot for a in people if a.played})
+        return next((o for o in options if o.id == skill), None)
+
+    def takes(intent: Any, wanted: str) -> tuple[Any, str]:
+        """What a player's line comes to, for `Playing.takes`. #2365.
+
+        A skill called by name is that skill, whatever the matcher made of it.
+        """
+        named = heard.skill_named(intent.doing or intent.speech)
+        skill = named or wanted
+        if skill in ("none", ch.ATTACK):
+            return next((o for o in options if o.id == skill), None), ""
+        if ch.listed(run, skill):
+            return ((None, SPENT.format(skill=skill.capitalize()))
+                    if ch.shut(run, skill) else
+                    (next((o for o in options if o.id == skill), None), ""))
+        if (intent.slot, skill) in run.unlisted:
+            return None, ONCE.format(skill=skill.capitalize())
+        return beat_mod.Affordance(id=skill, what=f"get somewhere with {skill}", skill=skill,
+                          once=False), ""
+
+    def tells(intent: Any, why: str) -> None:
+        step.say(f"  {intent}", "mine")
+        step.say(f"  {why}", "note", why)
+
+    def hints(intent: Any) -> bool:
+        """Answer "what could I try?", from the scene's own list. #2363."""
+        if not heard.asks_hint(f"{intent.speech} {intent.doing}"):
+            return False
+        step.say(f"  {intent}", "mine")
+        for skill, what, good in ch.hints(run, table):
+            who = " and ".join(_who(campaign, i) for i in good)
+            step.say(f"  {skill}: {who}", "note",
+                     f"{beat_mod.sentence(what or 'It could help here')} "
+                     f"{who} would be best at that ({skill.capitalize()}).")
+        return True
+
+    def show() -> None:
+        """Print every try that has not been printed yet."""
+        nonlocal shown
+        for attempt in run.attempts[shown:]:
+            step.say(f"  {attempt}", "roll", f"  {_told(campaign, attempt)}")
+        shown = len(run.attempts)
+        step.watch(run)
 
     def tell(made: beat_mod.Beat) -> None:
         """Print the beat the way `_roleplay` prints one.
@@ -2661,11 +2764,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # `Ruling.roll` would be a second spelling of the same fact and
         # the two would drift. Sliced from a high-water mark because a beat
         # may add several and `resolve` is what appends them.
-        nonlocal shown, beat_from
-        for attempt in run.attempts[shown:]:
-            step.say(f"  {attempt}", "roll",
-                     f"  {_told(campaign, attempt)}")
-        shown = len(run.attempts)
+        nonlocal beat_from
+        show()
         # **And the next beat starts here.** `tell` is `play_scene`'s
         # `after`, which runs once per beat after `one_beat` returns, so
         # this is the one place that knows a beat has ended. `#1809`.
@@ -2723,25 +2823,41 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     playing = beat_mod.play_scene(
         scene, table, people, director,
         ask_human=ask_human, party_level=module.party_level,
-        after=tell, options=_challenge_options(scene),
-        resolve=resolve, stop=lambda: run.over,
+        after=tell, options=options,
+        resolve=resolve, stop=lambda: run.over or ch.no_way_left(run),
+        # **Its tally ends a challenge, and `max_beats` does not.** Six exchanges
+        # and out was a loss at 2 of 4 with one failure, and a challenge that needs
+        # twelve could not be won. With nobody typing, the exchanges are only for
+        # the telling, and the party plays on below. #2365.
+        may_end=lambda _playing: not typed,
         asked=set(campaign.recalled),
         may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)),
         told=campaign.told, carried=carried,
         rests=_hears_rest(campaign, module, scene, step),
+        party=_what_they_are(campaign), way=way,
+        shut=lambda skill: run.over or ch.shut(run, skill),
+        takes=takes if typed else None, tells=tells, hints=hints if typed else None,
     )
     step.played = playing
     campaign.recalled = sorted(playing.asked)
     _keep(campaign, scene, playing)
+    if not run.over:
+        ch.play_out(run, table, after=lambda _run: show())
     return run
 
+
+#: What a player is told before a try that could give nothing. Nobody has rolled.
+SPENT = "{skill} has done all it can here. That cost you nothing: try something else."
+ONCE = ("You have had your one try at {skill}, which is not what this calls for. That "
+        "cost you nothing: try something else.")
 
 #: Why a check could not count, as the player reads it. `Attempt.counted`
 #: holds the engine's own reason, which is what the log keeps. #1767.
 REFUSED = {
     "over": "but it is already settled",
     "not a listed skill": "but it is no help here",
+    "tried once already": "but one try at that is all there is",
     "secondary already used": "but that has given all the help it can",
     "skill capped": "but that has done all it can here",
 }

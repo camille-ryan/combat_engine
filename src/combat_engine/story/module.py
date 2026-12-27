@@ -64,6 +64,7 @@ from combat_engine.engine.types import Ability
 from combat_engine.story.journey import GOING
 
 from . import doors as doors_mod
+from . import sight
 from .aid import Aid
 from .aid import read as read_aid
 from .away import Leaving
@@ -1723,6 +1724,17 @@ class Npc:
     #: that was supposed to make him matter never fired, and he had been
     #: chatting pleasantly for four beats before it would have.
     unseen: str = ""
+    #: How they come in, for somebody who joins a talk after it has begun: "comes down
+    #: the stairs". Said once, by the code, after the first exchange. In `looks` it was
+    #: read out every beat, and one man came down the stairs three times. #2354.
+    comes: str = ""
+
+
+#: A way of coming in, as one part of how somebody looks: "; comes down the stairs".
+_COMES_IN = re.compile(
+    r"(?:^|(?<=[;,.])\s*)((?:comes|walks|steps|strides|climbs|hurries|bursts|rides|arrives|"
+    r"enters|appears|descends|emerges)\b(?=[^;.]*\b(?:in|into|inside|down|up|out|through|from|"
+    r"join\w*|later|after)\b)[^;.]*)[;.]?", re.I)
 
 
 @dataclass(frozen=True)
@@ -1853,6 +1865,9 @@ class Scene:
     #: one-time stops being re-offered because it is no longer there to
     #: read, rather than because the DM was told not to repeat it. #936.
     details: tuple[str, ...] = ()
+    #: Lines of the scene's text that somebody here tells, as `(who, line)`. They are in
+    #: that person's `knows`, and what never came up is said as the talk ends. #2353.
+    to_tell: tuple[tuple[str, str], ...] = ()
     #: What a character may already know, rolled for when the scene opens.
     lore: tuple[Lore, ...] = ()
     max_beats: int = MAX_BEATS
@@ -3219,11 +3234,14 @@ def _as_npc(raw: Any, where: str, problems: list[str]) -> Npc | None:
         if isinstance(got, str):
             got = [got]
         return tuple(str(x).strip() for x in got if str(x).strip())
+    looks, comes = str(raw.get("looks", "")).strip(), str(raw.get("comes", "")).strip()
+    if way := _COMES_IN.search(looks):
+        comes = comes or way[1].strip(" ,")
+        looks = (looks[:way.start()] + looks[way.end():]).strip(" ;,")
     return Npc(
         name=name, wants=str(raw.get("wants", "")).strip(),
         knows=lines("knows"), hides=lines("hides"),
-        voice=str(raw.get("voice", "")).strip(),
-        looks=str(raw.get("looks", "")).strip(),
+        voice=str(raw.get("voice", "")).strip(), looks=looks, comes=comes,
         unseen=str(raw.get("unseen", "")).strip(),
     )
 
@@ -3927,6 +3945,13 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         n for n in (_as_npc(x, where, problems) for x in raw.get("npcs", ()))
         if n is not None
     )
+    sets, to_tell = str(raw.get("sets", "")), ()
+    if npcs and kind in ("roleplay", "rest"):
+        sets, later = sight.told_later(sets, [n.name for n in npcs])
+        notes = {who: [sight.as_note(x, who) for x in lines]
+                 for who, lines in later.items()}
+        npcs = tuple(replace(n, knows=(*notes.get(n.name, ()), *n.knows)) for n in npcs)
+        to_tell = tuple((who, x) for who, lines in later.items() for x in lines)
     affordances = tuple(
         a for a in
         (_as_affordance(x, where, problems) for x in raw.get("affordances", ()))
@@ -4495,7 +4520,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         id=scene_id, kind=kind,
         name=str(raw.get("name", "")).strip(),
         brief=str(raw.get("brief", "")),
-        sets=str(raw.get("sets", "")),
+        sets=sets, to_tell=to_tell,
         chapter=str(raw.get("chapter", "")).strip(),
         pages=str(raw.get("_pages", "") or ""),
         exits=tuple(str(e).strip() for e in raw.get("exits", ()) if str(e).strip()),

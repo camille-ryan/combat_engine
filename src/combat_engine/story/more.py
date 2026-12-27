@@ -345,6 +345,7 @@ OWN = {
     "pages": "written as `_pages`", "tries": "read off `primary` and `secondary`",
     "more": "a buyer who was found by asking around",
     "does": "written straight into `throws`",
+    "to_tell": "cut out of `sets`",
 }
 
 
