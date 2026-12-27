@@ -51,7 +51,12 @@ class When(StrEnum):
     #: The end of the turn happening right now. Distinct from EONT, which
     #: latches past it to the end of your *next* turn -- a power reading
     #: "on your next attack this turn" needs this one and had no spelling.
+    #: Whoever's turn it is, so a hold laid on a foe's turn ends with that turn.
+    #: "Its turn" laid on its own turn is this one too. #2318.
     EOT = "end of this turn"
+    #: "Until the end of **your** turn", for a row that can be used on somebody
+    #: else's: it lasts until the end of the source's own turn, when that comes.
+    EOYT = "end of source's turn"
     EONT = "end of source's next turn"
     SONT = "start of source's next turn"
     EOTNT = "end of target's next turn"
@@ -543,6 +548,11 @@ class Effects:
         #: feat that had finished.
         self._credit: list[str] = []
         self._next = 0
+        #: Whose turn end has been gone through, till the next turn starts, and what was
+        #: laid for that turn since. No pass will come for it, so the next start ends it.
+        #: A dead creature's place in the order is no turn either. #2318.
+        self._gone_by: int | None = None
+        self._belated: list[Effect] = []
         world.bus.on(TurnStart, self._on_turn_start)
         # Last in its window. Expiry is the close of the turn, not the start
         # of its ending -- a row reading "if the target ends its next turn
@@ -682,6 +692,9 @@ class Effects:
 
         self._next += 1
         clock = owner if when in _TARGET_CLOCKED else source
+        # Before the first turn there is none to end, so the source's stands in.
+        if when is When.EOT and self.world.turn is not None:
+            clock = self.world.turn
         eff = Effect(
             id=self._next,
             label=label,
@@ -720,6 +733,11 @@ class Effects:
             spared_when=spared_when,
             saver=saver,
         )
+        if self._gone_by is not None and (
+            (when is When.EOT and self.world.turn is None)
+            or (when in (When.EOT, When.EOYT) and clock == self._gone_by)
+        ):
+            self._belated.append(eff)
         # **The ref of the row that laid this, as a plain attribute.**
         #
         # `keywords_of` below has always answered "which keywords does this
@@ -1612,6 +1630,9 @@ class Effects:
     def _on_turn_start(self, ev: TurnStart) -> None:
         from .components import Conjuration as _Conj
 
+        self._gone_by = ev.actor if ev.ghost else None
+        while self._belated:
+            self.end(self._belated.pop(0), "end of turn")
         for eff in list(self.live.values()):
             if eff.ongoing is not None and eff.owner == ev.actor:
                 # **A conjuration takes an attack's damage and not a
@@ -1682,10 +1703,11 @@ class Effects:
         # `_sustain_by_default`, because the ledger belongs to *this* turn
         # end and not to any one effect. #819.
         paid: set[tuple[int, str]] = set()
+        self._gone_by = ev.actor
         for eff in list(self.live.values()):
             if eff.clock != ev.actor:
                 continue
-            if eff.when is When.EOT:
+            if eff.when in (When.EOT, When.EOYT):
                 self.end(eff, "end of turn")
             elif eff.when in (When.EONT, When.EOTNT, When.EOTAN):
                 # **A refreshed condition announces nothing, and that reads as a

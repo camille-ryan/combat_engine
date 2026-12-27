@@ -2304,7 +2304,7 @@ def i604x1(c: Cast) -> None:
     def landed(ev: Hit) -> None:
         if ev.attacker != c.me or not by_melee(c.world, c.me, ev):
             return
-        c.bonus("attack", 1, on=c.me, until=When.EOT, when=_against(ev.target))
+        c.bonus("attack", 1, on=c.me, until=When.EOYT, when=_against(ev.target))
 
     c.watch(Hit, landed, until=When.ENCOUNTER, on=c.me)
 

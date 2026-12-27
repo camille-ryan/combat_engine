@@ -607,6 +607,7 @@ def _duration_text(session: Session, effect) -> str:  # noqa: ANN001
     who = _whose(session, effect.clock)
     return {
         When.EOT: f"end of {who} turn",
+        When.EOYT: f"end of {who} turn",
         When.EONT: f"end of {who} next turn",
         When.EOTAN: f"end of {who} turn after next",
         When.SONT: f"start of {who} next turn",
@@ -1839,7 +1840,8 @@ def _moved(d: dict) -> str:
 #: A class's edge over everybody who has not acted yet. It ends for each as they
 #: act, a line for every creature in the fight, and nobody was told it began.
 #: And what lasts only for this turn is over with it, or as soon as it has been of use.
-_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]|, end of this turn\]$")
+_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]"
+                   r"|, end of (?:this|source's) turn\]$")
 #: What damage that comes back every turn is called, in `DamageApplied.detail`.
 _ONGOING = re.compile(r", ongoing \d+ (\w+)\]$")
 

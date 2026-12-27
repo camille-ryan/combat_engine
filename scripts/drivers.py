@@ -165668,17 +165668,211 @@ def the_player_has_writing_read(out: Result) -> None:
                  f"{fresh} {book()}")
 
 
+def this_turn_is_whosever_it_is(out: Result) -> None:
+    """ "Until the end of this turn" ends with the turn under way, whoever laid it, and
+    "the end of your turn" waits for the source's own. #2318.
+
+    It used to end with its source's next turn, so what was laid on a foe's turn stood for
+    most of a round. Each part is played by an encounter that hands out real turns.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackDeclared, AttackRolled, Miss, TurnEnd, TurnStart
+    from combat_engine.engine.query import allies, defence, enemies, is_
+    from combat_engine.engine.resolve import spend_surge
+    from combat_engine.engine.types import Condition, Defense
+
+    def table(ref: str, whose: str) -> tuple[Any, Any, int, int, int]:
+        """The row's board, in the order friend, hero, foe, with `whose` turn under way."""
+        world, me, _ = _board(ref, 1)
+        enc = world.encounter
+        friend, foe = sorted(allies(world, me))[0], sorted(enemies(world, me))[0]
+        named = [friend, me, foe]
+        enc.order = named + [e for e in enc.order if e not in named]
+        enc.index = {"friend": 0, "mine": 1, "foe": 2}[whose]
+        world.turn = enc.order[enc.index]
+        return world, enc, me, friend, foe
+
+    def until(enc: Any, eid: int) -> None:
+        """Turns pass until it is this creature's."""
+        for _ in range(12):
+            if enc.advance() == eid:
+                return
+        out.that(False, "premise: that creature gets a turn")
+
+    walls = (Defense.AC, Defense.FORT, Defense.REF, Defense.WILL)
+
+    # A hold laid on a friend's turn, by a row that answers the friend's miss.
+    world, enc, me, friend, foe = table("p5683", "friend")
+    was = [defence(world, foe, w) for w in walls]
+    miss = AttackRolled(attacker=friend, target=foe, power="mba", vs=Defense.AC, natural=2,
+                        bonus=0, total=2, defence=was[0], advantage=False)
+    use(world, me, "p5683", targets=[foe], trigger=miss, spend=False)
+    out.that([defence(world, foe, w) for w in walls] == [n - 4 for n in was],
+             "p5683: all four defences are 4 lower on the friend's turn")
+    enc.advance()
+    out.that(world.turn == me and [defence(world, foe, w) for w in walls] == was,
+             "and whole again when that turn ends, though the hero has not finished one",
+             str([defence(world, foe, w) for w in walls]))
+
+    # "Until the end of its turn", laid on the foe's own turn.
+    world, enc, me, friend, foe = table("p5094", "foe")
+    Cast(world=world, me=me, ref="p5094").mark(on=foe, until=When.ENCOUNTER)
+    swing = AttackDeclared(attacker=foe, target=friend, power="mba", vs=Defense.AC)
+    use(world, me, "p5094", targets=[foe], trigger=swing, spend=False)
+    out.that(is_(world, foe, Condition.SLOWED), "p5094: the foe is slowed on its own turn")
+    enc.advance()
+    out.that(not is_(world, foe, Condition.SLOWED), "and free once that turn is over")
+
+    # "Until the end of YOUR turn", laid on the foe's.
+    world, enc, me, friend, foe = table("p13446", "foe")
+    use(world, me, "p13446", targets=[foe], spend=False,
+        trigger=Miss(attacker=foe, target=me, power="mba"))
+
+    def cowed() -> bool:
+        return any(m.what == "attack" and m.value == -2 for e in world.effects.of(foe)
+                   if e.label.startswith("p13446") for _, m in e.mods)
+
+    out.that(cowed(), "p13446: the foe that missed has -2 to hit")
+    until(enc, friend)
+    out.that(cowed(), "and still has it after its own turn, for the card says the hero's")
+    until(enc, me)
+    out.that(cowed(), "and while the hero's turn runs")
+    enc.advance()
+    out.that(not cowed(), "and not once the hero's turn is over")
+
+    # Laid on the source's own turn, the two are the same.
+    for when in (When.EOT, When.EOYT):
+        world, enc, me, friend, foe = table("p5094", "mine")
+        Cast(world=world, me=me, ref="p5094").slowed(on=foe, until=when)
+        out.that(is_(world, foe, Condition.SLOWED), f"{when.name} on the hero's own turn holds")
+        enc.advance()
+        out.that(not is_(world, foe, Condition.SLOWED), f"and {when.name} ends with that turn")
+
+    # The aura that refuses a surge asks where the spender stands, and nothing lingers.
+    world, me, _ = _board("m5869a0", 1)
+    near = sorted(enemies(world, me))[0]
+    x, y = world.need(me, Position).square
+    enc = world.encounter
+    enc.order = [near, me, *(e for e in enc.order if e not in (near, me))]
+    enc.index, world.turn = 0, near
+
+    def stands(dx: int) -> None:
+        world.need(near, Position).square = (x + dx, y)
+        world.zones.refresh()
+
+    def pays() -> bool:
+        world.need(near, Health).surges = 5
+        return spend_surge(world, near) and world.need(near, Health).surges == 4
+
+    stands(1)
+    out.that(not pays(), "m5869a0: no surge is spent beside it, on the first turn too")
+    enc.advance()
+    out.that(not pays(), "nor after a turn has ended there")
+    stands(5)
+    out.that(pays(), "and one is, five squares off, before its own turn is over")
+
+    # The edges of a turn.
+    def laid_at(kind: type, at: str, *, late: bool = False,
+                until: When = When.EOT) -> tuple[Any, Any, int, int, int, list[int]]:
+        """Slow the foe from a watcher of `kind`, the moment `at`'s turn starts or ends."""
+        world, enc, me, friend, foe = table("p5094", "foe")
+        whose = {"friend": friend, "mine": me}[at]
+        done: list[int] = []
+
+        def now(ev: Any) -> None:
+            if ev.actor == whose and not done:
+                eff = Cast(world=world, me=me, ref="p5094").slowed(on=foe, until=until)
+                done.append(eff.clock if eff else 0)
+
+        world.bus.on(kind, now, late=late)
+        return world, enc, me, friend, foe, done
+
+    world, enc, me, friend, foe, done = laid_at(TurnStart, "friend")
+    until(enc, friend)
+    out.that(done == [friend] and is_(world, foe, Condition.SLOWED),
+             "laid as a turn starts, it holds for that turn")
+    enc.advance()
+    out.that(not is_(world, foe, Condition.SLOWED), "and ends with it")
+
+    world, enc, me, friend, foe, done = laid_at(TurnEnd, "friend")
+    until(enc, me)
+    out.that(done == [friend] and not is_(world, foe, Condition.SLOWED),
+             "laid as a turn ends, it ends there and then", str(done))
+
+    # The same by a watcher heard after the pass that ends things: that turn's end has gone by.
+    for when, at in ((When.EOT, "friend"), (When.EOT, "mine"), (When.EOYT, "mine")):
+        world, enc, me, friend, foe, done = laid_at(TurnEnd, at, late=True, until=when)
+        until(enc, me)
+        if at == "mine":
+            enc.advance()
+        out.that(len(done) == 1 and not is_(world, foe, Condition.SLOWED),
+                 f"{when.name} laid at the very end of a turn ({at}) is gone when the next starts",
+                 str(done))
+    world, enc, me, friend, foe, done = laid_at(TurnEnd, "mine", late=True, until=When.EOYT)
+    until(enc, me)
+    enc.end_turn()
+    out.that(is_(world, foe, Condition.SLOWED), "though it holds until then")
+
+    world, enc, me, friend, foe, done = laid_at(TurnStart, "friend")
+    Cast(world=world, me=friend, ref="p5094").slowed(on=me, until=When.EONT)
+    world.need(friend, Health).hp = -999
+    until(enc, me)
+    out.that(len(done) == 1 and not is_(world, foe, Condition.SLOWED),
+             "laid in a dead creature's place, it is gone when the next turn starts", str(done))
+
+    # By the hero, whose turn it was, and by a foe, whose turn is far off.
+    for who in ("mine", "foe"):
+        world, enc, me, friend, foe = table("p5094", "mine")
+        enc.end_turn()
+        Cast(world=world, me=me if who == "mine" else foe, ref="p5094").slowed(
+            on=friend, until=When.EOT)
+        out.that(world.turn is None and is_(world, friend, Condition.SLOWED),
+                 f"laid between two turns ({who}), it holds")
+        enc.advance()
+        out.that(not is_(world, friend, Condition.SLOWED), "till the next one starts")
+
+    # The hero's turn is over and the foe's has begun: "your turn" is the hero's next.
+    world, enc, me, friend, foe = table("p5094", "mine")
+    enc.advance()
+    Cast(world=world, me=me, ref="p5094").slowed(on=foe, until=When.EOYT)
+    until(enc, me)
+    out.that(is_(world, foe, Condition.SLOWED), "EOYT laid on the turn after the hero's waits")
+    enc.advance()
+    out.that(not is_(world, foe, Condition.SLOWED), "for the hero's next")
+
+    # Before anybody has had a turn, it waits for its source's.
+    world, enc, me, friend, foe = table("p5094", "friend")
+    world.turn = None
+    Cast(world=world, me=me, ref="p5094").slowed(on=foe, until=When.EOT)
+    until(enc, me)
+    out.that(is_(world, foe, Condition.SLOWED), "laid before the first turn, it waits")
+    enc.advance()
+    out.that(not is_(world, foe, Condition.SLOWED), "and ends with its source's")
+
+    # A surprised creature gets its turn, and does nothing with it.
+    world, enc, me, friend, foe = table("p5094", "mine")
+    world.effects.apply(foe, foe, When.ENCOUNTER, label="surprised",
+                        conditions=[Condition.SURPRISED])
+    until(enc, foe)
+    Cast(world=world, me=me, ref="p5094").slowed(on=foe, until=When.EOT)
+    enc.advance()
+    out.that(not is_(world, foe, Condition.SLOWED), "a surprised creature's turn ends it too")
+
+
 def an_aspect_slows_what_starts_beside_it(out: Result) -> None:
     """p13030 lends the at-wills an Augment 1 that slows on a turn's start. #2316.
 
     The clause runs only with the aspect up, an at-will augmented, and a turn starting
     after that, so nothing had ever played it, and it stopped the fight with an error.
-    When the slow ends is not asked here: it lasts too long, and that is #2318.
+    The slow is over with that creature's own turn, before the hero has had one. #2318.
     """
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position, PowerPoints, Powers
     from combat_engine.engine.dsl import REGISTRY, use
-    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.events import TurnEnd, TurnStart
     from combat_engine.engine.query import enemies, is_
     from combat_engine.engine.types import Condition
 
@@ -165704,14 +165898,18 @@ def an_aspect_slows_what_starts_beside_it(out: Result) -> None:
         world.need(near, Position).square = (x + 1, y)
         seen = []
         for eid in (near, far):
+            world.turn = eid
             world.bus.emit(TurnStart(actor=eid, round=world.round))
+            seen.append(is_(world, eid, Condition.SLOWED))
+            world.bus.emit(TurnEnd(actor=eid, round=world.round))
             seen.append(is_(world, eid, Condition.SLOWED))
         return seen
 
-    beside, away = play(aspect=True)
+    beside, after, away, _ = play(aspect=True)
+    out.that(not after, "and free again when that turn is over")
     out.that(beside, "an enemy that starts its turn beside the hero is slowed")
     out.that(not away, "and one that starts six squares off is not")
-    beside, away = play(aspect=False)
+    beside, _, away, _ = play(aspect=False)
     out.that(not beside and not away, "without the aspect, the same augment slows nobody")
 
 
@@ -208253,6 +208451,10 @@ DRIVERS = {
     "writing_read": (
         the_player_has_writing_read,
         "the player can have a ritual read what nobody can, and a shop sells it (#1761)",
+    ),
+    "this_turn": (
+        this_turn_is_whosever_it_is,
+        "until the end of this turn is the turn under way, and of yours is yours (#2318)",
     ),
     "aspect_slows": (
         an_aspect_slows_what_starts_beside_it,
