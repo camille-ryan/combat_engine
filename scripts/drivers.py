@@ -165529,9 +165529,9 @@ def the_hero_page_asks_for_languages(out: Result) -> None:
     from combat_engine.db import localisation
     from combat_engine.story import maker
 
-    def seen(level: int = 1, **more: str) -> tuple[Any, list[tuple[str, Any]]]:
+    def seen(**more: str) -> tuple[Any, list[tuple[str, Any]]]:
         answers = {"class:0": "wizard"} | {k.replace("__", ":"): v for k, v in more.items()}
-        made = hero.draft(level, 3, "", answers)
+        made = hero.draft(1, 3, "", answers)
         return made, [(s.key, g) for s in made.steps for g in s.groups
                       if g.slots[0].id.startswith("language:")]
 

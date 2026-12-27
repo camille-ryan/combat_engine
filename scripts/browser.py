@@ -2643,9 +2643,11 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "a tap or the keyboard shows the whole card, and a button picks it",
                f"{keyed} {read}")
     check.that("Human" in page.locator("#hero-title").inner_text()
-               and page.locator(".hero-group").count() == 3
+               and page.locator(".group-title").all_inner_texts()[3:] == [
+                   "A language you also speak"]
+               and page.locator(".hero-group").count() == 4
                and page.locator(".hero-group").first.locator(".pick").count() == 1,
-               "a human is asked where the +2 goes, and which trait",
+               "a human is asked where the +2 goes, which trait, and for a language",
                str(page.locator(".group-title").all_inner_texts()))
     life = page.locator("#hero-numbers tr").first.inner_text()
     pick("con", "+2")
@@ -2665,9 +2667,10 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     borrow = page.locator(".hero-group", has_text="One more power from your ancestry")
     more = borrow.locator(".pick:not(.grey)").nth(1).get_attribute("data-ref")
     pick(more, "One more power from your ancestry")
-    check.that(asks == 1 and here == 3 and page.locator(".hero-group").count() == usual + 1
+    check.that(asks == 1 and here == 4 and page.locator(".hero-group").count() == usual + 1
                and borrow.locator(".pick[aria-pressed=true]").get_attribute("data-ref") == more,
-               "a trait that gives one more power asks which with the powers")
+               "a trait that gives one more power asks which with the powers",
+               f"{asks} {here} {usual} {page.locator('.hero-group').count()} {more}")
     step("Ancestry")
     pick("p13213", "does your ancestry give")
     lost = page.locator("#undone").inner_text()
