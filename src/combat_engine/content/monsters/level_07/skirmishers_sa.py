@@ -2663,7 +2663,7 @@ def m5738a0(c: Cast) -> None:
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=False)
     c.no_provoke(
         on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: _slowed_or_immobilized_by_me(c, ctx.get("attacker")),
+        when=lambda ctx: _slowed_or_immobilized_by_me(c, ctx.get("actor")),
     )
 
 

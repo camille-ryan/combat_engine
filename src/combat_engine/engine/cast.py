@@ -14572,7 +14572,10 @@ class Cast:
                  # do not provoke for making ranged or area attacks with
                  # alchemical items" needs the category of the row, and the
                  # row is the one thing the ctx did not carry.
-                 "by": getattr(ev, "by", "")}
+                 "by": getattr(ev, "by", ""),
+                 # And as an attack's gate asks both, so that one written for a roll
+                 # works here. 12 rows asked and were never answered. #2361.
+                 "power": getattr(ev, "by", ""), "charge": ev.kind_ == "charge"}
             ):
                 return
             ev.cancel("the power says it does not provoke")
