@@ -89458,6 +89458,21 @@ def granted_by_narrows(out: Result) -> None:
              "everything would pass the three arms above",
              f"{ {k: len(v) for k, v in hands.items()} }")
 
+    # The hunter's page says "the following three powers", which names none, so the
+    # column is empty and every ranger held them. `CHOICE_POWERS` says it. #2351.
+    shots = {"p13585", "p13586", "p13587"}
+    held = {}
+    for chassis in ("hunter", "scout", chargen.ORIGINAL):
+        held[chassis] = [shots & set(chargen.dealt_hand(
+            seed, "ranger", 5, b, who_chassis=chassis))
+            for b in chargen.BUILDS["ranger"] for seed in (1, 2, 3)]
+    out.that(all(h == shots for h in held["hunter"]),
+             "every dealt HUNTER holds the three shots of its page",
+             str(held["hunter"]))
+    out.that(not any(held["scout"] + held[chargen.ORIGINAL]),
+             "**and no scout, and no ranger of the first book, holds one**",
+             f"{held['scout']} {held[chargen.ORIGINAL]}")
+
 
 ############################################################
 
