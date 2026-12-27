@@ -125660,7 +125660,7 @@ def mounting_is_an_action_and_a_size_rule_with_an_exception(
     """
     _posed = _board
     from combat_engine.engine.actions import legal, perform
-    from combat_engine.engine.components import Position
+    from combat_engine.engine.components import Position, Side
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.grid import footprint
     from combat_engine.engine.query import enemies, may_ride, rideable_by
@@ -125686,6 +125686,9 @@ def mounting_is_an_action_and_a_size_rule_with_an_exception(
     world, mount, _started = _posed("m3227a2", 1)
     foes = sorted(enemies(world, mount))
     rider, other = foes[0], foes[1]
+    # A mount carries its own side only, so the two change sides. #2391.
+    for who in (rider, other):
+        world.need(who, Side).team = world.need(mount, Side).team
     seat = must(world.get(mount, Position), "the mount has a Position")
     here = sorted(seat.squares)[0]
 
@@ -125812,6 +125815,120 @@ def mounting_is_an_action_and_a_size_rule_with_an_exception(
              " test reading only size would fail",
              f"{may_ride(world, rider, mount)},"
              f" {may_ride(world, other, mount)}")
+
+
+
+def only_a_willing_creature_is_offered_as_a_mount(out: Result) -> None:
+    """"Willing: The creature must be a willing mount." #2391.
+
+    The menu offered a hero a ride on a living enemy. Size and room are the
+    same in every arm, so what changes the answer is side and willingness.
+    """
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import actions, dsl, turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position, Side
+    from combat_engine.engine.grid import footprint, spread
+    from combat_engine.engine.query import adjacent, creatures
+    from combat_engine.engine.types import Relation, Size, Team
+
+    def posed(ref: str) -> tuple[World, int]:
+        """`me`, Medium, alone on the board with room around."""
+        world, me, _ = _board(ref, 1)
+        for eid in list(creatures(world)):
+            # The board starts `me` in somebody's saddle.
+            world.relations.clear(Relation.RIDDEN_BY, eid, me)
+            world.grid.lift(eid)
+            if eid != me:
+                world.drop(eid, Position)
+        legs = world.need(me, Position)
+        legs.size = Size.MEDIUM
+        legs.square = next(
+            sq for sq in ((i, j) for i in range(6, 30) for j in range(6, 30))
+            if all(world.grid.inside(s) and world.grid.passable(s)
+                   for s in spread(frozenset({sq}), 6)))
+        world.grid.place(me, footprint(legs.square, legs.size))
+        world.turn = me
+        return world, me
+
+    def beside(world: World, me: int, eid: int, size: Size) -> None:
+        legs = world.need(eid, Position)
+        x, y = world.need(me, Position).square
+        world.grid.lift(eid)
+        legs.size, legs.square = size, (x + 1, y)
+        world.grid.place(eid, footprint(legs.square, size))
+
+    def rides(world: World, me: int) -> set[int]:
+        enc = world.encounter
+        assert isinstance(enc, turns.Encounter)
+        return {t for a in actions.legal(world, enc, me)
+                if a.kind == "mount" for t in a.targets}
+
+    def with_beast(ref: str, team: Team) -> tuple[World, int, int]:
+        world, me = posed("p9564")
+        x, y = world.need(me, Position).square
+        eid = spawn(world, ref, (x + 1, y))
+        world.need(eid, Side).team = team
+        beside(world, me, eid, Size.LARGE)
+        return world, me, eid
+
+    # `m115928` prints "mount" on its type line; `m5568`, as big, doesn't.
+    MOUNT = "m115928"
+    world, me, beast = with_beast(MOUNT, Team.PC)
+    out.that(rides(world, me) == {beast},
+             "a friendly creature whose type line prints mount is offered",
+             f"{sorted(rides(world, me))}")
+    world, me, beast = with_beast(MOUNT, Team.ENEMY)
+    out.that(adjacent(world, me, beast) and not rides(world, me),
+             "the same creature on the other side is not", f"{sorted(rides(world, me))}")
+    laid = Cast(world=world, me=me, ref="p9564").rideable(sizes=(Size.MEDIUM,), on=beast)
+    out.that(bool(laid) and not rides(world, me),
+             "nor is an enemy whose card says who may ride it",
+             f"{sorted(rides(world, me))}")
+
+    world, me, beast = with_beast("m5568", Team.PC)
+    out.that(adjacent(world, me, beast) and not rides(world, me),
+             "a big friend that is no mount is not offered",
+             f"{sorted(rides(world, me))}")
+    Cast(world=world, me=me, ref="p9564").rideable(sizes=(Size.MEDIUM,), on=beast)
+    out.that(rides(world, me) == {beast},
+             "until a card says who may ride it", f"{sorted(rides(world, me))}")
+
+    world, me, beast = with_beast(MOUNT, Team.NEUTRAL)
+    out.that(not rides(world, me), "a mount on nobody's side is not offered",
+             f"{sorted(rides(world, me))}")
+    world, me = posed("i3364p1")
+    x, y = world.need(me, Position).square
+    tiny = spawn(world, "m5568", (x + 1, y), team=Team.NEUTRAL)
+    beside(world, me, tiny, Size.TINY)
+    dsl.use(world, me, "i3364p1", targets=[tiny], spend=False)
+    beside(world, me, tiny, world.need(tiny, Position).size)
+    world.turn = me
+    out.that(rides(world, me) == {tiny},
+             "until i3364p1 makes it a willing one",
+             f"{world.need(tiny, Position).size}, offered {sorted(rides(world, me))}")
+
+    # -- the two rows that call up a mount, whose blocks have no type line --
+    for ref in ("p13744", "i1662p1"):
+        world, me = posed(ref)
+        was = set(world.entities)
+        world.decider = lambda _w, _k, pool, _t="": pool[0]
+        dsl.use(world, me, ref, spend=False)
+        fresh = [e for e in creatures(world) if e not in was]
+        for eid in fresh:
+            world.relations.clear(Relation.RIDDEN_BY, eid, me)
+            beside(world, me, eid, Size.LARGE)
+        world.turn = me
+        out.that(len(fresh) == 1 and rides(world, me) == set(fresh),
+                 f"the mount {ref} calls up can be got back onto",
+                 f"fresh {fresh}, offered {sorted(rides(world, me))}")
+
+    # -- and a card that rides an enemy never asks -------------------------
+    world, me, beast = with_beast(MOUNT, Team.ENEMY)
+    Cast(world=world, me=me, ref="p13885").ride(on=beast)
+    out.that(world.relations.sources(Relation.RIDDEN_BY, me) == [beast],
+             "`c.ride` still puts somebody on an enemy when a card says so",
+             f"{world.relations.sources(Relation.RIDDEN_BY, me)}")
 
 
 def a_restored_or_expended_use_says_so(out: Result) -> None:
@@ -204541,6 +204658,10 @@ DRIVERS = {
     "mounting": (
         mounting_is_an_action_and_a_size_rule_with_an_exception,
         "mounting and dismounting are actions, and one size exception (#749)",
+    ),
+    "willing_mount": (
+        only_a_willing_creature_is_offered_as_a_mount,
+        "the menu offers a ride only on a willing friend (#2391)",
     ),
     "use_restored": (
         a_restored_or_expended_use_says_so,

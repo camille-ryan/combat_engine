@@ -2702,6 +2702,8 @@ def i1662p1(c: Cast) -> None:
     # statistics."** Every check, so no skills are named. The creature's
     # own `Stats` carry no ability scores at all, so without this a check
     # it made read nothing.
+    # Its block prints "mount", but an associate's type line is not read.
+    c.set_origin("mount", on=beast)
     c.lend_checks(to=beast, until=When.ENCOUNTER)
 
     def fell(ev: Dropped) -> None:
