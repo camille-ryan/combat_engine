@@ -290,7 +290,7 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
 - `query.immune_to_power(world: 'World', eid: 'int', power: 'str', *, caster: 'int | None' = None) -> 'Keyword | None'`
   - A keyword of `power` this creature's printed immunity covers, or None.
 - `query.may_ride(world: 'World', rider: 'int', mount: 'int') -> 'bool'`
-  - Is this pairing a legal mount, by size and by exception?
+  - Is this pairing a legal mount: willing, and by size or by exception?
 - `query.needs_loading(weapon: 'Any') -> 'bool'`
   - Does firing this weapon leave it empty until somebody reloads it?
 - `query.ready_to_fire(world: 'World', eid: 'int', weapon: 'Any') -> 'bool'`
@@ -307,6 +307,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Is `ref` a row of the weapon in this creature's hand, while it punches?
 - `query.unused_by(world: 'World', eid: 'int', ref: 'str', ev: 'Any') -> 'bool'`
   - `unused`, asked of something this creature just did.
+- `query.willing_mount(world: 'World', rider: 'int', mount: 'int') -> 'bool'`
+  - Would this creature let that one ride it? The second printed rule:
 
 ## what has already happened
 

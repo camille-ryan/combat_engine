@@ -226,9 +226,8 @@ def _was_opportunity(ev: Any) -> bool:
 def _slip_away(c: Cast, squares: int) -> None:
     """"Shift N squares and make a Stealth check to become hidden."
 
-    The DC is the best passive Perception in the room, which is the same
-    number `cf:rogue-tactic-stealth` rolls against -- written the same
-    way here so the two cannot disagree about what going unseen costs.
+    The DC is the best passive Perception in the room, rolled against
+    once for the whole room.
     """
     c.shift(squares)
     watching = [c.passive("perception", of=foe) for foe in c.enemies()]

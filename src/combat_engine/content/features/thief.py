@@ -67,7 +67,7 @@ TRICK = "p12710"
 #: The label the extra damage is paid under. **The scoundrel's**, which is
 #: the printed cross-reference made literal: the card says *"see the
 #: `cf:rogue-scoundrel-f4` table"*, and sharing the label shares the
-#: once-a-turn latch, the `cf:rogue-tactic-*` bonuses keyed on it, and
+#: once-a-turn latch, the tactic bonuses keyed on it, and
 #: `FORGO_A_DIE`'s `f952` trade. A character is a thief or a scoundrel and
 #: never both, so one latch cannot be double-spent.
 SNEAK = "cf:rogue-scoundrel-f4"

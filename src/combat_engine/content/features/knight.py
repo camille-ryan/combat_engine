@@ -32,7 +32,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.strikers import _weapon_attack
-from combat_engine.content.powers.barbarian.aura import aura_ring
+from combat_engine.content.powers.fighter.footwork import aura_ring
 from combat_engine.engine import (
     AC,
     ENCOUNTER,
