@@ -124,6 +124,7 @@ from combat_engine.engine.triggers import (
     hits_me,
     targets_me,
 )
+from combat_engine.engine.types import Size
 from combat_engine.engine.zones import Zone
 
 #: The five damage types m4815a4 answers.
@@ -722,16 +723,13 @@ def m3007a1(c: Cast) -> None:
     """"Cannot use powers" is every row taken away and given back together.
     `c.forbid` leaves the row in the creature's list and out of reach, which
     is what "cannot use" is as against spending it.
-
-    Becoming Tiny is the flavour of the same sentence: nothing in the engine
-    reads a creature's size for anything the printed line cares about, and
-    the whole mechanical content is the bar on its powers.
     """
     victim = c.target
     if victim is None or not _hexed_by(c.world, victim, c.me):
         return
     if not c.strike():
         return
+    c.form(on=victim, until=When.EONT, label=c.ref, revert=None, size=Size.TINY)
     known = c.world.get(victim, Powers)
     for ref in list(known.all) if known else []:
         c.forbid(ref, on=victim, until=When.EONT)

@@ -161721,6 +161721,82 @@ def the_ai_changes_shape_for_a_better_blow(out: Result) -> None:
         w, enc, hero, legal(w, enc, hero)) != change, "nor with no attack left to make")
 
 
+def a_shape_lands_on_its_target(out: Result) -> None:
+    """"The target becomes a Tiny animal until the end of your next turn." #2368.
+
+    The shape is on the target and not on whoever used the row, it is Tiny, the target
+    is offered no way out of it, and all of it goes when the printed time is up.
+    """
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World, dsl
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.resolve import AttackResult
+    from combat_engine.engine.types import Size, Team
+
+    def hit(self: Any, **_kw: Any) -> AttackResult:
+        self.result = AttackResult(hit=True, target=self.target)
+        return self.result
+
+    for foe_ref, ref in (("m5461", "m5461a2"), ("m3007", "m3007a1")):
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        hero = chargen.spawn(world, chargen.Character("fighter", 7, []), (4, 4))
+        foe = loader.spawn(world, foe_ref, (8, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != foe:
+            enc.end_turn()
+            enc.advance()
+
+        def shapes(eid: int, w: Any = world, r: str = ref) -> int:
+            return sum(e.is_form and e.label == r for e in w.effects.of(eid))
+
+        row = dsl.get(ref)
+        assert row is not None
+        was = world.need(hero, Position).size
+        blow = Cast(world=world, me=foe, ref=ref, target=hero, targets=[hero])
+        row.body(blow)
+        out.that(not shapes(hero), f"THE CONTROL: {ref} does nothing to a foe not hexed")
+        module = sys.modules[row.body.__module__]
+        with patch.object(Cast, "strike", hit), patch.object(
+                module, "_hexed_by_m5461" if ref == "m5461a2" else "_hexed_by",
+                lambda *_a: True):
+            row.body(blow)
+        size = world.need(hero, Position).size
+        out.that(shapes(hero) == 1 and not shapes(foe),
+                 f"**{ref} shapes the target and not itself**",
+                 f"{shapes(hero)} on the target, {shapes(foe)} on itself")
+        out.that(was is Size.MEDIUM and size is Size.TINY, "and the target is Tiny", str(size))
+        while world.turn != hero:
+            enc.end_turn()
+            enc.advance()
+        menu = legal(world, enc, hero)
+        out.that(not any(a.kind == "drop" and a.ref == ref for a in menu),
+                 "**it is offered no way to step out of the shape**")
+        out.that(not any(a.kind == "power" and a.available
+                         and a.ref in world.need(hero, Powers).all for a in menu),
+                 "and has none of its powers to use")
+        for _ in range(4):
+            enc.end_turn()
+            enc.advance()
+        out.that(not shapes(hero) and world.need(hero, Position).size is was,
+                 "**and it is itself again when the time is up**",
+                 str(world.need(hero, Position).size))
+
+    world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+    hero = chargen.spawn(world, chargen.Character("fighter", 7, []), (4, 4))
+    foe = loader.spawn(world, "m3007", (8, 4), team=Team.ENEMY)
+    held = Cast(world=world, me=foe, ref="m3007a1", target=hero, targets=[hero]).form(
+        on=hero, until=When.ENCOUNTER, revert=None, size=Size.TINY)
+    world.effects.end(held, "broken")
+    out.that(world.need(hero, Position).size is Size.MEDIUM,
+             "**a shape that ends early takes its size with it**")
+
+
 def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
     """`i3560p1` prints "You can take actions only to spend your second wind or to
     end this effect". #2291.
@@ -205555,6 +205631,10 @@ DRIVERS = {
     "steady_prices": (
         a_price_does_not_depend_on_what_was_priced_before,
         "pricing one row does not change the price of the next (#2311)",
+    ),
+    "shape_on_target": (
+        a_shape_lands_on_its_target,
+        "a shape laid on a target is the target's, and it can't step out of it (#2368)",
     ),
     "changes_shape": (
         the_ai_changes_shape_for_a_better_blow,
