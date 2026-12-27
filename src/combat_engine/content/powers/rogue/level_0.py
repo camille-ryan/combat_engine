@@ -22,12 +22,14 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.engine import *
+from combat_engine.engine.grid import spread
 from combat_engine.engine.query import (
     concealment_of,
     cover_between,
     distance_between,
     flanked_by,
     has_combat_advantage,
+    squares,
 )
 
 MARTIAL = [Keyword.MARTIAL]
@@ -199,7 +201,7 @@ def p12715(c: Cast) -> None:
 def p12716(c: Cast) -> None:
     """The printed exemption is per square left, and asked as each one is."""
     safe = c.no_provoke(until=When.EOT, when=lambda ctx: bool(
-        ctx["to"] and [a for a in c.within(1, of=c.me, side="ally") if a != c.me]))
+        any(spread(squares(c.world, a), 1) & ctx["left"] for a in c.allies())))
     c.move(c.speed_of(), who=c.me)
     if safe is not None:
         c.world.effects.end(safe, "the move ended")

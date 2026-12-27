@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.poisons import secondary_poison
+from combat_engine.content.powers.cards import frees_the_first_square
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -211,18 +212,8 @@ def p1505(c: Cast) -> None:
     arena = c.declare("Arena Fighting", "f980", "f988")
     if c.strike():
         c.damage(c.w(1), c.str_mod)
-    # "Leaving the first square adjacent to the target": once, and from it alone. Only
-    # asked while the target could swing, so the first window is that first square.
-    left: list[int] = []
-
-    def leaving(ctx: dict[str, Any]) -> bool:
-        if left or not ctx["to"]:
-            return False
-        left.append(1)
-        return True
-
     if c.target is not None:
-        c.no_provoke(from_=c.target, until=When.EOT, when=leaving)
+        frees_the_first_square(c, (c.target,), from_=c.target)
     if arena == "f980":
         with c.credit("f980"):
             c.bonus("speed", 2, on=c.me, until=When.EOT)

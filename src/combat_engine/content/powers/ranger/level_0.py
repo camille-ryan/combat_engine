@@ -56,7 +56,9 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import EACH_OTHER, REGISTRY, swung
+from combat_engine.engine.grid import spread
 from combat_engine.engine.query import line_of_effect
+from combat_engine.engine.query import squares as squares_of
 
 
 def _a_bloodied_enemy(world: World, eid: int) -> bool:
@@ -518,7 +520,7 @@ def p13596(c: Cast) -> None:
     held = c.stance()
     # Whoever would swing: the line is about the square being left. #2390.
     c.no_provoke(until=When.STANCE, when=lambda ctx: bool(
-        ctx["to"] and c.within(1, of=c.me, side="ally")))
+        any(spread(squares_of(c.world, a), 1) & ctx["left"] for a in c.allies())))
 
     def helped(ctx: dict[str, Any]) -> bool:
         return _is_basic(ctx) and _helpers(c, ctx) >= 2

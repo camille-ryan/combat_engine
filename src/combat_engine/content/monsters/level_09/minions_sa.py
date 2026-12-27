@@ -46,8 +46,9 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import Dropped, Hit, TurnStart
+from combat_engine.engine.grid import spread
 from combat_engine.engine.monster_math import MINION
-from combat_engine.engine.query import flanked_by, team
+from combat_engine.engine.query import flanked_by, squares, team
 from combat_engine.engine.triggers import Trigger, about_me, targets_me
 
 # --------------------------------------------------------------------------
@@ -300,7 +301,7 @@ def m6641a1(c: Cast) -> None:
     me = c.me
     victim = c.target
     c.no_provoke(on=me, until=When.EOT, when=lambda ctx: bool(
-        ctx["to"] and victim is not None and c.adjacent_to(victim, me)))
+        victim is not None and spread(squares(c.world, victim), 1) & ctx["left"]))
     c.move(c.speed_of(), at="fly", toward=victim)
     if victim is not None:
         c.use_power("m6641a0", on=victim)

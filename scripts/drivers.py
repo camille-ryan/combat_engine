@@ -9108,13 +9108,15 @@ def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
     provokes, and that `f2417` had nothing to do.
     """
     from combat_engine.content import loader
+    from combat_engine.content.powers.cards import frees_the_first_square
     from combat_engine.engine import When, dsl, movement
     from combat_engine.engine.actions import Action
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement, Position, Size, Team
     from combat_engine.engine.ecs import World
     from combat_engine.engine.events import Bus, OpportunityWindow
-    from combat_engine.engine.grid import Grid, footprint
+    from combat_engine.engine.grid import Grid, footprint, spread
+    from combat_engine.engine.query import squares
     from combat_engine.engine.rng import Rng
     from combat_engine.engine.types import ActionType
     from combat_engine.policy.doctrine import provokers
@@ -9199,6 +9201,32 @@ def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
     movement.walk(w, me, list(ROUND))
     out.that(left == [(6, 4), (6, 5)],
              "a row that frees the first square of a move frees that one alone", f"{left}")
+
+    # -- p1505: the first square beside the target, from the target, and once
+    w, me, (hit, other) = board((5, 4), (5, 5), (5, 3))
+    c = Cast(world=w, me=me, ref="p1505")
+    frees_the_first_square(c, (hit,), from_=hit)
+    swung: list[tuple[int, Square]] = []
+    w.bus.on(OpportunityWindow, lambda ev: None if ev.cancelled else swung.append(
+        (ev.actor, w.need(ev.provoker, Position).square)))
+    movement.walk(w, me, [(6, 4), (7, 4)])
+    out.that(swung == [(other, (5, 4)), (hit, (6, 4)), (other, (6, 4))],
+             "leaving the first square beside the target gives the target nothing, and the"
+             " second does", f"{swung}")
+
+    # -- p12716: squares beside an ally, and no others
+    w, me, (foe,) = board((5, 4), (5, 5))
+    loader.spawn(w, "m75", (4, 3), team=Team.PC)
+    c = Cast(world=w, me=me, ref="p12716")
+    beside_ally: list[Square] = []
+    w.bus.on(OpportunityWindow, lambda ev: None if ev.cancelled else beside_ally.append(
+        w.need(ev.provoker, Position).square))
+    c.no_provoke(until=When.EOT, when=lambda ctx: any(
+        spread(squares(w, a), 1) & ctx["left"] for a in c.allies()))
+    movement.walk(w, me, [(6, 4), (7, 4)])
+    out.that(beside_ally == [(6, 4)],
+             "a row that frees squares beside an ally frees those and no others",
+             f"{beside_ally}")
 
     # -- the page's warning, the AI's price and the route search ask what `step` asks
     for size in (Size.MEDIUM, Size.LARGE):

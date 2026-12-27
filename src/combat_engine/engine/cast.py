@@ -14540,7 +14540,6 @@ class Cast:
         all", which is why 13 rows carried a marker.
         """
         from .events import OpportunityWindow
-        from .query import moved_this_action
 
         # `from_` untouched by `_who`: None means **anybody**, which the
         # veto below already handles and which "you can move your speed
@@ -14559,6 +14558,7 @@ class Cast:
             # creature you marked" -- conditions on the opening, not on the
             # creature. Keys follow the convention `escape` and `skills` use: the
             # participants by name, plus the reason the window opened.
+            step = getattr(ev, "step", (False, frozenset(), frozenset()))
             if when is not None and not when(
                 {"actor": ev.actor, "provoker": ev.provoker, "why": ev.why,
                  # How and by what means the provoker moved, for the rows that
@@ -14586,11 +14586,9 @@ class Cast:
                  # row is the one thing the ctx did not carry.
                  "by": getattr(ev, "by", ""),
                  # **Which square is being left, and for where.** `first` is the
-                 # square a move began in, and `to` the space it steps to: both for
-                 # a window a move opened, and empty for any other. #2390.
-                 "first": ev.why == "moved away"
-                 and moved_this_action(self.world, ev.provoker) == 0,
-                 "to": getattr(ev, "to", frozenset())}
+                 # square a move began in, `left` the space stood in and `to` the
+                 # space stepped to: empty for a window that no move opened. #2390.
+                 "first": step[0], "left": step[1], "to": step[2]}
             ):
                 return
             ev.cancel("the power says it does not provoke")

@@ -347,6 +347,8 @@ def step(
         # isn't still standing in, and those are looked at.
         vacated = pos.squares - target
         big, foes = len(pos.squares) > 1, enemies(world, eid)
+        gone = world.get(eid, Movement)
+        first = gone is None or gone.went == 0
         hops = mode == "fly" and not _takes_off(world, eid, from_)
         for other in () if hops else sorted(watchers):
             # **`watchers` is side-agnostic and this line is the side test**, which is
@@ -368,7 +370,7 @@ def step(
                     kind_=kind, mode=mode,
                 )
                 # Attached and not declared, for the reason the class gives of `by`.
-                window.to = target  # ty: ignore[unresolved-attribute]
+                window.step = (first, pos.squares, target)  # ty: ignore[unresolved-attribute]
                 # **Saved and restored, not set and cleared.** Windows nest:
                 # resolving one opportunity attack can move somebody and
                 # open another, and a `finally` that writes None would hand
