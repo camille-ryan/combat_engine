@@ -607,13 +607,15 @@ class Grid:
         dst: Square,
         *,
         blockers: set[Square] = frozenset(),
+        melee: bool = False,
     ) -> Cover:
         """Cover the target at `dst` has from an attacker at `src`.
 
         Pick the corner of the attacker's square that traces the most clear
-        lines to the target's four corners. No line blocked is no cover; some
-        blocked is cover; all four blocked, with line of effect surviving from
-        somewhere, is superior cover.
+        lines to the target's four corners. No line blocked is no cover, one or
+        two is cover, and three or four is superior cover. #2320.
+
+        A wall gives no superior cover from `melee`: only a grate or an arrow slit does.
         """
         if src == dst:
             return Cover.NONE
@@ -624,7 +626,7 @@ class Grid:
             if clear == 4:
                 return Cover.NONE
             best = max(best, clear)
-        if best == 0:
+        if best == 0 or (best == 1 and not melee):
             return Cover.SUPERIOR
         return Cover.PARTIAL
 
