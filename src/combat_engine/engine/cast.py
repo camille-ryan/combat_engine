@@ -13750,7 +13750,8 @@ class Cast:
             if granted is not None:
                 effect.on_end.append(lambda g=granted: self.world.effects.end(g, "form ended"))
         if size is not None:
-            sized = self.resize(size, on=who, until=until)
+            # No clock of its own, or a save-ends shape would owe two saves.
+            sized = self.resize(size, on=who, until=When.ENCOUNTER)
             if sized is not None:
                 effect.on_end.append(lambda: self.world.effects.end(sized, "form ended"))
         return effect
@@ -18088,10 +18089,10 @@ class Cast:
         if who is None:
             return None
 
-        def refuse(ev: AttackDeclared) -> None:
         def bars(target: int) -> bool:
             return against is None or target == against
 
+        def refuse(ev: AttackDeclared) -> None:
             if ev.attacker == who and bars(ev.target):
                 ev.cancel("cannot attack")
 
@@ -18099,9 +18100,9 @@ class Cast:
             AttackDeclared, refuse, until=until, window=Window.BEFORE, on=who,
             label=f"{self.ref} cannot attack",
         )
-
         held.bars = bars
         return held
+
     def contract(
         self,
         ref: str,

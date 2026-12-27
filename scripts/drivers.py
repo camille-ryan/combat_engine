@@ -161756,7 +161756,7 @@ def a_shape_lands_on_its_target(out: Result) -> None:
     from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World, dsl
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.components import Budget, Position, Powers
     from combat_engine.engine.resolve import AttackResult
     from combat_engine.engine.types import Size, Team
 
@@ -161817,6 +161817,68 @@ def a_shape_lands_on_its_target(out: Result) -> None:
     world.effects.end(held, "broken")
     out.that(world.need(hero, Position).size is Size.MEDIUM,
              "**a shape that ends early takes its size with it**")
+
+    # -- the shapes a save or a blow ends, and one an ally wears ---------------
+    def used(ref: str, cls: str = "", foe_ref: str = "m5672") -> tuple[Any, ...]:
+        """`ref` used with every blow landing, by a hero on a foe or by a foe on a hero."""
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        hero = chargen.spawn(world, chargen.Character(cls or "fighter", 9, []), (4, 4))
+        pal = chargen.spawn(world, chargen.Character("fighter", 9, []), (5, 4))
+        foe = loader.spawn(world, foe_ref, (8, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        me = hero if cls else foe
+        on = pal if ref == "p12875" else foe if cls else hero
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        row = dsl.get(ref)
+        assert row is not None
+        with patch.object(Cast, "strike", hit):
+            row.body(Cast(world=world, me=me, ref=ref, target=on, targets=[on]))
+        return world, enc, me, on
+
+    for ref, cls in (("p13742", "wizard"), ("p14551", "wizard"), ("m5672a3", "")):
+        world, enc, me, on = used(ref, cls, "m1007" if cls else "m5672")
+        held = [e for e in world.effects.of(on) if e.label == ref and e.is_form]
+        saves = sum(e.when is When.SAVE_ENDS for e in world.effects.of(on))
+        out.that(len(held) == 1 and world.need(on, Position).size is Size.TINY
+                 and saves == (1 if cls else 0),
+                 f"**{ref} makes its target Tiny, on one hold and at most one save**",
+                 f"{len(held)} shapes, {world.need(on, Position).size}, {saves} saves")
+        barred = world.need(on, Powers).forbidden
+        out.that(bool(cls) or "mba" in barred, f"and {ref} bars what it prints")
+        Cast(world=world, me=me, ref=ref, target=on, targets=[on]).flat(1)
+        out.that(not any(e.label == ref for e in world.effects.of(on))
+                 and world.need(on, Position).size is not Size.TINY
+                 and not world.need(on, Powers).forbidden,
+                 f"**any damage ends {ref}, and its size and its bars with it**")
+
+    for how in ("dropped", "lapsed", "sustained"):
+        world, enc, me, on = used("p12875", "shaman", "m1007")
+        held = [e for e in world.effects.of(on) if e.label == "p12875"]
+        out.that(len(held) == 1 and held[0].drop_cost is not None
+                 and held[0] in world.effects.sustaining(me),
+                 "THE CONTROL: the ally may end p12875, and the shaman may sustain it")
+        if not held:
+            continue
+        if how == "dropped":
+            world.effects.end(held[0], "dropped")
+        else:
+            for _ in range(2):
+                while world.turn == me:
+                    enc.end_turn()
+                    enc.advance()
+                while world.turn != me:
+                    enc.end_turn()
+                    enc.advance()
+                if how == "lapsed":     # one is kept by itself while a minor action is left
+                    mine = world.need(me, Budget)
+                    mine.standard = mine.move = mine.minor = 0
+        left = {e.label for e in world.effects.of(on) if e.source == me}
+        out.that(bool(left) is (how == "sustained"),
+                 f"**{how}, p12875 {'is still there' if how == 'sustained' else 'is all gone'}**",
+                 str(left))
 
 
 def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
