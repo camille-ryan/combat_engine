@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from combat_engine.engine.actions import Action, door_odds, legal, perform
 from combat_engine.engine.components import Gear, Health, Side
-from combat_engine.engine.dsl import get, keywords_of
+from combat_engine.engine.dsl import get, keywords_of, leaves_an_opening, not_refused, provokes_for
 from combat_engine.engine.events import DamageApplied, Event, OpportunityWindow, PowerUsed
 from combat_engine.engine.grid import distance
 from combat_engine.engine.query import alive, distance_between, enemies, speed
@@ -356,8 +356,10 @@ def features(
         # a free attack. Without this a wizard happily stands in melee and
         # fires across the room all fight.
         f["provokes_now"] = float(
-            p.provokes_on(action.branch)
-            and any(_adjacent(world, actor, e) for e in enemies(world, actor))
+            provokes_for(world, actor, p, action.branch, action.augment)
+            and bool(beside := [e for e in enemies(world, actor)
+                                if _adjacent(world, actor, e)])
+            and bool(not_refused(world, actor, p.ref, beside))
         )
         # **Avoidably**, which is the distinction a flat penalty cannot draw.
         # A ranged attack from inside melee is sometimes the only play -- pinned,
@@ -666,7 +668,8 @@ def _attacks_would_provoke(world: World, actor: int) -> bool:
 
     for ref in swings(world, actor):
         declared = get(ref)
-        if declared is not None and declared.provokes:
+        if (declared is not None and declared.provokes
+                and leaves_an_opening(world, actor, declared)):
             return True
     return False
 

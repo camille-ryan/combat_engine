@@ -106,7 +106,6 @@ from combat_engine.engine import (
     Miss,
     MoveEnd,
     MoveStart,
-    OpportunityWindow,
     PowerResolved,
     Powers,
     PowerUsed,
@@ -659,20 +658,9 @@ def _erode(c: Cast, held: Effect | None, event: type, when) -> None:  # noqa: AN
 def _no_provoke_for_attacks(c: Cast) -> None:
     """"Your ranged and area attacks do not provoke opportunity attacks."
 
-    `c.no_provoke` shuts every window this creature opens, walking away
-    included, which is a wider rule than the card prints. The window a
-    ranged or area power opens is `dsl._survive_provoking`'s, and it says
-    so in `why` -- so the narrow sentence is that one window and no other.
+    `ctx["by"]` is empty for a window that walking away opens, and that still does.
     """
-
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.provoker == c.me and str(ev.why).endswith("is a ranged power"):
-            ev.cancel("this armour's ranged attacks do not provoke")
-
-    c.watch(
-        OpportunityWindow, veto, until=When.ENCOUNTER, on=c.me,
-        window=Window.BEFORE,
-    )
+    c.no_provoke(until=When.ENCOUNTER, on=c.me, when=lambda ctx: bool(ctx["by"]))
 
 
 def _no_armour_penalty(c: Cast, *, check: bool = False, speed: bool = False) -> None:

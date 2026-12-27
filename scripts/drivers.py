@@ -161021,6 +161021,138 @@ def the_player_picks_whom(out: Result) -> None:
              f"{struck(w, mark, me)} of {foes}")
 
 
+def a_free_attack_is_known_beforehand(out: Result) -> None:
+    """The question asked before a shot and what the shot then opens agree. #2361.
+
+    Every row that calls `c.no_provoke` is audited. As it lays the refusal, the question
+    is asked for every foe on the board and three rows, and held against that refusal's
+    own listener, which is what runs in a fight.
+    """
+    import ast
+    import contextlib
+    from unittest.mock import patch
+
+    import audit as A
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Team, Window
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import features
+
+    def calls(node: ast.AST, names: set[str]) -> bool:
+        return any((isinstance(x, ast.Attribute) and x.attr == "no_provoke")
+                   or (isinstance(x, ast.Name) and x.id in names) for x in ast.walk(node))
+
+    rows: list[str] = []
+    for path in sorted((ROOT / "src/combat_engine/content").rglob("*.py")):
+        text = path.read_text()
+        if ".no_provoke(" not in text:
+            continue
+        tree = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)]
+        helpers = {n.name for n in tree if not n.decorator_list and calls(n, set())}
+        rows += [d.args[0].value for n in tree if calls(n, helpers)
+                 for d in n.decorator_list if isinstance(d, ast.Call) and d.args
+                 and isinstance(d.args[0], ast.Constant)
+                 and isinstance(d.args[0].value, str)]
+
+    class Asked(BaseException):
+        """Once is enough for a row, and an audit goes on for 48 tries."""
+
+    class Told(dict):
+        """What a condition is handed, noting what it asks for and isn't there."""
+
+        def __getitem__(self, key: str) -> Any:
+            if key not in self:
+                unknown.add((now, key))
+            return super().__getitem__(key)
+
+        def get(self, key: str, default: Any = None) -> Any:
+            return self[key] if key in self else (unknown.add((now, key)), default)[1]
+
+    asked, parted, stopped, loud, unknown = 0, [], set(), [], set()
+    lay, now = Cast.no_provoke, ""
+
+    def laid(c: Any, *, when: Any = None, **kw: Any) -> Any:
+        nonlocal asked
+        held = lay(c, when=when and (lambda ctx: when(Told(ctx))), **kw)
+        me = held.owner
+        for ref in ("rba", "p1166", "p464"):
+            p = dsl.get(ref)
+            assert p is not None
+            for foe in enemies(c.world, me):
+                window = dsl._opening(c.world, me, ref, foe)
+                for e in list(c.world.effects.of(me)):
+                    if e.refuses is not None:
+                        for sub in e.subs:
+                            sub.fn(window)
+                asked += 1
+                would = dsl.leaves_an_opening(c.world, me, p, foe=foe)
+                if would is window.cancelled and dsl.provokes_for(c.world, me, p):
+                    parted.append((c.ref, ref, foe))
+                if window.cancelled:
+                    stopped.add(c.ref)
+            try:
+                dsl.leaves_an_opening(c.world, me, p)
+            except Exception as exc:
+                loud.append((c.ref, repr(exc)))
+        if c.ref == now:
+            raise Asked
+        return held
+
+    with patch.object(Cast, "no_provoke", laid):
+        for now in rows:
+            with contextlib.suppress(Asked):
+                A.audit(now)
+    out.that(len(rows) > 150 and asked > 1000 and len(stopped) > 20,
+             "THE CONTROL: the rows are found and laid, and many stop a shot's free attack",
+             f"{len(rows)} rows, {asked} questions, {len(stopped)} stop one")
+    out.that(not parted, "**asked before the shot, the answer is what the shot gets**",
+             str(parted[:6]))
+    out.that(not unknown, "**no condition asks for something the window doesn't carry**",
+             str(sorted(unknown)[:12]))
+    out.that(not loud, "it can be asked with no foe named", str(loud[:6]))
+
+    # -- in a fight --------------------------------------------------------
+    def beside(safe: bool) -> tuple[Any, ...]:
+        """A young hunter with a foe beside it, with its later "don't provoke" or not."""
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        me = chargen.spawn(world, chargen.Character("ranger", 1, [], chassis="hunter"), (4, 4))
+        foe = loader.spawn(world, "m1007", (5, 4), team=Team.ENEMY)
+        loader.spawn(world, "m1007", (12, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        if safe:
+            row = dsl.get("cf:ranger-hunter-f10")
+            assert row is not None
+            row.body(Cast(world=world, me=me, ref=row.ref))
+        shot = next(a for a in legal(world, enc, me) if a.ref == "rba" and a.available)
+        return world, enc, me, foe, shot
+
+    seen = {}
+    for safe in (True, False):
+        world, enc, me, foe, shot = beside(safe)
+        f, g = features(world, enc, me, shot), D.doctrine_features(world, enc, me, shot)
+        opened: list[bool] = []
+        world.bus.on(OpportunityWindow, lambda ev, o=opened: o.append(True),
+                     window=Window.AFTER)
+        dsl.use(world, me, "rba", targets=[foe])
+        seen[safe] = (f["provokes_now"], bool(g.get("threat_conceded")), bool(opened))
+    out.that(seen[False] == (1.0, True, True),
+             "THE CONTROL: an archer beside a foe expects a free attack, and draws one",
+             str(seen[False]))
+    out.that(seen[True] == (0.0, False, False),
+             "**a hunter, whose page says the shot is safe, expects none and draws none**",
+             str(seen[True]))
+
+
 def the_hunters_shots(out: Result) -> None:
     """Three rows whose whole effect is "you make a ranged basic attack". #2335.
 
@@ -207194,6 +207326,11 @@ DRIVERS = {
         a_sense_can_be_taken_away,
         "a sense can be taken away by a key rather than by arithmetic, so"
         " a double grant cannot out-vote it (p16486)",
+    ),
+    "free_attack_known": (
+        a_free_attack_is_known_beforehand,
+        "asked before a shot, whether it gives a free attack is what the shot then does,"
+        " over every row that stops one (#2361)",
     ),
     "provokes": (
         a_creature_can_be_made_to_provoke,

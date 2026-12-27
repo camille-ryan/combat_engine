@@ -229,7 +229,14 @@ from typing import Any
 
 from combat_engine.engine.actions import Action
 from combat_engine.engine.components import Barrier, Budget, Health, Movement, Position, Side
-from combat_engine.engine.dsl import candidates, get, keywords_of, pick_targets
+from combat_engine.engine.dsl import (
+    candidates,
+    get,
+    keywords_of,
+    not_refused,
+    pick_targets,
+    provokes_for,
+)
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.query import (
@@ -2190,8 +2197,9 @@ def doctrine_features(
     # three times firing next to one.
     if action.ref and not f.get("threat_conceded"):
         p = get(action.ref)
-        if p is not None and p.provokes_on(action.branch):
-            standing = watchers(world, actor)
+        if p is not None and provokes_for(
+                world, actor, p, action.branch, action.augment):
+            standing = not_refused(world, actor, p.ref, watchers(world, actor))
             if standing:
                 f["threat_conceded"] = conceded(world, actor, standing)
 
