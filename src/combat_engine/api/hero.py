@@ -21,7 +21,7 @@ from combat_engine import chargen
 from combat_engine.chargen import choices, languages, themes
 from combat_engine.chargen.languages import SPOKEN
 from combat_engine.db import game, localisation
-from combat_engine.engine.components import Gear, Health, Powers, Skills
+from combat_engine.engine.components import Gear, Health, Skills
 from combat_engine.engine.dsl import REGISTRY, get
 from combat_engine.engine.query import defence, speed
 from combat_engine.engine.skills import SKILLS
@@ -30,7 +30,7 @@ from combat_engine.ratings import UNRATED, rating
 from combat_engine.story import Party, Sheet, fielded, maker
 from combat_engine.story import save as saves
 
-from . import dto, hero_gear, hero_names
+from . import dto, hero_gear, hero_names, starting
 from . import looks as looks_mode
 from .mini import HEAD_OF, mini
 from .wire import Wire, names_enabled
@@ -56,7 +56,8 @@ STEPS = (
 NEEDS_FEAT = "Requires feat"
 #: A hero trained with this many weapons or fewer sees all of those first.
 FEW = 12
-BROWSED = ("race", "background", "god", "theme", "fork", "power", "known", "borrow", "feat")
+BROWSED = ("class", "race", "background", "god", "theme", "fork", "power", "known", "borrow",
+           "feat")
 
 #: Which jobs a group wants filled first.
 ROLES = ("defender", "leader", "striker", "controller")
@@ -504,25 +505,6 @@ def feat_powers(feat: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys([*own, *(p for r in (feat, *own) for p in _hands_over(r))]))
 
 
-@cache
-def _begins(cls: str, build: str, chassis: str) -> frozenset[str]:
-    """The powers a hero of this kind has before picking any, off a board."""
-    world, eid = fielded(chargen.Character(cls, 1, build=build, chassis=chassis, race="r7",
-                                           feats=["f44"]))
-    return frozenset(
-        r for r in world.need(eid, Powers).known
-        if r.startswith(("cf:", "p")) and (row := get(r)) is not None
-        and row.action is not ActionType.NONE
-        and (r.startswith("cf:") or not row.cls or not row.level))
-
-
-def _of_build(cls: str, build: str, chassis: str) -> list[str]:
-    """The powers one build brings and another build of its class doesn't. #2346."""
-    every = [_begins(cls, leg.name, chassis) for leg in chargen.BUILDS.get(cls, ())]
-    shared = frozenset.intersection(*every) if every else frozenset()
-    return sorted(_begins(cls, build, chassis) - shared)
-
-
 def _usage(ref: str) -> str:
     """How often, for a power. A feature or a feat is always there."""
     row = get(ref)
@@ -592,15 +574,20 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     elif q.key == "class":
         role = chargen.CLASSES[ref].role
         label, facts, face = _title(ref), f"{role.capitalize()}. {JOBS[role]}", _class_mini(ref)
+        more["powers"] = _powers(starting.of_class(ref), wire)
+        if any(starting.of_kind(ref, kind) for kind in starting.kinds(ref)):
+            more["brief"] = facts
+            facts += " Each kind of it starts with powers of its own. You pick the kind next."
     elif q.key == "chassis":
         label = _title(wire.build(cls, ref)) if wire.show_names else ref
+        more["powers"] = _powers(starting.of_kind(cls, ref), wire)
     elif q.key == "build":
         leg = chargen.build_of(cls, ref)
         label = _title(wire.build(cls, ref)) if wire.show_names else ref
         facts = (f"Fights with {ABILITIES[leg.primary.value]}, "
                  f"then {ABILITIES[leg.secondary.value]}.")
         text = _printed(f"cf:{cls}-{ref}")
-        more["powers"] = _powers(_of_build(cls, ref, sheet.chassis), wire)
+        more["powers"] = _powers(starting.of_build(cls, ref, sheet.chassis), wire)
     elif q.key == "race":
         label, (facts, text) = wire.power(ref), _race(ref)
         line = chargen.RACES[ref]

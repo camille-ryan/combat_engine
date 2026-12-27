@@ -2645,6 +2645,13 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and set(marked) == set(refs[-2:]),
                "a knight picks two stances out of seven", f"{refs} {marked}")
     step("Class")
+    page.locator(".pick[data-ref=warden]").hover()
+    page.wait_for_timeout(250)
+    check.that(page.locator(".pick.small canvas").count() == page.locator(".pick").count() > 20
+               and page.locator("#detail .pick-power .band").count() == 2
+               and "Target" in page.locator("#detail .pick-power").first.inner_text(),
+               "pointing at a class shows the powers it starts with, in full",
+               page.locator("#detail").inner_text()[:300])
     pick("assassin")
     step("Build")
     pick("executioner")

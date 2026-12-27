@@ -3,7 +3,7 @@
 Engine state → DTOs → the page. `app.py` (endpoints), `session.py` (one
 encounter held across requests), `day.py` (several of them in a row),
 `dto.py` (what crosses the wire), `render.py` (state → what the page draws),
-`hero.py` and `hero_gear.py` (making a hero), `wire.py` (ids → names), `mini.py` (which parts a paper mini is made of), `naming.py` (names in the DM's text), `feedback.py` (what a player says, kept in `logs/feedback/`).
+`hero.py`, `hero_gear.py` and `starting.py` (making a hero), `wire.py` (ids → names), `mini.py` (which parts a paper mini is made of), `naming.py` (names in the DM's text), `feedback.py` (what a player says, kept in `logs/feedback/`).
 
 Global rules are in the root `CLAUDE.md`.
 

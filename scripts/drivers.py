@@ -167246,6 +167246,67 @@ def a_card_shows_the_powers_it_gives(out: Result) -> None:
              "a build shows the power that only it has", str(shown))
 
 
+def a_class_card_says_what_it_starts_with(out: Result) -> None:
+    """The cards of a class, a kind of it and a build say between them every power a hero
+    starts with, each once and on the first card it is sure on. #2362."""
+    from combat_engine import chargen
+    from combat_engine.api import hero, starting
+    from combat_engine.api.wire import Wire, names_enabled
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import ActionType
+    from combat_engine.story import fielded
+
+    stale, lost, early, seen = {}, {}, {}, 0
+    for cls in chargen.CLASSES:
+        now = {k: refs for k, refs in starting.worked_out(cls).items() if refs}
+        kept = {k: refs for k, refs in (("", starting.of_class(cls)), *(
+            (kind, starting.of_kind(cls, kind)) for kind in starting.kinds(cls))) if refs}
+        if now != kept:
+            stale[cls] = now
+        every = []
+        for kind in starting.kinds(cls):
+            for leg in chargen.legs_for(cls, kind):
+                seen += 1
+                world, eid = fielded(chargen.Character(cls, 1, build=leg.name, chassis=kind,
+                                                       feats=["f44"]))
+                has = {r for r in world.need(eid, Powers).known if r.startswith("cf:")
+                       and (row := get(r)) is not None and row.action is not ActionType.NONE}
+                told = [*starting.of_class(cls), *starting.of_kind(cls, kind),
+                        *starting.of_build(cls, leg.name, kind)]
+                every.append({*told})
+                if has - {*told} or len(told) != len({*told}):
+                    lost[cls, kind, leg.name] = sorted(has - {*told})
+        if frozenset.intersection(*map(frozenset, every)) != {*starting.of_class(cls)}:
+            early[cls] = every[0]
+    out.that(not stale, "what is on file is what the board says; if not, write it again",
+             str(stale)[:600])
+    out.that(seen > 150 and not lost,
+             f"nobody starts with a feature no card named, or two did ({seen} builds)",
+             str(lost)[:600])
+    out.that(not early, "what every one of a class has is on the class's own card",
+             str(early)[:400])
+
+    wire = Wire(show_names=names_enabled())
+
+    def cards(cls: str, key: str) -> dict[str, Any]:
+        made = hero.draft(1, 3, "", {"class:0": cls})
+        return {o.ref: o for step in made.steps for g in step.groups for s in g.slots
+                if s.id.startswith(f"{key}:") for o in s.options}
+
+    first = cards("fighter", "class")
+    out.that([p.name for p in first["warden"].powers] == [wire.power("p5093"), wire.power("p5094")]
+             and all(p.text and p.usage for p in first["warden"].powers)
+             and "pick the kind" not in first["warden"].facts,
+             "a class card has its powers in full", str(first["warden"].powers)[:300])
+    kind = cards("fighter", "chassis")
+    out.that(not first["fighter"].powers and "pick the kind next" in first["fighter"].facts
+             and [p.name for p in kind["weaponmaster"].powers] == [wire.power("p10469")]
+             and wire.power("p12689") in [p.name for p in kind["slayer"].powers],
+             "where that hangs on the kind, the class says so and each kind has its own",
+             str(kind["slayer"].powers)[:300])
+
+
 def the_player_picks_a_god(out: Result) -> None:
     """A hero's god is asked for, opens the feats that name it, and is kept. #2345."""
     from random import Random
@@ -210081,6 +210142,10 @@ DRIVERS = {
     "feat_cards": (
         a_card_shows_the_powers_it_gives,
         "a feat's or a build's card shows each power it gives, in full (#2346)",
+    ),
+    "starting_powers": (
+        a_class_card_says_what_it_starts_with,
+        "a class's card has the powers everybody of that class starts with (#2362)",
     ),
     "god_asked": (
         the_player_picks_a_god,
