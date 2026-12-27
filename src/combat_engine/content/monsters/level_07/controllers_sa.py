@@ -120,6 +120,7 @@ from combat_engine.engine.query import (
 )
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.triggers import Trigger, about_me, ally_within, both, by_melee, targets_me
+from combat_engine.engine.types import Size
 from combat_engine.engine.zones import Zone
 
 # --------------------------------------------------------------------------
@@ -3376,7 +3377,7 @@ def m5461a2(c: Cast) -> None:
         return
     if not c.strike(on=victim):
         return
-    c.form(until=When.EONT, label=c.ref)
+    c.form(on=victim, until=When.EONT, label=c.ref, revert=None, size=Size.TINY)
     _forbid_everything(c, victim, until=When.EONT)
 
 

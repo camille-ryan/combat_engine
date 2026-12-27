@@ -13663,6 +13663,7 @@ class Cast:
     def form(
         self,
         *,
+        on: int | None = None,
         conditions: Iterable[Condition] = (),
         modes: dict[str, int] | None = None,
         until: When = When.ENCOUNTER,
@@ -13670,12 +13671,19 @@ class Cast:
         label: str = "",
         name: str = "",
         mimics: int | None = None,
+        size: Size | None = None,
     ) -> Effect:
         """Assume a shape: some conditions, some ways of moving, and a way out.
 
         A polymorph is not a stance -- you are not choosing between forms,
         you are in one and may step out of it -- so `revert` is what leaving
         costs rather than "taking another ends it".
+
+        **`on=` is who takes the shape**, the caster unless named. "The target becomes a
+        Tiny animal" is `on=victim, revert=None`: whoever is in a shape pays `revert` to
+        leave it, so somebody shaped against its will must be given no price. #2368.
+
+        `size` is the size the card gives the shape, and it goes when the shape does.
 
         `name` is the word the card prints for the shape -- "rat", "hybrid",
         "guardian" -- and it is what makes the form *askable*. Without it a
@@ -13696,8 +13704,9 @@ class Cast:
         `name` rather than made a second verb because it is the same act:
         one call takes one form, and this says who that form looks like.
         """
+        who = on if on is not None else self.me
         effect = self.world.effects.apply(
-            self.me,
+            who,
             self.me,
             until,
             label=label or self.ref,
@@ -13714,8 +13723,8 @@ class Cast:
             from .components import Shapes
 
             word = name.strip().lower()
-            shapes = self.world.get(self.me, Shapes) or self.world.add(
-                self.me, Shapes()
+            shapes = self.world.get(who, Shapes) or self.world.add(
+                who, Shapes()
             )
             # Side state, so it lifts on a suspension and comes back -- the
             # same contract `c.ignores_difficult` and `c.vulnerable` keep.
@@ -13726,8 +13735,8 @@ class Cast:
         if mimics is not None:
             from .components import Shapes as _Shapes
 
-            worn = self.world.get(self.me, _Shapes) or self.world.add(
-                self.me, _Shapes()
+            worn = self.world.get(who, _Shapes) or self.world.add(
+                who, _Shapes()
             )
             # Side state, on the same contract as `live` above: it lifts on
             # a suspension and comes back, and it goes when the form does.
@@ -13737,9 +13746,13 @@ class Cast:
                 effect.on_resume.append(lambda: worn.mimics.add(mimics))
                 effect.on_end.append(lambda: worn.mimics.discard(mimics))
         for name, speed in (modes or {}).items():
-            granted = self.mode(name, speed, until=until)
+            granted = self.mode(name, speed, until=until, on=who)
             if granted is not None:
                 effect.on_end.append(lambda g=granted: self.world.effects.end(g, "form ended"))
+        if size is not None:
+            sized = self.resize(size, on=who, until=until)
+            if sized is not None:
+                effect.on_end.append(lambda: self.world.effects.end(sized, "form ended"))
         return effect
 
     def stance(
