@@ -142200,8 +142200,14 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
              "who they are is shown first, and the player may change it",
              f"{[q.key for q in asked]} {got.race} {got.cls}")
     said_it = asked[2].prompt
-    out.that("did not catch their name, so we picked" in said_it and "people" not in said_it,
+    out.that("did not catch their name, so we picked" in said_it and "ancestry" not in said_it,
              "and is told what was picked for them", said_it)
+    plain_words = " ".join(f"{q.prompt} {o.why}" for q in asked for o in q.options)
+    _, dealt, _ = night(["friend", "people", "none", "nobody", "set out"], lines=("bob",))
+    plain_words += " ".join(f"{q.prompt} {o.why}" for q in dealt for o in q.options)
+    out.that("their name" in plain_words and "ancestry" in plain_words
+             and not re.search(r"\b(?:peoples?|races?)\b", plain_words.replace("heals people", "")),
+             "a player reads 'ancestry', and no other word for it")
     nobody, _, _ = night(["friend", "nobody", "set out"], lines=("an elven cleric",))
     out.that(len(nobody.party.sheets) == 1 and nobody.told.entities == {},
              "and may think again")

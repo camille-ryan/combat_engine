@@ -437,7 +437,7 @@ def friend(said: Described, sheets: list[Sheet], names: set[str], *, level: int,
                         seed=_number(f"{seed}:friend"), themed=True)
     pool = names_for(sheet.race, names) if names_for else GIVEN_NAMES
     guessed = [what for what, known in (
-        ("name", said.name), ("people", said.race), ("class", said.cls)) if not known]
+        ("name", said.name), ("ancestry", said.race), ("class", said.cls)) if not known]
     return Comer(sheet, Persona.drawn(cls, said.name or _name(names, rng, pool)),
                  "friend", said.tie, guessed)
 
@@ -620,7 +620,7 @@ def _described(sheets: list[Sheet], names: set[str], level: int, seed: str,
             said.race = _pick(
                 answer, "people",
                 f"There is more than one kind of {said.people} here. Which is it?" if said.kinds
-                else f"Nobody here is called {_a(said.people)}. Who is nearest?",
+                else f"There is no ancestry here called {said.people}. Which is nearest?",
                 said.kinds or peoples, lambda r, c=cls: _what(r, c))
             said.people = ""
         comer = friend(said, sheets, names, level=level, seed=f"{seed}:{line}",
@@ -633,7 +633,7 @@ def _described(sheets: list[Sheet], names: set[str], level: int, seed: str,
             about += f" {_a(said.cls).capitalize()} is the nearest we have to what you said."
         does = {
             "yes": "yes, they come along", "again": "say it again",
-            "name": "give them another name", "people": "make them of another people",
+            "name": "give them another name", "people": "give them another ancestry",
             "class": "give them another class", "nobody": "nobody after all"}
         at = answer(maker.Question(
             key="friend", prompt=f"{comer.line()}.{about} Is that who you mean?",
@@ -650,7 +650,7 @@ def _described(sheets: list[Sheet], names: set[str], level: int, seed: str,
         elif picked == "name":
             said.name = " ".join(tell("What is their name?").split())[:40] or said.name
         elif picked == "people":
-            said.race = _pick(answer, "people", "Which people are they of?", peoples,
+            said.race = _pick(answer, "people", "Which ancestry are they?", peoples,
                               lambda r, c=cls: _what(r, c)) or said.race
         else:
             new = _pick(answer, "class", "What are they?", _classes(), _a)
