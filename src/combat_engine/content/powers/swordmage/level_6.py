@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from combat_engine.engine import (
     AC,
+    AT_WILL,
     DAILY,
     EACH_ENEMY,
     ENCOUNTER,
@@ -32,6 +33,8 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import EffectApplied, MoveStart
+from combat_engine.engine.grid import Square, spread
+from combat_engine.engine.query import squares
 from combat_engine.engine.zones import Zone
 
 _ELEMENTS_TEXT = "the element you ward against"
@@ -48,13 +51,32 @@ _ELEMENTS_TEXT = "the element you ward against"
     keywords=[Keyword.ARCANE, Keyword.STANCE, Keyword.TELEPORTATION],
 )
 def p10353(c: Cast) -> None:
-    """A movement mode, which is what "as an additional movement mode"
-    prints. The leash -- ending beside an enemy -- has nothing behind it."""
-    me = c.me
+    """A movement mode is what a move action may buy, so the teleport is a
+    row of its own that the stance lends."""
     stance = c.stance(label=c.ref)
-    rider = c.mode("teleport", 3, until=When.ENCOUNTER, on=me)
+    rider = c.grant_row("p10353:teleport", on=c.me)
     if rider is not None:
         stance.on_end.append(lambda: c.world.effects.end(rider, "stance ended"))
+
+
+@power(
+    "p10353:teleport",
+    level=6,
+    cls="",
+    usage=AT_WILL,
+    action=MOVE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.ARCANE, Keyword.TELEPORTATION],
+)
+def p10353_teleport(c: Cast) -> None:
+    """"You gain teleport 3 as an additional movement mode, but you must end
+    such teleports adjacent to an enemy.\""""
+    ring: set[Square] = set()
+    for foe in c.enemies():
+        theirs = squares(c.world, foe)
+        ring |= spread(theirs, 1) - theirs
+    c.teleport(3, into=lambda sq: sq in ring)
 
 
 @power(

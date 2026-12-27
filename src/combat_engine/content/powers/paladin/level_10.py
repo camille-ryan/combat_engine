@@ -8,24 +8,23 @@ first is an accident of insertion order.
 The level's third PHB1 row is left out; see the report.
 
 Two of the later rows -- `p13564` and `p13565` -- print "once per round
-until the end of the encounter, you can take a minor action to ...". That is
-a standing offer rather than an effect, and the engine has no way to add an
-option to a creature's turn. They are written as a watcher on the paladin's
-own turn that asks whether to do it and spends the minor through
-`Encounter.spend`, so the action really is paid for; what is lost is being
-able to choose *when* in the turn.
+until the end of the encounter, you can take a minor action to ...". Each
+hands over a row of its own under a coined ref, `p13564:aid` and
+`p13565:heal`. #2387.
 """
 
 from __future__ import annotations
 
 from combat_engine.engine import (
     AREA_OR_CLOSE,
+    AT_WILL,
     DAILY,
     ENCOUNTER,
     INTERRUPT,
     MINOR,
     MOVE,
     NO_TARGET,
+    ONE_ALLY,
     PERSONAL,
     REACTION,
     SELF,
@@ -48,7 +47,6 @@ from combat_engine.engine import (
     Stats,
     Target,
     Trigger,
-    TurnStart,
     When,
     Window,
     World,
@@ -59,7 +57,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import DamageRolled
 from combat_engine.engine.grid import distance, spread
-from combat_engine.engine.query import line_of_effect, team
+from combat_engine.engine.query import allies, distance_between, line_of_effect, team
 from combat_engine.engine.query import squares as squares_of
 
 DIVINE = [Keyword.DIVINE]
@@ -79,22 +77,6 @@ def _beside(c: Cast, who: int) -> list[tuple[int, int]]:
         and c.world.grid.passable(sq)
         and c.world.grid.occupant(sq) is None
     ]
-
-
-def _each_round(c: Cast, fn) -> None:  # noqa: ANN001
-    """"Once per round you can take a minor action to ..." -- offered at the
-    start of the paladin's turn, and the minor is really spent."""
-    me = c.me
-
-    def offer(ev) -> None:  # noqa: ANN001
-        if ev.ghost or ev.actor != me or c.world.encounter is None:
-            return
-        if not c.may(f"spend a minor action on {c.ref}", who=me):
-            return
-        if c.world.encounter.spend(me, MINOR):
-            fn()
-
-    c.watch(TurnStart, offer, until=When.ENCOUNTER, on=me, label=f"{c.ref} standing offer")
 
 
 @power(
@@ -227,16 +209,23 @@ def p1284(c: Cast) -> None:
     keywords=DIVINE,
 )
 def p13564(c: Cast) -> None:
-    def gift() -> None:
-        friends = [a for a in c.within(5, side="ally") if a != c.me]
-        if not friends:
-            return
-        lucky = c.choose(sorted(friends), "who is steadied")
-        if lucky is not None:
-            c.temp_hp(5, on=lucky)
-            c.note(f"{c.ref}: +2 power bonus to that ally's next skill check")
+    c.grant_row("p13564:aid", on=c.me)
 
-    _each_round(c, gift)
+
+@power(
+    "p13564:aid",
+    level=10,
+    cls="",
+    usage=AT_WILL,
+    action=MINOR,
+    reach=CloseBurst(5),
+    target=ONE_ALLY,
+    keywords=DIVINE,
+    once_per_round=True,
+)
+def p13564_aid(c: Cast) -> None:
+    c.temp_hp(5)
+    c.note(f"{c.ref}: +2 power bonus to that ally's next skill check")
 
 
 @power(
@@ -250,21 +239,35 @@ def p13564(c: Cast) -> None:
     keywords=[*DIVINE, Keyword.HEALING],
 )
 def p13565(c: Cast) -> None:
-    """"This damage ignores your immunities and resistances" has no
-    spelling: the ten goes through `deal_damage` like anything else.
+    c.grant_row("p13565:heal", on=c.me)
+
+
+def _hurt_friend_near(world: World, me: int) -> bool:
+    return any(
+        distance_between(world, me, who) <= 2 and (hp := world.get(who, Health)) is not None
+        and hp.hp < hp.max_hp
+        for who in allies(world, me) if who != me
+    )
+
+
+@power(
+    "p13565:heal",
+    level=10,
+    cls="",
+    usage=AT_WILL,
+    action=MINOR,
+    reach=CloseBurst(2),
+    target=ONE_ALLY,
+    keywords=[*DIVINE, Keyword.HEALING],
+    once_per_round=True,
+    requires=_hurt_friend_near,
+    requires_text="no ally within 2 squares is hurt",
+)
+def p13565_heal(c: Cast) -> None:
+    """"This damage ignores your immunities and resistances."
     """
-
-    def tend() -> None:
-        friends = [a for a in c.within(2, side="ally") if a != c.me]
-        hurt = [a for a in friends if c.wounded(a)]
-        if not hurt:
-            return
-        lucky = c.choose(sorted(hurt), "who is mended")
-        if lucky is not None:
-            c.heal(10, on=lucky)
-            c.flat(10, on=c.me)
-
-    _each_round(c, tend)
+    c.heal(10)
+    c.flat(10, on=c.me, unpreventable=True, from_attack=False)
 
 
 @power(

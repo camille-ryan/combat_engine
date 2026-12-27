@@ -28,8 +28,10 @@ from typing import Any
 
 from combat_engine.engine import (
     AC,
+    AT_WILL,
     DAILY,
     EACH_ENEMY,
+    MINOR,
     ONE_CREATURE,
     REF,
     STANDARD,
@@ -52,7 +54,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import DamageApplied
 from combat_engine.engine.query import adjacent, distance_between
 
-from .rage import enter, held_by
+from .rage import enter, held_by, lends
 
 #: **The keyword this constant is named for exists now (#503)**, so it
 #: carries it. It held only Primal and Weapon while `Keyword.RAGE` did not
@@ -549,10 +551,7 @@ def p9563(c: Cast) -> None:
     attack=Attack(STR, vs=WILL),
 )
 def p9564(c: Cast) -> None:
-    """The rage's rider is a minor action the barbarian may take once a round
-    for as long as the rage runs, and nothing in `Cast` adds an action to a
-    turn; see the report. The rage is still entered, which is the half a
-    dozen "if you are raging" at-wills read."""
+    """The rage's rider is `p9564:push`, which the barbarian has while it runs."""
     if c.strike():
         c.damage(c.w(2), c.str_mod)
         c.dazed(until=When.SAVE_ENDS)
@@ -560,4 +559,21 @@ def p9564(c: Cast) -> None:
         c.half_damage(c.w(2), c.str_mod)
         c.dazed(until=When.EONT)
     if c.first:
-        enter(c)
+        lends(c, enter(c), "p9564:push")
+
+
+@power(
+    "p9564:push",
+    level=1,
+    cls="",
+    usage=AT_WILL,
+    action=MINOR,
+    reach=CloseBurst(1),
+    target=EACH_ENEMY,
+    keywords=[Keyword.PRIMAL, Keyword.FEAR],
+    once_per_round=True,
+)
+def p9564_push(c: Cast) -> None:
+    """"You can push every enemy adjacent to you 1 square as a minor action
+    once per round.\""""
+    c.push(1)

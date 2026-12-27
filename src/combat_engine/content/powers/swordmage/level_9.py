@@ -8,10 +8,14 @@ from __future__ import annotations
 
 from combat_engine.engine import (
     AC,
+    AT_WILL,
     DAILY,
     FORT,
     INT,
+    MOVE,
+    NO_TARGET,
     ONE_CREATURE,
+    PERSONAL,
     STANDARD,
     WILL,
     Attack,
@@ -45,14 +49,31 @@ ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
     attack=Attack(INT, vs=FORT),
 )
 def p10433(c: Cast) -> None:
-    """The standing move action is a teleport mode of 1. Its other half --
-    spending that move action on the *target* instead of yourself -- has no
-    method behind it, so only my own step is here."""
     if c.strike():
         c.damage(c.w(2), c.int_mod, dtype=DamageType.FORCE)
     else:
         c.half_damage(c.w(2), c.int_mod, dtype=DamageType.FORCE)
-    c.mode("teleport", 1, until=When.ENCOUNTER, on=c.me)
+    c.grant_row("p10433:teleport", on=c.me)
+    c.effect(f"{c.ref} tether", until=When.ENCOUNTER)
+
+
+@power(
+    "p10433:teleport",
+    level=9,
+    cls="",
+    usage=AT_WILL,
+    action=MOVE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.ARCANE],
+)
+def p10433_teleport(c: Cast) -> None:
+    """"You can teleport yourself or the target of this power 1 square as a
+    move action.\""""
+    held = [foe for foe in c.suffering("p10433 tether") if foe in c.enemies()]
+    who = c.choose([c.me, *held], "who to teleport")
+    if who is not None:
+        c.teleport(1, who=who)
 
 
 @power(

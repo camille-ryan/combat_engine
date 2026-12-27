@@ -940,8 +940,8 @@ def rt_r20_t3(c: Cast) -> None:
     "Any cover or concealment" is asked of both: concealment is carried
     on the creature, cover is traced from an attacker, so any enemy the
     check could be made against will do. The Stealth check is rolled
-    against the best passive Perception watching, which is the shape
-    `cf:rogue-tactic-stealth` already uses.
+    against the best passive Perception watching, the shape `_slip_away`
+    in `feats/rogue_b.py` uses too.
 
     Not `ENCOUNTER` (#210): the card prints no limit, and initiative is
     rolled once a fight anyway.

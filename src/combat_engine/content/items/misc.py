@@ -2164,16 +2164,14 @@ def i3364p1(c: Cast) -> None:
     its card is about a creature with an Intelligence score, which is a
     different pool.
 
-    **The size change is the whole of the mount clause, which is why
-    nothing else is laid.** `query.may_ride` is the single legality test
+    **The size change is most of the mount clause.** `query.may_ride` is the single legality test
     and it is the printed size rule -- the mount must be larger than its
     rider -- plus `rideable_by` for the cards that break it. Growing a
-    Tiny beast to Large passes it for a Medium or Small rider outright, so
-    "gains the mount keyword, and acts as a willing mount for you" needs
-    no verb: `actions._mounting` offers getting on **by default**, to
-    anybody beside a legal mount, and `c.rideable` is for relaxing the
-    size rule rather than for a pairing the rule already allows. Nothing
-    in this engine reads a mount keyword at all.
+    Tiny beast to Large passes it for a Medium or Small rider outright.
+
+    **"Acts as a willing mount for you" is `c.rideable`, for your size.** A
+    nonhostile beast is on nobody's side, and `query.willing_mount` wants a
+    card's word before it offers one of those. #2391.
 
     **`c.ride(on=beast)` was here and was wrong twice.** The card gives
     permission, not a seat: mounting is a printed move action, so riding
@@ -2218,6 +2216,7 @@ def i3364p1(c: Cast) -> None:
         # An unspawnable block refuses rather than half-changing the
         # creature, so the printed size change is not laid either.
         return
+    c.rideable(sizes=(c.size_of(c.me),), on=beast)
 
 
 @power("i3367p1", level=4, cls=ITEM, usage=DAILY, action=MINOR,
