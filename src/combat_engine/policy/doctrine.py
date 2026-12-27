@@ -886,6 +886,8 @@ def _can_aim(world: Any, actor: int, p: Any) -> bool:
 
 #: More than `inert_wastes_action` takes away, and far less than a blow.
 ANY_STANCE = 0.75
+#: Hit points a blow must gain before a boost is used up on it.
+WORTH_A_BOOST = 0.5
 
 
 def is_stance(world: Any, actor: int, ref: str) -> bool:
@@ -2775,9 +2777,57 @@ class DoctrinePolicy:
         # of them free has the same shape, and a tie-break is the ranker's
         # business rather than the scorer's. 14% of decisions are tied at
         # the top, so this is not a rare branch.
-        return max(usable,
+        best = max(usable,
                    key=lambda a: (self.score(world, encounter, actor, a),
                                   a.kind == "end", str(a)))
+        return best if mindless(world, actor) else (
+            self.boost_first(world, encounter, actor, usable, best))
+
+    def boost_first(self, world: Any, encounter: Encounter, actor: int,
+                    usable: list[Action], blow: Action) -> Action:
+        """The power that makes this blow better, if there is one to use before it. #2288.
+
+        A boost after the blow is worth nothing, and before it the blow always scores
+        more. So it is asked here and not scored. Dailies are left alone: one blow is
+        not enough to say what a day's use is worth.
+        """
+        if (not blow.ref or not blow.targets or blow.cost is not ActionType.STANDARD
+                or T.row_damage(world, actor, blow.ref) <= 0):
+            return blow
+        found: list[tuple[float, str, Action]] = []
+        for a in usable:
+            p = get(a.ref) if a.ref else None
+            if (p is None or a.kind != "power" or p.usage is Usage.DAILY or p.attack is not None
+                    or a.cost not in (ActionType.MINOR, ActionType.FREE)
+                    or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
+                    or tuple(a.targets) not in ((), (actor,))
+                    or is_stance(world, actor, a.ref) or running(world, actor, a.ref)
+                    or not self.leaves_the_blow(world, encounter, actor, a)):
+                continue
+            gain = T.boost_gain(world, actor, a.ref, blow.ref, tuple(blow.targets))
+            if gain >= WORTH_A_BOOST:
+                found.append((gain, str(a), a))
+        if not found:
+            return blow
+        gain, _, boost = max(found, key=lambda one: one[:2])
+        # There is one minor action, and somebody may need it more.
+        if boost.cost is ActionType.MINOR and any(
+                self.score(world, encounter, actor, a) > gain for a in usable
+                if a.cost is ActionType.MINOR and a is not boost):
+            return blow
+        return boost
+
+    def leaves_the_blow(self, world: Any, encounter: Encounter, actor: int,
+                        boost: Action) -> bool:
+        """Is the standard action still there after this boost? #2288.
+
+        A minor is paid with the move once the minor is gone, and with the standard after
+        that. A dazed creature has one action in all.
+        """
+        if boost.cost is ActionType.FREE:
+            return True
+        left = world.need(actor, Budget)
+        return left.minor + left.move > 0 and not encounter._one_action(actor)
 
     def weigh(self, f: dict[str, float], action: Action,
               table: dict[str, float] | None = None) -> float:

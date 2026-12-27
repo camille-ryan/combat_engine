@@ -329,8 +329,10 @@ def keep_up(world: Any) -> None:
         for eid in creatures(world))
     moved = seen.get("standing", standing) != standing
     seen["standing"] = standing
-    # An effect changes the chance to hit as well, with nobody moving.
-    laid = [e.id for eid in creatures(world) for e in world.effects.of(eid)]
+    # An effect changes the chance to hit as well, with nobody moving. So does one on a
+    # thing, like a lantern hung up or sent ahead. #2287.
+    laid = [(e.id, (at := world.get(e.owner, Position)) and at.square)
+            for e in world.effects.live.values()]
     moved = moved or seen.get("laid", laid) != laid
     seen["laid"] = laid
     # A power used up by a miss leaves no effect behind, and its owner can do less. #2088.
@@ -1065,7 +1067,22 @@ def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
     return got
 
 
-def stance_gain(world: Any, eid: int, ref: str) -> float:
+def boost_gain(world: Any, eid: int, ref: str, blow: str, targets: tuple[int, ...]) -> float:
+    """What using `ref` first adds to one use of `blow`, in hit points. #2288.
+
+    An edge it gives is worth nothing against targets it already has the edge on.
+    """
+    from combat_engine.engine.dsl import get
+
+    p = get(blow)
+    has = p is not None and all(
+        has_combat_advantage(world, eid, t, blow, mode=p.reach.kind if p.reach else "")
+        for t in targets)
+    return stance_gain(world, eid, ref, blow, frozenset({OPEN} if has else ()))
+
+
+def stance_gain(world: Any, eid: int, ref: str, blow: str = "",
+                sort: frozenset[str] = frozenset()) -> float:
     """What standing in this stance adds to the best blow, in hit points a round.
 
     Measured, because the header says nothing and `row_effects` reads only what
@@ -1074,14 +1091,18 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
     counts on those and no others.
 
     Offence only: a stance that guards or carries reads 0.0 here.
+
+    With `blow`, what it adds to that one row, and it need not be a stance. `sort` is
+    how the baseline opponent stands, as in `row_damage`.
     """
 
     store = memo(world, STANCES)
-    key = (eid, ref)
+    key = (eid, ref, blow, sort)
     got = store.get(key)
     if got is not None:
         return got
-    rows = [r for r in swings(world, eid) if row_damage(world, eid, r) > 0]
+    rows = [r for r in ([blow] if blow else swings(world, eid))
+            if row_damage(world, eid, r) > 0]
     made = _bench(world, eid) if rows else None
     if made is None or not _runnable(ref):
         store[key] = 0.0
@@ -1100,6 +1121,7 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
         most = 0.0
         for r in rows:
             _afresh(w, me, foe)
+            _pose_the_sort(w, me, foe, sort)
             try:
                 if taken:
                     _expect(w, me, ref, foe)

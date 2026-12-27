@@ -159306,6 +159306,163 @@ def the_ai_prices_a_round_by_the_powers_still_unspent(out: Result) -> None:
              "with nothing spent, what was worked out is kept", f"{len(kept)} kept")
 
 
+def the_ai_boosts_itself_before_the_blow(out: Result) -> None:
+    """A blade wizard beside a foe, with p14285 (+2 to hit, +5 damage) unspent. #2288."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import actions as A
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Position, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies, has_combat_advantage
+    from combat_engine.engine.types import ActionType, Condition, Team
+    from combat_engine.policy import threat as T
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    def fight(at: tuple[int, int], boost: str = "p14285") -> tuple[World, Encounter, int]:
+        w = World(bus=Bus(), grid=Grid(30, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(
+            "wizard", 5, chassis="bladesinger"), (4, 6))
+        # Its own power only: another boost would do as well.
+        known = w.need(me, Powers)
+        known.known = [r for r in known.known if r in (boost, "p1424", known.basic)]
+        if boost not in known.known:
+            known.known.append(boost)
+        foe = loader.spawn(w, "m75", at, team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        place(w, foe, at)
+        return w, enc, me
+
+    def picks(w: World, enc: Encounter, me: int) -> Any:
+        return DoctrinePolicy().act(w, enc, me, A.legal(w, enc, me))
+
+    w, enc, me = fight((5, 6))
+    at = w.need(me, Position).square
+    first = picks(w, enc, me)
+    out.that(first.ref == "p14285" and first.cost is ActionType.MINOR,
+             "**beside a foe it uses the boost first**", f"{first.kind} {first.ref} at {at}")
+    A.perform(w, enc, me, first)
+    then = picks(w, enc, me)
+    out.that(then.cost is ActionType.STANDARD and bool(then.targets)
+             and T.row_damage(w, me, then.ref) > 0,
+             "**and strikes with it up**", f"{then.kind} {then.ref}")
+
+    w, enc, me = fight((5, 6))
+    w.need(me, Powers).note_use("p14285", w.round)
+    spent = picks(w, enc, me)
+    out.that(spent.cost is ActionType.STANDARD and bool(spent.targets),
+             "with the boost spent it strikes at once", f"{spent.kind} {spent.ref}")
+
+    def paid(minor: int, move: int, dazed: bool = False) -> tuple[Any, int]:
+        """What it picks with these actions left, and the standards left after that."""
+        w, enc, me = fight((5, 6))
+        left = w.need(me, Budget)
+        left.minor, left.move = minor, move
+        if dazed:
+            Cast(world=w, me=me, ref="p1424").condition(
+                Condition.DAZED, on=me, until=When.ENCOUNTER)
+        menu = A.legal(w, enc, me)
+        out.that(any(a.ref == "p14285" and a.available for a in menu),
+                 "premise: the boost is on the menu", f"{minor} {move} {dazed}")
+        got = DoctrinePolicy().act(w, enc, me, menu)
+        if got.ref == "p14285":
+            A.perform(w, enc, me, got)
+        return got, w.need(me, Budget).standard
+
+    got, left = paid(0, 1)
+    out.that(got.ref == "p14285" and left == 1,
+             "with the minor gone it pays with the move", f"{got.kind} {got.ref} {left}")
+    got, left = paid(0, 0)
+    out.that(got.cost is ActionType.STANDARD and bool(got.targets),
+             "**with only the standard left it strikes, and does not boost**",
+             f"{got.kind} {got.ref} {left}")
+    got, left = paid(1, 1, dazed=True)
+    out.that(got.cost is ActionType.STANDARD and bool(got.targets),
+             "**dazed, with one action in all, it strikes**", f"{got.kind} {got.ref} {left}")
+
+    w, enc, me = fight((28, 6))
+    far = picks(w, enc, me)
+    out.that(far.ref != "p14285", "with nobody in reach it keeps the boost",
+             f"{far.kind} {far.ref}")
+
+    # p15829 gives the edge on every foe.
+    for open_ in (False, True):
+        w, enc, me = fight((5, 6), "p15829")
+        foe = enemies(w, me)[0]
+        if open_:
+            Cast(world=w, me=me, ref="p1424").grants_advantage(on=foe, until=When.ENCOUNTER)
+        got = picks(w, enc, me)
+        out.that(got.ref != "p15829" if open_ else got.ref == "p15829",
+                 "**it does not pay for an edge it has already**" if open_
+                 else "a power that gives the edge is used on a foe that gives none",
+                 f"{got.kind} {got.ref}")
+        out.that(has_combat_advantage(w, me, foe) == open_, "premise: who has the edge")
+
+
+def the_ai_prices_a_round_by_the_light_there_is_now(out: Result) -> None:
+    """In the dark a hero hangs up a lantern, and later sends it off. #2287.
+
+    The lantern is no creature, and nobody moves. Each price is set against one asked
+    with nothing remembered.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies, light_level
+    from combat_engine.engine.types import Light
+    from combat_engine.policy import threat as T
+
+    w, me, _ = _board("i1321x1", 1)
+    for eff in list(w.effects.of(me)):
+        w.effects.end(eff, "driver")
+    for y in range(w.grid.height):
+        for x in range(w.grid.width):
+            w.grid.light[(x, y)] = Light.DARK.value
+    here, foe = w.need(me, Position).square, enemies(w, me)[0]
+
+    def both() -> tuple[float, float]:
+        """After something has happened: the kept price of my round, then a fresh one."""
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        kept = T.per_round(w, me, anywhere=True)
+        T.clear()
+        T.keep_up(w)
+        return kept, T.per_round(w, me, anywhere=True)
+
+    lamp = Cast(world=w, me=me, ref="i1321x1").leave_hanging("i1321", light=2, on=me)
+    out.that(lamp is not None, "premise: the lantern hangs beside its owner")
+    if lamp is None:
+        return
+    at = w.need(foe, Position).square
+    lit = both()
+    out.that(light_level(w, at) == "bright" and abs(lit[0] - lit[1]) < 1e-6,
+             "premise: the foe is lit and the price is the fresh one", f"{lit}")
+    away = max(((x, y) for x in range(w.grid.width) for y in range(w.grid.height)),
+               key=lambda sq: max(abs(sq[0] - at[0]), abs(sq[1] - at[1])))
+    place(w, lamp, away)
+    gone = both()
+    out.that(light_level(w, at) == "dark" and gone[1] < lit[1] - 0.1,
+             "premise: in the dark its round is worth less", f"{lit[1]:.2f} {gone[1]:.2f}")
+    out.that(abs(gone[0] - gone[1]) < 1e-6,
+             "**the lantern is sent off and the price drops at once**", f"{gone}")
+    place(w, lamp, here)
+    near = both()
+    out.that(abs(near[0] - near[1]) < 1e-6 and near[1] > gone[1],
+             "**and it comes back and the price rises**", f"{near}")
+    # A second one laid far off, then near: nothing moves, only the effect is new.
+    place(w, lamp, away)
+    both()
+    Cast(world=w, me=me, ref="i1321x1").light(2, on=w.spawn(Position(here)))
+    new = both()
+    out.that(abs(new[0] - new[1]) < 1e-6 and new[1] > gone[1],
+             "**and a new light prices like that as well**", f"{new}")
+
+
 def a_round_is_priced_the_same_with_hopeless_attacks_skipped(out: Result) -> None:
     """The best attack is found without the exact chance to hit of every one. #2047.
 
@@ -164634,7 +164791,7 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine.actions import Action, legal
-    from combat_engine.engine.components import Health, Stats
+    from combat_engine.engine.components import Health, Powers, Stats
     from combat_engine.engine.dsl import get
     from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.grid import Grid
@@ -164676,6 +164833,8 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     swung = swing()
     out.that(swung is not None, "THE CONTROL: it swings at a hero who gives it an opening",
              str(swung))
+    # It would use this one first, to strike better. #2288.
+    world.need(foe, Powers).note_use("m1000a2", world.round)
     first = pick()
     out.that(near in first.targets, "THE CONTROL: it hits the hero beside it who stands",
              str(first))
@@ -202276,6 +202435,14 @@ DRIVERS = {
     "prices_follow_spent_powers": (
         the_ai_prices_a_round_by_the_powers_still_unspent,
         "a creature that has used up its best power is priced without it at once (#2088)",
+    ),
+    "boosts_before_the_blow": (
+        the_ai_boosts_itself_before_the_blow,
+        "a power that makes the next blow better is used just before one, and not without (#2288)",
+    ),
+    "prices_follow_the_light": (
+        the_ai_prices_a_round_by_the_light_there_is_now,
+        "a lantern hung up or sent ahead changes at once what a round is worth (#2287)",
     ),
     "hopeless_attacks_are_skipped": (
         a_round_is_priced_the_same_with_hopeless_attacks_skipped,
