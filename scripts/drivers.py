@@ -142209,7 +142209,7 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
 
     real = llm.structured
     try:
-        def told(**what: str) -> dict[str, str]:
+        def told(**what: str) -> tavern.Described:
             say = what.pop(
                 "line", "my old friend Bezabel, who throws fire")
             reply: Any = {"name": "", "race": "not said", "class": "",
@@ -166504,7 +166504,7 @@ def a_card_shows_the_powers_it_gives(out: Result) -> None:
     # whichever way it says so.
     own = {m[1] for r in REGISTRY if (m := re.fullmatch(r"(f\d+)[b-z]\w*", r))}
     giving = [f for f in hero_gear.feat_gates() if re.fullmatch(r"f\d+", f) and f in REGISTRY
-              and (f in own or "grant_row" in names(REGISTRY[f].body.__code__))]
+              and (f in own or "grant_row" in names(getattr(REGISTRY[f].body, "__code__", None)))]
     bare, missing, counted = gains("fighter", "f44"), {}, 0
     for feat in giving:
         got = gains("fighter", feat) - bare - {feat}
