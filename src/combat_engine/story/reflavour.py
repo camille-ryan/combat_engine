@@ -239,6 +239,8 @@ class Reflavour:
     rides: str = ""
     #: What puts it in the fight: a word of `module.JOINS`, or it sees or hears it.
     joins: str = ""
+    #: The letter of the map it stands or comes in at. #2417.
+    spot: str = ""
 
     @property
     def mechanical(self) -> bool:

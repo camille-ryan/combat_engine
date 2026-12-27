@@ -128,9 +128,10 @@ class Plan:
         return [(door, leaf) for letter, leaf in self.leaves
                 for door in _touching(self.at(letter))]
 
-    def spots(self, name: str) -> list[Square]:
+    def spots(self, name: str, spot: str = "") -> list[Square]:
+        """The squares of this foe: all its letters, or the one its line names."""
         return [sq for letter, whom in self.foes if whom == name.lower()
-                for sq in self.at(letter)]
+                and spot in ("", letter) for sq in self.at(letter)]
 
     def lay(self, world: World) -> None:
         """The walls and the ground. Nobody stands on it yet."""
@@ -179,23 +180,26 @@ class Plan:
     def inside(self, sq: Square) -> bool:
         return 0 <= sq[0] < self.width and 0 <= sq[1] < self.height
 
-    def stand(self, world: World, who: list[tuple[int, str]]) -> int:
-        """Put each foe on a square with its letter. Returns how many had none left."""
-        for eid, _ in who:
+    def stand(self, world: World, who: list[tuple[int, str, str]]) -> int:
+        """Put each foe on a square with its letter. Returns how many had none left.
+
+        Those whose line names a letter first, or the others may be standing on it.
+        """
+        for eid, *_ in who:
             world.grid.lift(eid)
         over = 0
-        for eid, name in who:
-            to = next((sq for sq in self.spots(name) if _fits(world, eid, sq)), None)
+        for eid, name, spot in sorted(who, key=lambda one: not one[2]):
+            to = next((sq for sq in self.spots(name, spot) if _fits(world, eid, sq)), None)
             if to is None:
                 over += 1
-                to = next((sq for sq in self.near(name)
+                to = next((sq for sq in self.near(name, spot)
                            if _fits(world, eid, sq)), world.need(eid, Position).square)
             place(world, eid, to)
         return over
 
-    def near(self, name: str = "") -> list[Square]:
+    def near(self, name: str = "", spot: str = "") -> list[Square]:
         """Every open square, those by this foe's letters first, or by any foe's."""
-        by = self.spots(name) or [sq for letter, _ in self.foes for sq in self.at(letter)]
+        by = self.spots(name, spot) or [sq for letter, _ in self.foes for sq in self.at(letter)]
         return self._open(by)
 
     def _open(self, by: list[Square]) -> list[Square]:
@@ -207,9 +211,9 @@ class Plan:
             key=lambda sq: (min(distance(sq, one) for one in by), sq))
 
     def come_in(self, world: World, many: int, name: str,
-                at: Square | None = None) -> list[Square]:
+                at: Square | None = None, spot: str = "") -> list[Square]:
         """Where somebody who comes later walks on. `at` is a square of its own."""
-        return [sq for sq in (self.near(name) if at is None else self._open([at]))
+        return [sq for sq in (self.near(name, spot) if at is None else self._open([at]))
                 if not world.grid.bodies(sq)][:many]
 
     def beside_party(self, world: World, many: int) -> list[Square]:
@@ -296,10 +300,11 @@ def _leaf(said: dict[str, Any]) -> Leaf | None:
     return Leaf(**rest)
 
 
-def read(raw: Any, where: str, foes: list[tuple[str, int, bool]],
+def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
          label: Callable[[str], bool], problems: list[str]) -> Plan | None:
-    """`foes` is each line's name, how many, and whether it is there from the
-    start. `label` says whether a word is a sort of rough ground."""
+    """`foes` is each line's name, how many, whether they need squares from the start,
+    and the letter they are at, if it says. `label` says whether a word is a sort of rough
+    ground."""
     before = len(problems)
 
     def wrong(what: str) -> None:
@@ -324,7 +329,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool]],
     bars: list[str] = []
     under: list[tuple[str, str]] = []
     harms: list[str] = []
-    known = {name.lower() for name, _, _ in foes}
+    known = {name.lower() for name, *_ in foes}
     for letter, said in key.items():
         if len(letter) != 1 or letter in (WALL, FLOOR, ROUGH, PARTY, DOOR, " "):
             wrong(f"{letter!r} can't be a letter in the key")
@@ -379,9 +384,16 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool]],
     if not plan.at(PARTY):
         wrong(f"no {PARTY!r}, so the party starts nowhere")
     asked: dict[str, int] = {}
-    for name, many, here in foes:
-        if here:
+    at: dict[tuple[str, str], int] = {}
+    for name, many, here, spot in foes:
+        if spot and (spot, name.lower()) not in plan.foes:
+            wrong(f"{name!r} is at {spot!r}, which is no letter of theirs in the key")
+        elif here:
             asked[name.lower()] = asked.get(name.lower(), 0) + many
+            at[name, spot] = at.get((name, spot), 0) + many
+    for (name, spot), many in at.items():
+        if spot and (found := len(plan.spots(name, spot))) < many:
+            wrong(f"{many} of {name!r} start at {spot!r}, and it has {found} squares")
     for name, many in asked.items():
         if (found := len(plan.spots(name))) < many:
             wrong(f"{many} of {name!r} start here, and it has {found} squares for them")

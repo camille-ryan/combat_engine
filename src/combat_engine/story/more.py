@@ -318,6 +318,8 @@ EXTRAS = (
     Extra("foe", "On a map, one in another room comes when it sees the party or hears the "
           "fight. `sees`: only if it sees them. `start`: it is in the fight at once.",
           {"joins": "sees"}),
+    Extra("foe", "On a map, the letter it starts at, or comes in at. For two lines of one "
+          "name that come from two sides.", {"spot": "c"}),
     Extra("foe", "A power the page adds to it, by ref.", {"powers": ["m1a2"]}),
     Extra("foe", "The level the page prints for it.", {"level": 4}),
     Extra("ally", "No more of them than there are heroes, and only those who lived through "

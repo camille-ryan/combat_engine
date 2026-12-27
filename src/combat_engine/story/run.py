@@ -956,8 +956,10 @@ def _fight(
             # Nobody starts where the bars are.
             [] if room.kind == "gated" else ways_through(room))]
     if plan:
-        over = plan.stand(world, [(eid, f.name) for eid, f in zip(
+        over = plan.stand(world, [(eid, f.name, f.spot) for eid, f in zip(
             _enemy_eids(world), dressed.flavours, strict=False)])
+        # A rider's place is on its mount.
+        over -= sum(bool(f.rides) and not plan.spots(f.name) for f in dressed.flavours)
         step.notes.append(
             f"{scene.id}: fought on the page's own map, {plan.width}x{plan.height}"
             + (f"; {over} have no square of their own on it" if over else ""))
@@ -4033,7 +4035,7 @@ def reinforce(
     for wave in due:
         over = wave.flavour.stands == (OVER, "")
         squares = plan.come_in(
-            world, len(wave.refs), wave.flavour.name, wave.square) if plan else (
+            world, len(wave.refs), wave.flavour.name, wave.square, wave.flavour.spot) if plan else (
             over_the_wall if over else arrival_squares)(world, len(wave.refs))
         for ref, square in zip(wave.refs, squares, strict=False):
             eid = loader.spawn(world, ref, square, team=Team.ENEMY)

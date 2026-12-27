@@ -171953,6 +171953,100 @@ def a_hosted_model_is_asked_in_a_way_it_answers(out: Result) -> None:
     del llm.USED[before:]
 
 
+def a_foe_line_names_its_letter_on_the_map(out: Result) -> None:
+    """`spot`: two lines of one name, from two sides. #2417."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.query import squares
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["##############", "#NN...pp....S#", "#NN...pp....S#", "#.....p......#",
+            "#............#", "#............#", "##############"]
+    KEY = {"N": "zz grunt", "S": "zz grunt"}
+
+    def raw(*lines: dict, **key: Any) -> dict:
+        return {"id": "probeS", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.", "xp": 2000,
+            "foes": [{"name": "zz grunt", "role": "brute", "level": 1, "words": ["goblin"],
+                      **one} for one in lines], "map": {"rows": ROWS, "key": key or KEY}}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def fought(said: dict, seed: int) -> tuple[list, list]:
+        """Where they stand at the start, and where each wave comes in."""
+        start: list[Any] = []
+        came: list[Any] = []
+        was, real = Encounter.start, run.reinforce
+
+        def foes(w: Any) -> dict[int, tuple[int, int]]:
+            return {e: w.need(e, Position).square for e, s in w.each(Side)
+                    if s.team is Team.ENEMY}
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            start.append(sorted(foes(self.world).values()))
+            start.append([squares(self.world, e) for e in foes(self.world)])
+            return was(self, *a, **k)
+
+        def more(world: Any, *a: Any, **k: Any) -> Any:
+            before = foes(world)
+            got = real(world, *a, **k)
+            if new := sorted(sq for e, sq in foes(world).items() if e not in before):
+                came.append(new)
+            return got
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        Encounter.start, run.reinforce = begun, more
+        try:
+            run.step(run.begin(book, seed=seed), book, record=False)
+        finally:
+            Encounter.start, run.reinforce = was, real
+        return start, came
+
+    one = {"count": 1, "joins": "start"}
+    late = raw({"count": 1, "spot": "S", "joins": "start"}, {"count": 2, "at": 2, "spot": "S"},
+               {"count": 2, "at": 3, "spot": "N"})
+    for seed in (1, 2):
+        start, came = fought(late, seed)
+        sides = [{"N" if x < 7 else "S" for x, _ in wave} for wave in came[:2]]
+        out.that(sides == [{"S"}, {"N"}], "each line comes in on its own side",
+                 f"seed {seed}: {came}")
+        out.that(all(x == 12 for x, _ in start[0]), "and stands at its letter from the start",
+                 str(start[0]))
+    loose = fought(raw({**one, "count": 2}, {**one, "count": 2, "spot": "N"}), 1)[0][0]
+    out.that(sum(x < 7 for x, _ in loose) == 4 or len(set(loose)) == 4,
+             "a line that says nothing takes any letter that is left", str(loose))
+    tight = raw({**one, "count": 4}, {**one, "count": 2, "spot": "S"},
+                S="zz grunt", N="zz grunt")
+    got = fought(tight, 1)[0][0]
+    out.that([sq for sq in got if sq[0] == 12] == [(12, 1), (12, 2)]
+             and sum(x < 3 for x, _ in got) == 4,
+             "and one that names a letter is put there before the others take it", str(got))
+    bad = {"no such letter": raw({"count": 1}, {"count": 1, "at": 2, "spot": "Q"}),
+           "somebody else's": raw({**one, "spot": "S"}, {**one, "name": "zz chief"},
+                                  N="zz grunt", S="zz chief"),
+           "too few squares": raw({**one, "count": 3, "spot": "S"})}
+    out.that(all("map" in refused(b) for b in bad.values()) and not refused(late),
+             "a letter that isn't theirs, or is too small for them, is refused",
+             str({k: refused(b)[:80] for k, b in bad.items()}))
+    plain = raw({**one, "spot": "S"})
+    del plain["scenes"][0]["map"]
+    out.that("spot" in refused(plain), "and a letter without a map is", refused(plain)[:90])
+
+    pair = raw({"count": 1, "rides": "zz ox"},
+               {"count": 1, "name": "zz ox", "words": ["beast", "mount"], "role": "brute"},
+               S="zz ox", N="zz ox")
+    out.that(not refused(pair), "a rider needs no letter: its place is on its mount",
+             refused(pair)[:200])
+
+
 def a_foe_starts_on_its_mount(out: Result) -> None:
     """`rides`: in the mount's space, on the rider's count, in a turn of its own. #2392."""
     import copy
@@ -172727,7 +172821,7 @@ def every_example_of_the_importers_second_page_loads(out: Result) -> None:
             scene[inside[on]][0].update(put)
             if {"stands", "needs", "when", "goes_after", "rides"} & set(put):
                 scene["foes"] = [{**foes[0], "name": "a cat", **put}, *foes]
-            if "joins" in put:      # it is about where they stand on a map
+            if {"joins", "spot"} & set(put):      # it is about where they stand on a map
                 scene["foes"] = [{**foes[0], "count": 1, "name": "a cat", **put}]
                 scene["map"] = {"rows": ["#####", "#p.c#", "#...#", "#...#", "#####"],
                                 "key": {"c": "a cat"}}
@@ -210692,6 +210786,10 @@ DRIVERS = {
     "hosted_model": (
         a_hosted_model_is_asked_in_a_way_it_answers,
         "a hosted model has room to think, a form it accepts, and no half answers (#2397)",
+    ),
+    "foe_spot": (
+        a_foe_line_names_its_letter_on_the_map,
+        "two groups of one name come in on two sides of a page's map (#2417)",
     ),
     "starts_mounted": (
         a_foe_starts_on_its_mount,

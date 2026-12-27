@@ -704,6 +704,8 @@ def _draw_for(
         flavour = replace(flavour, rides=spec.rides)
     if spec.joins:
         flavour = replace(flavour, joins=spec.joins)
+    if spec.spot:
+        flavour = replace(flavour, spot=spec.spot)
     return pool, flavour
 
 

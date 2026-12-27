@@ -525,6 +525,9 @@ class FoeSpec:
     #: On a map, what puts it in the fight. A word of `JOINS`, or empty: it
     #: sees the party or hears the fight. #2297.
     joins: str = ""
+    #: The letter of the map it starts at, or comes in at. Two lines of one name need
+    #: it, or either may stand on the other's squares. #2417.
+    spot: str = ""
 
     @property
     def arrives(self) -> bool:
@@ -2777,6 +2780,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         goes_after=str(raw.get("goes_after", "")).strip(),
         rides=str(raw.get("rides", "")).strip(),
         joins=str(raw.get("joins", "")).strip(),
+        spot=str(raw.get("spot", "")).strip(),
         says=str(raw.get("says", "")).strip(),
     )
 
@@ -3936,6 +3940,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
            for f in (*foes, *allies)):
         problems.append(f"{where}: joins is {' or '.join(JOINS)}, for a foe who is on "
                         "the scene's map from the start")
+    if any(f.spot and (f in allies or not raw.get("map")) for f in (*foes, *allies)):
+        problems.append(f"{where}: spot is a letter of the scene's map, for a foe")
     here = {f.name.lower() for f in foes if not f.arrives}
     for f in foes:
         if f.when and f.when[0] == "acted" and str(f.when[1]).lower() not in here:
@@ -3964,7 +3970,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{where}: a {kind} scene lists solid things, but only a combat "
             "scene has a board to stand them on")
     plan = read_map(raw["map"], where, [
-        (f.name, f.count, f.at <= 1 and f.when is None) for f in foes],
+        # A rider needs no square: it is on its mount's.
+        (f.name, f.count, f.at <= 1 and f.when is None and not f.rides, f.spot)
+        for f in foes],
         DIFFICULT_LABELS.__contains__, problems) if raw.get("map") else None
     if raw.get("map"):
         if kind != "combat":
