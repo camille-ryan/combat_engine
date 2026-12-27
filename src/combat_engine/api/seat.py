@@ -15,18 +15,21 @@ from __future__ import annotations
 import re
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from combat_engine.engine import Action, Encounter, World, legal, perform
 from combat_engine.engine.components import Health
-from combat_engine.story import Shape, corners_of, ways_through
+from combat_engine.engine.query import can_act
+from combat_engine.story import Shape, away, corners_of, ways_through
+from combat_engine.story.plain import listed
 from combat_engine.story.seat import Tally, Way
 from combat_engine.story.table import characters
 
 from . import dangers
-from .render import one_thing
+from .render import _speed, _wet, one_thing
 from .session import SESSIONS, Question, Session
 from .wire import Wire
 
@@ -50,6 +53,13 @@ class StoryFight(Session):
     over: bool = False
     #: True while the story plays and the player waits.
     playing: bool = True
+    #: What stops the party running, as the last turn began. None before the first.
+    stuck: str | None = None
+    #: How the party runs once this turn is over: `away.CARRY` or `ALONE`.
+    runs: str = ""
+    left: bool = False
+    #: What running would come to, each way there is to do it.
+    ways_out: Callable[[], list[dict[str, str]]] = list
     _said: Any = None
     _baton: threading.Condition = field(default_factory=threading.Condition)
 
@@ -111,6 +121,33 @@ class StoryFight(Session):
                 self._hand(option)
                 return
 
+    def running(self) -> dict[str, Any] | None:
+        """What the page says about running from this fight. #2245."""
+        if self.stuck is None or not self.by_hand:
+            return None
+        open_ = not (self.over or self.stuck)
+        return {"why_not": self.stuck, "ways": self.ways_out() if open_ else [],
+                "soon": bool(self.runs), "left": self.left}
+
+    def run(self, how: str) -> None:
+        """The party runs, once this turn is over. On the player's own turn that is now.
+        Refused, the `ValueError` says why."""
+        now = self.running()
+        if now is None or self.over:
+            raise ValueError("There is no fight to run from now.")
+        if self.stuck:
+            raise ValueError(self.stuck)
+        if how not in {w["how"] for w in now["ways"]}:
+            raise ValueError("That is no way to run.")
+        self.runs = how
+        question = self.gate.question
+        if question is None:
+            self.end_turn()
+        elif question.kind == "run":
+            self.answer(0)
+        elif question.kind == "way":
+            self.answer(len(question.options) - 1)  # there is no turn left to do it in
+
     def play_for_me(self) -> None:
         """The computer plays the rest, from wherever the fight is."""
         self.by_hand = False
@@ -146,7 +183,7 @@ class Hands:
             end = next(o for o in options if o.kind == "end")
             down = world.need(actor, Health).hp <= 0 and len(options) == 1
             # Won in the middle of the turn, or down or dead with nothing to choose.
-            if encounter.winner is not None or down:
+            if encounter.winner is not None or down or self.fight.runs:
                 return end
             choice = self._ask(None)
             if choice is FOR_ME:
@@ -199,6 +236,37 @@ def _one_of(name: str, n: int) -> str:
     return name[:1].upper() + name[1:]
 
 
+#: What they do with whoever they catch, in words for the player.
+_CATCH = {"prisoner": "They take prisoners.", "eaten": "They eat whoever they catch.",
+          "raised": "Whoever they kill gets up again on their side.",
+          "dead": "They kill whoever they catch."}
+
+
+def _ways_out(fight: StoryFight, scene: Any, party: list[int],
+              sheets: list[Any]) -> list[dict[str, str]]:
+    """Each way to run: who is carried, who is left, and whether the foes can follow."""
+    world, label = fight.world, fight.wire.label
+    fallen = [i for i, eid in enumerate(party) if not can_act(world, eid)]
+    # How far anybody swims is rolled only as they go.
+    sure = (("They may come after you. ", "They may not be able to come after you. ")
+            if _wet(world) else
+            ("They are fast enough to come after you. ", "They won't come after you. "))
+    out = []
+    for how in (away.CARRY, away.ALONE) if fallen else (away.ALONE,):
+        plan = away.plan(world, scene, party, sheets, how, speed_of=_speed)
+        behind = [i for i in fallen if any(sheets[i] is s for s in plan.behind)]
+        said = "Run"
+        if taken := [label(party[i]) for i in fallen if i not in behind]:
+            said += f", and carry {listed(taken)}"
+        if behind:
+            who = listed([label(party[i]) for i in behind])
+            said += f", and leave {who} behind"
+        caught = plan.slowest or plan.behind
+        out.append({"how": how, "label": said, "says": (
+            sure[0] if plan.slowest else sure[1]) + (_CATCH[plan.fate] if caught else "")})
+    return out
+
+
 class Seat:
     """The player's place at a story's table: one for each scene that is played."""
 
@@ -208,6 +276,8 @@ class Seat:
         self._shown = False
         #: The adventure's own names for its creatures.
         self.names: dict[int, str] = {}
+        #: The round the player was last asked whether the others run.
+        self._asked = -1
 
     def _doorways(self, world: World) -> list[list[tuple[int, int]]]:
         """The ways through a wall this scene's room has, if it was built with one."""
@@ -239,6 +309,8 @@ class Seat:
                 d.name: (model, partial(dangers.stands, d)) for d in scene.dangers
                 if (model := dangers.prop(d.name))}
             self.fight.bars = dangers.gate(scene.bars, scene.obstacles) if scene.bars else ""
+            self.fight.ways_out = partial(
+                _ways_out, self.fight, scene, party, campaign.party.sheets)
         for slot, eid in enumerate(party):
             self.fight.wire.call(eid, campaign.persona(slot).name)
         self._shown, self.names = False, {}
@@ -268,7 +340,7 @@ class Seat:
 
     def offer(self, actor: int, ways: list[Way], tally: Tally | None = None) -> int | None:
         """Something else to do here. The last answer is to leave it, and costs nothing."""
-        if self.fight is None:
+        if self.fight is None or self.fight.runs:
             return None
         self.show()
         free = [way.action == "free" for way in ways]
@@ -299,6 +371,31 @@ class Seat:
         self._shown = True
         SESSIONS[self.fight.id] = self.fight
         self.story.gate.post(0, "fight", "", [{"id": self.fight.id}])
+
+    def runs(self, why: str) -> str:
+        """As each turn begins: does the party run? `why` is what stops it. #2245."""
+        fight = self.fight
+        if fight is None:
+            return ""
+        fight.stuck = why
+        how, fight.runs = fight.runs, ""
+        if how and why:
+            self.tell(why)
+        # With no hero left standing the player has no turn to say it in.
+        if not (how or why) and fight.by_hand and fight.mine and self._asked != (
+                now := fight.world.round) and all(
+                fight.world.need(e, Health).hp <= 0 for e in fight.mine):
+            self._asked = now
+            self.show()
+            ways = {f"{w['label']}. {w['says']}".strip(): w["how"] for w in fight.ways_out()}
+            how = ways.get(fight.ask(Question(
+                "run", min(fight.mine), "None of your heroes is standing. The others fight "
+                "on. Do they run?", ["Fight on", *ways])), "") or fight.runs
+            fight.runs = ""
+        if why:
+            return ""
+        fight.left = bool(how)
+        return how
 
     def rise(self) -> None:
         """The fight is over. The story goes on when the player comes back to it."""

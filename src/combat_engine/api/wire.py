@@ -23,6 +23,7 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 
+from combat_engine import chargen
 from combat_engine.db import localisation
 from combat_engine.engine import Ident, Side, Team, World
 from combat_engine.engine.components import Barrier
@@ -522,6 +523,40 @@ def foe_named(word: str) -> str:
     like = sorted((n for n in known if word.lower() in n), key=lambda n: (len(n), n))[:5]
     raise ValueError(f"there is no monster called {word}"
                      + (f". Did you mean {', '.join(like)}?" if word and like else ""))
+
+
+@lru_cache(maxsize=1)
+def _races() -> dict[str, str]:
+    """Every race's ref by its name in small letters, and by the name without what a
+    book adds behind it: `x (y)` is `x` too."""
+    names = {ref: ((localisation().get(ref) or {}).get("name") or "").lower()
+             for ref in chargen.RACES}
+    short = {name.split(" (")[0]: ref for ref, name in names.items() if name}
+    return short | {name: ref for ref, name in names.items() if name}
+
+
+def hero_asked(words: str) -> str:
+    """What a player typed for a hero, as the engine reads it: `r5 fighter` for a race and
+    a class, or only the class. #2175.
+
+    Raises `ValueError` for what is neither, and says what there is.
+    """
+    *race, cls = words.lower().split() or [""]
+    asked = " ".join(race)
+    if chargen.class_word(cls) not in chargen.CLASSES:
+        whole = " ".join(words.lower().split())
+        if whole in chargen.RACES or (names_enabled() and whole in _races()):
+            raise ValueError(f"{whole} is an ancestry. Put a class after it")
+        raise ValueError(f"there is no class called {cls}. "
+                         f"The classes are {', '.join(sorted(chargen.CLASSES))}")
+    if not asked or asked in chargen.RACES:
+        return " ".join([*race, cls])
+    known = _races() if names_enabled() else {}
+    if found := known.get(asked):
+        return f"{found} {cls}"
+    like = sorted((n for n in known if asked in n), key=lambda n: (len(n), n))[:5]
+    raise ValueError(f"there is no ancestry called {asked}"
+                     + (f". Did you mean {', '.join(like)}?" if like else ""))
 
 
 @lru_cache(maxsize=4096)

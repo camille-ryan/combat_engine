@@ -196,6 +196,10 @@ class Session:
         field(default_factory=list))
     #: What the gate across the room does, if there is one.
     bars: str = ""
+
+    def running(self) -> dict | None:
+        """What there is to say about running from it. Only a story's fight has it."""
+        return None
     #: What each dangerous thing in the room does, by its name on the map.
     dangers: dict[str, str] = field(default_factory=dict)
     #: And what it is made of, for its colour: "water", "fire".

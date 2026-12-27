@@ -911,6 +911,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
                     if campaign.ended == "wiped" else
                     "time ran out, and the adventure is lost"
                     if campaign.ended == "late" else
+                    "the hero was taken prisoner, and the story ends"
+                    if campaign.ended == "taken" else
                     "finished" if campaign.finished else "stopped") + " ===")
     print(f"  scenes played   {played}")
     if fights and god:

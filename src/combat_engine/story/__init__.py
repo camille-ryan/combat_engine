@@ -833,7 +833,7 @@ class Party:
                  or (role_balanced(seed, len(PARTY)) if DEAL_CLASSES
                      else list(PARTY)))
         for name in drawn:
-            key = name.strip().lower()
+            asked_race, key = race_and_class(name)
             # **Which chassis first, because the leg draw depends on it.**
             # `chassis_of(key, "")` is the resolver's first-in-sorted-order,
             # so every cleric was a templar and every wizard an arcanist.
@@ -872,7 +872,7 @@ class Party:
                 deal_build(Random(f"{seed}:{key}:build"), key, chassis)
                 if DEAL_BUILDS else build_of(key, "")
             )
-            race = (
+            race = asked_race or (
                 deal_race(Random(f"{seed}:{key}:race"), key, unweighted)
                 if DEAL_RACES else ""
             )
@@ -2283,6 +2283,15 @@ def over_the_wall(world: World, how_many: int) -> list[tuple[int, int]]:
             if grid.passable((x, y)) and grid.occupant((x, y)) is None][:how_many]
 
 
+def race_and_class(asked: str) -> tuple[str, str]:
+    """`"r5 fighter"` or `"fighter"`: the race's ref, or `""` for one to be dealt, and
+    the class. A name a player typed is made a ref before it gets here. #2175."""
+    *race, key = asked.lower().split() or [""]
+    if len(race) > 1 or not chargen.RACES.keys() >= set(race):
+        raise ValueError(f"{asked.strip()!r} is not a class, or a race and a class")
+    return "".join(race), key
+
+
 def field_encounter(
     seed: int,
     level: int = 1,
@@ -2389,11 +2398,11 @@ def field_encounter(
         drawn_up = line_up(
             party_at, len(pcs or PARTY), room, inward=1)
         for i, name in enumerate(pcs or PARTY):
-            key = name.strip().lower()
+            race, key = race_and_class(name)
             stood.append((key, chargen.spawn(
                 world,
                 chargen.Character(
-                    key, level,
+                    key, level, race=race,
                     powers=list((powers or {}).get(key, [])),
                     feats=list((feats or {}).get(key, [])),
                 ),

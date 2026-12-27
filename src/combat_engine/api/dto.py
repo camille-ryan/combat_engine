@@ -361,6 +361,26 @@ class BasicDTO(BaseModel):
     reason: str | None = None
 
 
+class RunWayDTO(BaseModel):
+    """One way to run from a fight: `carry` the fallen, or go `alone`."""
+
+    how: str
+    label: str
+    #: Whether the foes follow, and what becomes of whoever they catch.
+    says: str
+
+
+class RunDTO(BaseModel):
+    """Whether the party can run from a story's fight. #2245."""
+
+    why_not: str = ""
+    ways: list[RunWayDTO] = Field(default_factory=list)
+    #: They run as soon as this turn is over.
+    soon: bool = False
+    #: They ran.
+    left: bool = False
+
+
 class EncounterStateDTO(BaseModel):
     id: str
     round: int
@@ -378,6 +398,7 @@ class EncounterStateDTO(BaseModel):
     economy: EconomyDTO = Field(default_factory=EconomyDTO)
     movement: MovementDTO | None = None
     pending: PendingDTO | None = None
+    run: RunDTO | None = None
     seq: int = 0
     #: How much a level is worth in this fight. Not in the first attempt's
     #: contract; the page ignores what it does not know, and it belongs on

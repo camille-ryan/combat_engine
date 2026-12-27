@@ -9,6 +9,7 @@ same order, so a click cannot do something a policy could not have chosen.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from functools import lru_cache
 from typing import Any
 
@@ -27,6 +28,7 @@ from combat_engine.engine import (
     Side,
     Stats,
     Team,
+    World,
     get,
     traps,
     usable,
@@ -63,6 +65,7 @@ from combat_engine.engine.query import (
     is_,
     speed,
     squares,
+    surge_value,
 )
 from combat_engine.engine.types import ActionType, Condition, Defense, Relation, Usage
 from combat_engine.engine.zones import Zone
@@ -139,6 +142,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         economy=economy(session),
         movement=movement(session, options),
         pending=pending(session),
+        run=dto.RunDTO.model_validate(run) if (run := session.running()) else None,
         seq=len(world.bus.log),
         scaling=world.scaling.describe(),
     )
@@ -166,6 +170,12 @@ def initiative(session: Session) -> list[int]:
 # --------------------------------------------------------------------------
 
 
+def _on(world: World, squares: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Those on the board. What is laid near an edge reaches past it, and the table drew
+    its rocks beside the board. #2285."""
+    return sorted(sq for sq in squares if world.grid.inside(sq))
+
+
 def board(session: Session) -> dto.BoardDTO:
     world, wire = session.world, session.wire
     floor = [(x, y) for x in range(world.grid.width) for y in range(world.grid.height)
@@ -177,7 +187,7 @@ def board(session: Session) -> dto.BoardDTO:
         height=world.grid.height,
         blocking=sorted(world.grid.blocking),
         doorways=session.doorways,
-        difficult=sorted(world.difficult()),
+        difficult=_on(world, world.difficult()),
         # **The rule existed for nine days before anything served it.**
         # `Zone.blocks_sight` landed in `3905bae`, `query.py` reads it inside
         # line of sight, and `cast.py` lays it -- while this field was `[]`, so
@@ -189,17 +199,17 @@ def board(session: Session) -> dto.BoardDTO:
         # the engine spells it `blocks_sight`. The half that really was missing
         # is the *grade* -- concealment against total concealment -- and that is
         # #424.
-        obscuring=sorted(
+        obscuring=_on(world, (
             square
             for _eid, zone in world.each(Zone)
             if zone.blocks_sight
             for square in zone.squares
-        ),
+        )),
         zones=[
             dto.ZoneDTO(
                 id=wire.zone(eid),
                 owner=wire.id(zone.owner),
-                squares=sorted(zone.squares),
+                squares=_on(world, zone.squares),
                 label=wire.power(zone.label),
                 does=(session.dangers.get(zone.label)
                       or printed_rules(zone.label.removesuffix(" aura"))),
@@ -1331,6 +1341,33 @@ def _triggered(session: Session, q: Any) -> str:
     return f"{said}: {_name(session, who)}, {left} hit point{'' if left == 1 else 's'} left"
 
 
+def _in_use(world: World) -> PowerUsed | None:
+    """The power being used right now: the last one begun that is not over."""
+    over: dict[tuple[int, str], int] = {}
+    for e in reversed(world.bus.log):
+        if isinstance(e, PowerResolved):
+            over[e.actor, e.power] = over.get((e.actor, e.power), 0) + 1
+        elif isinstance(e, PowerUsed):
+            if not over.get((e.actor, e.power)):
+                return e
+            over[e.actor, e.power] -= 1
+    return None
+
+
+def _surge(session: Session, who: int) -> str:
+    """Who heals this hero, what a surge is worth, and how many are left. #2286."""
+    world, health = session.world, session.world.need(who, Health)
+    use = _in_use(world)
+    by = "" if use is None else (
+        f" It is for {session.wire.power(use.power)}." if use.actor == who
+        else f" {_name(session, use.actor)} uses {session.wire.power(use.power)}.")
+    worth = surge_value(world, who)
+    left = f", and {health.surges} surge{'' if health.surges == 1 else 's'} left" if (
+        health.surges > 0) else ""
+    return (f"Spend a healing surge?{by} {_name(session, who)} has {max(0, health.hp)} of "
+            f"{health.max_hp} hit points{left}. A surge is worth {worth}.")
+
+
 def _asks(session: Session, q: Any) -> str:
     """The question in words. Which weapon is asked with only the power's ref. #2160."""
     if q.kind == "weapon":
@@ -1344,9 +1381,12 @@ def _asks(session: Session, q: Any) -> str:
         if foe is not None:
             return (f"Mark {_name(session, foe)}? It is then worse at hitting anybody but"
                     f" {_name(session, q.chooser)}.")
+    if q.kind == "may" and q.prompt in ("spend a healing surge", "spend a surge"):
+        return _surge(session, q.chooser)
     said = session.wire.in_text(q.prompt)
     # "spend a healing surge" alone reads as an order.
-    ends = "?" if q.kind == "may" and said[-1:] not in "?.!" else ""
+    asks = q.kind == "may" or said.lower().startswith(("who ", "which ", "what ", "where "))
+    ends = "?" if asks and said[-1:] not in "?.!" else ""
     return said[:1].upper() + said[1:] + ends
 
 
