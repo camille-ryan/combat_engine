@@ -905,8 +905,24 @@ class Said(BaseModel):
 
     speech: str = ""
     doing: str = ""
+    #: The same as the player typed it, to be read here: `how` is `say` or `do` where they
+    #: said which, and empty where they left it to us. #2352.
+    line: str = Field("", max_length=4000)
+    how: Literal["", "say", "do"] = ""
     #: Which of the choices offered, where the question had some.
     pick: int | None = None
+
+
+class Typed(BaseModel):
+    line: str = Field("", max_length=4000)
+    how: Literal["", "say", "do"] = ""
+
+
+@app.post("/api/heard")
+def heard_line(body: Typed) -> dict[str, str]:
+    """How a typed line would be taken, for the page to show before it is sent. #2352."""
+    speech, doing = story_mode.heard_as(body.line, body.how)
+    return {"speech": speech, "doing": doing}
 
 
 def _story(story_id: str) -> story_mode.Story:
@@ -1159,7 +1175,12 @@ def say_story(story_id: str, body: Said) -> dict:
     ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
     if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")
-    story_mode.say(made, body.speech, body.doing, body.pick)
+    speech, doing = body.speech, body.doing
+    if body.line.strip():
+        # Only a scene has things to do in it. A riddle and the inn want the words.
+        speech, doing = (story_mode.heard_as(body.line, body.how) if asked.kind == "say"
+                         else (body.line.strip(), ""))
+    story_mode.say(made, speech, doing, body.pick)
     return story_mode.state(made)
 
 

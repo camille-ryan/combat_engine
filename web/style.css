@@ -1711,6 +1711,12 @@ body.tabletop:not(.replay-page) main {
 .next-adventure button:hover { border-color: var(--pc); }
 #send, .advance, #start, #play-on { background: #2f5d3f; border-color: #4f8f63; }
 .moment { flex: 1 0 100%; margin: 0; font-style: italic; }
+.how { display: flex; }
+.how button { padding: .4rem .7rem; opacity: 0.65; }
+.how button:first-child { border-radius: 4px 0 0 4px; }
+.how button:last-child { border-left: 0; border-radius: 0 4px 4px 0; }
+.how button[aria-pressed="true"] { opacity: 1; font-weight: 700; color: #14161b; background: var(--gold, #e8c46a); }
+.asking .heard { flex: 1 0 100%; margin: 0; font-size: 0.9rem; opacity: 0.85; white-space: pre-wrap; }
 .asking input { flex: 1; min-width: 12rem; padding: .4rem; }
 .waiting { opacity: .6; font-style: italic; margin: .5rem 0; }
 .over { font-weight: bold; margin: .5rem 0; }

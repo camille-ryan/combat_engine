@@ -59,6 +59,7 @@ from combat_engine.story import (
     away,
     fielded,
     gloss,
+    heard,
     llm,
     maker,
     raising,
@@ -78,6 +79,7 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
+from . import hero_names
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
@@ -327,7 +329,10 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
     campaign, sheets = story.campaign, story.campaign.party.sheets
 
     def answer(question: maker.Question) -> int:
-        shown = [{"ref": o.ref, "text": _unnamed(o.why),
+        # A list of peoples with their names off would be fifty of the same line.
+        bare = question.key == "people" and not names_enabled()
+        shown = [{"ref": o.ref, "text": o.ref if bare else _unnamed(o.why),
+                  "key": question.key,
                   "mini": face(o.sheet).model_dump() if o.sheet is not None else None}
                  for o in question.options]
         keep(story)
@@ -359,7 +364,8 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         campaign, story.module.party_size, answer=answer, tell=tell, make=make,
         say=say,
         ask=personality if roles else None,
-        role=roles["match"] if roles else None)
+        role=roles["match"] if roles else None,
+        names_for=lambda race, taken: hero_names.names_for(race, taken, campaign.seed))
     # Nobody at all is a player who backed out of making the first hero.
     story.gathering, story.told = not sheets, 0
     keep(story)
@@ -1317,6 +1323,18 @@ def play_on(story: Story, module_path: str) -> None:
     story.seen(run_mod.Line(f"The same party goes on to {module.id}.", "note"),
                story.campaign.scene)
     keep(story)
+
+
+def heard_as(line: str, how: str) -> tuple[str, str]:
+    """A typed line as what is said and what is done. The player's word on which it is
+    settles it. #2352."""
+    if how:
+        whole = line.strip()
+        if how == "say":
+            return whole.strip("\"\u201c\u201d").strip(), ""
+        return "", whole.strip("*").strip()
+    got = heard.read_line(line)
+    return got.speech, got.doing
 
 
 def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:

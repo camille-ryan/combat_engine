@@ -2297,8 +2297,25 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.wait_for_selector("#speech:visible")
     check.that("Who are they" in page.locator("#asking-prompt").inner_text(),
                "a friend is described in words")
+    check.that(not page.locator("#how").is_visible(),
+               "with no Say or Do where only words are wanted")
     page.fill("#speech", "my friend Bezabel, an old wizard")
     page.click("#send")
+    page.wait_for_selector(".choice-button:has-text('Yes, that is who I mean')")
+    asks = page.locator("#choosing-prompt").inner_text()
+    check.that("Bezabel" in asks and buttons() == [
+        "Yes, that is who I mean", "Describe them again", "Another name", "Another ancestry",
+        "Another class", "Nobody after all"] and page.locator(".hero").count() == 1
+        and page.locator(".choice-button canvas").count() == 1,
+        "whoever you describe is shown to you before they join", f"{asks} {buttons()}")
+    press("Another ancestry")
+    page.wait_for_selector(".choice-button:has-text('None of these')")
+    folk = buttons()
+    check.that(len(folk) > 30 and all(re.match(r"An? \w|None of", b) for b in folk),
+               "another ancestry is picked by its name", str(folk[:4]))
+    press("None of these")
+    page.wait_for_selector(".choice-button:has-text('Yes, that is')")
+    press("Yes, that is")
     page.wait_for_function("document.querySelectorAll('.hero').length === 2")
     buttons()
     press("Ask ")
@@ -2307,6 +2324,21 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     asked = first[0].removeprefix("Ask ").split(" to join you")[0]
     check.that(who[1] == "Bezabel, wizard" and who[2].startswith(asked + ","),
                "the friend described and the one asked both come along", str(who))
+    listed = buttons()
+    away = page.locator(".hero-leave")
+    beside = page.locator(".hero .hero-says").all_inner_texts()
+    check.that(away.count() == 2 and page.locator(".hero").first.locator(".hero-leave").count() == 0
+               and not any("leave" in b or "end away" in b for b in listed)
+               and beside[1].endswith("wizard") and len(beside[1].split()) > 2,
+               "each companion has a button to send them away, with their ancestry and class,"
+               " and you have none", f"{away.count()} {listed} {beside}")
+    page.locator(".hero", has_text=asked).locator(".hero-leave").click()
+    page.wait_for_function("document.querySelectorAll('.hero').length === 2")
+    check.that(f"Ask {asked} to join you" in buttons()
+               and page.locator(".hero b").all_inner_texts() == who[:2],
+               "somebody sent away is gone, and can be asked again", str(buttons()))
+    press(f"Ask {asked}")
+    page.wait_for_function("document.querySelectorAll('.hero').length === 3")
     buttons()
     press("Set out")
     page.wait_for_selector("#advance:visible")
@@ -2317,8 +2349,60 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.wait_for_selector("#speech:visible", timeout=30000)
     check.that(len(told()) > before and page.locator("#asking-prompt").inner_text()
                == "What would you like to do?", "after which the adventure starts")
+    check.that(page.locator(".hero-leave").count() == 0,
+               "and nobody can be sent away once you have set out")
+    _check_heard(page, check, told)
     check.that(not wrong, "the inn raised no error", str(wrong[:2]))
     page.close()
+
+
+def _check_heard(page, check: Checks, told) -> None:  # noqa: ANN001
+    """A typed line is shown as said or done before it is sent, and the player can turn it
+    round. #2352."""
+    sent: list[dict] = []
+
+    def note(request) -> None:  # noqa: ANN001
+        if request.method == "POST" and request.url.endswith("/say"):
+            sent.append(request.post_data_json)
+
+    page.on("request", note)
+
+    def on() -> list[str]:
+        return page.locator("#how button[aria-pressed=true]").all_inner_texts()
+
+    def reads(line: str, want: list[str]) -> bool:
+        page.fill("#speech", line)
+        return _became(page, lambda: on() == want and page.locator("#heard").is_visible())
+
+    follow = "Follow him and let him speak"
+    seen = [(line, on()) for line, want in (
+        (follow, ["Do"]), ("Where did you last see it?", ["Say"]),
+        ('I draw my sword. "Stay back!"', ["Say", "Do"])) if not reads(line, want)]
+    check.that(not seen, "a typed line is shown as something said, done or both", str(seen))
+    reads(follow, ["Do"])
+    page.click("#how-say")
+    turned = _became(page, lambda: on() == ["Say"])
+    words = page.locator("#heard").inner_text()
+    page.click("#how-say")
+    back = _became(page, lambda: on() == ["Do"])
+    check.that(turned and follow in words and back and not sent,
+               "and one press turns it round", f"{words} {sent}")
+    before = told()
+    page.locator("#speech").press("Enter")
+    came = _became(page, lambda: f"({follow})" in told()[len(before):], 20000)
+    check.that(came and f"\u201c{follow}" not in told() and f'"{follow}' not in told(),
+               "what is done is not put in the hero's mouth", told()[len(before):][:300])
+    page.wait_for_selector("#speech:visible", timeout=30000)
+    # Sent before the page has heard how it reads, it is still read.
+    before = told()
+    page.evaluate("""() => { const box = document.getElementById('speech');
+        box.value = 'I sit down by the fire'; document.getElementById('send').click(); }""")
+    came = _became(page, lambda: "(I sit down by the fire)" in told()[len(before):]
+                   or "(sit down by the fire)" in told()[len(before):], 20000)
+    check.that(came and len(sent) == 2, "a line sent in a hurry is read as well",
+               told()[len(before):][:300])
+    page.remove_listener("request", note)
+    page.wait_for_selector("#speech:visible", timeout=30000)
 
 
 def _level_story(base: str, page, level: int, answers: dict[str, str]) -> tuple[str, dict]:  # noqa: ANN001

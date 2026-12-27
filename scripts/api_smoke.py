@@ -1747,6 +1747,35 @@ def check_inn(server: Server, check: Checks, *, names: bool) -> None:
                f"{st['heroes']} {st['asking']['prompt']}")
 
 
+def check_heard(server: Server, check: Checks) -> None:
+    """A typed line as said or done, and whose word settles it. #2352."""
+    def read(line: str, how: str = "") -> tuple[str, str]:
+        got = server.post("/api/heard", {"line": line, "how": how})
+        return got["speech"], got["doing"]
+
+    follow = "Follow him and let him speak"
+    both = read('I draw my sword. "Stay back!"')
+    check.that(read(follow) == ("", follow) and read("Where is it?") == ("Where is it?", "")
+               and both[0] == "Stay back!" and "sword" in both[1],
+               "a typed line is read as said, done or both", f"{read(follow)} {both}")
+    check.that(read(follow, "say") == (follow, "") and read("Where is it?", "do")
+               == ("", "Where is it?") and read("  ") == ("", ""),
+               "and the player's own word on it wins")
+
+    # At the inn the words are wanted whole, even where they read as a deed.
+    story = server.post("/api/story", {"seed": 4, "scripted": True, "god": True, "heroes": "own"})
+    where = f"/api/story/{story['id']}"
+    server.post(f"{where}/advance")
+    st = server.post(f"{where}/hero", {"level": 2, "seed": 3, "name": "Wren",
+                                       "answers": {"class:0": "fighter"}})
+    refs = [o["ref"] for o in st["asking"]["options"]]
+    server.post(f"{where}/say", {"pick": refs.index("friend")})
+    st = server.post(f"{where}/say", {"line": "take my friend Bezabel, an old wizard"})
+    check.that(st["asking"]["kind"] == "choose" and "Bezabel" in st["asking"]["prompt"],
+               "a friend described in the box is heard, whatever the line starts with",
+               str(st["asking"])[:300])
+
+
 def check_feedback(server: Server, check: Checks) -> None:
     """A note is kept for the game's own page and for nobody else, and the list shows it
     until it has an issue. #2348."""
@@ -1936,6 +1965,7 @@ def main() -> int:
         check_story(server, check, show=args.show)
         print("\nkeeping what a player says")
         check_feedback(server, check)
+        check_heard(server, check)
     print("\nthe same game with CE_NAMES=off")
     check_hosted(check)
 
