@@ -547,13 +547,14 @@ def features(
                 world, actor, declared):
             f["swaps_stance"] = float(world.effects.stance_of(actor) is not None)
 
-    from .around import detours, opens_up
+    from .around import detours, gates_against, opens_up
     from .doctrine import NO_OPENING, provoked
     from .doctrine import foes as standing
 
     foes = standing(world, actor)
     if foes:
-        far = {e: detours(world, actor, e) for e in foes}
+        gates = gates_against(world, actor)
+        far = {e: detours(world, actor, e, gates) for e in foes}
         here = _square(world, actor)
         f["nearest_enemy"] = float(min(
             distance_between(world, actor, e) + far[e].get(here, 0) for e in foes))

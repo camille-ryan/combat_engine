@@ -267,7 +267,7 @@ from . import (
     features,
 )
 from . import threat as T
-from .around import detours, extra, saved_by, walled_off
+from .around import detours, extra, gates_against, saved_by, walled_off
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
 #: one dict the policy carries; kept separate here so `scripts/doctrine.py` can report
@@ -1094,14 +1094,22 @@ def provoked(world: Any, actor: int, action: Action) -> list[int]:
     if action.kind in NO_OPENING:
         return []
     from combat_engine.engine.movement import provoked_along, threats_to
+    from combat_engine.engine.query import can_answer
 
     store = T.memo(world, OPENERS)
     key = (_round(world), actor)
     threats = store.get(key)
     if threats is None:
         threats = store[key] = threats_to(world, actor)
+    # Who has an opportunity action left is asked once for a whole menu.
+    now = (len(world.bus.log), world.turn)
+    asked, able = store.get(("able", actor), (None, threats))
+    if asked != now:
+        able = {foe: where for foe, where in threats.items() if can_answer(world, foe)}
+        store["able", actor] = now, able
     path = action.path or ([action.dest] if action.dest is not None else [])
-    return provoked_along(world, actor, path, threats, _GOES.get(action.kind, action.kind))
+    return provoked_along(world, actor, path, able, _GOES.get(action.kind, action.kind),
+                          able=True)
 
 
 #: What `movement.step` calls each way of going, where the menu has another word.
@@ -2565,7 +2573,8 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     if not near or len(moves) <= KEEP:
         return moves
 
-    far = {f: detours(world, actor, f) for f in near}
+    gates = gates_against(world, actor)
+    far = {f: detours(world, actor, f, gates) for f in near}
     shut = any(d.shut for d in world.grid.doors)
 
     def steps(sq: Any, foe: int) -> int:

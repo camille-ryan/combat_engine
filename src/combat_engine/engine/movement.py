@@ -1138,11 +1138,11 @@ def threats_to(world: World, eid: int) -> dict[int, frozenset[Square]]:
 
 def provoked_along(world: World, eid: int, path: Iterable[Square],
                    threats: dict[int, frozenset[Square]] | None = None,
-                   kind: str = "walk") -> list[int]:
+                   kind: str = "walk", able: bool = False) -> list[int]:
     """Who gets an opening when this creature walks that path, each of them once.
 
     Not those who have no opportunity action left, nor where something standing says that
-    this step gives none. #2366, #2390.
+    this step gives none. #2366, #2390. `able`: `threats` holds only those who have one left.
     """
     pos, out = world.get(eid, Position), []
     if pos is None:
@@ -1155,7 +1155,7 @@ def provoked_along(world: World, eid: int, path: Iterable[Square],
         near = [who for who, where in threats.items()
                 if who not in out and (here - there) & where]
         if near:
-            out += free_swings(world, eid, near, kind, mode, (first, here, there))
+            out += free_swings(world, eid, near, kind, mode, (first, here, there), able)
         first = False
         if flies:
             break       # it hops: only the first square it leaves

@@ -63,7 +63,7 @@ def _ways(world: Any, actor: int, *, locked: bool, without: Any = None,
         for sq in d.squares)
 
 
-def _gates(world: Any, actor: int) -> frozenset[Square]:
+def gates_against(world: Any, actor: int) -> frozenset[Square]:
     """The squares of standing gates that `actor` can't pass and the walls don't hold."""
     return frozenset(
         sq for gate, bars in world.each(Barrier)
@@ -113,14 +113,17 @@ def _steps(world: Any, store: dict, goal: Square, side: int,
     return got
 
 
-def detours(world: Any, actor: int, foe: int) -> dict[Square, int]:
+def detours(world: Any, actor: int, foe: int,
+            gates: frozenset[Square] | None = None) -> dict[Square, int]:
     """The squares from which `actor` has farther to walk to `foe` than it looks,
     and by how many steps. Empty where nothing is in the way.
 
     A square with no way at all is left out, so that nobody is stopped from
     coming closer. A shut door is a way, and a locked one where there is no other.
+    `gates` is `gates_against`, for somebody who asks about many foes.
     """
-    gates = _gates(world, actor)
+    if gates is None:
+        gates = gates_against(world, actor)
     if not world.grid.blocking and not gates:
         return {}
     store = _store(world)
@@ -178,7 +181,7 @@ def opens_up(world: Any, actor: int, sq: Square | None, foes: list[int],
         return 0
     store, side = _store(world), mine.size.squares
     others = _ways(world, actor, locked=False, without=door)
-    gates = _gates(world, actor)
+    gates = gates_against(world, actor)
 
     def nearest(ways: frozenset[Square]) -> int | None:
         return min((got for foe in foes if (got := _steps(
@@ -201,7 +204,7 @@ def saved_by(world: Any, actor: int, gate: int, foes: list[int]) -> int | None:
     if mine is None or bars is None:
         return None
     store, side = _store(world), mine.size.squares
-    ways, gates = _ways(world, actor, locked=False), _gates(world, actor)
+    ways, gates = _ways(world, actor, locked=False), gates_against(world, actor)
 
     def nearest(through: frozenset[Square], shut: frozenset[Square]) -> int | None:
         return min((got for foe in foes if (got := _steps(

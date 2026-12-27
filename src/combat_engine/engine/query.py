@@ -3105,17 +3105,20 @@ def can_answer(world: World, eid: int) -> bool:
 
 
 def free_swings(world: World, mover: int, foes: list[int], kind: str = "walk",
-                mode: str = "walk", step: tuple | None = None) -> list[int]:
+                mode: str = "walk", step: tuple | None = None,
+                able: bool = False) -> list[int]:
     """Those of `foes` who may swing at `mover` as it walks out of their reach. #2366.
 
     **It doesn't say it leaves their reach**: that is the asker's to know. `movement.step`
     opens the same window, and the refusals asked here are the ones that cancel it. They
     are asked from where everybody stands now, before the first step. `step` is what the
-    window holds of the space left and the one stepped to. #2390.
+    window holds of the space left and the one stepped to. #2390. `able` says that who has
+    an opportunity action left was asked already.
     """
     from .events import OpportunityWindow
 
-    foes = [f for f in foes if can_answer(world, f)]
+    if not able:
+        foes = [f for f in foes if can_answer(world, f)]
     said = refusals(world) if foes else []
     if not said:
         return foes
