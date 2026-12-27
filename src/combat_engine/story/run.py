@@ -3495,9 +3495,15 @@ def place_features(world: World, scene: Scene) -> list[str]:
 
 
 def still_beside(campaign: Campaign, scene: Scene) -> tuple[FoeSpec, ...]:
-    """Its allies, less those who died in the fight they come from. #2017."""
+    """Its allies, less those who died in the fight they come from. #2017.
+
+    And less those the party never took along, or sent away.
+    """
     out = []
     for one in scene.allies:
+        if ((one.comes_if and not _happened(campaign, one.comes_if))
+                or _happened(campaign, one.unless)):
+            continue
         if one.lived:
             left = campaign.beside.get(one.lived, {}).get(one.name, 0)
             one = replace(one, count=min(one.count, left))

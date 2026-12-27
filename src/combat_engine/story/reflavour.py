@@ -207,6 +207,8 @@ class Reflavour:
     #: Hit points the page prints for this one, and what it comes in with.
     hp: int = 0
     hurt: int = 0
+    #: Healing surges the page prints: this one falls like a hero. #2017.
+    surges: int = 0
     #: Powers it has used already, by ref.
     spent: tuple[str, ...] = ()
     #: Powers this creature also has, by ref. #985.
@@ -325,13 +327,15 @@ def _dtype(word: str) -> DamageType | None:
 def _wounds(world: World, eid: int, flavour: Reflavour) -> int:
     """The page's hit points, after its level has moved them, and what it has
     used up."""
-    if not (flavour.hp or flavour.hurt or flavour.spent):
+    if not (flavour.hp or flavour.hurt or flavour.spent or flavour.surges):
         return 0
     for ref in flavour.spent:
         world.need(eid, Powers).used[ref] = 1
     health = world.need(eid, Health)
     if flavour.hp:
         health.max_hp = health.hp = flavour.hp
+    if flavour.surges:
+        health.surges, health.dies_at_zero = flavour.surges, False
     if flavour.hurt:
         health.hp = min(health.max_hp, flavour.hurt)
     return 1
