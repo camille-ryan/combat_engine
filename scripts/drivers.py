@@ -160862,7 +160862,7 @@ def a_foe_that_cannot_answer_is_no_threat(out: Result) -> None:
 
     # -- in a fight --------------------------------------------------------
     def leaving(how: str) -> tuple[Any, ...]:
-        """A fighter beside a foe that is free, barred, barred against another, or dazed."""
+        """A fighter beside a foe that is free, barred, dazed, or out of answers."""
         world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
         me = chargen.spawn(world, chargen.Character("fighter", 3, []), (4, 4))
         pal = chargen.spawn(world, chargen.Character("fighter", 3, []), (6, 5))
@@ -160881,6 +160881,13 @@ def a_foe_that_cannot_answer_is_no_threat(out: Result) -> None:
             c.condition(Condition.DAZED)
         elif how == "spent":
             enc.spend(foe, ActionType.OPPORTUNITY)
+        elif how == "spent last round":
+            enc.spend(foe, ActionType.OPPORTUNITY)
+            enc.end_turn()
+            enc.advance()
+            while world.turn != me:
+                enc.end_turn()
+                enc.advance()
         go = min((a for a in legal(world, enc, me)
                   if a.kind == "move" and a.available and a.dest is not None
                   and a.dest[0] <= 2), key=lambda a: (len(a.path), a.dest))
@@ -160897,7 +160904,7 @@ def a_foe_that_cannot_answer_is_no_threat(out: Result) -> None:
         perform(world, enc, me, go)
         return bool(f["provokes_now"]), bool(g.get("threat_conceded")), warned, bool(swung)
 
-    for how in ("free", "another"):
+    for how in ("free", "another", "spent last round"):
         out.that(leaving(how) == (True,) * 4,
                  f"THE CONTROL: a foe that is {how} is feared, warned of, and swings",
                  str(leaving(how)))
