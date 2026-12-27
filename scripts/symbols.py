@@ -92,7 +92,7 @@ CATEGORIES: dict[str, dict] = {
                 # which is what keeps both out of `cast_from`'s meaning.
                 "see_from", "see_from_as_well",
                 "disarm",
-                "flurry_of_blows", "grant_attack", "hit", "hit_becomes",
+                "flurry_of_blows", "grant_attack", "grant_basic", "hit", "hit_becomes",
                 "landed", "oversized", "keep_a_hand_free",
                 "provoke",
                 # Beside `provoke` and not beside `no_provoke`, because the
@@ -804,7 +804,8 @@ CATEGORIES: dict[str, dict] = {
             # the same split `c.size_of` already sits on -- `c.level` is
             # the caster's and is in that section.
             ("who and where", [
-                "adjacent", "adjacent_to", "allies", "beast", "can_flank",
+                "adjacent", "adjacent_to", "chargeable", "in_reach_of", "allies", "beast",
+                "can_flank",
                 "beast_kind",
                 "can_hear", "can_see", "carrying", "companion", "companions",
                 "conjurations", "distance", "enemies", "fallen", "familiar",
@@ -1143,7 +1144,7 @@ CATEGORIES: dict[str, dict] = {
                 # `c.destroy`'s armour branch is this verb backwards. #1341.
                 "grant_row", "recast", "spellbook", "store_row",
                 "stored_row", "use_stored",
-                "unspent", "use_power",
+                "unspent", "use_power", "use_on_a_foe",
                 "used",
             ]),
             ("changing what a row does", [
