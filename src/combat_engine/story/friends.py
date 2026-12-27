@@ -14,6 +14,7 @@ somebody fresh, unless this very fight is fought again.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from combat_engine.engine.components import Health, Ident, Powers
@@ -69,6 +70,19 @@ def as_they_were(campaign: Campaign, scene: Scene, world: World,
         health.surges = min(health.surges, was["surges"])
         if (powers := world.get(eid, Powers)) is not None:
             powers.used.update({r: n for r, n in was["used"].items() if r in powers.known})
+
+
+def who_came(campaign: Campaign, scene: Scene) -> Scene:
+    """A talk, with those of its people who had to live through a fight and did."""
+    if not any(n.lived for n in scene.npcs):
+        return scene
+    here = [n for n in scene.npcs
+            if not n.lived or campaign.beside.get(n.lived, {}).get(n.name, 0)]
+    names = {n.name for n in here}
+    return replace(
+        scene, npcs=tuple(here),
+        affordances=tuple(a for a in scene.affordances if not a.who or a.who in names),
+        sets="\n\n".join(filter(None, [scene.sets, *(n.arrives for n in here)])))
 
 
 def rest(campaign: Campaign, *, night: bool) -> None:

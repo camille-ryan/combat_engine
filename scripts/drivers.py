@@ -146955,6 +146955,73 @@ def a_friend_keeps_their_wounds(out: Result) -> None:
     out.that(save.from_dict(old).worn == {}, "a save from before this still loads", "")
 
 
+def a_friend_who_lived_is_in_the_talk_after(out: Result) -> None:
+    """`Npc.lived`, `Npc.arrives` and `Affordance.who`. #2304.
+
+    One page's ending has a line for the dwarf who went along: if he survives, he asks to
+    join the heroes. Said to a party that buried him, it is nonsense.
+    """
+    import json
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, save
+
+    WHO = "the friend"
+    PAL = {"count": 1, "worth": False, "name": WHO, "level": 3, "rank": "standard",
+           "role": "soldier", "unless": "home"}
+    HE = {"name": WHO, "wants": "to go along", "lived": "f", "arrives": "He asks to come."}
+    TAKE = {"id": "take", "what": "take him along", "win": "He grins.", "who": WHO}
+
+    def book(he: Any = HE, take: Any = TAKE) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "f", "flags": {"home": 0},
+            "scenes": [
+                {"id": "f", "kind": "combat", "name": "F", "xp": 100, "exits": ["end"],
+                 "allies": [PAL], "foes": [{"count": 1, "role": "brute", "rank": "minion"}]},
+                {"id": "end", "kind": "roleplay", "name": "E", "sets": "It is over.",
+                 "npcs": [{"name": "the chief", "wants": "to pay"}, he], "exits": [],
+                 "affordances": [{"id": "pay", "what": "take the pay", "win": "Gold."},
+                                 take]}]}, Path("<driver>"))
+
+    def ended(beside: dict[str, int] | None, home: bool = False) -> tuple[Any, ...]:
+        """Who is at the end, what can be done, and is the line read. `None` fights it."""
+        built = book()
+        camp = run.begin(built, seed=3)
+        camp.flags["home"] = int(home)
+        if beside is None:
+            run.step(camp, built, record=False)
+        else:
+            camp.visited, camp.scene, camp.beside = ["f"], "end", {"f": beside}
+        camp = save.from_dict(json.loads(json.dumps(save.to_dict(camp))))
+        made = run.step(camp, built, record=False)
+        return ([n.name for n in made.scene.npcs], [a.id for a in made.scene.affordances],
+                [x.shown for x in made.lines].count("He asks to come."))
+
+    there = (["the chief", WHO], ["pay", "take"], 1)
+    gone = (["the chief"], ["pay"], 0)
+    got = [ended(None), ended({WHO: 1}), ended({WHO: 0}), ended({}), ended(None, home=True)]
+    out.that(got == [there, there, gone, gone, gone],
+             "who fought and lived is there, with his line and his choice; who died, or "
+             "never came, is not", f"{got}")
+
+    def refused(he: Any = HE, take: Any = TAKE) -> str:
+        try:
+            book(he, take)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    out.that(all("not a fight with an ally" in refused({**HE, "lived": x})
+                 for x in ("end", "nowhere"))
+             and "not a fight with an ally" in refused(
+                 {**HE, "name": "a stranger"}, {**TAKE, "who": "a stranger"})
+             and "belongs in 'sets'" in refused({k: v for k, v in HE.items() if k != "lived"})
+             and "not an npc here" in refused(take={**TAKE, "who": "nobody"})
+             and not refused(),
+             "it has to be a fight they were in, and a choice is about somebody there", "")
+
+
 def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
     """`Scene` had `foes` and nothing on the other side. #961.
 
@@ -153530,11 +153597,13 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     The party used to rest only where the book had a page about resting, and
     three converted books have none.
     """
+    import dataclasses
     import json as js
     from pathlib import Path
+    from unittest.mock import patch
 
     from combat_engine.story import beat as beat_mod
-    from combat_engine.story import llm
+    from combat_engine.story import deadline, llm, raising
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -153698,6 +153767,67 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     out.that(
         wear(2, no_night="They will find you.")[0] == 0,
         "and not where the page would refuse the night",
+    )
+    # -- nobody to tell ------------------------------------------------------
+    def nights(who: list[str], surges: int = 2, dead: str = "", due: bool = False,
+               **more: Any) -> tuple[int, int, int]:
+        """After one fight: nights slept, times it is said, and the hero's surges."""
+        m, c = start([fight(1, "f2", **more), fight(2, "")])
+        if due:
+            m = dataclasses.replace(m, deadlines=(deadline.Deadline(
+                ("f1",), "f2", 0, "Be quick.", "Hurry.", "Too late."),))
+        c.control = who
+        if dead:
+            c.dead.append(raising.Dead(
+                c.party.sheets[1], c.persona(1), "Oda", dead, 1))
+        real = run_mod.worn_out
+
+        def spent(campaign: Any) -> int:
+            if not campaign.rests:
+                for sheet in campaign.party.sheets:
+                    sheet.surges, sheet.max_surges = surges, 8
+                    sheet.hp = sheet.max_hp
+            return real(campaign)
+        with patch.object(run_mod, "worn_out", spent):
+            made = run_mod.step(c, m, record=False)
+        left = c.party.sheets[0].surges
+        return (c.rests, heard(made, "worn out") + heard(made, "Ask again"),
+                8 if left is None else left)
+
+    alone = ["ai"] * 4
+    out.that(
+        nights(alone) == (1, 0, 8) and nights(["human", *alone[1:]]) == (0, 1, 2)
+        and nights(alone, dead="human")[0] == 0,
+        "with no player to tell, a worn-out party sleeps; with one, it is said and left "
+        "to them, and a player whose hero is dead still counts",
+        f"{nights(alone)} {nights(['human', *alone[1:]])} {nights(alone, dead='human')}",
+    )
+    m, c = start([fight(1, "f2"), fight(2, "")])
+    c.control = alone
+    was = run_mod._sleep
+
+    def costly(campaign: Any, *args: Any, night: bool) -> None:
+        was(campaign, *args, night=night)
+        for sheet in campaign.party.sheets if not night else ():
+            sheet.surges, sheet.max_surges = 1, 8       # what healing left them
+    with patch.object(run_mod, "_sleep", costly):
+        made = run_mod.step(c, m, record=False)
+    out.that(c.rests == 1 and made.outcome == "won" and c.party.sheets[0].surges != 1,
+             "also when it is the healing after the fight that wore them out",
+             f"{c.rests} {made.outcome}")
+    m, c = start([fight(1, "f2"), fight(2, "")])
+    c.control = alone
+    with patch.object(run_mod, "_sleep", costly), patch.object(
+            run_mod, "_broken", lambda *_a, night, **_k: night):
+        made = run_mod.step(c, m, record=False)
+    out.that(c.rests == 0 and made.outcome == "won",
+             "a night something breaks into leaves the fight won", made.outcome)
+    got = [nights(alone, surges=3), nights(alone, no_night="They will find you."),
+           nights(alone, no_night="It is damp.", night_costs=1), nights(alone, due=True)]
+    out.that(
+        [(n, told) for n, told, _ in got] == [(0, 0)] * 4,
+        "not when nobody is worn out, nor where the page is against it, nor a bad "
+        "night, nor when there is no time; and nothing is said of it", f"{got}",
     )
     back = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(tired))))
     run_mod.rest(tired, tired_m, night=True)
@@ -205086,6 +205216,10 @@ DRIVERS = {
     "friend_worn": (
         a_friend_keeps_their_wounds,
         "a friend who goes along keeps their wounds between fights (#2304)",
+    ),
+    "friend_after": (
+        a_friend_who_lived_is_in_the_talk_after,
+        "a friend who lived through the fight is in the talk after it (#2304)",
     ),
     "comes_along": (
         a_friend_comes_along_if_the_party_took_them,

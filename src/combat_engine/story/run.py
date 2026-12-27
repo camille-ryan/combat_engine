@@ -5949,6 +5949,15 @@ def _come_out(module: Module, at: str, scene: Scene) -> Scene:
         obstacles=(), notices=(), ambush=None, sneak=False, readiness="ready")
 
 
+def _should_sleep(campaign: Campaign, module: Module, made: Step) -> bool:
+    """Is somebody worn out by a fight, where nothing on the page is against a night?"""
+    return bool(
+        worn_out(campaign) and made.scene.kind == "combat"
+        and not why_not_rest(campaign, module, night=True)
+        and not _too_late(campaign, module, more=1)
+        and not poor_night(campaign, made.scene))
+
+
 def _breather(campaign: Campaign, module: Module, made: Step, *,
               before: bool = False) -> None:
     """Whatever rest is owed between two scenes. #1981.
@@ -5968,9 +5977,10 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
         return
     outcome = made.outcome
     # With no player to ask, the party does it as soon as it can. #2201.
-    if not before and "human" not in {
-            *(campaign.controls(i) for i in range(len(campaign.party.sheets))),
-            *(d.control for d in campaign.dead)}:
+    alone = "human" not in {
+        *(campaign.controls(i) for i in range(len(campaign.party.sheets))),
+        *(d.control for d in campaign.dead)}
+    if not before and alone:
         while (at := next((o["at"] for o in raising.offers(campaign, module) if o["ask"]),
                           None)) is not None and not campaign.ended:
             made.lines += bring_back(campaign, module, at).lines
@@ -5988,11 +5998,15 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     # **Said once a day, after a fight**, or nobody thinks to ask. Not where
     # the page would refuse it. #2028.
     worn = worn_out(campaign)
-    if worn and not before and made.scene.kind == "combat" \
-            and not campaign.told_worn \
-            and not why_not_rest(campaign, module, night=True) \
-            and not _too_late(campaign, module, more=1) \
-            and not poor_night(campaign, made.scene):
+    if before or not _should_sleep(campaign, module, made):
+        return
+    if alone:
+        # Nobody to tell, so they do it. After the short rest, which is what wears a
+        # hero out: healing takes the surges. #2310.
+        if not (campaign.put_off or campaign.called):
+            rest(campaign, module, night=True, made=made)
+            made.outcome = outcome
+    elif not campaign.told_worn:
         campaign.told_worn = True
         made.say(f"{worn} at {WORN_AT} surges or fewer.", "note",
                  ("One of you is" if worn == 1 else "Some of you are")
@@ -6223,6 +6237,7 @@ def step(
         scene = away_mod.ready(scene)
     if campaign.called:
         scene = _come_out(module, campaign.called, scene)
+    scene = friends.who_came(campaign, scene)
     if any(a.if_done or a.unless_done for a in scene.affordances):
         scene = replace(scene, affordances=tuple(
             a for a in scene.affordances if a.offered(campaign.quests)))

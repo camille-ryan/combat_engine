@@ -107,6 +107,13 @@ EXTRAS = (
     Extra("any", "Somebody here can cure a disease, or raise the dead (`raises`), for what "
           "the ritual costs. `heal` is what they add to a Heal check, and only for a cure.",
           {"healer": {"who": "Mother Ash", "heal": 9, "raises": True}}),
+    Extra("any", "Somebody is here only if they fought beside the party in an earlier "
+          "fight and lived. `arrives` is read out then, and a choice with their name as "
+          "`who` is there only then.",
+          {"npcs": [{"name": "Tam", "wants": "to go home", "lived": "guard-room",
+                     "arrives": "Tam limps in after you."}],
+           "affordances": [{"id": "thank", "what": "thank him", "win": "He nods.",
+                            "who": "Tam"}]}),
     Extra("any", "What is read depends on how the quests went. Use `done`, `undone`, or "
           "`among` with `least` or `most`.",
           {"read_if": [{"done": ["hold-the-gate"], "says": "The gate still stands."},
