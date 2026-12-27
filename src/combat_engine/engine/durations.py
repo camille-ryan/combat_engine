@@ -153,6 +153,9 @@ class Effect:
     #: and `Cast.no_openings`, and asked through `query.refusals` before there is a
     #: window to call off. #2361, #2366.
     refuses: Callable[[Any], bool] | None = None
+    #: Would this call off that creature's attack? Set by `Cast.cannot_attack`, and asked
+    #: through `query.may_attack` before one is offered. #2370.
+    bars: Callable[[int], bool] | None = None
     #: **`object`, not `None`.** These are fire-and-forget undo hooks and
     #: both call sites ignore what they return (`for fn in eff.on_end: fn()`),
     #: so `() -> None` demanded something the callers do not. A dozen are

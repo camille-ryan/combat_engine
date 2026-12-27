@@ -12540,7 +12540,7 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
     verb that simply barred everything. #1345.
     """
     from combat_engine.engine import Cast, When, actions
-    from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.components import Budget, Position, Powers
     from combat_engine.engine.movement import place
 
     def menu(world, who: int) -> tuple[int, int, int]:  # noqa: ANN001
@@ -12595,6 +12595,28 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
              " substitute: the option is offered and the walk inside it"
              " then refuses",
              f"charges {was[0]}->{rooted[0]}")
+
+    # -- barred from the blow, and not from the run. #2370 ----------------
+    world, hand, foe = staged()
+    basic = must(world.get(foe, Powers), "Powers").basic
+    hand.forbid("p13586", on=foe, until=When.ENCOUNTER)
+    out.that(menu(world, foe)[0] == base[0],
+             "THE CONTROL: barred from another row, it is still offered its charge")
+    hand.forbid(basic, on=foe, until=When.ENCOUNTER)
+    out.that(menu(world, foe)[0] == 0 and menu(world, foe)[1] == base[1],
+             "**barred from its basic attack, it is offered no charge that would not swing**",
+             str(menu(world, foe)))
+    world, hand, foe = staged()
+    near = [f for f in Cast(world=world, me=foe, ref="drivers:no_charge").enemies()]
+    hand.cannot_attack(on=foe, against=near[0], until=When.ENCOUNTER)
+    some = [a.targets[0] for a in actions.legal(world, world.encounter, foe)
+            if a.kind == "charge"] if menu(world, foe) else []
+    out.that(near[0] not in some and len(some) == base[0] - 1,
+             "**told it cannot attack one creature, it is offered no charge at that one**",
+             f"{some} of {near}")
+    hand.cannot_attack(on=foe, until=When.ENCOUNTER)
+    out.that(menu(world, foe)[0] == 0 and menu(world, foe)[1] == base[1],
+             "**and told it cannot attack at all, none**", str(menu(world, foe)))
 
 def a_familiar_changing_mode_is_announced(out: Result) -> None:
     """`c.familiar_mode` did the work and said nothing.
@@ -162103,6 +162125,144 @@ def the_ai_changes_shape_for_a_better_blow(out: Result) -> None:
         w, enc, hero, legal(w, enc, hero)) != change, "nor with no attack left to make")
 
 
+def a_shape_lands_on_its_target(out: Result) -> None:
+    """"The target becomes a Tiny animal until the end of your next turn." #2368.
+
+    The shape is on the target and not on whoever used the row, it is Tiny, the target
+    is offered no way out of it, and all of it goes when the printed time is up.
+    """
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World, dsl
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Position, Powers
+    from combat_engine.engine.resolve import AttackResult
+    from combat_engine.engine.types import Size, Team
+
+    def hit(self: Any, **_kw: Any) -> AttackResult:
+        self.result = AttackResult(hit=True, target=self.target)
+        return self.result
+
+    for foe_ref, ref in (("m5461", "m5461a2"), ("m3007", "m3007a1")):
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        hero = chargen.spawn(world, chargen.Character("fighter", 7, []), (4, 4))
+        foe = loader.spawn(world, foe_ref, (8, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != foe:
+            enc.end_turn()
+            enc.advance()
+
+        def shapes(eid: int, w: Any = world, r: str = ref) -> int:
+            return sum(e.is_form and e.label == r for e in w.effects.of(eid))
+
+        row = dsl.get(ref)
+        assert row is not None
+        was = world.need(hero, Position).size
+        blow = Cast(world=world, me=foe, ref=ref, target=hero, targets=[hero])
+        row.body(blow)
+        out.that(not shapes(hero), f"THE CONTROL: {ref} does nothing to a foe not hexed")
+        module = sys.modules[row.body.__module__]
+        with patch.object(Cast, "strike", hit), patch.object(
+                module, "_hexed_by_m5461" if ref == "m5461a2" else "_hexed_by",
+                lambda *_a: True):
+            row.body(blow)
+        size = world.need(hero, Position).size
+        out.that(shapes(hero) == 1 and not shapes(foe),
+                 f"**{ref} shapes the target and not itself**",
+                 f"{shapes(hero)} on the target, {shapes(foe)} on itself")
+        out.that(was is Size.MEDIUM and size is Size.TINY, "and the target is Tiny", str(size))
+        while world.turn != hero:
+            enc.end_turn()
+            enc.advance()
+        menu = legal(world, enc, hero)
+        out.that(not any(a.kind == "drop" and a.ref == ref for a in menu),
+                 "**it is offered no way to step out of the shape**")
+        out.that(not any(a.kind == "power" and a.available
+                         and a.ref in world.need(hero, Powers).all for a in menu),
+                 "and has none of its powers to use")
+        for _ in range(4):
+            enc.end_turn()
+            enc.advance()
+        out.that(not shapes(hero) and world.need(hero, Position).size is was,
+                 "**and it is itself again when the time is up**",
+                 str(world.need(hero, Position).size))
+
+    world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+    hero = chargen.spawn(world, chargen.Character("fighter", 7, []), (4, 4))
+    foe = loader.spawn(world, "m3007", (8, 4), team=Team.ENEMY)
+    held = Cast(world=world, me=foe, ref="m3007a1", target=hero, targets=[hero]).form(
+        on=hero, until=When.ENCOUNTER, revert=None, size=Size.TINY)
+    world.effects.end(held, "broken")
+    out.that(world.need(hero, Position).size is Size.MEDIUM,
+             "**a shape that ends early takes its size with it**")
+
+    # -- the shapes a save or a blow ends, and one an ally wears ---------------
+    def used(ref: str, cls: str = "", foe_ref: str = "m5672") -> tuple[Any, ...]:
+        """`ref` used with every blow landing, by a hero on a foe or by a foe on a hero."""
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        hero = chargen.spawn(world, chargen.Character(cls or "fighter", 9, []), (4, 4))
+        pal = chargen.spawn(world, chargen.Character("fighter", 9, []), (5, 4))
+        foe = loader.spawn(world, foe_ref, (8, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        me = hero if cls else foe
+        on = pal if ref == "p12875" else foe if cls else hero
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        row = dsl.get(ref)
+        assert row is not None
+        with patch.object(Cast, "strike", hit):
+            row.body(Cast(world=world, me=me, ref=ref, target=on, targets=[on]))
+        return world, enc, me, on
+
+    for ref, cls in (("p13742", "wizard"), ("p14551", "wizard"), ("m5672a3", "")):
+        world, enc, me, on = used(ref, cls, "m1007" if cls else "m5672")
+        held = [e for e in world.effects.of(on) if e.label == ref and e.is_form]
+        saves = sum(e.when is When.SAVE_ENDS for e in world.effects.of(on))
+        out.that(len(held) == 1 and world.need(on, Position).size is Size.TINY
+                 and saves == (1 if cls else 0),
+                 f"**{ref} makes its target Tiny, on one hold and at most one save**",
+                 f"{len(held)} shapes, {world.need(on, Position).size}, {saves} saves")
+        barred = world.need(on, Powers).forbidden
+        out.that(bool(cls) or "mba" in barred, f"and {ref} bars what it prints")
+        Cast(world=world, me=me, ref=ref, target=on, targets=[on]).flat(1)
+        out.that(not any(e.label == ref for e in world.effects.of(on))
+                 and world.need(on, Position).size is not Size.TINY
+                 and not world.need(on, Powers).forbidden,
+                 f"**any damage ends {ref}, and its size and its bars with it**")
+
+    for how in ("dropped", "lapsed", "sustained"):
+        world, enc, me, on = used("p12875", "shaman", "m1007")
+        held = [e for e in world.effects.of(on) if e.label == "p12875"]
+        out.that(len(held) == 1 and held[0].drop_cost is not None
+                 and held[0] in world.effects.sustaining(me),
+                 "THE CONTROL: the ally may end p12875, and the shaman may sustain it")
+        if not held:
+            continue
+        if how == "dropped":
+            world.effects.end(held[0], "dropped")
+        else:
+            for _ in range(2):
+                while world.turn == me:
+                    enc.end_turn()
+                    enc.advance()
+                while world.turn != me:
+                    enc.end_turn()
+                    enc.advance()
+                if how == "lapsed":     # one is kept by itself while a minor action is left
+                    mine = world.need(me, Budget)
+                    mine.standard = mine.move = mine.minor = 0
+        left = {e.label for e in world.effects.of(on) if e.source == me}
+        out.that(bool(left) is (how == "sustained"),
+                 f"**{how}, p12875 {'is still there' if how == 'sustained' else 'is all gone'}**",
+                 str(left))
+
+
 def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
     """`i3560p1` prints "You can take actions only to spend your second wind or to
     end this effect". #2291.
@@ -205959,6 +206119,10 @@ DRIVERS = {
     "steady_prices": (
         a_price_does_not_depend_on_what_was_priced_before,
         "pricing one row does not change the price of the next (#2311)",
+    ),
+    "shape_on_target": (
+        a_shape_lands_on_its_target,
+        "a shape laid on a target is the target's, and it can't step out of it (#2368)",
     ),
     "changes_shape": (
         the_ai_changes_shape_for_a_better_blow,

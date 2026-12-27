@@ -59,6 +59,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.components import Defences
+from combat_engine.engine.types import Size
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -555,15 +556,13 @@ def p13742(c: Cast) -> None:
 
     `Condition.SHAPED` is "no standard actions" and the daze is the rest of
     "the only actions it can take are to move its speed or shift".
-    `c.form` is the wrong instrument -- it shapes the caster, not a victim.
     """
     victim = c.target
     if victim is None:
         return
-    held = c.condition(
-        Condition.DAZED,
-        Condition.SHAPED,
-        until=When.SAVE_ENDS if c.strike() else When.EOTNT,
+    held = c.form(
+        on=victim, conditions=(Condition.DAZED, Condition.SHAPED), revert=None,
+        until=When.SAVE_ENDS if c.strike() else When.EOTNT, size=Size.TINY,
     )
     if held is None:
         return

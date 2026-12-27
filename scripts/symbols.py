@@ -1807,7 +1807,7 @@ READERS: dict[str, list[str]] = {
         # only needs the bool. #1676.
         "barred_by",
         "can_act", "can_answer", "can_charge", "can_move", "can_react", "can_shift", "can_run",
-        "can_walk", "free_swings", "refusals",
+        "can_walk", "free_swings", "may_attack", "refusals",
         "can_wield",
         "granted_actions", "held_by", "holding", "holds_somebody",
         # Beside `holding`, which answers what is in the hand. These say which
