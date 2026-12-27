@@ -67,7 +67,7 @@ from .query import (
 from .query import squares as _squares
 from .query import team as _side_of
 from .rng import Roll
-from .types import Condition, DamageType, Defense, Keyword, Relation
+from .types import Condition, Cover, DamageType, Defense, Keyword, Relation
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -316,6 +316,10 @@ def situational_attack(
         # left is capped rather than removed. Zero for every creature
         # nothing has given a cap, so this costs one read.
         cap = cover_capped(world, attacker, target, ctx)
+        # The same two sentences printed on the attack itself. #2336.
+        if (past := _shot_past(power, ctx)):
+            worst = 0 if worst <= Cover.PARTIAL else worst
+            cap = min(cap, past) if cap else past
         if cap and worst > cap:
             worst = cap
         situational -= worst
@@ -324,6 +328,18 @@ def situational_attack(
     situational += _underwater(world, attacker, target, power, ctx)
     situational -= _aimed_through(world, attacker, target)
     return situational
+
+
+def _shot_past(power: str, ctx: dict[str, Any]) -> int:
+    """`Attack.past` of the row being rolled, or of the row that is swinging it."""
+    from .dsl import get
+
+    for ref in (power, ctx.get("granted_via", "")):
+        row = get(ref) if ref else None
+        if row is not None and row.attack is not None and row.attack.past and (
+                ref == power or row.swings):
+            return row.attack.past
+    return 0
 
 
 def _aimed_through(world: World, attacker: int, target: int) -> int:

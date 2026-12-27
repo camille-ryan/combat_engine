@@ -160791,6 +160791,209 @@ def a_door_opens_and_shuts(out: Result) -> None:
              f"{got}")
 
 
+def the_hunters_shots(out: Result) -> None:
+    """Three rows whose whole effect is "you make a ranged basic attack". #2335.
+
+    The player picks who is shot, or the square. The roll is the hero's own basic
+    attack, so what the page says beforehand is what the die is held against. One of
+    them looks past cover and concealment (#2336), and all need a weapon (#2337).
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health, Position, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        AttackDeclared,
+        AttackRolled,
+        Hit,
+        OpportunityWindow,
+    )
+    from combat_engine.engine.types import Condition, Cover, Team
+    from combat_engine.policy.threat import expected_vs
+
+    past, rider, volley = "p13585", "p13586", "p13587"
+    free, stance = "cf:ranger-hunter-f10", "p13590"
+
+    def board(*foes: tuple[int, int], pals: tuple[tuple[int, int], ...] = (),
+              seed: int = 1) -> tuple[Any, Any, int, list[int], list[int]]:
+        w = World(bus=Bus(), grid=Grid(40, 14), rng=Rng(seed))
+        me = chargen.spawn(w, chargen.Character("ranger", 6, [], chassis="hunter"), (4, 7))
+        w.need(me, Powers).known[:] = [past, rider, volley]
+        there = [loader.spawn(w, "m1007", at, team=Team.ENEMY) for at in foes]
+        here = [chargen.spawn(w, chargen.Character("fighter", 1, []), at) for at in pals]
+        for foe in there:
+            w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(12):
+            if w.turn == me:
+                break
+            enc.advance()
+        return w, enc, me, there, here
+
+    def pick(w: Any, enc: Any, me: int, ref: str, at: Any) -> Any:
+        return next((a for a in legal(w, enc, me) if a.ref == ref
+                     and at in (a.targets, a.origin)), None)
+
+    def shoot(w: Any, enc: Any, me: int, ref: str, at: Any) -> list[Any]:
+        mark, act = len(w.bus.log), pick(w, enc, me, ref, at)
+        if act is None:
+            return []
+        perform(w, enc, me, act)
+        return list(w.bus.log[mark:])
+
+    def of(log: list[Any], kind: type) -> list[Any]:
+        return [e for e in log if isinstance(e, kind)]
+
+    # -- who is shot ----------------------------------------------------
+    w, enc, me, (near, far), _ = board((5, 7), (18, 7))
+    out.that(w.turn == me and w.need(me, Gear).ranged is not None,
+             "a dealt hunter with a bow, on its own turn")
+    for ref in (past, rider):
+        out.that({a.targets for a in legal(w, enc, me) if a.ref == ref} == {(near,), (far,)},
+                 f"`{ref}` is offered at each enemy in range")
+    log = shoot(w, enc, me, past, (far,))
+    shots = of(log, AttackDeclared)
+    mine = [e for e in shots if e.attacker == me]
+    out.that([(e.target, e.power) for e in mine] == [(far, "rba")],
+             "**the far one is shot because it was picked, by a basic attack**", f"{mine}")
+    gaps = [e for e in of(log, OpportunityWindow) if e.provoker == me]
+    out.that([(e.actor, e.by) for e in gaps] == [(near, "rba")],
+             "**one opening for one shot**, and it is the basic attack's", f"{gaps}")
+
+    w, enc, me, (near, *rest), (pal,) = board((5, 7), (18, 7), (19, 7), pals=((18, 6),))
+    log = shoot(w, enc, me, volley, (18, 7))
+    mine = [e for e in of(log, AttackDeclared) if e.attacker == me]
+    out.that({e.target for e in mine} == {*rest, pal} and all(e.power == "rba" for e in mine),
+             "**the volley goes at the square picked, friends too**", f"{mine}")
+    gaps = [e for e in of(log, OpportunityWindow) if e.provoker == me]
+    out.that([(e.actor, e.by) for e in gaps] == [(near, "rba")],
+             "three shots of one use leave one opening", f"{gaps}")
+    for ref, at in ((past, (rest[0],)), (volley, (18, 7))):
+        w, enc, me, (near, *rest), _ = board((5, 7), (18, 7), (19, 7))
+        get(free).body(Cast(world=w, me=me, ref=free))
+        log = shoot(w, enc, me, ref, (rest[0],) if ref == past else at)
+        gaps = [e for e in of(log, OpportunityWindow) if e.provoker == me and not e.cancelled]
+        hits = [e for e in of(log, AttackDeclared) if e.attacker == near]
+        out.that(any(e.attacker == me for e in of(log, AttackDeclared)) and not hits,
+                 f"`{free}` frees `{ref}`: all of these are ranged attacks", f"{gaps} {hits}")
+
+    w, enc, me, (near, far), _ = board((5, 7), (18, 7))
+    w.bus.on(OpportunityWindow, lambda ev: Cast(world=w, me=near, ref="m1007").condition(
+        Condition.STUNNED, on=me, until=When.EONT), owner=near)
+    log = shoot(w, enc, me, past, (far,))
+    out.that(bool(of(log, OpportunityWindow))
+             and not [e for e in of(log, AttackDeclared) if e.attacker == me],
+             "stunned by the opportunity attack, the hunter doesn't shoot")
+
+    # -- the bow's own range ----------------------------------------------
+    w, enc, me, (foe,), _ = board((38, 7))
+    bow = w.need(me, Gear).ranged
+    bow.ranged = (10, 20)
+    short = [pick(w, enc, me, past, (foe,)), pick(w, enc, me, volley, (38, 7))]
+    bow.ranged = (20, 40)
+    long = [pick(w, enc, me, past, (foe,)), pick(w, enc, me, volley, (38, 7))]
+    out.that(short == [None, None] and None not in long,
+             "the target, and the square, may be as far off as this bow shoots",
+             f"{short} {long}")
+
+    # -- what is said beforehand is what is rolled ------------------------
+    def said_and_rolled(ref: str, lay: Any = None, inside: str = "") -> tuple[float, float]:
+        w, enc, me, (foe,), _ = board((12, 7))
+        if inside:
+            get(inside).body(Cast(world=w, me=me, ref=inside))
+        if lay is not None:
+            lay(Cast(world=w, me=me, ref="drivers-shot"), foe)
+        said = must(must(get(ref), ref).hit_chance(w, me, foe), "a chance")
+        log = shoot(w, enc, me, ref, (12, 7) if ref == volley else (foe,))
+        roll = next((e for e in of(log, AttackRolled) if e.attacker == me), None)
+        need = roll.defence - roll.bonus if roll is not None else 99
+        return round(said, 2), round(min(0.95, max(0.05, (21 - need) / 20)), 2)
+
+    ways = {
+        "in the open": None,
+        "partial cover": lambda c, foe: c.cover(on=foe),
+        "superior cover": lambda c, foe: c.cover(on=foe, superior=True),
+        "partial concealment": lambda c, foe: c.conceal(on=foe),
+        "total concealment": lambda c, foe: c.conceal(on=foe, total=True),
+    }
+    got = {(ref, way): said_and_rolled(ref, lay) for ref in (past, rider, volley)
+           for way, lay in ways.items()}
+    plain = got[rider, "in the open"][0]
+    out.that(all(a == b for a, b in got.values()),
+             "**the chance shown is the chance rolled, for all three in every way**", f"{got}")
+    lost = {(ref, way): round(20 * (plain - v[0])) for (ref, way), v in got.items()}
+    out.that([lost[rider, w_] for w_ in ways] == [0, 2, 5, 2, 5],
+             "a plain shot loses 2 for partial of either and 5 for the worse", f"{lost}")
+    out.that([lost[past, w_] for w_ in ways] == [0, 0, 2, 0, 2],
+             "**`p13585` loses nothing for partial, and 2 for the worse**", f"{lost}")
+    out.that([lost[volley, w_] for w_ in ways] == [2, 4, 7, 4, 7],
+             "the volley loses 2 more than a plain shot does", f"{lost}")
+    out.that(int(Cover.SUPERIOR) == 5, "which is what superior cover costs")
+    both = said_and_rolled(past, lambda c, foe: (c.cover(on=foe, superior=True),
+                                                 c.conceal(on=foe)))
+    out.that(both[0] == both[1] and round(20 * (plain - both[0])) == 2,
+             "superior cover and concealment together still cost it 2", f"{both}")
+    alone = {ref: said_and_rolled(ref, inside=stance) for ref in (past, rider, volley)}
+    out.that(all(a == b for a, b in alone.values())
+             and round(20 * (alone[rider][0] - plain)) == 1,
+             "**a stance that adds to basic attacks is in the chance shown**", f"{alone}")
+
+    worth = {}
+    for inside in ("", stance):
+        w, enc, me, (foe,), _ = board((12, 7))
+        if inside:
+            get(inside).body(Cast(world=w, me=me, ref=inside))
+        worth[inside] = [round(expected_vs(w, me, ref, foe), 3) for ref in ("rba", past)]
+    # Within 5 in 100: trying out a row that swings a basic attack counts the extra die
+    # of a critical hit twice, which is `expect.py`'s and not these rows'.
+    out.that(all(one > 0 and abs(two / one - 1) < 0.05 for one, two in worth.values())
+             and worth[stance][1] > 1.1 * worth[""][1],
+             "**and so is its damage**: worth what a basic attack is, in the stance and out",
+             f"{worth}")
+
+    # -- the effect lands on whoever was shot ------------------------------
+    for wanted in ("slide", "prone", "slow"):
+        landed = asked = hit = 0
+        for seed in range(1, 9):
+            w, enc, me, (near, far), _ = board((9, 7), (18, 7), seed=seed)
+            questions: list[Any] = []
+
+            def answer(who: int, kind: str, options: list[Any], prompt: str,
+                       questions: list[Any] = questions, wanted: str = wanted) -> Any:
+                if wanted in options:
+                    questions.append(options)
+                    return wanted
+                return options[0]
+
+            w.decider = answer
+            log = shoot(w, enc, me, rider, (far,))
+            struck = any(e.attacker == me and e.target == far for e in of(log, Hit))
+            hit += struck
+            asked += bool(questions)
+            c = Cast(world=w, me=me, ref="drivers-shot")
+            landed += {"prone": c.is_(Condition.PRONE, on=far),
+                       "slow": c.is_(Condition.SLOWED, on=far),
+                       "slide": (18, 7) not in w.need(far, Position).squares}[wanted]
+        out.that(0 < hit < 8 and asked == landed == hit,
+                 f"a hit asks for the effect, and `{wanted}` lands on the far one",
+                 f"{hit} hits, {asked} asked, {landed} landed of 8")
+
+    # -- no weapon, no shot --------------------------------------------------
+    w, enc, me, (foe,), _ = board((12, 7))
+    gear = w.need(me, Gear)
+    gear.weapons[:] = [x for x in gear.weapons if x.ranged is None and x.thrown is None]
+    shut = {a.ref: a for a in legal(w, enc, me, include_blocked=True)
+            if a.ref in (past, rider, volley)}
+    out.that(not [a for a in legal(w, enc, me) if a.ref in shut] and len(shut) == 3
+             and all("ranged weapon" in str(a) for a in shut.values()),
+             "**with no bow the three are greyed out, and say why**", f"{shut}")
+
+
 def a_blast_may_be_centred_on_empty_ground(out: Result) -> None:
     """An area burst is centred on any square in range with line of effect. #2313.
 
@@ -204850,6 +205053,11 @@ DRIVERS = {
         a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
+    ),
+    "hunter_shots": (
+        the_hunters_shots,
+        "the hunter's shots go where they are aimed, at the chance shown (#2335, #2336,"
+        " #2337)",
     ),
     "aim_at_empty_ground": (
         a_blast_may_be_centred_on_empty_ground,
