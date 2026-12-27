@@ -70,7 +70,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Moved,
-    OpportunityWindow,
     Pick,
     Position,
     Powers,
@@ -1180,11 +1179,8 @@ def p14201(c: Cast) -> None:
     `c.no_provoke` names one protected creature at a time."""
     ring = c.aura(2, label=c.ref, until=When.EONT)
 
-    def shut(ev: OpportunityWindow) -> None:
-        if ev.actor in c.enemies() and _inside(c, ring, ev.actor):
-            ev.cancel("inside the aura")
-
-    c.watch(OpportunityWindow, shut, until=When.EONT, window=Window.BEFORE)
+    c.no_openings(anybody=True, until=When.EONT, when=lambda ctx: (
+        ctx["actor"] in c.enemies() and _inside(c, ring, ctx["actor"])))
 
 
 @power(

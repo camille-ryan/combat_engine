@@ -84,7 +84,6 @@ from combat_engine.engine import (
     UpTo,
     Usage,
     When,
-    Window,
     World,
     power,
 )
@@ -100,7 +99,6 @@ from combat_engine.engine.events import (
     Fell,
     Hit,
     MoveStart,
-    OpportunityWindow,
     PowerUsed,
     TurnEnd,
     TurnStart,
@@ -3870,10 +3868,6 @@ def m6024a3(c: Cast) -> None:
     damage=Damage("2d10", 3, kind=LIMITED, half_on_miss=True),
 )
 def m6024a4(c: Cast) -> None:
-    """"Cannot make opportunity attacks" wants no `Condition`: it is the
-    `OpportunityWindow` refused on its `actor`, the side `c.no_provoke`
-    does not take. Gated on the ongoing hold rather than given its own
-    `SAVE_ENDS` clock, because the card saves against both at once."""
     if not c.strike():
         c.hit(half=True)
         return
@@ -3893,14 +3887,8 @@ def m6024a4(c: Cast) -> None:
 
     c.watch(TurnStart, drag, until=When.SAVE_ENDS, on=victim, label=f"{c.ref} drag")
 
-    def takes_no_openings(ev: OpportunityWindow) -> None:
-        if ev.actor == victim and hold in c.world.effects.of(victim):
-            ev.cancel(f"{c.ref} cannot make opportunity attacks")
-
-    c.watch(
-        OpportunityWindow, takes_no_openings, until=When.SAVE_ENDS, on=victim,
-        window=Window.BEFORE, label=f"{c.ref} no opportunity attacks",
-    )
+    c.no_openings(on=victim, until=When.SAVE_ENDS,
+                  when=lambda _: hold in c.world.effects.of(victim))
 
 
 @power(

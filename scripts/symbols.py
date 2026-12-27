@@ -775,6 +775,7 @@ CATEGORIES: dict[str, dict] = {
                 "gains_property", "loses_property",
                 "no_basic", "no_coup_de_grace",
                 "no_healing", "no_hide", "no_recharge", "no_immediate", "no_provoke",
+                "no_openings",
                 # Beside `no_healing` and not folded into it: one card
                 # bars the temporary pool and only DOCKS healing, so the
                 # two have to be sayable apart. #1360.
@@ -1804,8 +1805,8 @@ READERS: dict[str, list[str]] = {
         # allowance has to compare against the set, where `action_barred`
         # only needs the bool. #1676.
         "barred_by",
-        "can_act", "can_charge", "can_move", "can_react", "can_shift", "can_run",
-        "can_walk",
+        "can_act", "can_answer", "can_charge", "can_move", "can_react", "can_shift", "can_run",
+        "can_walk", "free_swings", "refusals",
         "can_wield",
         "granted_actions", "held_by", "holding", "holds_somebody",
         # Beside `holding`, which answers what is in the hand. These say which

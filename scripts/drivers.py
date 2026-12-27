@@ -160791,6 +160791,122 @@ def a_door_opens_and_shuts(out: Result) -> None:
              f"{got}")
 
 
+def a_foe_that_cannot_answer_is_no_threat(out: Result) -> None:
+    """"The target cannot make opportunity attacks", asked before a step or a shot. #2366.
+
+    Every row that calls `c.no_openings` is audited, and as it lays the refusal the
+    question is held against its own listener for every pair on the board. Then one fight:
+    what the AI expects, what the page warns of, and what a walk away really opens.
+    """
+    import contextlib
+    import re
+    from unittest.mock import patch
+
+    import audit as A
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import query as Q
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import AttackDeclared, OpportunityWindow
+    from combat_engine.engine.movement import risk_along
+    from combat_engine.engine.types import ActionType, Condition, Team, Window
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import features
+
+    rows: set[str] = set()
+    for path in (ROOT / "src/combat_engine/content").rglob("*.py"):
+        text = path.read_text()
+        if "no_openings(" in text or "_no_opportunity(" in text:
+            for part in re.split(r"\n(?=@power|def _)", text):
+                named = re.match(r'@power\(\s*"([^"]+)"', part)
+                if named and re.search(r"no_openings\(|_no_opportunit(y|ies)\(", part):
+                    rows.add(named[1])
+
+    parted, laid, asked, lay = [], set(), 0, Cast.no_openings
+
+    def held(c: Any, **kw: Any) -> Any:
+        nonlocal asked
+        got = lay(c, **kw)
+        if got is None:
+            return got
+        for foe in Q.creatures(c.world):
+            for mover in Q.creatures(c.world):
+                if foe == mover:
+                    continue
+                window = OpportunityWindow(actor=foe, provoker=mover, why="moved away",
+                                           kind_="walk", mode="walk")
+                for eff in list(c.world.effects.live.values()):
+                    for sub in eff.subs if eff.refuses is not None else ():
+                        if sub.etype is OpportunityWindow:
+                            sub.fn(window)
+                asked += 1
+                if window.cancelled:
+                    laid.add(c.ref)
+                if window.cancelled is not any(no(OpportunityWindow(
+                        actor=foe, provoker=mover, why="moved away", kind_="walk",
+                        mode="walk")) for no in Q.refusals(c.world)):
+                    parted.append((c.ref, foe, mover))
+        return got
+
+    with patch.object(Cast, "no_openings", held):
+        for ref in sorted(rows):
+            with contextlib.suppress(Exception):
+                A.audit(ref)
+    out.that(len(rows) > 25 and len(laid) > 18 and asked > 500,
+             "THE CONTROL: the rows are found, and most bar a foe in an audit",
+             f"{len(rows)} rows, {len(laid)} bar one, {asked} questions")
+    out.that(not parted, "**asked beforehand, the answer is what the foe gets**",
+             str(parted[:6]))
+
+    # -- in a fight --------------------------------------------------------
+    def leaving(how: str) -> tuple[Any, ...]:
+        """A fighter beside a foe that is free, barred, barred against another, or dazed."""
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        me = chargen.spawn(world, chargen.Character("fighter", 3, []), (4, 4))
+        pal = chargen.spawn(world, chargen.Character("fighter", 3, []), (6, 5))
+        foe = loader.spawn(world, "m1007", (5, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        c = Cast(world=world, me=me, ref="p14538", target=foe, targets=[foe])
+        if how == "barred":
+            c.no_openings()
+        elif how == "another":
+            c.no_openings(when=lambda ctx: ctx["provoker"] == pal)
+        elif how == "dazed":
+            c.condition(Condition.DAZED)
+        elif how == "spent":
+            enc.spend(foe, ActionType.OPPORTUNITY)
+        go = min((a for a in legal(world, enc, me)
+                  if a.kind == "move" and a.available and a.dest is not None
+                  and a.dest[0] <= 2), key=lambda a: (len(a.path), a.dest))
+        f, g = features(world, enc, me, go), D.doctrine_features(world, enc, me, go)
+        warned = bool(risk_along(world, me, list(go.path)))
+        swung: list[int] = []
+        world.bus.on(AttackDeclared, lambda ev: swung.append(ev.attacker),
+                     window=Window.BEFORE)
+        policies = {t: D.DoctrinePolicy() for t in Team}
+        from combat_engine.engine.actions import perform
+        from combat_engine.policy import install
+
+        install(world, enc, policies)
+        perform(world, enc, me, go)
+        return bool(f["provokes_now"]), bool(g.get("threat_conceded")), warned, bool(swung)
+
+    for how in ("free", "another"):
+        out.that(leaving(how) == (True,) * 4,
+                 f"THE CONTROL: a foe that is {how} is feared, warned of, and swings",
+                 str(leaving(how)))
+    for how in ("barred", "dazed", "spent"):
+        out.that(leaving(how) == (False,) * 4,
+                 f"**a foe that is {how} is not feared, not warned of, and doesn't swing**",
+                 str(leaving(how)))
+
+
 def a_free_attack_is_known_beforehand(out: Result) -> None:
     """The question asked before a shot and what the shot then opens agree. #2361.
 
@@ -206771,6 +206887,10 @@ DRIVERS = {
         a_sense_can_be_taken_away,
         "a sense can be taken away by a key rather than by arithmetic, so"
         " a double grant cannot out-vote it (p16486)",
+    ),
+    "foe_cannot_answer": (
+        a_foe_that_cannot_answer_is_no_threat,
+        "a foe that can't make opportunity attacks is no reason to stay put (#2366)",
     ),
     "free_attack_known": (
         a_free_attack_is_known_beforehand,

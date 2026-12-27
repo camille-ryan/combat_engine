@@ -90,6 +90,7 @@ if TYPE_CHECKING:
     from .components import Weapon
     from .dsl import Damage, Pick, Power, Range
     from .ecs import World
+    from .events import OpportunityWindow
     from .skills import CheckResult
 
 
@@ -482,6 +483,19 @@ def _associate_size(ref: str) -> Size:
 
 #: What a weapon in hand can add to an attack made with it.
 _SWINGS = ("attack", "damage", "crit_damage", "crit_range")
+
+
+def _opening_ctx(ev: OpportunityWindow) -> dict[str, Any]:
+    """What a condition on a free attack is told: who, why, how, and with which row.
+
+    `move_kind` and `mode` are empty unless a move opened it (#301), and `by` is empty
+    when one did (#880). `power` and `charge` are there because an attack's own
+    condition asks for them, and one written for a roll should work here. #2361.
+    """
+    by = getattr(ev, "by", "")
+    return {"actor": ev.actor, "provoker": ev.provoker, "why": ev.why,
+            "move_kind": ev.kind_, "mode": ev.mode, "by": by, "power": by,
+            "charge": ev.kind_ == "charge"}
 
 
 @dataclass
@@ -14541,42 +14555,8 @@ class Cast:
         def refuses(ev: OpportunityWindow) -> bool:
             if ev.provoker != me or (who is not None and ev.actor != who):
                 return False
-            # **The gate is read here, off the window**, which is the only thing
-            # that knows what opened the window. 13 rows asked for it and they are
-            # all of the shape "does not provoke *when you shift*" or "...from the
-            # creature you marked" -- conditions on the opening, not on the
-            # creature. Keys follow the convention `escape` and `skills` use: the
-            # participants by name, plus the reason the window opened.
-            return when is None or when(
-                {"actor": ev.actor, "provoker": ev.provoker, "why": ev.why,
-                 # How and by what means the provoker moved, for the rows that
-                 # narrow by it. Empty for a window a move did not open. #301.
-                 # **`move_kind`, not `kind`.** One key carried four
-                 # unrelated vocabularies and a gate could not say which it
-                 # meant -- which cost a wrong bug report and three hours
-                 # (#547, #639). The event field stays `kind_`, because a
-                 # field named `kind` shadows `Event.kind`.
-                 "move_kind": ev.kind_, "mode": ev.mode,
-                 # **The row that opened the window, when a row did.** `why`
-                 # already says so in prose -- "i1564p1 is a ranged power" --
-                 # and a gate that had to read the ref back out of that
-                 # string would be the fragile thing this file keeps warning
-                 # about. `dsl.use` sets `by` as a plain attribute after
-                 # construction, the way `resolve.py` already reads it into
-                 # `provoked_by`, so this is the same datum reached the same
-                 # way rather than a new one.
-                 #
-                 # Empty when a *move* opened the window, which is the same
-                 # convention `provoked_by` uses and is what lets a row tell
-                 # the two apart. `arms.i468x1` is the first caller: "you
-                 # do not provoke for making ranged or area attacks with
-                 # alchemical items" needs the category of the row, and the
-                 # row is the one thing the ctx did not carry.
-                 "by": getattr(ev, "by", ""),
-                 # And as an attack's gate asks both, so that one written for a roll
-                 # works here. 12 rows asked and were never answered. #2361.
-                 "power": getattr(ev, "by", ""), "charge": ev.kind_ == "charge"}
-            )
+            # The gate is read off the window, which alone knows what opened it.
+            return when is None or when(_opening_ctx(ev))
 
         def veto(ev: OpportunityWindow) -> None:
             if refuses(ev):
@@ -14591,6 +14571,55 @@ class Cast:
             label=f"{self.ref} no provoke",
         )
         held.refuses = refuses
+        return held
+
+    def no_openings(
+        self, *, on: int | None = None, anybody: bool = False, actions: bool = False,
+        until: When = When.EONT, when: Callable[[dict[str, Any]], bool] | None = None,
+        held: Effect | None = None,
+    ) -> Effect | None:
+        """"The target cannot make opportunity attacks."
+
+        The other end of `c.no_provoke`, which protects somebody who moves or shoots.
+        Theirs, so it follows `c.target`. `anybody=True` is for a line about whoever
+        meets `when`, such as every enemy in an aura; it sits on the caster.
+
+        `actions=True` is the wider sentence, "cannot take **opportunity actions**": the
+        creature's own rows printed as one are barred too.
+
+        `when` is handed what `c.no_provoke`'s is: `ctx["actor"]` would swing, and
+        `ctx["provoker"]` would be swung at.
+
+        `held=` hangs it on a hold already laid, for "slowed and cannot make opportunity
+        attacks (save ends both)": one hold, one save.
+
+        The AI and the page ask it beforehand, through `query.free_swings`. #2366.
+        """
+        from .events import OpportunityWindow
+
+        who = self.me if anybody else self._who(on)
+        if who is None or (held is not None and held.ended):
+            return None
+
+        def refuses(ev: OpportunityWindow) -> bool:
+            return (anybody or ev.actor == who) and (
+                when is None or when(_opening_ctx(ev)))
+
+        def veto(ev: OpportunityWindow) -> None:
+            if not (held is not None and held.suspended) and refuses(ev):
+                ev.cancel(f"{self.ref}: it cannot make opportunity attacks")
+
+        if held is None:
+            held = self.watch(OpportunityWindow, veto, until=until, window=Window.BEFORE,
+                              on=who, label=f"{self.ref} no openings")
+        else:
+            held.subs.append(self.world.bus.on(
+                OpportunityWindow, veto, window=Window.BEFORE, owner=self.me))
+        was = held.refuses
+        held.refuses = refuses if was is None else lambda ev: was(ev) or refuses(ev)
+        if actions and not anybody:
+            self.world.effects.pin(held, who, Mod(
+                what="no_opportunities", value=1, kind=f"{self.ref} no openings"))
         return held
 
     def immovable(self, *, until: When = When.EONT, on: int | None = None) -> Effect | None:

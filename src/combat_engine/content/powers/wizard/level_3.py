@@ -52,12 +52,11 @@ from combat_engine.engine import (
     TurnStart,
     UpTo,
     When,
-    Window,
     power,
     spread,
 )
 from combat_engine.engine.components import Conjuration
-from combat_engine.engine.events import OpportunityWindow, ZoneEntered, ZoneExited
+from combat_engine.engine.events import ZoneEntered, ZoneExited
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -278,13 +277,7 @@ def p12743(c: Cast) -> None:
     if held is None:
         return
 
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel("cannot take opportunity actions")
-
-    held.subs.append(
-        c.world.bus.on(OpportunityWindow, refuse, window=Window.BEFORE, owner=c.me)
-    )
+    c.no_openings(on=victim, held=held)
     if c.first:
         c.note(f"{c.ref}: immediate actions are also barred, and nothing gates those")
 

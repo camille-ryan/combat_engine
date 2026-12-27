@@ -59,6 +59,7 @@ from .query import (
     can_move,
     creatures,
     enemies,
+    free_swings,
     is_,
     off_the_board,
     provoked_by_allies,
@@ -1488,11 +1489,14 @@ def risk_along(world: World, eid: int, path: list[Square]) -> str:
     # watcher's reach. A creature with a reach weapon provoked in play and not in
     # the preview the policy scores against.
     spans = {foe: _threat(world, foe, eid) for foe in foes}
+    swings = set(free_swings(world, eid, foes, mode=mode_of(world, eid, None)))
     for nxt in path:
         next_space = footprint(nxt, pos.size)
         # Leaving a square somebody threatens, and not staying in their
         # reach, is what opens the window -- the same test `step` makes.
         for foe in foes:
+            if foe not in swings:
+                continue
             span = spans[foe]
             here_reach = spread(footprint(at, pos.size), span)
             if (here_reach & where[foe]) and not (spread(next_space, span) & where[foe]):

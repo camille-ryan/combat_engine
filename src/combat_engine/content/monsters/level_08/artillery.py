@@ -105,7 +105,6 @@ from combat_engine.engine import (
     TurnStart,
     Usage,
     When,
-    Window,
     World,
     get,
     power,
@@ -119,7 +118,6 @@ from combat_engine.engine.events import (
     EffectApplied,
     Event,
     LeaveSquare,
-    OpportunityWindow,
     PowerUsed,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
@@ -737,10 +735,7 @@ def m2975a2(c: Cast) -> None:
     What it concluded -- "nothing on `Cast` shuts off a creature's
     immediate and opportunity actions" -- stopped being true with `#1285`.
 
-    Two mechanisms, as everywhere in the tree for this clause:
-    `c.no_immediate` for the immediate actions, read by `query.can_react`,
-    and a cancelled `OpportunityWindow` for the opportunity ones, which is
-    what 33 other cards printing that half do."""
+    The two halves are `c.no_immediate` and `c.no_openings`."""
     if not c.strike():
         return
     c.hit()
@@ -749,14 +744,7 @@ def m2975a2(c: Cast) -> None:
         return
     c.no_immediate(on=victim, until=When.EONT)
 
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel(f"{c.ref}: cannot take opportunity actions")
-
-    c.watch(
-        OpportunityWindow, refuse, until=When.EONT, window=Window.BEFORE,
-        on=victim, label=f"{c.ref} refuses openings",
-    )
+    c.no_openings(on=victim, until=When.EONT)
 
 
 @power(

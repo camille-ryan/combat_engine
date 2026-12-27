@@ -48,7 +48,6 @@ from combat_engine.engine import (
     Healed,
     Keyword,
     MoveEnd,
-    OpportunityWindow,
     Ranged,
     Target,
     TurnEnd,
@@ -98,13 +97,8 @@ def _no_opportunity(c: Cast, held: Effect | None, who: int, *, only_me: bool = F
     if held is None:
         return
 
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == who and (not only_me or ev.provoker == c.me):
-            ev.cancel("cannot make opportunity attacks")
-
-    held.subs.append(
-        c.world.bus.on(OpportunityWindow, refuse, window=Window.BEFORE, owner=c.me)
-    )
+    c.no_openings(on=who, held=held,
+                  when=(lambda ctx: ctx["provoker"] == c.me) if only_me else None)
 
 
 def _reachable_from(c: Cast, swinger: int) -> list[int]:

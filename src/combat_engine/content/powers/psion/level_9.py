@@ -26,11 +26,9 @@ from combat_engine.engine import (
     DamageType,
     Dropped,
     Keyword,
-    OpportunityWindow,
     Ranged,
     Summon,
     When,
-    Window,
     get,
     power,
 )
@@ -239,16 +237,7 @@ def p8242(c: Cast) -> None:
     victim = c.target
     held = c.effect(c.ref, on=victim, until=When.EONT)
     if victim is not None and held is not None:
-
-        def refuse(ev: OpportunityWindow) -> None:
-            if ev.actor == victim:
-                ev.cancel("cannot take opportunity actions")
-
-        held.subs.append(
-            c.world.bus.on(
-                OpportunityWindow, refuse, window=Window.BEFORE, owner=c.me
-            )
-        )
+        c.no_openings(on=victim, held=held)
 
 
 @power(

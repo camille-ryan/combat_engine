@@ -241,11 +241,13 @@ from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.query import (
     alive,
+    can_answer,
     creatures,
     distance_between,
     enemies,
     flanked_by,
     flankers,
+    free_swings,
     is_,
     notices,
     speed,
@@ -1026,7 +1028,9 @@ def _square_of(world: Any, eid: int) -> Any:
 #: -0.25 where the flat penalty alone is -9.
 
 
-def provokers(world: Any, actor: int, dest: Any, path: Any = ()) -> list[int]:
+def provokers(
+    world: Any, actor: int, dest: Any, path: Any = (), kind: str = "move",
+) -> list[int]:
     """Which enemies would get a free swing if `actor` walked to `dest`.
 
     `policy._would_provoke` answers the same question as a boolean; this needs the
@@ -1068,7 +1072,11 @@ def provokers(world: Any, actor: int, dest: Any, path: Any = ()) -> list[int]:
         near = [distance(sq, there) <= reach for sq in route]
         if any(was and not now for was, now in pairwise(near)):
             out.append(foe)
-    return out
+    return free_swings(world, actor, out, _GOES.get(kind, kind)) if out else out
+
+
+#: What `movement.step` calls each way of going, where the menu has another word.
+_GOES = {"move": "walk"}
 
 
 def _basic_of(world: Any, eid: int) -> str:
@@ -1102,7 +1110,8 @@ def watchers(world: Any, actor: int) -> list[int]:
     out = []
     for foe in foes(world, actor):
         there = _square_of(world, foe)
-        if there is not None and distance(here, there) <= _reach_of(world, foe):
+        if (there is not None and distance(here, there) <= _reach_of(world, foe)
+                and can_answer(world, foe)):
             out.append(foe)
     return out
 
@@ -2091,7 +2100,7 @@ def doctrine_features(
             # **What the move costs and what it buys, in one currency.** Both are
             # shares of a side's health, so they are directly comparable and the
             # trade is arithmetic rather than a pair of hand-set constants.
-            giving = provokers(world, actor, dest, action.path)
+            giving = provokers(world, actor, dest, action.path, action.kind)
             if giving:
                 f["threat_conceded"] = conceded(world, actor, giving)
             # Only while the attack is still to come. A charge is the attack, and a

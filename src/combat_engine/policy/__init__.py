@@ -32,7 +32,14 @@ from combat_engine.engine.components import Gear, Health, Side
 from combat_engine.engine.dsl import get, keywords_of, leaves_an_opening, not_refused, provokes_for
 from combat_engine.engine.events import DamageApplied, Event, OpportunityWindow, PowerUsed
 from combat_engine.engine.grid import distance
-from combat_engine.engine.query import alive, distance_between, enemies, speed
+from combat_engine.engine.query import (
+    alive,
+    can_answer,
+    distance_between,
+    enemies,
+    free_swings,
+    speed,
+)
 from combat_engine.engine.types import ActionType, Keyword, Team, Usage
 
 if TYPE_CHECKING:
@@ -358,7 +365,7 @@ def features(
         f["provokes_now"] = float(
             provokes_for(world, actor, p, action.branch, action.augment)
             and bool(beside := [e for e in enemies(world, actor)
-                                if _adjacent(world, actor, e)])
+                                if _adjacent(world, actor, e) and can_answer(world, e)])
             and bool(not_refused(world, actor, p.ref, beside))
         )
         # **Avoidably**, which is the distinction a flat penalty cannot draw.
@@ -568,7 +575,8 @@ def features(
     # fights, every one of the party's move-provocations had a shift available
     # and a shift does not provoke. See #258.
     if action.kind in _WALKS and action.dest is not None:
-        f["provokes_now"] = float(_would_provoke(world, actor, action.dest))
+        f["provokes_now"] = float(
+            _would_provoke(world, actor, action.dest, action.kind))
     # Stepping out of reach so the *next* action does not provoke. A shift is
     # free of provocation itself, so for a creature whose attacks would provoke
     # from where it stands, this is the move that pays for itself -- and nothing
@@ -628,7 +636,7 @@ def _in_reach(world: World, actor: int, where) -> bool:  # noqa: ANN001
     return False
 
 
-def _would_provoke(world: World, actor: int, dest) -> bool:  # noqa: ANN001
+def _would_provoke(world: World, actor: int, dest, kind: str = "move") -> bool:  # noqa: ANN001
     """Would walking to `dest` leave an enemy's reach?
 
     The same question `movement.step` asks before opening the window: a creature
@@ -644,7 +652,8 @@ def _would_provoke(world: World, actor: int, dest) -> bool:  # noqa: ANN001
             continue
         reach = _reach_of(world, foe)
         there = _square(world, foe)
-        if distance(here, there) <= reach and distance(dest, there) > reach:
+        if (distance(here, there) <= reach and distance(dest, there) > reach
+                and free_swings(world, actor, [foe], "walk" if kind == "move" else kind)):
             return True
     return False
 

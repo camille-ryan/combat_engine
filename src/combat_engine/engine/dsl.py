@@ -3918,8 +3918,9 @@ def leaves_an_opening(
 ) -> bool:
     """Would using this row here give `foe` a free attack? Asked before it is used. #2361.
 
-    The range of `provokes_for`, less whatever `c.no_provoke` calls off. Without a
-    `foe` it is about anybody beside the actor, or somebody unknown if nobody is.
+    The range of `provokes_for`, less whatever `c.no_provoke` or `c.no_openings` calls
+    off. Without a `foe` it is about anybody beside the actor who has an answer left, or
+    somebody unknown if nobody is there.
     **It doesn't say `foe` is near enough or able**: that is the asker's to know.
     """
     if not provokes_for(world, actor, p, branch, augment):
@@ -3928,10 +3929,12 @@ def leaves_an_opening(
         who = [foe]
     else:
         from .grid import spread
+        from .query import can_answer
         from .query import squares as occupies
 
         near = spread(occupies(world, actor), 1)
-        who = [f for f in enemies(world, actor) if occupies(world, f) & near] or [0]
+        who = [f for f in enemies(world, actor) if occupies(world, f) & near]
+        who = [f for f in who if can_answer(world, f)] if who else [0]
     return bool(not_refused(world, actor, p.ref, who))
 
 
@@ -3940,8 +3943,9 @@ def not_refused(world: World, actor: int, ref: str, foes: list[int]) -> list[int
 
     `leaves_an_opening` without the range, for a caller who has asked `provokes_for`.
     """
-    said = [e.refuses for e in world.effects.live.values()
-            if e.refuses is not None and e.owner == actor and not e.suspended]
+    from .query import refusals
+
+    said = refusals(world)
     if not said:
         return foes
     return [f for f in foes

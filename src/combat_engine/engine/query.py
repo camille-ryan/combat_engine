@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from .components import (
     Barrier,
+    Budget,
     Build,
     Companion,
     Conditions,
@@ -44,6 +45,7 @@ from .conditions import rules_for as _rules_for
 from .grid import Square, between, footprint, linked_spread, spread
 from .types import (
     DEFENCES,
+    ActionType,
     Condition,
     Cover,
     DamageType,
@@ -3074,6 +3076,38 @@ def barred_by(world: World, eid: int) -> frozenset[Condition]:
     if is_trap(world, eid) or is_conjuration(world, eid):
         return frozenset()
     return frozenset(c for c in active(world, eid) if rules(c).cannot_act)
+
+
+def refusals(world: World) -> list[Callable[[Any], bool]]:
+    """Every standing refusal of a free attack: `c.no_provoke`'s and `c.no_openings`'s."""
+    return [e.refuses for e in world.effects.live.values()
+            if e.refuses is not None and not e.suspended]
+
+
+def can_answer(world: World, eid: int) -> bool:
+    """Has this creature an opportunity action to take, whoever gives it the opening?"""
+    fight = world.encounter
+    if fight is None or world.get(eid, Budget) is None:
+        return can_react(world, eid)
+    return fight.can_spend(eid, ActionType.OPPORTUNITY)
+
+
+def free_swings(world: World, mover: int, foes: list[int], kind: str = "walk",
+                mode: str = "walk") -> list[int]:
+    """Those of `foes` who may swing at `mover` as it walks out of their reach. #2366.
+
+    **It doesn't say it leaves their reach**: that is the asker's to know. `movement.step`
+    opens the same window, and the refusals asked here are the ones that cancel it. They
+    are asked from where everybody stands now, before the first step.
+    """
+    from .events import OpportunityWindow
+
+    foes = [f for f in foes if can_answer(world, f)]
+    said = refusals(world) if foes else []
+    if not said:
+        return foes
+    return [f for f in foes if not any(no(OpportunityWindow(
+        actor=f, provoker=mover, why="moved away", kind_=kind, mode=mode)) for no in said)]
 
 
 def can_react(world: World, eid: int, *, ignoring: Condition | None = None) -> bool:
