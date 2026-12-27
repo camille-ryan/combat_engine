@@ -25,6 +25,7 @@ import {
 } from "./card.js";
 import { onBoard, boardPixelSize, place, squareRect, squaresRect, standsStill } from "./coords.js";
 import { clear, div } from "./dom.js";
+import { floorColour } from "./land.js";
 
 /**
  * The snapshot currently on screen, set by `renderBoard`.
@@ -45,12 +46,12 @@ function setOf(squares) {
   return new Set((squares || []).map(key));
 }
 
-/** The actors of the frame on screen, by wire id. */
 /** The doors as things on the board, so they have a card and can be pointed at. #2300. */
 export function doorsOf(board) {
   return (board?.doors || []).map((d) => ({ ...d, kind: "door", label: d.shut ? "a shut door" : "an open door" }));
 }
 
+/** The actors of the frame on screen, by wire id. */
 export function actorsById() {
   return new Map((shown && shown.actors ? shown.actors : []).map((a) => [a.id, a]));
 }
@@ -186,6 +187,8 @@ export function renderBoard(s) {
   const difficult = setOf(board.difficult);
   const obscuring = setOf(board.obscuring);
 
+  const under = new Map((board.floors || []).flatMap((f) => f.squares.map((sq) => [String(sq), floorColour(f.of)])));
+
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const k = `${x},${y}`;
@@ -193,6 +196,7 @@ export function renderBoard(s) {
       if (blocking.has(k)) tile.classList.add("t-blocking");
       if (difficult.has(k)) tile.classList.add("t-difficult");
       if (obscuring.has(k)) tile.classList.add("t-obscuring");
+      if (under.get(k) && !blocking.has(k)) tile.style.backgroundColor = under.get(k);
       place(tile, squareRect(x, y));
       boardLayer.appendChild(tile);
     }

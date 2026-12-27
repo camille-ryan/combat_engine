@@ -863,6 +863,111 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         page.goto(f"{base}/story.html")
 
 
+def _check_land(page, check: Checks) -> None:  # noqa: ANN001
+    """A fight on a map of its own: rocks are rocks, and brush is walked into. #2297."""
+    base = page.url.split("/story.html")[0]
+    rows = ["##############",
+            "#pbpb.......A#",
+            "#bpbpb......A#",
+            "#pbbbb...oo..#",
+            "#bbbbb...oo..#",
+            "#......z.....#",
+            "#........#####",
+            "##############"]
+    under = ["g" * 14] * 5 + ["r" * 14] * 3
+
+    def at(letter: str) -> set[str]:
+        return {f"{x},{y}" for y, r in enumerate(rows) for x, one in enumerate(r) if one == letter}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "l", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A road.",
+                "foes": [{"count": 2, "name": "zz first", "role": "brute", "level": 3}],
+                "map": {"rows": rows, "key": {
+                    "A": "zz first", "o": {"is": "solid", "what": "boulders"},
+                    "z": {"is": "solid", "what": "zz lump"},
+                    "b": {"is": "rough", "what": "underbrush", "cover": "both", "dim": True}},
+                    "floor": {"rows": under, "key": {"g": "grass", "r": "road"}}}}]}))
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "fights": True})
+        page.goto(f"{base}/story.html?story={made}")
+        offer = page.locator("#choices button", has_text="Play the fight")
+        on = page.locator("#advance")
+        for _ in range(60):
+            if offer.count():
+                break
+            if on.is_visible() and on.is_enabled():
+                on.click()
+            page.wait_for_timeout(250)
+        offer.click()
+        page.wait_for_url("**fight=*")
+        fight = page.url.split("fight=")[1].split("&")[0]
+        page.locator("#tabletop").uncheck()
+
+        def tiles() -> list[list[str]]:
+            """Grass, road, a wall and brush, read at once: the board is redrawn now and then."""
+            return page.evaluate("""spots => {
+                const all = document.querySelectorAll('#board .tile');
+                return all.length < 112 ? [] : spots.map(([x, y]) => {
+                    const look = getComputedStyle(all[y * 14 + x]);
+                    return [look.backgroundColor, look.boxShadow];
+                }); }""", [[6, 1], [4, 5], [0, 0], [2, 1]])
+
+        _became(page, lambda: len(tiles()) == 4)
+        grass, road, wall, brush = tiles()
+        check.that(len({grass[0], road[0], wall[0]}) == 3,
+                   "on the flat board grass and road differ", f"{grass} {road} {wall}")
+        check.that("inset" in brush[1] and "inset" not in grass[1] and brush[0] == grass[0],
+                   "and slow ground is still marked on them", str(brush))
+
+        page.locator("#tabletop").check()
+        _set_speed(page, "instant")
+        end = page.locator("#bar:not(.busy) .bar-end:enabled")
+        _became(page, lambda: end.count() > 0 and "land" in _table(page), 30000)
+        now = _table(page)
+        many = sum(map(int, re.findall(r"underbrush:(\d+)", now["land"])))
+        check.that("boulders:4" in now["land"] and "zz lump:1" in now["land"]
+                   and many == len(at("b")),
+                   "rocks and brush stand on the table, and a word it doesn't know too",
+                   now["land"])
+        check.that(set(now["bricks"].split()) == at("#") and now["rough"] == "",
+                   "a rock is no brick wall, and brush no loose stones",
+                   f"{now['bricks'][:80]} | {now['rough'][:80]}")
+        page.locator("#recentre").click()
+        found = _point_until(page, at("o"))
+        said = page.locator("#card").inner_text() if found else ""
+        check.that("boulders" in said and "Nobody can walk or shoot through it" in said,
+                   "a rock's card says what it is and does", said[:120])
+        found = _point_until(page, at("b") - {f"{x},{y}" for x in range(5) for y in range(3)})
+        said = page.locator("#card").inner_text() if found else ""
+        check.that("underbrush" in said and "costs two" in said, "and so does the brush's",
+                   said[:120])
+
+        def board() -> dict:
+            return page.request.get(f"{base}/api/encounter/{fight}").json()
+
+        def standing() -> set[str]:
+            return {f"{x},{y}" for a in board()["actors"] for x, y in a["squares"]}
+
+        check.that(set(_table(page)["pressed"].split()) == at("b") & standing(),
+                   "brush is up where nobody stands", _table(page)["pressed"])
+        reach = {",".join(map(str, o["dest"])) for o in board()["options"]
+                 if o["kind"] == "move"} & at("b")
+        page.locator('#bar .bar-icon[aria-label="Move"]').click()
+        spot = _point_until(page, reach)
+        if spot:
+            page.mouse.click(*spot[:2])
+        went = bool(spot) and _became(
+            page, lambda: spot[2] in standing() and spot[2] in _table(page)["pressed"].split())
+        check.that(went and set(_table(page)["pressed"].split()) == at("b") & standing(),
+                   "and pressed down where somebody walks into it",
+                   f"{spot} {_table(page)['pressed']} of {sorted(reach)[:6]}")
+        page.locator("#tabletop").uncheck()
+        page.goto(f"{base}/story.html")
+
+
 def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
     """A puzzle stays in sight and can be given up on, and a night too many loses the
     adventure once the player has been warned. #2206, #2207."""
@@ -1841,6 +1946,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     page.unroute(working)
     _check_own_fight(page, check)
     _check_gate(page, check)
+    _check_land(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)
     _check_shop(page, check)

@@ -112,6 +112,7 @@ from . import thrown as thrown_mod
 from . import unquiet as unquiet_mod
 from . import xp as xp_mod
 from .aid import Aiding
+from .battlemap import Plan
 from .beat import asks_to_rest
 from .cast_list import biggest, resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
@@ -764,7 +765,9 @@ def _fight(
     # formation is laid out from `PARTY_AT`, which is where the column has
     # always begun -- and on a chamber smaller than 16x12 that walks a
     # character off the map. #974.
-    room = Shape(*scene.room) if scene.room else FLOOR
+    plan = scene.map
+    room = Shape(plan.width, plan.height) if plan else (
+        Shape(*scene.room) if scene.room else FLOOR)
     everybody = [*dressed.refs, *dressed.allies,
                  *(ref for wave in dressed.waves for ref in wave.refs)]
     if room.kind in WALLED and biggest(everybody) > WAY:
@@ -782,7 +785,8 @@ def _fight(
             f"stand here ({', '.join(f'{n} {what}' for what, n in scene.solid)}"
             "); the squares are ours, not the page's")
     corner, _ = bands_of(room)
-    wanted = formation_mod.squares(
+    wanted = plan.party(
+        campaign.formation, len(campaign.party.sheets)) if plan else formation_mod.squares(
         len(campaign.party.sheets), corner,
         formation_mod.Formation(
             bands=tuple(campaign.formation), spread=campaign.spread),
@@ -829,6 +833,7 @@ def _fight(
         # great hall were the same floor. #974.
         room=room,
         solid=pillars,
+        floor=plan.lay if plan else None,
     )
     world = fielded.world
     # **Anybody the floor stood up, said out loud.** Empty on an ordinary
@@ -854,7 +859,7 @@ def _fight(
     # cannot be mistaken for a character -- which is right for a per-scene
     # roster and is the limit of what this does.
     helpers: dict[int, str] = {}
-    step.allies = field_allies(world, dressed, helpers)
+    step.allies = field_allies(world, dressed, helpers, plan)
     if len(step.allies) < len(dressed.allies):
         step.say(
             f"Only {len(step.allies)} of {len(dressed.allies)} allies "
@@ -915,6 +920,12 @@ def _fight(
             world, _enemy_eids(world), dressed.flavours, step.stood,
             # Nobody starts where the bars are.
             [] if room.kind == "gated" else ways_through(room))]
+    if plan:
+        over = plan.stand(world, [(eid, f.name) for eid, f in zip(
+            _enemy_eids(world), dressed.flavours, strict=False)])
+        step.notes.append(
+            f"{scene.id}: fought on the page's own map, {plan.width}x{plan.height}"
+            + (f"; {over} have no square of their own on it" if over else ""))
     if room.kind in WALLED:
         step.notes.append(
             f"{scene.id}: a wall crosses this room; where it stands is ours, "
@@ -1232,7 +1243,7 @@ def _fight(
                 f"{scene.id}: {len(step.arrived) + owed} would have walked "
                 f"on, and only {listed} are listed")
         came = reinforce(world, encounter, waves, round_now,
-                         seat.called if seat is not None else None)
+                         seat.called if seat is not None else None, plan)
         guests.update((eid, (g.one, g.name, g.hp)) for eid, g in world.each(Guest))
         if came:
             said = [w.says for w in waves if w.says and w.due(round_now)]
@@ -3507,7 +3518,8 @@ def still_beside(campaign: Campaign, scene: Scene) -> tuple[FoeSpec, ...]:
 
 
 def field_allies(world: World, dressed: Dressed,
-                 names: dict[int, str] | None = None) -> list[str]:
+                 names: dict[int, str] | None = None,
+                 plan: Plan | None = None) -> list[str]:
     """Put the module's own allies on the party's side. #961.
 
     **A named function rather than six lines inside `_fight`, and the
@@ -3537,7 +3549,9 @@ def field_allies(world: World, dressed: Dressed,
     stood: list[str] = []
     if not dressed.allies:
         return stood
-    spots = arrival_squares(world, len(dressed.allies), party=True)
+    many = len(dressed.allies)
+    spots = plan.beside_party(world, many) if plan else arrival_squares(
+        world, many, party=True)
     called = dressed.ally_names or [""] * len(dressed.allies)
     for ref, flavour, square, name in zip(
             dressed.allies, dressed.ally_flavours, spots, called, strict=False):
@@ -3606,6 +3620,7 @@ def turned_up(
 def reinforce(
     world: World, encounter: Encounter, waves: list, round_now: int,
     called: Callable[[int, str], None] | None = None,
+    plan: Plan | None = None,
 ) -> list[tuple[str, bool]]:
     """Walk every wave due this round onto the board. #962.
 
@@ -3636,7 +3651,8 @@ def reinforce(
     beside = next(iter(_enemy_eids(world)), None)
     for wave in due:
         over = wave.flavour.stands == (OVER, "")
-        squares = (over_the_wall if over else arrival_squares)(world, len(wave.refs))
+        squares = plan.come_in(world, len(wave.refs), wave.flavour.name) if plan else (
+            over_the_wall if over else arrival_squares)(world, len(wave.refs))
         for ref, square in zip(wave.refs, squares, strict=False):
             eid = loader.spawn(world, ref, square, team=Team.ENEMY)
             if not make_room(world, eid):
@@ -5614,7 +5630,7 @@ def _come_out(module: Module, at: str, scene: Scene) -> Scene:
     here = module.scenes[at]
     return replace(
         scene, sets=says, terrain=here.terrain, going=here.going, room=here.room,
-        solid=here.solid, features=(), traps=(), dangers=(), bars=None,
+        solid=here.solid, map=here.map, features=(), traps=(), dangers=(), bars=None,
         obstacles=(), notices=(), ambush=None, sneak=False, readiness="ready")
 
 
