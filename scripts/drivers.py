@@ -117104,19 +117104,24 @@ def a_question_gets_the_note_that_answers_it(out: Result) -> None:
                 scene=replace(scene, npcs=tuple(
                     replace(n, hides=(hides,) if hides else ())
                     for n in scene.npcs)),
-                canon=self.canon, told=gr.Graph(),
+                canon=self.canon, told=gr.Graph(), party={"Sten": "a human fighter"},
                 may_say=run_mod._may_say(self.camp, module))
             self.picks: list[str] = []
             self.dm: list[str] = []
 
         def ask(self, said: str, *, pick: str = "", reply: str = "",
-                own: bool = False,
+                own: bool = False, does: str = "",
                 verdict: str = "nothing in the record about it") -> bt.Beat:
             """Say it, have the note holding `pick` chosen, get `reply`."""
             def canned(role: Any, messages: list[dict], schema: dict, *,
                        tag: str = "") -> dict:
                 del role, tag
                 sent = messages[-1]["content"]
+                if "lines" in schema["properties"]:
+                    # Whoever is there answers on a form. #2354.
+                    self.dm.append("\n".join(m["content"] for m in messages))
+                    return {"lines": [{"who": "Halvard", "does": does,
+                                       "says": (reply or '"I could not say."').strip('"')}]}
                 if "note" in schema["properties"]:
                     self.picks.append(sent)
                     if pick:
@@ -117268,16 +117273,18 @@ def a_question_gets_the_note_that_answers_it(out: Result) -> None:
 
         # -- what the player reads
         said = Game().ask(
-            "Odrick sent us.",
-            reply='"By the north gate," Halvard says. See page 31 of '
-                  'Adventure Book One. Sten nods slowly. Halvard shrugs.'
-        ).reaction
+            "Odrick sent us.", does="shrugs",
+            reply='"By the north gate. See page 31 of Adventure Book One."').reaction
         out.that("page 31" not in said and "Book" not in said
-                 and "north gate" in said and "Halvard shrugs." in said,
+                 and "north gate" in said and "shrugs" in said,
                  "a reply that talks about the book loses that sentence and "
                  "no other", said)
-        out.that("Sten nods" not in said,
-                 "and so does one that acts for the player", said)
+        acts = Game()
+        said = acts.ask("Odrick sent us.", does="looks up, and Sten nods slowly",
+                        reply='"By the north gate."').reaction
+        out.that("Sten nods" not in said and len(acts.dm) == 2
+                 and "LAST TIME IT WENT WRONG" in acts.dm[1],
+                 "and one that acts for the player is asked for again, and never shown", said)
         out.that(tabletalk.told("The PCs may trust him. He hits for +5 bonus "
                                 "damage. A PC could follow.")
                  == "The party may trust him. One of the party could follow.",
@@ -146029,9 +146036,12 @@ def a_friend_who_helps_and_does_not_fight(out: Result) -> None:
              "the players are told each time who came over")
     out.that(not any(w[2] == "free" for n in (1,) for w in play(n, aid=None)[2].winds),
              "and nobody gets one so where the page has no such friend")
-    said_no = [play(n, lambda _w: None) for n in (1, 2)]
-    said_yes = [play(n, lambda _w: 0) for n in (1, 2)]
-    out.that(all(s.asked and {a for *_x, a in s.asked} == {"free"} for *_m, s in said_yes)
+    # Only seeds in which somebody is hurt while he still has a round to come over in.
+    hurt_in = [n for n, f in enumerate(free, 1) if f][:2]
+    said_no = [play(n, lambda _w: None) for n in hurt_in]
+    said_yes = [play(n, lambda _w: 0) for n in hurt_in]
+    out.that(len(hurt_in) == 2
+             and all(s.asked and {a for *_x, a in s.asked} == {"free"} for *_m, s in said_yes)
              and not any(w[2] == "free" for *_m, s in said_no for w in s.winds)
              and all(len(s.asked) == len([w for w in s.winds if w[2] == "free"])
                      for *_m, s in said_yes),
@@ -148516,7 +148526,7 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
                 schema: dict | None = None, **_: object) -> str:
         del role, schema
         seen.append(messages[-1]["content"])
-        return "The wheel groans and holds."
+        return '{"happens": "Water drips from the wheel."}'
 
     llm.chat = wiretap  # ty: ignore[invalid-assignment]
     try:
@@ -148527,25 +148537,12 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
     finally:
         llm.chat = real
 
+    # The small model read the note out ("the way through is closer"), so the page shows
+    # the tally and the writer is told only what each roll did. #2377.
     out.that(
-        len(seen) == 2 and "WHERE THIS LEAVES THEM" not in seen[0],
-        "a beat with no standing to report gets the prompt that was "
-        "measured, with no empty heading in it",
+        len(seen) == 2 and seen[0] == seen[1] and won_said[-1] not in seen[1],
+        "how the tally stands is on the page, and isn't handed to the writer to read out",
         f"{len(seen)} prompts caught",
-    )
-    out.that(
-        len(seen) == 2 and "WHERE THIS LEAVES THEM" in seen[1]
-        and won_said[-1] in seen[1],
-        "and a beat with one gets the note verbatim",
-        f"{seen[1][-200:]!r}" if len(seen) > 1 else "no second prompt",
-    )
-    out.that(
-        len(seen) == 2 and seen[1].replace(
-            "WHERE THIS LEAVES THEM -- notes for you, never a line to "
-            "print. Write the direction into the picture rather than "
-            f"stating it:\n{won_said[-1]}\n\n", "") == seen[0],
-        "the block is the WHOLE of the difference between the two prompts",
-        f"{len(seen[0])} vs {len(seen[1])} chars",
     )
 
 
@@ -149113,7 +149110,8 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
             return "He waits."
 
     def asked(wins: int, does: dict[int, str] | None = None,
-              strike: int = -1, own: int = 0, ahead: int = 0) -> tuple[Any, ...]:
+              strike: int = -1, own: tuple[int, ...] = (0,),
+              ahead: int = 0) -> tuple[Any, ...]:
         talk = mod.parse({
             "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
                 {"id": "a", "kind": "skill_challenge", "complexity": 1, "failures": 4,
@@ -149129,7 +149127,8 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
         campaign = run_mod.begin(talk, seed=3)
         had = campaign.found
         campaign.control = ["ai"] * 4
-        campaign.control[own] = "human"
+        for slot in own:
+            campaign.control[slot] = "human"
         open_: list[Any] = []
 
         def choose(run: Any, table: Any) -> Any:
@@ -149170,14 +149169,13 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
     mate = asked(4, does={0: "arcana", 1: "attack"})
     out.that(mate[0][2] and mate[1] == "c",
              "a computer's hero never starts the fight", f"{mate}")
-    late_ = asked(4, does={0: "arcana", 1: "arcana", 2: "arcana", 3: "attack"}, own=3)
-    out.that(late_[0][0] and late_[1] == "b", "and a player's can after the others spoke",
+    late_ = asked(4, does={0: "arcana", 1: "arcana", 2: "arcana", 3: "attack"}, own=(3,))
+    out.that(late_[0] == (0, 0, False) and late_[1] == "b",
+             "a player's line counts first wherever they sit, so nobody else talks on (#2365)",
              f"{late_}")
-    done = asked(4, does={0: "arcana", 1: "arcana", 2: "arcana", 3: "attack"}, own=3,
-                 ahead=1)
-    out.that(done[0] == (4, 0, True) and done[1] == "c"
-             and not any("attacks" in ln for ln in warned),
-             "but not once he is talked round", f"{done} {warned}")
+    done = asked(4, does={0: "arcana", 3: "attack"}, own=(0, 3), ahead=3)
+    out.that(done[0][2] and done[1] == "c" and not any("attacks" in ln for ln in warned),
+             "but not once another player has talked him round", f"{done} {warned}")
 
     def attack(**more: Any) -> str:
         try:
@@ -149663,14 +149661,14 @@ def in_a_talked_challenge_only_the_free_help(out: Result) -> None:
     from combat_engine.story import run as run_mod
 
     class Two(bt.Director):
-        """Slots 1 and 2 speak up; slot 1 tries the lock, slot 2 the hinge."""
+        """Those in `trying` speak up, and are each given a skill to try. #2363."""
 
         def __init__(self, trying: dict[int, str]) -> None:
             super().__init__(roles={})
             self.mine = trying
 
         def joins(self, playing: Any, actors: list[Any]) -> list[int]:
-            return [1, 2]
+            return [*self.mine]
 
         def declare(self, actor: Any, playing: Any, situation: str) -> Any:
             return bt.Intent(slot=actor.slot, name=actor.name, played=True,
@@ -202585,14 +202583,14 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
 
     # -- `needs` is consecutive, not cumulative
     # **Across several seeds, not one.** One seed can miss every hatch roll,
-    # and then a plant removing the reset could not bite. 2, 24, 27 and 55
-    # land three or four that are never consecutive and must not open it; 4, 6
-    # and 13 land two in a row and must.
-    # Which seeds do what moves with the heroes and how the fight is played,
-    # so pick new ones when an arm goes red.
-    SEEDS = (2, 4, 6, 13, 24, 27, 55)
+    # and then a plant removing the reset could not bite. Which seeds do what
+    # moves with the heroes and how the fight is played, so they are looked
+    # for: two that land two apart, and two that land them in a row.
     runs_at: dict[int, tuple[list[bool], bool, bool]] = {}
-    for seed in SEEDS:
+    for seed in range(1, 61):
+        if sum(b for _r, b, _o in runs_at.values()) >= 2 and sum(
+                sum(r) >= 2 and not b for r, b, _o in runs_at.values()) >= 2:
+            break
         c = run_mod.begin(module, seed=seed)
         s = run_mod.step(c, module, record=False, seat=_Willing())
         rolls = [ok for _who, what, _s, ok in s.obstacle_rolls
