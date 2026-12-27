@@ -159310,6 +159310,66 @@ def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
              f"{sorted(dead['left'])}")
 
 
+def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
+    """`i3560p1` prints "You can take actions only to spend your second wind or to
+    end this effect". #2291.
+
+    The AI never ended it, so its wearer stood there for the rest of the fight. It
+    ends it once an attack can follow, and keeps the shelter when none can.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import ActionPoints, Budget, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    ref = "i3560p1"
+
+    def turn(**left: int) -> tuple[list[tuple[str, str]], bool]:
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character("fighter", 10, []), (5, 6))
+        w.need(hero, Powers).known.append(ref)
+        loader.spawn(w, "m1007", (6, 6), team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(3):
+            if w.turn == hero:
+                break
+            enc.advance()
+        use(w, hero, ref, spend=False)
+        w.drop(hero, ActionPoints)
+        budget = w.need(hero, Budget)
+        for slot, n in left.items():
+            setattr(budget, slot, n)
+        pol, did = D.DoctrinePolicy(), []
+        for _ in range(8):
+            act = pol.act(w, enc, hero, legal(w, enc, hero))
+            did.append((act.kind, act.ref))
+            if act.kind == "end":
+                break
+            perform(w, enc, hero, act)
+        return did, bool(w.need(hero, Powers).only_actions)
+
+    did, shut = turn()
+    out.that(did[0] == ("drop", "statue") and not shut,
+             "**with a whole turn left it ends the shape first**", f"{did}")
+    out.that(any(k in ("power", "charge") for k, _ in did[1:]),
+             "**and then attacks in the same turn**", f"{did}")
+    did, shut = turn(minor=0)
+    out.that(did[0] == ("drop", "statue") and not shut,
+             "a move action pays for it as well as a minor", f"{did}")
+    did, shut = turn(standard=0)
+    out.that(("drop", "statue") not in did and shut,
+             "**with no attack left this turn it stays in the shape**", f"{did}")
+    did, shut = turn(minor=0, move=0)
+    out.that(("drop", "statue") not in did and shut,
+             "and when ending it would cost the attack itself", f"{did}")
+
+
 def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     """The AI's price for a blow against the blow really struck. #1941, #2033, #2085.
 
@@ -201489,6 +201549,10 @@ DRIVERS = {
         a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
+    ),
+    "leaves_the_shape": (
+        the_ai_leaves_a_shape_that_stops_it_acting,
+        "the AI ends a shape that stops it acting, once it can attack after (#2291)",
     ),
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
