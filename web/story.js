@@ -11,6 +11,7 @@
 //   POST /api/story/{id}/raise     ask again about one of the dead
 //   POST /api/story/{id}/cure      have a hero cured of a disease
 //   POST /api/story/{id}/read      have a ritual read what nobody can
+//   POST /api/story/{id}/wake      load the storyteller's model, while they read
 //   POST /api/story/{id}/say       the line the person typed
 //   POST /api/story/{id}/hero      a hero the story waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
@@ -619,7 +620,9 @@ function draw(st) {
   const thinking = st.phase === "thinking";
   const busy = st.working;
   $("waiting").hidden = !(st.phase ? thinking : busy);
-  $("waiting").textContent = thinking ? "thinking\u2026" : "working\u2026";
+  if (st.waking && busy) $("waiting").hidden = false;
+  $("waiting").textContent = st.waking ? "The storyteller is getting ready\u2026"
+    : thinking ? "thinking\u2026" : "working\u2026";
   // Whoever is on a button beside the box stays there.
   if (typing && !$("asking").contains(document.activeElement)) $("speech").focus();
 }
@@ -688,6 +691,8 @@ function open(st) {
   $("settings").hidden = true;
   draw(st);
   watch();
+  woken = 0;
+  wake();
 }
 
 /** The stories to go on with, and a new one. With none open there is nothing to close it to. */
@@ -812,8 +817,17 @@ async function hear() {
   if (got && mine === reading) showHeard(got);
 }
 
+/** Have the storyteller's model loaded by the time it is needed. The server asks for it once. */
+let woken = 0;
+function wake() {
+  if (!state.id || Date.now() - woken < 60000) return;
+  woken = Date.now();
+  fetch(`/api/story/${state.id}/wake`, { method: "POST" }).catch(() => {});
+}
+
 let pause = null;
 function typed() {
+  if ($("speech").value.trim()) wake();
   clearTimeout(pause);
   pause = setTimeout(hear, $("speech").value.trim() ? 150 : 0);
 }

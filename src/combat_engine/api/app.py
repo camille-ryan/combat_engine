@@ -971,6 +971,13 @@ def read_story(story_id: str) -> dict:
     return story_mode.state(_story(story_id))
 
 
+@app.post("/api/story/{story_id}/wake", status_code=204)
+def wake_story(story_id: str) -> None:
+    """The page is open, or somebody is typing: have the storyteller ready. #2369."""
+    made = _story(story_id)
+    story_mode.wake(made, _director(made).roles)
+
+
 @app.post("/api/story/{story_id}/advance")
 def advance_story(story_id: str) -> dict:
     made = _story(story_id)

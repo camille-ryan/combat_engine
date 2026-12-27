@@ -79,7 +79,7 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
-from . import hero_names, naming
+from . import hero_names, naming, warming
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
@@ -129,6 +129,8 @@ class Story:
     #: not a line of the transcript -- it is what is happening to the
     #: transcript -- so it is a field of its own.
     phase: str = ""
+    #: What answers in this story, once a page has asked for it to be loaded. #2369.
+    voices: tuple[llm.Role, ...] = ()
     #: The companions about to speak, by name, while a player is asked. Empty when
     #: that is all of them, or when nobody knows yet. #1776.
     moment: list[str] = field(default_factory=list)
@@ -1385,6 +1387,12 @@ def _held(story: Story) -> list[str]:
         else "the fight you ran from") for c in away.held(story.campaign)]
 
 
+def wake(story: Story, roles: dict[str, llm.Role]) -> None:
+    """Load what answers in this story while the player is reading. #2369."""
+    story.voices = () if story.scripted else tuple(roles.values())
+    warming.wake(story.voices)
+
+
 def state(story: Story) -> dict[str, Any]:
     """What the page needs to draw. The hand-maintained wire contract."""
     # **`.scenes.get` rather than `.scene()`**, which is a bare dict index
@@ -1421,6 +1429,8 @@ def state(story: Story) -> dict[str, Any]:
         # the worker being busy. #931. Empty whenever no model is being
         # asked, and never `thinking` for a model with no reasoning phase.
         "phase": story.phase,
+        # Its model is still being loaded, so an answer has to wait for that first.
+        "waking": warming.loading(story.voices),
         "working": story.gate.working,
         "heroes": [{**h, "better": i in better}
                    for i, h in enumerate(_heroes(story.campaign))],

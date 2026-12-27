@@ -2045,6 +2045,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _open_story(page, page.url.split("/story.html")[0])
     _check_names(page, check)
     _check_hint(page, check)
+    _check_waking(page, check)
     _open_story(page, page.url.split("/story.html")[0])
     _check_own_fight(page, check)
     _check_gate(page, check)
@@ -3223,6 +3224,37 @@ def _check_god(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                page.locator("#undone").inner_text())
     check.that(not wrong, "picking a god raised no error", str(wrong[:2]))
     page.close()
+
+
+def _check_waking(page, check: Checks) -> None:  # noqa: ANN001
+    """The page asks for the model on opening, and says when an answer waits for it. #2369."""
+    where, asks = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/wake$")
+    now, sent = {"waking": True, "working": True}, []
+
+    def answer(route) -> None:  # noqa: ANN001
+        route.fulfill(json={**route.fetch().json(), "asking": None, "over": False, **now})
+
+    def woke(route) -> None:  # noqa: ANN001
+        sent.append(route.request.method)
+        route.fulfill(status=204)
+
+    said = page.locator("#waiting")
+    page.route(where, answer)
+    page.route(asks, woke)
+    page.reload()
+    told = _became(page, lambda: said.is_visible() and "getting ready" in said.inner_text(), 20000)
+    opened = len(sent)
+    now["working"] = False
+    reads = _became(page, said.is_hidden, 5000)
+    now.update(working=True, waking=False)
+    after = _became(page, lambda: said.is_visible() and "getting ready" not in said.inner_text(),
+                    5000)
+    page.unroute(asks)
+    page.unroute(where)
+    check.that(told and opened == 1 and reads and after,
+               "a story's model is asked for on opening, and the page says when it waits for that",
+               f"{told} {opened} {reads} {after}")
+    page.reload()
 
 
 def _check_hint(page, check: Checks) -> None:  # noqa: ANN001

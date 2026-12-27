@@ -166302,6 +166302,93 @@ def a_card_claims_only_what_the_engine_does(out: Result) -> None:
     out.that(not bad, "and a door's gives the numbers that are rolled against", str(bad))
 
 
+def a_storys_model_is_loaded_early(out: Result) -> None:
+    """A story's model is loaded once, in the background, and the page is told so. #2369."""
+    import json
+    import threading
+    from dataclasses import replace
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from combat_engine.api import app as wire_app
+    from combat_engine.api import warming
+    from combat_engine.story import llm
+
+    asked: list[str] = []
+    resident: set[str] = set()
+    ready = threading.Event()
+
+    class Host(BaseHTTPRequestHandler):
+        """A model host that takes until `ready` to load."""
+
+        def _say(self, body: dict) -> None:
+            data = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:
+            self._say({"models": [{"model": m} for m in resident]})
+
+        def do_POST(self) -> None:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            asked.append(body["model"])
+            ready.wait(20)
+            resident.add(body["model"])
+            self._say({"message": {"role": "assistant", "content": "hi"}, "done": True})
+
+        def log_message(self, format: str, *args: Any) -> None:
+            del format, args
+
+    def settled(want: Callable[[], bool]) -> bool:
+        end = time.monotonic() + 10
+        while not want() and time.monotonic() < end:
+            time.sleep(0.01)
+        return want()
+
+    host = ThreadingHTTPServer(("127.0.0.1", 0), Host)
+    threading.Thread(target=host.serve_forever, daemon=True).start()
+    before = llm.roles_for
+    url = f"http://127.0.0.1:{host.server_port}"
+    llm.roles_for = lambda campaign="": {  # type: ignore[assignment]
+        name: replace(role, base_url=url) for name, role in llm.ROLES.items()}
+    try:
+        quiet = wire_app.create_story(wire_app.NewStory(scripted=True))["id"]
+        wire_app.wake_story(quiet)
+        ident = wire_app.create_story(wire_app.NewStory())["id"]
+        out.that(not wire_app.read_story(ident)["waking"], "nothing is said before")
+        began = time.monotonic()
+        for _ in range(3):
+            wire_app.wake_story(ident)
+        out.that(settled(lambda: wire_app.read_story(ident)["waking"])
+                 and time.monotonic() - began < 8,
+                 "the page is told it is loading, and nobody waits for that")
+        out.that(len(asked) == 1, "one load, for three asks and three jobs with one model",
+                 str(asked))
+        out.that(not wire_app.read_story(quiet)["waking"],
+                 "a story with no model has nothing to wait for")
+        ready.set()
+        out.that(settled(lambda: not wire_app.read_story(ident)["waking"])
+                 and bool(resident), "and is told when it is there")
+        settled(lambda: not warming._ASKED)
+        wire_app.wake_story(ident)
+        settled(lambda: not warming._ASKED)
+        out.that(len(asked) == 1, "one that is loaded is left alone", str(asked))
+        resident.clear()
+        wire_app.wake_story(ident)
+        out.that(settled(lambda: len(asked) == 2 and not warming._ASKED),
+                 "one the host has dropped is loaded again", str(asked))
+        host.shutdown()
+        host.server_close()
+        wire_app.wake_story(ident)
+        out.that(settled(lambda: not warming._ASKED)
+                 and not wire_app.read_story(ident)["waking"],
+                 "with nobody serving, nothing breaks and nothing hangs")
+    finally:
+        ready.set()
+        llm.roles_for = before
+
+
 def a_zones_card_is_in_short_terms(out: Result) -> None:
     """A sentence about a zone is cut to a term with nothing lost, and one that is not all
     understood is told as printed. #2332."""
@@ -210277,6 +210364,10 @@ DRIVERS = {
     "terms_true": (
         a_card_claims_only_what_the_engine_does,
         "each game term on a card is what the engine does there (#2326)",
+    ),
+    "story_wakes": (
+        a_storys_model_is_loaded_early,
+        "a story's model is loaded while the player reads, and the page is told (#2369)",
     ),
     "zone_terms": (
         a_zones_card_is_in_short_terms,
