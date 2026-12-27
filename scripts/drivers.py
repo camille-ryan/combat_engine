@@ -159310,6 +159310,93 @@ def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
              f"{sorted(dead['left'])}")
 
 
+def the_ai_walks_around_a_wall(out: Result) -> None:
+    """With a wall between two sides, the AI takes the way round it. #2299.
+
+    It measured in a straight line, so both sides stood at the wall until the fight
+    ran out of rounds. Only the one asked about moves here: the other stands still.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.types import Size, Team
+    from combat_engine.policy import around
+    from combat_engine.policy import doctrine as D
+
+    wall = {(7, y) for y in range(10)}
+
+    def board(solid: set[tuple[int, int]], who: str) -> tuple[Any, Any, int, int]:
+        w = World(bus=Bus(), grid=Grid(15, 12, blocking=set(solid)), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character("fighter", 5, []), (6, 2))
+        foe = loader.spawn(w, who, (8, 2), team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        return w, enc, hero, foe
+
+    def rounds(solid: set[tuple[int, int]], who: str, *, monster: bool) -> int:
+        """The round it first attacks in, or 0 for never in eight."""
+        w, enc, hero, foe = board(solid, who)
+        one, pol = (foe if monster else hero), D.DoctrinePolicy()
+        for _ in range(40):
+            if w.round > 8:
+                break
+            if w.turn == one:
+                for _ in range(8):
+                    act = pol.act(w, enc, one, legal(w, enc, one))
+                    if act.targets and act.kind in ("power", "charge") and (
+                            hero if monster else foe) in act.targets:
+                        return w.round
+                    if act.kind == "end":
+                        break
+                    perform(w, enc, one, act)
+            enc.advance()
+        return 0
+
+    open_ = rounds(set(), "m1007", monster=False)
+    out.that(open_ == 1, "premise: with no wall the hero attacks at once", f"{open_}")
+    got = rounds(wall, "m1007", monster=False)
+    out.that(0 < got <= 5, "**with a wall between, a hero walks round it and attacks**",
+             f"round {got}")
+    got = rounds(wall, "m1007", monster=True)
+    out.that(0 < got <= 5, "**and so does a monster**", f"round {got}")
+    w, _, _, foe = board(wall, "m5448")
+    out.that(D.mindless(w, foe), "premise: the next one is mindless")
+    got = rounds(wall, "m5448", monster=True)
+    out.that(0 < got <= 6, "**and so does a mindless one**", f"round {got}")
+
+    w, _, hero, foe = board(wall, "m1007")
+    out.that(around.walled_off(w, hero, (6, 2), foe)
+             and D._in_area(w, hero, (6, 2), "mba") == 0,
+             "a square with the wall in between is none to attack from")
+    out.that(around.extra(w, hero, (6, 11), foe) == 0, "past the end of the wall nothing is added")
+    long = around.extra(w, hero, (6, 2), foe)
+    enc = Encounter(w)
+    enc.start()
+    w.turn = hero
+    down = next(a for a in legal(w, enc, hero) if a.kind == "move" and a.dest == (6, 5))
+    paid = D.DoctrinePolicy().weighed(w, enc, hero, down)["closes_distance"]
+    out.that(paid == 3, "three steps towards the end of the wall are three steps nearer",
+             f"{paid}")
+    w.grid.blocking -= wall
+    out.that(around.extra(w, hero, (6, 2), foe) == 0, "and nothing once the wall is gone")
+    # A gap one square wide at the top, two at the bottom.
+    w.grid.blocking |= wall - {(7, 0)}
+    small = around.extra(w, hero, (6, 2), foe)
+    w.need(hero, Position).size = Size.LARGE
+    big = around.extra(w, hero, (5, 2), foe)
+    out.that(0 < small < long, "a gap opened nearer by is seen at once", f"{small} from {long}")
+    out.that(0 < small < big, "**somebody too big for the near gap is sent to the far one**",
+             f"{small} and {big}")
+    # Pillars, as an ordinary room has them.
+    w, _, hero, foe = board({(4, 4), (10, 7), (6, 9), (12, 3)}, "m1007")
+    odd = [sq for sq in ((x, y) for x in range(15) for y in range(12))
+           if around.extra(w, hero, sq, foe)]
+    out.that(not odd, "a pillar on its own adds nothing", f"{odd}")
+
+
 def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     """The AI's price for a blow against the blow really struck. #1941, #2033, #2085.
 
@@ -201489,6 +201576,10 @@ DRIVERS = {
         a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
+    ),
+    "around_a_wall": (
+        the_ai_walks_around_a_wall,
+        "the AI walks round a wall to reach an enemy behind it (#2299)",
     ),
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,

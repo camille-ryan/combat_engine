@@ -258,6 +258,7 @@ from . import (
     features,
 )
 from . import threat as T
+from .around import extra, walled_off
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
 #: one dict the policy carries; kept separate here so `scripts/doctrine.py` can report
@@ -1267,7 +1268,7 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
         there = _square_of(world, foe)
         if there is None:
             continue
-        if distance(origin, there) <= size:
+        if distance(origin, there) <= size and not walled_off(world, actor, origin, foe):
             caught += 1
     # A melee or ranged row hits one creature however many are in range; an area
     # one hits everything it covers, and that is the whole difference here.
@@ -1369,7 +1370,7 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
             there = _square_of(world, foe)
             if there is None:
                 continue
-            if 2 <= distance(origin, there) <= span:
+            if 2 <= distance(origin, there) + extra(world, actor, origin, foe) <= span:
                 best = max(best, T.row_damage(world, actor, basic))
                 break
     # **Hit points, not a share of the enemy pool.** #314. Dividing by the pool made
@@ -2227,6 +2228,9 @@ HALVES = frozenset({"sheathe", "let_go", "shield_off", "shield_on"})
 #: is where the cost of a turn actually is.
 KEEP = 16
 
+#: More squares than any reach, for an enemy behind a wall.
+FAR = 1000
+
 
 def best_reach(world: Any, actor: int) -> int:
     """How far this creature's longest usable attack reaches."""
@@ -2371,7 +2375,8 @@ def _can_charge_from(world: Any, actor: int, dest: Any) -> bool:
         return False
     for f in foes(world, actor):
         here = _square_of(world, f)
-        if here is not None and 2 <= distance(dest, here) <= span:
+        if here is not None and 2 <= distance(dest, here) + extra(
+                world, actor, dest, f) <= span:
             return True
     return False
 
@@ -2405,26 +2410,32 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     near = foes(world, actor)
     if not near or len(moves) <= KEEP:
         return moves
+
+    def steps(sq: Any, foe: int) -> int:
+        """To walk, around walls. #2299."""
+        return distance(sq, _square_of(world, foe) or sq) + extra(world, actor, sq, foe)
+
     if mindless(world, actor):
         # Towards whoever is nearest. No square is better for what comes next,
         # none is safer, and being hurt is no reason to leave.
         def straight(a: Action) -> tuple[int, str]:
             to: Any = a.dest
-            return min(distance(to, _square_of(world, f) or to) for f in near), str(a)
+            return min(steps(to, f) for f in near), str(a)
 
         return sorted(moves, key=straight)[:KEEP]
     melee = fights_in_melee(world, actor)
     reach = best_reach(world, actor)
 
     def gap(sq: Any) -> int:
-        return min(distance(sq, _square_of(world, f) or sq) for f in near)
+        return min(steps(sq, f) + (FAR if walled_off(world, actor, sq, f) else 0)
+                   for f in near)
 
     # Which way to walk, as opposed to which squares qualify. See `aim`.
     target = aim(world, actor)
     goal = _square_of(world, target) if target is not None else None
 
     def toward(sq: Any) -> int:
-        return distance(sq, goal) if goal is not None else gap(sq)
+        return steps(sq, target) if goal is not None else gap(sq)
 
     # Camille's two rules, as tiers. The first tier that has anything in it wins, so
     # a creature never considers a worse class of square while a better one exists.
@@ -2935,7 +2946,8 @@ class DoctrinePolicy:
                 return options[0]
 
             def reach(sq: Any) -> int:
-                return min(distance(sq, _square(world, e)) for e in foes)
+                return min(distance(sq, _square(world, e)) + extra(world, actor, sq, e)
+                           for e in foes)
 
             # Of two as near, the one out of a trap's reach. #2269.
             far = -1 if retreat else 1
