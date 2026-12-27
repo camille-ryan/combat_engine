@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from combat_engine.engine.skills import SKILLS
+
 
 @dataclass(frozen=True)
 class Heard:
@@ -143,3 +145,41 @@ def read_line(line: str) -> Heard:
     # A clause after a deed goes on with it unless it is words passed on.
     return Heard(_tidy([p for p, d in zip(parts, done, strict=True) if not d]),
                  _tidy([p for p, d in zip(parts, done, strict=True) if d]))
+
+
+#: What older and newer rules call a skill of ours, for a player who learnt those.
+_ALSO = {"survival": "nature", "hide": "stealth", "sneak": "stealth",
+         "move silently": "stealth", "spot": "perception", "listen": "perception",
+         "search": "perception", "sense motive": "insight", "persuasion": "diplomacy",
+         "deception": "bluff", "intimidation": "intimidate", "medicine": "heal",
+         "sleight of hand": "thievery", "investigation": "perception"}
+_SKILL = "|".join(sorted((*SKILLS, *_ALSO), key=len, reverse=True))
+_NAMED = re.compile(
+    rf"^(?:i )?(?:(?:use|try|roll|with|make an?|do an?) )?(?:my |his |her |their )?"
+    rf"(?P<a>{_SKILL})(?: check| roll)?[.!?]*$"
+    rf"|\b(?:use|using|try|roll|rolling) (?:my |his |her |their )(?P<b>{_SKILL})\b"
+    rf"|\b(?P<c>{_SKILL}) (?:check|roll)\b", re.I)
+
+
+def skill_named(line: str) -> str:
+    """The skill a player calls by name, or `""`. #2365.
+
+    Only as the whole line or as a check: "tell me the history of this place" is not
+    a try at History, and a try can cost something.
+    """
+    found = _NAMED.search(" ".join(line.split()))
+    said = next((x for x in found.groups() if x), "").lower() if found else ""
+    return _ALSO.get(said, said)
+
+
+_HINT = re.compile(
+    r"^(?:(?:can|could|may) (?:i|we) (?:have|get) )?(?:a |any |some )?(?:hint|clue|tip|"
+    r"idea|suggestion)s?\b(?: please)?[.!?]*$"
+    r"|\bwhat (?:else )?(?:can|could|should|might|do) (?:i|we)\b (?:\w+ )?(?:try|do|use)\b"
+    r"(?! (?:for|to|with|about) )|\b(?:what|which) skills?\b"
+    r"|\b(?:give|need|want) (?:me |us )?(?:a |some )?(?:hint|tip)s?\b", re.I)
+
+
+def asks_hint(line: str) -> bool:
+    """Is the player asking the table what they could try, not somebody in the story?"""
+    return bool(_HINT.search(" ".join(line.split())))

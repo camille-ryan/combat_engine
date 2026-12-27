@@ -25,7 +25,7 @@ between all of them. The combat engine is a thing this drives.
 | `formation.py` | where the party is standing when a fight starts. |
 | `tension.py`, `unquiet.py` | the party's recent record, read back into the next scene's numbers; what may break a rest, by the page's table. |
 | `dc.py` | what a check has to beat, by level and band. |
-| `beat.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they already know, what it changes. |
+| `beat.py`, `heard.py`, `whosays.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they know, what it changes; a typed line split into said and done; the form a reply is written on, and what is wrong with one. **A new fault in a reply gets a check in `whosays`**, not a sentence in the prompt. |
 | `graph.py` | what a campaign knows: entities, facts, and where each fact came from. `docs/STORY_GRAPH.md` is the design. |
 | `shelf.py` | which pages of a book are an adventure and which only describe the world. By page, never by book. |
 | `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |
@@ -242,10 +242,10 @@ design.
 * **A scene with nothing written is untouched**, byte for byte, so every
   converted module prints what it printed before. That is the first
   assertion, not an afterthought.
-* **`sets` is read once and `details` are spent**, one per beat, each once.
-  A spent detail leaves the prompt — the offer stops being re-made because
-  it is not there to read. `details` belongs only to the kinds that **run
-  beats**; a pool written and never read is worse than no pool.
+* **`sets` is where they are, and goes to the DM every time**; `details` are
+  spent, one per beat, each once. What somebody tells goes in their `knows`.
+  `details` belongs only to the kinds that **run beats**; a pool written and
+  never read is worse than no pool.
 * **Losing a scene costs something and the plot goes on.** Camille's
   standing ruling — *"Skill challenes should never prevent the plot from
   progressing"* — so a stuck puzzle, a lost challenge and an impasse all
