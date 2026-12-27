@@ -75,6 +75,7 @@ from combat_engine.engine.types import (
     Condition,
     DamageType,
     Defense,
+    Keyword,
     Relation,
     Team,
 )
@@ -1140,6 +1141,50 @@ def stance_gain(world: Any, eid: int, ref: str, blow: str = "",
         held.items = kept
     store[key] = max(0.0, gain)
     return store[key]
+
+
+def shut_out(world: Any, eid: int, ref: str) -> bool:
+    """Is this row closed to the creature by the shape it is in, or is not in? #2293."""
+    from combat_engine.engine.dsl import get, keywords_of
+
+    known, p = world.get(eid, Powers), get(ref)
+    if known is None or p is None or p.action is ActionType.NONE:
+        return False
+    mine = keywords_of(world, eid, p)
+    if known.required_keywords - mine and ref not in known.sustainable:
+        return True
+    return (Keyword.BEAST_FORM in mine and p.requires is not None
+            and not p.requires(world, eid))
+
+
+def open_after(world: Any, eid: int, ref: str) -> frozenset[str]:
+    """The rows open to the creature once it has changed shape with `ref`. #2293.
+
+    Changing back is read off the cards: all but what asks for the shape. Taking one is
+    tried on the scratch board, since a row may ask for another shape than this.
+    """
+    from combat_engine.engine.dsl import get, keywords_of
+
+    known = world.get(eid, Powers)
+    if known is None:
+        return frozenset()
+    rows = [r for r in swings(world, eid) if get(r) is not None]
+    if known.required_keywords:
+        return frozenset(r for r in rows if get(r).requires is None
+                         or Keyword.BEAST_FORM not in keywords_of(world, eid, get(r)))
+    store = memo(world, STANCES)
+    key = (eid, "opens", ref)
+    got = store.get(key)
+    if got is None:
+        got, made = frozenset(), _bench(world, eid)
+        if made is not None:
+            w, me, foe = made
+            _afresh(w, me, foe)
+            _expect(w, me, ref, foe)
+            got = frozenset(r for r in rows if not shut_out(w, me, r))
+            _afresh(w, me, foe)
+        store[key] = got
+    return got
 
 
 #: What `row_damage`'s 0.0 actually means, as six distinct answers. #326.

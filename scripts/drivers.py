@@ -159956,6 +159956,84 @@ def a_door_opens_and_shuts(out: Result) -> None:
              f"{got}")
 
 
+def the_ai_changes_shape_for_a_better_blow(out: Result) -> None:
+    """`p5032` prints "you assume the form of a beast, or vice versa", and in that form
+    only powers with the keyword may be used. #2293.
+
+    The change does nothing by itself, so the AI never made it. It is worth what the
+    best blow gains by it, both ways.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import ActionPoints, Budget, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    shape = "p5032"
+
+    def board(known: list[str], *, beast: bool = False, at: tuple[int, int] = (6, 6),
+              ) -> tuple[Any, Any, int]:
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character("druid", 6, []), (5, 6))
+        w.need(hero, Powers).known[:] = [shape, *known]
+        loader.spawn(w, "m1007", at, team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(9):
+            if w.turn == hero:
+                break
+            enc.advance()
+        w.drop(hero, ActionPoints)
+        if beast:
+            use(w, hero, shape, spend=False)
+        return w, enc, hero
+
+    def turn(known: list[str], **how: Any) -> list[str]:
+        w, enc, hero = board(known, **how)
+        pol, did = D.DoctrinePolicy(), []
+        for _ in range(8):
+            act = pol.act(w, enc, hero, legal(w, enc, hero))
+            if act.kind == "end":
+                break
+            if act.ref in (shape, *known):
+                did.append(act.ref)
+            perform(w, enc, hero, act)
+        return did
+
+    # `p9636` bites harder than `p10069` strikes, and wants the beast.
+    weak, bite, strong = "p10069", "p9636", "p14506"
+    w, _, hero = board([weak, bite, strong])
+    worth = [D.T.row_damage(w, hero, r) for r in (weak, bite, strong)]
+    out.that(0 < worth[0] < worth[1] < worth[2], "premise: weak, bite, strong", f"{worth}")
+    out.that(D.T.shut_out(w, hero, bite) and not D.T.shut_out(w, hero, weak)
+             and D.T.open_after(w, hero, shape) == {shape, bite},
+             "in its own shape the bite is shut, and the change opens it and nothing else",
+             f"{D.T.open_after(w, hero, shape)}")
+    w, _, hero = board([weak, bite])
+    out.that(0 < D.best_from(w, hero, (5, 6)) < worth[1],
+             "a square is worth what can be used from it in this shape")
+    got = turn([weak, bite])
+    out.that(got == [shape, bite], "**it becomes a beast and bites in the same turn**", f"{got}")
+    got = turn([weak, bite], beast=True)
+    out.that(got == [bite], "a beast with the better bite stays one", f"{got}")
+    got = turn([bite, strong], beast=True)
+    out.that(got == [shape, strong], "**and changes back for a stronger blow**", f"{got}")
+    got = turn([bite, strong])
+    out.that(got == [strong], "with the stronger blow at hand it stays as it is", f"{got}")
+    got = turn([weak, bite], at=(17, 6))
+    out.that(bite not in got and shape not in got, "with nobody in reach of the bite it does not",
+             f"{got}")
+    w, enc, hero = board([weak, bite])
+    w.need(hero, Budget).standard = 0
+    change = next(a for a in legal(w, enc, hero) if a.ref == shape)
+    out.that(D.shape_gain(w, hero, shape) == 0 and D.DoctrinePolicy().act(
+        w, enc, hero, legal(w, enc, hero)) != change, "nor with no attack left to make")
+
+
 def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
     """`i3560p1` prints "You can take actions only to spend your second wind or to
     end this effect". #2291.
@@ -202869,6 +202947,10 @@ DRIVERS = {
         a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
+    ),
+    "changes_shape": (
+        the_ai_changes_shape_for_a_better_blow,
+        "the AI turns into a beast and back for a better blow (#2293)",
     ),
     "leaves_the_shape": (
         the_ai_leaves_a_shape_that_stops_it_acting,

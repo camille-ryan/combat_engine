@@ -241,6 +241,7 @@ from combat_engine.engine.query import (
     flankers,
     is_,
     notices,
+    speed,
     squares,
     surge_value,
 )
@@ -917,6 +918,61 @@ def stance_value(world: Any, actor: int, ref: str) -> float:
     return worth
 
 
+def is_shape(world: Any, actor: int, ref: str) -> bool:
+    """Does this row only change the user's own shape, as often as it likes? #2293."""
+    p = get(ref) if ref else None
+    return (p is not None and p.usage is Usage.AT_WILL and p.attack is None
+            and p.reach is not None and p.reach.kind == "personal"
+            and Keyword.POLYMORPH in keywords_of(world, actor, p)
+            and not is_stance(world, actor, ref))
+
+
+def shape_gain(world: Any, actor: int, ref: str, blow: Action | None = None) -> float:
+    """Hit points the best blow of this turn gains by changing shape first. #2293.
+
+    The shape does nothing by itself: its worth is in the rows it opens, less those it
+    shuts. Nothing without an attack left to make. A blow counts from where the
+    creature stands, and one on a single enemy from as far as it can still walk.
+
+    `blow` is the one it would strike as it is. Dailies are left out on both sides: one
+    that is being saved is no reason to stay, or to change.
+    """
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.grid import distance
+
+    known, budget = world.get(actor, Powers), world.get(actor, Budget)
+    here = _square(world, actor)
+    if known is None or budget is None or here is None or budget.standard < 1:
+        return 0.0
+    # The change is paid with the minor, or else with the move.
+    walk = speed(world, actor) if budget.move + min(0, budget.minor - 1) > 0 else 0
+    off = min((distance(here, sq) + extra(world, actor, here, f)
+               for f in foes(world, actor) if (sq := _square_of(world, f)) is not None),
+              default=None)
+    if off is None:
+        return 0.0
+    after = T.open_after(world, actor, ref)
+    now = then = 0.0
+    for r in T.swings(world, actor):
+        p = get(r)
+        if (p is None or p.reach is None or p.usage is Usage.DAILY
+                or not known.available(r)):
+            continue
+        shut = T.shut_out(world, actor, r)
+        if shut and r not in after:
+            continue
+        caught = _in_area(world, actor, here, r) or int(
+            p.reach.kind != "personal" and off <= walk + max(1, p.reach.size))
+        worth = T.row_damage(world, actor, r) * caught if caught else 0.0
+        if not shut:
+            now = max(now, worth)
+        if r in after:
+            then = max(then, worth)
+    if blow is not None:
+        now = max(now, T.row_damage(world, actor, blow.ref) * len(blow.targets))
+    return then - now
+
+
 def _laid_by(label: str, ref: str) -> bool:
     """`a1 attack+2` is `a1`'s, and `a10 reach+2` is not. #2038."""
     return label.startswith(ref) and not label[len(ref):len(ref) + 1].isalnum()
@@ -1355,7 +1411,7 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
         # every destination equally by the best thing the creature owns, which is
         # both wrong and invisible -- the move looks worth an opportunity attack
         # on the strength of a card that is face down.
-        if not known.available(ref):
+        if not known.available(ref) or T.shut_out(world, actor, ref):
             continue
         caught = _in_area(world, actor, origin, ref)
         if not caught:
@@ -1368,7 +1424,7 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
         from combat_engine.engine.grid import distance
 
         basic = known.basic
-        for foe in foes(world, actor):
+        for foe in foes(world, actor) if not T.shut_out(world, actor, basic) else ():
             there = _square_of(world, foe)
             if there is None:
                 continue
@@ -1945,6 +2001,8 @@ def doctrine_features(
     stance = stance_value(world, actor, action.ref)
     if stance:
         f["stance_gain"] = stance
+    if action.kind == "power" and is_shape(world, actor, action.ref):
+        f["reach_gained"] = shape_gain(world, actor, action.ref)
     if action.ref and removed + stance > 0:
         spending = get(action.ref)
         if spending is not None and spending.usage is Usage.DAILY:
@@ -2846,10 +2904,15 @@ class DoctrinePolicy:
                     or a.cost not in (ActionType.MINOR, ActionType.FREE)
                     or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
                     or tuple(a.targets) not in ((), (actor,))
-                    or is_stance(world, actor, a.ref) or running(world, actor, a.ref)
+                    or is_stance(world, actor, a.ref)
                     or not self.leaves_the_blow(world, encounter, actor, a)):
                 continue
-            gain = T.boost_gain(world, actor, a.ref, blow.ref, tuple(blow.targets))
+            if is_shape(world, actor, a.ref):
+                gain = shape_gain(world, actor, a.ref, blow)
+            elif running(world, actor, a.ref):
+                continue
+            else:
+                gain = T.boost_gain(world, actor, a.ref, blow.ref, tuple(blow.targets))
             if gain >= WORTH_A_BOOST:
                 found.append((gain, str(a), a))
         if not found:
