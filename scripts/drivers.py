@@ -187098,7 +187098,7 @@ def a_restricted_extra_action_pays_only_for_its_purpose(out: Result) -> None:
     # line contains the same words. A source check satisfied by its own
     # documentation is worse than no check.
     spends = "encounter.spend(actor, action.cost, purpose=action.kind)"
-    out.that(spends in inspect.getsource(actions.perform),
+    out.that(spends in inspect.getsource(actions._perform),
              "and `actions.perform` spends with the kind as the purpose,"
              " which is the one line that gives every action kind a"
              " purpose -- the thing `#1569` priced as threading",
