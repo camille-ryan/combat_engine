@@ -142010,6 +142010,45 @@ def the_party_finds_the_letter_when_the_fight_is_won(out: Result) -> None:
              "and whoever converts a book is told to look for them", "")
 
 
+def a_typed_line_is_said_or_done(out: Result) -> None:
+    """A line out of the one box is read as speech, an action, or both. #2352."""
+    from combat_engine.story.heard import read_line
+
+    said = ("yes", "wait", "Who goes there?", "I tell her we will help", "ask about the reward",
+            "Show me the map", "we came by the north road", "I think you know more than that",
+            "Sit down, Oda, you look tired.", "tell him he is a liar", "Oda is my sister",
+            "Listen, we have no time for this", "can we see the body", "Look at me!",
+            "I promised my father I would", "I will give you ten silver",
+            "I take it there is no bed free?", "stay back", "Shut up.")
+    done = ("Follow him and let him speak", "I look round", "Helgrun nods", "*shrugs*",
+            "draw my sword", "we leave", "I say nothing",
+            "look at the map", "Bram folds his arms and says nothing",
+            "I try to work out whether she is lying", "kneel", "Oda tucks the note under a plate",
+            "search the desk for anything with a seal on it")
+    both = {
+        'I bow. "Good evening to you."': ("Good evening to you.", "I bow."),
+        '"After you," I say, and hold the door': ("After you", "hold the door"),
+        "*slams the table* enough! where is she": ("enough! where is she", "slams the table"),
+        "Helgrun lowers her axe and tells them we mean no harm":
+            ("tells them we mean no harm", "Helgrun lowers her axe"),
+        "sit down next to her and ask what is wrong":
+            ("ask what is wrong", "sit down next to her"),
+        "i show him the ring, do you know this?": ("do you know this?", "i show him the ring"),
+        'I stand with my hands open and say "let us through"':
+            ("let us through", "I stand with my hands open"),
+    }
+    got = {x: read_line(x) for x in (*said, *done, *both)}
+    wrong = [x for x in said if got[x].doing or got[x].speech != x]
+    out.that(not wrong, "what a player says is speech, told speech and questions too", f"{wrong}")
+    wrong = [x for x in done if got[x].speech or got[x].doing != x.strip("*")]
+    out.that(not wrong, "what a hero is told to do is an action", f"{wrong}")
+    wrong = [(x, got[x]) for x, (a, b) in both.items()
+             if (got[x].speech.strip(","), got[x].doing) != (a, b)]
+    out.that(not wrong, "a line with both is split where the words begin", f"{wrong}")
+    out.that(read_line('I say "keep your coin, old man"').doing == ""
+             and read_line("  ") == read_line(""), "saying who speaks is not an action")
+
+
 def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
     """One hero for certain, then whoever they choose. #1768.
 
@@ -204146,6 +204185,10 @@ DRIVERS = {
     "found_after": (
         the_party_finds_the_letter_when_the_fight_is_won,
         "a letter or a map is found once the fight is won, and kept (#1964)",
+    ),
+    "reads_a_line": (
+        a_typed_line_is_said_or_done,
+        "a line the player types is read as speech, an action or both (#2352)",
     ),
     "gather_party": (
         the_player_gathers_a_party_at_an_inn,
