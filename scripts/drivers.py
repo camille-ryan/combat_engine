@@ -166101,6 +166101,50 @@ def a_next_turn_is_the_next_one(out: Result) -> None:
     out.that(got == 3, "so it ends with the third turn, not the fourth", str(got))
 
 
+def a_hold_pushed_on_ends_with_the_next_turn(out: Result) -> None:
+    """A hold whose clock is pushed on to the end of your next turn goes with that turn,
+    also when it is pushed after this turn's end was gone through. #2333."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnEnd
+    from combat_engine.engine.query import enemies, is_
+    from combat_engine.engine.types import Condition
+
+    def stands(until: When, late: bool | None) -> int:
+        """How many of my turn ends it stands. `late` is None for a push in the turn."""
+        world, me, _ = _board("p5094", 1)
+        enc, foe = world.encounter, sorted(enemies(world, me))[0]
+        enc.order = [me, foe, *(e for e in enc.order if e not in (me, foe))]
+        enc.index, world.turn = 0, me
+        c = Cast(world=world, me=me, ref="p5094")
+        c.slowed(on=foe, until=When.SOTNT)
+        held = next(e for e in world.effects.of(foe) if Condition.SLOWED in e.conditions)
+        pushed: list[bool] = []
+
+        def push(ev: TurnEnd | None = None) -> None:
+            if not pushed and (ev is None or ev.actor == me):
+                pushed.append(c.extend_effect(held, until=until))
+
+        if late is None:
+            push()
+        else:
+            world.bus.on(TurnEnd, push, late=late)
+        n = 0
+        for _ in range(60):
+            n += world.turn == me
+            enc.advance()
+            if not is_(world, foe, Condition.SLOWED):
+                return n if pushed == [True] else -1
+        return 0
+
+    for until, wanted in ((When.EONT, 2), (When.EOTAN, 3)):
+        for how, late in (("in the turn", None), ("as the turn ends", False),
+                          ("after things ended with it", True)):
+            got = stands(until, late)
+            out.that(got == wanted, f"{until.name} pushed {how}: gone with my turn end {wanted}",
+                     str(got))
+
+
 def an_aspect_slows_what_starts_beside_it(out: Result) -> None:
     """p13030 lends the at-wills an Augment 1 that slows on a turn's start. #2316.
 
@@ -208698,6 +208742,10 @@ DRIVERS = {
     "next_turn": (
         a_next_turn_is_the_next_one,
         "until the end of your next turn is one more, laid at any moment of this one (#2325)",
+    ),
+    "pushed_on": (
+        a_hold_pushed_on_ends_with_the_next_turn,
+        "a hold pushed on to the end of your next turn goes with that turn (#2333)",
     ),
     "aspect_slows": (
         an_aspect_slows_what_starts_beside_it,

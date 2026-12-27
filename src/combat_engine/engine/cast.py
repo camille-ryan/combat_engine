@@ -28547,6 +28547,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         effect.latch = (
             until in (When.EONT, When.EOTNT, When.EOTAN)
             and self.world.turn == effect.clock
+            # As `Effects.apply`: that turn's end may have been gone through. #2333.
+            and effect.clock != self.world.effects._gone_by
         )
         # **Re-clocking TO `EOTAN` grants the extra end, and re-clocking
         # away from it takes it back.** Without the second half a hold
