@@ -4379,6 +4379,67 @@ def _charge_arrived(
 
 def perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
     """Spend the action and carry it out. False if it was not available."""
+    encounter.acting += 1
+    try:
+        done = _perform(world, encounter, actor, action)
+    finally:
+        encounter.acting -= 1
+    # Whoever gives itself away keeps the good of being hidden until the whole action
+    # is over, so not after a reaction inside it.
+    if done and not encounter.acting:
+        still_hidden(world, actor if action.kind in WALKS else None)
+    return done
+
+
+#: The kinds of action that walk, for the roll to stay hidden.
+WALKS = frozenset({"move", "crawl", "run"})
+
+
+def still_hidden(world: World, walked: int | None = None) -> None:
+    """Whoever hid by a check and can no longer keep it up is seen again. #2322.
+
+    It takes some cover or concealment from the watcher, though no longer superior or
+    total. And whoever `walked` more than 2 squares rolls again. A card that makes
+    somebody invisible lasts as long as the card says.
+    """
+    from .cast import HIDDEN_BY_CHECK, Cast
+    from .query import (
+        concealment_of,
+        cover_between,
+        light_concealment,
+        moved_this_action,
+    )
+    from .resolve import _mods
+
+    held: dict[int, set[int]] = {}
+    for eff in list(world.effects.live.values()):
+        if eff.label.endswith(HIDDEN_BY_CHECK):
+            for kind, who, watcher in eff.relations:
+                if world.relations.holds(kind, who, watcher):
+                    held.setdefault(who, set()).add(watcher)
+    for who, watchers in held.items():
+        # Hidden by a card as well: the card decides.
+        for eff in world.effects.of(who):
+            if not eff.label.endswith(HIDDEN_BY_CHECK):
+                watchers -= {w for k, s, w in eff.relations
+                             if k is Relation.HIDDEN_FROM and s == who}
+        bodies = _mods(world, who, HIDE_ALLY_COVER, {}) > 0
+        for watcher in sorted(watchers):
+            if not (cover_between(world, watcher, who, ranged=bodies)
+                    or concealment_of(world, who, {"attacker": watcher, "target": who})
+                    or light_concealment(world, watcher, who)):
+                world.relations.clear(
+                    Relation.HIDDEN_FROM, who, watcher, "out in the open")
+                watchers.discard(watcher)
+        if who == walked and watchers and moved_this_action(world, who) > 2:
+            cast = Cast(world=world, me=who, ref="hide")
+            eyes = {w: cast.passive("perception", of=w) for w in watchers}
+            _, total = cast._stealth_roll(max(eyes.values()))
+            for watcher in sorted(w for w, sees in eyes.items() if sees > total):
+                world.relations.clear(Relation.HIDDEN_FROM, who, watcher, "heard")
+
+
+def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
     from .events import Note, Trampled
     from .movement import overrun, walk
     from .types import Size
@@ -4390,7 +4451,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
     gear = world.get(actor, _Gear) if action.weapon else None
     if gear is not None and gear.aiming != action.weapon:
         with gear.taking(action.weapon):
-            return perform(world, encounter, actor, action)
+            return _perform(world, encounter, actor, action)
     # **Asked before the action is spent, not after.** `candidates()` filtered
     # these targets when the action was offered, but the board can move in
     # between -- an interrupt repositions somebody, and the aim goes stale. If

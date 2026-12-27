@@ -160895,6 +160895,82 @@ def a_blast_may_be_centred_on_empty_ground(out: Result) -> None:
              "used, it hurts the foe and nobody beside it", f"{pick}")
 
 
+def hiding_is_lost_in_the_open(out: Result) -> None:
+    """Staying hidden takes some cover or concealment, and a new roll to go far. #2322.
+
+    Skill, Stealth. Only an attack ended it, so a creature hid at a corner, walked into
+    the open and was still unseen.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import SkillCheck
+    from combat_engine.engine.query import unseen_by
+    from combat_engine.engine.types import ActionType, Team
+
+    long_wall = [(x, 6) for x in range(4, 13)]
+
+    def after(path: list[tuple[int, int]], *, at: tuple[int, int] = (6, 7),
+              foe_walks: bool = False, card: bool = False, hid: bool = True,
+              mist: bool = False, seed: int = 1) -> tuple[bool, int] | None:
+        """Unseen still, and how often it rolled, once somebody has walked that way."""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(seed))
+        w.grid.blocking.update(long_wall)
+        me = chargen.spawn(w, chargen.Character("rogue", 6, []), at)
+        foe = loader.spawn(w, "m1007", (6, 3), team=Team.ENEMY)
+        enc = Encounter(w)
+        c = Cast(world=w, me=me, ref="p1")
+        if card:
+            c.invisible(until=When.ENCOUNTER)
+        if hid:
+            c.hide(check=True)
+        if mist:
+            c.conceal(on=me, until=When.ENCOUNTER)
+        if not unseen_by(w, foe, me):
+            return None
+        rolls: list[int] = []
+        w.bus.on(SkillCheck, lambda ev: rolls.append(1) if ev.actor == me else None)
+        who = foe if foe_walks else me
+        w.add(who, Budget())
+        w.turn = who
+        actions.perform(w, enc, who, actions.Action(
+            kind="move", cost=ActionType.MOVE, dest=path[-1], path=tuple(path)))
+        return unseen_by(w, foe, me), len(rolls)
+
+    out_, along = [(3, 6), (3, 5)], [(7, 7), (8, 7)]
+    seeds = range(1, 41)
+
+    def each(*a: Any, **k: Any) -> list[tuple[bool, int]]:
+        return [got for s in seeds if (got := after(*a, seed=s, **k)) is not None]
+
+    gone = each(out_, at=(4, 7))
+    out.that(len(gone) > 5 and not any(still for still, _ in gone),
+             "**who walks out from behind the wall is seen**", f"{gone[:4]}")
+    kept = each(along)
+    out.that(len(kept) > 5 and all(got == (True, 0) for got in kept),
+             "two squares along behind it, and it stays hidden without a roll",
+             f"{kept[:4]}")
+    found = each([(5, 3), (4, 4), (3, 5), (3, 6), (3, 7)], foe_walks=True)
+    out.that(len(found) > 5 and not any(still for still, _ in found),
+             "**and so does who stands still while the watcher walks round**",
+             f"{found[:4]}")
+    fog = each(out_, at=(4, 7), mist=True)
+    out.that(len(fog) > 5 and all(still for still, _ in fog),
+             "plain concealment is enough to stay hidden in the open", f"{fog[:4]}")
+    for hid in (False, True):
+        card = each(out_, at=(4, 7), card=True, hid=hid)
+        out.that(len(card) == len(seeds) and all(still for still, _ in card),
+                 "a card's invisibility needs no cover"
+                 + (", though its owner hid as well" if hid else ""), f"{card[:4]}")
+    far = each([(7, 7), (8, 7), (9, 7), (10, 7)])
+    out.that(all(n == 1 for _, n in far) and {still for still, _ in far} == {True, False},
+             "**four squares along takes one new roll, and it can fail**",
+             f"{sorted(set(far))} of {len(far)}")
+
+
 def a_blast_counts_cover_from_its_centre(out: Result) -> None:
     """Cover against an area attack is worked out from its centre square. #2314.
 
@@ -204904,6 +204980,10 @@ DRIVERS = {
     "aim_at_empty_ground": (
         a_blast_may_be_centred_on_empty_ground,
         "a blast is offered on empty ground where it catches foes and no friend (#2313)",
+    ),
+    "hidden_until_in_the_open": (
+        hiding_is_lost_in_the_open,
+        "hiding is lost without any cover, and a long walk takes a new roll (#2322)",
     ),
     "blast_cover_from_the_centre": (
         a_blast_counts_cover_from_its_centre,

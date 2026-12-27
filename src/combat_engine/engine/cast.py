@@ -158,6 +158,10 @@ _ANY_SIZE = "manoeuvre:any-size"
 #: `rt:`, and neither spells this word. #928.
 WEAPON_CLAUSE = "weapon:"
 
+#: `invisible(how=)` for hiding won by a roll, which cover has to keep up:
+#: `actions.still_hidden` reads it. #2322.
+HIDDEN_BY_CHECK = "hidden by a check"
+
 #: The ref a bull rush is keyed on -- what `perform` builds its `Cast` with,
 #: what `c.extend_move` lengthens and what `c.pre_empt` replaces a clause of.
 #: A manoeuvre is an action kind and not a row, so it has no declared ref and
@@ -2988,10 +2992,7 @@ class Cast:
         creature stays visible: a failed Stealth check is a spent action and
         no hiding, which is the whole of what this changes about play.
         """
-        from .components import STEALTH_RESULT, Powers
-        from .events import Note, SkillCheck
-        from .query import moved_this_action, ran_this_action
-        from .resolve import _mods
+        from .events import Note
 
         watchers = [from_] if from_ is not None else self.enemies()
         watchers = [w for w in watchers if w is not None]
@@ -3002,6 +3003,24 @@ class Cast:
         # one check, and rolling per watcher would hide the creature from
         # some of a group and not others on a single action.
         dc = max(self.passive("perception", of=w) for w in watchers)
+        if not self._stealth_roll(dc, skill)[0]:
+            self.world.bus.emit(
+                Note(text=f"{self.me} failed to go unseen")
+            )
+            return None
+        # `HIDDEN_BY_CHECK` starts with "hidden" for the same reason the branch above
+        # passes it: a row watching for *"whenever you become invisible"* must not
+        # answer the roll-and-hide form either, and this is the arm `f1785` itself uses
+        # in reply. The rest tells `actions.still_hidden` that this one may be lost.
+        return self.invisible(to=from_, until=until, how=HIDDEN_BY_CHECK)
+
+    def _stealth_roll(self, dc: int, skill: str = "stealth") -> tuple[bool, int]:
+        """Roll to go unseen or stay so, less for having moved: did it, and the total."""
+        from .components import STEALTH_RESULT, Powers
+        from .events import SkillCheck
+        from .query import moved_this_action, ran_this_action
+        from .resolve import _mods
+
         # -10 for a run, -5 for more than two squares, and the two do not
         # add: running *is* moving more than two, and the card prints the
         # bigger number as a replacement.
@@ -3024,16 +3043,7 @@ class Cast:
         # "the waiver for moving while hiding". Reading the waiver off the
         # substituted skill would have made `f3447`'s +5 silently absent
         # for exactly the rows that substitute.
-        rolled = self.check(skill, dc, bonus=charged)
-        if not rolled:
-            self.world.bus.emit(
-                Note(text=f"{self.me} failed to go unseen")
-            )
-            return None
-        # **Remember what was rolled**, because a spotter is told explicitly
-        # not to make this creature roll again -- `components.STEALTH_RESULT`
-        # carries the printed clause and the reasoning. `#1088`.
-        #
+        rolled = bool(self.check(skill, dc, bonus=charged))
         # Read back off the bus rather than from `check`'s return, which
         # answers whether the DC was beaten and not by how much. `SkillCheck`
         # is a `Decision` whose `total` is finished inside the resolve
@@ -3042,18 +3052,18 @@ class Cast:
         last = next(
             (e for e in reversed(self.world.bus.log)
              if isinstance(e, SkillCheck) and e.actor == self.me
-             and e.skill == "stealth"),
+             and e.skill == skill),
             None,
         )
-        if last is not None:
+        total = int(last.total) if last is not None else dc if rolled else dc - 1
+        # **Remember what was rolled**, because a spotter is told explicitly
+        # not to make this creature roll again -- `components.STEALTH_RESULT`
+        # carries the printed clause and the reasoning. `#1088`.
+        if rolled and skill == "stealth":
             known = self.world.get(self.me, Powers) or self.world.add(
                 self.me, Powers())
-            known.charges[STEALTH_RESULT] = int(last.total)
-        # `how="hidden"` for the same reason the branch above passes it:
-        # a row watching for *"whenever you become invisible"* must not
-        # answer the roll-and-hide form either, and this is the arm
-        # `f1785` itself uses in reply.
-        return self.invisible(to=from_, until=until, how="hidden")
+            known.charges[STEALTH_RESULT] = total
+        return rolled, total
 
     def must_attack(
         self,
