@@ -162883,13 +162883,15 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
     The spell and the swing are played for real, by one caster with the item in hand,
     and each row is asked about what they put on the bus.
     """
+    import re
     from dataclasses import replace
 
     from combat_engine import chargen
     from combat_engine.content.items.weapon import by_this, with_this
+    from combat_engine.db import game
     from combat_engine.engine import Gear, When, Window
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health, Mods, Powers
+    from combat_engine.engine.components import Health, Ident, Mods, Powers
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.events import (
         AttackDeclared,
@@ -162946,17 +162948,51 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
                "i2169p1", "i2175p1", "i2195p1", "i2373p1", "i2389p1", "i2402p1", "i2531p1",
                "i2579p2", "i2882p1", "i2931p1", "i3141p1", "i3153p1", "i3154p1",
                "i696p1", "i820p1", "i828p1", "i936p1")
-    wrong, missed = [], []
+    missed = []
     for ref in answers:
         world, me, got = blows(ref)
-        asks = asked(ref)
-        if got["spell"][Hit] is None or asks(world, me, got["spell"][Hit]):
-            wrong.append(ref)
-        if got["swing"][Hit] is None or not asks(world, me, got["swing"][Hit]):
+        if not asked(ref)(world, me, got["swing"][Hit]):
             missed.append(ref)
-    out.that(not wrong, "a spell that hits sets off none of the cards that answer a hit "
-             "with this weapon", f"{wrong}")
-    out.that(not missed, "and a swing of it sets off each of them", f"{missed}")
+    out.that(not missed, "a swing of the weapon sets off each card that answers a hit with it",
+             f"{missed}")
+
+    # Every card with the words, whoever wrote its row.
+    says = re.compile(r"(with|using|use) (this|the) weapon")
+    cards = [b["ref"] for b in game().execute(
+        "select b.ref, b.spec from item_block b join item i on b.ref like i.ref || 'x%' "
+        "or b.ref like i.ref || 'p%' where i.slot = 'weapon' and i.base_level <= 10")
+        if b["ref"] in REGISTRY and says.search(" ".join((b["spec"] or "").split()))]
+    world, me, got = blows("i849x1")
+    wrong = []
+    for ref in cards:
+        on: Any = REGISTRY[ref].on
+        for t in on if isinstance(on, (tuple, list)) else [on]:
+            if t is not None and t.event is Hit and t.when(world, me, got["spell"][Hit]):
+                wrong.append(ref)
+    out.that(len(cards) > 150 and not wrong,
+             "a spell that hits sets off no card that says with this weapon",
+             f"{len(cards)} {wrong}")
+
+    # And the ones that listen while the weapon is held. One that is itself an implement
+    # is what the spell is cast through, so it is left out.
+    heard_a_spell, asked_of = [], 0
+    for ref in cards:
+        row = REGISTRY[ref]
+        if "x" not in ref or row.todo or row.dropped:
+            continue
+        world, me, _ = _board(ref, 1)
+        if world.need(me, Gear).implement is not None:
+            continue
+        laid: list[Any] = []
+        for kind in (EffectApplied, DamageRolled):
+            world.bus.on(kind, laid.append)
+        played(world, me, spell)
+        asked_of += 1
+        if any(getattr(e, "label", getattr(e, "detail", "")).startswith(ref) for e in laid):
+            heard_a_spell.append(ref)
+    out.that(asked_of > 40 and not heard_a_spell,
+             "nor does it lay anything on the board through one that listens",
+             f"{asked_of} {heard_a_spell}")
 
     # The same spell cast through the blade is one of its blows: "the weapon works like a
     # normal implement".
@@ -163105,6 +163141,32 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
         dice[plus] = next(m.dice for m in mods.items if id(m) not in had)
     out.that([d[0] for d in dice.values()] == ["1d6", "1d6", "2d6", "2d6", "3d6"],
              "one card's extra dice grow at item levels 11 and 21", f"{dice}")
+
+    lost = {}
+    for ref in ("mba", spell):
+        world, me, _ = _board("i690x1", 1)
+        world.need(me, Powers).known.append(ref)
+        flat: list[Any] = []
+        world.bus.on(DamageRolled, flat.append)
+        world.rng.loaded = 1
+        use(world, me, ref, targets=[enemies(world, me)[0]], spend=False)
+        lost[ref] = [e.amount for e in flat if e.target == me and e.detail == "i690x1"]
+    out.that(lost == {"mba": [5], spell: []},
+             "a weapon that hurts its holder on a miss does it for its own misses", f"{lost}")
+
+    small = next(r["ref"] for r in game().execute(
+        "select ref from monster where minion order by ref"))
+    spared = {}
+    for minion in (False, True):
+        world, me, _ = _board("i3452x1", 1)
+        foe = enemies(world, me)[0]
+        world.need(foe, Health).hp = 1
+        if minion:
+            world.need(foe, Ident).ref = small
+        played(world, me, "mba")
+        spared[minion] = world.need(me, Health).temp
+    out.that(spared == {False: 6, True: 0},
+             "a card about a nonminion enemy gives nothing for a minion", f"{spared}")
 
     left = {}
     for ref in ("mba", spell):
