@@ -12,7 +12,7 @@
 import * as anim from "./anim.js";
 import { actorsById, showReach, withNames } from "./board.js";
 import { openLooks } from "./looks.js";
-import { creatureCard, hideCard, moveCard, showCard, thingCard, zoneCard } from "./card.js";
+import { creatureCard, groundCard, hideCard, moveCard, showCard, thingCard, zoneCard } from "./card.js";
 
 const STORE_KEY = "dnd4e.tabletop";
 const at = (id) => document.getElementById(id);
@@ -25,9 +25,10 @@ function wanted() {
   }
 }
 
-function hoverCard({ actor, zone, thing }) {
+function hoverCard({ actor, zone, thing, ground }) {
   if (actor) return creatureCard(actor, withNames);
   if (thing) return thingCard(thing);
+  if (ground) return groundCard(ground);
   return zoneCard(zone, (actorsById().get(zone.owner) || {}).label || zone.owner);
 }
 
@@ -57,7 +58,7 @@ export function createStage({ onSwitch, onPoint, onPick, onLook = () => {}, onFa
       onPoint,
       onPick,
       onHover(found, ev) {
-        const now = found && (found.actor || found.zone || found.thing);
+        const now = found && (found.actor || found.zone || found.thing || found.ground);
         if (now && now === over) moveCard(ev);
         else if (now) showCard(hoverCard(found), ev);
         else hideCard();

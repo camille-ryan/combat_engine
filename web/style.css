@@ -1101,6 +1101,12 @@ main {
   color: var(--warn);
   font-size: 0.78rem;
 }
+.card-does {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
 .card-kind {
   color: var(--ink-dim);
   font-size: 0.75rem;

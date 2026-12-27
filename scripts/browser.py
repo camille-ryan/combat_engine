@@ -960,6 +960,18 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
         check.that("inset" in brush[1] and "inset" not in grass[1] and brush[0] == grass[0],
                    "and slow ground is still marked on them", str(brush))
 
+        card, says = page.locator("#card"), ["Blocks movement", "Blocks line of effect",
+                                             "Provides partial cover"]
+        flat = page.locator("#board .tile")
+        flat.nth(0).dispatch_event("mouseenter")
+        listed = card.locator(".card-does li").all_inner_texts()
+        named = card.locator(".card-name").inner_text()
+        flat.nth(0).dispatch_event("mouseleave")
+        flat.nth(14 + 6).dispatch_event("mouseenter")
+        check.that(named == "Wall" and listed == says and not card.is_visible(),
+                   "a wall's card is a list of game terms, and bare floor has no card",
+                   f"{named} {listed} {card.is_visible()}")
+
         page.locator("#tabletop").check()
         _set_speed(page, "instant")
         end = page.locator("#bar:not(.busy) .bar-end:enabled")
@@ -974,13 +986,17 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                    "a rock is no brick wall, and brush no loose stones",
                    f"{now['bricks'][:80]} | {now['rough'][:80]}")
         page.locator("#recentre").click()
+        found = _point_until(page, at("#"))
+        listed = card.locator(".card-does li").all_inner_texts() if found else []
+        check.that(listed == says and card.locator(".card-name").inner_text() == "Wall",
+                   "and pointing at a wall on the table gives the same", str(listed))
         found = _point_until(page, at("o"))
         said = page.locator("#card").inner_text() if found else ""
-        check.that("boulders" in said and "Nobody can walk or shoot through it" in said,
+        check.that("boulders" in said and "Blocks line of effect" in said,
                    "a rock's card says what it is and does", said[:120])
         found = _point_until(page, at("b") - {f"{x},{y}" for x in range(5) for y in range(3)})
         said = page.locator("#card").inner_text() if found else ""
-        check.that("underbrush" in said and "costs two" in said, "and so does the brush's",
+        check.that("underbrush" in said and "Difficult terrain" in said, "and so does the brush's",
                    said[:120])
 
         def board() -> dict:
@@ -4168,7 +4184,7 @@ def _check_things(page, check: Checks, state: dict | None) -> None:  # noqa: ANN
     )
     lit = page.locator("#highlights > .hl-reach")
     check.that(
-        bool(trap["covers"]) and trap["does"] in card.inner_text()
+        bool(trap["covers"]) and all(one in card.inner_text() for one in trap["does"])
         and _became(page, lambda: lit.count() == len(trap["covers"])),
         f"it says what it does, and lights the {len(trap['covers'])} squares not safe to be on",
         f"{lit.count()} lit; card read: {card.inner_text()[:200]!r}",
@@ -5023,7 +5039,7 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
         now["actors"].append(
             {**foes[1], "id": "npc_99", "label": "Odd Beast (Night Kind) 3"})
         now["board"]["zones"] = [{"id": "zone_90", "owner": None, "squares": [[0, 0]],
-                                  "label": "the pit", "does": "Whoever comes in here falls."}]
+                                  "label": "the pit", "does": ["On entering: knocked prone"]}]
         now["board"]["water"] = "Deep water, all of it."
         now["options"] = [o for o in now["options"] if o["kind"] == "end"]
         now["roster"] = [p for p in now["roster"] if p["basic"]]
@@ -5043,7 +5059,7 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
          getComputedStyle(e.querySelector('.unit-name')).textDecorationLine])""")
     page.locator("#board .zone").first.dispatch_event("mouseenter")
     card = page.locator("#card").inner_text()
-    check.that("Whoever comes in here falls." in card and "zone_" not in card,
+    check.that("On entering: knocked prone" in card and "zone_" not in card,
                "a zone's card says what it does, and no inner name", card)
     page.locator("#order .unit", has_text="TG11").dispatch_event("mouseenter")
     card = page.locator("#card").inner_text()
@@ -5374,8 +5390,8 @@ def _check_trap_lit(page, check: Checks, served: list[dict]) -> None:  # noqa: A
                f"{here} on the wire, {drawn} on the table")
     found = _point_until(page, {",".join(map(str, plants[0]["squares"][0]))} if plants else set())
     said = page.locator("#card").inner_text()
-    check.that(bool(found) and "Anybody can walk through it" in said,
-               "and its card says anybody can walk through it", said[:120])
+    check.that(bool(found) and "Does not block movement" in said,
+               "and its card says it is not in the way", said[:120])
 
 
 #: A wall beside whoever starts, with a door two squares wide by them, and three more.

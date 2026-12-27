@@ -195,16 +195,16 @@ class Session:
     plan: Plan | None = None
     #: Where the hero whose turn it is could do something besides fight, had they started
     #: the turn there: whose turn, which round, what it is, and the squares. #2241.
-    places: list[tuple[int, int, str, str, frozenset[tuple[int, int]]]] = (
+    places: list[tuple[int, int, str, list[str], frozenset[tuple[int, int]]]] = (
         field(default_factory=list))
     #: What the gate across the room does, if there is one.
-    bars: str = ""
+    bars: list[str] = field(default_factory=list)
 
     def running(self) -> dict | None:
         """What there is to say about running from it. Only a story's fight has it."""
         return None
     #: What each dangerous thing in the room does, by its name on the map.
-    dangers: dict[str, str] = field(default_factory=dict)
+    dangers: dict[str, list[str]] = field(default_factory=dict)
     #: And what it is made of, for its colour: "water", "fire".
     made_of: dict[str, str] = field(default_factory=dict)
     #: And the small model that stands there, with which of a zone's squares it is on.

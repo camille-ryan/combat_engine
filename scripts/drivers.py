@@ -105773,10 +105773,9 @@ def the_board_marks_where_a_task_can_be_done(out: Result) -> None:
                  and first[0].made_of == "task" and set(map(tuple, first[0].squares)) == want,
                  "on the hero's turn the squares are marked with what can be done there",
                  str(first)[:300])
-        out.that(bool(first) and first[0].does == (
-                     "Something to do here. Start a turn on one of these squares, and you are "
-                     "asked whether to. It costs a minor action and an Athletics roll."),
-                 "and the card says how", first[0].does if first else "")
+        out.that(bool(first) and first[0].does == [
+                     "Minor action, Athletics check", "Start your turn here to do it"],
+                 "and the card says how", str(first[0].does if first else ""))
         fight.world.round += 1
         later = marks()
         fight.world.round -= 1
@@ -105853,21 +105852,22 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
     one = shown(eid)
     out.that(one is not None and set(one.covers) == hits(eid, floor) and len(one.covers) == 9,
              "a burst lights every square it hits and no other", str(one)[:200])
-    out.that(one is not None and "comes within 1 square sets it off" in one.does
-             and "everybody within 1 square, against Fortitude" in one.does
-             and "takes 1d10 poison damage" in one.does,
+    out.that(one is not None and one.does[:3] == [
+                 "Set off by coming within 1 square",
+                 "Attack: each creature within 1 square, vs. Fortitude",
+                 "Hit: 1d10 poison damage, ongoing 5 poison damage (save ends)"],
              "and says how near is too near, whom it hits and for how much",
-             one and one.does)
+             str(one and one.does))
     trap.disabled = True
     off = shown(eid)
-    out.that(off is not None and not off.covers and "turned off" in off.does,
+    out.that(off is not None and not off.covers and off.does == ["Disabled"],
              "one that is turned off lights nothing and says so", str(off)[:200])
     trap.disabled = False
     stand(hero, (6, 7))
     world.bus.emit(EnterSquare(hero, (6, 7)))
     spent = shown(eid)
     out.that(trap.sprung and spent is not None and not spent.covers
-             and spent.does == "It has gone off.",
+             and spent.does == ["Already set off"],
              "nor does one that has gone off", str(spent)[:200])
     world.despawn(eid)
 
@@ -105875,7 +105875,7 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
     eid, trap = lay("t:71")
     shot = shown(eid)
     out.that(shot is not None and set(shot.covers) == {at}
-             and "attacks whoever set it off, against Armor" in shot.does,
+             and "Attack: whoever set it off, vs. AC" in shot.does,
              "one that shoots only whoever steps on it lights just that square",
              str(shot)[:200])
     world.despawn(eid)
@@ -105883,17 +105883,18 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
     eid, trap = lay("t:7")
     waits = shown(eid)
     out.that(waits is not None and set(waits.covers) == hits(eid, floor)
-             and "From then on it attacks every round" in waits.does
-             and "one creature up to 10 squares away" in waits.does,
+             and "Then attacks every round" in waits.does
+             and any(t.startswith("Attack: one creature within 10 squares")
+                     for t in waits.does),
              "one that goes on shooting lights as far as it shoots", str(waits)[:300])
     traps.wake(world, eid)
     woken = shown(eid)
-    out.that(woken is not None and woken.does.startswith("Every round it attacks one")
-             and "sets it off" not in woken.does and bool(woken.covers),
-             "and once awake it says that and not how to set it off", woken and woken.does)
+    out.that(woken is not None and woken.does[0] == "Attacks every round"
+             and "Set off" not in str(woken.does) and bool(woken.covers),
+             "and once awake it says that and not how to set it off", str(woken and woken.does))
     trap.spares_foes = True
-    out.that("leaves your foes alone" in shown(eid).does,
-             "one that spares its own side says so", shown(eid).does)
+    out.that("Does not attack your foes" in shown(eid).does,
+             "one that spares its own side says so", str(shown(eid).does))
     trap.found, trap.perception_dc = False, 99
     out.that(shown(eid) is None, "**and one nobody has found is not shown at all**")
     # A monster in its way: a hero hit would be asked something, and nobody answers here.
@@ -105904,10 +105905,10 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
     out.that(not trap.sprung and shown(eid) is not None and bool(shown(eid).covers),
              "but once it has attacked it is there to see, found or not", str(shown(eid))[:200])
 
-    for solid, want in ((True, "Nobody can walk"), (False, "Anybody can walk")):
+    for solid, want in ((True, "Blocks movement"), (False, "Does not block movement")):
         prop = terrain.put(world, (9, 9 if solid else 10), kind="crate", solid=solid)
         said = next(t.does for t in render._things(session) if t.id == session.wire.thing(prop))
-        out.that(said.startswith(want), f"scenery says so: {want.lower()} through it", said)
+        out.that(said == [want], f"scenery says so: {want.lower()}", str(said))
 
 
 def the_board_says_what_a_danger_does(out: Result) -> None:
@@ -105922,6 +105923,7 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     from combat_engine.api.dangers import _PROPS, made_of, prop, stands, words
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
+    from combat_engine.api.terms import printed
     from combat_engine.api.wire import printed_rules
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import (
@@ -105931,9 +105933,10 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
         ZoneCreated,
     )
     from combat_engine.engine.types import DamageType, Forced
+    from combat_engine.engine.zones import Zone
     from combat_engine.story import danger as danger_mod
 
-    def put(said: Any = words, **more: Any) -> str:
+    def put(said: Any = words, **more: Any) -> Any:
         problems: list[str] = []
         made = danger_mod.read({"name": "it", "says": "x", "size": 2, **more}, "x", problems)
         assert made is not None, problems
@@ -105941,33 +105944,33 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
 
     said = put(when=["enter", "start"], damage="1d8", type="cold", ongoing=5, attack=11,
                against="fortitude", spares=["foes"])
-    out.that(said == "Whoever comes in here or starts a turn here is attacked, +11 against "
-             "Fortitude. Whoever is hit takes 1d8 cold damage and 5 ongoing cold damage until a "
-             "save ends it. It does nothing to your foes.",
-             "when it strikes, how, what it does and to whom", said)
+    out.that(said == ["On entering or starting a turn here: +11 vs. Fortitude",
+                      "Hit: 1d8 cold damage, ongoing 5 cold damage (save ends)",
+                      "No effect on your foes"],
+             "when it strikes, how, what it does and to whom", str(said))
     said = put(when=["start"], drift=3, toward="east", falls="2d10", skill="athletics", dc=15,
                leaves=["dazed"], until="start", push=2, once=True)
-    out.that(all(part in said for part in (
-                 "carried 3 squares", "2d10 damage", "15 or more with Athletics",
-                 "dazed for a round", "pushed 2 squares", "only once")),
-             "and water, a check, a push and a daze", said)
+    out.that(said == ["On starting a turn here: carried 3 squares east, dazed (until the start "
+                      "of their next turn), pushed 2 squares",
+                      "Carried over the edge: 2d10 damage", "Athletics DC 15 avoids it",
+                      "Strikes only once"],
+             "and water, a check, a push and a daze", str(said))
     said = put(when=["end"], damage="3", type="poison", lit="fire", spares=["demon"])
-    out.that(said.startswith("Harmless until an attack that does fire damage touches it. After "
-                             "that, whoever ends a turn here takes 3 poison damage")
-             and said.endswith("nothing to any demon.") and "further" not in said
-             and "smoke" not in said, "and one that has to be lit", said)
+    out.that(said == ["Harmless until fire damage touches it",
+                      "On ending a turn here: 3 poison damage", "No effect on any demon"],
+             "and one that has to be lit", str(said))
     said = put(lambda d: words(d, ["Old Tom", "A Goat"]), when=["end"], damage="3",
                spares=["old tom", "undead", "swimmers"])
-    out.that(said.endswith("It does nothing to Old Tom, any undead or whoever can swim."),
-             "whom it leaves alone: somebody by name, a kind, or swimmers", said)
+    out.that(said[-1] == "No effect on Old Tom, any undead or swimmers",
+             "whom it leaves alone: somebody by name, a kind, or swimmers", str(said))
     said = put(when=["start"], damage="3", type="poison", lit="fire", beside=1, smokes=True)
-    out.that("1 square further on every side" in said and "in its smoke is harder to hit" in said,
-             "how far it reaches once it burns, and its smoke", said)
+    out.that(said[0].endswith("touches it, then reaches 1 square farther")
+             and "Lightly obscured" in said,
+             "how far it reaches once it burns, and its smoke", str(said))
     said = [put(when=[], slow="water", spares=["foes"]), put(when=[], slow="stone"),
             put(when=["enter"], damage="3", slow="stone")]
-    slows = "Slow ground: each square of it costs 1 more to walk into, unless you "
-    out.that(said == [f"{slows}swim or fly. It does nothing to your foes.", f"{slows}fly.",
-                      f"Whoever comes in here takes 3 damage. {slows}fly."],
+    out.that(said == [["Difficult terrain, unless you swim", "No effect on your foes"],
+                      ["Difficult terrain"], ["On entering: 3 damage", "Difficult terrain"]],
              "ground that is only slow, and ground that is slow too", str(said))
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -105991,6 +105994,14 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
         fight = SESSIONS[asked.options[0]["id"]]
         fight.world.zones.create(0, "p1395", {(1, 1)}, When.ENCOUNTER)
         does = {z.label: z.does for z in render.board(fight).zones}
+        # Once something is lit, its card no longer says that it is harmless.
+        room = next(z for _, z in fight.world.each(Zone) if z.label == "the pit")
+        kept, was = fight.dangers["the pit"], room.hindering
+        fight.dangers["the pit"] = ["Harmless until fire damage touches it", *kept]
+        lit = []
+        for room.hindering in ("", "3"):
+            lit.append(next(z.does for z in render.board(fight).zones if z.label == "the pit"))
+        fight.dangers["the pit"], room.hindering = kept, was
         made = {z.label: z.made_of for z in render.board(fight).zones}
         stand = {z.label: z.prop for z in render.board(fight).zones}
         on = [(sorted(map(tuple, z.squares)), [tuple(s) for s in z.prop_at])
@@ -106032,9 +106043,12 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     out.that(paint == ["water", "water", "", "fire", "hole", ""],
              "water, a sort of damage, or a hole, and nothing where the page doesn't say",
              str(paint))
-    out.that(does.pop("the pit", "") == "Whoever comes in here takes 2d10 damage and falls prone. "
-             "It does nothing to Big X."
-             and card in does.values(), "the board has it beside the name", str(does))
+    out.that(does.pop("the pit", []) == ["On entering: 2d10 damage, knocked prone",
+                                         "No effect on Big X"]
+             and printed(card) in does.values() and bool(printed(card)),
+             "the board has it beside the name", str(does))
+    out.that([len(one) - len(kept) for one in lit] == [1, 0],
+             "and what waited to be lit says so until it is", str(lit))
 
     # And the log says it was the floor.
     who = min(fight.mine) if isinstance(fight, StoryFight) else 0
@@ -106061,6 +106075,7 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     from combat_engine.api import render
     from combat_engine.api.dangers import gate
     from combat_engine.api.session import Session
+    from combat_engine.api.terms import printed
     from combat_engine.api.wire import printed_rules
     from combat_engine.engine.actions import Action
     from combat_engine.engine.components import Mod, Movement, Side, Team
@@ -106108,19 +106123,20 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     bars = Bars("the gate", "party", 60, 5, 10, 5, "x", "y", slips=("rat swarm",))
     said, theirs = gate(bars), gate(replace(bars, holds="foes", slips=()))
     locked = gate(bars, (Obstacle("the lock", "thievery", 22, "standard", opens="It gives."),))
-    out.that("Or open it from next to it, with a standard action: Thievery, 22 or more." in locked
-             and "open it" not in said and "force" not in locked,
-             "and that its lock can be picked, where it has one", locked)
+    out.that("Open: Thievery DC 22 (standard action, next to it)" in locked
+             and "Open:" not in str(said) and "Force" not in str(locked),
+             "and that its lock can be picked, where it has one", str(locked))
     forced = gate(bars, (Obstacle("the gate", "strength", 25, "standard", opens="It gives."),))
     lever = gate(bars, (Obstacle("a lever", "", 0, "minor", position="west", opens="It gives."),))
     twice = gate(bars, (Obstacle("the lock", "thievery", 22, "standard", 2, opens="It gives."),))
-    out.that("Or force it open from next to it, with a standard action: Strength, 25 or more."
-             in forced and "Or open it, with a minor action." in lever
-             and "22 or more, 2 times in a row." in twice,
+    out.that("Force open: Strength DC 25 (standard action, next to it)" in forced
+             and "Open: minor action" in lever
+             and "Open: Thievery DC 22, 2 times in a row (standard action, next to it)" in twice,
              "or that it can be forced, what that takes, and where to stand",
              f"{forced} / {lever} / {twice}")
-    out.that("Nobody on your side" in said and "Attack it" in said and said.endswith("Rat Swarm.")
-             and "No foe gets through" in theirs and "slip" not in theirs,
+    free = ["Does not block line of effect", "Can be attacked and broken"]
+    out.that(said == ["Blocks movement for your side", *free, "Does not stop Rat Swarm"]
+             and theirs == ["Blocks movement for your foes", *free],
              "a gate says whom it holds and what to do", f"{said} / {theirs}")
 
     asked = [render._option_label(fight, Action(kind=k, cost=ActionType.FREE, ref=r), None)
@@ -106136,7 +106152,7 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
     still = world.zones.create(foe, "p1395", {(1, 1)}, When.ENCOUNTER)
     laid = [e for e in world.bus.log if isinstance(e, ZoneCreated) and e.zone == still]
     told = [render.narrate_span(fight, [*many]) for many in (born, laid)]
-    out.that(seen.label == name and seen.does == printed_rules("p1395") and len(born) == 1
+    out.that(seen.label == name and seen.does == printed(printed_rules("p1395")) and len(born) == 1
              and told == ["", f"{name} covers 1 square"],
              "an aura goes by its name, and the log does not count its squares",
              f"{seen.label} {told}")
@@ -165402,11 +165418,13 @@ def the_page_is_told_a_fights_own_map(out: Result) -> None:
         ids = [t.id for t in land]
         out.that(len(ids) == len(set(ids)) == 4, "and has a name of its own", str(ids))
         says = {t.label: t.does for t in land}
-        out.that("Nobody can walk or shoot through" in says.get("boulder", "")
-                 and "costs two" not in says.get("grave", "costs two")
-                 and "harder to hit." in says["grave"] and "hide" not in says["grave"]
-                 and all(w in says.get("underbrush", "") for w in (
-                     "costs two", "attack from there", "hide")),
+        inside = "Provides partial cover to anyone in it"
+        out.that(says.get("boulder") == ["Blocks movement", "Blocks line of effect",
+                                         "Provides partial cover"]
+                 and says.get("grave") == [inside]
+                 and says.get("underbrush") == [
+                     "Difficult terrain", inside,
+                     "Attacks made from it: the target has partial cover", "Lightly obscured"],
                  "its card says what it does, and only that", str(says))
         out.that({f.of: {tuple(sq) for sq in f.squares} for f in board.floors}
                  == {"grass": at("g", under), "road": at("r", under)},
@@ -165431,6 +165449,143 @@ def the_page_is_told_a_fights_own_map(out: Result) -> None:
                  "a fight with no map of its own has none of it", str(bare.floors))
         for each in (plain, fight):
             each.play_for_me()
+
+
+def a_card_claims_only_what_the_engine_does(out: Result) -> None:
+    """Each game term on the card of a wall, rough ground, a dark square, a power's zone, a
+    thing or a door, against what the engine does there when somebody walks, shoots or
+    rolls. #2326."""
+    import re
+
+    from combat_engine.api import render
+    from combat_engine.content import terrain
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Budget, Mod, Mods, Position, Side, Team
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import SkillCheck
+    from combat_engine.engine.grid import Cover
+    from combat_engine.engine.movement import standing_at
+    from combat_engine.engine.query import light_concealment
+    from combat_engine.engine.zones import Zone
+
+    session = wire_session()
+    world, me = session.world, session.current
+    assert me is not None
+    grid = world.grid
+    foe = next(e for e, side in world.each(Side) if side.team is Team.ENEMY
+               and len(world.need(e, Position).squares) == 1)
+    for eid, _ in list(world.each(Position)):
+        grid.lift(eid)
+    for eid, _ in list(world.each(Zone)):
+        world.zones.end(eid)
+    for held in (grid.blocking, grid.difficult, grid.light):
+        held.clear()
+    # Nobody here sees in the dark, or carries a light.
+    for _, mods in world.each(Mods):
+        mods.items[:] = [m for m in mods.items if m.what not in (
+            "darkvision", "low_light", "blindsight", "tremorsense", "light_radius")]
+
+    def stand(eid: int, sq: tuple[int, int]) -> None:
+        grid.lift(eid)
+        world.need(eid, Position).square = sq
+        grid.place(eid, frozenset(standing_at(world.need(eid, Position), sq)))
+
+    def does(sq: tuple[int, int]) -> set[str]:
+        """The terms that are true of this square, by trying each one."""
+        x, y = sq
+        grid.lift(foe)
+        stand(me, (x - 1, y))
+        near, far = (set(world.reachable_squares(me, n)) for n in (1, 2))
+        found = {"Blocks movement"} if sq not in far else (
+            {"Difficult terrain"} if sq not in near else set())
+        if sq in grid.blocking:
+            before, grid.blocking = grid.blocking, {(x, n) for n in range(grid.height)}
+            if not grid.line_of_effect((x - 1, y), (x + 1, y)):
+                found.add("Blocks line of effect")
+            grid.blocking = {sq}
+            if any(grid.cover((x - 1, y), (x + 1, y + n)) is Cover.PARTIAL for n in (0, 1)):
+                found.add("Provides partial cover")
+            grid.blocking = before
+        else:
+            stand(foe, sq)
+            grade = light_concealment(world, me, foe)
+            found |= {Cover.PARTIAL: {"Lightly obscured"},
+                      Cover.SUPERIOR: {"Totally obscured"}}.get(grade, set())
+        return found
+
+    # A column of its own for each, so that none is in another's way.
+    laid = {"wall": (2, 2), "rough": (5, 2), "dim": (8, 2), "dark and rough": (2, 6),
+            "bridged": (5, 6), "plain": (8, 6)}
+    grid.blocking |= {laid["wall"], laid["bridged"]}
+    grid.bridged.add(laid["bridged"])
+    grid.difficult |= {laid["rough"]: "mud", laid["dark and rough"]: ""}
+    grid.light |= {laid["dim"]: "dim", laid["dark and rough"]: "dark"}
+    told = {tuple(sq): (g.label, g.does) for g in render.board(session).ground
+            for sq in g.squares}
+    bad = {name: (told.get(sq, ("", []))[1], does(sq)) for name, sq in laid.items()
+           if set(told.get(sq, ("", []))[1]) != does(sq)}
+    out.that(not bad, "a square's card says all that the square does, and nothing else", str(bad))
+    out.that([told.get(laid[n], ("",))[0] for n in ("wall", "rough", "dim", "dark and rough")]
+             == ["Wall", "Mud", "Shadow", "Rough ground"] and laid["plain"] not in told,
+             "it is called what it is, and bare floor has none", str(told))
+    stand(me, (laid["dim"][0] - 1, laid["dim"][1]))
+    lamp = Mod(what="light_radius", value=1)
+    world.need(me, Mods).items.append(lamp)
+    lit = [g.squares for g in render.board(session).ground if g.label == "Shadow"]
+    out.that(lit == [] and does(laid["dim"]) == set(), "nor has a dark one that somebody lights",
+             str(lit))
+    world.need(me, Mods).items.remove(lamp)
+    for held in (grid.blocking, grid.bridged, grid.difficult, grid.light):
+        held.clear()
+
+    bad = {}
+    for name, how in {"slow": {"difficult": "mud"}, "dim": {"obscured": "dim"},
+                      "dark": {"obscured": "dark"},
+                      "both": {"difficult": True, "obscured": "dim"}}.items():
+        eid = world.zones.create(0, name, {(5, 5)}, When.ENCOUNTER, **how)
+        says = next(z.does for z in render.board(session).zones if z.label == name)
+        if set(says) != does((5, 5)) or not says:
+            bad[name] = (says, does((5, 5)))
+        world.zones.end(eid)
+    out.that(not bad, "and so does a zone's", str(bad))
+
+    grid.lift(me)
+    grid.lift(foe)
+    bad = {}
+    for solid in (True, False):
+        prop = terrain.put(world, (5, 5), kind="crate", solid=solid)
+        says = next(t.does for t in render.board(session).things
+                    if t.id == session.wire.thing(prop))
+        if ("Blocks movement" in says) != ("Blocks movement" in does((5, 5))):
+            bad[solid] = says
+        grid.lift(prop)
+        world.despawn(prop)
+    out.that(not bad, "and a thing's says whether it is in the way", str(bad))
+
+    bad = {}
+    for name, how in {"stuck": {"stuck": 12}, "locked": {"locked": 17, "breaks": 23},
+                      "barred": {"barred": True, "breaks": 21},
+                      "locked and stuck": {"locked": 17, "stuck": 12, "breaks": 23}}.items():
+        for kind, skill in (("force_door", "Strength"), ("open_lock", "Thievery")):
+            fresh = wire_session()
+            here, who = fresh.world, fresh.current
+            assert who is not None
+            x, y = here.need(who, Position).square
+            at = next((x + n, y) for n in (1, -1) if here.grid.inside((x + n, y))
+                      and not here.grid.bodies((x + n, y)))
+            here.grid.blocking.discard(at)
+            here.grid.hang([at], **how)
+            here.need(who, Budget).standard = 1
+            says = render.board(fresh).doors[0].does
+            dcs = [int(n) for t in says for n in re.findall(rf"{skill} DC (\d+)", t)]
+            act = next((a for a in legal(here, fresh.encounter, who) if a.kind == kind), None)
+            rolled: list[int] = []
+            here.bus.on(SkillCheck, lambda ev, to=rolled: to.append(ev.dc))
+            if act is not None:
+                perform(here, fresh.encounter, who, act)
+            if dcs != rolled:
+                bad[name, kind] = (says, rolled)
+    out.that(not bad, "and a door's gives the numbers that are rolled against", str(bad))
 
 
 def the_page_is_told_of_doors(out: Result) -> None:
@@ -165473,7 +165628,9 @@ def the_page_is_told_of_doors(out: Result) -> None:
               for d in now.doors] == [(gap, True, False, False, False)],
              "a door is told in one piece, however wide", str(now.doors))
     out.that(can == {"door": "open the door"}
-             and "minor action" in now.doors[0].does
+             and now.doors[0].does == [
+                 "Closed", "Blocks movement", "Blocks line of effect", "Provides partial cover",
+                 "Open: minor action, next to it"]
              and cannot == {"force_door": "it isn't held shut", "open_lock": "it isn't locked"},
              "a plain one can be opened, and the other buttons say why not", f"{can} {cannot}")
     seen: list[Any] = []
@@ -165483,7 +165640,7 @@ def the_page_is_told_of_doors(out: Result) -> None:
     now = render.board(session)
     session.world.need(me, Budget).minor = 1
     out.that([d.shut for d in now.doors] == [False] and not set(gap) & set(map(tuple, now.blocking))
-             and now.doors[0].does.startswith("Open.") and told(session, me)[0] == {
+             and now.doors[0].does == ["Open"] and told(session, me)[0] == {
                  "door": "shut the door"},
              "opened, its card and its button say so", f"{now.doors} {told(session, me)}")
     seen += [DoorMoved(actor=me, squares=tuple(gap), shut=True),
@@ -165518,11 +165675,16 @@ def the_page_is_told_of_doors(out: Result) -> None:
              "a broken one is a gap in the wall", f"{now.doors} {now.doorways}")
 
     ways = {
-        "locked": ({"locked": 15}, {"force_door", "open_lock"}, "locked", "picked"),
-        "barred": ({"barred": True}, {"force_door"}, "barred", "broken down"),
-        "stuck": ({"stuck": 12}, {"force_door"}, "stuck", "force it"),
-        "locked, with the key": ({"locked": 15, "keys": Team.PC}, {"door"}, "", "has the key"),
-        "barred on this side": ({"barred": True, "keys": Team.PC}, {"door"}, "", "on your side"),
+        "locked": ({"locked": 15}, {"force_door", "open_lock"}, "locked",
+                   "Pick the lock: Thievery DC 15 (standard action)"),
+        "barred": ({"barred": True}, {"force_door"}, "barred",
+                   "Break down: Strength DC 20 (standard action)"),
+        "stuck": ({"stuck": 12}, {"force_door"}, "stuck",
+                  "Force open: Strength DC 12 (standard action)"),
+        "locked, with the key": ({"locked": 15, "keys": Team.PC}, {"door"}, "",
+                                 "Locked, and you have the key"),
+        "barred on this side": ({"barred": True, "keys": Team.PC}, {"door"}, "",
+                                "Barred on your side"),
     }
     bad = {}
     for name, (how, kinds, why, card) in ways.items():
@@ -165538,7 +165700,7 @@ def the_page_is_told_of_doors(out: Result) -> None:
 
     session, me, _door, _gap = posed(keys=Team.ENEMY, locked=15)
     does = render.board(session).doors[0].does
-    out.that("key" not in does, "but not that the other side has the key", does)
+    out.that("key" not in str(does), "but not that the other side has the key", str(does))
     session = wire_session()
     now, (_can, cannot) = render.board(session), told(session, session.current)
     out.that(now.doors == [] and cannot == {}, "a board with no door has no door buttons",
@@ -208544,6 +208706,10 @@ DRIVERS = {
     "tongues_asked": (
         the_hero_page_asks_for_languages,
         "the hero page asks for each free language where it comes from (#2176)",
+    ),
+    "terms_true": (
+        a_card_claims_only_what_the_engine_does,
+        "each game term on a card is what the engine does there (#2326)",
     ),
     "door_told": (
         the_page_is_told_of_doors,

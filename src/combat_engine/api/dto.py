@@ -24,8 +24,8 @@ class ZoneDTO(BaseModel):
     owner: str | None
     squares: list[Square]
     label: str
-    #: What it does to whoever is in it, in words. `""` when nothing says.
-    does: str = ""
+    #: What it does to whoever is in it, a game term to a line. #2326.
+    does: list[str] = Field(default_factory=list)
     #: "water", "hole" or a sort of damage, for its colour. "task" is a place where
     #: there is something to do. `""` is any colour.
     made_of: str = ""
@@ -61,7 +61,7 @@ class ThingDTO(BaseModel):
     #: the flag never clears and a landmark is worth seeing.
     sprung: bool = False
     #: What sets a trap off and what it does, or whether scenery is in the way.
-    does: str = ""
+    does: list[str] = Field(default_factory=list)
     #: Trap only: the squares it is not safe to stand on. #2075.
     covers: list[Square] = Field(default_factory=list)
 
@@ -75,7 +75,15 @@ class DoorDTO(BaseModel):
     stuck: bool = False
     barred: bool = False
     #: How it stands and what can be done about it, for its card.
-    does: str = ""
+    does: list[str] = Field(default_factory=list)
+
+
+class GroundDTO(BaseModel):
+    """Squares of the room itself that do something, for their card. #2326."""
+
+    label: str
+    does: list[str]
+    squares: list[Square]
 
 
 class FloorDTO(BaseModel):
@@ -93,6 +101,8 @@ class BoardDTO(BaseModel):
     doors: list[DoorDTO] = Field(default_factory=list)
     #: What is underfoot on a scene's own map, square by square. Only for the picture. #2297.
     floors: list[FloorDTO] = Field(default_factory=list)
+    #: What a wall, rough ground or shadow does, where nothing else lies on it. #2326.
+    ground: list[GroundDTO] = Field(default_factory=list)
     difficult: list[Square]
     obscuring: list[Square] = Field(default_factory=list)
     zones: list[ZoneDTO]
@@ -221,7 +231,7 @@ class ActorDTO(BaseModel):
     #: What a hero the player named is: their class. Empty where `label` says it.
     calling: str = ""
     #: A gate or bars: whom it holds back, and how to be rid of it. Empty for a creature.
-    does: str = ""
+    does: list[str] = Field(default_factory=list)
     side: str
     square: Square
     squares: list[Square]

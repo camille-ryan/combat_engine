@@ -73,7 +73,7 @@ from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
 from combat_engine.story.seat import Way
 
-from . import dangers, dto
+from . import dangers, dto, terms
 from .mini import mini
 from .session import Session
 from .wire import Wire, printed_rules
@@ -196,7 +196,7 @@ def board(session: Session) -> dto.BoardDTO:
         doors=[dto.DoorDTO(
             squares=sorted(door.squares), shut=door.shut, stuck=door.stuck > 0,
             locked=any(sq in world.grid.locked for sq in door.squares), barred=door.barred,
-            does=_door_says(world, door),
+            does=terms.door(world, door),
         ) for door in world.grid.doors if not door.broken],
         difficult=_on(world, world.difficult()),
         # **The rule existed for nine days before anything served it.**
@@ -222,8 +222,10 @@ def board(session: Session) -> dto.BoardDTO:
                 owner=wire.id(zone.owner),
                 squares=_on(world, zone.squares),
                 label=wire.power(zone.label),
-                does=(session.dangers.get(zone.label)
-                      or printed_rules(zone.label.removesuffix(" aura"))),
+                does=[t for t in session.dangers[zone.label]
+                      if not (zone.hindering and t.startswith(dangers.UNLIT))]
+                if zone.label in session.dangers
+                else terms.zone(world, zone, printed_rules(zone.label.removesuffix(" aura"))),
                 made_of=session.made_of.get(zone.label, ""),
                 prop=stand[zone.label][0] if zone.label in stand else "",
                 prop_at=stand[zone.label][1](zone.squares, floor)
@@ -238,6 +240,10 @@ def board(session: Session) -> dto.BoardDTO:
             if (who, when) == (session.current, world.round)
         ],
         things=_things(session) + _land(session),
+        ground=[dto.GroundDTO(label=what, does=says, squares=squares)
+                for what, says, squares in terms.ground(world, {
+                    sq for door in world.grid.doors if not door.broken for sq in door.squares
+                } | {sq for _what, squares in land for sq in squares})],
         floors=[dto.FloorDTO(of=word, squares=sorted(squares))
                 for word, squares in (session.plan.floors if session.plan else ())],
         water=dangers.water(swim_dc(world)) if _wet(world) else "",
@@ -298,36 +304,12 @@ def _door_line(who: str, moved: dict) -> str:
     return f"{who} {how} a door"
 
 
-def _door_says(world, door) -> str:  # noqa: ANN001
-    if not door.shut:
-        return "Open. Anybody can walk through."
-    if door.stuck:
-        return "Shut and stuck. Somebody strong can force it, as a standard action."
-    locked = any(sq in world.grid.locked for sq in door.squares)
-    if door.keys is Team.PC and (door.barred or locked):
-        return ("Shut, with a bar on your side. " if door.barred else
-                "Locked, but your side has the key. ") + (
-            "Whoever of you stands beside it can open it, as a minor action.")
-    if door.barred:
-        return "Shut, with a bar across it. It has to be broken down."
-    if locked:
-        return "Shut and locked. The lock can be picked, or the door broken down."
-    return "Shut. Whoever stands beside it can open it, as a minor action."
-
-
 def _land(session: Session) -> list[dto.ThingDTO]:
     """What a scene's own map has on it, each patch by itself. #2297."""
     plan, out = session.plan, []
     if plan is None:
         return []
     for letter, ground in plan.ground:
-        says = {"solid": "Nobody can walk or shoot through it.",
-                "rough": "Slow going: each square of it costs two."}.get(ground.kind, "")
-        if ground.cover:
-            says += " Whoever is in it is harder to hit" + (
-                ", and so is anybody they attack from there." if ground.cover == "both" else ".")
-        if ground.dim:
-            says += " Good to hide in."
         left = set(plan.at(letter))
         while left:
             patch, edge = set(), {min(left)}
@@ -338,7 +320,8 @@ def _land(session: Session) -> list[dto.ThingDTO]:
             left -= patch
             out.append(dto.ThingDTO(
                 id=f"land_{letter}{min(patch)[0]}_{min(patch)[1]}", kind="scenery", land=True,
-                squares=sorted(patch), label=ground.what, does=says.strip()))
+                squares=sorted(patch), label=ground.what,
+                does=terms.land(session.world, ground, patch)))
     return out
 
 
@@ -412,9 +395,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             id=wire.thing(eid), kind="scenery",
             squares=sorted(pos.squares) if pos else [],
             label=prop.kind or "object",
-            does="Nobody can walk through it."
-            if pos and any(world.grid.occupant(sq) == eid for sq in pos.squares)
-            else "Anybody can walk through it.",
+            does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
     for eid, conj in world.each(Conjuration):
         pos = world.get(eid, Position)
@@ -422,6 +403,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             id=wire.thing(eid), kind="conjuration",
             squares=sorted(pos.squares) if pos else [],
             label=wire.power(conj.ref),
+            does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
     return out
 
@@ -440,7 +422,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         id=wire.id(eid) or str(eid),
         label=wire.label(eid),
         calling=wire.callings.get(wire.id(eid) or "", ""),
-        does=session.bars if eid in wire.built else "",
+        does=session.bars if eid in wire.built else [],
         side="pc" if side and side.team is Team.PC else "npc",
         square=pos.square,
         squares=sorted(pos.squares),

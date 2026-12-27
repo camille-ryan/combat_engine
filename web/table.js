@@ -336,6 +336,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   let doorways = 0;
   /** Each square of what grows or lies on a map. */
   let grown = [];
+  // What a wall, rough ground or shadow does, by its square. #2326.
+  let does = new Map();
   let groundKey = "";
   let turn = 0;
   let current = null;
@@ -891,6 +893,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   }
 
   function buildGround(board) {
+    does = new Map((board.ground || []).flatMap((g) => g.squares.map((sq) => [String(sq), g])));
     // Water is slow ground too, and has no stones lying on it.
     const wet = new Set((board.zones || []).filter((z) => z.made_of === "water").flatMap((z) => z.squares.map(String)));
     // What grows or lies on a map is drawn as itself, not as a wall or as loose stones.
@@ -1564,7 +1567,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     // So does the edge round a trap, whose tile is smaller than its square.
     const thing = [...overlay.children, ...doorLeaves(), ...grown.map((l) => l.model)].map((o) => o.userData.thing)
       .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
-    return thing ? { thing } : null;
+    if (thing) return { thing };
+    // A wall stands up in front of the floor behind it.
+    const wall = ray.intersectObjects(ground.children, true).find((hit) => hit.object.userData.wall);
+    const here = does.get(wall ? wall.object.userData.wall : key);
+    return here ? { ground: here } : null;
   }
 
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
