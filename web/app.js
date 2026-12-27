@@ -29,7 +29,6 @@ import {
   squaresRect,
 } from "./coords.js";
 import {
-  actorsById,
   hovers,
   hpFraction,
   isDown,
@@ -165,6 +164,7 @@ const el = {
   order: document.getElementById("order"),
   actions: document.getElementById("actions"),
   bar: document.getElementById("bar"),
+  aimHint: document.getElementById("aim-hint"),
   log: document.getElementById("log"),
   status: document.getElementById("status"),
   turn: document.getElementById("turn"),
@@ -300,21 +300,18 @@ function previewPath(at) {
 // needs. Fall back to wherever the named targets are standing.
 function affectedSquares(option) {
   if ((option.affected || []).length) return option.affected;
-  const byId = actorsById();
-  const out = [];
-  for (const t of option.targets || []) {
-    const a = byId.get(t);
-    if (!a) continue;
-    const squares = a.squares && a.squares.length ? a.squares : a.square ? [a.square] : [];
-    out.push(...squares);
-  }
-  return out;
+  return (option.targets || []).flatMap((t) => onBoard(t)?.squares || []);
+}
+
+/** A creature, a thing or a zone: whatever an option can be used on has squares. */
+function onBoard(id) {
+  const { things, zones } = state.board || {};
+  return [state.actors, things, zones].flatMap((all) => all || []).find((one) => one.id === id);
 }
 
 /** An option's targets as the names on screen, not the ActorIds on the wire. */
 function namedTargets(option) {
-  const byId = actorsById();
-  return (option.targets || []).map((t) => (byId.get(t) || {}).label || t);
+  return (option.targets || []).map((t) => onBoard(t)?.label).filter(Boolean);
 }
 
 // Hover highlighting. `path` is literally the squares to walk — the engine
@@ -940,16 +937,35 @@ function letGo() {
   highlight(null);
 }
 
+/** The player's own wish to put it down: Escape, or "Never mind" on the table. */
+function putDown() {
+  letGo();
+  say("");
+  render();
+  relight();
+}
+
 /** Whether pointing at this square could mean this option. A join on what the server sent. */
 function reaches(o, square) {
   const at = key(square);
-  if (o.dest) return key(o.dest) === at || standsOn(o.targets, at);
+  if (o.dest) return placesOf(o).some((sq) => key(sq) === at) || standsOn(o.targets, at);
   if (o.origin) return key(o.origin) === at;
   return standsOn(o.targets, at);
 }
 
+/** Where it goes. For a door that is all of the door, however wide it is. */
+function placesOf({ kind, dest }) {
+  const door = /door|open_lock/.test(kind) && (state.board.doors || []).find((d) => d.squares.some((sq) => key(sq) === key(dest)));
+  return door ? door.squares : [dest];
+}
+
+/** Whether it is used on one place, so that a click on the map can mean it. */
+function hasPlace({ dest, targets }) {
+  return Boolean(dest || (targets?.length === 1 && onBoard(targets[0])?.squares?.length));
+}
+
 function standsOn(ids, at) {
-  return (state.actors || []).some((a) => (ids || []).includes(a.id) && a.squares.some((sq) => key(sq) === at));
+  return (ids || []).some((id) => (onBoard(id)?.squares || []).some((sq) => key(sq) === at));
 }
 
 /**
@@ -1007,12 +1023,35 @@ function relight() {
 /** Every place an option goes to, and brighter, everybody one can be used on. */
 function lightOptions(indices) {
   const options = indices.map((i) => state.options[i]);
+  const spots = new Map(options.filter((o) => o.dest).flatMap(placesOf).map((sq) => [key(sq), sq]));
   const who = new Set(options.flatMap((o) => o.targets || []));
-  const spots = new Map(options.filter((o) => o.dest).map((o) => [key(o.dest), o.dest]));
+  // A thing that is sent somewhere: the squares are the choice.
+  if (spots.size && !(state.actors || []).some((a) => who.has(a.id))) who.clear();
   if (!who.size) for (const sq of spots.values()) tint(el.highlights, "hl hl-affected", sq);
-  for (const a of state.actors || []) {
-    if (who.has(a.id)) for (const sq of a.squares) tint(el.highlights, "hl hl-target", sq);
-  }
+  for (const id of who) for (const sq of onBoard(id)?.squares || []) tint(el.highlights, "hl hl-target", sq);
+}
+
+/** What is picked, and what to click for it. The names of the lit are the server's options. */
+function aimWords(s, entries) {
+  const name = entries.find(isPicked)?.name;
+  if (!name) return "";
+  let who = [];
+  if (typeof aiming === "number") {
+    const power = s.roster[aiming];
+    if (Object.keys(power.footprints || {}).length) {
+      return `${name}: point at a lit square to see what it covers, and click to use it there.`;
+    }
+    if (targetSquares(power).length) who = power.option_indices;
+  } else if (!isMoveMode(aiming)) who = aiming.options;
+  const ids = new Set(who.flatMap((i) => s.options[i].targets || []));
+  const me = s.actors.find((a) => a.id === s.current);
+  const lit = s.actors.filter((a) => ids.has(a.id));
+  if (!lit.length) return `${name}: click a lit square.`;
+  if (lit.length === 1 && lit[0] === me) return `${name}: click yourself to use it.`;
+  const foes = lit.filter((a) => a.side !== me.side).length;
+  if (foes === lit.length) return `${name}: click a lit enemy.`;
+  if (foes) return `${name}: click anybody lit.`;
+  return `${name}: click a lit ally${ids.has(me.id) ? ", or yourself" : ""}.`;
 }
 
 function isPicked({ pick: p }) {
@@ -1036,7 +1075,7 @@ function press(entry, byKey) {
   if (!again) {
     const ways = power === undefined ? options : entry.power.option_indices;
     const aimless = power === undefined
-      ? options && !options.every((i) => state.options[i].dest || (state.options[i].targets || []).length === 1)
+      ? options && !options.every((i) => hasPlace(state.options[i]))
       : !(entry.power.squares || []).length;
     if (aimless) {
       if (byKey && !sure && distinct(ways).length === 1) {
@@ -1090,12 +1129,16 @@ function renderBar(s) {
       })),
     };
   }
+  const entries = mine ? entriesOf(s, moves) : [];
+  const words = aiming === null || choices ? "" : aimWords(s, entries);
+  el.aimHint.hidden = !words;
+  el.aimHint.firstElementChild.textContent = words;
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   const stopped = mine && !choices && ending && s.options.length === 1 && whyStopped(s);
   if (stopped) choices = { prompt: stopped, answers: [] };
   drawBar(el.bar, {
     who: s.current,
-    entries: mine ? entriesOf(s, moves) : [],
+    entries,
     isPicked,
     busy: settling(),
     waiting: mine || choices ? "" : s.status === "finished" ? "Encounter over." : "Waiting on the other side.",
@@ -1118,15 +1161,13 @@ function renderBar(s) {
   });
 }
 
+el.aimHint?.lastElementChild.addEventListener("click", putDown);
+
 document.addEventListener("keydown", (ev) => {
   if (/^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (!state || !document.body.classList.contains("tabletop")) return;
-  if (ev.key === "Escape" && (closeTray() || aiming !== null || offered || armed)) {
-    letGo();
-    say("");
-    render();
-    relight();
-  } else if (/^[1-9]$/.test(ev.key)) {
+  if (ev.key === "Escape" && (closeTray() || aiming !== null || offered || armed)) putDown();
+  else if (/^[1-9]$/.test(ev.key)) {
     const badge = [...el.bar.querySelectorAll(".bar-key")].find((n) => n.textContent === ev.key);
     if (badge) badge.parentNode.click();
   }

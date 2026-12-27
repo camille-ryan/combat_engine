@@ -40,6 +40,7 @@ from combat_engine.engine.grid import Square
 from combat_engine.engine.query import alive
 from combat_engine.policy import take_turn
 from combat_engine.policy.doctrine import DoctrinePolicy
+from combat_engine.story.battlemap import Plan
 from combat_engine.transcript import Transcript
 
 from .wire import Wire
@@ -190,6 +191,8 @@ class Session:
     transcript: Transcript | None = None
     #: The ways through a wall across the room, for the page to draw. #2149.
     doorways: list[list[tuple[int, int]]] = field(default_factory=list)
+    #: The scene's own map, if it has one. #2297.
+    plan: Plan | None = None
     #: Where the hero whose turn it is could do something besides fight, had they started
     #: the turn there: whose turn, which round, what it is, and the squares. #2241.
     places: list[tuple[int, int, str, str, frozenset[tuple[int, int]]]] = (

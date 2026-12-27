@@ -117,6 +117,17 @@ EXTRAS = (
           {"room": {"width": 14, "height": 10, "kind": "divided"}}),
     Extra("combat", "What stands in the room to hide behind, and how many.",
           {"solid": {"pillar": 4, "stone altar": 1}}),
+    Extra("combat", "The page has a map with squares: draw it, one letter a square. `#` is "
+          "wall, `.` floor, `:` rubble, `p` where the party starts. The key says the rest: a "
+          "foe's name, or ground that `is` solid, rough or open. `cover` is `in` for whoever "
+          "stands there, `both` if it helps against them too, and `dim` ground hides people. "
+          "`floor` is what is underfoot, one word, or rows and a key of its own.",
+          {"map": {"floor": "stone",
+                   "rows": ["##########", "#p......M#", "#p..bb...#", "#p..bb.oo#",
+                            "#p.......#", "##########"],
+                   "key": {"M": "the miller", "o": {"is": "solid", "what": "millstone"},
+                           "b": {"is": "rough", "what": "debris", "cover": "both",
+                                 "dim": True}}}}),
     Extra("combat", "Traps the page lists beside its creatures, by the page's name.",
           {"traps": [{"name": "scythe in the wall", "count": 2}]}),
     Extra("combat", "The other side is `asleep`, `distracted` or `alert`.",
@@ -180,6 +191,11 @@ EXTRAS = (
                     "broken": "The grate breaks."},
            "obstacles": [{"what": "the lock of the grate", "skill": "thievery", "dc": 16,
                           "action": "standard", "opens": "The grate swings back."}]}),
+    Extra("combat", "A hero can spend an action to call somebody in. They are a line of `allies`, "
+          "and not here until then.",
+          {"allies": [{"name": "the healer", "role": "artillery"}],
+           "obstacles": [{"what": "blow the horn for the healer", "action": "standard",
+                          "calls": {"who": "the healer", "says": "She comes running."}}]}),
     Extra("combat", "A thing to work on with a skill in the fight: a lock, a wall, a lever. "
           "`throws` is something to tip over on them.",
           {"obstacles": [
@@ -251,6 +267,9 @@ EXTRAS = (
           "`yields`. `together`: hit one that gave up, and all of them fight again.",
           {"quits": {"when": [{"left": 1}, {"bloodied": True, "how": "yields"}],
                      "together": True, "says": "He throws down his knife."}}),
+    Extra("foe", "A flag goes up if it gave up or got away, and lives. An ally's `comes_if` can "
+          "name that flag.",
+          {"quits": {"when": [{"bloodied": True}], "how": "yields"}, "spared": "let-him-go"}),
     Extra("foe", "It gives up only if a hero talks it round. `unbloodied`: only a hero who is not "
           "bloodied may try.",
           {"quits": {"when": [{"bloodied": True}], "how": "yields",
@@ -270,11 +289,17 @@ EXTRAS = (
     Extra("foe", "Where it starts: `spread`, `in the way`, `over the wall` for one that comes "
           "later, or beside somebody.",
           {"stands": {"beside": "the miller"}}),
+    Extra("foe", "It does nothing until some others here have acted, and then always goes right "
+          "after them.", {"goes_after": "the miller"}),
     Extra("foe", "A power the page adds to it, by ref.", {"powers": ["m1a2"]}),
     Extra("foe", "The level the page prints for it.", {"level": 4}),
     Extra("ally", "No more of them than there are heroes, and only those who lived through "
           "an earlier fight.",
           {"count": 6, "per_hero": True, "lived": "guard-room"}),
+    Extra("ally", "Only if something has happened, or not if it has: a flag that a choice "
+          "raises, or an earlier scene. `surges` are the healing surges the page prints, "
+          "for one who falls like a hero does.",
+          {"comes_if": "guard-room", "unless": "cellar", "surges": 9}),
     Extra("trap", "It acts from the first round, and leaves the scene's own foes alone.",
           {"awake": True, "spares_foes": True}),
     # -- talking and trying ------------------------------------------------
