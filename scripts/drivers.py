@@ -160971,6 +160971,76 @@ def hiding_is_lost_in_the_open(out: Result) -> None:
              f"{sorted(set(far))} of {len(far)}")
 
 
+def three_lines_blocked_is_superior_cover(out: Result) -> None:
+    """One or two lines blocked is cover; three or four is superior cover. #2320.
+
+    Glossary 165. All four had to be blocked, and then nobody can attack at all, so a
+    wall never gave it and nobody could hide behind one. Melee gets it from no wall:
+    Glossary 374 keeps that for a grate or an arrow slit.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.dsl import get, reach_of, use
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.types import Team
+
+    # Corner to corner past a pillar, one line of four is clear. Straight past it, two.
+    foe_at = (10, 5)
+    nook, plain = ((8, 3), (9, 4)), ((8, 5), (9, 5))
+
+    def board(near: tuple[int, int], wall: tuple[int, int] | None,
+              ref: str) -> tuple[Any, int, int]:
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        if wall:
+            w.grid.blocking.add(wall)
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), near)
+        w.need(me, Powers).known[:] = [ref]
+        return w, me, loader.spawn(w, "m1007", foe_at, team=Team.ENEMY)
+
+    def lost(ref: str, near: tuple[int, int], wall: tuple[int, int]) -> int | None:
+        """What the wall takes off the roll."""
+        got: list[int] = []
+        for there in (None, wall):
+            burst = reach_of(*board(near, None, ref)[:2], get(ref)).kind == "area_burst"
+            w, me, foe = board((1, 12) if burst else near, there, ref)
+            said: list[int] = []
+            w.bus.on(AttackRolled, lambda ev, said=said, foe=foe:
+                     said.append(ev.bonus) if ev.target == foe else None)
+            if burst:
+                use(w, me, ref, origin=near, spend=False)
+            else:
+                use(w, me, ref, targets=[foe], spend=False)
+            if not said:
+                return None
+            got.append(said[0])
+        return got[0] - got[1]
+
+    for what, ref in (("shot", "p1167"), ("blast", "p1553")):
+        out.that(lost(ref, *nook) == 5, f"**three lines of four blocked cost a {what} 5**",
+                 f"{lost(ref, *nook)}")
+        out.that(lost(ref, *plain) == 2, f"two of four cost a {what} 2",
+                 f"{lost(ref, *plain)}")
+    out.that(lost("p13041", *nook) == 2, "and a wall never costs a melee attack more than 2",
+             f"{lost('p13041', *nook)}")
+
+    def hides(near: tuple[int, int], wall: tuple[int, int] | None) -> bool:
+        """Whether a hero on the foe's square may try to hide from it."""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        if wall:
+            w.grid.blocking.add(wall)
+        me = chargen.spawn(w, chargen.Character("rogue", 6, []), foe_at)
+        w.add(me, Budget())
+        w.turn = me
+        loader.spawn(w, "m1007", near, team=Team.ENEMY)
+        return bool(actions._hiding(w, Encounter(w), me))
+
+    out.that(hides(*nook) and not hides(*plain) and not hides(nook[0], None),
+             "**so one may hide behind it, and not behind plain cover or in the open**",
+             f"{hides(*nook)}, {hides(*plain)}, {hides(nook[0], None)}")
+
+
 def a_blast_counts_cover_from_its_centre(out: Result) -> None:
     """Cover against an area attack is worked out from its centre square. #2314.
 
@@ -204984,6 +205054,10 @@ DRIVERS = {
     "hidden_until_in_the_open": (
         hiding_is_lost_in_the_open,
         "hiding is lost without any cover, and a long walk takes a new roll (#2322)",
+    ),
+    "superior_cover_by_lines": (
+        three_lines_blocked_is_superior_cover,
+        "three of four lines blocked is superior cover, but not from melee (#2320)",
     ),
     "blast_cover_from_the_centre": (
         a_blast_counts_cover_from_its_centre,

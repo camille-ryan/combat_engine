@@ -280,6 +280,7 @@ def situational_attack(
         from_cover = int(cover_between(
             world, attacker, target,
             ranged=_is_ranged(power, branch, world, attacker), ctx=ctx,
+            melee=ctx.get("reach") == "melee",
             centre=(ctx.get("origin") or frozenset())
             if ctx.get("reach") == "area_burst" else frozenset()))
         # **Standing somewhere badly lit** is a fact about the square and

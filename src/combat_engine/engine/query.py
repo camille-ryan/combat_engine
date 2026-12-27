@@ -5207,7 +5207,7 @@ def kind_waived(
 def cover_between(
     world: World, attacker: int, target: int, *, ranged: bool = False,
     ctx: dict | None = None, target_at: Square | None = None,
-    centre: frozenset[Square] = frozenset(),
+    centre: frozenset[Square] = frozenset(), melee: bool = False,
 ) -> Cover:
     """The worst cover the target has, measured from the attacker's best square.
 
@@ -5270,7 +5270,7 @@ def cover_between(
     best = Cover.SUPERIOR
     for src in mine:
         for dst in theirs:
-            best = min(best, world.grid.cover(src, dst, blockers=bodies))
+            best = min(best, world.grid.cover(src, dst, blockers=bodies, melee=melee))
     return max(best, _carried_cover(world, target, ctx))
 
 
