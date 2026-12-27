@@ -13,12 +13,9 @@ helper written for an earlier level is imported rather than copied.
 
 Seven things this file had to settle.
 
-**Total concealment from *one* creature is a gated penalty, not a state.**
-`c.conceal` names who gains the concealment and not who is denied the sight,
-and `c.invisible(to=)` is the wrong half -- being unseen is a relation that
-an attack clears, and the printed line here survives the attack. So the -5
-is laid on the one attacker and asked about its target, which is the
-arrangement level 3 settled on for the -2 and `lurkers.py` reuses.
+**Total concealment from *one* creature is `c.conceal(total=True, when=)`,**
+asking who attacks. `c.invisible(to=)` is the wrong one: being unseen ends
+with an attack, and the printed line here survives it.
 
 **"Removed from play" is `Condition.REMOVED` on two clocks, not one.** Three
 rows here put the creature inside its victim: the victim's hold and the
@@ -182,24 +179,6 @@ _HELPLESS_ENOUGH = (
     Condition.STUNNED,
     Condition.UNCONSCIOUS,
 )
-
-
-def _total_concealment_from(c: Cast, watcher: int, until: When) -> None:
-    """Total concealment from one named creature, which is -5 to its swings.
-
-    The engine holds no concealment state and does not need to: the whole of
-    what total concealment does is take five off whoever is looking, and a
-    modifier on that one creature asked about its *target* says exactly
-    that. `c.conceal` names who gains the concealment rather than who is
-    denied the sight, and `c.invisible(to=)` is the wrong half -- being
-    unseen is a relation an attack clears, and the lines this serves survive
-    the attack.
-    """
-    me = c.me
-    c.penalty(
-        "attack", 5, until=until, on=watcher,
-        when=lambda ctx: ctx.get("target") == me,
-    )
 
 
 def _vanish_until_struck(c: Cast, until: When) -> None:
@@ -517,15 +496,15 @@ _M1114_SWUNG_AT = "the m1114 is hit or missed by a melee attack"
 def m1114a6(c: Cast) -> None:
     """Hit or missed is two events and one hold, so both are declared.
 
-    The concealment is from the attacker alone, which is a gated modifier on
-    that one creature rather than a state. The card's second sentence
+    The concealment is from the attacker alone. The card's second sentence
     exempts this row from a published hazard that has no component on the
     board at all -- nothing to lay and nothing to wait for, so it is not
     marked.
     """
     attacker = getattr(c.trigger, "attacker", None)
     if attacker is not None:
-        _total_concealment_from(c, attacker, When.EONT)
+        c.conceal(total=True, until=When.EONT,
+                  when=lambda ctx: ctx.get("attacker") == attacker)
 
 
 @power(

@@ -38,6 +38,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.armour import ARMOUR_SPEED
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2358,10 +2359,8 @@ def f3158(c: Cast) -> None:
     `c.attacks_defence` is the verb for it -- scoped to this one row so the
     character's other attacks are untouched.
 
-    The concealment half is laid on the *target* and is about what **it**
-    can see: "the target treats creatures more than 5 squares away from it
-    as having total concealment", so the grade is total and the gate is the
-    distance from the target to whoever it is swinging at.
+    The concealment is everybody else's, against the target's own attacks, and it is
+    printed "from a hit", where this runs before the roll. #2324.
     """
     def clause(use: Cast) -> None:
         use.attacks_defence(WILL, on=use.me, until=When.INSTANT,
@@ -2369,17 +2368,12 @@ def f3158(c: Cast) -> None:
         foe = use.target
         if foe is None:
             return
-        use.conceal(
-            on=foe, until=When.EONT, total=True,
-            # **Between the target and whoever it is swinging at**, which
-            # is neither creature `c.distance` measures from -- that verb
-            # is always from the caster. `query.distance_between` takes the
-            # two outright.
-            when=lambda ctx: (
-                ctx.get("target") is not None
-                and distance_between(use.world, foe, ctx["target"]) > 5
-            ),
-        )
+
+        def landed(ev: Hit) -> None:
+            if ev.attacker == use.me and ev.target == foe and ev.power == "p1831":
+                sees_badly(use, foe, beyond=5, total=True)
+
+        use.watch(Hit, landed, until=When.EOT, on=use.me, once=True)
 
     c.lend_augment("p1831", 1, clause, on=c.me, until=When.ENCOUNTER)
 

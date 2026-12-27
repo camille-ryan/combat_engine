@@ -459,13 +459,16 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
     is left were priced as the dice have them (#2168, #2170, #2173). 9 of 12 clear
     before and after: 1,2,3,4,5,7,9,10,11, then 1,3,4,5,7,9,10,11,12.
 
-    So it is **seed 1**, the lowest that clears in both.
+    So it was **seed 1**, until a blast could be centred on an empty square (#2313).
+    10 of 12 clear before and after: all but 2 and 8, then all but 1 and 8.
+
+    So it is **seed 3**, the lowest that clears in both.
 
     **The skip stays armed.** If a future change makes even this seed lose a
     leg, the run says so and names what went unexercised instead of quietly
     testing less -- which is the whole of #889.
     """
-    state = server.post("/api/day", {"level": 3, "seed": 1, "scales": [0.75, 1, 1.25]})
+    state = server.post("/api/day", {"level": 3, "seed": 3, "scales": [0.75, 1, 1.25]})
     did = state["id"]
     check.that(len(state["legs"]) == 3, "the day laid out the legs it was asked for",
                f"{len(state['legs'])}")
@@ -727,7 +730,7 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
             # commits appeared to fix a bug they had not touched.
             #
             # **The party losing a leg is a legitimate outcome of the
-            # fixture, not of the carry.** The seed is pinned (1) against a
+            # fixture, not of the carry.** The seed is pinned (3) against a
             # recorded distribution -- 11 of 24 seeds clear all three legs
             # at this level and these scales -- so a pinned seed that stops
             # reaching leg 1 is a fixture to re-pin, not a question to stop
