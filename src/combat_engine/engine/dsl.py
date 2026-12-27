@@ -4779,7 +4779,9 @@ def aim_points(world: World, actor: int, p: Power, augment: int = 0,
             hit = tuple(sorted(
                 sq
                 for sq in spread(mine, far)
-                if grid.inside(sq)
+                # The near face of a wall counts as reached. Centred inside it, a
+                # blast caught whoever was behind. #2319.
+                if grid.inside(sq) and sq not in grid.blocking
                 and any(grid.line_of_effect(src, sq) for src in mine)
             ))
             grid.aims[key] = hit

@@ -29,7 +29,17 @@ from .components import (
     Side,
     Stats,
 )
-from .dsl import affordable, aim_points, arms_for, candidates, get, pick_targets, usable
+from .dsl import (
+    _stretched,
+    affordable,
+    aim_points,
+    arms_for,
+    candidates,
+    get,
+    pick_targets,
+    reach_of,
+    usable,
+)
 from .dsl import target_of as _target_of
 from .durations import When
 from .grid import Door, Square, distance, spread
@@ -40,6 +50,7 @@ from .query import (
     distance_between,
     enemies,
     is_,
+    team,
 )
 from .resolve import _mods
 from .types import Ability, ActionType, Condition, Relation, Usage
@@ -1840,7 +1851,7 @@ def _aiming_branch(world: World, actor: int, ref: str, p, branch: int, cost: Act
         return aimed(aim_points(world, actor, p, augment))
 
     if reach.kind == "area_burst":
-        return aimed(_burst_origins(world, actor, p, augment))
+        return aimed(_burst_origins(world, actor, p, branch, augment))
 
     pool = candidates(world, actor, p, None, branch, augment)
     if aim_at.everyone:
@@ -1857,14 +1868,14 @@ def _aiming_branch(world: World, actor: int, ref: str, p, branch: int, cost: Act
     return [act(targets=tuple(pick_targets(world, pool, aim_at)))]
 
 
-def _burst_origins(world: World, actor: int, p, augment: int = 0) -> list[Square]:  # noqa: ANN001
+def _burst_origins(world: World, actor: int, p, branch: int = 0, augment: int = 0) -> list[Square]:  # noqa: ANN001
     """Candidate origin squares for an area burst, capped to ones that land.
 
     `aim_points` is the authority on where the power may be centred -- it
-    knows the range off the printed line -- and this keeps only the squares
-    a creature is standing in. An area burst aimed at empty ground is legal
-    and occasionally right, but offering every square within ten would swamp
-    the interface and any policy alike.
+    knows the range off the printed line -- and this keeps the squares
+    a creature is standing in. Offering every square within ten would swamp
+    the interface and any policy alike, so empty ground is offered only by
+    `_clear_origins`.
 
     Narrowing without asking `aim_points` first is how an "area burst 1
     within 10" came to be offered twenty-one squares away.
@@ -1877,7 +1888,59 @@ def _burst_origins(world: World, actor: int, p, augment: int = 0) -> list[Square
         if not alive(world, other):
             continue
         out |= squares(world, other) & legal_aims
-    return sorted(out)
+    return sorted(out) + _clear_origins(world, actor, p, branch, augment, out, legal_aims)
+
+
+def _clear_origins(world: World, actor: int, p, branch: int, augment: int,  # noqa: ANN001
+                   stood_in: set[Square], legal_aims: set[Square]) -> list[Square]:
+    """Empty squares that catch foes and nobody of the actor's own side. #2313.
+
+    One for each set of foes, and none for a set that a choice sparing friends has
+    all of already. Friends who are down count: they are caught like anybody else.
+    """
+    from .query import creatures, squares
+
+    foes = set(enemies(world, actor))
+    size = _burst_size(world, actor, p, branch, augment)
+    near: dict[Square, set[int]] = {}
+    for foe in foes:
+        for sq in spread(squares(world, foe), size) & legal_aims:
+            near.setdefault(sq, set()).add(foe)
+    if not near:
+        return []
+    mine = team(world, actor)
+    # A row that hits only foes spares friends wherever it lands.
+    friends = set() if p.target_of(augment).side == "enemy" else {
+        c for c in creatures(world) if team(world, c) is mine and alive(world, c)}
+    close: set[Square] = set()
+    for one in friends:
+        close |= spread(squares(world, one), size)
+
+    def hits(sq: Square) -> set[int]:
+        return foes.intersection(candidates(world, actor, p, sq, branch, augment))
+
+    # Only the foes a square could catch are asked about first: walls take away, never add.
+    had = [hits(sq) for sq in stood_in if sq in near and sq not in close]
+    spots = sorted((sq for sq in near if sq not in stood_in and sq not in close),
+                   key=lambda sq: (-len(near[sq]), min(
+                       distance(sq, at) for f in near[sq] for at in squares(world, f)), sq))
+    out: list[Square] = []
+    for sq in spots:
+        if any(near[sq] <= got for got in had):
+            continue
+        got = hits(sq)
+        if got and not any(got <= other for other in had):
+            had.append(got)
+            out.append(sq)
+    return out
+
+
+def _burst_size(world: World, actor: int, p, branch: int, augment: int) -> int:  # noqa: ANN001
+    """How far the area reaches from its middle, for this creature."""
+    reach = reach_of(world, actor, p, branch, augment)
+    return reach.size + _stretched(world, actor, reach.kind,
+                                   {"power": p.ref, "range_kind": reach.kind},
+                                   printed=reach.size)
 
 
 def _shift_offers(world: World, encounter: Encounter, actor: int) -> list[Action]:
@@ -4316,6 +4379,67 @@ def _charge_arrived(
 
 def perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
     """Spend the action and carry it out. False if it was not available."""
+    encounter.acting += 1
+    try:
+        done = _perform(world, encounter, actor, action)
+    finally:
+        encounter.acting -= 1
+    # Whoever gives itself away keeps the good of being hidden until the whole action
+    # is over, so not after a reaction inside it.
+    if done and not encounter.acting:
+        still_hidden(world, actor if action.kind in WALKS else None)
+    return done
+
+
+#: The kinds of action that walk, for the roll to stay hidden.
+WALKS = frozenset({"move", "crawl", "run"})
+
+
+def still_hidden(world: World, walked: int | None = None) -> None:
+    """Whoever hid by a check and can no longer keep it up is seen again. #2322.
+
+    It takes some cover or concealment from the watcher, though no longer superior or
+    total. And whoever `walked` more than 2 squares rolls again. A card that makes
+    somebody invisible lasts as long as the card says.
+    """
+    from .cast import HIDDEN_BY_CHECK, Cast
+    from .query import (
+        concealment_of,
+        cover_between,
+        light_concealment,
+        moved_this_action,
+    )
+    from .resolve import _mods
+
+    held: dict[int, set[int]] = {}
+    for eff in list(world.effects.live.values()):
+        if eff.label.endswith(HIDDEN_BY_CHECK):
+            for kind, who, watcher in eff.relations:
+                if world.relations.holds(kind, who, watcher):
+                    held.setdefault(who, set()).add(watcher)
+    for who, watchers in held.items():
+        # Hidden by a card as well: the card decides.
+        for eff in world.effects.of(who):
+            if not eff.label.endswith(HIDDEN_BY_CHECK):
+                watchers -= {w for k, s, w in eff.relations
+                             if k is Relation.HIDDEN_FROM and s == who}
+        bodies = _mods(world, who, HIDE_ALLY_COVER, {}) > 0
+        for watcher in sorted(watchers):
+            if not (cover_between(world, watcher, who, ranged=bodies)
+                    or concealment_of(world, who, {"attacker": watcher, "target": who})
+                    or light_concealment(world, watcher, who)):
+                world.relations.clear(
+                    Relation.HIDDEN_FROM, who, watcher, "out in the open")
+                watchers.discard(watcher)
+        if who == walked and watchers and moved_this_action(world, who) > 2:
+            cast = Cast(world=world, me=who, ref="hide")
+            eyes = {w: cast.passive("perception", of=w) for w in watchers}
+            _, total = cast._stealth_roll(max(eyes.values()))
+            for watcher in sorted(w for w, sees in eyes.items() if sees > total):
+                world.relations.clear(Relation.HIDDEN_FROM, who, watcher, "heard")
+
+
+def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
     from .events import Note, Trampled
     from .movement import overrun, walk
     from .types import Size
@@ -4327,7 +4451,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
     gear = world.get(actor, _Gear) if action.weapon else None
     if gear is not None and gear.aiming != action.weapon:
         with gear.taking(action.weapon):
-            return perform(world, encounter, actor, action)
+            return _perform(world, encounter, actor, action)
     # **Asked before the action is spent, not after.** `candidates()` filtered
     # these targets when the action was offered, but the board can move in
     # between -- an interrupt repositions somebody, and the aim goes stale. If
