@@ -7353,14 +7353,16 @@ class Cast:
             self._deferred.append(pay)
             return 0
         roll: Roll | None = None
-        if self.crit:
+        own = self._own_price(who)
+        crit = self.crit and not own
+        if crit:
             amount = _max_of(dice) + bonus + self._high_crit()
         elif dice:
             amount, roll = self._roll_damage_dice(dice)
             amount += bonus
         else:
             amount = bonus
-        enh = self._enhancement() + self._grip(dice)
+        enh = 0 if own else self._enhancement() + self._grip(dice)
         amount += enh
 
         # **What the blow is worth if one of its dice shows a different
@@ -7447,7 +7449,8 @@ class Cast:
             by_attack=bool(self.result and self.result.hit),
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
-            crit=self.crit, branch=self.branch, half_as=halves_into,
+            crit=crit, from_attack=not own,
+            branch=self.branch, half_as=halves_into,
             # Read off the result the attack stamped, so a rider inside
             # the finisher inherits it and an ordinary critical does not.
             finisher=bool(self.result and self.result.finisher),
@@ -7551,10 +7554,23 @@ class Cast:
             self._rattle(who)
         return dealt
 
+    def _own_price(self, who: int) -> bool:
+        """Is this damage a cost the user pays, and not a blow it struck?
+
+        "You take 5 damage" is five. It was read as the user's own attack,
+        so the user's damage bonuses made its price dearer and being
+        weakened made it cheaper. #2405.
+
+        **An attack that lands on its own user is still an attack**, which
+        is what the result says: it names whom the roll was against.
+        """
+        return who == self.me and not (
+            self.result is not None and self.result.target == who)
+
     def flat(self, amount: int, *, dtype: DamageType = DamageType.UNTYPED,
              dtypes: Sequence[DamageType] = (),
              unpreventable: bool = False,
-             from_attack: bool = True,
+             from_attack: bool | None = None,
              on: int | None = None) -> int:
         """Damage that is not rolled. `dtypes` is one blow of several types.
 
@@ -7582,10 +7598,15 @@ class Cast:
         touch temporary hit points, which are spent after all of that and
         are how hit points work rather than a reduction of the blow. See
         `resolve.deal_damage` for why vulnerability goes with the rest.
+
+        **`from_attack` left out is settled by who takes it**: a price the
+        user pays is not an attack, see `_own_price`. Everybody else's is.
         """
         who = self._who(on)
         if who is None:
             return 0
+        if from_attack is None:
+            from_attack = not self._own_price(who)
         # **A standing retype reaches unrolled damage too**, which it did
         # not: `_typed` had exactly two callers, both in the rolled path
         # (`c.damage` and `c.half_damage`), so *"all damage dealt by this
@@ -7618,7 +7639,7 @@ class Cast:
             # it, so a printed 10 came out as 5 and the row was withdrawn
             # rather than landed wrong.
             #
-            # Default `True`, so nothing already written moves: the four
+            # `True` for anybody but the user, so little moves: the four
             # existing callers that want the other answer (`c.absorb`,
             # `falling`, `zones`, `suffocation`) reach `deal_damage`
             # directly and are untouched.

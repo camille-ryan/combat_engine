@@ -96071,6 +96071,92 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
              f"{twice} -> {later}")
 
 
+def a_price_a_hero_pays_is_not_an_attack(out: Result) -> None:
+    """"You take 5 damage" is five, whatever the hero's blows are worth. #2405.
+
+    Both spellings: `c.flat` (p7168) and rolled (p9565, "2d6"). A blow
+    against somebody else, and an attack that lands on its own user, still
+    take every bonus.
+    """
+    from combat_engine.engine import dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Defense
+
+    def paid(ref: str, bonus: int = 0, *, weak: bool = False,
+             times: int = 1) -> tuple[list[int], list[int]]:
+        """What the user of `ref` took from it, and what the foes took."""
+        world, me, _ = _board(ref)
+        mine: list[int] = []
+        theirs: list[int] = []
+
+        def heard(ev: DamageApplied) -> None:
+            if ev.source == me and ev.detail == ref:
+                (mine if ev.target == me else theirs).append(ev.amount)
+
+        world.bus.on(DamageApplied, heard)
+        lay = Cast(world=world, me=me, ref="harness")
+        if bonus:
+            lay.bonus("damage", bonus, on=me, until=When.ENCOUNTER)
+            lay.bonus("crit_damage", bonus, on=me, until=When.ENCOUNTER)
+        if weak:
+            lay.weakened(on=me, until=When.ENCOUNTER)
+        foes = sorted(enemies(world, me))
+        for eid in (me, *foes):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 5000
+            hp.temp = 0
+        for _ in range(times):
+            dsl.use(world, me, ref, targets=foes[:1] if ref == "p7168" else [me],
+                    spend=False)
+        return mine, theirs
+
+    plain, _ = paid("p7168", times=20)
+    dear, blows = paid("p7168", 20, times=20)
+    weak, _ = paid("p7168", weak=True, times=20)
+    out.that(set(plain) == {5} and len(plain) > 2, "p7168 costs its user 5", f"{plain}")
+    out.that(set(dear) == {5}, "a bonus to damage does not make it dearer", f"{dear}")
+    out.that(set(weak) == {5}, "being weakened does not make it cheaper", f"{weak}")
+    out.that(bool(blows) and min(blows) > 20,
+             "and the same power's hit on a foe still takes the bonus", f"{blows}")
+
+    dear, _ = paid("p9565", 20, times=40)
+    weak, _ = paid("p9565", weak=True, times=40)
+    out.that(len(dear) == 40 and min(dear) >= 2 and max(dear) <= 12,
+             "p9565 costs 2d6, with no weapon and no bonus in it", f"{sorted(dear)}")
+    out.that(max(weak, default=0) > 6, "and all of it when weakened", f"{sorted(weak)}")
+
+    # The weapon's own plus, which `c.damage` adds by itself.
+    world, me, _ = _board("p9565")
+    hp = world.need(me, Health)
+    hp.max_hp = hp.hp = 5000
+    c = Cast(world=world, me=me, ref="p9565")
+    c._enhancement = lambda *_a, **_k: 6  # ty: ignore[invalid-assignment]
+    foe = sorted(enemies(world, me))[0]
+    world.need(foe, Health).hp = 5000
+    own, other = c.damage(0, 5, on=me), c.damage(0, 5, on=foe)
+    out.that(own == 5 and other >= 11, "a +6 weapon adds to a blow and not to a price",
+             f"own {own}, foe {other}")
+
+    # A critical against the foe fills the foe's dice and nobody else's.
+    c = Cast(world=world, me=me, ref="p9565", target=foe)
+    crit = next((r for r in (c.attack(30, Defense.AC, on=foe) for _ in range(400))
+                 if r.critical), None)
+    costs = [c.damage("2d6", on=me) for _ in range(20)]
+    out.that(crit is not None and max(costs) <= 12 and min(costs) < 12,
+             "a critical hit does not raise the price", f"{crit}, {sorted(costs)}")
+
+    # An attack that lands on its own user is no price.
+    c = Cast(world=world, me=me, ref="p5213", target=me)
+    c.bonus("damage", 20, on=me, until=When.ENCOUNTER)
+    hit = next((r for r in (c.attack(30, Defense.AC, on=me) for _ in range(20)) if r.hit), None)
+    out.that(hit is not None and c.flat(5, on=me) == 25,
+             "an attack that lands on its own user still takes the bonus", f"{hit}")
+
+
 def a_hand_written_feature_does_not_double_a_printed_one(out: Result) -> None:
     """A class feature no printed table lists is dealt to nobody. #2400, #2385.
 
@@ -205143,6 +205229,11 @@ DRIVERS = {
     "no_copied_feature": (
         a_hand_written_feature_does_not_double_a_printed_one,
         "no hero holds a hand-written copy of a printed feature (#2400, #2385)",
+    ),
+    "own_price": (
+        a_price_a_hero_pays_is_not_an_attack,
+        "damage a hero pays as a cost takes no damage bonus and is not halved"
+        " by being weakened (#2405)",
     ),
     "lent_action": (
         a_lasting_power_lends_its_own_action,
