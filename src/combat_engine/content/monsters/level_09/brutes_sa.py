@@ -2074,9 +2074,7 @@ def m5468a0(c: Cast) -> None:
         mate = ev.actor
         if mate == me or mate not in c.world.zones.occupants(ring):
             return
-        foe = min(c.enemies(), key=lambda f: distance_between(c.world, mate, f), default=None)
-        if foe is not None:
-            c.basic(on=foe, who=mate)
+        c.grant_basic(mate, melee=True)
 
     c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=f"{c.ref} rally")
 

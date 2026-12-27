@@ -120,7 +120,6 @@ from combat_engine.engine import (
     Miss,
     Moved,
     MoveEnd,
-    OpportunityWindow,
     Position,
     Powers,
     PowerUsed,
@@ -135,7 +134,6 @@ from combat_engine.engine import (
     UpTo,
     Usage,
     When,
-    Window,
     World,
     ZoneEntered,
     ZoneExited,
@@ -1608,14 +1606,7 @@ def m5741a1(c: Cast) -> None:
     c.no_provoke(on=me, until=When.ENCOUNTER)
     c.immune(Condition.SQUEEZING, on=me, until=When.ENCOUNTER)
 
-    def takes_no_openings(ev: OpportunityWindow) -> None:
-        if ev.actor == me:
-            ev.cancel(f"{c.ref} makes no opportunity attacks")
-
-    c.watch(
-        OpportunityWindow, takes_no_openings, until=When.ENCOUNTER,
-        window=Window.BEFORE, on=me, label=f"{c.ref} no opportunity attacks",
-    )
+    c.no_openings(on=me, until=When.ENCOUNTER)
 
 
 @power(

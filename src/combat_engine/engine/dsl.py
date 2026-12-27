@@ -65,6 +65,7 @@ from .types import Relation as _Relation
 
 if TYPE_CHECKING:
     from .ecs import World
+    from .events import OpportunityWindow
 
 Body = Callable[[Cast], None]
 
@@ -3899,6 +3900,70 @@ def provokes_for(
     ).kind in PROVOKING_KINDS
 
 
+def _opening(world: World, actor: int, ref: str, foe: int) -> OpportunityWindow:
+    """The window that using `ref` opens for `foe`. Not announced here."""
+    from .components import Gear as _Gear
+    from .events import OpportunityWindow
+
+    # `by` is the ranged power being used, so a card can tell this from a move. #880.
+    window = OpportunityWindow(
+        actor=foe, provoker=actor, why=f"{ref} is a ranged power"
+    )
+    window.by = ref  # ty: ignore[missing-attribute]
+    # **And WHICH magic item was in hand**, which two rows ask for. A **set** of item
+    # refs, because the engine has no notion of which implement a power went through:
+    # the weapon of record is decided when the attack rolls, later than this. So it is
+    # wider than print by one case, a character holding two (`i1949p1`, `i3085p2`).
+    #
+    # Attached rather than declared: `Event.wire` ships declared fields, and this class
+    # is in committed fixtures.
+    arms = world.get(actor, _Gear)
+    window.through = frozenset(  # ty: ignore[missing-attribute]
+        w.item for w in (arms.held if arms is not None else ()) if w.item
+    )
+    return window
+
+
+def leaves_an_opening(
+    world: World, actor: int, p: Power, branch: int = 0, augment: int = 0,
+    foe: int | None = None,
+) -> bool:
+    """Would using this row here give `foe` a free attack? Asked before it is used. #2361.
+
+    The range of `provokes_for`, less whatever `c.no_provoke` or `c.no_openings` calls
+    off. Without a `foe` it is about anybody beside the actor who has an answer left, or
+    somebody unknown if nobody is there.
+    **It doesn't say `foe` is near enough or able**: that is the asker's to know.
+    """
+    if not provokes_for(world, actor, p, branch, augment):
+        return False
+    if foe is not None:
+        who = [foe]
+    else:
+        from .grid import spread
+        from .query import can_answer
+        from .query import squares as occupies
+
+        near = spread(occupies(world, actor), 1)
+        who = [f for f in enemies(world, actor) if occupies(world, f) & near]
+        who = [f for f in who if can_answer(world, f)] if who else [0]
+    return bool(not_refused(world, actor, p.ref, who))
+
+
+def not_refused(world: World, actor: int, ref: str, foes: list[int]) -> list[int]:
+    """Those of `foes` whose free attack at a shot with `ref` nothing calls off. #2350.
+
+    `leaves_an_opening` without the range, for a caller who has asked `provokes_for`.
+    """
+    from .query import refusals
+
+    said = refusals(world)
+    if not said:
+        return foes
+    return [f for f in foes
+            if not any(refuses(_opening(world, actor, ref, f)) for refuses in said)]
+
+
 #: The `Range.kind` words that describe an **area**, as against a single
 #: aimed attack. Multitarget by shape, whatever is standing on the board --
 #: see `shape_of`, which is the only reader. `wall` is in it and is nine
@@ -7337,7 +7402,6 @@ def _survive_provoking(world: World, actor: int, ref: str) -> bool:
     stops the power rather than merely hurting them on the way.
     """
     from .components import Position
-    from .events import OpportunityWindow
     from .grid import spread
     from .query import can_act
     from .query import squares as occupies
@@ -7360,44 +7424,10 @@ def _survive_provoking(world: World, actor: int, ref: str) -> bool:
     for foe in sorted(watching):
         pos = world.get(foe, Position)
         if pos is not None and pos.squares & reach:
-            # `by` is the ranged power being used, and the window is parked
-            # on the world for the duration of the emit so `resolve.attack`
-            # can carry it into the attack context. Four of #880's five rows
-            # narrow on exactly this -- "an opportunity attack you provoke
-            # when using a ranged or an area power" -- which `opportunity`
-            # alone cannot tell from a move.
-            window = OpportunityWindow(
-                actor=foe, provoker=actor, why=f"{ref} is a ranged power"
-            )
-            window.by = ref  # ty: ignore[missing-attribute]
-            # **And WHICH magic item was in hand**, which two rows ask
-            # for: *"opportunity attacks provoked by making a ranged
-            # attack with this weapon"* and *"an enemy hits you with an
-            # opportunity attack when you use a sorcerer ranged or area
-            # attack power through this dagger"*.
-            #
-            # A **set** of item refs and not one, because the engine has
-            # no notion of which implement a power went through -- the
-            # weapon of record is a parameter to `resolve.attack`,
-            # decided when the attack rolls, which is strictly later
-            # than this moment. So this says "in hand when the window
-            # opened", a row asks whether its own item is among them,
-            # and the reading is exact for a character holding one magic
-            # implement and wider than print by one case for a character
-            # holding two. That is the same hole `i1949p1` and `i3085p2`
-            # record, and it is a gap in the engine rather than in those
-            # rows.
-            #
-            # Attached rather than declared, for the reason `by` above
-            # is: this class is in 31 committed fixtures and
-            # `Event.wire` ships declared fields.
-            from .components import Gear as _Gear
-
-            arms = world.get(actor, _Gear)
-            window.through = frozenset(  # ty: ignore[missing-attribute]
-                w.item for w in (arms.held if arms is not None else ())
-                if w.item
-            )
+            # Parked on the world for the emit, so `resolve.attack` can carry it into
+            # the attack context: "an opportunity attack you provoke when using a
+            # ranged or an area power" is printed on four of #880's five rows.
+            window = _opening(world, actor, ref, foe)
             # Saved and restored rather than cleared, because windows nest
             # -- see `movement.step`, where the same plant found it.
             prior = world.provocation

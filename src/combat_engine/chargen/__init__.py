@@ -8878,6 +8878,8 @@ CHOICE_POWERS: dict[str, tuple[str, ...]] = {
     "cf:psion-f0s0": ("p13300", "p13301"),
     "cf:psion-f0s1": ("p11267", "p11268"),
     "cf:psion-f0s2": ("p8224", "p8225"),
+    # The three shots of the hunter, which every ranger was dealt. #2351.
+    "cf:ranger-hunter-f1": ("p13585", "p13586", "p13587"),
     "cf:seeker-f1s0": ("p9500",),
     "cf:seeker-f1s1": ("p11462",),
     "cf:shaman-f0s0": ("p12865",),

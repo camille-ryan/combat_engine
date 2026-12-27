@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from .components import (
     Barrier,
+    Budget,
     Build,
     Companion,
     Conditions,
@@ -44,6 +45,7 @@ from .conditions import rules_for as _rules_for
 from .grid import Square, between, footprint, linked_spread, spread
 from .types import (
     DEFENCES,
+    ActionType,
     Condition,
     Cover,
     DamageType,
@@ -3088,6 +3090,46 @@ def barred_by(world: World, eid: int) -> frozenset[Condition]:
     return frozenset(c for c in active(world, eid) if rules(c).cannot_act)
 
 
+def refusals(world: World) -> list[Callable[[Any], bool]]:
+    """Every standing refusal of a free attack: `c.no_provoke`'s and `c.no_openings`'s."""
+    return [e.refuses for e in world.effects.live.values()
+            if e.refuses is not None and not e.suspended]
+
+
+def can_answer(world: World, eid: int) -> bool:
+    """Has this creature an opportunity action to take, whoever gives it the opening?"""
+    fight = world.encounter
+    if fight is None or world.get(eid, Budget) is None:
+        return can_react(world, eid)
+    return fight.can_spend(eid, ActionType.OPPORTUNITY)
+
+
+def free_swings(world: World, mover: int, foes: list[int], kind: str = "walk",
+                mode: str = "walk", step: tuple | None = None) -> list[int]:
+    """Those of `foes` who may swing at `mover` as it walks out of their reach. #2366.
+
+    **It doesn't say it leaves their reach**: that is the asker's to know. `movement.step`
+    opens the same window, and the refusals asked here are the ones that cancel it. They
+    are asked from where everybody stands now, before the first step. `step` is what the
+    window holds of the space left and the one stepped to. #2390.
+    """
+    from .events import OpportunityWindow
+
+    foes = [f for f in foes if can_answer(world, f)]
+    said = refusals(world) if foes else []
+    if not said:
+        return foes
+    out = []
+    for f in foes:
+        window = OpportunityWindow(
+            actor=f, provoker=mover, why="moved away", kind_=kind, mode=mode)
+        if step is not None:
+            window.step = step  # ty: ignore[unresolved-attribute]
+        if not any(no(window) for no in said):
+            out.append(f)
+    return out
+
+
 def can_react(world: World, eid: int, *, ignoring: Condition | None = None) -> bool:
     """Can this creature spend an immediate action?
 
@@ -3272,6 +3314,12 @@ def can_shift(world: World, eid: int) -> bool:
 
 def can_move(world: World, eid: int) -> bool:
     return can_act(world, eid) and not any(rules(c).cannot_move for c in active(world, eid))
+
+
+def may_attack(world: World, eid: int, target: int) -> bool:
+    """Has nothing told this creature it cannot attack that one? `c.cannot_attack`. #2370."""
+    return not any(e.bars is not None and not e.suspended and e.bars(target)
+                   for e in world.effects.of(eid))
 
 
 def can_charge(world: World, eid: int) -> bool:

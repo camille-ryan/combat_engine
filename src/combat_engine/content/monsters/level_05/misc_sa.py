@@ -78,7 +78,6 @@ from combat_engine.engine import (
     Target,
     Usage,
     When,
-    Window,
     World,
     power,
 )
@@ -87,7 +86,6 @@ from combat_engine.engine.events import (
     DamageRolled,
     Miss,
     MoveStart,
-    OpportunityWindow,
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import distance_between, is_, team
@@ -532,18 +530,7 @@ def m6479a2(c: Cast) -> None:
         return
     _crit_line(c, "1d8", 19)
 
-    def shut(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel("it cannot make opportunity attacks")
-
-    c.watch(
-        OpportunityWindow,
-        shut,
-        until=When.EONT,
-        window=Window.BEFORE,
-        on=victim,
-        label=f"{c.ref} no opportunity attacks",
-    )
+    c.no_openings(on=victim, until=When.EONT)
 
 
 @power(

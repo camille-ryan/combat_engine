@@ -3321,10 +3321,9 @@ def m5858a5(c: Cast) -> None:
     if known is not None:
         known.restore("m5858a3")
     c.shift(c.speed_of())
-    foe = next(iter(c.enemies()), None)
+    foe = c.use_on_a_foe("m5858a3", spend=False)
     if foe is None:
         return
-    c.use_power("m5858a3", on=foe, spend=False)
     body = c.world.get(foe, Health)
     if body is not None and body.hp <= 0:
         c.trigger.amount = 0

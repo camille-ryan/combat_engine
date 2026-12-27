@@ -4898,11 +4898,7 @@ def m6366a1(c: Cast) -> None:
     on=Trigger(Bloodied, about_me, "it is first bloodied"),
 )
 def m6366a2(c: Cast) -> None:
-    c.bonus("attack", 2, on=c.me, until=When.EOT, once=True)
-    c.bonus("damage", 2, on=c.me, until=When.EOT, once=True)
-    foe = min(c.enemies(), key=lambda f: c.distance(to=f), default=None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True, attack_bonus=2, damage_bonus=2)
 
 
 @power(

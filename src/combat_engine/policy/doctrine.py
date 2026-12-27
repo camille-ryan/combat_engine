@@ -229,12 +229,20 @@ from typing import Any
 
 from combat_engine.engine.actions import Action
 from combat_engine.engine.components import Barrier, Budget, Health, Movement, Position, Side
-from combat_engine.engine.dsl import candidates, get, keywords_of, pick_targets
+from combat_engine.engine.dsl import (
+    candidates,
+    get,
+    keywords_of,
+    not_refused,
+    pick_targets,
+    provokes_for,
+)
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.movement import _SAFE
 from combat_engine.engine.query import (
     alive,
+    can_answer,
     creatures,
     distance_between,
     enemies,
@@ -259,7 +267,7 @@ from . import (
     features,
 )
 from . import threat as T
-from .around import detours, extra, walled_off
+from .around import detours, extra, saved_by, walled_off
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
 #: one dict the policy carries; kept separate here so `scripts/doctrine.py` can report
@@ -852,6 +860,7 @@ def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
 
     That is any attack on one that stands on the actor's own side, and a daily attack on
     any: a gate gives way to at-will blows as well, and the daily is gone until tomorrow.
+    And any attack on one that it is no slower to walk round. #2349.
     """
     if action.kind not in ("power", "charge") or not action.targets:
         return False
@@ -863,7 +872,20 @@ def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
     if set(enemies(world, actor)).isdisjoint(action.targets):
         return True
     p = get(action.ref) if action.ref else None
-    return p is not None and p.usage is Usage.DAILY
+    if p is not None and p.usage is Usage.DAILY:
+        return True
+    return all(quicker_round(world, actor, t, action.ref) for t in action.targets)
+
+
+def quicker_round(world: Any, actor: int, gate: int, ref: str = "") -> bool:
+    """Would walking round take no longer than breaking the gate down? #2349."""
+    foes = [f for f in enemies(world, actor)
+            if world.get(f, Barrier) is None and world.get(f, Position) is not None]
+    more = saved_by(world, actor, gate, foes)
+    if more is None:
+        return False
+    blow = (T.row_damage(world, actor, ref) if ref else 0) or 1
+    return more <= speed(world, actor) * max(1.0, world.need(gate, Health).hp / blow)
 
 
 def inert(world: Any, actor: int, ref: str) -> bool:
@@ -1079,7 +1101,11 @@ def provoked(world: Any, actor: int, action: Action) -> list[int]:
     if threats is None:
         threats = store[key] = threats_to(world, actor)
     path = action.path or ([action.dest] if action.dest is not None else [])
-    return provoked_along(world, actor, path, threats)
+    return provoked_along(world, actor, path, threats, _GOES.get(action.kind, action.kind))
+
+
+#: What `movement.step` calls each way of going, where the menu has another word.
+_GOES = {"move": "walk", "crawl": "walk", "move_in_zone": "walk"}
 
 
 def provokers(world: Any, actor: int, action: Action) -> list[int]:
@@ -1126,7 +1152,8 @@ def watchers(world: Any, actor: int) -> list[int]:
     out = []
     for foe in foes(world, actor):
         there = _square_of(world, foe)
-        if there is not None and distance(here, there) <= _reach_of(world, foe):
+        if (there is not None and distance(here, there) <= _reach_of(world, foe)
+                and can_answer(world, foe)):
             out.append(foe)
     return out
 
@@ -2175,8 +2202,9 @@ def doctrine_features(
     # three times firing next to one.
     if action.ref and not f.get("threat_conceded"):
         p = get(action.ref)
-        if p is not None and p.provokes_on(action.branch):
-            standing = watchers(world, actor)
+        if p is not None and provokes_for(
+                world, actor, p, action.branch, action.augment):
+            standing = not_refused(world, actor, p.ref, watchers(world, actor))
             if standing:
                 f["threat_conceded"] = conceded(world, actor, standing)
 

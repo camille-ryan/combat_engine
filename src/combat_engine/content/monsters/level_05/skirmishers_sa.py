@@ -2381,16 +2381,9 @@ def m5843a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5843a4(c: Cast) -> None:
-    foe1 = next(iter(c.enemies()), None)
-    if foe1 is None:
-        return
-    c.use_power("m5843a2", on=foe1)
+    first = c.use_on_a_foe("m5843a2")
     c.shift(3)
-    foe2 = next(
-        (f for f in c.enemies() if f != foe1 and distance_between(c.world, c.me, f) <= 10),
-        foe1,
-    )
-    c.use_power("m5843a3", on=foe2)
+    c.use_on_a_foe("m5843a3", apart=(first,))
 
 
 @power(
@@ -2948,11 +2941,8 @@ def m6121a5(c: Cast) -> None:
     if mate is None:
         return
     c.shift(1, who=mate)
-    foe = next((f for f in c.enemies() if distance_between(c.world, mate, f) <= 1), None)
-    if foe is not None:
-        c.basic(who=mate, on=foe)
-    else:
-        far = next(iter(c.enemies()), None)
+    if c.grant_basic(mate) is None:
+        far = c.whom(c.chargeable(mate), "who to charge", to="swing", by=mate, who=mate)
         if far is not None:
             c.charge_at(far, who=mate)
 

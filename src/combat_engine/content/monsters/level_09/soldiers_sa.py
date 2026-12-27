@@ -104,7 +104,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    OpportunityWindow,
     Ranged,
     Relation,
     Size,
@@ -1445,10 +1444,8 @@ def m3592a3(c: Cast) -> None:
     target=EACH_ALLY,
 )
 def m3592a4(c: Cast) -> None:
-    mate = c.target
-    near = sorted(c.enemies(), key=lambda f: distance_between(c.world, mate, f))
-    if near:
-        c.basic(who=mate, on=near[0])
+    if c.target is not None:
+        c.grant_basic(c.target)
 
 
 # ==========================================================================
@@ -1510,9 +1507,9 @@ def m3748a3(c: Cast) -> None:
     stands in for it -- the judgement every row of this shape in this tree
     has already made."""
     mate = c.target
-    near = sorted(c.enemies(), key=lambda f: distance_between(c.world, mate, f))
-    if near:
-        c.basic(who=mate, on=near[0])
+    if mate is None:
+        return
+    c.grant_basic(mate)
     c.heal(10, on=mate)
 
 
@@ -1550,11 +1547,8 @@ def m3988a1(c: Cast) -> None:
 def m3988a2(c: Cast) -> None:
     """`c.basic` with no `on=` falls back to `c.target`, which this row has
     none of -- an enemy has to be named by hand."""
-    near = sorted(c.enemies(), key=c.distance)
-    foe = near[0] if near else None
-    if foe is not None:
-        for _ in range(2):
-            c.basic(on=foe)
+    for _ in range(2):
+        c.grant_basic(c.me, melee=True)
 
 
 @power(
@@ -1800,10 +1794,8 @@ def m4005a0(c: Cast) -> None:
 def m4005a1(c: Cast) -> None:
     """Pulled into its own square, restrained, and burning until the hold
     ends -- tracked by hand rather than given a save-ends duration this
-    engine does not have. "Cannot make opportunity attacks" is the
-    `OpportunityWindow` refused on its `actor`, which is the side
-    `c.no_provoke` does not take, and it is gated on the hold rather than
-    on a duration so that it dies with the grab. "No line of sight but to
+    engine does not have. "Cannot make opportunity attacks" hangs on
+    the hold, so it dies with the grab. "No line of sight but to
     the swarm" still has no verb. The cap of one creature at a time is left
     ungated for the same reason the a0 cap is approximated rather than
     modelled square by square."""
@@ -1825,14 +1817,7 @@ def m4005a1(c: Cast) -> None:
 
     c.watch(RelationCleared, freed, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim}")
 
-    def takes_no_openings(ev: OpportunityWindow) -> None:
-        if ev.actor == victim and ongoing in c.world.effects.of(victim):
-            ev.cancel(f"{c.ref} swallowed")
-
-    c.watch(
-        OpportunityWindow, takes_no_openings, until=When.ENCOUNTER,
-        window=Window.BEFORE, on=me, label=f"{c.ref} no opportunity attacks",
-    )
+    c.no_openings(on=victim, held=ongoing)
 
 
 @power("m4005a2", level=9, usage=AT_WILL, action=FREE, reach=CloseBurst(2), target=EACH_ENEMY,
@@ -2366,9 +2351,7 @@ def m5620a2(c: Cast) -> None:
         if mate == me or c.distance(mate) > 5:
             continue
         c.shift(2, who=mate)
-        near = sorted(c.enemies(), key=lambda f: distance_between(c.world, mate, f))
-        if near:
-            c.basic(who=mate, on=near[0])
+        c.grant_basic(mate, melee=True)
 
 
 @power(

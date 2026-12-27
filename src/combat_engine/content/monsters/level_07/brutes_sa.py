@@ -1704,11 +1704,8 @@ def m5093a2(c: Cast) -> None:
 def m5093a3(c: Cast) -> None:
     """`target=NO_TARGET` leaves `c.basic()`'s own default -- `c.target` --
     empty, so the victim is picked by hand instead."""
-    foe = next(iter(c.enemies()), None)
-    if foe is None:
-        return
-    c.basic(on=foe)
-    c.basic(on=foe)
+    for _ in range(2):
+        c.grant_basic(c.me)
 
 
 @power(

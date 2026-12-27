@@ -9229,20 +9229,25 @@ def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
              f"{beside_ally}")
 
     # -- the page's warning, the AI's price and the route search ask what `step` asks
-    for size in (Size.MEDIUM, Size.LARGE):
-        for mode in ("walk", "fly"):
+    for size, beside in ((Size.MEDIUM, (6, 6)), (Size.LARGE, (7, 7))):
+        paying = {}
+        for mode, freed in (("walk", False), ("walk", True), ("fly", False)):
             wrong, tried, some = [], 0, 0
-            w, me, _foes = board((5, 5), (7, 7), (4, 8), (8, 4), size=size)
+            w, me, _foes = board((5, 5), beside, (4, 8), (8, 4), size=size)
             if mode == "fly":
                 w.need(me, Movement).modes["fly"] = 20
-            seen: list[int] = []
-            w.bus.on(OpportunityWindow, lambda ev, into=seen: into.append(ev.actor))
+            # With the first square free, only a step after it can cost anything.
+            if freed:
+                Cast(world=w, me=me, ref="drivers").no_provoke(
+                    until=When.ENCOUNTER, when=lambda ctx: ctx["first"])
+            seen: list[OpportunityWindow] = []
+            w.bus.on(OpportunityWindow, seen.append)
             for dest, path in sorted(movement.reachable(w, me, 5).items()):
                 seen.clear()
                 said = sorted(provokers(w, me, going(dest, path)))
                 warned = movement.risk_along(w, me, path) == "provokes an opportunity attack"
                 movement.walk(w, me, list(path))
-                did = sorted(set(seen))
+                did = sorted({ev.actor for ev in seen if not ev.cancelled})
                 tried += 1
                 some += bool(did)
                 if said != did or warned != bool(did):
@@ -9250,10 +9255,13 @@ def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
                 w.grid.lift(me)
                 w.need(me, Position).square = (5, 5)
                 w.grid.place(me, footprint((5, 5), size))
-            out.that(tried > 40 and not wrong and (some > 5 or mode == "fly"),
-                     f"a {size.name.lower()} creature's {mode}: the AI and the page name"
+            paying.setdefault(mode, some)
+            out.that(tried > 40 and not wrong and (some > 5 or mode == "fly")
+                     and (not freed or 5 < some < paying["walk"] - 5),
+                     f"a {size.name.lower()} creature's {mode}"
+                     f"{', its first square free' if freed else ''}: the AI and the page name"
                      " just who the walk gives a swing to",
-                     f"{tried} routes, {some} provoke, wrong {wrong[:3]}")
+                     f"{tried} routes, {some} provoke of {paying}, wrong {wrong[:3]}")
 
     # Six squares from corner to corner of the foe's ring, and there are routes of the
     # same length that never touch it.
@@ -12827,7 +12835,7 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
     verb that simply barred everything. #1345.
     """
     from combat_engine.engine import Cast, When, actions
-    from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.components import Budget, Position, Powers
     from combat_engine.engine.movement import place
 
     def menu(world, who: int) -> tuple[int, int, int]:  # noqa: ANN001
@@ -12882,6 +12890,28 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
              " substitute: the option is offered and the walk inside it"
              " then refuses",
              f"charges {was[0]}->{rooted[0]}")
+
+    # -- barred from the blow, and not from the run. #2370 ----------------
+    world, hand, foe = staged()
+    basic = must(world.get(foe, Powers), "Powers").basic
+    hand.forbid("p13586", on=foe, until=When.ENCOUNTER)
+    out.that(menu(world, foe)[0] == base[0],
+             "THE CONTROL: barred from another row, it is still offered its charge")
+    hand.forbid(basic, on=foe, until=When.ENCOUNTER)
+    out.that(menu(world, foe)[0] == 0 and menu(world, foe)[1] == base[1],
+             "**barred from its basic attack, it is offered no charge that would not swing**",
+             str(menu(world, foe)))
+    world, hand, foe = staged()
+    near = [f for f in Cast(world=world, me=foe, ref="drivers:no_charge").enemies()]
+    hand.cannot_attack(on=foe, against=near[0], until=When.ENCOUNTER)
+    some = [a.targets[0] for a in actions.legal(world, world.encounter, foe)
+            if a.kind == "charge"] if menu(world, foe) else []
+    out.that(near[0] not in some and len(some) == base[0] - 1,
+             "**told it cannot attack one creature, it is offered no charge at that one**",
+             f"{some} of {near}")
+    hand.cannot_attack(on=foe, until=When.ENCOUNTER)
+    out.that(menu(world, foe)[0] == 0 and menu(world, foe)[1] == base[1],
+             "**and told it cannot attack at all, none**", str(menu(world, foe)))
 
 def a_familiar_changing_mode_is_announced(out: Result) -> None:
     """`c.familiar_mode` did the work and said nothing.
@@ -72456,6 +72486,35 @@ def a_fight_rolls_skill_checks_and_these_rows_change_them(out: Result) -> None:
 
 
 
+def a_swing_through_another_row_is_priced_exactly(out: Result) -> None:
+    """The average of a die in a swing one row makes through another. #2342.
+
+    It was rounded: 5.5 went down as 6, and 4.5 as 4.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World, expect
+    from combat_engine.engine.types import Team
+
+    def priced(ref: str) -> float:
+        w = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("ranger", 6, [], build="hunter"), (3, 4))
+        foe = loader.spawn(w, "m1007", (9, 4), team=Team.ENEMY)
+        return float(expect.expected(w, me, ref, foe))
+
+    plain = priced("rba")
+    out.that(plain > 0 and priced("p13586") == plain,
+             "**a shot that is a ranged basic attack is priced as one**",
+             f"{priced('p13586')} for {plain}")
+
+    w = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(3))
+    me = loader.spawn(w, "m6011", (3, 4), team=Team.ENEMY)
+    foe = chargen.spawn(w, chargen.Character("fighter", 6, []), (9, 4))
+    got = float(expect.expected(w, me, "m6011a1", foe))
+    out.that(got > 0, "and a row that looks its roll up in a table still gets a whole face",
+             str(got))
+
+
 def the_expectation_model_prices_high_crit(out: Result) -> None:
     """A high-crit weapon is worth more, and the model said it was worth the same.
 
@@ -89924,6 +89983,21 @@ def granted_by_narrows(out: Result) -> None:
              "every chassis still gets a hand -- a narrowing that refused "
              "everything would pass the three arms above",
              f"{ {k: len(v) for k, v in hands.items()} }")
+
+    # The hunter's page says "the following three powers", which names none, so the
+    # column is empty and every ranger held them. `CHOICE_POWERS` says it. #2351.
+    shots = {"p13585", "p13586", "p13587"}
+    held = {}
+    for chassis in ("hunter", "scout", chargen.ORIGINAL):
+        held[chassis] = [shots & set(chargen.dealt_hand(
+            seed, "ranger", 5, b, who_chassis=chassis))
+            for b in chargen.BUILDS["ranger"] for seed in (1, 2, 3)]
+    out.that(all(h == shots for h in held["hunter"]),
+             "every dealt HUNTER holds the three shots of its page",
+             str(held["hunter"]))
+    out.that(not any(held["scout"] + held[chargen.ORIGINAL]),
+             "**and no scout, and no ranger of the first book, holds one**",
+             f"{held['scout']} {held[chargen.ORIGINAL]}")
 
 
 ############################################################
@@ -161495,6 +161569,344 @@ def the_player_picks_whom(out: Result) -> None:
              f"{struck(w, mark, me)} of {foes}")
 
 
+def a_foe_that_cannot_answer_is_no_threat(out: Result) -> None:
+    """"The target cannot make opportunity attacks", asked before a step or a shot. #2366.
+
+    Every row that calls `c.no_openings` is audited, and as it lays the refusal the
+    question is held against its own listener for every pair on the board. Then one fight:
+    what the AI expects, what the page warns of, and what a walk away really opens.
+    """
+    import contextlib
+    import re
+    from unittest.mock import patch
+
+    import audit as A
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import query as Q
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import AttackDeclared, OpportunityWindow
+    from combat_engine.engine.movement import risk_along
+    from combat_engine.engine.types import ActionType, Condition, Team, Window
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import features
+
+    rows: set[str] = set()
+    for path in (ROOT / "src/combat_engine/content").rglob("*.py"):
+        text = path.read_text()
+        if "no_openings(" in text or "_no_opportunity(" in text:
+            for part in re.split(r"\n(?=@power|def _)", text):
+                named = re.match(r'@power\(\s*"([^"]+)"', part)
+                if named and re.search(r"no_openings\(|_no_opportunit(y|ies)\(", part):
+                    rows.add(named[1])
+
+    parted, laid, asked, lay = [], set(), 0, Cast.no_openings
+
+    def held(c: Any, **kw: Any) -> Any:
+        nonlocal asked
+        got = lay(c, **kw)
+        if got is None:
+            return got
+        for foe in Q.creatures(c.world):
+            for mover in Q.creatures(c.world):
+                if foe == mover:
+                    continue
+                window = OpportunityWindow(actor=foe, provoker=mover, why="moved away",
+                                           kind_="walk", mode="walk")
+                for eff in list(c.world.effects.live.values()):
+                    for sub in eff.subs if eff.refuses is not None else ():
+                        if sub.etype is OpportunityWindow:
+                            sub.fn(window)
+                asked += 1
+                if window.cancelled:
+                    laid.add(c.ref)
+                if window.cancelled is not any(no(OpportunityWindow(
+                        actor=foe, provoker=mover, why="moved away", kind_="walk",
+                        mode="walk")) for no in Q.refusals(c.world)):
+                    parted.append((c.ref, foe, mover))
+        return got
+
+    with patch.object(Cast, "no_openings", held):
+        for ref in sorted(rows):
+            with contextlib.suppress(Exception):
+                A.audit(ref)
+    out.that(len(rows) > 25 and len(laid) > 18 and asked > 500,
+             "THE CONTROL: the rows are found, and most bar a foe in an audit",
+             f"{len(rows)} rows, {len(laid)} bar one, {asked} questions")
+    out.that(not parted, "**asked beforehand, the answer is what the foe gets**",
+             str(parted[:6]))
+
+    # -- in a fight --------------------------------------------------------
+    def leaving(how: str) -> tuple[Any, ...]:
+        """A fighter beside a foe that is free, barred, dazed, or out of answers."""
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        me = chargen.spawn(world, chargen.Character("fighter", 3, []), (4, 4))
+        pal = chargen.spawn(world, chargen.Character("fighter", 3, []), (6, 5))
+        foe = loader.spawn(world, "m1007", (5, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        c = Cast(world=world, me=me, ref="p14538", target=foe, targets=[foe])
+        if how == "barred":
+            c.no_openings()
+        elif how == "another":
+            c.no_openings(when=lambda ctx: ctx["provoker"] == pal)
+        elif how == "dazed":
+            c.condition(Condition.DAZED)
+        elif how == "spent":
+            enc.spend(foe, ActionType.OPPORTUNITY)
+        elif how == "spent last round":
+            enc.spend(foe, ActionType.OPPORTUNITY)
+            enc.end_turn()
+            enc.advance()
+            while world.turn != me:
+                enc.end_turn()
+                enc.advance()
+        go = min((a for a in legal(world, enc, me)
+                  if a.kind == "move" and a.available and a.dest is not None
+                  and a.dest[0] <= 2), key=lambda a: (len(a.path), a.dest))
+        f, g = features(world, enc, me, go), D.doctrine_features(world, enc, me, go)
+        warned = bool(risk_along(world, me, list(go.path)))
+        swung: list[int] = []
+        world.bus.on(AttackDeclared, lambda ev: swung.append(ev.attacker),
+                     window=Window.BEFORE)
+        policies = {t: D.DoctrinePolicy() for t in Team}
+        from combat_engine.engine.actions import perform
+        from combat_engine.policy import install
+
+        install(world, enc, policies)
+        perform(world, enc, me, go)
+        return bool(f["provokes_now"]), bool(g.get("threat_conceded")), warned, bool(swung)
+
+    for how in ("free", "another", "spent last round"):
+        out.that(leaving(how) == (True,) * 4,
+                 f"THE CONTROL: a foe that is {how} is feared, warned of, and swings",
+                 str(leaving(how)))
+    for how in ("barred", "dazed", "spent"):
+        out.that(leaving(how) == (False,) * 4,
+                 f"**a foe that is {how} is not feared, not warned of, and doesn't swing**",
+                 str(leaving(how)))
+
+    # -- the wider sentence, "cannot take opportunity actions" ----------------
+    for actions in (False, True):
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        me = chargen.spawn(world, chargen.Character("fighter", 3, []), (4, 4))
+        foe = loader.spawn(world, "m1007", (5, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        c = Cast(world=world, me=me, ref="p14497", target=foe, targets=[foe])
+        burn = c.ongoing(5) if actions else None
+        c.no_openings(actions=actions, held=burn)
+        out.that(enc.can_spend(foe, ActionType.OPPORTUNITY) is not actions
+                 and enc.can_spend(foe, ActionType.IMMEDIATE_REACTION),
+                 "**a foe that can't take opportunity actions has none, and can still react**"
+                 if actions else "a foe that can't make opportunity attacks keeps its other ones")
+        if burn is not None:
+            world.effects.end(burn, "saved")
+            out.that(enc.can_spend(foe, ActionType.OPPORTUNITY),
+                     "**and has them back with the save it hangs on**")
+
+
+def a_free_attack_is_known_beforehand(out: Result) -> None:
+    """The question asked before a shot and what the shot then opens agree. #2361.
+
+    Every row that calls `c.no_provoke` is audited. As it lays the refusal, the question
+    is asked for every foe on the board and three rows, and held against that refusal's
+    own listener, which is what runs in a fight.
+    """
+    import ast
+    import contextlib
+    from unittest.mock import patch
+
+    import audit as A
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Team, Window
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import features
+
+    def calls(node: ast.AST, names: set[str]) -> bool:
+        return any((isinstance(x, ast.Attribute) and x.attr == "no_provoke")
+                   or (isinstance(x, ast.Name) and x.id in names) for x in ast.walk(node))
+
+    rows: list[str] = []
+    for path in sorted((ROOT / "src/combat_engine/content").rglob("*.py")):
+        text = path.read_text()
+        if ".no_provoke(" not in text:
+            continue
+        tree = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)]
+        helpers = {n.name for n in tree if not n.decorator_list and calls(n, set())}
+        rows += [d.args[0].value for n in tree if calls(n, helpers)
+                 for d in n.decorator_list if isinstance(d, ast.Call) and d.args
+                 and isinstance(d.args[0], ast.Constant)
+                 and isinstance(d.args[0].value, str)]
+
+    class Asked(BaseException):
+        """Once is enough for a row, and an audit goes on for 48 tries."""
+
+    class Told(dict):
+        """What a condition is handed, noting what it asks for and isn't there."""
+
+        def __getitem__(self, key: str) -> Any:
+            if key not in self:
+                unknown.add((now, key))
+            return super().__getitem__(key)
+
+        def get(self, key: str, default: Any = None) -> Any:
+            return self[key] if key in self else (unknown.add((now, key)), default)[1]
+
+    asked, parted, stopped, loud, unknown = 0, [], set(), [], set()
+    lay, now = Cast.no_provoke, ""
+
+    def laid(c: Any, *, when: Any = None, **kw: Any) -> Any:
+        nonlocal asked
+        held = lay(c, when=when and (lambda ctx: when(Told(ctx))), **kw)
+        me = held.owner
+        for ref in ("rba", "p1166", "p464"):
+            p = dsl.get(ref)
+            assert p is not None
+            for foe in enemies(c.world, me):
+                window = dsl._opening(c.world, me, ref, foe)
+                for e in list(c.world.effects.of(me)):
+                    if e.refuses is not None:
+                        for sub in e.subs:
+                            sub.fn(window)
+                asked += 1
+                would = dsl.leaves_an_opening(c.world, me, p, foe=foe)
+                if would is window.cancelled and dsl.provokes_for(c.world, me, p):
+                    parted.append((c.ref, ref, foe))
+                if window.cancelled:
+                    stopped.add(c.ref)
+            try:
+                dsl.leaves_an_opening(c.world, me, p)
+            except Exception as exc:
+                loud.append((c.ref, repr(exc)))
+        if c.ref == now:
+            raise Asked
+        return held
+
+    with patch.object(Cast, "no_provoke", laid):
+        for now in rows:
+            with contextlib.suppress(Asked):
+                A.audit(now)
+    out.that(len(rows) > 150 and asked > 1000 and len(stopped) > 20,
+             "THE CONTROL: the rows are found and laid, and many stop a shot's free attack",
+             f"{len(rows)} rows, {asked} questions, {len(stopped)} stop one")
+    out.that(not parted, "**asked before the shot, the answer is what the shot gets**",
+             str(parted[:6]))
+    out.that(not unknown, "**no condition asks for something the window doesn't carry**",
+             str(sorted(unknown)[:12]))
+    out.that(not loud, "it can be asked with no foe named", str(loud[:6]))
+
+    # -- in a fight --------------------------------------------------------
+    def beside(safe: bool) -> tuple[Any, ...]:
+        """A young hunter with a foe beside it, with its later "don't provoke" or not."""
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        me = chargen.spawn(world, chargen.Character("ranger", 1, [], chassis="hunter"), (4, 4))
+        foe = loader.spawn(world, "m1007", (5, 4), team=Team.ENEMY)
+        loader.spawn(world, "m1007", (12, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        if safe:
+            row = dsl.get("cf:ranger-hunter-f10")
+            assert row is not None
+            row.body(Cast(world=world, me=me, ref=row.ref))
+        shot = next(a for a in legal(world, enc, me) if a.ref == "rba" and a.available)
+        return world, enc, me, foe, shot
+
+    seen = {}
+    for safe in (True, False):
+        world, enc, me, foe, shot = beside(safe)
+        f, g = features(world, enc, me, shot), D.doctrine_features(world, enc, me, shot)
+        opened: list[bool] = []
+        world.bus.on(OpportunityWindow, lambda ev, o=opened: o.append(True),
+                     window=Window.AFTER)
+        dsl.use(world, me, "rba", targets=[foe])
+        seen[safe] = (f["provokes_now"], bool(g.get("threat_conceded")), bool(opened))
+    out.that(seen[False] == (1.0, True, True),
+             "THE CONTROL: an archer beside a foe expects a free attack, and draws one",
+             str(seen[False]))
+    out.that(seen[True] == (0.0, False, False),
+             "**a hunter, whose page says the shot is safe, expects none and draws none**",
+             str(seen[True]))
+
+
+def a_monster_swings_at_somebody_in_reach(out: Result) -> None:
+    """Rows of the kind "makes two basic attacks" took the first hero there is. #2341.
+
+    The first hero on this board stands 14 squares off and the second is beside.
+    """
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.events import AttackDeclared
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+
+    def swings(ref: str, *heroes: tuple[int, int], mate: bool = False,
+               ) -> tuple[list[tuple[int, str]], list[int]]:
+        world = World(bus=Bus(), grid=Grid(30, 9), rng=Rng(3))
+        pcs = [chargen.spawn(world, chargen.Character("fighter", 6, []), at) for at in heroes]
+        m = re.match(r"m\d+", ref)
+        assert m is not None
+        me = loader.spawn(world, m.group(), (10, 4), team=Team.ENEMY)
+        who = loader.spawn(world, "m1007", (6, 4), team=Team.ENEMY) if mate else me
+        install(world, Encounter(world), {}, default=D.DoctrinePolicy())
+        got: list[tuple[int, str]] = []
+
+        def seen(ev: AttackDeclared) -> None:
+            if ev.attacker == who:
+                got.append((ev.target, ev.power))
+        world.bus.on(AttackDeclared, seen)
+        row = dsl.get(ref)
+        assert row is not None
+        if ref not in world.need(me, Powers).all:
+            world.need(me, Powers).known.append(ref)
+        cast = Cast(world=world, me=me, ref=ref, targets=[who] if mate else [])
+        cast.target = who if mate else None
+        row.body(cast)
+        return got, pcs
+
+    far, near = (24, 4), (11, 4)
+    twice = ("m3128a2", "m5093a3", "m3988a2", "m5331a2", "m3822a2", "m4322a2", "m2540a3",
+             "m3239a3", "m6547a3", "m6650a3", "m5495a3")
+    for ref in twice:
+        got, (one, two) = swings(ref, far, near)
+        row = dsl.get(got[0][1]) if got else None
+        out.that(len(got) == 2 and all(
+                     t == two or dsl.get(p).reach_of(0).kind == "ranged"  # ty: ignore
+                     for t, p in got),
+                 f"{ref}: both blows, and no melee one at a hero 14 squares off",
+                 f"{got} of {one} {two} {row and row.reach}")
+    got, _ = swings("m3988a2", far)
+    out.that(not got, "with nobody in reach a melee pair is not swung at all", str(got))
+    got, (one, two) = swings("m5843a4", far, near)
+    out.that(got[:1] == [(two, "m5843a2")] and got[1:] in ([], [(one, "m5843a3")]),
+             "\"a different enemy\" is never the same one", str(got))
+    got, (one, two) = swings("m3592a4", far, (5, 4), mate=True)
+    out.that([t for t, _ in got] == [two], "**an ally told to attack hits who is beside it,"
+             " and not who is nearest the one who told it**", str(got))
+    got, _ = swings("m3592a4", (11, 4), mate=True)
+    out.that(not got, "and nobody, with nobody beside it", str(got))
+
+
 def the_hunters_shots(out: Result) -> None:
     """Three rows whose whole effect is "you make a ranged basic attack". #2335.
 
@@ -162237,6 +162649,144 @@ def the_ai_changes_shape_for_a_better_blow(out: Result) -> None:
     change = next(a for a in legal(w, enc, hero) if a.ref == shape)
     out.that(D.shape_gain(w, hero, shape) == 0 and D.DoctrinePolicy().act(
         w, enc, hero, legal(w, enc, hero)) != change, "nor with no attack left to make")
+
+
+def a_shape_lands_on_its_target(out: Result) -> None:
+    """"The target becomes a Tiny animal until the end of your next turn." #2368.
+
+    The shape is on the target and not on whoever used the row, it is Tiny, the target
+    is offered no way out of it, and all of it goes when the printed time is up.
+    """
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World, dsl
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Position, Powers
+    from combat_engine.engine.resolve import AttackResult
+    from combat_engine.engine.types import Size, Team
+
+    def hit(self: Any, **_kw: Any) -> AttackResult:
+        self.result = AttackResult(hit=True, target=self.target)
+        return self.result
+
+    for foe_ref, ref in (("m5461", "m5461a2"), ("m3007", "m3007a1")):
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        hero = chargen.spawn(world, chargen.Character("fighter", 7, []), (4, 4))
+        foe = loader.spawn(world, foe_ref, (8, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != foe:
+            enc.end_turn()
+            enc.advance()
+
+        def shapes(eid: int, w: Any = world, r: str = ref) -> int:
+            return sum(e.is_form and e.label == r for e in w.effects.of(eid))
+
+        row = dsl.get(ref)
+        assert row is not None
+        was = world.need(hero, Position).size
+        blow = Cast(world=world, me=foe, ref=ref, target=hero, targets=[hero])
+        row.body(blow)
+        out.that(not shapes(hero), f"THE CONTROL: {ref} does nothing to a foe not hexed")
+        module = sys.modules[row.body.__module__]
+        with patch.object(Cast, "strike", hit), patch.object(
+                module, "_hexed_by_m5461" if ref == "m5461a2" else "_hexed_by",
+                lambda *_a: True):
+            row.body(blow)
+        size = world.need(hero, Position).size
+        out.that(shapes(hero) == 1 and not shapes(foe),
+                 f"**{ref} shapes the target and not itself**",
+                 f"{shapes(hero)} on the target, {shapes(foe)} on itself")
+        out.that(was is Size.MEDIUM and size is Size.TINY, "and the target is Tiny", str(size))
+        while world.turn != hero:
+            enc.end_turn()
+            enc.advance()
+        menu = legal(world, enc, hero)
+        out.that(not any(a.kind == "drop" and a.ref == ref for a in menu),
+                 "**it is offered no way to step out of the shape**")
+        out.that(not any(a.kind == "power" and a.available
+                         and a.ref in world.need(hero, Powers).all for a in menu),
+                 "and has none of its powers to use")
+        for _ in range(4):
+            enc.end_turn()
+            enc.advance()
+        out.that(not shapes(hero) and world.need(hero, Position).size is was,
+                 "**and it is itself again when the time is up**",
+                 str(world.need(hero, Position).size))
+
+    world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+    hero = chargen.spawn(world, chargen.Character("fighter", 7, []), (4, 4))
+    foe = loader.spawn(world, "m3007", (8, 4), team=Team.ENEMY)
+    held = Cast(world=world, me=foe, ref="m3007a1", target=hero, targets=[hero]).form(
+        on=hero, until=When.ENCOUNTER, revert=None, size=Size.TINY)
+    world.effects.end(held, "broken")
+    out.that(world.need(hero, Position).size is Size.MEDIUM,
+             "**a shape that ends early takes its size with it**")
+
+    # -- the shapes a save or a blow ends, and one an ally wears ---------------
+    def used(ref: str, cls: str = "", foe_ref: str = "m5672") -> tuple[Any, ...]:
+        """`ref` used with every blow landing, by a hero on a foe or by a foe on a hero."""
+        world = World(bus=Bus(), grid=Grid(20, 9), rng=Rng(4))
+        hero = chargen.spawn(world, chargen.Character(cls or "fighter", 9, []), (4, 4))
+        pal = chargen.spawn(world, chargen.Character("fighter", 9, []), (5, 4))
+        foe = loader.spawn(world, foe_ref, (8, 4), team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        me = hero if cls else foe
+        on = pal if ref == "p12875" else foe if cls else hero
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        row = dsl.get(ref)
+        assert row is not None
+        with patch.object(Cast, "strike", hit):
+            row.body(Cast(world=world, me=me, ref=ref, target=on, targets=[on]))
+        return world, enc, me, on
+
+    for ref, cls in (("p13742", "wizard"), ("p14551", "wizard"), ("m5672a3", "")):
+        world, enc, me, on = used(ref, cls, "m1007" if cls else "m5672")
+        held = [e for e in world.effects.of(on) if e.label == ref and e.is_form]
+        saves = sum(e.when is When.SAVE_ENDS for e in world.effects.of(on))
+        out.that(len(held) == 1 and world.need(on, Position).size is Size.TINY
+                 and saves == (1 if cls else 0),
+                 f"**{ref} makes its target Tiny, on one hold and at most one save**",
+                 f"{len(held)} shapes, {world.need(on, Position).size}, {saves} saves")
+        barred = world.need(on, Powers).forbidden
+        out.that(bool(cls) or "mba" in barred, f"and {ref} bars what it prints")
+        Cast(world=world, me=me, ref=ref, target=on, targets=[on]).flat(1)
+        out.that(not any(e.label == ref for e in world.effects.of(on))
+                 and world.need(on, Position).size is not Size.TINY
+                 and not world.need(on, Powers).forbidden,
+                 f"**any damage ends {ref}, and its size and its bars with it**")
+
+    for how in ("dropped", "lapsed", "sustained"):
+        world, enc, me, on = used("p12875", "shaman", "m1007")
+        held = [e for e in world.effects.of(on) if e.label == "p12875"]
+        out.that(len(held) == 1 and held[0].drop_cost is not None
+                 and held[0] in world.effects.sustaining(me),
+                 "THE CONTROL: the ally may end p12875, and the shaman may sustain it")
+        if not held:
+            continue
+        if how == "dropped":
+            world.effects.end(held[0], "dropped")
+        else:
+            for _ in range(2):
+                while world.turn == me:
+                    enc.end_turn()
+                    enc.advance()
+                while world.turn != me:
+                    enc.end_turn()
+                    enc.advance()
+                if how == "lapsed":     # one is kept by itself while a minor action is left
+                    mine = world.need(me, Budget)
+                    mine.standard = mine.move = mine.minor = 0
+        left = {e.label for e in world.effects.of(on) if e.source == me}
+        out.that(bool(left) is (how == "sustained"),
+                 f"**{how}, p12875 {'is still there' if how == 'sustained' else 'is all gone'}**",
+                 str(left))
 
 
 def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
@@ -168167,15 +168717,17 @@ def nobody_wastes_an_attack_on_a_gate(out: Result) -> None:
     from combat_engine.policy import install
     from combat_engine.story import bars as B
 
-    def at_the_gate(holds: str) -> tuple[Any, ...]:
+    def at_the_gate(holds: str, rows: tuple[int, ...] = tuple(range(5)),
+                    rock: tuple[tuple[int, int], ...] = (), hp: int = 50) -> tuple[Any, ...]:
         """A wizard three squares from a gate, and one foe far behind it."""
         pol = D.DoctrinePolicy()
         world = World(Grid(40, 5), Rng(3), Bus())
         me = chargen.spawn(world, chargen.Character(
             "wizard", 5, ["p13974", "p464"], race="r7"), (5, 2))
         loader.spawn(world, "m1000", (38, 2), team=Team.ENEMY)
-        shut = B.lay(world, B.Bars("the bars", holds, 50, 12, 10, 10, "shut", "open"),
-                     [(8, y) for y in range(5)], lambda: None, lambda eid: "")
+        world.grid.blocking.update(rock)
+        shut = B.lay(world, B.Bars("the bars", holds, hp, 12, 10, 10, "shut", "open"),
+                     [(8, y) for y in rows], lambda: None, lambda eid: "")
         enc = Encounter(world)
         install(world, enc, {}, default=pol)
         enc.start()
@@ -168219,6 +168771,26 @@ def nobody_wastes_an_attack_on_a_gate(out: Result) -> None:
     both = [a for a in menu if a.available and a.kind == "power" and foe in a.targets]
     out.that(not any(D.wasted_on_a_gate(world, me, a) for a in both),
              "an attack on a foe is left alone", str(both[:2]))
+
+    # -- a way round. #2349 -------------------------------------------------
+    def at_will(*args: Any, **kw: Any) -> tuple[bool, bool]:
+        """Is an at-will attack on the gate offered, and does the hero make it?"""
+        pol, world, enc, me, shut = at_the_gate("party", *args, **kw)
+        menu = legal(world, enc, me)
+        end = next(a for a in menu if a.kind == "end")
+        will = only(menu, shut, Usage.AT_WILL)
+        return bool(will), pol.act(world, enc, me, [*will, end]) in will
+
+    out.that(at_will((0, 1, 2, 3)) == (True, False),
+             "**a gate with an open square beside it is not attacked**")
+    # A wall down the board, open only at its far end: many steps back and round.
+    long = (*((x, 3) for x in range(1, 30)), (8, 0))
+    out.that(at_will((1, 2), long, 4) == (True, True),
+             "a thin gate is, when the way round is long")
+    out.that(at_will((1, 2), long, 400) == (True, False),
+             "and a thick one isn't: walking is quicker")
+    out.that(at_will((1, 2), (*long, (0, 3)), 400) == (True, True),
+             "**with no way round, a thick one is attacked too**")
 
 
 def an_attack_on_up_to_two_takes_the_best_two(out: Result) -> None:
@@ -206074,6 +206646,10 @@ DRIVERS = {
         a_price_does_not_depend_on_what_was_priced_before,
         "pricing one row does not change the price of the next (#2311)",
     ),
+    "shape_on_target": (
+        a_shape_lands_on_its_target,
+        "a shape laid on a target is the target's, and it can't step out of it (#2368)",
+    ),
     "changes_shape": (
         the_ai_changes_shape_for_a_better_blow,
         "the AI turns into a beast and back for a better blow (#2293)",
@@ -207105,6 +207681,10 @@ DRIVERS = {
         a_shift_walks_the_squares_in_between,
         "a multi-square shift enters the squares in between (#684)",
     ),
+    "priced_exactly": (
+        a_swing_through_another_row_is_priced_exactly,
+        "a swing made through another row is priced at its exact average (#2342)",
+    ),
     "high_crit_price": (
         the_expectation_model_prices_high_crit,
         "the expectation model pays for a high-crit weapon (#678)",
@@ -207647,6 +208227,19 @@ DRIVERS = {
         "a sense can be taken away by a key rather than by arithmetic, so"
         " a double grant cannot out-vote it (p16486)",
     ),
+    "foe_cannot_answer": (
+        a_foe_that_cannot_answer_is_no_threat,
+        "a foe that can't make opportunity attacks is no reason to stay put (#2366)",
+    ),
+    "free_attack_known": (
+        a_free_attack_is_known_beforehand,
+        "asked before a shot, whether it gives a free attack is what the shot then does,"
+        " over every row that stops one (#2361)",
+    ),
+    "monster_in_reach": (
+        a_monster_swings_at_somebody_in_reach,
+        "a monster's \"makes two attacks\" goes for somebody it can reach (#2341)",
+    ),
     "provokes": (
         a_creature_can_be_made_to_provoke,
         "a creature can be made to provoke on named occasions, from"
@@ -207927,7 +208520,7 @@ DRIVERS = {
     ),
     "wastes_nothing_on_a_gate": (
         nobody_wastes_an_attack_on_a_gate,
-        "nobody attacks their own gate, or spends a daily attack on any",
+        "nobody attacks their own gate or one with a quick way round, or spends a daily on any",
     ),
     "finish_by_the_odds": (
         a_nearly_dead_enemy_is_priced_by_the_odds,

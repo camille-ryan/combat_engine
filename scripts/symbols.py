@@ -775,6 +775,7 @@ CATEGORIES: dict[str, dict] = {
                 "gains_property", "loses_property",
                 "no_basic", "no_coup_de_grace",
                 "no_healing", "no_hide", "no_recharge", "no_immediate", "no_provoke",
+                "no_openings",
                 # Beside `no_healing` and not folded into it: one card
                 # bars the temporary pool and only DOCKS healing, so the
                 # two have to be sayable apart. #1360.
@@ -804,7 +805,8 @@ CATEGORIES: dict[str, dict] = {
             # the same split `c.size_of` already sits on -- `c.level` is
             # the caster's and is in that section.
             ("who and where", [
-                "adjacent", "adjacent_to", "chargeable", "allies", "beast", "can_flank",
+                "adjacent", "adjacent_to", "chargeable", "in_reach_of", "allies", "beast",
+                "can_flank",
                 "beast_kind",
                 "can_hear", "can_see", "carrying", "companion", "companions",
                 "conjurations", "distance", "enemies", "fallen", "familiar",
@@ -1143,7 +1145,7 @@ CATEGORIES: dict[str, dict] = {
                 # `c.destroy`'s armour branch is this verb backwards. #1341.
                 "grant_row", "recast", "spellbook", "store_row",
                 "stored_row", "use_stored",
-                "unspent", "use_power",
+                "unspent", "use_power", "use_on_a_foe",
                 "used",
             ]),
             ("changing what a row does", [
@@ -1804,8 +1806,8 @@ READERS: dict[str, list[str]] = {
         # allowance has to compare against the set, where `action_barred`
         # only needs the bool. #1676.
         "barred_by",
-        "can_act", "can_charge", "can_move", "can_react", "can_shift", "can_run",
-        "can_walk",
+        "can_act", "can_answer", "can_charge", "can_move", "can_react", "can_shift", "can_run",
+        "can_walk", "free_swings", "may_attack", "refusals",
         "can_wield",
         "granted_actions", "held_by", "holding", "holds_somebody",
         # Beside `holding`, which answers what is in the hand. These say which

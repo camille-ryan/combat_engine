@@ -70,7 +70,6 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _adjacent_foes,
     _has_the_drop,
     _mobile_attack,
-    _nearest,
     _per_round_rider,
     _reachable,
     _recharge_when_bloodied,
@@ -891,9 +890,7 @@ def m1514a3(c: Cast) -> None:
     again at once, which is the printed "recharges, and the creature uses it
     immediately"."""
     c.restore_use("m1514a2", on=c.me)
-    foe = _nearest(c)
-    if foe is not None:
-        c.use_power("m1514a2", on=foe)
+    c.use_on_a_foe("m1514a2")
 
 
 @power(

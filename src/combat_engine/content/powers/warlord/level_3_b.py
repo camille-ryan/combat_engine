@@ -44,7 +44,6 @@ from combat_engine.engine import (
     Melee,
     MeleeOrRanged,
     Miss,
-    OpportunityWindow,
     Powers,
     PowerUsed,
     Ranged,
@@ -218,22 +217,8 @@ def p10921(c: Cast) -> None:
     foe = c.target
     me = c.me
 
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.actor != foe:
-            return
-        if ev.provoker == me or (
-            ev.provoker in c.allies() and adjacent(c.world, ev.provoker, foe)
-        ):
-            ev.cancel(c.ref)
-
-    c.watch(
-        OpportunityWindow,
-        veto,
-        until=When.EONT,
-        window=Window.BEFORE,
-        on=me,
-        label=f"{c.ref} no provoke",
-    )
+    c.no_openings(on=foe, until=When.EONT, when=lambda ctx: ctx["provoker"] == me or (
+        ctx["provoker"] in c.allies() and adjacent(c.world, ctx["provoker"], foe)))
 
 
 @power(

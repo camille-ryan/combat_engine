@@ -138,7 +138,7 @@ from combat_engine.engine.triggers import (
     either,
     targets_me,
 )
-from combat_engine.engine.types import Relation
+from combat_engine.engine.types import Relation, Size
 from combat_engine.engine.zones import Zone
 
 # --------------------------------------------------------------------------
@@ -2134,9 +2134,7 @@ def m5672a2(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=8),
 )
 def m5672a3(c: Cast) -> None:
-    """"Cannot use powers" is read as `Condition.SHAPED` -- "cannot take
-    standard actions" -- the one card in the table that means close to the
-    printed line."""
+    """"Cannot use powers" is every row barred, and given back with the shape."""
     victim = c.target
     if victim is not None and any(
         e.label == c.ref for e in c.world.effects.of(victim)
@@ -2147,11 +2145,17 @@ def m5672a3(c: Cast) -> None:
         victim = other
     if victim is None or not c.strike(on=victim):
         return
-    hold = c.condition(
-        Condition.SHAPED, Condition.SLOWED, until=When.EONT, on=victim,
-    )
-    if hold is None:
-        return
+    hold = c.form(on=victim, conditions=(Condition.SLOWED,), until=When.EONT, revert=None,
+                  size=Size.TINY)
+    known = c.world.get(victim, Powers)
+    barred = [c.forbid(ref, on=victim, until=When.EONT) for ref in (known.all if known else ())]
+
+    def back() -> None:
+        for bar in barred:
+            if bar is not None and not bar.ended:
+                c.world.effects.end(bar, "the shape ended")
+
+    hold.on_end.append(back)
 
     def broken(ev: DamageApplied) -> None:
         if ev.target == victim and hold in c.world.effects.of(victim):

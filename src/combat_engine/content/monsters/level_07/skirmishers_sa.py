@@ -53,7 +53,6 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _armed,
     _carries,
     _mobile_attack,
-    _nearest,
     _shift_up_to,
 )
 from combat_engine.content.monsters.level_04.skirmishers import _struck
@@ -2199,10 +2198,12 @@ def m4640a3(c: Cast) -> None:
     """One rapier swing and one crossbow swing against the same target,
     rolled here rather than through a0/a1 -- both carry their own shift
     and would double it."""
-    foe = _nearest(c)
+    foe = c.whom((f for f in c.enemies() if c.distance(f) <= 2), "who to attack",
+                 to="harm", hp=20)
     if foe is None:
         return
-    c.shift(1)
+    if not c.adjacent(foe):
+        _shift_up_to(c, 1, toward=foe)
     if c.attack(12, AC, on=foe):
         c.damage("1d8", 6, on=foe)
     if c.attack(12, AC, on=foe):
@@ -2663,7 +2664,7 @@ def m5738a0(c: Cast) -> None:
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=False)
     c.no_provoke(
         on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: _slowed_or_immobilized_by_me(c, ctx.get("attacker")),
+        when=lambda ctx: _slowed_or_immobilized_by_me(c, ctx.get("actor")),
     )
 
 

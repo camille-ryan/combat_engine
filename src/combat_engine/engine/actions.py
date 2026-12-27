@@ -3202,7 +3202,7 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
     target are the same decision, and the shortest legal one is what anybody
     would take.
     """
-    from .query import can_charge, enemies, speed, squares
+    from .query import can_charge, enemies, may_attack, speed, squares
 
     if is_(world, actor, Condition.PRONE):
         return []
@@ -3227,7 +3227,10 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # instead of the charge menu deciding for it.
     from .dsl import basic_options
 
-    swings = basic_options(world, actor, "charge")
+    # Not one it is barred from: it would run up and never swing. #2370.
+    swings = [r for r in basic_options(world, actor, "charge") if r not in known.forbidden]
+    if not swings:
+        return []
 
     # The charge context, so "+4 power bonus to speed when charging" is read
     # by the one measurement it is about.
@@ -3263,7 +3266,7 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # to every later foe whose run was the ordinary length.
     base_reachable = reachable
     for foe in sorted(enemies(world, actor)):
-        if not alive(world, foe):
+        if not alive(world, foe) or not may_attack(world, actor, foe):
             continue
         space = squares(world, foe)
         run = speed(world, actor, {"charge": True, "target": foe})
