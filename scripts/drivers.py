@@ -163356,19 +163356,21 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
              "does not", f"{left}")
 
 
-def two_rows_the_audit_board_seldom_sets_off(out: Result) -> None:
-    """A push that knocks down, and a druid who heartens allies after a critical hit.
+def rows_the_audit_board_seldom_sets_off(out: Result) -> None:
+    """A push that knocks down, a druid who heartens allies, and two weapon powers.
 
-    Both are on `never_refs`: the audit's own fights seldom push with the weapon, or
-    crit while the druid is in beast form. Here both things happen.
+    All four are quiet in `audited.json`: the audit's own fights seldom push with the
+    weapon, crit while the druid is in beast form, meet the undead, or hurt the mind of
+    somebody who holds an enemy. Here each thing happens.
     """
     from combat_engine.content.powers.druid.forms import BEAST, in_beast_form
-    from combat_engine.engine import Gear
+    from combat_engine.engine import Gear, When
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.dsl import use
     from combat_engine.engine.events import Hit
     from combat_engine.engine.query import allies, enemies, is_
-    from combat_engine.engine.types import Condition
+    from combat_engine.engine.types import Condition, DamageType
 
     fell = {}
     for ref in ("p1000", "mba"):
@@ -163403,6 +163405,39 @@ def two_rows_the_audit_board_seldom_sets_off(out: Result) -> None:
                          (True, 19): (True, False)},
              "a druid in beast form gives temporary hit points when an ally crits, "
              "and not otherwise", f"{cheered}")
+
+    burnt = {}
+    for word, ref in (("undead", "mba"), ("", "mba"), ("undead", "imp")):
+        world, me, _ = _board("i1100p1", 1)
+        world.rng.loaded = 19
+        foe = enemies(world, me)[0]
+        c = Cast(world=world, me=me, ref="drivers:kind")
+        if word:
+            c.set_origin(word, on=foe)
+        if ref == "mba":
+            use(world, me, ref, targets=[foe], spend=False)
+        else:
+            c.flat(5, on=foe)
+        burnt[word, ref] = sum(e.kind == "PowerUsed" and e.power == "i1100p1"
+                               for e in world.bus.log)
+    out.that(burnt == {("undead", "mba"): 1, ("", "mba"): 0, ("undead", "imp"): 0},
+             "a blow with the weapon burns an undead foe, and no other, and other damage "
+             "doesn't", f"{burnt}")
+
+    shared = {}
+    for until, dtype in ((When.SAVE_ENDS, DamageType.PSYCHIC), (When.EONT, DamageType.PSYCHIC),
+                         (When.SAVE_ENDS, DamageType.FIRE)):
+        world, me, _ = _board("i1973p2", 1)
+        foe, other = enemies(world, me)[:2]
+        Cast(world=world, me=me, ref="drivers:hold").condition(
+            Condition.SLOWED, on=foe, until=until)
+        full = [world.need(e, Health).hp for e in (foe, other)]
+        Cast(world=world, me=foe, ref="drivers:hurt").flat(3, dtype=dtype, on=me)
+        shared[until, dtype] = [a - world.need(e, Health).hp
+                                for a, e in zip(full, (foe, other), strict=True)]
+    out.that(list(shared.values()) == [[5, 0], [0, 0], [0, 0]],
+             "psychic damage to its holder hurts an enemy under a hold a save can end, and "
+             "no other", f"{shared}")
 
 
 def a_card_may_say_any_melee_weapon(out: Result) -> None:
@@ -204235,8 +204270,8 @@ DRIVERS = {
         "cards that say with this weapon pay for its own blows and no spell's (#2284)",
     ),
     "seldom_set_off": (
-        two_rows_the_audit_board_seldom_sets_off,
-        "i1699p1 and p12834 work, though the audit board seldom sets them off",
+        rows_the_audit_board_seldom_sets_off,
+        "i1699p1, p12834, i1100p1 and i1973p2 work, though the audit board seldom sets them off",
     ),
     "any_melee": (
         a_card_may_say_any_melee_weapon,
