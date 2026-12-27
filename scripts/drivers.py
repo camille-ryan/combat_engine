@@ -199870,6 +199870,27 @@ def a_printed_rank_and_quest_are_read_off_the_page(out: Result) -> None:
                                     ("c", "combat", {"readiness": "asleep"}),
                                     ("a-if", "combat", {}))]
     printed.put_right({"scenes": fights}, lambda _n: ways[0][0], lambda _x: None)
+    for line, want in (
+            ("Illumination: Bright light (lanterns).", "bright"),
+            ("Illumination: Dimly lit. Water: The bright pool is deep.", "dim light"),
+            ("Illumination: None. Ceiling: 20 feet.", "darkness"),
+            ("Illumination: Dark ness, but for the statues.", "darkness"),
+            ("Illumination: The fires brightly light\nthe area; it is dim behind.", "bright"),
+            ("Illumination: Locations 3 and 5 are dark. The rest is lit.", ""),
+            ("Illumination: Dim light. A door.\nIllumination: Bright light.", ""),
+            ("The dark hall is dim.", "")):
+        out.that(printed.light(line) == want, f"light: {line}", printed.light(line))
+    dark = [{"id": f"d{n}", "name": "D", "kind": kind, "terrain": was} for n, (kind, was) in
+            enumerate((("combat", ["dim light", "ice"]), ("combat", ["darkness"]),
+                       ("combat", ["ice"]), ("roleplay", ["darkness"])))]
+    for text, want in (("Illumination: Bright light.", [["ice"], [], ["ice"], ["darkness"]]),
+                       ("Illumination: Dimly lit.", [["ice", "dim light"], ["dim light"],
+                                                     ["ice", "dim light"], ["darkness"]])):
+        mine = [{**d} for d in dark]
+        printed.put_right({"scenes": mine}, lambda _n, t=text: t, lambda _x: None)
+        out.that([sorted(d["terrain"]) for d in mine] == [sorted(w) for w in want],
+                 "a fight is as light as its page says, and the rest of its ground stays",
+                 str([d["terrain"] for d in mine]))
     out.that([bool(f.get("sneak")) for f in fights] == [True, False, False, False],
              "it goes on a fight that has nothing of the sort yet, and on nothing else",
              str(fights))
@@ -199936,13 +199957,13 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
         unscan._book.cache_clear()
         with patch.object(unscan, "ENGLISH", words):
             (folder / "0005.txt").write_text(
-                "swin8in8 lar8e 8ray\nWe came ofthe tower ofa king ofKeld, offwork. A bystand can withstand "
-                "an inForm youna 8rowlina wolf; it reflecls glimmerina.")
+                "swin8in8 lar8e 8ray\nWe came ofthe tower ofa king ofKeld, offwork. "
+                "A bystand can withstand an inForm youna 8rowlina wolf; it reflecls glimmerina.")
             got = unscan.pages(Path(tmp), "a", 5, 5)[0]
         unscan._shelf.cache_clear()
         unscan._book.cache_clear()
-        for word in ("of the tower", "of a king", "of Keld", "off work", "bystand", "withstand", "inForm",
-                     "young", "growling", "reflects", "glimmering"):
+        for word in ("of the tower", "of a king", "of Keld", "off work", "bystand", "withstand",
+                     "inForm", "young", "growling", "reflects", "glimmering"):
             out.that(word in got, f"run together, or a sloping g: {word}", got)
 
     # One page at a time.

@@ -20,6 +20,7 @@ gets and counts the ones that cannot. It asks no model.
 | `quest lost` | never be offered a quest the book prints with its XP |
 | `rank` | fight something as weaker or stronger than the page has it |
 | `surprise` | creep up on nobody, or never be ambushed, where the page has it |
+| `light` | see worse or better in a fight than its page says |
 | `misread` | read what the scanner made of a word |
 | `before its fight` | have the talk the page puts after a fight, first |
 
@@ -92,6 +93,10 @@ def against_the_book(module: module_mod.Module, raw: dict, name: str) -> Found:
                 scene.get(k) for k in ("ambush", "sneak", "readiness")) and (
                     who := printed.surprise(text)):
             out.append(("surprise", f"{scene['id'][:40]}: the page has {who}"))
+        if scene["kind"] == "combat" and (how := printed.light(text)) and (
+                how != printed.lit(scene)):
+            out.append(("light", f"{scene['id'][:40]}: {how}, and came in as "
+                                 f"{printed.lit(scene)}"))
         for foe in scene.get("foes", ()):
             said = printed.rank(foe["name"], text)
             if said and said != foe.get("rank", "standard"):

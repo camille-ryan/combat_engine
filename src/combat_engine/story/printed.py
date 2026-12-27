@@ -1,4 +1,4 @@
-"""What a page prints in a fixed shape: a quest, a foe's rank, who may be surprised. #2398.
+"""What a page prints in a fixed shape: a quest, a foe's rank, how light it is. #2398.
 
 A stat block's heading says "Level 3 Solo Brute", and a quest has its XP beside it. No
 model is needed for either, and a small one asked for the rank often gets it wrong.
@@ -103,16 +103,45 @@ def surprise(page: str) -> dict[str, Any]:
     return {"sneak": True} if creep else {}
 
 
+_LIT = re.compile(r"Illumination ?: *([^.]*)", re.I)
+_HOW = re.compile(r"\b(?P<bright>bright(?:ly)?)\b|\b(?P<dim>dim(?:ly)?)\b|\bdark|\bnone\b", re.I)
+#: The ground words for it. A bright room needs none.
+DARK, DIM, BRIGHT = "darkness", "dim light", "bright"
+
+
+def light(page: str) -> str:
+    """How light a fight's page says it is, or `""` where it doesn't, or says two things.
+
+    The first word counts: "bright light in the hall, dim behind it" is a bright room.
+    """
+    said = set()
+    for line in _LIT.findall(" ".join(page.split())):
+        # "Locations 3, 5 and 6 are dark" is about a whole book's rooms.
+        if (hit := _HOW.search(line)) and not re.match(r"locations?\b|areas? \d", line, re.I):
+            said.add(BRIGHT if hit["bright"] else DIM if hit["dim"] else DARK)
+    return said.pop() if len(said) == 1 else ""
+
+
+def lit(scene: dict[str, Any]) -> str:
+    """How light the scene has it."""
+    return next((w for w in (DARK, DIM) if w in scene.get("terrain", ())), BRIGHT)
+
+
 def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
               say: Callable[[str], None] = print) -> dict[str, Any]:
-    """The same adventure with every foe the rank its own heading gives it, and with
-    what the page says of surprise on a fight that has nothing yet. #2404."""
+    """The same adventure with every foe the rank its own heading gives it, every fight
+    as light as its page has it, and with what the page says of surprise on a fight that
+    has nothing yet. #2404."""
     for scene in raw["scenes"]:
         text = "\n".join(page_text(n) for n in _pages(scene))
         for foe in scene.get("foes", ()):
             if (said := rank(foe["name"], text)) and said != foe.get("rank", "standard"):
                 say(f"{foe['name']} is {said} by the page, not {foe.get('rank', 'standard')}")
                 foe["rank"] = said
+        if scene["kind"] == "combat" and (how := light(text)) and how != lit(scene):
+            say(f"{scene['name']}: {how} by the page, not {lit(scene)}")
+            scene["terrain"] = [w for w in scene.get("terrain", ()) if w not in (DARK, DIM)] + (
+                [] if how == BRIGHT else [how])
         # Whoever provokes a fight isn't creeping up on it.
         if scene["kind"] == "combat" and not scene["id"].endswith("-if") and not any(
                 scene.get(k) for k in ("ambush", "sneak", "readiness")) and (
