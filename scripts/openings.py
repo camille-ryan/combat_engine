@@ -1,0 +1,125 @@
+#!/usr/bin/env python
+"""How does each adventure open, and does every talk have something in it? #2353.
+
+    uv run scripts/openings.py                 every adventure under modules/
+    uv run scripts/openings.py slaying-stone --arm v4
+
+An adventure from any source has to answer, at its first scene: what do you see, how did
+you get here, who is this, and what do they want of you? This reads the scenes a player
+gets and counts the ones that cannot. It asks no model.
+
+| it says | the player would |
+|---|---|
+| `nothing to see` | open on a bare title |
+| `no way in` | not be told how they came to be there |
+| `nobody asks` | meet nobody with anything to tell in the first scenes |
+| `knows nothing` | talk with somebody who has neither news nor a wish |
+| `told early` | read somebody's news before that person opened their mouth |
+| `misread` | read what the scanner made of a word |
+| `before its fight` | have the talk the page puts after a fight, first |
+
+The last needs `v4/meets.jsonl`, the page reader's answers, and is skipped without it.
+**Not in `check.py`'s default run**: `modules/` is not in the tree, and every mend of an
+import moves these counts.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from combat_engine.story import importer, meet, sight
+from combat_engine.story import module as module_mod
+from combat_engine.story.gist import _stems
+
+#: How many scenes a party may walk through before somebody has something to say.
+SOON = 5
+_WAY_IN = re.compile(
+    r"\b(?:arriv|travel|journey|road|path|trail|approach|sent|invit|ask|hire|follow|reach"
+    r"|enter|step|walk|march|head|gather|wak|find yourselves|visiting|came|come|brought"
+    r"|on your way|climb|pass through)\w*", re.I)
+
+Found = list[tuple[str, str]]
+
+
+def road(module: module_mod.Module, most: int = 400) -> list[module_mod.Scene]:
+    """The scenes in the order a party that never turns aside walks them."""
+    out, at = [], module.start
+    while at and at not in {s.id for s in out} and len(out) < most:
+        scene = module.scene(at)
+        out.append(scene)
+        at = scene.exits[0] if scene.exits else ""
+    return out
+
+
+def faults(module: module_mod.Module, met: dict[int, meet.Meeting]) -> Found:
+    out: Found = []
+    way = road(module)
+    first = way[0]
+    if len(first.seen) < max(meet.SAYS_LITTLE, len(first.name) + 5):
+        out.append(("nothing to see", first.id))
+    elif not _WAY_IN.search(first.seen):
+        out.append(("no way in", first.id))
+    if not any(n.knows for s in way[:SOON] for n in s.npcs):
+        out.append(("nobody asks", first.id))
+    for scene in module.scenes.values():
+        if scene.kind != "roleplay":
+            continue
+        out += [("knows nothing", f"{scene.id}: {n.name}") for n in scene.npcs
+                if not n.knows and not n.wants]
+        names = [n.name for n in scene.npcs]
+        if names and sight.told_later(scene.sets, names)[1]:
+            out.append(("told early", scene.id))
+    out += [("misread", s.id) for s in module.scenes.values()
+            if meet._MISREAD.search(" ".join(
+                [s.seen, *(k for n in s.npcs for k in n.knows)]))]
+    for page, m in met.items():
+        if not m.after or not m.people:
+            continue
+        who = _stems(m.people[0]["name"])
+        talk = next((n for n, s in enumerate(way) if any(
+            who & _stems(p.name) for p in s.npcs)), None)
+        named = _stems(f"{m.after} {m.after_line}")
+        fight = next((n for n, s in enumerate(way) if any(
+            named & _stems(f.name or f.ref) for f in s.foes)), None)
+        if talk is not None and fight is not None and talk < fight:
+            out.append(("before its fight", f"p{page}: {way[talk].id}"))
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("modules", nargs="*")
+    ap.add_argument("--arm", default="", help="v4 for what gist.py wrote. Default: module.json")
+    args = ap.parse_args()
+    names = args.modules or sorted(p.name for p in importer.MODULES.iterdir() if p.is_dir())
+    total: Counter[str] = Counter()
+    seen = 0
+    for name in names:
+        file = importer.MODULES / name / (
+            f"{args.arm}/module.view.json" if args.arm else "module.json")
+        if not file.exists():
+            continue
+        raw = json.loads(file.read_text())
+        kept = importer.MODULES / name / "v4" / "meets.jsonl"
+        met = {row["page"]: meet.Meeting(**row["met"]) for row in map(
+            json.loads, kept.read_text().splitlines())} if kept.exists() else {}
+        found = faults(module_mod.parse(raw, file), met)
+        seen += 1
+        total.update(kind for kind, _ in found)
+        print(f"{name}: {len(found)} fault(s)" + ("" if met else "  (no page reader's answers)"))
+        for kind, where in found:
+            print(f"    {kind:<17} {where}")
+    print(f"\n{seen} adventure(s), {sum(total.values())} fault(s)  "
+          + ", ".join(f"{k} {n}" for k, n in total.most_common()))
+    return 1 if total else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

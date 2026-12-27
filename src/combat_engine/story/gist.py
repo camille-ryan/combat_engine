@@ -376,10 +376,16 @@ def reader(role: llm.Role,
             # and take its weapons read as attackers one by one; the page as
             # a whole reads as talk. Wrong this way round, the fight waits
             # behind a choice. Wrong the other way, the party dies.
-            start = [] if out.stance == "talk" else [
+            start = [
                 b["name"] for b in who if attacks(b, body)
                 # The page says what sets them off, and it is being attacked.
                 and not _just_attacked(trigger(b["name"], body, plot=True))]
+            if start and out.stance == "talk":
+                # Somebody to talk with and a pack of wolves can share a page. #2353.
+                dumb = [f["name"] for f in side(start, body, out)
+                        if _SPEECHLESS & set(f["words"])]
+                start = [n for n in start
+                         if any(_stems(n) & _stems(d) for d in dumb)]
             if start and ask(NOW, "", body, _WHEN).get("page") == "about":
                 out.stance = "told"
                 return out
@@ -480,6 +486,9 @@ def _only_if(quote: str, body: str) -> bool:
     end = min((e for e in ends if e > 0), default=len(body))
     return bool(re.search(r"\bif\b", body[start:end], re.I))
 
+
+#: What nobody has a talk with, whatever the rest of its page is about.
+_SPEECHLESS = frozenset({"beast", "swarm", "ooze", "plant"})
 
 #: Doing this already, or waiting to. A page is mostly about its fight, so this
 #: is what comes back for somebody who has not been provoked yet, and a DM told

@@ -9,7 +9,8 @@ Starts from what `convert.py` built (`v3/`), asks about every page, and
 writes `v4/` beside it, so the two can be played against each other. Answers
 are kept in `v4/gists.jsonl` as they arrive: stop it and run it again to
 carry on. Delete that file to ask afresh. `v4/sights.jsonl` is the same for
-what the players are told on arriving (`story/sight.py`).
+what the players are told on arriving (`story/sight.py`), and `v4/meets.jsonl`
+for whom they talk with (`story/meet.py`).
 
 `--score` needs no model. It reads `modules/<id>/gist-key.json`, which says
 per page who attacks whatever the party does (`{"attacks": {"21": ["part of
@@ -30,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import heavy
-from combat_engine.story import gist, importer, intake, llm, propose, sight
+from combat_engine.story import gist, importer, intake, llm, meet, propose, sight
 from combat_engine.story import module as module_mod
 
 ARM = "v4"
@@ -142,12 +143,32 @@ def main() -> int:
                                  "gist": asdict(got)}) + "\n")
         return got
 
+    ask_meet = meet.reader(role)
+    met_at = into / "meets.jsonl"
+    met: dict[int, meet.Meeting] = {}
+    if met_at.exists():
+        met = {row["page"]: meet.Meeting(**row["met"]) for row in map(
+            json.loads, met_at.read_text().splitlines())}
+
+    def talk(page: int, body: str) -> meet.Meeting | None:
+        if page not in met:
+            heavy.card(args.url, f"gist.py {args.module}")
+            if (got := ask_meet(body)) is None:
+                return None
+            met[page] = got
+            with met_at.open("a") as fh:
+                fh.write(json.dumps({"page": page, "met": asdict(got)}) + "\n")
+        return met[page]
+
     started = time.monotonic()
     raw = gist.weave(old, text, read,
                      say=lambda line: print("  " + line, flush=True),
                      chapters=gist.chapters(json.loads(
                          (importer.MODULES / args.module / "outline.json")
                          .read_text())), sight=see)
+    raw = meet.fill(raw, lambda n: intake.page_text(args.module, n, n)
+                    if n in wanted else "", talk,
+                    say=lambda line: print("  " + line, flush=True))
     raw["_arm"] = ARM
     view = into / "module.view.json"
     module_mod.parse(raw, view)
