@@ -202423,6 +202423,416 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
              "and without the sentence are never even compared")
 
 
+def a_printed_rank_and_quest_are_read_off_the_page(out: Result) -> None:
+    """A stat block's heading has the rank, and a quest has its XP beside it. #2398."""
+    from combat_engine.story import printed
+
+    page = ("3 Marsh Rats (R) Level 1 Minion\nMarsh King (K) Level 3 Solo Brute\n"
+            "Marsh Guard Level 2 Soldier\nMarsh Guard Captain Level 4 Elite Soldier\n"
+            "The guard is level 9 at heart\nBog Hag Level 3 Elite Lurker\n"
+            "Bog Hag Level 3 Lurker\nOld Heath Crone Level 3 Elite Lurker\n")
+    for name, want in (("Marsh Rat", "minion"), ("Marsh King", "solo"),
+                       ("Marsh Guard", "standard"), ("Marsh Guard Captain", "elite"),
+                       ("Marsh Guard of Doom", "standard"), ("The Guard", ""), ("Crone", ""),
+                       ("Bog Hag", ""), ("Heron", "")):
+        got = printed.rank(name, page)
+        out.that(got == want, f"{name} is {want or 'left alone, the page being no help'}", got)
+    raw = {"scenes": [{"_pages": "3-3", "id": "s", "kind": "roleplay", "foes": [
+        {"name": "Marsh King", "rank": "elite"}, {"name": "Marsh Rat"}, {"name": "Heron"}]}]}
+    said: list[str] = []
+    printed.put_right(raw, lambda n: page if n == 3 else "", said.append)
+    out.that([f.get("rank") for f in raw["scenes"][0]["foes"]] == ["solo", "minion", None]
+             and len(said) == 2,
+             "a foe who came in as something else is put right, and it is said", str(said))
+    ways = (
+        ("Have any character who comes near the door make a Stealth check.", {"sneak": True}),
+        ("If the PCs avoid being noticed, they gain a surprise round.", {"sneak": True}),
+        ("The rats hide, so make Stealth checks against the characters' eyes as they near.", {}),
+        ("A rat near the door can make a Stealth check to hide.", {}),
+        ("Stealth +7 helps a character.", {}),
+        ("A character is surprised unless they have a passive Perception of 12 or higher.",
+         {"ambush": {"dc": 12, "passive": True}}),
+        ("A character with a passive Perception of 16 or lower is surprised.",
+         {"ambush": {"dc": 17, "passive": True}}),
+        ("Characters who fail a DC 21 Perception check are caught unaware.",
+         {"ambush": {"dc": 21}}),
+        ("A character finds the door with a DC 21 Perception check.", {}))
+    for line, want in ways:
+        out.that(printed.surprise(line) == want, f"surprise: {line}", str(printed.surprise(line)))
+    fights = [{"_pages": "1-1", "id": i, "name": "x", "kind": kind, **more}
+              for i, kind, more in (("a", "combat", {}), ("b", "roleplay", {}),
+                                    ("c", "combat", {"readiness": "asleep"}),
+                                    ("a-if", "combat", {}))]
+    printed.put_right({"scenes": fights}, lambda _n: ways[0][0], lambda _x: None)
+    for line, want in (
+            ("Illumination: Bright light (lanterns).", "bright"),
+            ("Illumination: Dimly lit. Water: The bright pool is deep.", "dim light"),
+            ("Illumination: None. Ceiling: 20 feet.", "darkness"),
+            ("Illumination: Dark ness, but for the statues.", "darkness"),
+            ("Illumination: The fires brightly light\nthe area; it is dim behind.", "bright"),
+            ("Illumination: Locations 3 and 5 are dark. The rest is lit.", ""),
+            ("Illumination: Dim light. A door.\nIllumination: Bright light.", ""),
+            ("The dark hall is dim.", "")):
+        out.that(printed.light(line) == want, f"light: {line}", printed.light(line))
+    dark = [{"id": f"d{n}", "name": "D", "kind": kind, "terrain": was} for n, (kind, was) in
+            enumerate((("combat", ["dim light", "ice"]), ("combat", ["darkness"]),
+                       ("combat", ["ice"]), ("roleplay", ["darkness"])))]
+    for text, want in (("Illumination: Bright light.", [["ice"], [], ["ice"], ["darkness"]]),
+                       ("Illumination: Dimly lit.", [["ice", "dim light"], ["dim light"],
+                                                     ["ice", "dim light"], ["darkness"]])):
+        mine = [{**d} for d in dark]
+        printed.put_right({"scenes": mine}, lambda _n, t=text: t, lambda _x: None)
+        out.that([sorted(d["terrain"]) for d in mine] == [sorted(w) for w in want],
+                 "a fight is as light as its page says, and the rest of its ground stays",
+                 str([d["terrain"] for d in mine]))
+    out.that([bool(f.get("sneak")) for f in fights] == [True, False, False, False],
+             "it goes on a fight that has nothing of the sort yet, and on nothing else",
+             str(fights))
+    text = ("QUEST: FIND THE BELL\n2nd-Level Major Quest (625 XP)\nBring it back.\n"
+            "Minor Quest: Save Tam 20 XP\nQuest XP: 1,250 XP (major quest) for it.\n"
+            "The quest was hard, and 300 XP went by.\n")
+    got = [(q.name, q.kind, q.xp, q.hook) for q in printed.quests(text, 5)]
+    out.that(got == [("FIND THE BELL", "major", 625, False), ("Save Tam", "minor", 100, False),
+                     ("", "major", 1250, False)],
+             "three ways a book prints a quest, and one hero's share made the party's", str(got))
+    hook = "Hook: The Bell\nTam wants it.\n"
+    out.that([q.hook for q in printed.quests(hook + "Quest XP: 500 XP")] == [True]
+             and [q.hook for q in printed.quests("Quest XP: 500 XP", before=hook)] == [True],
+             "a hook's quest is one way in of several, also from the page before", "")
+
+
+def a_scene_whose_heading_was_lost_still_has_a_name(out: Result) -> None:
+    """`story/titles.py`: half a sentence and "SETUP" are no names. #2353."""
+    from combat_engine.story import titles
+
+    good = ("Encounter 5: The Long Hall", "On the Road: Two Brigands", "A Night's Sleep",
+            "Talking at the Mill", "Interlude One: Home Again")
+    bad = ("SETUP", "Features of the Area", "I BEGIN", "Build-Up", "The old mill stands by the",
+           "As the adventure begins, the party finds", "Tam's boots lie atop the table in the",
+           "Dahn, they find the bell in the", "Worried that a gang is near Ford,", "* 14 *",
+           "Old Mill Road,")
+    out.that(not [n for n in good if titles.poor(n)], "a heading is a name",
+             str([n for n in good if titles.poor(n)]))
+    out.that(all(titles.poor(n) for n in bad), "a label and half a sentence are none",
+             str([n for n in bad if not titles.poor(n)]))
+    tidy = {"Z OLD MILL OF THE NORTH": "Old Mill of the North", "Chapter 1:Home": "Chapter 1: Home",
+            "The A1 Road": "The A1 Road", "A BELL": "A Bell", "XP and You": "XP and You"}
+    out.that({k: titles.tidy(k) for k in tidy} == tidy, "capitals and stray marks are put right",
+             str({k: titles.tidy(k) for k in tidy}))
+
+    def scene(kind: str, name: str, **more: Any) -> dict:
+        return {"id": f"s{len(asked)}", "kind": kind, "name": name, **more}
+    asked: list[tuple[dict, str]] = []
+    knows = {"knows": ["news"]}
+    for one, want in (
+            (("roleplay", "At the start, the party walks on to"), "How it begins"),
+            (("roleplay", "Long ago the party walked to the"), "Further on"),
+            (("roleplay", "The old mill stands by the"), "The old mill"),
+            (("roleplay", "SETUP", {"npcs": [{"name": "a stern guard", **knows}, {"name": "Orla"},
+                                             {"name": "Tam, Miller", **knows}]}), "Tam"),
+            (("combat", "SETUP", {"foes": [
+                {"name": "Wolf", "count": 3, "rank": "minion"},
+                {"name": "Tam, Miller", "count": 1, "rank": "elite"}]}), "Against Tam"),
+            (("combat", "SETUP", {"foes": [{"name": "Grey Wolf", "count": 3}]}),
+             "A fight: grey wolves"),
+            (("combat", "SETUP", {"foes": [{"name": "guardsman", "count": 1}]}),
+             "A fight: guardsman"),
+            (("combat", "Encounter 2: Wolves", {"foes": [{"name": "Wolf", "count": 1}]}),
+             "Encounter 2: Wolves")):
+        kind, name, *more = one
+        asked.append((scene(kind, name, **(more[0] if more else {})), want))
+    raw = {"start": "s0", "scenes": [s for s, _ in asked]}
+    titles.named(raw, lambda _x: None)
+    for s, want in asked:
+        out.that(s["name"] == want and not titles.poor(want),
+                 f"named by who or what is there: {want}", s["name"])
+
+
+def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
+    """Who the party meets, how a scene opens, and what the scanner misread. #2353.
+
+    The model is canned: which sentence it points at is its own affair, and what is made
+    of the answer is ours.
+    """
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import llm, meet, unscan
+
+    # The scanner.
+    with tempfile.TemporaryDirectory() as tmp, patch.object(unscan, "ENGLISH", Path(tmp) / "no"):
+        folder = Path(tmp) / "a" / "pages"
+        folder.mkdir(parents=True)
+        (folder / "0003.txt").write_text(
+            "Then Fenwick came home. " * 9 + "Tamsin met Tamsyn. " * 3
+            + "Orrin met Orrik. " * 6
+            + "See Hollow and Mallow. " * 9
+            + "Tamsen and Marrow left. ")
+        plain = ("the lantern was swinging in the window of the tower and a gray wolf came "
+                 "through the forest to the floor of the hall large weaving ")
+        (folder / "0001.txt").write_text(plain * 70)
+        bad = ("The lantern was swin8in8 in theforest. A 8ray wolf, lar8e as a door, ofthe "
+               "tower. Then Fenwlck and Tamsin came. Tamsyn, Tamsen "
+               "and Marrow left. Orrin met Orrik. The f loor of Kel8ar took 2d8 blows at 18 "
+               "feet, on page 8.")
+        (folder / "0002.txt").write_text(bad)
+        got = unscan.pages(Path(tmp), "a", 2, 2)[0]
+        for word in ("swinging", "the forest", "gray wolf", "large as", "of the", "The floor",
+                     "Fenwick"):
+            out.that(word in got, f"a misread word the books know is put right: {word}", got)
+        for word in ("Tamsin", "Tamsyn", "Tamsen", "Marrow", "Orrin met Orrik",
+                      "Kel8ar", "2d8", "18 feet", "page 8."):
+            out.that(word in got, f"what no book can vouch for stays as scanned: {word}", got)
+        out.that("Kel8ar" in unscan.odd(got, Path(tmp)) and "2d8" not in unscan.odd(
+            got, Path(tmp)), "and what is left is named, dice apart",
+            str(unscan.odd(got, Path(tmp))))
+        out.that((folder / "0002.txt").read_text() == bad, "the page itself isn't touched")
+        # Words the books have learnt from their own bad scans, and a sloping g.
+        words = Path(tmp) / "words"
+        words.write_text("lantern\nwithstand\nnumbers\n")
+        (folder / "0004.txt").write_text(
+            "We saw ofthe thing. " * 4 + "The bystand is by it with a stand. " * 70
+            + "A growling and glimmering reflects. " * 11 + "She was young, off work. " * 70)
+        unscan._shelf.cache_clear()
+        unscan._book.cache_clear()
+        with patch.object(unscan, "ENGLISH", words):
+            (folder / "0005.txt").write_text(
+                "swin8in8 lar8e 8ray\nWe came ofthe tower ofa king ofKeld, offwork. "
+                "A bystand can withstand an inForm youna 8rowlina wolf; it reflecls glimmerina.")
+            got = unscan.pages(Path(tmp), "a", 5, 5)[0]
+        unscan._shelf.cache_clear()
+        unscan._book.cache_clear()
+        for word in ("of the tower", "of a king", "of Keld", "off work", "bystand", "withstand",
+                     "inForm", "young", "growling", "reflects", "glimmering"):
+            out.that(word in got, f"run together, or a sloping g: {word}", got)
+
+    # One page at a time.
+    prompts: list[str] = []
+
+    def read(page: str, begun: bool = False, **says: Any) -> Any:
+        asked: list[str] = []
+        prompts.clear()
+
+        def canned(_role: Any, messages: list[dict], _schema: dict, **_k: Any) -> dict:
+            system = messages[0]["content"]
+            prompts.append(messages[1]["content"])
+            key = next(k for k in ("SEEN", "MEET", "FIRST", "TELLS", "NEED", "ERRAND",
+                                   "INTENT", "NOW") if getattr(meet, k) == system)
+            asked.append(key)
+            return {"SEEN": {"aloud": [], "way": 0}, "MEET": {"people": []},
+                    "FIRST": {"line": 0, "first": "nothing", "who": ""},
+                    "TELLS": {"facts": []}, "NEED": {"need": []}, "ERRAND": {"lines": []},
+                    "INTENT": {"wants": "help", "doing": "waiting", "hides": ""},
+                    "NOW": {"page": "now", "clue": ""}}[key] | says.get(key, {})
+
+        with patch.object(llm, "structured", canned):
+            met = meet.reader(llm.ROLES["dm"])(page, begun)
+        assert met is not None
+        return met, asked
+
+    def person(name: str, when: str = "there") -> dict[str, str]:
+        return {"name": name, "words": "talks", "when": when}
+
+    inn = ("As the adventure begins, the characters come up a wet road to an inn.\n\n"
+           "Read:\n\nYou see one lamp and an old woman beside it.\n\n"
+           "Orla says the well has been dry for a week.\n\n"
+           "If pressed, Orla admits that she sold the rope.\n\n"
+           "The adventurers then travel to the old mill.")
+    met, _ = read(inn, SEEN={"aloud": [3], "way": 1}, MEET={"people": [person("Orla")]},
+                  TELLS={"facts": [{"line": 4, "who": "Orla", "how": "tells"},
+                                   {"line": 5, "who": "Orla", "how": "keeps"},
+                                   {"line": 1, "who": "Orla", "how": "tells"},
+                                   {"line": 99, "who": "Orla", "how": "tells"}]},
+                  NEED={"need": [4]})
+    out.that(met.aloud == "You see one lamp and an old woman beside it.",
+             "what is read out is the page's own line", met.aloud)
+    out.that([x for _, x in met.tells] == ["Orla says the well has been dry for a week."],
+             "a person has the page's own facts, and a number off the page is nothing",
+             str(met.tells))
+    out.that(len(met.keeps) == 1 and met.need == met.tells, "a secret is kept apart",
+             str(met.keeps))
+
+    out.that(meet.sentences("12\nThe road is\nwet.") == ["The road is wet."],
+             "a page's number is no word of it", str(meet.sentences("12\nThe road is\nwet.")))
+    met, asked = read('"You are dead," said the king.\n\n"I am," said the shade.\n\n'
+                      '"Then go," said the king, and he wept.',
+                      MEET={"people": [person("the shade")]})
+    out.that(met.tale and not met.people and not asked,
+             "a page of talk that never names the party is a tale", f"{met.tale} {asked}")
+    met, asked = read('"You are dead," said the king.\n\n"I am," said the shade.\n\n'
+                      '"Then go," said the king, and the characters may speak now.',
+                      MEET={"people": [person("the king")]})
+    out.that(not met.tale and bool(asked), "and one that does name them isn't", str(asked))
+    story = ('"You know me," said the shade.\n\nThe king of the hill saw it and wept.')
+    met, asked = read(story, SEEN={"aloud": [1, 2], "way": 0},
+                      MEET={"people": [person("the shade")]}, NOW={"page": "about"})
+    out.that(not met.aloud and "NOW" in asked and not met.people,
+             "a tale about other people isn't read out as if the party stood in it",
+             f"{met.aloud!r} {met.people}")
+
+    hooks = ("The player characters are walking to Fenwick.\n\nThe baron wants war.\n\n"
+             "Hook: The Lost Teacher\n\n"
+             "The characters look for their old teacher Tam.\n\nQuest XP: 100 XP.\n\n"
+             "Hook: The Map\n\nA dealer pays them for a map.")
+    met, asked = read(hooks, SEEN={"aloud": [], "way": 1},
+                      MEET={"people": [person("Tam")]}, ERRAND={"lines": [2, 3, 4, 5]})
+    out.that(not met.people and met.errand == "The characters look for their old teacher Tam.",
+             "on a page of hooks nobody is met: one of them is why the party came",
+             f"{met.people} {met.errand!r}")
+    met, _ = read(hooks, begun=True, MEET={"people": [person("Tam")]})
+    out.that([p["name"] for p in met.people] == ["Tam"] and not met.errand,
+             "once play has begun, whoever has a hook to offer stands before the party",
+             f"{met.people} {met.errand!r}")
+    met, asked = read("Hook:\nThe Lost Teacher\n\nThe characters look for Tam.",
+                      ERRAND={"lines": [2]})
+    out.that("ERRAND" in asked, "a hook's title may be on the next line", str(asked))
+    read(hooks, SEEN={"aloud": [], "way": 1},
+         MEET={"people": [person("Tam")]}, ERRAND={"lines": [2, 3, 4, 5]})
+    out.that("baron" not in prompts[-1] and "teacher" in prompts[-1],
+             "and what the villain is after, printed above the hooks, isn't asked about",
+             prompts[-1])
+
+    met, asked = read(hooks.replace("Hook: The Map\n\nA dealer pays them for a map.", ""),
+                      MEET={"people": [person("Tam")]}, ERRAND={"lines": [4, 5]})
+    out.that(met.errand and not met.people, "one hook on a page is still a way to begin",
+             f"{met.errand!r} {asked}")
+    met, _ = read(inn.replace("The characters", "They"), SEEN={"aloud": [3], "way": 0},
+                  MEET={"people": [person("Orla")]},
+                  TELLS={"facts": [{"line": 6, "who": "Orla", "how": "tells"}]})
+    out.that(not met.tells, "what the party will do is no news of anybody's", str(met.tells))
+    met, _ = read(inn, MEET={"people": [person("Orla")]},
+                  INTENT={"wants": "", "doing": ""})
+    out.that(not met.people, "somebody with no news and no wish isn't put in a talk")
+
+    # The scenes.
+    told: list[bool] = []
+
+    def woven(*pages: tuple[str, str, Any], foes: Sequence[int] = (),
+              text: str = "HP 20; Initiative +3") -> dict[str, Any]:
+        told.clear()
+        scenes: list[dict[str, Any]] = []
+        for n, (name, sets, _met) in enumerate(pages, 1):
+            scenes.append({"id": f"s{n}", "kind": "combat" if n in foes else "roleplay",
+                           "name": name, "_pages": f"{n}-{n}", "sets": sets,
+                           "exits": [f"s{n + 1}"] if n < len(pages) else []}
+                          | ({"foes": [{"name": "wolf", "count": 2}]} if n in foes else {}))
+        return meet.fill({"scenes": scenes}, lambda _n: text,
+                         lambda n, _b, begun: told.append(begun) or pages[n - 1][2],
+                         say=lambda _x: None)
+
+    def meeting(**kw: Any) -> Any:
+        return meet.Meeting(**kw)
+
+    def walk(raw: dict[str, Any]) -> list[dict[str, Any]]:
+        by, at, way = {s["id"]: s for s in raw["scenes"]}, raw["start"], []
+        while at:
+            way.append(by[at])
+            at = (by[at]["exits"] or [""])[0]
+        return way
+
+    orla = [{"name": "Orla", "comes": "", "wants": "help", "looks": ""}]
+    news = [("Orla", "The well is dry.")]
+    long = "A long line about a place with a door, a lamp, and a wet floor to stand on."
+    raw = woven(("Background", "", meeting()),
+                ("The Inn", "The Inn", meeting(aloud=long, people=orla, tells=news,
+                                               after="wolves", after_line="After the wolves.")),
+                ("Wolves", "Wolves come.", meeting()), foes=(3,))
+    way = walk(raw)
+    out.that(raw["start"] == "s2" and [b["id"] for b in raw["_before"]] == ["s1"],
+             "play begins where something happens, and what is cut is listed",
+             f"{raw['start']} {raw['_before']}")
+    out.that(way[0]["sets"] == long, "a bare title gives way to what is read out", way[0]["sets"])
+    out.that([s["kind"] for s in way] == ["roleplay", "combat", "roleplay"]
+             and not way[0].get("npcs") and way[2]["npcs"][0]["knows"] == ["The well is dry."],
+             "a talk the page puts after a fight comes after it, with the news",
+             str([(s["id"], [n["name"] for n in s.get("npcs", ())]) for s in way]))
+
+    raw = woven(("The Road", long, meeting(aloud=long)),
+                ("The Shrine", long, meeting(people=orla, tells=news)),
+                ("Out", long, meeting(aloud=long)), foes=(2,))
+    way = walk(raw)
+    out.that([s["kind"] for s in way] == ["roleplay", "roleplay", "combat", "roleplay"]
+             and way[1]["npcs"][0]["name"] == "Orla",
+             "a fight that breaks into a talk has the talk before it",
+             str([s["id"] for s in way]))
+    raw = woven(("The Inn", long, meeting(aloud=long, people=orla, tells=news,
+                                          after="wolves", after_line="After the wolves.")),
+                ("Wolves", "Wolves come.", meeting(people=orla, tells=news)), foes=(2,))
+    out.that([s["kind"] for s in walk(raw)] == ["roleplay", "combat", "roleplay"],
+             "whoever waits past a fight isn't met before it, though its page names them",
+             str([s["id"] for s in walk(raw)]))
+    raw = woven(("The Road", long, meeting(aloud=long + " And a bell.", way="2 wolves (W) 3 grey "
+                                           "bears As the characters walk, it rains .")),
+                ("On", "Other words, and enough of them to stand by themselves on any page.",
+                 meeting(aloud=long)))
+    out.that(raw["scenes"][0]["sets"] == f"As you walk, it rains.\n\n{long} And a bell.",
+             "a text cut short gives way to all of it, and a list of foes is no part of it",
+             raw["scenes"][0]["sets"])
+    out.that(raw["scenes"][1]["sets"].startswith("Other words"), "other words stay",
+             raw["scenes"][1]["sets"])
+    out.that(meet._stems("the wolves") == meet._stems("Wolf"), "wolves are a wolf",
+             str(meet._stems("the wolves")))
+    raw = woven(("The Road", long, meeting(aloud=long)),
+                ("The Shrine", long, meeting(people=orla)), foes=(2,))
+    out.that(len(raw["scenes"]) == 2, "somebody in a fight with nothing to tell only fights",
+             str([s["id"] for s in raw["scenes"]]))
+
+    raw = woven(("The Road", "", meeting(way="The characters are walking to Fenwick.",
+                                         errand="The characters look for Tam.")),
+                ("On", long, meeting(aloud=long)))
+    out.that(raw["start"] == "s1" and raw["scenes"][0]["sets"]
+             == "You are walking to Fenwick.\n\nYou look for Tam.",
+             "the players are told how they come to be there, and why",
+             raw["scenes"][0]["sets"])
+    talk = ("The Table", long, meeting(aloud="You leave at dawn.", people=orla, tells=news))
+    raw = woven(("The Road", long, meeting(aloud=long)), talk, foes=(2,),
+                text="Orla tells of a banker.")
+    out.that([s["kind"] for s in walk(raw)] == ["roleplay", "roleplay"]
+             and walk(raw)[1]["npcs"][0]["name"] == "Orla" and "foes" not in walk(raw)[1],
+             "somebody only talked about, with no fight printed, isn't there to be fought",
+             str([(s["id"], s["kind"]) for s in walk(raw)]))
+    raw = woven(("The Road", long, meeting(aloud=long)), ("Encounter 3: The Table", *talk[1:]),
+                foes=(2,), text="Orla tells of a banker.")
+    out.that("combat" in [s["kind"] for s in walk(raw)],
+             "a scene the book calls an encounter stays a fight", str(walk(raw)))
+    woven(("The Road", long, meeting(aloud=long)), talk, ("On", long, meeting()))
+    out.that(told == [False, False, True], "play has begun once somebody has been met", str(told))
+    woven(("The Road", long, meeting(aloud=long)), talk, ("On", long, meeting()), foes=(1,))
+    out.that(told == [False, True, True], "or fought", str(told))
+    scenes = [{"id": i, "kind": "roleplay", "name": i, "_pages": f"{n}-{n}", "sets": long,
+               "exits": on} for n, (i, on) in enumerate(
+                   (("a", ["b"]), ("b", ["c"]), ("c", [])), 1)]
+    scenes[0]["affordances"] = [{"id": "go", "leads_to": "b"}]
+    raw = meet.fill({"scenes": scenes}, lambda _n: "a page",
+                    lambda n, _b, _g: meeting(tale=n == 2, aloud=long), say=lambda _x: None)
+    out.that(raw["scenes"][0]["affordances"][0]["leads_to"] == "c",
+             "a choice that led to a scene taken out leads to the one behind it", str(raw))
+    raw = woven(("How To Play", "How To Play.", meeting()))
+    out.that(len(raw["scenes"]) == 1, "and a book with nothing else keeps its bare title", "")
+    for text, first in (("The well is dry. You leave at dawn.", True),
+                        ("You leave at dawn. The well is dry.", False)):
+        way = walk(woven(("The Road", long, meeting(aloud=long)), talk, text=text))
+        out.that((len(way) == 3 and bool(way[1]["npcs"]) and not way[2].get("npcs")) is first,
+                 "what is read out is before the talk or after it, as on the page",
+                 str([(s["id"], s["sets"][:20]) for s in way]))
+    raw = woven(("The Road", long, meeting(aloud=long)), ("How To Play", "How To Play.", meeting()),
+                ("A Tale", long, meeting(tale=True)), ("On", long, meeting(aloud=long)))
+    out.that([s["id"] for s in walk(raw)] == ["s1", "s4"]
+             and {b["id"] for b in raw["_before"]} == {"s2", "s3"},
+             "a bare title and a tale about others aren't scenes, and both are listed",
+             str([s["id"] for s in walk(raw)]))
+    raw = woven(("Ways In", "The villain has a long plan and many words to say about it here.",
+                 meeting(errand="The characters look for Tam.")),
+                ("More Ways", long, meeting(errand="A dealer hires the characters.")),
+                ("On", long, meeting(aloud=long)))
+    out.that([s["id"] for s in walk(raw)] == ["s1", "s3"]
+             and raw["scenes"][0]["sets"] == "You look for Tam."
+             and [b["id"] for b in raw["_before"]] == ["s2"],
+             "one way to begin is told, and a second page of them isn't played",
+             str([(s["id"], s["sets"][:30]) for s in raw["scenes"]]))
+
+
 def an_encounters_gist_becomes_a_scene_the_builder_can_field(
     out: Result,
 ) -> None:
@@ -203301,7 +203711,10 @@ def an_imported_scene_never_shows_the_players_the_notes(
            f"{secret} As they get their bearings, the PCs find themselves by "
            "a dry well. If the heroes look down, they see a rope. Two men are "
            "hidden behind the well wall. A tall man called Ossin sweeps the "
-           "yard. The gate will fall shut at dusk behind the last of them.",
+           "yard. The gate will fall shut at dusk behind the last of them. "
+           "Have a large group of men appear from the lane. It could be a "
+           "raiding party on its way home. Try to create a tense scene as "
+           "they pass.",
         3: f"# The Ledger\n{secret}",
         4: f"# The Silence\n{secret}",
         5: f"# The Guards\n{secret} Two guards lean on their spears by the "
@@ -203314,7 +203727,10 @@ def an_imported_scene_never_shows_the_players_the_notes(
             "Two men are hidden behind the well wall.",
             "A tall man called Ossin sweeps the yard.",
             "The gate will fall shut at dusk behind the last of them.",
-            "A grey cat with one white ear sleeps on a barrel of salt."],
+            "A grey cat with one white ear sleeps on a barrel of salt.",
+            "Have a large group of men appear from the lane.",
+            "It could be a raiding party on its way home.",
+            "Try to create a tense scene as they pass."],
         3: [],
         5: ["Two guards lean on their spears by the door."],
     }
@@ -207349,6 +207765,18 @@ DRIVERS = {
     "found_after": (
         the_party_finds_the_letter_when_the_fight_is_won,
         "a letter or a map is found once the fight is won, and kept (#1964)",
+    ),
+    "scene_titles": (
+        a_scene_whose_heading_was_lost_still_has_a_name,
+        "an imported scene has a name a player can read, whatever the scan did to it (#2353)",
+    ),
+    "printed_shapes": (
+        a_printed_rank_and_quest_are_read_off_the_page,
+        "a foe's rank, a quest's XP and who may be surprised are read off the page (#2398, #2404)",
+    ),
+    "page_of_talk": (
+        a_page_of_talk_becomes_somebody_to_meet,
+        "a page with somebody on it becomes a talk, in its place, with the news (#2353)",
     ),
     "says_as_themselves": (
         everybody_speaks_for_themselves,

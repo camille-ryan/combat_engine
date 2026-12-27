@@ -284,6 +284,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from . import llm
 
+from . import unscan
 from .ground import ground
 from .importer import MODULES, kind_of
 from .intake import THIN
@@ -377,8 +378,7 @@ class Read:
 
 
 def page_text(module_id: str, n: int) -> str:
-    page = MODULES / module_id / "pages" / f"{n:04d}.txt"
-    return page.read_text(errors="replace") if page.exists() else ""
+    return "".join(unscan.pages(MODULES, module_id, n, n))
 
 
 def outline_pages(module_id: str) -> dict[int, str]:

@@ -4004,7 +4004,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         notes = {who: [sight.as_note(x, who) for x in lines]
                  for who, lines in later.items()}
         npcs = tuple(replace(n, knows=(*notes.get(n.name, ()), *n.knows)) for n in npcs)
-        to_tell = tuple((who, x) for who, lines in later.items() for x in lines)
+        to_tell = (*((who, x) for who, lines in later.items() for x in lines),
+                   *((str(who), str(x)) for who, x in raw.get("to_tell", ())
+                     if who in {n.name for n in npcs}))
     affordances = tuple(
         a for a in
         (_as_affordance(x, where, problems) for x in raw.get("affordances", ()))
