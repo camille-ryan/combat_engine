@@ -8,18 +8,20 @@ different answers, and there is a whole hero to show from the first click.
 
 from __future__ import annotations
 
+import dis
 import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import replace
 from functools import cache
+from itertools import pairwise
 from typing import Any
 
 from combat_engine import chargen
 from combat_engine.chargen import languages, themes
 from combat_engine.chargen.languages import SPOKEN
 from combat_engine.db import game, localisation
-from combat_engine.engine.components import Gear, Health, Skills
+from combat_engine.engine.components import Gear, Health, Powers, Skills
 from combat_engine.engine.dsl import REGISTRY, get
 from combat_engine.engine.query import defence, speed
 from combat_engine.engine.skills import SKILLS
@@ -374,6 +376,10 @@ def _does(ref: str, text: str) -> str:
     return " ".join(parts)
 
 
+#: A feat whose own words say that you get a power, and nothing else.
+_ONLY = re.compile(r"You (?:can (?:use|invoke)|gain|have)\b[^.]*\.", re.I)
+
+
 #: What a trait that borrows a power gives, in our words.
 _BORROWED = {"rt:r7-t4": "One more power you can use every turn, from your own class.",
              "rt:r6-t3": "A power from another class, once each fight."}
@@ -444,10 +450,70 @@ def _comes_with(item: str) -> list[str]:
     return [f"{item}p{n}" for n in range(1, 6)]
 
 
-def _usage(ref: str) -> str:
-    """How often, for a power. A theme's feature is always there."""
+#: `f3247` hands over three of these, picked when a fight starts.
+_WILD = "wild talent"
+
+#: A feature, a trait or a feat, and not the card of a power one of them hands over.
+_ALWAYS = re.compile(r"cf:[\w-]+?-f\d+(?:s\d+)?|rt:r\d+-t\d+|f\d+|x7_\w+")
+
+
+@cache
+def _cards() -> dict[str, tuple[str, ...]]:
+    """A feat and the cards printed under it: `f943` and `f943b`."""
+    found: dict[str, list[str]] = {}
+    for ref in REGISTRY:
+        if own := re.fullmatch(r"(f\d+)[b-z]\w*", ref):
+            found.setdefault(own[1], []).append(ref)
+    return {feat: tuple(sorted(own)) for feat, own in found.items()}
+
+
+def _hands_over(ref: str) -> Iterable[str]:
+    """The rows this one gives by name. Read off its own code, the only place that says
+    which of the powers a card mentions it gives, and which it changes or takes."""
     row = get(ref)
-    if row is None or (ref.startswith("x7_") and row.action is ActionType.NONE):
+    steps = list(dis.get_instructions(row.body)) if row is not None else []
+    each: tuple[str, ...] = ()
+    for step, after in pairwise(steps):
+        if after.opname == "GET_ITER":
+            # `for ref in ("p1", "p2"):`, and the name of the loop is what is given.
+            each = step.argval if isinstance(step.argval, tuple) else ()
+        elif step.argval == "grant_row":
+            named = after.argval if after.opname == "LOAD_CONST" else None
+            yield from (r for r in ([named] if named else each) if r in REGISTRY)
+
+
+@cache
+def feat_powers(feat: str) -> tuple[str, ...]:
+    """What a feat gives, without what it leaves the player to pick: that is asked. #2346."""
+    if feat == "f3247":
+        return tuple(sorted(r for r, row in REGISTRY.items() if row.cls == _WILD))
+    own = _cards().get(feat, ())
+    return tuple(dict.fromkeys([*own, *(p for r in (feat, *own) for p in _hands_over(r))]))
+
+
+@cache
+def _begins(cls: str, build: str, chassis: str) -> frozenset[str]:
+    """The powers a hero of this kind has before picking any, off a board."""
+    world, eid = fielded(chargen.Character(cls, 1, build=build, chassis=chassis, race="r7",
+                                           feats=["f44"]))
+    return frozenset(
+        r for r in world.need(eid, Powers).known
+        if r.startswith(("cf:", "p")) and (row := get(r)) is not None
+        and row.action is not ActionType.NONE
+        and (r.startswith("cf:") or not row.cls or not row.level))
+
+
+def _of_build(cls: str, build: str, chassis: str) -> list[str]:
+    """The powers one build brings and another build of its class doesn't. #2346."""
+    every = [_begins(cls, leg.name, chassis) for leg in chargen.BUILDS.get(cls, ())]
+    shared = frozenset.intersection(*every) if every else frozenset()
+    return sorted(_begins(cls, build, chassis) - shared)
+
+
+def _usage(ref: str) -> str:
+    """How often, for a power. A feature or a feat is always there."""
+    row = get(ref)
+    if row is None or (row.action is ActionType.NONE and _ALWAYS.fullmatch(ref)):
         return ""
     return str(row.usage)
 
@@ -519,6 +585,7 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         facts = (f"Fights with {ABILITIES[leg.primary.value]}, "
                  f"then {ABILITIES[leg.secondary.value]}.")
         text = _printed(f"cf:{cls}-{ref}")
+        more["powers"] = _powers(_of_build(cls, ref, sheet.chassis), wire)
     elif q.key == "race":
         label, (facts, text) = wire.power(ref), _race(ref)
         line = chargen.RACES[ref]
@@ -597,6 +664,10 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         label, text, suits = wire.power(ref), _printed(ref), ref in q.suits
         facts = hero_gear.teaches(ref)
         more["brief"] = facts or text.partition("Benefit")[2].lstrip(" :\n") or text
+        gives = feat_powers(ref)
+        more["powers"] = _powers(gives, wire)
+        if len(gives) == 1 and _ONLY.fullmatch(more["brief"].strip()):
+            more["brief"] = _does(gives[0], more["powers"][0].text) or more["brief"]
         more["leads"] = hero_gear.leads(ref, locked, fixer)
         on = hero_gear.after(ref, sheet.feats)
         more["follows"] = wire.power(on) if on else ""

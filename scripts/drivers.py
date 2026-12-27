@@ -166473,6 +166473,76 @@ def an_aspect_slows_what_starts_beside_it(out: Result) -> None:
     out.that(not beside and not away, "without the aspect, the same augment slows nobody")
 
 
+def a_card_shows_the_powers_it_gives(out: Result) -> None:
+    """A feat or a build shows each power it hands over, in full. #2346.
+
+    What it hands over is taken off a board, from a hero who has it. What the page shows
+    is read off the card. A feat that says to choose is left out: the pick is its own
+    question, with cards of its own.
+    """
+    from combat_engine import chargen
+    from combat_engine.api import dto, hero, hero_gear
+    from combat_engine.api.wire import Wire, names_enabled
+    from combat_engine.db import game
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.story import fielded
+
+    spec = {r["ref"]: r["spec"] or "" for r in game().execute("SELECT ref, spec FROM feat")}
+    picks = re.compile(r"\b(cho[os]s?e|select|of your choice|of your level or lower)|skill powers"
+                       r"|you can take a \S+ attack power", re.I)
+
+    def names(code: Any) -> set[str]:
+        inner = [names(c) for c in code.co_consts if hasattr(c, "co_names")]
+        return set(code.co_names).union(*inner)
+
+    def gains(cls: str, feat: str) -> set[str]:
+        world, eid = fielded(chargen.Character(cls, 10, race="r3", feats=[feat]))
+        return set(world.need(eid, Powers).known)
+
+    # Wider than what the card is worked out from: any feat that gives a row at all,
+    # whichever way it says so.
+    own = {m[1] for r in REGISTRY if (m := re.fullmatch(r"(f\d+)[b-z]\w*", r))}
+    giving = [f for f in hero_gear.feat_gates() if re.fullmatch(r"f\d+", f) and f in REGISTRY
+              and (f in own or "grant_row" in names(REGISTRY[f].body.__code__))]
+    bare, missing, counted = gains("fighter", "f44"), {}, 0
+    for feat in giving:
+        got = gains("fighter", feat) - bare - {feat}
+        if not got or picks.search(spec.get(feat, "")):
+            continue
+        counted += 1
+        if short := got - set(hero.feat_powers(feat)):
+            missing[feat] = sorted(short)
+    out.that(counted > 200 and not missing,
+             f"every power a feat hands over is on its card ({counted} feats)",
+             f"{counted} {dict(list(missing.items())[:8])}")
+    swaps = {f: set(hero.feat_powers(f)) & {"p1628", "p2339", "p8278"}
+             for f in ("f2127", "f2136", "f3668", "f1656")}
+    out.that(not any(swaps.values()), "and one it takes away is not", str(swaps))
+
+    def card(answers: dict[str, str], key: str, ref: str) -> dto.HeroOptionDTO | None:
+        made = hero.draft(2, 3, "", answers)
+        return next((o for step in made.steps for g in step.groups for s in g.slots
+                     if s.id.startswith(f"{key}:") for o in s.options if o.ref == ref), None)
+
+    wire = Wire(show_names=names_enabled())
+    feat = card({"class:0": "cleric"}, "feat", "f943")
+    out.that(feat is not None and [p.name for p in feat.powers] == [wire.power("f943b")]
+             and "Close burst 1" in feat.powers[0].text and "Hit" in feat.powers[0].text
+             and feat.powers[0].usage == "encounter",
+             "its card on the page has the power in full", str(feat and feat.powers)[:300])
+    out.that(feat is not None and "pushes" not in feat.brief and "push" in feat.brief,
+             "and the small card says what the power does", str(feat and feat.brief))
+    plain = card({"class:0": "cleric"}, "feat", "f44")
+    out.that(plain is None or not plain.powers, "a feat that gives no power shows none")
+    builds = {leg.name: card({"class:0": "swordmage"}, "build", leg.name)
+              for leg in chargen.BUILDS["swordmage"]}
+    shown = {k: [p.name for p in o.powers] for k, o in builds.items() if o is not None}
+    out.that(shown == {"assault": [wire.power("p3322")], "shielding": [wire.power("p3323")],
+                       "ensnarement": [wire.power("p5736")]},
+             "a build shows the power that only it has", str(shown))
+
+
 def the_hero_page_asks_for_languages(out: Result) -> None:
     """Each free language is asked for where it comes from, and the sheet says what is
     spoken for certain. #2176."""
@@ -209025,6 +209095,10 @@ DRIVERS = {
     "aspect_slows": (
         an_aspect_slows_what_starts_beside_it,
         "an aspect's lent augment slows an enemy that starts its turn close by (#2316)",
+    ),
+    "feat_cards": (
+        a_card_shows_the_powers_it_gives,
+        "a feat's or a build's card shows each power it gives, in full (#2346)",
     ),
     "tongues_asked": (
         the_hero_page_asks_for_languages,
