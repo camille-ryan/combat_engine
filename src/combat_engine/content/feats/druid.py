@@ -26,22 +26,10 @@ from combat_engine.engine import (
     When,
     power,
 )
-from combat_engine.engine.components import Initiative
 from combat_engine.engine.dsl import get
 from combat_engine.engine.events import InitiativeRolled
 from combat_engine.engine.query import allies, distance_between
 from combat_engine.engine.triggers import about_me
-
-
-def _rolled(c: Cast):  # noqa: ANN202
-    """How high an ally rolled. `Initiative.rolled` is the die plus its
-    modifiers -- the number the order was sorted on."""
-
-    def key(who: int) -> int:
-        init = c.world.get(who, Initiative)
-        return init.rolled if init is not None else 0
-
-    return key
 
 
 @power("f552", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -120,18 +108,15 @@ def f1019(c: Cast) -> None:
     not armed as a trait: `triggers.arm` subscribes from the registry and
     `Encounter.start` calls it *before* `_roll_initiative`, on purpose.
     Eighteen power rows already answer this event.
-
-    The lowest roller is the one who wants a second chance.
     """
     me = c.me
     near = [
         a for a in allies(c.world, me)
         if a != me and distance_between(c.world, me, a) <= 5
     ]
-    if not near:
-        return
-    slowest = min(near, key=_rolled(c))
-    c.reroll_initiative(on=slowest)
+    mate = c.whom(near, "who rolls initiative again", to="aid", optional=True)
+    if mate is not None:
+        c.reroll_initiative(on=mate)
 
 
 def _reverting(world, me: int, ev: Any) -> bool:  # noqa: ANN001

@@ -2388,8 +2388,9 @@ def i1263p1(c: Cast) -> None:
     if pet is None:
         return
     near = [f for f in c.enemies() if c.adjacent_to(pet, f)]
-    if near:
-        c.damage(f"{c.enhancement}d6", on=near[0])
+    foe = c.whom(near, "who else is hurt", to="harm", hp=round(3.5 * c.enhancement))
+    if foe is not None:
+        c.damage(f"{c.enhancement}d6", on=foe)
 
 
 @power(

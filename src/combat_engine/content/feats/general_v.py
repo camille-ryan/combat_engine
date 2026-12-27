@@ -1588,10 +1588,11 @@ def f3531(c: Cast) -> None:
         if ev.target != me:
             return
         ev.cancel()
+        near = {*c.within(1)}
         c.shift(1)
-        near = [x for x in c.within(1) if x != me]
-        if near:
-            c.flat(c.wis_mod, dtype=DamageType.COLD, on=near[0])
+        foe = c.whom((near | {*c.within(1)}) - {me}, "who is hurt", to="harm", hp=c.wis_mod)
+        if foe is not None:
+            c.flat(c.wis_mod, dtype=DamageType.COLD, on=foe)
 
     c.watch(ForcedMove, dodge, window=Window.BEFORE, once=True,
             until=When.SONT, on=me, label=f"{c.ref} dodge")
@@ -2112,9 +2113,9 @@ def f3552(c: Cast) -> None:
     Untyped, so it stacks with the shield's own bonus, which is what the
     card's silence about a type means."""
     c.bonus(AC, 2, on=c.me, until=When.SONT)
-    beside = c.within(1, side="team")
-    if beside:
-        c.bonus(AC, 2, on=beside[0], until=When.SONT)
+    mate = c.whom(c.within(1, side="ally"), "who shares the shield", to="guard")
+    if mate is not None:
+        c.bonus(AC, 2, on=mate, until=When.SONT)
 
 
 @power("f3553", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

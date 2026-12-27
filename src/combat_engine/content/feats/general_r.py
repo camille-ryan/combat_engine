@@ -923,8 +923,9 @@ def f3572(c: Cast) -> None:
     if not c.struck_by(ev, basic=True):
         return
     others = [e for e in c.within(2, side="enemy") if e != ev.actor]
-    if others:
-        c.flat(c.con_mod, dtype=DamageType.NECROTIC, on=others[0])
+    foe = c.whom(others, "who else is hurt", to="harm", hp=c.con_mod)
+    if foe is not None:
+        c.flat(c.con_mod, dtype=DamageType.NECROTIC, on=foe)
 
 
 @power("f3573", level=1, cls="", usage=ENCOUNTER, action=NONE,
@@ -1916,7 +1917,7 @@ def f3606(c: Cast) -> None:
     others = [e for e in c.within(1, side="enemy") if e != ev.actor]
     if not others or not c.expend_row("p12668"):
         return
-    c.basic(on=others[0])
+    c.basic(on=c.whom(others, "who to swing at next", to="swing"))
 
 
 def _retarget(ref: str, group: str, where: Any):  # noqa: ANN202
@@ -2777,10 +2778,11 @@ def f3637(c: Cast) -> None:
     if c.shrouds(on=ev.actor) < 2:
         return
     others = [e for e in c.within(5, side="enemy") if e != ev.actor]
-    if not others or not c.may("move the shrouds"):
+    foe = c.whom(others, "who takes the shrouds", to="mark", optional=True)
+    if foe is None:
         return
-    c.shroud(on=others[0])
-    c.shroud(on=others[0])
+    c.shroud(on=foe)
+    c.shroud(on=foe)
 
 
 @power("f3638", level=1, cls="", usage=ENCOUNTER, action=NONE,

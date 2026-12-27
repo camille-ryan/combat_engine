@@ -35,7 +35,6 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.query import distance_between
 
 from ._spirit import beside_spirit, friends, spirit_present, spirit_square
 
@@ -208,9 +207,9 @@ def p9754(c: Cast) -> None:
         "damage", c.roll("1d10"), on=mate, until=When.EOT, once=True,
         kind="untyped", when=lambda ctx: bool(ctx.get("charge")),
     )
-    foes = c.enemies()
-    if foes:
-        victim = min(foes, key=lambda f: distance_between(c.world, mate, f))
+    victim = c.whom(c.chargeable(mate), "who to charge", to="swing", by=mate, who=mate,
+                    optional=True)
+    if victim is not None:
         c.charge_at(victim, who=mate)
 
 

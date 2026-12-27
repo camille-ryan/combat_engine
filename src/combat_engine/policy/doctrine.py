@@ -801,6 +801,13 @@ def _picked(world: Any, actor: int, options: list[Any], what: Any) -> Any:
                     for ref in T.swings(world, actor)), default=0.0)
 
     who = [o for o in options if isinstance(o, int)]
+    if what.to in ("aid", "guard"):
+        who = [e for e in who if not _is_down(world, e)] or who
+    elif what.to != "heal":
+        # "One creature" may be a friend, and is not while a foe will do.
+        who = [e for e in who if e in enemies(world, actor)] or who
+    elif len(who) < len(options) and not any(map(missing, who)):
+        return options[-1]
     return max(who, key=worth) if who else options[0]
 
 

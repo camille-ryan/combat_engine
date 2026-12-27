@@ -160888,6 +160888,14 @@ def the_player_picks_whom(out: Result) -> None:
     frail = max(pals, key=lambda e: T.risked(w, e, 1))
     out.that(c.whom(pals, "who", to="guard") == frail, "cover: the friend with most to lose")
 
+    for eid in pals:
+        hp[eid].hp = hp[eid].max_hp
+    out.that(c.whom(pals, "who", to="heal", optional=True) is None,
+             "no healing surge is spent on friends who miss nothing")
+    w.need(foes[1], Position).square = (9, 7)
+    out.that(foes[1] in c.chargeable() and foes[2] not in c.chargeable(),
+             "one beside you can't be charged, and one a run away can")
+
     # -- the rows ----------------------------------------------------------
     def hurt(w: Any, mark: int) -> list[int]:
         return [e.target for e in w.bus.log[mark:] if isinstance(e, DamageApplied)]

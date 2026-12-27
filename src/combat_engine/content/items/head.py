@@ -515,11 +515,10 @@ def i838x1(c: Cast) -> None:
        on=Trigger(InitiativeRolled, lambda world, me, ev: ev.actor == me,
                   "initiative is rolled"))
 def i838p1(c: Cast) -> None:
-    """Swapping with the ally who rolled worst is the only reading of
-    "willing" the board can offer."""
-    allies = c.allies()
-    if allies:
-        c.swap_initiative(min(allies, key=lambda a: c.distance(a)))
+    mate = c.whom([a for a in c.allies() if c.can_see(a)], "who to swap initiative with",
+                  to="aid")
+    if mate is not None:
+        c.swap_initiative(mate)
 
 
 # -- level 5 ----------------------------------------------------------------
@@ -901,11 +900,14 @@ def i2177p1(c: Cast) -> None:
     """The advantage is granted to the ally, not to the wearer, which is
     what `to=` is for."""
     allies = [a for a in c.within(5, side="ally") if c.can_see(a)]
-    for ally in allies:
-        foes = [f for f in c.enemies() if c.adjacent_to(f, ally)]
-        if foes:
-            c.grants_advantage(on=foes[0], to=ally, until=When.EONT)
-            return
+    beside = {a: [f for f in c.enemies() if c.adjacent_to(f, a)] for a in allies}
+    ally = c.whom([a for a, foes in beside.items() if foes], "who gains combat advantage",
+                  to="aid")
+    if ally is None:
+        return
+    foe = c.whom(beside[ally], "who grants it", to="swing", by=ally)
+    if foe is not None:
+        c.grants_advantage(on=foe, to=ally, until=When.EONT)
 
 
 @power("i481p1", level=7, cls=ITEM, usage=ENCOUNTER, action=MINOR,

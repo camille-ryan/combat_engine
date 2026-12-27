@@ -274,13 +274,12 @@ def _fire_or_fear(world, me: int, ev: Any) -> bool:  # noqa: ANN001
        trigger="you hit with a bard fire or fear attack",
        on=Trigger(Hit, _fire_or_fear, "you hit with fire or fear"))
 def f2298(c: Cast) -> None:
-    """"One ally who can see you" is one ally, so the first visible one
-    takes it rather than the whole party. The tier steps are out of
-    scope."""
+    """The tier steps are out of scope."""
     me = c.me
     near = [a for a in allies(c.world, me) if a != me and c.can_see(a)]
-    if near:
-        c.temp_hp(1 + c.cha_mod, on=near[0])
+    mate = c.whom(near, "who gains temporary hit points", to="guard")
+    if mate is not None:
+        c.temp_hp(1 + c.cha_mod, on=mate)
 
 
 # -- the longsword pair ----------------------------------------------------

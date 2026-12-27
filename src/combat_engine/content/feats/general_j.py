@@ -1022,8 +1022,8 @@ def f1503(c: Cast) -> None:
     me = c.me
     near = [w for w in (me, *allies(c.world, me))
             if distance_between(c.world, me, w) <= 5]
-    who = max(near, key=c.missing)
-    if c.may("spend a healing surge", who=who):
+    who = c.whom(near, "who may spend a healing surge", to="heal", optional=True)
+    if who is not None:
         c.surge(on=who)
 
 
@@ -1124,9 +1124,9 @@ def f1532(c: Cast) -> None:
             return
         space = burst({ev.from_}, 1) | burst({ev.to}, 1)
         near = [a for a in c.in_squares(space, side="ally") if a != me]
-        if not near:
+        friend = c.whom(near, "who gains temporary hit points and may shift", to="guard")
+        if friend is None:
             return
-        friend = max(near, key=c.missing)
         c.temp_hp(c.int_mod, on=friend)
         c.shift(1, who=friend)
 
@@ -1177,9 +1177,9 @@ def f1537(c: Cast) -> None:
     turn rather than the caster's."""
     me = c.me
     near = [a for a in allies(c.world, me) if a != me and c.adjacent(to=a)]
-    if not near:
+    friend = c.whom(near, "who regains hit points", to="heal")
+    if friend is None:
         return
-    friend = max(near, key=c.missing)
     c.heal(c.cha_mod, on=friend)
     foes = list(c.trigger.targets)
     if foes:

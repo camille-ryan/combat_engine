@@ -1613,9 +1613,11 @@ def f3109(c: Cast) -> None:
     declared -- declaring only the attack roll would look finished and
     be two thirds wrong."""
     c.save(on=c.me)
-    near = _near_allies(c, 5)
-    if near:
-        c.save(on=near[0])
+    held = [a for a in _near_allies(c, 5)
+            if any(e.when is When.SAVE_ENDS for e in c.world.effects.of(a))]
+    mate = c.whom(held, "who makes a saving throw", to="aid", optional=True)
+    if mate is not None:
+        c.save(on=mate)
 
 
 # -- the psionic racial batch -----------------------------------------------

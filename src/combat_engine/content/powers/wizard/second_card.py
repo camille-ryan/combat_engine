@@ -294,8 +294,9 @@ def p13988b(c: Cast) -> None:
         for sq in sorted(spread(stands.squares, 1) - stands.squares)
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     ]
-    if beside:
-        place(c.world, twin, beside[0])
+    to = c.choose(beside, f"{c.ref}: where it appears")
+    if to is not None:
+        place(c.world, twin, to)
     if c.strike(on=victim, from_=twin):
         c.flat(5 + c.int_mod, dtype=DamageType.PSYCHIC, on=victim)
         c.dazed(on=victim, until=When.EOTNT)

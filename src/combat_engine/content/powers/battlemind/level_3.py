@@ -311,9 +311,7 @@ def p13042(c: Cast) -> None:
         return
     others = [e for e in c.enemies() if e != victim]
     if spent == 2:
-        run = set(c.world.reachable_paths(c.me, c.speed_of()))
-        near = [e for e in others if run & spread(query.squares(c.world, e), 1)]
-        prey = c.whom(near, "who to charge", to="swing")
+        prey = c.whom([e for e in c.chargeable() if e != victim], "who to charge", to="swing")
         if prey is not None:
             c.charge_at(prey)
         return

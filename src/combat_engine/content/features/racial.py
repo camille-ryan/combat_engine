@@ -1026,7 +1026,8 @@ def rt_r24_t0(c: Cast) -> None:
         # Offered through the variant the dispatcher already shows for this
         # row -- it carries `on=Trigger(Dropped, ...)`, so `Trigger._ask`
         # lists the substitutions beside "take it" and "decline".
-        c.instead_of("swing", lambda: c.basic(on=near[0]))
+        c.instead_of("swing", lambda: c.basic(
+            on=c.whom(near, "who to swing at", to="swing")))
 
 
 @power("rt:r24-t2", level=0, cls="", usage=AT_WILL,

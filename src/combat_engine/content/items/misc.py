@@ -1790,13 +1790,11 @@ def _bloodied_req(world: World, eid: int) -> bool:
        on=Trigger(Hit, both(by_me, by_melee),
                   "you hit an enemy with a melee attack"))
 def i3395p1(c: Cast) -> None:
-    """"A random creature adjacent to you" is taken as the first adjacent
-    one, so a replay is reproducible; the surge is conditional on the
-    swing landing, as printed."""
+    """The surge is conditional on the swing landing, as printed."""
     near = c.within(1)
     if not near:
         return
-    if c.basic(on=near[0]) and c.landed:
+    if c.basic(on=c.world.rng.choice(near)) and c.landed:
         c.surge(on=c.me)
 
 

@@ -1965,20 +1965,20 @@ def f1762b(c: Cast) -> None:
     def if_it_moves(ev: Any) -> None:
         if ev.actor != victim:
             return
-        near = _near_allies(c, 5)
-        if near:
-            c.shift(1, who=near[0])
+        mate = c.whom(_near_allies(c, 5), "who may shift", to="guard", optional=True)
+        if mate is not None:
+            c.shift(1, who=mate)
 
     def if_it_attacks(ev: Any) -> None:
         if ev.attacker != victim:
             return
-        near = _near_allies(c, 5)
-        if not near:
+        mate = c.whom(_near_allies(c, 5), "who strikes back better", to="aid")
+        if mate is None:
             return
         aimed = lambda ctx: ctx.get("target") == victim  # noqa: E731
-        c.bonus("attack", 2, on=near[0], until=When.EONT, kind="power",
+        c.bonus("attack", 2, on=mate, until=When.EONT, kind="power",
                 when=aimed)
-        c.bonus("damage", 2, on=near[0], until=When.EONT, kind="power",
+        c.bonus("damage", 2, on=mate, until=When.EONT, kind="power",
                 when=aimed)
 
     c.watch(Moved, if_it_moves, on=c.me, until=When.EONT, once=True)

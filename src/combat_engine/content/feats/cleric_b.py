@@ -412,16 +412,14 @@ def f1553(c: Cast) -> None:
        on=Trigger(PowerUsed, _i_used(FORTUNE), "you use p1589"))
 def f1526(c: Cast) -> None:
     """The same pair of bonuses `p1589` lays on the cleric, mirrored on
-    one ally: untyped, attack spent by the first roll, save standing.
-    Which ally is a choice the scorer cannot weigh, so the nearest one
-    is taken."""
+    one ally: untyped, attack spent by the first roll, save standing."""
     near = [
         a for a in allies(c.world, c.me)
         if distance_between(c.world, c.me, a) <= 5
     ]
-    if not near:
+    who = c.whom(near, "who shares the bonus", to="aid")
+    if who is None:
         return
-    who = min(near, key=lambda a: distance_between(c.world, c.me, a))
     c.bonus("attack", 1, on=who, until=When.EONT, once=True)
     c.bonus("save", 1, on=who, until=When.EONT)
 
