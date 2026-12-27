@@ -4064,6 +4064,8 @@ class Character:
     #: its options yet -- the advisor, and a hand-built character. That
     #: keeps the old answer exactly.
     line_options: tuple[str, ...] = ()
+    #: The languages picked, as `story.Sheet.languages` has them. No fight reads it.
+    languages: tuple[str, ...] = ()
 
     @property
     def chosen(self) -> Build:
