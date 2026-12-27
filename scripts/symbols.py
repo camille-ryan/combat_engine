@@ -1688,7 +1688,7 @@ READERS: dict[str, list[str]] = {
         # actions done with your hands read it -- `actions._disabling`
         # and `actions._touching`. #1597.
         "hand_squares",
-        "moved_this_action", "moving_as", "on_the_ground",
+        "moved_this_action", "moving_as", "openings_drawn", "on_the_ground",
         # **A question about a ROW, not a creature**, and it sits here
         # because the thing it is about is movement: "does using this
         # power let its user move". Read off the row's body as an `ast`

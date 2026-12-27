@@ -16558,7 +16558,7 @@ class Cast:
         the door is not"*. Threaded through `dsl.use` to `dsl.usable`.
         """
         from .components import Movement, Powers
-        from .dsl import basic_options, use
+        from .dsl import basic_options, get, use
 
         # `who` charges instead of the caster -- "three of its allies can
         # charge one creature of its choice". `c.grant_attack` hands over
@@ -16598,9 +16598,11 @@ class Cast:
                         runner, "choose", offered, "which attack to make"
                     )
             with self._noting(runner, ref, victim):
+                row = get(ref)
+                burst = row is not None and row.reach_of(0).kind.startswith("close")
                 return use(
-                    self.world, runner, ref, targets=[victim], spend=False,
-                    charge=True, granted_by=self.me, granted_via=self.ref,
+                    self.world, runner, ref, targets=None if burst else [victim],
+                    spend=False, charge=True, granted_by=self.me, granted_via=self.ref,
                     ignoring=ignoring,
                 )
         finally:

@@ -72825,6 +72825,221 @@ def a_row_that_stands_in_for_a_basic_on_its_own_card(out: Result) -> None:
              f"{plain}")
 
 
+def a_charge_offers_what_its_cards_allow(out: Result) -> None:
+    """"When charging, you can use this power in place of a melee basic attack." #2382.
+
+    Every row whose card says so is found by its words, declares it, is offered at the end
+    of a charge and is what is swung there. The rest are the clauses hung on that line.
+    """
+    import re
+    import sqlite3
+    from unittest.mock import patch
+
+    from combat_engine.db import GAME
+    from combat_engine.engine import AC, REF, Cast, actions, dsl
+    from combat_engine.engine.components import (
+        Budget,
+        Health,
+        Mods,
+        Movement,
+        Position,
+        Powers,
+        Stats,
+    )
+    from combat_engine.engine.events import AttackDeclared, AttackRolled, PowerUsed
+    from combat_engine.engine.grid import distance, spread
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.resolve import AttackResult
+    from combat_engine.engine.types import Ability, Relation
+    from combat_engine.policy import install
+    from combat_engine.policy.doctrine import doctrine_features
+
+    says = re.compile(
+        r"can use this (?:power|attack)[^.]*in place of a (?:melee )?basic attack[^.]*charg"
+        r"|charg[^.]*can use this (?:power|attack)[^.]*in place of a (?:melee )?basic attack",
+        re.I)
+    #: Its card holds two rows, and the attack is the second.
+    halves = {"p10842": "p10842b"}
+    book = sqlite3.connect(GAME)
+    cards = {halves.get(ref, ref) for table in ("power", "monster_power")
+             for ref, spec in book.execute(f"SELECT ref, spec FROM {table}")
+             if spec and says.search(spec.replace("\n", " ")) and dsl.get(ref) is not None}
+    out.that(len(cards) >= 54, "THE CONTROL: the words are found on the cards", str(len(cards)))
+    silent = sorted(r for r in cards if "charge" not in must(dsl.get(r), r).instead_of_basic)
+    out.that(not silent, "**every row whose card allows it on a charge declares it**", str(silent))
+
+    def stood(ref: str, far: int = 4, **how: Any) -> tuple[World, int, int]:
+        """The auditor's board for a row, with its first foe `far` squares down the line."""
+        world, me, _ = _board(ref, 1, **how)
+        foe, here = sorted(enemies(world, me))[0], world.need(me, Position).square
+        # Nobody beside it, which is when anybody would charge.
+        for i, other in enumerate(f for f in sorted(enemies(world, me)) if f != foe):
+            place(world, other, (world.grid.width - 2 - 2 * i, 0))
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            place(world, foe, (here[0] + dx * far, here[1] + dy * far))
+            if any(a.ref == "mba" or a.ref == ref for a in charges(world, me, foe)):
+                break
+        return world, me, foe
+
+    def charges(world: World, me: int, foe: int) -> list[Any]:
+        world.turn = me
+        world.need(me, Budget).refresh()
+        return [a for a in actions.legal(world, must(world.encounter, "a fight"), me)
+                if a.kind == "charge" and a.targets == (foe,)]
+
+    def run(world: World, me: int, foe: int, ref: str) -> list[Any]:
+        """Charge with it, and what was announced on the way."""
+        act = next((a for a in charges(world, me, foe) if a.ref == ref), None)
+        mark = len(world.bus.log)
+        if act is not None:
+            actions.perform(world, must(world.encounter, "a fight"), me, act)
+        return world.bus.log[mark:]
+
+    missing, unswung = [], []
+    for ref in sorted(cards):
+        world, me, foe = stood(ref, pose=ref in halves.values())
+        if ref not in {a.ref for a in charges(world, me, foe)}:
+            missing.append(ref)
+        elif not any(isinstance(e, PowerUsed) and e.actor == me and e.power == ref
+                     for e in run(world, me, foe, ref)):
+            unswung.append(ref)
+    out.that(not missing, "**each is offered at the end of a charge**", str(missing))
+    out.that(not unswung, "**and is what is swung there**", str(unswung))
+
+    # -- a longer run, while raging ----------------------------------------
+    seen = {}
+    for raging in (False, True):
+        world, me, foe = stood("p4818")
+        reach = world.need(me, Movement).speed
+        if raging:
+            Cast(world=world, me=me, ref="drivers:charge").stance(label="drivers rage")
+        here, seen[raging] = world.need(me, Position).square, set()
+        for far in range(3, reach + 6):
+            for dx in (1, -1):
+                at = (here[0] + dx * far, here[1])
+                if world.grid.inside(at) and not world.grid.bodies(at):
+                    place(world, foe, at)
+                    seen[raging] |= {(a.ref, far) for a in charges(world, me, foe)}
+    far_of = {(rage, ref): max((d for r, d in got if r == ref), default=0)
+              for rage, got in seen.items() for ref in ("mba", "p4818")}
+    out.that(far_of[False, "p4818"] == far_of[False, "mba"] > 0,
+             "THE CONTROL: out of a rage p4818 charges as far as the plain swing", str(far_of))
+    out.that(far_of[True, "p4818"] == far_of[True, "mba"] + 2,
+             "**raging, it charges two squares further**", str(far_of))
+
+    # -- what the run in pays ----------------------------------------------
+    def past(ref: str, swing: str, build: str = "", drawn: bool = True) -> tuple[Any, Any, int]:
+        """A charge with `swing` on `ref`'s board, past a foe who may swing back."""
+        world, me, foe = stood(ref)
+        if build:
+            Cast(world=world, me=me, ref="drivers:charge").set_build(build)
+        here, there = world.need(me, Position).square, world.need(foe, Position).square
+        for i, other in enumerate(f for f in sorted(enemies(world, me)) if f != foe):
+            dx, dy = there[0] - here[0], there[1] - here[1]
+            beside = (here[0] - (dx > 0) + (dx < 0), here[1] - (dy > 0) + (dy < 0))
+            if drawn and not i:
+                place(world, other, beside)
+        world.need(me, Health).hp = world.need(me, Health).max_hp = 500
+        install(world, must(world.encounter, "a fight"), {})
+        flat: list[int] = []
+        real = Cast.damage
+
+        def spy(self: Cast, dice: Any = "", plus: int = 0, *a: Any, **how: Any) -> Any:
+            if self.ref == swing:
+                flat.append(plus)
+            return real(self, dice, plus, *a, **how)
+
+        with patch.object(Cast, "damage", spy):
+            log = run(world, me, foe, swing)
+        rolls = [e for e in log if isinstance(e, AttackRolled)]
+        mine = next((e for e in rolls if e.power == swing and e.attacker == me), None)
+        theirs = next((e for e in rolls if e.target == me and e.opportunity), None)
+        return mine, theirs, flat[0] if flat else 0
+
+    for ref, build, more in (("p2893", "", 4), ("p4940", "thaneborn", -1), ("p4940", "", 0)):
+        _, guarded, _ = past(ref, ref, build)
+        _, plain, _ = past(ref, "mba", build)
+        if more < 0:
+            more = stood(ref)[0].need(stood(ref)[1], Stats).mod(Ability.CHA)
+        out.that(guarded is not None and plain is not None
+                 and guarded.defence - plain.defence == more,
+                 f"**{ref} {build or 'alone'}: {more} AC against what the run provokes**",
+                 f"{guarded and guarded.defence} against {plain and plain.defence}")
+    world, me, foe = stood("p2893")
+    held = len(world.need(me, Mods).items)
+    run(world, me, foe, "p2893")
+    out.that(not [m for m in world.need(me, Mods).items[held:] if m.label == "p2893"],
+             "and it is gone when the charge is over")
+    drew, _, _ = past("p4940", "p4940")
+    free, _, _ = past("p4940", "p4940", drawn=False)
+    out.that(drew is not None and free is not None and drew.bonus - free.bonus == 2,
+             "**p4940 gains 2 to the roll for the one opportunity attack it drew**",
+             f"{drew and drew.bonus} against {free and free.bonus}")
+    keen, _, _ = past("p3952", "p3952", "ensnarement", drawn=False)
+    dull, _, _ = past("p3952", "p3952", "assault", drawn=False)
+    out.that(keen is not None and dull is not None and keen.bonus - dull.bonus == 1,
+             "**p3952 charges at +2 for one aegis, and +1 for another**",
+             f"{keen and keen.bonus} against {dull and dull.bonus}")
+    sly, _, _ = past("p10753", "p10753", "trickster", drawn=False)
+    bold, _, _ = past("p10753", "p10753", "brawny", drawn=False)
+    out.that(sly is not None and bold is not None and (sly.vs, bold.vs) == (REF, AC),
+             "**p10753 may go for Reflex on a charge, for one build**",
+             f"{sly and sly.vs} and {bold and bold.vs}")
+
+    # -- a bonus for every square run ----------------------------------------
+    world, me, foe = stood("p11562")
+    ran = len(must(next((a for a in charges(world, me, foe) if a.ref == "p11562"), None),
+                   "a charge").path)
+    with patch.object(Cast, "strike", lambda self, **how: AttackResult(hit=True)):
+        _, _, flat = past("p11562", "p11562", drawn=False)
+    base = world.need(me, Stats).mod(Ability.STR)
+    out.that(ran >= 2 and flat == base + ran, "**p11562 adds the squares it ran to its damage**",
+             f"{flat}: {base} and {ran} squares")
+
+    # -- a burst stays a burst, and the run can spoil a swing ----------------
+    world, me, foe = stood("p10505")
+    there = world.need(foe, Position).square
+    act = next(a for a in charges(world, me, foe) if a.ref == "p10505")
+    dest, others = must(act.dest, "a square"), [f for f in enemies(world, me) if f != foe]
+    near = next(sq for sq in spread({dest}, 1) if sq != dest and sq not in act.path
+                and sq != there and distance(sq, world.need(me, Position).square) > 1)
+    place(world, others[0], near)
+    hit = {e.target for e in run(world, me, foe, "p10505") if isinstance(e, AttackDeclared)}
+    out.that({foe, others[0]} <= hit, "**p10505 takes in everybody round the end of the run**",
+             str(hit))
+    world, me, foe = stood("m4995a2")
+    act = next(a for a in charges(world, me, foe) if a.ref == "m4995a2")
+    for seer in list(world.relations.targets(Relation.HIDDEN_FROM, me)):
+        world.relations.clear(Relation.HIDDEN_FROM, me, seer, "seen on the run")
+    mark = len(world.bus.log)
+    actions.perform(world, must(world.encounter, "a fight"), me, act)
+    used = [e.power for e in world.bus.log[mark:] if isinstance(e, PowerUsed) and e.actor == me]
+    out.that(used[:1] == [world.need(me, Powers).basic],
+             "**seen on the way in, m4995a2 swings its plain attack and loses nothing**", str(used))
+
+    # -- the swing an aegis gives ---------------------------------------------
+    for ref in ("p1729", "m1110a1", "m4593a1"):
+        world, me, foe = stood(ref)
+        here = world.need(me, Position).square
+        place(world, foe, (here[0] + 1, here[1]))
+        out.that(ref in dsl.basic_options(world, me, "aegis")
+                 and ref not in dsl.basic_options(world, me, "opportunity")
+                 and ref not in dsl.basic_options(world, me, ""),
+                 f"**{ref} is offered for an aegis too, and for no other swing**")
+
+    # -- and the AI weighs a daily on a charge as it does anywhere ------------
+    world, me, foe = stood("p14414")
+    world.fights_left = 4
+    for who, health in list(world.each(Health)):    # a fight in hand, with nobody hurt
+        health.hp = 1 if who in enemies(world, me) else health.max_hp
+    asked = {a.ref: doctrine_features(world, must(world.encounter, "a fight"), me, a)
+             for a in charges(world, me, foe)}
+    out.that(asked["p14414"].get("reserve_cost", 0) > 0 and not asked["mba"].get("reserve_cost"),
+             "**a daily on a charge is priced as one, and the plain swing is free**",
+             str({r: f.get("reserve_cost") for r, f in asked.items()}))
+
+
 def run_only_bar(out: Result) -> None:
     """`c.no_run` stops the run and leaves the walk, which `c.no_walk` could
     not (#670).
@@ -206499,6 +206714,10 @@ DRIVERS = {
     "stands_in_on_a_charge": (
         a_row_that_stands_in_for_a_basic_on_its_own_card,
         "a row that stands in for a basic attack on its own card (#677)",
+    ),
+    "swings_on_a_charge": (
+        a_charge_offers_what_its_cards_allow,
+        "every card usable in place of a basic attack on a charge is offered on one (#2382)",
     ),
     "reroll_dice": (
         dice_rerolled_where_the_card_prints_no_threshold,

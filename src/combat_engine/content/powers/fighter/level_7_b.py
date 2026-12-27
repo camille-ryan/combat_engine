@@ -225,10 +225,10 @@ def p10504(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p10505(c: Cast) -> None:
-    """The Special line -- swinging this instead of a basic attack when
-    charging -- has no header field; see the report."""
+    """On a charge it is still a burst, round the square the run ends in."""
     if not c.can_see():
         return
     if c.strike():

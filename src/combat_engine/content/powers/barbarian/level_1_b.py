@@ -105,11 +105,9 @@ def _felled(c: Cast, ev: Any) -> bool:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p14414(c: Cast) -> None:
-    """The Special line -- using this in place of a melee basic attack while
-    charging -- has no header field; see the report. It is not `charges=True`,
-    which is for a row whose own Effect is the run."""
     if c.strike():
         c.damage(c.w(4), c.str_mod)
     else:

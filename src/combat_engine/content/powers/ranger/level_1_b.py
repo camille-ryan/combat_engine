@@ -161,10 +161,9 @@ def p10591(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p10592(c: Cast) -> None:
-    """The Special line -- usable in place of a melee basic when charging --
-    is a property of the charge action, not of this body."""
     if c.strike():
         c.damage(c.w(1), c.str_mod + c.wis_mod)
 

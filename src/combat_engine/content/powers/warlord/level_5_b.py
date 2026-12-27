@@ -270,12 +270,9 @@ def p10925(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p10926(c: Cast) -> None:
-    """The Special line is a note about how the row may be *used* -- in place
-    of a melee basic attack when charging -- not a row whose Effect is a
-    charge, so no `charges=True`.
-    """
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:

@@ -680,11 +680,12 @@ def p13806(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_wielding("w3611"),
     requires_text="must use a short sword",
+    instead_of_basic="charge",
 )
 def p15911(c: Cast) -> None:
     """"If you have jumped, fallen, or flown this turn" has nothing to ask --
     none of the three is kept -- so the conditional combat advantage is
-    dropped. The charge clause is a substitution rule, not an effect."""
+    dropped."""
     if c.strike():
         c.damage(c.w(), c.dex_mod)
 

@@ -378,12 +378,14 @@ def p10752(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_light_blade,
     requires_text="needs a light blade",
+    instead_of_basic="charge",
 )
 def p10753(c: Cast) -> None:
-    """The knock down is an Effect line, so a miss gets it too. The Special
-    line -- usable in place of a melee basic when charging -- has no header
-    field to go in."""
-    landed = bool(c.strike())
+    """The knock down is an Effect line, so a miss gets it too. The build's rider is
+    a choice, and only on a charge."""
+    dodge = c.charge and c.build("trickster") and c.choose(
+        [REF, AC], "which defence to attack") is REF
+    landed = bool(c.attack(c.dex_, REF) if dodge else c.strike())
     c.prone()
     if landed:
         c.damage(c.w(2), c.dex_mod)

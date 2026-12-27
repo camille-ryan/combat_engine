@@ -108,6 +108,7 @@ def p5036(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
     requires=in_beast_form,
     requires_text=BEAST_FORM,
+    instead_of_basic="charge",
 )
 def p5037(c: Cast) -> None:
     """"The next creature that attacks it" is as wide as the relation goes in

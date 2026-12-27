@@ -274,11 +274,12 @@ def p10511(c: Cast) -> None:
     attack=Attack(STR, vs=FORT, plus=6),
     requires=has_shield,
     requires_text="needs a shield",
+    instead_of_basic="charge",
 )
 def p12197(c: Cast) -> None:
     """The printed Target narrows to a creature that is prone, against
     blocking terrain, or beside an ally, which the header cannot hold; see
-    the report. The Special line about charging is the same gap.
+    the report.
     """
     victim = c.target
     if victim is None:

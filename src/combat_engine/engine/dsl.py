@@ -1997,7 +1997,15 @@ class Power:
     #: distinction: a row swung *in place of* a basic attack is not one, so
     #: it must not pick up a basic-attack modifier. Only `basic_options`
     #: reads it, which is the offer and nothing else.
-    instead_of_basic: str = ""
+    #:
+    #: **Several windows are a tuple.** Four cards name the charge and the swing their
+    #: aegis gives, which is the window `"aegis"`, and no other. #2382.
+    instead_of_basic: str | tuple[str, ...] = ""
+    #: What the card adds to a charge made with this row, as `(world, who) -> number`:
+    #: squares to the run, and AC against the opportunity attacks it draws. Both are asked
+    #: before the row's body runs, which is why they are here. #2382.
+    charge_run: Callable[[World, int], int] | None = None
+    charge_ac: Callable[[World, int], int] | None = None
     #: **Which augment spends the two declarations above hold for.** `()` is
     #: every form, which is the great majority.
     #:
@@ -3135,7 +3143,9 @@ def power(
     charges: bool = False,
     thrown_by_hand: bool = False,
     basic: str = "",
-    instead_of_basic: str = "",
+    instead_of_basic: str | tuple[str, ...] = "",
+    charge_run: Callable[[World, int], int] | None = None,
+    charge_ac: Callable[[World, int], int] | None = None,
     #: Which augment spends the two above hold for. See `Power.basic_at`:
     #: all nine rows printing either line are augmentable, so leaving this
     #: off is a declaration about every form. #1298.
@@ -3450,6 +3460,8 @@ def power(
         thrown_by_hand=thrown_by_hand,
         basic=basic,
             instead_of_basic=instead_of_basic,
+            charge_run=charge_run,
+            charge_ac=charge_ac,
             basic_at=tuple(basic_at),
             reads_parity=reads_parity,
             requires_alt=requires_alt,
@@ -4980,8 +4992,9 @@ def basic_options(world: World, actor: int, window: str, own: str = "") -> list[
         for ref in known.all
         if (row := get(ref)) is not None
         and row.instead_of_basic
-        and row.instead_of_basic in (window, "*")
-        and not (window == "ranged" and row.instead_of_basic == "*")
+        and (window in (says := (row.instead_of_basic,) if isinstance(
+            row.instead_of_basic, str) else row.instead_of_basic)
+             or ("*" in says and window != "ranged"))
         and basic_form(world, actor, row) is not None
     ]
     for ref in dict.fromkeys(
@@ -4998,8 +5011,12 @@ def basic_options(world: World, actor: int, window: str, own: str = "") -> list[
         # EXISTS, and a body handing the use back runs after the swing is
         # chosen. `spent_ok` waives the usage limits alone, so everything
         # else on that list still refuses. `c.as_basic(spent=True)`.
+        #
+        # **And a charge has its target already, at the far end of the run.** Asked for
+        # somebody in reach, it was offered only to a creature with a foe beside it. #2382.
         if p is None or not usable(
             world, actor, p, spent_ok=ref in known.instead_when_spent,
+            aimed=window == "charge",
         )[0]:
             continue
         (free if p.usage is Usage.AT_WILL else costly).append(ref)

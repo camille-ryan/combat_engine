@@ -428,6 +428,7 @@ def p2620(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=FORT),
+    instead_of_basic="charge",
 )
 def p7400(c: Cast) -> None:
     if c.strike():
