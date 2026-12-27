@@ -25536,6 +25536,8 @@ def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
     from combat_engine.engine.query import conjurable_weapons
     from combat_engine.story import Party, maker, run, save
 
+    # One page asks for two things at one level.
+    also = {("x7_854", 5): [("language", "x7_854")]}
     # Read off the pages: what each asks for, by level, and how many there are to pick.
     asks: dict[str, dict[int, tuple[str, str, int | None]]] = {
         "x7_849": {1: ("opens", "x7_849f0", None)},
@@ -25588,7 +25590,7 @@ def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
                 sheet.grow(maker.level_up(sheet, picks(theme, last, seen), seed=3))
                 by_level[sheet.level], seen[:] = list(seen), []
             got = {n: [(k, kind) for k, kind, _, _ in qs] for n, qs in by_level.items() if qs}
-            if got != {n: [q[:2]] for n, q in want.items()} or any(
+            if got != {n: [q[:2], *also.get((theme, n), [])] for n, q in want.items()} or any(
                     n_of is not None and len(by_level[n][0][2]) != n_of
                     for n, (_, _, n_of) in want.items()):
                 wrong.append((theme, last, got))
@@ -145415,7 +145417,7 @@ def who_lived_fights_on(out: Result) -> None:
 def only_who_has_the_language_is_told(out: Result) -> None:
     """A hero knows languages, and words in one are told to who has it. #2176."""
     import copy
-    from dataclasses import asdict
+    from dataclasses import asdict, replace
     from pathlib import Path
 
     from combat_engine.chargen import languages
@@ -145470,6 +145472,56 @@ def only_who_has_the_language_is_told(out: Result) -> None:
              and asked[0][-1] not in asked[1]
              and set(made_one.speaks) == {"common", asked[0][-1], asked[1][-1]},
              "a player picks their own, and never the same one twice", f"{asked}")
+    # -- a new level ------------------------------------------------------------
+    def rise(sheet: Any, want: str) -> list[tuple[str, list[str]]]:
+        """One level, taking feat or theme things as they come and that language."""
+        seen: list[tuple[str, list[str]]] = []
+
+        def answer(question: Any) -> int:
+            refs = [o.ref for o in question.options]
+            if question.key == "feat" and "f150" in refs:
+                return refs.index("f150")
+            if question.key != "language":
+                return question.default
+            seen.append((question.kind, refs))
+            return refs.index(want) if want in refs else question.default
+
+        sheet.grow(maker.level_up(sheet, answer, seed=1))
+        return seen
+
+    clever = maker.interview(maker.take_default, cls="wizard", race="r5", seed=1)
+    clever.languages = ["born:giant"]
+    was, asked_at = clever.speaks, {}
+    while clever.level < 6 and "f150" not in clever.feats:
+        said_now = rise(clever, "abyssal")
+        asked_at[clever.level] = said_now
+    three = asked_at.pop(clever.level)
+    out.that([k for k, _ in three] == ["f150"] * 3 and not any(asked_at.values())
+             and {"giant", "abyssal"} <= set(clever.speaks) and len(clever.speaks) == 5
+             and clever.languages[0] == "born:giant" and len(clever.languages) == 4,
+             "a feat taken at a new level asks for its languages, and for no other",
+             f"{was} {asked_at} {three} {clever.languages}")
+    out.that(not rise(clever, "elven") and len(clever.languages) == 4,
+             "and never again", f"{clever.languages}")
+    gone = replace(clever, feats=[f for f in clever.feats if f != "f150"])
+    gone.grow(maker.level_up(gone, maker.take_default, seed=1))
+    out.that("f150" in gone.feats or gone.languages == ["born:giant"],
+             "and a feat traded away leaves none behind", f"{gone.languages}")
+    kin = maker.interview(maker.take_default, cls="fighter", race="r5", seed=1)
+    kin.languages = []
+    out.that(not rise(kin, "elven") and kin.languages == [] and len(kin.speaks) == 2,
+             "a hero saved before languages is not asked for their ancestry's", "")
+    owing = maker.interview(maker.take_default, cls="wizard", race="r5", seed=1)
+    owing.languages = ["born:giant"]
+    owing.owed = owing.choosable()
+    owing.languages = ["born:giant", "f150:elven"]
+    out.that(owing.before.languages == ["born:giant"],
+             "a level still to be chosen for takes its languages back", "")
+    # Settling an owed level writes the hero down from the request.
+    owing.grow(owing.character)
+    out.that(owing.languages == ["born:giant", "f150:elven"],
+             "and settling one keeps what was picked", f"{owing.languages}")
+
     free = next(s for s in dealt if s.languages)
     kept = save._sheet(copy.deepcopy(asdict(free)))
     old = asdict(free)

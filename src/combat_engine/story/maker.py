@@ -267,14 +267,28 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
 
 
 def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
-                  theme: str, level: int) -> list[str]:
-    """The languages a page leaves to the player. The usual ones are the dealer's. #2176."""
-    dealt = languages.deal(key, race, feats, theme, level)
+                  theme: str, level: int, have: Iterable[str] | None = None) -> list[str]:
+    """The languages a page leaves to the player. The usual ones are the dealer's. #2176.
+
+    At a new level `have` is what was picked before, and only what is new is asked: a
+    hero from before there were languages keeps their ancestry's usual ones.
+    """
+    dealt = languages.deal(key, race, feats, theme, level) if have is None else []
     known, slots = languages.given(race, feats, theme, level)
-    out = []
+    out, left = [], list(have or ())
     for slot in slots:
         offer = languages.offers(slot, known)
+        # With every language known there is nothing to ask, and an old pick stays.
+        if mine := next((p for p in left if p.partition(":")[0] == slot[0]
+                         and (not offer or p.partition(":")[2] in offer)), ""):
+            left.remove(mine)
+            known.append(mine.partition(":")[2])
+            out.append(mine)
+            continue
         if not offer:
+            continue
+        if have is not None and slot[0] == "born":
+            known.append(offer[0])
             continue
         options = [Option(ref=w) for w in offer]
         usual = next((d.partition(":")[2] for d in dealt
@@ -1021,4 +1035,6 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
         records.add(f"option:{ref}:{took}")
     records |= drawn(records)
     up = train(chargen.replace(up, choices_pinned=tuple(records)), answer, seed=seed)
-    return chargen.replace(up, choices_pinned=tuple(sorted(up.choices_pinned)))
+    return chargen.replace(
+        up, choices_pinned=tuple(sorted(up.choices_pinned)), languages=tuple(ask_languages(
+            answer, "", up.race, up.feats, up.theme, up.level, sheet.languages)))

@@ -655,7 +655,7 @@ class Sheet:
         """What `grow` writes, as it stands."""
         return {"level": self.level, "feats": list(self.feats), "powers": list(self.powers),
                 "skills": list(self.skills), "rises": list(self.rises),
-                "choices": list(self.choices)}
+                "choices": list(self.choices), "languages": list(self.languages)}
 
     def grow(self, up: chargen.Character) -> None:
         """Write down a new level: everything one can change. #1951.
@@ -668,6 +668,7 @@ class Sheet:
         self.feats, self.powers = list(up.feats), list(up.powers)
         self.skills, self.rises = list(up.skills), list(up.rises)
         self.choices = list(up.choices_pinned)
+        self.languages = list(up.languages)
         if was is None:
             return
         from combat_engine.engine.components import Health
@@ -710,6 +711,7 @@ class Sheet:
             arms=tuple(self.arms),
             race_up=self.race_up,
             rises=tuple(self.rises),
+            languages=tuple(self.languages),
             # **Handed back, or `spawn` deals a fresh one.** This is the
             # read half of #1156: the field exists so the board stops
             # dealing its own off the fight's seed, and it only stops if
