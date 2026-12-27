@@ -75,6 +75,7 @@ from combat_engine.engine.types import (
     Condition,
     DamageType,
     Defense,
+    Keyword,
     Relation,
     Team,
 )
@@ -697,6 +698,10 @@ HOME = ((4, 6), (5, 6))
 CHARGE_ROOM = 4
 
 
+#: How often `scrub` looks. Bounded, for a pair that would lay each other for ever.
+SWEEPS = 5
+
+
 def scrub(w: Any, me: int, foe: int) -> None:
     """Put a measuring board back the way `board` left it.
 
@@ -713,14 +718,19 @@ def scrub(w: Any, me: int, foe: int) -> None:
 
     `Effects.end` is the right tool rather than clearing `live` by hand: it
     runs the effect's `on_end` and drops its bus subscriptions, so nothing is
-    left watching. Running `on_end` on a board kept for measuring is harmless.
+    left watching. An `on_end` may lay something new, so it looks more than once.
     """
     from combat_engine.engine.movement import place
 
     kept = w.get(me, _Unspent)
     ears = kept.listening if kept is not None else ()
-    for eff in list(w.effects.live.values()):
-        if eff.id not in ears and {eff.owner, eff.source, eff.clock} & {me, foe}:
+    # Ending one can lay another. #2311.
+    for _ in range(SWEEPS):
+        left = [eff for eff in w.effects.live.values() if eff.id not in ears
+                and {eff.owner, eff.source, eff.clock} & {me, foe}]
+        if not left:
+            break
+        for eff in left:
             w.effects.end(eff, "measured")
     _switch_on(w, me, foe)
     for who in (me, foe):
@@ -1140,6 +1150,50 @@ def stance_gain(world: Any, eid: int, ref: str, blow: str = "",
         held.items = kept
     store[key] = max(0.0, gain)
     return store[key]
+
+
+def shut_out(world: Any, eid: int, ref: str) -> bool:
+    """Is this row closed to the creature by the shape it is in, or is not in? #2293."""
+    from combat_engine.engine.dsl import get, keywords_of
+
+    known, p = world.get(eid, Powers), get(ref)
+    if known is None or p is None or p.action is ActionType.NONE:
+        return False
+    mine = keywords_of(world, eid, p)
+    if known.required_keywords - mine and ref not in known.sustainable:
+        return True
+    return (Keyword.BEAST_FORM in mine and p.requires is not None
+            and not p.requires(world, eid))
+
+
+def open_after(world: Any, eid: int, ref: str) -> frozenset[str]:
+    """The rows open to the creature once it has changed shape with `ref`. #2293.
+
+    Changing back is read off the cards: all but what asks for the shape. Taking one is
+    tried on the scratch board, since a row may ask for another shape than this.
+    """
+    from combat_engine.engine.dsl import get, keywords_of
+
+    known = world.get(eid, Powers)
+    if known is None:
+        return frozenset()
+    rows = [r for r in swings(world, eid) if get(r) is not None]
+    if known.required_keywords:
+        return frozenset(r for r in rows if get(r).requires is None
+                         or Keyword.BEAST_FORM not in keywords_of(world, eid, get(r)))
+    store = memo(world, STANCES)
+    key = (eid, "opens", ref)
+    got = store.get(key)
+    if got is None:
+        got, made = frozenset(), _bench(world, eid)
+        if made is not None:
+            w, me, foe = made
+            _afresh(w, me, foe)
+            _expect(w, me, ref, foe)
+            got = frozenset(r for r in rows if not shut_out(w, me, r))
+            _afresh(w, me, foe)
+        store[key] = got
+    return got
 
 
 #: What `row_damage`'s 0.0 actually means, as six distinct answers. #326.
