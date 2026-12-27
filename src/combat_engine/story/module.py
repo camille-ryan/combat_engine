@@ -466,6 +466,13 @@ class FoeSpec:
     #: On a line of allies: the earlier fight they were in. Only as many as
     #: lived through it are here, and none if it was never fought. #2017.
     lived: str = ""
+    #: On a line of allies: here only if this has happened, and not if that has. Each
+    #: is a flag or an earlier scene. #2017.
+    comes_if: str = ""
+    unless: str = ""
+    #: On a line of allies: healing surges the page prints for one. They then fall
+    #: like a hero, and lie there until helped, where others die at 0. #2017.
+    surges: int = 0
     #: Cards this line also has, by **ref**. #985.
     #:
     #: DMG2's theme step 4 adds powers to a stat block, and this is the
@@ -2696,6 +2703,9 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         worth=bool(raw.get("worth", True)),
         per_hero=bool(raw.get("per_hero", False)),
         lived=str(raw.get("lived", "")).strip(),
+        comes_if=str(raw.get("comes_if", "")).strip(),
+        unless=str(raw.get("unless", "")).strip(),
+        surges=whole("surges"),
         powers=cards("powers"), spent=cards("spent"),
         when=_as_when(raw, where, problems),
         needs=_as_needs(raw.get("needs"), where, problems),
@@ -3823,6 +3833,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 "here from the start, and nobody waits for one who waits")
     if any(f.lived for f in foes):
         problems.append(f"{where}: lived is for allies, not foes")
+    if any(f.comes_if or f.unless or f.surges for f in foes):
+        problems.append(f"{where}: comes_if, unless and surges are for allies, not foes")
     if foes and all(f.when for f in foes):
         problems.append(
             f"{where}: every foe waits on `when`, so the fight never starts")
@@ -4578,6 +4590,12 @@ def parse(raw: dict, path: Path) -> Module:
                     f"scene {scene.id!r}: {a.id!r} puts up flag {a.flag!r}, "
                     "which 'flags' does not declare")
         off = scene.ambush.unless if scene.ambush else ""
+        for ally in scene.allies:
+            for what in filter(None, (ally.comes_if, ally.unless)):
+                if what == scene.id or (what not in flags and what not in scenes):
+                    problems.append(
+                        f"scene {scene.id!r}: {ally.name!r} waits on {what!r}, which is "
+                        "neither a flag nor another scene")
         if off and off not in flags and off not in scenes:
             problems.append(
                 f"scene {scene.id!r}: its ambush is off for {off!r}, which is "

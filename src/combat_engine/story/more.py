@@ -288,6 +288,10 @@ EXTRAS = (
     Extra("ally", "No more of them than there are heroes, and only those who lived through "
           "an earlier fight.",
           {"count": 6, "per_hero": True, "lived": "guard-room"}),
+    Extra("ally", "Only if something has happened, or not if it has: a flag that a choice "
+          "raises, or an earlier scene. `surges` are the healing surges the page prints, "
+          "for one who falls like a hero does.",
+          {"comes_if": "guard-room", "unless": "cellar", "surges": 9}),
     Extra("trap", "It acts from the first round, and leaves the scene's own foes alone.",
           {"awake": True, "spares_foes": True}),
     # -- talking and trying ------------------------------------------------

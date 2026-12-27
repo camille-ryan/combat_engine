@@ -145404,6 +145404,106 @@ def who_lived_fights_on(out: Result) -> None:
              refused({**GUARD, **WAS, "name": "x"})[-120:])
 
 
+def a_friend_comes_along_if_the_party_took_them(out: Result) -> None:
+    """`comes_if`, `unless` and `surges` on a line of allies. #2017.
+
+    One page has a dwarf who offers his help after a talk, and then goes with the party
+    from fight to fight. It prints nine healing surges for him.
+    """
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import Dropped
+    from combat_engine.engine.query import alive
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, save
+    from combat_engine.story.quits import Part
+
+    PAL = {"count": 1, "worth": False, "name": "the friend", "level": 3,
+           "rank": "standard", "role": "soldier"}
+
+    def book(pal: dict[str, Any], foes: int = 2, **foe: Any) -> Any:
+        def fight(ident: str, one: dict[str, Any], exits: list[str]) -> dict[str, Any]:
+            return {"id": ident, "kind": "combat", "name": ident, "exits": exits,
+                    "xp": 600, "allies": [one], "foes": [
+                        {"count": foes, "role": "brute", "rank": "standard", **foe}]}
+        return mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 4, "start": "talk",
+             "flags": {"took": 0, "sent": 0}, "scenes": [
+                 {"id": "talk", "kind": "roleplay", "name": "T", "exits": ["first"]},
+                 fight("first", pal, ["last"]),
+                 fight("last", {**pal, "lived": "first"}, [])]}, Path("<driver>"))
+
+    def there(pal: dict[str, Any], flags: tuple[str, ...] = (),
+              visited: tuple[str, ...] = ()) -> int:
+        built = book({**PAL, **pal})
+        campaign = run.begin(built, seed=3)
+        campaign.scene, campaign.visited = "first", list(visited)
+        campaign.flags.update(dict.fromkeys(flags, 1))
+        campaign = save.from_dict(save.to_dict(campaign))
+        return len(run.step(campaign, built, record=False).allies)
+
+    got = [there({}), there({"comes_if": "took"}), there({"comes_if": "took"}, ("took",)),
+           there({"comes_if": "talk"}), there({"comes_if": "talk"}, (), ("talk",)),
+           there({"unless": "sent"}), there({"unless": "sent"}, ("sent",)),
+           there({"comes_if": "took", "unless": "sent"}, ("took", "sent"))]
+    out.that(got == [1, 0, 1, 0, 1, 1, 0, 0],
+             "one who was taken along is there, and one who wasn't, or was sent away, "
+             "is not", f"{got}")
+
+    def played(surges: int, seed: int) -> tuple[bool, bool, int, int]:
+        """Did they drop, are they counted dead, and are they in the next fight."""
+        built = book({**PAL, "hp": 9, **({"surges": surges} if surges else {})},
+                     3, level=3)
+        campaign = run.begin(built, seed=seed)
+        campaign.scene = "first"
+        seen: dict[str, Any] = {}
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if not seen:
+                w = self.world
+                pal = next(e for e, p in w.each(Part) if p.name == "the friend")
+                seen.update(world=w, pal=pal, fell=False, had=w.need(pal, Health).surges)
+                w.bus.on(Dropped, lambda ev: seen.__setitem__(
+                    "fell", seen["fell"] or ev.actor == pal))
+            return was(self, *a, **k)
+        with patch.object(Encounter, "start", begun):
+            made = run.step(campaign, built, record=False)
+        if made.outcome != "won":
+            return False, False, 0, seen["had"]
+        dead = not alive(seen["world"], seen["pal"])
+        after = run.step(campaign, built, record=False)
+        return (seen["fell"], dead, len(after.allies), seen["had"])
+
+    tough = [r for r in (played(9, n) for n in range(1, 13)) if r[0]]
+    frail = [r for r in (played(0, n) for n in range(1, 13)) if r[0]]
+    out.that(len(frail) > 1 and all(dead and not then for _, dead, then, _ in frail),
+             "CONTROL: any other ally who drops is dead, and isn't in the next fight",
+             f"{frail}")
+    out.that(len(tough) > 1 and any(not dead for _, dead, *_ in tough)
+             and all(then == (not dead) for _, dead, then, _ in tough)
+             and all(had == 9 for *_, had in tough),
+             "one the page gives surges to can drop, live, and be there in the next",
+             f"(dropped, dead, in the next, surges) {tough}")
+
+    def refused(pal: dict[str, Any], **foe: Any) -> str:
+        try:
+            book({**PAL, **pal}, **foe)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    out.that(all("waits on" in refused(p) for p in (
+                 {"comes_if": "nothing"}, {"unless": "nothing"}, {"comes_if": "first"}))
+             and all("not foes" in refused({}, **f) for f in (
+                 {"comes_if": "took"}, {"unless": "sent"}, {"surges": 2}))
+             and not refused({"comes_if": "took", "unless": "sent", "surges": 9}),
+             "it has to be a flag or another scene, and none of it is for foes", "")
+
+
 def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
     """`Scene` had `foes` and nothing on the other side. #961.
 
@@ -202319,6 +202419,10 @@ DRIVERS = {
     "aid": (
         a_friend_who_helps_and_does_not_fight,
         "somebody who does not fight helps a hero to a second wind (#2017)",
+    ),
+    "comes_along": (
+        a_friend_comes_along_if_the_party_took_them,
+        "somebody the party took along is there from fight to fight (#2017)",
     ),
     "lived_through": (
         who_lived_fights_on,
