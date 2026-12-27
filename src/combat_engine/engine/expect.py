@@ -628,7 +628,11 @@ class _Mean:
     def roll(self, expr: str | int) -> Any:
         from .rng import Roll
 
-        return Roll(expr=str(expr), dice=[round(mean(expr))], bonus=0)
+        # Exact: rounded, 5.5 went down as 6 and 4.5 as 4 in every swing a row makes
+        # through another. #2342.
+        got = mean(expr)
+        return Roll(expr=str(expr), bonus=0, dice=[
+            int(got) if got.denominator == 1 else got])  # ty: ignore[invalid-argument-type]
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._real, name)
