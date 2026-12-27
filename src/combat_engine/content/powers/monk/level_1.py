@@ -35,13 +35,11 @@ from combat_engine.engine import (
     Defense,
     Keyword,
     Melee,
-    OpportunityWindow,
     Position,
     Square,
     Target,
     UpTo,
     When,
-    Window,
     get,
     power,
 )
@@ -381,13 +379,7 @@ def p13134(c: Cast) -> None:
     if c.strike():
         c.damage("2d10", c.dex_mod)
         if c.wielding("light blade") or c.wielding("spear"):
-            victim = c.target
-
-            def mute(ev: OpportunityWindow) -> None:
-                if ev.actor == victim:
-                    ev.cancel(c.ref)
-
-            c.watch(OpportunityWindow, mute, until=When.EONT, window=Window.BEFORE)
+            c.no_openings(until=When.EONT)
 
         def riposte(ev: Hit) -> None:
             if ev.target == c.me and c.adjacent(ev.attacker):

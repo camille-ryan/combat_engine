@@ -104,7 +104,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    OpportunityWindow,
     Ranged,
     Relation,
     Size,
@@ -1800,10 +1799,8 @@ def m4005a0(c: Cast) -> None:
 def m4005a1(c: Cast) -> None:
     """Pulled into its own square, restrained, and burning until the hold
     ends -- tracked by hand rather than given a save-ends duration this
-    engine does not have. "Cannot make opportunity attacks" is the
-    `OpportunityWindow` refused on its `actor`, which is the side
-    `c.no_provoke` does not take, and it is gated on the hold rather than
-    on a duration so that it dies with the grab. "No line of sight but to
+    engine does not have. "Cannot make opportunity attacks" hangs on
+    the hold, so it dies with the grab. "No line of sight but to
     the swarm" still has no verb. The cap of one creature at a time is left
     ungated for the same reason the a0 cap is approximated rather than
     modelled square by square."""
@@ -1825,14 +1822,7 @@ def m4005a1(c: Cast) -> None:
 
     c.watch(RelationCleared, freed, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim}")
 
-    def takes_no_openings(ev: OpportunityWindow) -> None:
-        if ev.actor == victim and ongoing in c.world.effects.of(victim):
-            ev.cancel(f"{c.ref} swallowed")
-
-    c.watch(
-        OpportunityWindow, takes_no_openings, until=When.ENCOUNTER,
-        window=Window.BEFORE, on=me, label=f"{c.ref} no opportunity attacks",
-    )
+    c.no_openings(on=victim, held=ongoing)
 
 
 @power("m4005a2", level=9, usage=AT_WILL, action=FREE, reach=CloseBurst(2), target=EACH_ENEMY,

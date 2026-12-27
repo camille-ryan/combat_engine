@@ -39,12 +39,10 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    OpportunityWindow,
     Ranged,
     Trigger,
     TurnStart,
     When,
-    Window,
     World,
     by_melee,
     by_ranged,
@@ -341,16 +339,7 @@ def p13825(c: Cast) -> None:
         c.damage(c.w(2), c.str_mod, dtype=DamageType.PSYCHIC)
         held = c.cannot_shift(until=When.SAVE_ENDS)
         if held is not None:
-
-            def refuse(ev: OpportunityWindow) -> None:
-                if ev.actor == victim:
-                    ev.cancel("cannot make opportunity attacks")
-
-            held.subs.append(
-                c.world.bus.on(
-                    OpportunityWindow, refuse, window=Window.BEFORE, owner=c.me
-                )
-            )
+            c.no_openings(on=victim, held=held)
     else:
         c.half_damage(c.w(2), c.str_mod, dtype=DamageType.PSYCHIC)
     health = c.world.get(victim, Health)

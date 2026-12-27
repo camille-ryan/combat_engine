@@ -782,7 +782,12 @@ class Encounter:
                 and budget.immediate_round != self.world.round
             )
         if what is ActionType.OPPORTUNITY:
-            return can_react(self.world, eid) and budget.opportunity_turn != self._turn_stamp()
+            from .components import Mods
+
+            mods = self.world.get(eid, Mods)
+            return (can_react(self.world, eid)
+                    and budget.opportunity_turn != self._turn_stamp()
+                    and not (mods is not None and mods.total("no_opportunities", {}) > 0))
         if self.world.turn != eid or not can_act(self.world, eid):
             return False
         if what is ActionType.STANDARD and any(

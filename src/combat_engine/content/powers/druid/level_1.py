@@ -44,12 +44,10 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Miss,
-    OpportunityWindow,
     PowerUsed,
     Ranged,
     UpTo,
     When,
-    Window,
     get,
     power,
 )
@@ -188,24 +186,12 @@ def p13509(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
 )
 def p14497(c: Cast) -> None:
-    """"Cannot take opportunity actions" is the mirror of `c.no_provoke`: a
-    veto on the window rather than a flag the movement rules would consult.
-    That method refuses the windows the *caster* opens; this refuses the ones
-    the target would answer, and there is no method for it.
-    """
     if not c.strike():
         return
     c.damage("1d10", c.wis_mod, dtype=DamageType.LIGHTNING)
     victim = c.target
 
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel(f"{c.ref}: no opportunity actions")
-
-    c.watch(
-        OpportunityWindow, veto, until=When.EONT, window=Window.BEFORE,
-        on=victim, label=f"{c.ref} no opportunities",
-    )
+    c.no_openings(on=victim, until=When.EONT, actions=True)
 
 
 @power(

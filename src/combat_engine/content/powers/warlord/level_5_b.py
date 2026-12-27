@@ -51,19 +51,18 @@ from combat_engine.engine import (
     Miss,
     Mod,
     Moved,
-    OpportunityWindow,
     Ranged,
     Relation,
     Square,
     Target,
     Trigger,
     When,
-    Window,
     World,
     distance,
     get,
     power,
 )
+from combat_engine.engine.dsl import AREA_KINDS
 from combat_engine.engine.query import adjacent, squares, team
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -229,35 +228,22 @@ def p10125(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p10925(c: Cast) -> None:
-    """`c.no_provoke` is the wrong card twice over: it excuses the caster
-    alone and it excuses everything, where this excuses a squad and only
-    shooting. `dsl._survive_provoking` says why it opened the window, which
-    is the one place the distinction is recorded.
-    """
+    """`c.no_provoke` excuses one creature, and this excuses a squad."""
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:
         c.half_damage(c.w(3), c.str_mod)
     me = c.me
 
-    def veto(ev: OpportunityWindow) -> None:
-        shooter = ev.provoker
-        if "ranged power" not in ev.why:
-            return
-        if shooter != me and not (
-            team(c.world, shooter) is team(c.world, me) and c.distance(shooter) <= 2
-        ):
-            return
-        ev.cancel(f"{c.ref}: the shot is covered")
+    def covered(ctx: dict) -> bool:
+        shooter = ctx["provoker"]
+        # "Ranged attacks": an area attack still gives the opening.
+        shot = get(ctx["power"])
+        return shot is not None and shot.reach.kind not in AREA_KINDS and (
+            shooter == me or (
+                team(c.world, shooter) is team(c.world, me) and c.distance(shooter) <= 2))
 
-    c.watch(
-        OpportunityWindow,
-        veto,
-        until=When.ENCOUNTER,
-        window=Window.BEFORE,
-        on=me,
-        label=f"{c.ref} veto",
-    )
+    c.no_openings(anybody=True, until=When.ENCOUNTER, when=covered)
 
 
 @power(
