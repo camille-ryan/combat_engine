@@ -1294,6 +1294,7 @@ main {
 }
 
 .raw-toggle {
+  margin-left: 0.9rem;
   float: right;
   display: inline-flex;
   align-items: center;
