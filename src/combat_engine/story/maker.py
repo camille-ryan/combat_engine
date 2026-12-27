@@ -58,7 +58,7 @@ from random import Random
 
 from combat_engine import chargen
 from combat_engine.chargen import choices as ranking
-from combat_engine.chargen import themes
+from combat_engine.chargen import languages, themes
 from combat_engine.engine.query import conjurable_weapons
 from combat_engine.engine.skills import SKILLS
 
@@ -264,6 +264,27 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
             if own:
                 records.add(f"option:{leg}:{own}")
     return up, records, leg
+
+
+def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
+                  theme: str, level: int) -> list[str]:
+    """The languages a page leaves to the player. The usual ones are the dealer's. #2176."""
+    dealt = languages.deal(key, race, feats, theme, level)
+    known, slots = languages.given(race, feats, theme, level)
+    out = []
+    for slot in slots:
+        offer = languages.offers(slot, known)
+        if not offer:
+            continue
+        options = [Option(ref=w) for w in offer]
+        usual = next((d.partition(":")[2] for d in dealt
+                      if d.startswith(f"{slot[0]}:") and d.partition(":")[2] in offer), "")
+        took = options[answer(Question(
+            key="language", kind=slot[0], prompt="Which other language do you speak?",
+            options=options, default=_index_of(options, usual)))].ref
+        known.append(took)
+        out.append(f"{slot[0]}:{took}")
+    return out
 
 
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
@@ -846,6 +867,7 @@ def interview(
         background=history, theme=theme, worships=god,
         race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
         scores=chose, arms=arms, race_up=race_up, xp=xp.at(level),
+        languages=ask_languages(answer, f"{seed}:{cls}", race, taken, theme, level),
     )
 
 

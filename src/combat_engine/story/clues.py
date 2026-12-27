@@ -62,10 +62,16 @@ def lines(scene: Scene) -> Iterator[Line]:
         yield from line(f"if they {a.what.split(';')[0]}", a.win)
         yield from line(f"if they fail to {a.what.split(';')[0]}", a.lose)
     for n in scene.notices:
-        yield from line(f"{n.skill} roll", n.says)
+        yield from line(f"{n.skill} roll" if n.dc else "read aloud", n.says, not n.dc)
+        if n.tongue:
+            yield from line(f"if a hero knows {n.tongue.language}", n.tongue.means)
+    for foe in scene.foes:
+        yield from line("when they come into the fight", foe.says)
     for f in scene.finds:
         yield from line(f"{f.skill} roll" if f.skill else "found afterwards",
                         f.says, not f.skill)
+        if f.tongue:
+            yield from line(f"if a hero knows {f.tongue.language}", f.tongue.means)
     for text in (scene.puzzle.clues if scene.puzzle else ()):
         yield from line("part of the puzzle", text, True)
     for skill in (*scene.primary, *scene.secondary):

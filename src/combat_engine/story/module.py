@@ -56,9 +56,11 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from combat_engine.chargen.languages import SPOKEN
 from combat_engine.dc import BANDS
 from combat_engine.engine.cast import DIFFICULT_LABELS, TERRAIN_WORDS
 from combat_engine.engine.skills import SKILLS
+from combat_engine.engine.types import Ability
 from combat_engine.story.journey import GOING
 
 from . import doors as doors_mod
@@ -465,6 +467,16 @@ class FoeSpec:
     #: On a line of allies: the earlier fight they were in. Only as many as
     #: lived through it are here, and none if it was never fought. #2017.
     lived: str = ""
+    #: On a line of allies: here only if this has happened, and not if that has. Each
+    #: is a flag or an earlier scene. #2017.
+    comes_if: str = ""
+    unless: str = ""
+    #: On a line of allies: healing surges the page prints for one. They then fall
+    #: like a hero, and lie there until helped, where others die at 0. #2017.
+    surges: int = 0
+    #: On a line of foes with `quits`: the flag that goes up if one of them gave up or
+    #: got away, and lives. #2017.
+    spared: str = ""
     #: Cards this line also has, by **ref**. #985.
     #:
     #: DMG2's theme step 4 adds powers to a stat block, and this is the
@@ -498,6 +510,8 @@ class FoeSpec:
     #: Where it starts, in the page's sense: a word, and a name for `beside`.
     #: None keeps the row everybody is dealt into. #2056.
     stands: tuple[str, str] | None = None
+    #: The foes here who act first, by name: these go right after them all fight. #2297.
+    goes_after: str = ""
 
     @property
     def arrives(self) -> bool:
@@ -1097,6 +1111,17 @@ class Vignette:
 
 
 @dataclass(frozen=True)
+class Tongue:
+    """Words in a language, and what they mean to a hero who has it. #2176.
+
+    Without one, the player is told only that nobody knows the language.
+    """
+
+    language: str
+    means: str
+
+
+@dataclass(frozen=True)
 class Notice:
     """What a sharp-eyed character sees or hears just before a fight. #1928.
 
@@ -1114,6 +1139,9 @@ class Notice:
     #: What it is about, by the word a player would ask with, as
     #: `Learned.about` is. Empty is shown once and not kept. #1935.
     about: str = ""
+    #: What only a hero with the language makes out, of those who beat `dc`. With
+    #: one, `dc` may be 0, for words nobody can miss, and `says` may be empty.
+    tongue: Tongue | None = None
 
 
 @dataclass(frozen=True)
@@ -1132,6 +1160,8 @@ class Found:
     #: The room this lets the party into: a secret door. Until it is found the
     #: door there is not a way on, not even as the book's next step. #2167.
     opens: str = ""
+    #: What is written on it, where that is not in Common.
+    tongue: Tongue | None = None
 
 
 @dataclass(frozen=True)
@@ -1198,6 +1228,12 @@ class Feature:
     reach: int = 1
 
 
+#: A page that asks for plain Strength, and no skill: a gate forced open. #2223.
+PLAIN = {"strength": Ability.STR, "constitution": Ability.CON,
+         "dexterity": Ability.DEX, "intelligence": Ability.INT,
+         "wisdom": Ability.WIS, "charisma": Ability.CHA}
+
+
 @dataclass(frozen=True)
 class Obstacle:
     """A thing in a fight a character can work on with a skill. `#1837`.
@@ -1236,6 +1272,7 @@ class Obstacle:
     #: door`. Printed when the check is offered and when it is made, so a
     #: reader can tell which of two obstacles was worked on.
     what: str
+    #: A skill, or an ability by its whole name, one of `PLAIN`.
     skill: str
     #: **The printed DC, taken as printed.** Zero means the module stated
     #: none and `dc.py` answers for the scene's level instead -- which is
@@ -1300,7 +1337,12 @@ class Obstacle:
     #: Done, the scene's `rite` comes to nothing more: what the players are told.
     breaks: str = ""
     #: Done, the scene's `bars` are out of the way: what the players are told.
+    #: With no `position` it is the gate itself they work at, so they stand by it.
     opens: str = ""
+    #: Done, an ally of this name comes, who is not here until then, and acts right
+    #: after whoever called. `says` is what the players are told. #2017.
+    calls: str = ""
+    says: str = ""
 
 
 @dataclass(frozen=True)
@@ -2685,11 +2727,16 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         worth=bool(raw.get("worth", True)),
         per_hero=bool(raw.get("per_hero", False)),
         lived=str(raw.get("lived", "")).strip(),
+        comes_if=str(raw.get("comes_if", "")).strip(),
+        unless=str(raw.get("unless", "")).strip(),
+        surges=whole("surges"),
+        spared=str(raw.get("spared", "")).strip(),
         powers=cards("powers"), spent=cards("spent"),
         when=_as_when(raw, where, problems),
         needs=_as_needs(raw.get("needs"), where, problems),
         quits=_as_quits(raw.get("quits"), where, problems),
         stands=_as_stands(raw.get("stands"), where, problems),
+        goes_after=str(raw.get("goes_after", "")).strip(),
         says=str(raw.get("says", "")).strip(),
     )
 
@@ -2909,6 +2956,24 @@ def _as_timed(raw: Any, where: str, problems: list[str]) -> Timed | None:
     )
 
 
+def _as_tongue(raw: Any, where: str, problems: list[str]) -> Tongue | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) != {"language", "means"}:
+        problems.append(f"{where}: tongue is an object with 'language' and 'means'")
+        return None
+    language = str(raw["language"]).strip().lower()
+    means = str(raw["means"]).strip()
+    if language not in SPOKEN or language == "common":
+        problems.append(f"{where}: {raw['language']!r} is not a language somebody may "
+                        f"lack. Known: {', '.join(w for w in SPOKEN if w != 'common')}")
+        return None
+    if not means:
+        problems.append(f"{where}: tongue needs what the words mean")
+        return None
+    return Tongue(language, means)
+
+
 def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: must be an object with 'skill', 'dc' and "
@@ -2918,19 +2983,21 @@ def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
     says = str(raw.get("says", "")).strip()
     before = len(problems)
     dc = _stated_dc(raw, where, "it", problems)
-    if skill not in SKILLS:
+    tongue = _as_tongue(raw.get("tongue"), where, problems)
+    plain = tongue is not None and not dc and not skill
+    if skill not in SKILLS and not plain:
         problems.append(f"{where}: {skill!r} is not a skill. Known: "
                         f"{', '.join(sorted(SKILLS))}")
-    if not says:
+    if not says and tongue is None:
         problems.append(f"{where}: says nothing, so passing it is worth "
                         "nothing")
-    if not dc and len(problems) == before:
+    if not dc and not plain and len(problems) == before:
         problems.append(f"{where}: needs the page's 'dc'. Without a number "
                         "everybody sees it, and it belongs in 'sets'")
     if len(problems) > before:
         return None
     return Notice(skill=skill, dc=dc, says=says,
-                  about=str(raw.get("about", "")).strip())
+                  about=str(raw.get("about", "")).strip(), tongue=tongue)
 
 
 def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
@@ -2941,6 +3008,7 @@ def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
             for k in ("says", "about", "skill", "opens")}
     before = len(problems)
     dc = _stated_dc(raw, where, "it", problems)
+    tongue = _as_tongue(raw.get("tongue"), where, problems)
     for name in ("says", "about"):
         if not said[name]:
             problems.append(f"{where}: needs {name!r}")
@@ -2953,7 +3021,8 @@ def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
     if len(problems) > before:
         return None
     return Found(says=said["says"], about=said["about"],
-                 skill=said["skill"].lower(), dc=dc, opens=said["opens"])
+                 skill=said["skill"].lower(), dc=dc, opens=said["opens"],
+                 tongue=tongue)
 
 
 _AMBUSH = ("passive", "warns", "turns", "safe", "told")
@@ -3803,8 +3872,16 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             "keep one")
     if any(f.per_hero for f in foes):
         problems.append(f"{where}: per_hero is for allies, not foes")
+    first = {f.name.lower() for f in foes if not f.arrives and not f.goes_after}
+    for f in (*foes, *allies):
+        if f.goes_after and (f in allies or f.arrives or f.goes_after.lower() not in first):
+            problems.append(
+                f"{where}: {f.name} goes after {f.goes_after!r}. Both are foes who are "
+                "here from the start, and nobody waits for one who waits")
     if any(f.lived for f in foes):
         problems.append(f"{where}: lived is for allies, not foes")
+    if any(f.comes_if or f.unless or f.surges for f in foes):
+        problems.append(f"{where}: comes_if, unless and surges are for allies, not foes")
     if foes and all(f.when for f in foes):
         problems.append(
             f"{where}: every foe waits on `when`, so the fight never starts")
@@ -4139,11 +4216,18 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(f"{at}: opens is what the players are told when the "
                             "bars are out of the way, and it does nothing else")
             continue
-        if skill not in SKILLS and not (
-                (stops or ends or throws or breaks or opens) and not skill):
+        calls = item.get("calls") or {}
+        if (not isinstance(calls, dict) or (calls and set(calls) != {"who", "says"})
+                or not all(isinstance(x, str) and x.strip() for x in calls.values())
+                or (calls and (stops or ends or throws or breaks or opens))):
+            problems.append(f"{at}: calls is an ally here ('who') and what the players "
+                            "are told as they come ('says'), and it does nothing else")
+            continue
+        if skill not in SKILLS and skill not in PLAIN and not (
+                (stops or ends or throws or breaks or opens or calls) and not skill):
             problems.append(
                 f"{at}: {skill!r} is not a skill. Known: "
-                f"{', '.join(sorted(SKILLS))}")
+                f"{', '.join([*sorted(SKILLS), *PLAIN])}")
             continue
         obstacle_dc = item.get("dc", 0)
         if (not isinstance(obstacle_dc, int) or isinstance(obstacle_dc, bool)
@@ -4198,7 +4282,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                                   position=spot, reach=near, stops=stops,
                                   ends=ends.strip(),
                                   throws=throws, once=once,
-                                  breaks=breaks.strip(), opens=opens.strip()))
+                                  breaks=breaks.strip(), opens=opens.strip(),
+                                  calls=calls.get("who", "").strip(),
+                                  says=calls.get("says", "").strip()))
     if obstacles and kind != "combat":
         # Belt and braces beside the `unused` table below, which catches the
         # field by name. This catches it having been *parsed*, so the two
@@ -4271,6 +4357,14 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if plan and (any(o.position for o in obstacles)
                  or (raw.get("objective") or {}).get("position")):
         problems.append(f"{where}: a 'position' word can't go on a map yet")
+    for o in obstacles:
+        if o.calls and [a.name for a in allies].count(o.calls) != 1:
+            problems.append(f"{where}: {o.what!r} calls {o.calls!r}, and that has to be "
+                            "one line of allies here")
+    for f in (*foes, *allies):
+        if f.spared and (f in allies or f.quits is None):
+            problems.append(f"{where}: {f.name!r} is spared, which is for foes who "
+                            "can give up or get away ('quits')")
     if any(o.opens for o in obstacles) and bars is None:
         problems.append(f"{where}: an obstacle opens the 'bars', and there are none")
     if any(o.breaks for o in obstacles) and rite is None:
@@ -4560,6 +4654,15 @@ def parse(raw: dict, path: Path) -> Module:
                     f"scene {scene.id!r}: {a.id!r} puts up flag {a.flag!r}, "
                     "which 'flags' does not declare")
         off = scene.ambush.unless if scene.ambush else ""
+        problems += [f"scene {scene.id!r}: {f.name!r} puts up flag {f.spared!r}, which "
+                     "'flags' does not declare"
+                     for f in scene.foes if f.spared and f.spared not in flags]
+        for ally in scene.allies:
+            for what in filter(None, (ally.comes_if, ally.unless)):
+                if what == scene.id or (what not in flags and what not in scenes):
+                    problems.append(
+                        f"scene {scene.id!r}: {ally.name!r} waits on {what!r}, which is "
+                        "neither a flag nor another scene")
         if off and off not in flags and off not in scenes:
             problems.append(
                 f"scene {scene.id!r}: its ambush is off for {off!r}, which is "

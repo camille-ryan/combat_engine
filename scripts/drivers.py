@@ -25540,7 +25540,7 @@ def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
     asks: dict[str, dict[int, tuple[str, str, int | None]]] = {
         "x7_849": {1: ("opens", "x7_849f0", None)},
         "x7_853": {1: ("opens", "x7_853", 2)},
-        "x7_854": {5: ("skill", "x7_854f5", None)},
+        "x7_854": {1: ("language", "x7_854", None), 5: ("skill", "x7_854f5", None)},
         "x7_876": {1: ("opens", "x7_876f0", 3), 10: ("opens", "x7_876f10", 2)},
         "x7_915": {1: ("opens", "x7_915f0", 4)},
         "x7_917": {1: ("opens", "x7_917f0", 2), 5: ("opens", "x7_917f5", 2),
@@ -25561,7 +25561,7 @@ def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
             refs = [o.ref for o in q.options]
             if q.key == "theme":
                 return refs.index(theme)
-            if not themes.asks(q.kind):
+            if not themes.asks(q.kind) and (q.key, q.kind) != ("language", theme):
                 return q.default
             took = len(refs) - 1 if last else q.default
             q.meant = last
@@ -25595,9 +25595,11 @@ def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
             back = fresh(sheet)
             for qs in by_level.values():
                 for key, kind, _, took in qs:
-                    where = (back.skills if key == "skill" else back.powers
+                    where = (back.skills if key == "skill"
+                             else back.languages if key == "language" else back.powers
                              if kind in themes.EITHER else back.choices)
-                    note = (took if key == "skill" or kind in themes.EITHER
+                    note = (f"{kind}:{took}" if key == "language"
+                            else took if key == "skill" or kind in themes.EITHER
                             else f"option:{kind}:{took}")
                     # Nobody meant it, so nothing is written for a list no dealer draws.
                     if note not in where and (last or kind != "p15895"):
@@ -141718,7 +141720,10 @@ def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
                           "says": "Somebody is breathing behind the door."}],
              "foes": [{"count": 1, "name": "the cooper",
                        "words": ["humanoid"], "role": "brute",
-                       "rank": "standard"}]},
+                       "rank": "standard"},
+                      {"count": 1, "name": "his boy", "words": ["humanoid"],
+                       "role": "brute", "rank": "standard", "at": 2,
+                       "says": "A boy runs in with the lid."}]},
         ]}, Path("<driver>"))
 
     def ask(*said: tuple[str, str], by: str = "forge") -> Any:
@@ -141749,7 +141754,7 @@ def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
         ("if they ask the cook", False), ("history roll", False),
         ("known without a roll", True), ("if they look in the barrel", False),
         ("if they fail to look in the barrel", False),
-        ("perception roll", False)},
+        ("perception roll", False), ("when they come into the fight", False)},
         "each line says what it takes to hear it", f"{sorted(shown)}")
     late = ask(("well", "no rope"), by="yard")
     out.that("too late" in str(late), "a clue found afterwards is too late",
@@ -145405,6 +145410,597 @@ def who_lived_fights_on(out: Result) -> None:
              "it has to name another fight with an ally of that name, and foes "
              "have `cleared` for this",
              refused({**GUARD, **WAS, "name": "x"})[-120:])
+
+
+def only_who_has_the_language_is_told(out: Result) -> None:
+    """A hero knows languages, and words in one are told to who has it. #2176."""
+    import copy
+    from dataclasses import asdict
+    from pathlib import Path
+
+    from combat_engine.chargen import languages
+    from combat_engine.story import Party, maker, module, save
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.clues import lines
+
+    # -- what the pages give ------------------------------------------------
+    def has(race: str, *feats: str, theme: str = "", level: int = 1,
+            picked: tuple[str, ...] = ()) -> set[str]:
+        return set(languages.spoken(race, feats, theme, level, picked))
+
+    out.that(has("r1") == {"common", "draconic"} and has("r2") == {"common", "dwarven"},
+             "an ancestry gives the languages its page prints", f"{has('r1')} {has('r2')}")
+    out.that(has("r54") == has("r2") and len(has("r54")) == 2,
+             "a variant that prints none has its parent's", f"{has('r54')}")
+    out.that(len(has("r5")) == 2 and len(has("r35")) == 3 and len(has("r6")) == 3,
+             "one of your choice is one more, and two are two", f"{has('r35')}")
+    out.that(has("r37", picked=("born:giant",)) == {"common", "giant"}
+             and has("r37", picked=("born:elven",)) == {"common", "dwarven"},
+             "either of two is one of those two, whatever was asked for", "")
+    out.that(not {"abyssal", "supernal"} & {d.partition(":")[2] for n in range(300)
+                                          for d in languages.deal(f"{n}", "r5", (), "", 1)},
+             "a first language is neither of the two nobody starts with", "")
+    taken = ("born:giant", "f150:abyssal", "f150:elven", "f150:goblin")
+    out.that(has("r5", "f150", picked=taken)
+             == {"common", "giant", "abyssal", "elven", "goblin"}
+             and has("r5", picked=taken) == {"common", "giant"}
+             and has("r5", picked=taken[1:]) == {"common", "draconic"},
+             "a feat gives what was picked with it, and takes it along when it goes", "")
+    out.that("abyssal" not in has("r2", theme="x7_943", level=4)
+             and "abyssal" in has("r2", theme="x7_943", level=5),
+             "a theme gives its language at the level it prints", "")
+
+    # -- dealt, kept, and read back -----------------------------------------
+    four = ("fighter", "cleric", "rogue", "wizard")
+    dealt = [s for n in range(12) for s in Party.of(four, 1, seed=n).sheets]
+    out.that(all(len(s.languages) == len(languages.given(
+                 s.race, s.feats, s.theme, 1)[1]) for s in dealt)
+             and len({w for s in dealt for w in s.languages}) > 3,
+             "a dealt hero has picked every one, and not all the same", "")
+    asked = []
+
+    def last(question: Any) -> int:
+        if question.key != "language":
+            return question.default
+        asked.append([o.ref for o in question.options])
+        return len(question.options) - 1
+
+    made_one = maker.interview(last, cls="fighter", race="r35", seed=1)
+    out.that(len(asked) == 2 and not set(asked[1]) - set(asked[0])
+             and asked[0][-1] not in asked[1]
+             and set(made_one.speaks) == {"common", asked[0][-1], asked[1][-1]},
+             "a player picks their own, and never the same one twice", f"{asked}")
+    free = next(s for s in dealt if s.languages)
+    kept = save._sheet(copy.deepcopy(asdict(free)))
+    old = asdict(free)
+    del old["languages"]
+    back = save._sheet(copy.deepcopy(old))
+    out.that(kept.speaks == free.speaks and len(back.speaks) == len(free.speaks)
+             and set(languages._born(free.race)[0]) <= set(back.speaks),
+             "they are in the save, and a hero saved without any has their ancestry's",
+             f"{free.speaks} {back.speaks}")
+
+    # -- told ----------------------------------------------------------------
+    def yard(notices: list[dict], finds: list[dict]) -> Any:
+        return module.parse({
+            "id": "t", "title": "T", "level": 1, "start": "yard", "scenes": [
+                {"id": "yard", "kind": "combat", "name": "yard", "sets": "A yard.",
+                 "notices": notices, "finds": finds, "exits": ["end"],
+                 "difficulty": "standard",
+                 "foes": [{"count": 1, "name": "a cat", "words": ["beast"],
+                           "role": "skirmisher", "rank": "minion"}]},
+                {"id": "end", "kind": "roleplay", "name": "end", "sets": "Done.",
+                 "exits": []}]}, Path("<driver>"))
+
+    book = yard(
+        [{"says": "They hiss.", "about": "the hissing",
+          "tongue": {"language": "draconic", "means": "Is it them?"}},
+         {"skill": "perception", "dc": 15, "about": "the whisper",
+          "tongue": {"language": "giant", "means": "Hide the axe."}}],
+        [{"says": "Runes run round the bowl.", "about": "the bowl",
+          "tongue": {"language": "dwarven", "means": "Drink last."}}])
+
+    def play(races: tuple[str, ...], seed: int, down: int | None = None) -> tuple[Any, Any]:
+        party = Party.of(four, 1, seed=seed)
+        for sheet, race in zip(party.sheets, races, strict=True):
+            sheet.race, sheet.languages, sheet.theme = race, [], ""
+        if down is not None:
+            party.sheets[down].hp = -1
+        camp = run_mod.begin(book, seed=seed)
+        camp.party = party
+        return camp, run_mod.step(camp, book)
+
+    def said(made: Any, text: str) -> int:
+        return sum(text in x.shown for x in made.lines)
+
+    def known(camp: Any, about: str) -> list[str]:
+        held = camp.told.find(about)
+        return [f.text for f in held.facts] if held else []
+
+    # One hero of `r1` and one of `r2`, of whom the second reads Dwarven.
+    camp, made = play(("r1", "r2", "r3", "r3"), 3)
+    out.that(made.outcome == "won", "the fight was won, so the bowl was found", made.outcome)
+    who = camp.persona(0).name
+    out.that(said(made, "They hiss.") == 1 and said(made, f"{who} knows Draconic:") == 1
+             and said(made, "Is it them?") == 1,
+             "a hero who has the language is told, and the player hears who it was",
+             f"{[x.shown for x in made.lines][:8]}")
+    out.that(said(made, "Drink last.") == 1
+             and known(camp, "the bowl") == ["Runes run round the bowl.", "Drink last."],
+             "what is written on a thing they find is read too, and goes on record",
+             f"{known(camp, 'the bowl')}")
+    camp, made = play(("r3", "r3", "r3", "r3"), 3)
+    out.that(said(made, "They hiss.") == 1 and not said(made, "Is it them?")
+             and not said(made, "Drink last.")
+             and said(made, "in a language nobody in the party knows") == 2,
+             "with nobody who has it, the player hears only that nobody does", "")
+    out.that(not any("Drink last." in f for f in known(camp, "the bowl"))
+             and len(known(camp, "the bowl")) == 2,
+             "and what it means is on no record, so nobody can give it away",
+             f"{known(camp, 'the bowl')}")
+    camp, made = play(("r1", "r3", "r3", "r3"), 3, down=0)
+    out.that(not said(made, "Is it them?"), "somebody who is down reads nothing", "")
+
+    # `r25` speaks Giant. Told exactly when the one who does beat the number.
+    seen = {True: 0, False: 0}
+    wrong = []
+    for seed in range(14):
+        camp, made = play(("r25", "r3", "r3", "r3"), seed)
+        rolls = {slot: total for slot, _, dc, total in made.noticing if dc == 15}
+        mine = rolls[0] >= 15
+        seen[mine] += 1
+        if bool(said(made, "Hide the axe.")) != mine:
+            wrong.append((seed, rolls))
+        if (not mine and max(rolls.values()) >= 15) != bool(
+                said(made, "Nobody who noticed knows the language")):
+            wrong.append((seed, "nobody"))
+    out.that(not wrong and all(seen.values()),
+             "a hero who has it but misses the number is told nothing", f"{seen} {wrong}")
+
+    out.that({(x.how, x.text) for x in lines(book.scenes["yard"]) if "knows" in x.how}
+             == {("if a hero knows draconic", "Is it them?"),
+                 ("if a hero knows giant", "Hide the axe."),
+                 ("if a hero knows dwarven", "Drink last.")},
+             "and a clue in another language says what it takes", "")
+
+    # -- refused --------------------------------------------------------------
+    def refused(tongue: Any, **more: Any) -> bool:
+        try:
+            yard([{"says": "x", "tongue": tongue, **more}], [])
+        except module.ModuleError:
+            return True
+        return False
+
+    good = {"language": "Giant", "means": "y"}
+    out.that(not refused(good) and all(map(refused, (
+                 {**good, "language": "common"}, {**good, "language": "gibberish"},
+                 {**good, "means": ""}, {"language": "giant"}, "giant", None)))
+             and refused(good, skill="perception") and refused(good, dc=12),
+             "a language nobody could lack, or no meaning, is refused", "")
+
+
+def a_ritual_reads_what_nobody_can(out: Result) -> None:
+    """Whoever the rules let cast it reads what the party found. #1761, #2176."""
+    import json
+    from pathlib import Path
+
+    from combat_engine.story import Party, gloss, market, module, save, shop
+    from combat_engine.story import run as run_mod
+
+    def says(language: str, about: str) -> dict:
+        return {"says": f"Marks on {about}.", "about": about,
+                "tongue": {"language": language, "means": f"Read off {about}."}}
+
+    foe = {"count": 1, "name": "a cat", "words": ["beast"], "role": "skirmisher",
+           "rank": "minion"}
+    book = module.parse({
+        "id": "t", "title": "T", "level": 1, "start": "yard", "scenes": [
+            {"id": "yard", "kind": "combat", "name": "yard", "sets": "A yard.",
+             "finds": [says("dwarven", "the bowl"), says("dwarven", "the lid"),
+                       says("giant", "the axe")],
+             "exits": ["hall", "stall"], "difficulty": "standard", "foes": [foe]},
+            {"id": "hall", "kind": "combat", "name": "hall", "sets": "A hall.",
+             "notices": [{"says": "A shout.", "about": "the shout", "tongue": {
+                 "language": "dwarven", "means": "Shut the gate."}}],
+             "finds": [says("dwarven", "the door")],
+             "exits": ["end"], "difficulty": "standard", "foes": [foe]},
+            {"id": "stall", "kind": "roleplay", "name": "stall", "sets": "A stall.",
+             "shop": {"says": "A stall.", "top": 0, "scrolls": [gloss.RITUAL]},
+             "exits": ["end"]},
+            {"id": "end", "kind": "roleplay", "name": "end", "sets": "Done.",
+             "exits": []}]}, Path("<driver>"))
+
+    def begin(cls: str, chassis: str, *feats: str, coins: int = 0, scroll: int = 0,
+              human: bool = True, theme: str = "", level: int = 1) -> Any:
+        """After the yard, with one hero of that class and three who know no rituals."""
+        party = Party.of((cls, "fighter", "rogue", "ranger"), level, seed=3)
+        for sheet in party.sheets:
+            sheet.race, sheet.languages, sheet.theme, sheet.coins = "r3", [], "", 0
+            sheet.feats = []
+        one = party.sheets[0]
+        one.chassis, one.feats, one.theme = chassis, list(feats), theme
+        party.sheets[1].coins = coins
+        if scroll:
+            party.sheets[2].carried[gloss.RITUAL] = scroll
+        camp = run_mod.begin(book, seed=3)
+        camp.party = party
+        camp.control = ["human" if human else "ai"] * 4
+        camp.visited, camp.scene = ["yard"], "hall"
+        for item in book.scenes["yard"].finds:
+            run_mod._put_on_record(camp, book.scenes["yard"], item.about, item.says)
+        return camp
+
+    def why(camp: Any) -> str:
+        return gloss.offers(camp, book)[0]["missing"]
+
+    def facts(camp: Any, about: str) -> list[str]:
+        held = camp.told.find(about)
+        return [f.text for f in held.facts] if held else []
+
+    row = gloss.game().execute(
+        "SELECT * FROM ritual WHERE ref = ?", (gloss.RITUAL,)).fetchone()
+    out.that((gloss.price(), market.price(gloss.RITUAL), row["level"]) == (10, 50, 1),
+             "it costs 10 gold to cast and 50 for the scroll or the book, at level 1", "")
+
+    # -- who ---------------------------------------------------------------------
+    starts = {c: not why(begin(c, "original", coins=10)) for c in
+              ("bard", "invoker", "psion", "druid", "artificer")}
+    out.that(starts == {"bard": True, "invoker": True, "psion": True, "druid": False,
+                        "artificer": False},
+             "the three classes that start with a ritual of their choice can cast it",
+             f"{starts}")
+    out.that("Nobody in the party knows" in why(begin("bard", "skald", coins=10)),
+             "and not the kind of bard whose page gives no rituals", "")
+    can = {who: gloss.masters(begin(*who[:2], *who[2:]).party.sheets[0]) for who in (
+        ("cleric", "templar"), ("cleric", "warpriest"), ("wizard", "arcanist"),
+        ("wizard", "mage"), ("druid", "sentinel"), ("fighter", "knight"),
+        ("fighter", "knight", "f159"))}
+    out.that([w for w, yes in can.items() if yes]
+             == [("cleric", "templar"), ("wizard", "arcanist"), ("fighter", "knight", "f159")],
+             "only who has the feat, or a class that gives it, can learn from a book", f"{can}")
+    out.that([gloss.masters(begin("fighter", "knight", theme="x7_1003", level=n)
+                            .party.sheets[0]) for n in (4, 5)] == [False, True],
+             "a theme gives the feat from level 5", "")
+
+    # -- cast --------------------------------------------------------------------
+    camp = begin("bard", "original", coins=25)
+    offers = gloss.offers(camp, book)
+    out.that([(o["language"], o["about"], o["price"]) for o in offers]
+             == [("dwarven", ["the bowl", "the lid"], 10), ("giant", ["the axe"], 10)],
+             "each language is offered once, with what is written in it", f"{offers}")
+    lines = [x.shown for x in gloss.cast(camp, book, "dwarven")]
+    out.that("Read off the bowl." in lines and "Read off the lid." in lines
+             and "Read off the axe." not in lines
+             and facts(camp, "the bowl")[-1] == "Read off the bowl."
+             and sum(s.coins for s in camp.party.sheets) == 15,
+             "one casting reads all there is in one language, for 10 gold", f"{lines}")
+    out.that([o["language"] for o in gloss.offers(camp, book)] == ["giant"],
+             "what is read is not offered again", "")
+    gloss.cast(camp, book, "giant")
+    camp.party.sheets[1].coins = 0
+
+    # -- a day -------------------------------------------------------------------
+    back = save.from_dict(json.loads(json.dumps(save.to_dict(camp))))
+    made = run_mod.step(back, book)
+    heard = [x.shown for x in made.lines]
+    out.that(made.outcome == "won" and "Shut the gate." in heard
+             and "Read off the door." in heard,
+             "for the rest of the day the caster understands it, and the save knows",
+             f"{heard[:8]}")
+    camp.rests += 1
+    heard = [x.shown for x in run_mod.step(camp, book).lines]
+    out.that("Shut the gate." not in heard and "Read off the door." not in heard
+             and gloss.offers(camp, book)[0]["about"] == ["the door"],
+             "after a night it is gone, and only what was written can still be read",
+             f"{heard[:8]}")
+
+    # -- money, scrolls and the free one ---------------------------------------------
+    broke = begin("bard", "original", coins=9)
+    refused = ""
+    try:
+        gloss.cast(broke, book, "dwarven")
+    except ValueError as e:
+        refused = str(e)
+    out.that("costs 10 gold, and the party has 9" in refused
+             and not broke.glossed and facts(broke, "the bowl") == ["Marks on the bowl."],
+             "a party without the gold is told so, and nothing happens", refused)
+    camp = begin("fighter", "knight", coins=10, scroll=1)
+    gloss.cast(camp, book, "giant")
+    out.that(not camp.party.sheets[2].carried.get(gloss.RITUAL)
+             and facts(camp, "the axe")[-1] == "Read off the axe."
+             and "no scroll" in why(camp),
+             "a scroll serves anybody, whoever carries it, and is used up", why(camp))
+    camp = begin("bard", "original", coins=10, scroll=1)
+    gloss.cast(camp, book, "giant")
+    out.that(camp.party.sheets[2].carried.get(gloss.RITUAL) == 1,
+             "a hero who knows it leaves the scroll alone", "")
+    for feat in gloss.FREE:
+        camp = begin("fighter", "knight", feat)
+        camp.party.sheets[0].rituals = {gloss.RITUAL: -1}
+        first = why(camp)
+        gloss.cast(camp, book, "giant")
+        out.that(not first and "costs 10 gold" in why(camp),
+                 f"{feat} pays for it once a day", why(camp))
+
+    # -- a book ------------------------------------------------------------------------
+    camp = begin("cleric", "templar")
+    camp.party.sheets[0].coins = 50
+    camp.party.sheets[1].coins, camp.scene = 60, "stall"
+    got = [shop.buy(camp, book, slot, gloss.RITUAL, 1) for slot in (0, 1)]
+    priest, other = camp.party.sheets[:2]
+    out.that(got == ["", ""] and priest.rituals == {gloss.RITUAL: 0}
+             and not priest.carried.get(gloss.RITUAL)
+             and other.carried.get(gloss.RITUAL) == 1 and not other.rituals,
+             "who can master it buys the book, and anybody else the scroll", f"{got}")
+    del other.carried[gloss.RITUAL]
+    today = why(camp)
+    camp.rests += 1
+    out.that("needs a night" in today and not why(camp),
+             "the book takes a night to learn", today)
+    gloss.cast(camp, book, "giant")
+    out.that(gloss.knows(priest, camp.rests), "and it is not used up", "")
+
+    # -- nobody plays --------------------------------------------------------------------
+    def shopping(cls: str, chassis: str, coins: int) -> tuple[Any, list[str]]:
+        camp = begin(cls, chassis, coins=coins, human=False)
+        camp.scene = "stall"
+        made = run_mod.Step(scene=book.scenes["yard"])
+        run_mod._dealers(camp, book, made)
+        return camp, [x.shown for x in made.lines]
+
+    camp, lines = shopping("fighter", "knight", 70)
+    out.that(any("buys a scroll" in x for x in lines)
+             and "Read off the bowl." in lines and "Read off the axe." not in lines,
+             "heroes nobody plays buy the scroll they need, and use it", f"{lines}")
+    camp, lines = shopping("cleric", "templar", 70)
+    out.that(any("study it tonight" in x for x in lines) and "Read off the bowl." not in lines,
+             "or the book, for who can keep it", f"{lines}")
+    camp, lines = shopping("fighter", "knight", 59)
+    out.that(not any("ritual" in x for x in lines), "and not without the 10 to cast it", "")
+    camp = begin("bard", "original", coins=30)
+    made = run_mod.Step(scene=book.scenes["yard"])
+    run_mod._dealers(camp, book, made)
+    out.that(len(gloss.offers(camp, book)) == 2, "a player is left to decide", "")
+
+
+def an_ally_comes_when_called(out: Result) -> None:
+    """`Obstacle.calls` and `FoeSpec.spared`. #2017.
+
+    One chapter gives the heroes a battle horn: a hero spends a standard action on it, a
+    named ally comes to the edge of the map, and goes right after that hero in the turn
+    order. Two of those allies come only if the party let them live, chapters before.
+    """
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+    from combat_engine.story import table as table_mod
+    from combat_engine.story.quits import Part
+
+    WHO = "the scout"
+    PAL = {"name": WHO, "role": "soldier", "rank": "standard", "level": 3, "worth": False}
+    HORN = {"what": "blow the horn", "action": "standard",
+            "calls": {"who": WHO, "says": "The scout runs in."}}
+    FOE = {"count": 3, "name": "the brute", "role": "brute", "rank": "standard", "hp": 90}
+
+    def book(pal: Any = PAL, horn: Any = HORN, foe: Any = FOE, **over: Any) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "f",
+            "flags": {"let-go": 0}, "quests": [
+                {"id": "keep", "kind": "minor", "xp": 100, "done_when": "f", "keeps": WHO}],
+            "scenes": [{"id": "f", "kind": "combat", "sets": "A hall.", "exits": [],
+                        "xp": 450, "foes": [foe], "allies": [pal],
+                        "obstacles": [horn], **over}]}, Path("p"))
+
+    class No:
+        """A player for every hero, who never takes what is offered."""
+
+        def __init__(self) -> None:
+            self.offered: list[str] = []
+
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            self.heroes = table_mod.characters(world)
+            return policy
+
+        def called(self, eid: int, name: str) -> None: ...
+
+        def holds(self, actor: int) -> bool:
+            return actor in self.heroes
+
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
+            self.offered += [w.what for w in ways]
+            return None
+
+        def far(self, actor: int, way: Any, squares: Any) -> None: ...
+
+        def rise(self) -> None: ...
+
+    def play(seed: int, seat: Any = None, flags: tuple[str, ...] = (),
+             **kw: Any) -> tuple[Any, Any, dict[str, Any]]:
+        built = book(**kw)
+        camp = run.begin(built, seed=seed)
+        camp.flags.update(dict.fromkeys(flags, 1))
+        seen: dict[str, Any] = {}
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if not seen:
+                w = self.world
+                seen.update(first=[p.name for _, p in w.each(Part)], turns=[])
+                w.bus.on(TurnStart, lambda ev: seen["turns"].append((ev.actor, getattr(
+                    w.get(ev.actor, Part), "name", ""))))
+            return was(self, *a, **k)
+        with patch.object(Encounter, "start", begun):
+            made = run.step(camp, built, record=False, seat=seat)
+        return made, camp, seen
+
+    came = [play(n) for n in range(1, 9)]
+    out.that(all(WHO not in s["first"] and len(m.allies) == 1 for m, _, s in came)
+             and all([ln.shown.strip() for ln in m.lines].count("The scout runs in.") == 1
+                     for m, _, _ in came),
+             "they are not there until a hero calls, then they are, once",
+             f"{[(s['first'], m.allies) for m, _, s in came]}")
+    after = []
+    for made, _, seen in came:
+        caller = made.standard_spenders[0][1] if made.standard_spenders else 0
+        order = seen["turns"]
+        mine = next((i for i, (_, name) in enumerate(order) if name == WHO), 0)
+        after.append((mine and order[mine - 1][0] == caller, len(made.standard_spenders)))
+    out.that(all(next_ and spent == 1 for next_, spent in after),
+             "it costs one standard action, and they go right after whoever called",
+             f"(right after, standard actions) {after}")
+
+    asked = [play(n, No()) for n in (1, 2, 3)]
+    out.that(all(not m.allies and m.uncalled == [WHO] and c.beside["f"] == {WHO: 1}
+                 for m, c, _ in asked),
+             "nobody calls for a player who won't, and who wasn't called is alive",
+             f"{[(m.allies, m.uncalled, c.beside) for m, c, _ in asked]}")
+    out.that(any(m.outcome == "won" for m, _, _ in asked) and all(
+                 c.quests.get("keep") == "open" for m, c, _ in asked if m.outcome == "won")
+             and any(c.quests.get("keep") == "done" for m, c, _ in came),
+             "and keeping them alive is not paid for unless they were in it",
+             f"{[c.quests for _, c, _ in asked + came]}")
+
+    here = [play(n, flags=f, pal={**PAL, "comes_if": "let-go"})[0]
+            for n in (1, 2) for f in ((), ("let-go",))]
+    seats = No()
+    play(1, seats, pal={**PAL, "comes_if": "let-go"})
+    out.that([len(m.allies) for m in here] == [0, 1, 0, 1] and not here[0].standard_spenders
+             and not seats.offered,
+             "one who would never come is not called, and nobody is asked to try",
+             f"{[m.allies for m in here]} {seats.offered}")
+
+    spare, slain = [], []
+    for seed in range(1, 13):
+        for least, into in ((25, spare), (1, slain)):
+            made, camp, _ = play(seed, foe={
+                **FOE, "count": 1, "spared": "let-go",
+                "quits": {"when": [{"hp": least}], "how": "yields"}})
+            if made.outcome == "won":
+                into.append(camp.flags["let-go"])
+    out.that(len(spare) > 5 and sum(spare) > 5 and len(slain) > 5 and sum(slain) < 3,
+             "a foe that gave up and lives puts its flag up, and a dead one does not",
+             f"{spare} {slain}")
+
+    def refused(**kw: Any) -> str:
+        try:
+            book(**kw)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    out.that("one line of allies" in refused(pal={**PAL, "name": "another"})
+             and "nothing else" in refused(horn={**HORN, "ends": "Over."})
+             and "nothing else" in refused(horn={**HORN, "calls": {"who": WHO}})
+             and "is spared" in refused(foe={**FOE, "spared": "let-go"})
+             and "is spared" in refused(pal={**PAL, "spared": "let-go"})
+             and "does not declare" in refused(
+                 foe={**FOE, "quits": {"when": [{"hp": 25}], "how": "yields"},
+                      "spared": "nothing"}) and not refused(),
+             "what is called has to be an ally here, and a flag has to be a real one", "")
+
+
+def a_friend_comes_along_if_the_party_took_them(out: Result) -> None:
+    """`comes_if`, `unless` and `surges` on a line of allies. #2017.
+
+    One page has a dwarf who offers his help after a talk, and then goes with the party
+    from fight to fight. It prints nine healing surges for him.
+    """
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import Dropped
+    from combat_engine.engine.query import alive
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, save
+    from combat_engine.story.quits import Part
+
+    PAL = {"count": 1, "worth": False, "name": "the friend", "level": 3,
+           "rank": "standard", "role": "soldier"}
+
+    def book(pal: dict[str, Any], foes: int = 2, **foe: Any) -> Any:
+        def fight(ident: str, one: dict[str, Any], exits: list[str]) -> dict[str, Any]:
+            return {"id": ident, "kind": "combat", "name": ident, "exits": exits,
+                    "xp": 600, "allies": [one], "foes": [
+                        {"count": foes, "role": "brute", "rank": "standard", **foe}]}
+        return mod.parse(
+            {"id": "probe", "party_level": 3, "party_size": 4, "start": "talk",
+             "flags": {"took": 0, "sent": 0}, "scenes": [
+                 {"id": "talk", "kind": "roleplay", "name": "T", "exits": ["first"]},
+                 fight("first", pal, ["last"]),
+                 fight("last", {**pal, "lived": "first"}, [])]}, Path("<driver>"))
+
+    def there(pal: dict[str, Any], flags: tuple[str, ...] = (),
+              visited: tuple[str, ...] = ()) -> int:
+        built = book({**PAL, **pal})
+        campaign = run.begin(built, seed=3)
+        campaign.scene, campaign.visited = "first", list(visited)
+        campaign.flags.update(dict.fromkeys(flags, 1))
+        campaign = save.from_dict(save.to_dict(campaign))
+        return len(run.step(campaign, built, record=False).allies)
+
+    got = [there({}), there({"comes_if": "took"}), there({"comes_if": "took"}, ("took",)),
+           there({"comes_if": "talk"}), there({"comes_if": "talk"}, (), ("talk",)),
+           there({"unless": "sent"}), there({"unless": "sent"}, ("sent",)),
+           there({"comes_if": "took", "unless": "sent"}, ("took", "sent"))]
+    out.that(got == [1, 0, 1, 0, 1, 1, 0, 0],
+             "one who was taken along is there, and one who wasn't, or was sent away, "
+             "is not", f"{got}")
+
+    def played(surges: int, seed: int) -> tuple[bool, bool, int, int]:
+        """Did they drop, are they counted dead, and are they in the next fight."""
+        built = book({**PAL, "hp": 9, **({"surges": surges} if surges else {})},
+                     3, level=3)
+        campaign = run.begin(built, seed=seed)
+        campaign.scene = "first"
+        seen: dict[str, Any] = {}
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if not seen:
+                w = self.world
+                pal = next(e for e, p in w.each(Part) if p.name == "the friend")
+                seen.update(world=w, pal=pal, fell=False, had=w.need(pal, Health).surges)
+                w.bus.on(Dropped, lambda ev: seen.__setitem__(
+                    "fell", seen["fell"] or ev.actor == pal))
+            return was(self, *a, **k)
+        with patch.object(Encounter, "start", begun):
+            made = run.step(campaign, built, record=False)
+        if made.outcome != "won":
+            return False, False, 0, seen["had"]
+        dead = not alive(seen["world"], seen["pal"])
+        after = run.step(campaign, built, record=False)
+        return (seen["fell"], dead, len(after.allies), seen["had"])
+
+    tough = [r for r in (played(9, n) for n in range(1, 13)) if r[0]]
+    frail = [r for r in (played(0, n) for n in range(1, 13)) if r[0]]
+    out.that(len(frail) > 1 and all(dead and not then for _, dead, then, _ in frail),
+             "CONTROL: any other ally who drops is dead, and isn't in the next fight",
+             f"{frail}")
+    out.that(len(tough) > 1 and any(not dead for _, dead, *_ in tough)
+             and all(then == (not dead) for _, dead, then, _ in tough)
+             and all(had == 9 for *_, had in tough),
+             "one the page gives surges to can drop, live, and be there in the next",
+             f"(dropped, dead, in the next, surges) {tough}")
+
+    def refused(pal: dict[str, Any], **foe: Any) -> str:
+        try:
+            book({**PAL, **pal}, **foe)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    out.that(all("waits on" in refused(p) for p in (
+                 {"comes_if": "nothing"}, {"unless": "nothing"}, {"comes_if": "first"}))
+             and all("not foes" in refused({}, **f) for f in (
+                 {"comes_if": "took"}, {"unless": "sent"}, {"surges": 2}))
+             and not refused({"comes_if": "took", "unless": "sent", "surges": 9}),
+             "it has to be a flag or another scene, and none of it is for foes", "")
 
 
 def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
@@ -167970,14 +168566,16 @@ def a_gate_holds_one_side_back(out: Result) -> None:
         Mod,
         Mods,
         Position,
+        Stats,
     )
     from combat_engine.engine.dsl import Cast
     from combat_engine.engine.durations import When
-    from combat_engine.engine.events import DamageApplied, Moved, TurnStart
+    from combat_engine.engine.events import DamageApplied, Moved, SkillCheck, TurnStart
+    from combat_engine.engine.grid import distance, spread
     from combat_engine.engine.movement import Forced, _clear, forced, reachable
     from combat_engine.engine.query import cover_between, is_
     from combat_engine.engine.resolve import deal_damage
-    from combat_engine.engine.types import Condition, Cover, DamageType, Defense
+    from combat_engine.engine.types import Ability, Condition, Cover, DamageType, Defense, Window
     from combat_engine.story import module as mod
     from combat_engine.story import run
 
@@ -168002,9 +168600,9 @@ def a_gate_holds_one_side_back(out: Result) -> None:
             return str(exc)
         return ""
 
-    def play(said: dict, seed: int, start: Any = None) -> tuple[Any, dict]:
+    def play(said: dict, seed: int, start: Any = None, seat: Any = None) -> tuple[Any, dict]:
         """A fight, and who crossed the wall's column while the gate stood."""
-        saw: dict[str, Any] = {"crossed": 0, "hurt": 0, "fell": 0, "over": []}
+        saw: dict[str, Any] = {"crossed": 0, "hurt": 0, "fell": 0, "over": [], "tried": []}
         was = Encounter.start
 
         def begun(self: Any, *a: Any, **k: Any) -> Any:
@@ -168025,6 +168623,14 @@ def a_gate_holds_one_side_back(out: Result) -> None:
                     saw["hurt"] += ev.amount
                     if saw["hurt"] >= w.need(gate, Health).max_hp:
                         saw["fell"] = w.round
+
+            def tried(ev: SkillCheck) -> None:
+                if ev.purpose.startswith("obstacle: "):
+                    saw["tried"].append((ev.skill, ev.dc, ev.bonus, ev.actor, min(
+                        distance(a, b) for a in w.need(ev.actor, Position).squares
+                        for b in gap), w.round))
+            gap = w.need(gate, Position).squares
+            w.bus.on(SkillCheck, tried, window=Window.AFTER)
             w.bus.on(Moved, moved)
             w.bus.on(DamageApplied, hurt)
             return was(self, *a, **k)
@@ -168039,7 +168645,7 @@ def a_gate_holds_one_side_back(out: Result) -> None:
             return got
         Encounter.start, run.reinforce = begun, came
         try:
-            step = run.step(run.begin(book, seed=seed), book, record=False)
+            step = run.step(run.begin(book, seed=seed), book, record=False, seat=seat)
         except Stop:
             step = None
         finally:
@@ -168166,21 +168772,89 @@ def a_gate_holds_one_side_back(out: Result) -> None:
              and all(x.outcome == "won" for x, _ in shut),
              "a gate that keeps the party out is broken by the party, and it is "
              "not one of the foes to beat", f"{[(s['crossed'], s['hurt']) for _, s in shut]}")
-    step, s = play(raw("party", "artillery", (lock,)), 1)
+    step, s = play(raw("party", "artillery", (lock,), hp=400), 1)
     out.that("It swings open." in says(step) and s["world"].get(s["gate"], Barrier) is None
              and "The gate comes down." not in says(step)
              and [x for *_, x in step.obstacle_rolls] == [True],
              "or opened, by a check nobody makes twice", f"{step.obstacle_rolls}")
 
-    lock["dc"] = 99
-    tough = raw("party", "brute", (lock,), hp=1)
+    # -- forced by plain strength, from beside it ---------------------------
+    wrench = {"what": "the gate itself", "skill": "strength", "dc": 12,
+              "action": "standard", "opens": "It bends."}
+    bent = [play(raw("party", "artillery", (wrench,), hp=400), s) for s in (1, 2, 3, 4)]
+    tries = [x for _, s in bent for x in s["tried"]]
+    stats = bent[0][1]["world"].need(tries[0][3], Stats) if tries else None
+    out.that(stats is not None and {x[:2] for x in tries} == {("ability:str", 12)}
+             and tries[0][2] == stats.half_level + stats.mod(Ability.STR)
+             and any("It bends." in says(x) and s["world"].get(s["gate"], Barrier) is None
+                     for x, s in bent),
+             "or forced by plain Strength, against the page's number", f"{tries}")
+    out.that(bool(tries) and {x[4] for x in tries} == {1},
+             "by somebody who stands right by it, and by nobody else",
+             f"{[x[4] for x in tries]}")
+    hard = [play(raw("party", "brute", (wrench | {"dc": 25},), hp=400), s) for s in (1, 2)]
+    out.that(not any(s["tried"] for _, s in hard) and sum(s["hurt"] for _, s in hard) > 50,
+             "the computer strikes it instead where the odds are poor",
+             f"{[(s['tried'], s['hurt']) for _, s in hard]}")
+
+    class Sits:
+        """A person with every hero, who says no and leaves the play to the computer."""
+
+        def __init__(self) -> None:
+            self.asked: list[Any] = []
+            self.marked: list[Any] = []
+            self.owed: list[int] = []
+
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            self.world, self.heroes = world, {
+                e for e, s in world.each(Side) if s.team is Team.PC}
+            return policy
+
+        def called(self, eid: int, name: str) -> None: ...
+        def rise(self) -> None: ...
+
+        def holds(self, actor: int) -> bool:
+            return actor in self.heroes
+
+        def near(self, actor: int) -> int:
+            return min(distance(a, b) for a in self.world.need(actor, Position).squares
+                       for b in squares)
+
+        def offer(self, actor: int, ways: list, tally: Any = None) -> None:
+            it = self.world.need(actor, Stats)
+            self.owed += [w.bonus - it.half_level - it.mod(Ability.STR) for w in ways]
+            self.asked += [(w, self.near(actor)) for w in ways]
+
+        def far(self, actor: int, way: Any, squares: Any) -> None:
+            self.marked.append((self.near(actor), squares))
+
+    person, never = Sits(), Sits()
+    play(raw("party", "brute", (wrench | {"dc": 20},), hp=400), 1, seat=person)
+    play(raw("party", "brute", (wrench | {"dc": 60},), hp=400), 1, seat=never)
+    beside = {q for q in spread(set(squares), 1) if 0 <= q[1] < 12}
+    out.that(person.asked and all(
+                 w.dc == 20 and 0 < w.odds < 1 and n <= 1 for w, n in person.asked)
+             and any(w.odds < run.LONG_SHOT for w, _ in person.asked)
+             and person.marked and all(
+                 n > 1 and set(at) == beside for n, at in person.marked)
+             and not never.asked and not never.marked,
+             "a player is asked at any odds, shown where to stand, and not "
+             "asked for what no roll could do",
+             f"{person.asked[:2]}, {person.marked[:1]}, {len(never.asked)}")
+
+    out.that(bool(person.owed) and not any(person.owed) and any(
+                 w.bonus > 1 for w, _ in person.asked),
+             "with what they really add to the roll", f"{person.owed}, {person.asked[:3]}")
+
+    lock |= {"dc": 1, "needs": 99}      # it never gives, however well they roll
+    tough = raw("party", "brute", (lock,), hp=130)
     tough["scenes"][0]["foes"][0]["level"] = 8      # a fight that goes on after
     step, s = play(tough, 1)
     fell = s["fell"]
-    out.that(fell and step.obstacle_rolls and all(
-                 r <= fell for r, *_ in step.obstacle_rolls) and step.rounds > fell,
+    out.that(fell and s["tried"] and all(x[-1] <= fell for x in s["tried"])
+             and step.rounds > fell + 1,
              "once it is broken nobody goes on trying the lock",
-             f"broke in round {fell} of {step.rounds}: {step.obstacle_rolls}")
+             f"broke in round {fell} of {step.rounds}: {s['tried']}")
     play(raw("party"), 1, held)
     foes = run._enemy_eids(look["world"])
     out.that(len(foes) == 3 and look["gate"] not in foes,
@@ -168220,6 +168894,78 @@ def a_gate_holds_one_side_back(out: Result) -> None:
     let = [k for k, one in bad.items() if not refused({**raw(), "scenes": [one]})]
     out.that(not let and not refused(raw()), "and what makes no sense is refused",
              f"let through: {let}, {refused(raw())}")
+
+
+def some_foes_wait_for_others(out: Result) -> None:
+    """`goes_after`: they act once the others have, and right behind them. #2297."""
+    import copy
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Ident, Initiative
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    FIRST = {"count": 3, "name": "zz small", "role": "skirmisher", "level": 1, "rank": "minion"}
+    LAST = {"count": 2, "name": "zz big", "role": "soldier", "level": 3, "goes_after": "ZZ Small"}
+
+    def raw(*foes: dict) -> dict:
+        return {"id": "probeW", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": list(foes) or [LAST, FIRST]}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def turns(said: dict, seed: int) -> tuple[list[int], list[int], list[tuple[int, int]], Any]:
+        """The small ones, the big ones, and who took a turn in which round."""
+        got: list[Any] = []
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if not got:
+                w, took = self.world, []
+                kin: dict[str, list[int]] = {}
+                for e, s in sorted(w.each(Side)):
+                    if s.team is Team.ENEMY:
+                        kin.setdefault(w.need(e, Ident).ref, []).append(e)
+                three, two = sorted(kin.values(), key=len, reverse=True)
+                got.extend([three, two, took, w])
+                w.bus.on(TurnStart, lambda ev: took.append((ev.round, ev.actor)))
+                return was(self, *a, **k)
+            return was(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        with patch.object(Encounter, "start", begun):
+            run.step(run.begin(book, seed=seed), book, record=False)
+        return got[0], got[1], got[2], got[3]
+
+    late, plain, behind = [], [], []
+    for said, into in ((raw(), late), (raw({**LAST, "goes_after": ""}, FIRST), plain)):
+        for seed in range(1, 9):
+            small, big, took, w = turns(said, seed)
+            one = [a for r, a in took if r == 1]
+            if set(big) <= set(one) and set(small) & set(one):
+                into.append(min(map(one.index, big)) > max(
+                    one.index(s) for s in small if s in one))
+            if into is late:
+                rolls = [w.need(e, Initiative).rolled for e in small]
+                behind.append([min(rolls) - w.need(e, Initiative).rolled for e in big])
+    out.that(len(late) > 3 and all(late), "they act once the ones they wait for have", f"{late}")
+    out.that(not all(plain), "CONTROL: with no such word they often go first", f"{plain}")
+    out.that(bool(behind) and all(b == [1, 1] for b in behind),
+             "and are right behind them for the whole fight", f"{behind}")
+    bad = [raw(LAST), raw(FIRST, {**LAST, "goes_after": "zz nobody"}),
+           raw(FIRST, LAST, {**LAST, "name": "zz more", "goes_after": "zz big"}),
+           raw(FIRST, {**LAST, "at": 3})]
+    out.that(all("goes after" in refused(b) for b in bad) and not refused(raw()),
+             "nobody waits for one who isn't here, or who waits as well",
+             f"{[refused(b)[:60] for b in bad]}")
 
 
 def a_fight_on_the_pages_own_map(out: Result) -> None:
@@ -168859,9 +169605,12 @@ def every_example_of_the_importers_second_page_loads(out: Result) -> None:
         inside = {"foe": "foes", "affordance": "affordances", "skill": "primary"}
         if on == "module":
             top = {**put, "quests": [*quests, *put.get("quests", [])]}
+        elif "spared" in put:
+            top = {"flags": {put["spared"]: 0}}
+            scene["foes"][0].update(put)
         elif on in inside:
             scene[inside[on]][0].update(put)
-            if {"stands", "needs", "when"} & set(put):
+            if {"stands", "needs", "when", "goes_after"} & set(put):
                 scene["foes"] = [{**foes[0], "name": "a cat", **put}, *foes]
         elif on == "ally":
             scene["allies"] = [{**mates[0], **put}]
@@ -202758,6 +203507,22 @@ DRIVERS = {
         a_friend_who_helps_and_does_not_fight,
         "somebody who does not fight helps a hero to a second wind (#2017)",
     ),
+    "languages": (
+        only_who_has_the_language_is_told,
+        "words in a language are told to a hero who has it (#2176)",
+    ),
+    "reads_by_ritual": (
+        a_ritual_reads_what_nobody_can,
+        "a ritual reads what nobody in the party can (#1761)",
+    ),
+    "called_in": (
+        an_ally_comes_when_called,
+        "a hero spends an action to call an ally in (#2017)",
+    ),
+    "comes_along": (
+        a_friend_comes_along_if_the_party_took_them,
+        "somebody the party took along is there from fight to fight (#2017)",
+    ),
     "lived_through": (
         who_lived_fights_on,
         "an ally who lived through one fight is there for the next (#2017)",
@@ -206727,6 +207492,10 @@ DRIVERS = {
     "deadline": (
         sleeping_past_a_deadline,
         "a page's hours to reach a scene are counted in nights, and can be lost (#2206)",
+    ),
+    "waits_for_others": (
+        some_foes_wait_for_others,
+        "some foes act only once others have, and right after them (#2297)",
     ),
     "battle_map": (
         a_fight_on_the_pages_own_map,

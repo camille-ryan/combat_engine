@@ -37,7 +37,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
@@ -51,11 +51,14 @@ from combat_engine.engine.components import (
     Condition,
     Conditions,
     Health,
+    Initiative,
+    Mods,
     Position,
+    Stats,
     Trap,
 )
 from combat_engine.engine.ecs import World
-from combat_engine.engine.events import Hit, TurnEnd
+from combat_engine.engine.events import Hit, InitiativeRolled, TurnEnd
 from combat_engine.engine.query import alive, bloodied
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
@@ -79,6 +82,7 @@ from . import (
     bands_of,
     cure,
     field_encounter,
+    gloss,
     harvest,
     hearsay,
     journey,
@@ -130,13 +134,16 @@ from .module import (
     IN_COMBAT_ACTIONS,
     LATER,
     OVER,
+    PLAIN,
     SHELTERED,
     Cost,
     Find,
     FoeSpec,
+    Found,
     Gift,
     Haul,
     Module,
+    Notice,
     Obstacle,
     Puzzle,
     Scene,
@@ -296,6 +303,8 @@ class Step:
     allies: list[str] = field(default_factory=list)
     #: Allies who died in it, by the module's name for them. #2069.
     lost_allies: list[str] = field(default_factory=list)
+    #: Of those who had to be called, the ones nobody did.
+    uncalled: list[str] = field(default_factory=list)
     #: Creatures that walked on after the fight started, in arrival order.
     #: **Not in `enemies`**, which is the opening board -- `cleared`
     #: bookkeeping and the "Against:" line are both written against that,
@@ -859,6 +868,16 @@ def _fight(
     # cannot be mistaken for a character -- which is right for a per-scene
     # roster and is the limit of what this does.
     helpers: dict[int, str] = {}
+    # Whoever has to be called stays off the board until somebody does. #2017.
+    callable_ = {o.calls for o in scene.obstacles if o.calls}
+    apart = [*zip(dressed.allies, dressed.ally_flavours,
+                  dressed.ally_names or [""] * len(dressed.allies), strict=False)]
+    waiting_for = {name: [a for a in apart if a[2] == name]
+                   for name in callable_ & {a[2] for a in apart}}
+    apart = [a for a in apart if a[2] not in callable_]
+    dressed.allies = [a[0] for a in apart]
+    dressed.ally_flavours = [a[1] for a in apart]
+    dressed.ally_names = [a[2] for a in apart]
     step.allies = field_allies(world, dressed, helpers, plan)
     if len(step.allies) < len(dressed.allies):
         step.say(
@@ -976,6 +995,8 @@ def _fight(
             if name:
                 seat.called(eid, name)
     install(world, encounter, {}, default=policy)
+    _in_their_turn(world, encounter, [*zip(
+        _enemy_eids(world), dressed.flavours, strict=False)])
     # Attached before `start()`, which is the same reason the transcript is:
     # the watcher counts the opposition at the first round boundary and a
     # trait armed at the top of round one can already have killed somebody.
@@ -1228,6 +1249,22 @@ def _fight(
             if got >= least:
                 call([i], f"a {got} on the d20, needing {least}")
 
+    def answers(name: str, caller: int) -> bool:
+        """The ally somebody called comes on, and goes right after the caller."""
+        before = set(helpers)
+        them = waiting_for.get(name, [])
+        stood = field_allies(world, Dressed(
+            allies=[a[0] for a in them], ally_flavours=[a[1] for a in them],
+            ally_names=[a[2] for a in them]), helpers, plan)
+        for eid in helpers.keys() - before:
+            if seat is not None:
+                seat.called(eid, name)
+            encounter.join(eid, beside=caller)
+        if stood:
+            del waiting_for[name]
+            step.allies += stood
+        return bool(stood)
+
     # Everybody who could ever walk on, each wave as often as it is due.
     listed = sum(
         len(w.refs) * (1 if w.when is not None else sum(
@@ -1424,7 +1461,8 @@ def _fight(
                           standards, obstacle_run, obstacle_open,
                           still=bool(to_come()), nobody_else=nobody_else,
                           all_stop=quitting.all_stop,
-                          seat=seat, working=working, shut=shut)
+                          seat=seat, working=working, shut=shut,
+                          uncalled=waiting_for, answers=answers)
         if swaying is not None:
             swaying.go(world, actor)
         if aiding is not None:
@@ -1508,7 +1546,14 @@ def _fight(
     if scene.allies:
         campaign.beside[scene.id] = dict(Counter(
             name for eid, name in helpers.items()
-            if alive(world, eid) and eid not in swayed))
+            if alive(world, eid) and eid not in swayed)
+            # Nobody called, so nothing happened to them.
+            + Counter({name: len(them) for name, them in waiting_for.items()}))
+        step.uncalled = sorted(waiting_for)
+    lived = {part.name for eid in quitting.left if alive(world, eid)
+             and (part := world.get(eid, Part)) is not None}
+    campaign.flags.update({f.spared: 1 for f in scene.foes
+                           if f.spared and f.name in lived})
     fallen: dict[str, int] = {}
     for eid in _enemy_eids(world):
         who = world.get(eid, Ident)
@@ -3147,7 +3192,13 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
                           seed=seed_for(campaign, scene, "notice"))
     totals: dict[tuple[int, str], int] = {}
     for notice in scene.notices:
+        if not notice.dc:
+            if notice.says:
+                step.say(notice.says, "scene")
+            _in_words(campaign, scene, step, notice)
+            continue
         saw = []
+        slots = []
         for slot, sheet in enumerate(campaign.party.sheets):
             if sheet.hp is not None and sheet.hp <= 0:
                 continue
@@ -3157,14 +3208,17 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
             step.noticing.append((*key, notice.dc, totals[key]))
             if totals[key] >= notice.dc:
                 saw.append(campaign.persona(slot).name or sheet.cls.title())
+                slots.append(slot)
         if saw:
             step.say(f"  {notice.skill.title()} DC {notice.dc}: "
                      f"{', '.join(saw)}", "roll",
                      f"  Noticed by {', '.join(saw)}:")
-            step.say(notice.says, "scene")
-            if notice.about:
+            if notice.says:
+                step.say(notice.says, "scene")
+            if notice.about and notice.says:
                 _put_on_record(campaign, scene, notice.about, notice.says,
                                told_by=tuple(saw))
+            _in_words(campaign, scene, step, notice, slots)
     if hidden is None:
         return
     # The roll a page asks for here is the one it prints the sentence for, so
@@ -3248,13 +3302,41 @@ def _within(world: World, actor: int, position: str, reach: int) -> bool:
 
 def _around(world: World, position: str, reach: int) -> frozenset[tuple[int, int]]:
     """Every square on the board `_within` says yes to."""
-    from combat_engine.engine.grid import spread
-
     from .objective import area
 
-    squares = area(world, position)
-    return frozenset((x, y) for x, y in (spread(squares, reach) if reach else squares)
-                     if 0 <= x < world.grid.width and 0 <= y < world.grid.height)
+    return _ring(world, area(world, position), reach)
+
+
+def _ring(world: World, squares: Iterable[tuple[int, int]],
+          reach: int) -> frozenset[tuple[int, int]]:
+    """These squares and those within `reach` of them, on the board."""
+    from combat_engine.engine.grid import spread
+
+    return frozenset(sq for sq in (spread(set(squares), reach) if reach else squares)
+                     if world.grid.inside(sq))
+
+
+def _beside(world: World, actor: int, squares: Iterable[tuple[int, int]]) -> bool:
+    here = world.get(actor, Position)
+    return here is not None and bool(here.squares & _ring(world, squares, 1))
+
+
+def _knack(world: World, actor: int, skill: str) -> int:
+    """What they add to the roll: for a skill, or for an ability by its name."""
+    from combat_engine.engine import skills
+
+    if skill not in PLAIN:
+        return skills.modifier(world, actor, skill) if skill else 0
+    ability, stats, mods = PLAIN[skill], world.need(actor, Stats), world.get(actor, Mods)
+    key = f"ability:{ability.value}"
+    ctx: dict[str, object] = {"actor": actor, "skill": key, "ability": ability.value,
+                              "purpose": ""}
+    return stats.half_level + stats.mod(ability) + (
+        mods.total(key, ctx) + mods.total("ability_check", ctx) if mods else 0)
+
+
+#: The computer doesn't try to open a gate with a smaller chance than this. Ours.
+LONG_SHOT = 0.25
 
 
 def _obstacle_try(
@@ -3272,6 +3354,8 @@ def _obstacle_try(
     seat: Seat | None = None,
     working: Working | None = None,
     shut: int = 0,
+    uncalled: Collection[str] = (),
+    answers: Callable[[str, int], bool] = lambda _name, _by: False,
 ) -> None:
     """One character's go at an obstacle, paid in actions. `#1837`.
 
@@ -3316,11 +3400,30 @@ def _obstacle_try(
             continue
         if obstacle.opens and encounter.world.get(shut, Barrier) is None:
             continue
+        if obstacle.calls and obstacle.calls not in uncalled:
+            continue        # never coming, or here already
         # The computer only works at what the page gives something for. To end
         # the fight, or for its own sake, is for a player to choose. #1929.
-        if not (obstacle.stops or obstacle.throws or obstacle.breaks or obstacle.opens) and (
+        if not (obstacle.stops or obstacle.throws or obstacle.breaks or obstacle.opens
+                or obstacle.calls) and (
                 seat is None or not seat.holds(actor)):
             continue
+        bonus = _knack(encounter.world, actor, obstacle.skill)
+        want = obstacle.dc or printed_dc(scene.level or encounter.world.round)
+        if obstacle.opens and obstacle.skill:
+            # Nobody is asked to do what no roll of theirs could, and the computer
+            # does not spend its turns on a long shot. #2223.
+            odds = Way(obstacle.what, obstacle.action, obstacle.skill, bonus, want).odds
+            if not odds or (odds < LONG_SHOT and (seat is None or not seat.holds(actor))):
+                continue
+            if not obstacle.position:
+                gate = encounter.world.need(shut, Barrier).squares
+                if not _beside(encounter.world, actor, gate):
+                    step.obstacle_unreachable += 1
+                    if seat is not None and seat.holds(actor):
+                        seat.far(actor, Way(obstacle.what, obstacle.action, obstacle.skill),
+                                 _ring(encounter.world, gate, 1))
+                    continue
         # **A located obstacle is only workable from near it**, which is the
         # half `#1842` filed as missing: without this the party opens a
         # specific door from anywhere on the board. `reach` of 0 means
@@ -3366,12 +3469,9 @@ def _obstacle_try(
             asked = seat is not None and seat.holds(actor)
             if aim is None or not (asked or aim.gain >= thrown_mod.WORTH):
                 continue
-        want = obstacle.dc or printed_dc(
-            scene.level or encounter.world.round)
         if seat is not None and seat.holds(actor) and seat.offer(actor, [Way(
                 obstacle.what, obstacle.action, obstacle.skill,
-                skills.modifier(encounter.world, actor, obstacle.skill)
-                if obstacle.skill else 0, want if obstacle.skill else 0,
+                bonus, want if obstacle.skill else 0,
                 aim.foes + aim.friends if aim else ())]) is None:
             continue
 
@@ -3382,6 +3482,13 @@ def _obstacle_try(
                 if obstacle.once:
                     opened.add(i)
                 _lets_go(encounter.world, obstacle.throws, aim, step)
+            elif obstacle.calls:
+                if answers(obstacle.calls, actor):
+                    opened.add(i)
+                    step.obstacles_open.append(obstacle.what)
+                    step.say(f"{obstacle.calls} answers the call.", "scene", obstacle.says)
+                else:
+                    step.say(f"{obstacle.calls} finds no room to come in.", "note")
             else:
                 _gives(obstacle, i, step, opened, nobody_else, all_stop, working)
                 if obstacle.opens and bars_mod.away(encounter.world, shut):
@@ -3411,8 +3518,11 @@ def _obstacle_try(
             if done:
                 given()
             return
-        got = skills.check(encounter.world, actor, obstacle.skill, want,
-                           purpose=f"obstacle: {obstacle.what}")
+        why = f"obstacle: {obstacle.what}"
+        got = skills.ability_check(
+            encounter.world, actor, PLAIN[obstacle.skill], want, purpose=why
+        ) if obstacle.skill in PLAIN else skills.check(
+            encounter.world, actor, obstacle.skill, want, purpose=why)
         step.obstacle_rolls.append(
             (actor, obstacle.what, obstacle.skill, bool(got.success)))
         if got.success:
@@ -3506,15 +3616,41 @@ def place_features(world: World, scene: Scene) -> list[str]:
 
 
 def still_beside(campaign: Campaign, scene: Scene) -> tuple[FoeSpec, ...]:
-    """Its allies, less those who died in the fight they come from. #2017."""
+    """Its allies, less those who died in the fight they come from. #2017.
+
+    And less those the party never took along, or sent away.
+    """
     out = []
     for one in scene.allies:
+        if ((one.comes_if and not _happened(campaign, one.comes_if))
+                or _happened(campaign, one.unless)):
+            continue
         if one.lived:
             left = campaign.beside.get(one.lived, {}).get(one.name, 0)
             one = replace(one, count=min(one.count, left))
         if one.count:
             out.append(one)
     return tuple(out)
+
+
+def _in_their_turn(world: World, encounter: Encounter,
+                   foes: list[tuple[int, Reflavour]]) -> None:
+    """Whoever `goes_after` others gets the place right behind the last of them.
+
+    Asked again after each opening roll is told, since a card may answer one by
+    changing it, and the order is read off once they are all in.
+    """
+    wait = [(eid, [e for e, g in foes if g.name.lower() == f.goes_after.lower()])
+            for eid, f in foes if f.goes_after]
+
+    def told(_ev: InitiativeRolled) -> None:
+        for eid, them in wait:
+            if them and not encounter.started:
+                world.need(eid, Initiative).rolled = min(
+                    world.need(e, Initiative).rolled for e in them) - 1
+
+    if wait:
+        world.bus.on(InitiativeRolled, told, late=True)
 
 
 def field_allies(world: World, dressed: Dressed,
@@ -3603,7 +3739,7 @@ def turned_up(
             if many and warned.brings(spec.name):
                 lines.append(replace(
                     spec, count=many, at=1, every=0, until=0, when=None,
-                    needs=(), stands=None))
+                    needs=(), stands=None, goes_after=""))
         if lines:
             drew = resolve(
                 replace(came, foes=tuple(lines), allies=(), traps=()),
@@ -3803,6 +3939,8 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
                      f"Quest failed: {plain.words(quest.id)}. "
                      f"{quest.keeps} is dead.")
             continue
+        if quest.keeps in made.uncalled and quest.done_when == scene.id:
+            continue        # kept from nothing: they were never in it
         # A fight or a challenge has to be won. #1975.
         here = quest.done_when == scene.id and (
             scene.kind not in ("combat", "skill_challenge")
@@ -4188,6 +4326,9 @@ def _hold(campaign: Campaign, slot: int, ref: str, level: int) -> str:
     if ref == cure.RITUAL:
         return (", and packs it away. It can rid one hero of a disease, for "
                 f"{cure.price()} gold.")
+    if ref == gloss.RITUAL:
+        return (", and packs it away. It lets one hero read any one language for a day, "
+                f"for {gloss.price()} gold.")
     if not wear.gain(sheet, ref, wear.plus_at(ref, level)):
         return ", and packs it away. It is not in use."
     if campaign.controls(slot) == "human":
@@ -4567,6 +4708,35 @@ def search(campaign: Campaign, scene: Scene, made: Step) -> None:
         made.say(item.says, "scene")
         _put_on_record(campaign, scene, item.about, item.says,
                        told_by=tuple(saw))
+        _in_words(campaign, scene, made, item)
+
+
+def _in_words(campaign: Campaign, scene: Scene, step: Step,
+              item: Notice | Found, slots: list[int] | None = None) -> None:
+    """Tell the player what the words mean, or that nobody knows them. #2176.
+
+    `slots` is who came near enough to try; without it, everybody who is up. What
+    they mean goes on record only once somebody has read it, so nobody the DM plays
+    knows it before.
+    """
+    if (tongue := item.tongue) is None:
+        return
+    who = [campaign.persona(slot).name or sheet.cls.title()
+           for slot, sheet in enumerate(campaign.party.sheets)
+           if (slots is None or slot in slots) and not (sheet.hp is not None and sheet.hp <= 0)
+           and (tongue.language in sheet.speaks
+                or gloss.understands(campaign, slot, tongue.language))]
+    if who:
+        step.say(f"  {', '.join(who)} {'know' if len(who) > 1 else 'knows'} "
+                 f"{tongue.language.title()}:", "roll")
+        step.say(tongue.means, "scene")
+        told = tongue.means
+    else:
+        told = ("The words are in a language nobody in the party knows." if slots is None
+                else "Nobody who noticed knows the language.")
+        step.say(told, "scene")
+    if item.about:
+        _put_on_record(campaign, scene, item.about, told, told_by=tuple(who))
 
 
 def _unfound(campaign: Campaign, module: Module) -> set[tuple[str, str]]:
@@ -5844,6 +6014,7 @@ def _dealers(campaign: Campaign, module: Module, made: Step) -> None:
     sale.sell_spare(campaign, module, say)
     made.lines += cure.by_themselves(campaign, module)
     shop.by_themselves(campaign, module, say)
+    made.lines += gloss.by_themselves(campaign, module)
 
 
 def step(
