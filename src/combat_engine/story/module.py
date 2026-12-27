@@ -366,6 +366,9 @@ WHENS = {
     "bloodied_heroes": int,
     #: A d20 at the top of each round after the first comes up this or higher.
     "roll": int,
+    #: Everybody of this name has had a turn, or is dead. They come in right
+    #: behind the last of those and stay there in the order. #2297.
+    "acted": str,
 }
 
 
@@ -2532,6 +2535,11 @@ def _as_when(
         problems.append(
             f"{where}: when and {', '.join(both)} both say when this line "
             "comes; keep one")
+    if word == "acted":
+        if not isinstance(value, str) or not value.strip():
+            problems.append(f"{where}: when acted takes a foe's name, got {value!r}")
+            return None
+        return word, value.strip()
     if WHENS[word] is str:
         if not isinstance(value, str) or not _REF_SHAPED.match(value):
             problems.append(
@@ -3887,6 +3895,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(
                 f"{where}: {f.name} goes after {f.goes_after!r}. Both are foes who are "
                 "here from the start, and nobody waits for one who waits")
+    here = {f.name.lower() for f in foes if not f.arrives}
+    for f in foes:
+        if f.when and f.when[0] == "acted" and str(f.when[1]).lower() not in here:
+            problems.append(f"{where}: {f.name} comes when {f.when[1]!r} have acted, "
+                            "and no foe of that name is here from the start")
     if any(f.lived for f in foes):
         problems.append(f"{where}: lived is for allies, not foes")
     if any(f.comes_if or f.unless or f.surges for f in foes):

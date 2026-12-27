@@ -1171,6 +1171,10 @@ def _fight(
 
     #: The waves a `when` has already brought in, and their own dice.
     called: set[int] = set()
+    #: Who has had a turn, and what the page calls each foe here at the start.
+    acted: set[int] = set()
+    opened = [(eid, flavour.name.lower()) for eid, flavour in zip(
+        _enemy_eids(world), dressed.flavours, strict=False)]
     #: The waves that will never come: whoever was to bring them in is gone.
     off: set[int] = set()
     chance = Random(seed_for(campaign, scene, "late arrivals"))
@@ -1206,7 +1210,7 @@ def _fight(
             if dressed.waves[i].worth and not dressed.waves[i].every:
                 step.prevented.extend(dressed.waves[i].refs)
 
-    def call(which: list[int], why: str) -> None:
+    def call(which: list[int], why: str, behind: int | None = None) -> None:
         """Bring in waves whose moment has come. #2015."""
         called.update(which)
         which = [i for i in which if coming(i)]
@@ -1214,7 +1218,7 @@ def _fight(
             return
         step.say(f"Called in by {why}.", "note")
         walk_on([replace(dressed.waves[i], when=None, at=world.round,
-                         every=0, until=0) for i in which], world.round)
+                         every=0, until=0) for i in which], world.round, behind)
 
     def waiting(word: str) -> list[tuple[int, Any]]:
         return [(i, w.when[1]) for i, w in enumerate(dressed.waves)
@@ -1227,8 +1231,15 @@ def _fight(
         if due := [i for i, ref in waiting("hit_by") if ref == ev.power]:
             call(due, f"{ev.power} hitting")
 
-    def turned(_ev: TurnEnd) -> None:
-        """The two that are a state of the board, asked as each turn ends."""
+    def turned(ev: TurnEnd) -> None:
+        """Those that are a state of the board, asked as each turn ends."""
+        acted.add(ev.actor)
+        for i, name in waiting("acted"):
+            them = [eid for eid, called in opened if called == str(name).lower()]
+            if all(eid in acted or not alive(world, eid) for eid in them):
+                call([i], f"the last {name} having acted", behind=min(
+                    [eid for eid in them if alive(world, eid)] or them,
+                    key=lambda eid: world.need(eid, Initiative).rolled))
         down: dict[str, int] = {}
         for eid in _enemy_eids(world):
             who = world.get(eid, Ident)
@@ -1276,7 +1287,7 @@ def _fight(
             w.due(r) for r in range(1, max(w.at, w.until) + 1)))
         for w in dressed.waves)
 
-    def walk_on(waves: list[Wave], round_now: int) -> None:
+    def walk_on(waves: list[Wave], round_now: int, behind: int | None = None) -> None:
         owed = sum(len(wave.refs) for wave in waves if wave.due(round_now))
         # **Stopped here, since `MAX_ROUNDS` cannot**: a group that comes back
         # every turn keeps the round from ending. #2015.
@@ -1285,7 +1296,7 @@ def _fight(
                 f"{scene.id}: {len(step.arrived) + owed} would have walked "
                 f"on, and only {listed} are listed")
         came = reinforce(world, encounter, waves, round_now,
-                         seat.called if seat is not None else None, plan)
+                         seat.called if seat is not None else None, plan, behind)
         guests.update((eid, (g.one, g.name, g.hp)) for eid, g in world.each(Guest))
         if came:
             said = [w.says for w in waves if w.says and w.due(round_now)]
@@ -3767,7 +3778,7 @@ def turned_up(
 def reinforce(
     world: World, encounter: Encounter, waves: list, round_now: int,
     called: Callable[[int, str], None] | None = None,
-    plan: Plan | None = None,
+    plan: Plan | None = None, behind: int | None = None,
 ) -> list[tuple[str, bool]]:
     """Walk every wave due this round onto the board. #962.
 
@@ -3786,7 +3797,8 @@ def reinforce(
 
     `beside` is the **first** enemy still in the order rather than any of
     them, so the whole wave lands on one count and two creatures of the
-    same kind do not act half a round apart.
+    same kind do not act half a round apart. `behind` names another, and the
+    wave is 1 lower than that one for good.
     """
     from combat_engine.content import loader
     from combat_engine.engine.movement import make_room
@@ -3811,7 +3823,10 @@ def reinforce(
                 still_hurt(world, eid, wave.whence[2])
             if called and (name := wave.name or wave.flavour.name):
                 called(eid, name)
-            encounter.join(eid, beside=beside)
+            encounter.join(eid, beside=beside if behind is None else behind)
+            if behind is not None:
+                # The place is behind them already. This is for who joins later.
+                world.need(eid, Initiative).rolled -= 1
             arrived.append((ref, wave.worth))
     return arrived
 
