@@ -1685,6 +1685,9 @@ def event_dto(session: Session, event: Event) -> dto.EventDTO:
         payload["dice"] = thrown
     if event.kind == "DamageApplied" and (less := _less(data)):
         payload["less"] = less
+    if changed := session.minis.after.get(event.seq):
+        payload["minis"] = {wire.id(eid): new.model_dump() for eid, new in changed.items()
+                            if wire.id(eid)}
     return dto.EventDTO(
         # One-based on the wire. The page treats `from` as exclusive and only
         # animates events newer than its cursor, which starts at zero -- so a

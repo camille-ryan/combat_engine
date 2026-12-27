@@ -5296,6 +5296,48 @@ def _check_counters(page, check: Checks, served: list[dict]) -> None:  # noqa: A
     )
 
 
+def _check_hands(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """A mini drops its weapon when that is told, not when the whole run of turns is over;
+    and in a real fight a hero who puts one away stands with an empty hand. #2330."""
+    _restart(page, START_SEED, served)
+    seen = page.evaluate("""async (snapshot) => {
+      const { createTable } = await import('./table.js');
+      const host = document.createElement('div');
+      host.style.cssText = 'width:300px;height:200px;position:absolute;left:0;top:0';
+      document.body.append(host);
+      const table = createTable(host), who = snapshot.actors.find((a) => a.mini.held.length);
+      table.show(snapshot);
+      const now = () => ` ${host.dataset.held || ''}`.includes(` ${who.id}:`);
+      const out = [now()];
+      const bare = { ...who.mini, held: [], stowed: who.mini.held };
+      const run = table.play([
+        { seq: 1, kind: 'WeaponHeld', actor: who.id, data: { minis: { [who.id]: bare } } },
+        { seq: 2, kind: 'turn_start', actor: who.id, data: {} }]);
+      out.push(now());
+      await run;
+      table.show(snapshot);
+      out.push(now());
+      host.remove();
+      return out;
+    }""", served[-1])
+    check.that(seen == [True, False, True],
+               "a mini's hand is empty as soon as the weapon has left it", str(seen))
+
+    mine = next(a for a in served[-1]["actors"] if a["is_current"])
+    held = lambda: next((w for w in _table(page).get("held", "").split()  # noqa: E731
+                         if w.startswith(f"{mine['id']}:")), "")
+    _became(page, lambda: held() != "")
+    was = held()
+    away = next((o for o in served[-1]["options"] if o["kind"] in ("sheathe", "let_go")), None)
+    if away is None:
+        check.skip("putting a weapon away empties the hand on the table", "nothing to put away")
+        return
+    count = len(served)
+    page.locator(f"#actions button[data-kind={away['kind']}]").first.click()
+    check.that(_became(page, lambda: len(served) > count and held() != was, 8000),
+               "putting a weapon away empties the hand on the table", f"{was} -> {held()}")
+
+
 def _check_throws(page, check: Checks) -> None:  # noqa: ANN001
     """A monster with empty hands holds what it throws, in the right colour."""
     from combat_engine.api.mini import throws
@@ -5908,6 +5950,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
 
     _check_looks(page, check, served)
     _check_counters(page, check, served)
+    _check_hands(page, check, served)
     _check_trap_lit(page, check, served)
 
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**

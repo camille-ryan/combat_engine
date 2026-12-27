@@ -43,6 +43,7 @@ from combat_engine.policy.doctrine import DoctrinePolicy
 from combat_engine.story.battlemap import Plan
 from combat_engine.transcript import Transcript
 
+from .mini import Watch
 from .wire import Wire
 
 #: Which four classes take the field. What each of them *knows* is dealt by
@@ -226,6 +227,10 @@ class Session:
     #: The saved group that is fighting, and its sheets by hero, in the file's order.
     group: str = ""
     saved: dict[int, story.Sheet] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        #: When anybody's mini changed, for the page to redraw it then. #2330.
+        self.minis = Watch(self.world)
 
     # -- building -----------------------------------------------------------
 

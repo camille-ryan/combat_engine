@@ -22,6 +22,18 @@ from combat_engine.db import game
 from combat_engine.engine import query
 from combat_engine.engine.components import Barrier, Gear, Ident, Weapon
 from combat_engine.engine.ecs import World
+from combat_engine.engine.events import (
+    ActionSpent,
+    EffectApplied,
+    EffectExpired,
+    EffectSuspended,
+    Event,
+    Note,
+    PowerResolved,
+    Transformed,
+    TurnEnd,
+    WeaponHeld,
+)
 
 from . import dto
 
@@ -125,7 +137,8 @@ def mini(world: World, eid: int) -> dto.MiniDTO:
         # `bars:` is a scene's gate, across a gap. Any other is a wall a power raised.
         return dto.MiniDTO(shape="gate" if ref == "bars:" else "wall")
     gear = world.get(eid, Gear) or Gear()
-    held = [_weapon(w) for w in gear.held]
+    # Whoever has thrown the last of them has nothing left in that hand.
+    held = [_weapon(w) for w in gear.held if gear.thrown_left.get(w.ref, 1) > 0]
     stowed = [_weapon(w) for w in gear.weapons if w.ref in gear.stowed]
     if ref.startswith("m"):
         shape, head = shapes().get(ref, ("", ""))
@@ -147,3 +160,41 @@ def mini(world: World, eid: int) -> dto.MiniDTO:
         stowed=stowed,
         throws=throws(ref) if ref.startswith("m") else "",
     )
+
+
+#: After which events to look. One is enough for each way a mini can change: a weapon let
+#: go of or knocked away is only a `Note`. Looking after every event is ten times the work.
+LOOK_AFTER = (WeaponHeld, Note, PowerResolved, ActionSpent, EffectApplied, EffectExpired,
+              EffectSuspended, Transformed, TurnEnd)
+
+
+class Watch:
+    """Remembers after which event a creature's mini became another one. #2330.
+
+    The page gets one picture of the board for a whole run of turns. Without this, somebody
+    who drew a sword and swung it swung with an empty hand until everybody had moved.
+    """
+
+    def __init__(self, world: World) -> None:
+        self.world = world
+        self.known = {eid: self._key(eid) for eid, _ in world.each(Gear)}
+        #: The minis that changed, by the event's number.
+        self.after: dict[int, dict[int, dto.MiniDTO]] = {}
+        for kind in LOOK_AFTER:
+            world.bus.on(kind, self._look, late=True)
+
+    def _key(self, eid: int) -> tuple:
+        """What `mini` reads of it that can change in a fight, and cheaper than drawing."""
+        gear, ident = self.world.get(eid, Gear), self.world.get(eid, Ident)
+        if gear is None or ident is None:
+            return ()
+        return (ident.ref, gear.armour, gear.shield, tuple(w.ref for w in gear.weapons),
+                tuple(sorted(gear.stowed)),
+                tuple(ref for ref, left in gear.thrown_left.items() if left <= 0))
+
+    def _look(self, ev: Event) -> None:
+        for eid, _ in list(self.world.each(Gear)):
+            now = self._key(eid)
+            if self.known.get(eid, now) != now:
+                self.after.setdefault(ev.seq, {})[eid] = mini(self.world, eid)
+            self.known[eid] = now

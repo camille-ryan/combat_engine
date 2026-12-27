@@ -713,6 +713,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const print = printOf(actor);
     if (s.print === print.key) return;
     s.print = print.key;
+    s.holds = (actor.mini?.held || []).map((w) => w.slug).join("+");
     for (const sheet of s.card.children) {
       const map = sheet.userData.printed ? print.face : print.blank;
       sheet.material.map = map;
@@ -1157,6 +1158,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     host.dataset.where = [...stands.values()]
       .map((s) => `${s.id}:${s.root.position.x},${s.root.position.z}`)
       .join(" ");
+    host.dataset.held = [...stands.values()].filter((s) => s.holds).map((s) => `${s.id}:${s.holds}`).join(" ");
     host.dataset.counters = [...stands.values()]
       .filter((s) => s.counters.length)
       .map((s) => `${s.id}:${s.counters.join(",").replace(/ /g, "_")}`)
@@ -1425,6 +1427,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         const data = ev.data || {};
         // Whatever came before this one has been shown.
         reached(ev.seq - 1);
+        // Somebody drew, dropped or put away what they hold. #2330.
+        for (const [id, mini] of Object.entries(data.minis || {})) {
+          if (!actors.has(id)) continue;
+          actors.set(id, { ...actors.get(id), mini });
+          if (stands.has(id)) dress(stands.get(id), actors.get(id));
+          report();
+        }
         switch (ev.kind) {
           case "turn_start":
             spot(ev.actor);

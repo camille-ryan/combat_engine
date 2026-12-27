@@ -165588,6 +165588,70 @@ def a_card_claims_only_what_the_engine_does(out: Result) -> None:
     out.that(not bad, "and a door's gives the numbers that are rolled against", str(bad))
 
 
+def a_mini_changes_hands_when_the_weapon_does(out: Result) -> None:
+    """The page is told of a new mini with the event that changed it, for each way a weapon
+    leaves a hand or comes into one, and is told of nobody else's. #2330."""
+    from combat_engine.api import render
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Gear, Side, Team
+
+    session = wire_session()
+    world, wire, me = session.world, session.wire, session.current
+    assert me is not None
+    gear = world.need(me, Gear)
+    foe = next(e for e, side in world.each(Side) if side.team is Team.ENEMY
+               and (g := world.get(e, Gear)) is not None and g.in_hand)
+
+    def holds(eid: int) -> tuple[list[str], list[str]]:
+        now = next(a for a in render.state(session).actors if a.id == wire.id(eid)).mini
+        return [w.slug for w in now.held], [w.slug for w in now.stowed]
+
+    def told(do: Callable[[], Any]) -> tuple[bool, dict[str, list], list[str]]:
+        """Whether it was done, the last mini told of for each, and the kinds of event."""
+        before = len(world.bus.log)
+        done, seen, by = bool(do()), {}, []
+        for ev in list(world.bus.log)[before:]:
+            for who, new in render.event_dto(session, ev).data.get("minis", {}).items():
+                seen[who] = ([w["slug"] for w in new["held"]], [w["slug"] for w in new["stowed"]])
+                by.append(ev.kind)
+        return done, seen, by
+
+    def act(kind: str) -> bool:
+        budget = world.need(me, Budget)
+        budget.standard = budget.minor = budget.move = 1
+        found = next((a for a in legal(world, session.encounter, me) if a.kind == kind), None)
+        return found is not None and perform(world, session.encounter, me, found)
+
+    for kind, what in (("sheathe", "put away"), ("wield", "drawn"), ("let_go", "dropped"),
+                       ("pick_up", "picked up")):
+        was = holds(me)
+        done, seen, by = told(lambda kind=kind: act(kind))
+        out.that(done and holds(me) != was and seen == {wire.id(me): holds(me)} and len(by) == 1,
+                 f"a weapon {what} is told of once, and as it is then", f"{was} {seen} {by}")
+
+    was = holds(foe)
+    done, seen, _ = told(lambda: Cast(world=world, me=me, ref="drv").disarm(on=foe))
+    out.that(done and holds(foe) != was and seen == {wire.id(foe): holds(foe)},
+             "a foe's that is knocked out of its hand as well", f"{was} {seen}")
+
+    thrown = next((w for w in gear.weapons), None)
+    assert thrown is not None
+    gear.stowed.clear()
+    was = holds(me)
+    gear.thrown_left[thrown.ref] = 1
+    session.minis._look(world.bus.log[-1])
+    gear.thrown_left[thrown.ref] = 0
+    out.that(thrown.slug in was[0] and holds(me)[0].count(thrown.slug)
+             == was[0].count(thrown.slug) - 1, "the last one thrown is out of the hand",
+             f"{was} {holds(me)}")
+    done, seen, by = told(lambda: Cast(world=world, me=me, ref="p5094").slowed(on=foe))
+    out.that(done and seen == {wire.id(me): holds(me)},
+             "and is told with whatever happens next", f"{seen} {by}")
+    _done, seen, by = told(lambda: Cast(world=world, me=me, ref="p5094").dazed(on=foe))
+    out.that(seen == {}, "and nothing is told where no weapon moved", str(seen))
+
+
 def the_page_is_told_of_doors(out: Result) -> None:
     """A door's card and buttons say what the engine will do with it. #2300."""
     from combat_engine.api import render
@@ -208754,6 +208818,10 @@ DRIVERS = {
     "tongues_asked": (
         the_hero_page_asks_for_languages,
         "the hero page asks for each free language where it comes from (#2176)",
+    ),
+    "mini_hands": (
+        a_mini_changes_hands_when_the_weapon_does,
+        "a mini changes at the moment a weapon is drawn, dropped or put away (#2330)",
     ),
     "terms_true": (
         a_card_claims_only_what_the_engine_does,
