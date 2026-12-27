@@ -24,8 +24,8 @@ from . import threat as T
 
 Square = tuple[int, int]
 
-#: What one pillar on the exact diagonal costs. Not a wall between two creatures, so
-#: it is left out, and an ordinary room plays as it did.
+#: What one pillar on the exact diagonal costs. Where nothing costs more there is no
+#: wall, so it is left out and an ordinary room plays as it did.
 PILLAR = 1
 
 NONE: frozenset[Square] = frozenset()
@@ -128,10 +128,13 @@ def detours(world: Any, actor: int, foe: int) -> dict[Square, int]:
             found = _steps(world, store, goal, side, ways)
             if every != ways:
                 found = _steps(world, store, goal, side, every) | found
-            got = store["far", goal, side, ways] = {
+            got = {
                 sq: more for sq, steps in found.items()
                 if (more := steps - max(_off(sq[0], goal[0], side),
-                                        _off(sq[1], goal[1], side))) > PILLAR}
+                                        _off(sq[1], goal[1], side)))}
+            if max(got.values(), default=0) <= PILLAR:
+                got = {}
+            store["far", goal, side, ways] = got
     who[actor, foe] = got
     return got
 
