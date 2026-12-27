@@ -172,14 +172,31 @@ def skill_named(line: str) -> str:
     return _ALSO.get(said, said)
 
 
+#: What may still follow. A name may not: "what are our options, captain?" is to them.
+_END = (r"(?:,? (?:here|now|next|then|again|exactly|please|dm|gm|at this point|right now|"
+        r"in here|for this|with this|in this (?:challenge|scene)))*\s*[.!?]*$")
 _HINT = re.compile(
     r"^(?:(?:can|could|may) (?:i|we) (?:have|get) )?(?:a |any |some )?(?:hint|clue|tip|"
     r"idea|suggestion)s?\b(?: please)?[.!?]*$"
     r"|\bwhat (?:else )?(?:can|could|should|might|do) (?:i|we)\b (?:\w+ )?(?:try|do|use)\b"
     r"(?! (?:for|to|with|about) )|\b(?:what|which) skills?\b"
-    r"|\b(?:give|need|want) (?:me |us )?(?:a |some )?(?:hint|tip)s?\b", re.I)
+    r"|\b(?:give|need|want) (?:me |us )?(?:a |some )?(?:hint|tip)s?\b"
+    r"|\bwhat(?:'s| is| are|'re)? (?:all )?(?:my|our|the) (?:other |possible |best )?"
+    rf"(?:options?|choices?){_END}"
+    r"|^(?:so |ok |and )?(?:what|which|any) (?:other |else )?(?:options|choices)"
+    rf"(?: (?:do|have|are|can) (?:i|we|there)(?: (?:have|got|try|left))?)?{_END}"
+    rf"|\bdo (?:i|we) have (?:any )?(?:other |more )?(?:options|choices)(?: left)?{_END}"
+    r"|\bhow (?:do|can|could|should|would|are) (?:i|we) (?:supposed to |meant to |even )?"
+    r"(?:do|solve|beat|win|approach|tackle|handle|start|go about|get past|get through)"
+    rf"(?: (?:this|it|that))?{_END}"
+    rf"|\bis there (?:anything|something) (?:else )?(?:i|we) (?:can|could) (?:do|try){_END}"
+    r"|\b(?:don't|dont|do not|not sure|no idea|unsure) (?:know )?what (?:else )?"
+    rf"(?:to (?:do|try)|(?:i|we) (?:can|could|should) (?:do|try)){_END}"
+    rf"|^(?:so |ok |okay |and )?(?:now what|what now|what next|i'?m stuck|we'?re stuck){_END}",
+    re.I)
 
 
 def asks_hint(line: str) -> bool:
     """Is the player asking the table what they could try, not somebody in the story?"""
-    return bool(_HINT.search(" ".join(line.split())))
+    line = " ".join(re.sub(r"[()\[\]*]", " ", line.replace("\u2019", "'")).split())
+    return bool(_HINT.search(line))

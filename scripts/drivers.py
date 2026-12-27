@@ -149596,7 +149596,18 @@ def a_typed_challenge_ends_by_its_tally(out: Result) -> None:
     lines = {"What could I try?": 1, "any ideas?": 1, "which skills would help": 1,
              "give me a hint": 1, "What can we do for you?": 0,
              "What do you want to do with it?": 0, "I have an idea": 0,
-             "What can you tell us?": 0, "I try to climb": 0}
+             "What can you tell us?": 0, "I try to climb": 0,
+             "(what are my options?)": 1, "What are our options here?": 1,
+             "what options do we have?": 1, "how do we do this?": 1, "any other options?": 1,
+             "do we have any other choices": 1, "how are we supposed to win this?": 1,
+             "is there anything else we can try?": 1, "I don't know what to do": 1,
+             "ok what now?": 1, "I\u2019m stuck": 1,
+             "What are your options, goblin?": 0, "What are our options, captain?": 0,
+             "How do we do this ritual?": 0, "how do we get past the guards": 0,
+             "What are the options for a room tonight?": 0, "You have no choice.": 0,
+             "Is there anything we can do for you?": 0, "How do you do this?": 0,
+             "I give him two options": 0, "What now, old man?": 0,
+             "The cart is stuck": 0, "Do you have any other choices?": 0}
     wrong = [x for x, yes in lines.items() if heard.asks_hint(x) != bool(yes)]
     out.that(not wrong, "a question to somebody in the story is not one to the table",
              f"{wrong}")
