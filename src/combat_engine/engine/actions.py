@@ -29,7 +29,17 @@ from .components import (
     Side,
     Stats,
 )
-from .dsl import affordable, aim_points, arms_for, candidates, get, pick_targets, usable
+from .dsl import (
+    _stretched,
+    affordable,
+    aim_points,
+    arms_for,
+    candidates,
+    get,
+    pick_targets,
+    reach_of,
+    usable,
+)
 from .dsl import target_of as _target_of
 from .durations import When
 from .grid import Door, Square, distance, spread
@@ -40,6 +50,7 @@ from .query import (
     distance_between,
     enemies,
     is_,
+    team,
 )
 from .resolve import _mods
 from .types import Ability, ActionType, Condition, Relation, Usage
@@ -1840,7 +1851,7 @@ def _aiming_branch(world: World, actor: int, ref: str, p, branch: int, cost: Act
         return aimed(aim_points(world, actor, p, augment))
 
     if reach.kind == "area_burst":
-        return aimed(_burst_origins(world, actor, p, augment))
+        return aimed(_burst_origins(world, actor, p, branch, augment))
 
     pool = candidates(world, actor, p, None, branch, augment)
     if aim_at.everyone:
@@ -1857,14 +1868,14 @@ def _aiming_branch(world: World, actor: int, ref: str, p, branch: int, cost: Act
     return [act(targets=tuple(pick_targets(world, pool, aim_at)))]
 
 
-def _burst_origins(world: World, actor: int, p, augment: int = 0) -> list[Square]:  # noqa: ANN001
+def _burst_origins(world: World, actor: int, p, branch: int = 0, augment: int = 0) -> list[Square]:  # noqa: ANN001
     """Candidate origin squares for an area burst, capped to ones that land.
 
     `aim_points` is the authority on where the power may be centred -- it
-    knows the range off the printed line -- and this keeps only the squares
-    a creature is standing in. An area burst aimed at empty ground is legal
-    and occasionally right, but offering every square within ten would swamp
-    the interface and any policy alike.
+    knows the range off the printed line -- and this keeps the squares
+    a creature is standing in. Offering every square within ten would swamp
+    the interface and any policy alike, so empty ground is offered only by
+    `_clear_origins`.
 
     Narrowing without asking `aim_points` first is how an "area burst 1
     within 10" came to be offered twenty-one squares away.
@@ -1877,7 +1888,62 @@ def _burst_origins(world: World, actor: int, p, augment: int = 0) -> list[Square
         if not alive(world, other):
             continue
         out |= squares(world, other) & legal_aims
-    return sorted(out)
+    return sorted(out) + _clear_origins(world, actor, p, branch, augment, out, legal_aims)
+
+
+def _clear_origins(world: World, actor: int, p, branch: int, augment: int,  # noqa: ANN001
+                   stood_in: set[Square], legal_aims: set[Square]) -> list[Square]:
+    """Empty squares that catch foes and nobody of the actor's own side. #2313.
+
+    One for each set of foes, and none for a set that a choice sparing friends has
+    all of already. Friends who are down count: they are caught like anybody else.
+    """
+    from .query import creatures, squares
+
+    foes = set(enemies(world, actor))
+    # `aim_points` counts the near face of a wall as in sight. Centred inside one, a
+    # burst would catch whoever is behind it.
+    legal_aims = legal_aims - world.grid.blocking
+    size = _burst_size(world, actor, p, branch, augment)
+    near: dict[Square, set[int]] = {}
+    for foe in foes:
+        for sq in spread(squares(world, foe), size) & legal_aims:
+            near.setdefault(sq, set()).add(foe)
+    if not near:
+        return []
+    mine = team(world, actor)
+    # A row that hits only foes spares friends wherever it lands.
+    friends = set() if p.target_of(augment).side == "enemy" else {
+        c for c in creatures(world) if team(world, c) is mine and alive(world, c)}
+    close: set[Square] = set()
+    for one in friends:
+        close |= spread(squares(world, one), size)
+
+    def hits(sq: Square) -> set[int]:
+        return foes.intersection(candidates(world, actor, p, sq, branch, augment))
+
+    # Only the foes a square could catch are asked about first: walls take away, never add.
+    had = [hits(sq) for sq in stood_in if sq in near and sq not in close]
+    spots = sorted((sq for sq in near if sq not in stood_in and sq not in close),
+                   key=lambda sq: (-len(near[sq]), min(
+                       distance(sq, at) for f in near[sq] for at in squares(world, f)), sq))
+    out: list[Square] = []
+    for sq in spots:
+        if any(near[sq] <= got for got in had):
+            continue
+        got = hits(sq)
+        if got and not any(got <= other for other in had):
+            had.append(got)
+            out.append(sq)
+    return out
+
+
+def _burst_size(world: World, actor: int, p, branch: int, augment: int) -> int:  # noqa: ANN001
+    """How far the area reaches from its middle, for this creature."""
+    reach = reach_of(world, actor, p, branch, augment)
+    return reach.size + _stretched(world, actor, reach.kind,
+                                   {"power": p.ref, "range_kind": reach.kind},
+                                   printed=reach.size)
 
 
 def _shift_offers(world: World, encounter: Encounter, actor: int) -> list[Action]:

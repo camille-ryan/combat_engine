@@ -160791,6 +160791,110 @@ def a_door_opens_and_shuts(out: Result) -> None:
              f"{got}")
 
 
+def a_blast_may_be_centred_on_empty_ground(out: Result) -> None:
+    """An area burst is centred on any square in range with line of effect. #2313.
+
+    Only squares somebody stood in were offered, so with friends round a foe every
+    choice caught them too. Empty ground is offered where it catches foes and no friend.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import _aimings, legal, perform
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import aim_points, candidates, get
+    from combat_engine.engine.types import Team
+
+    wide, choosy, theirs = "p1553", "p11281", "m1049a2"
+
+    def board(foes: list[tuple[int, int]], pals: list[tuple[int, int]], *,
+              ref: str = wide, wall: tuple[tuple[int, int], ...] = (),
+              ) -> tuple[Any, int, list[int], list[int]]:
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        w.grid.blocking.update(wall)
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), (1, 7))
+        w.need(me, Powers).known[:] = [ref]
+        there = [loader.spawn(w, "m1007", at, team=Team.ENEMY) for at in foes]
+        here = [chargen.spawn(w, chargen.Character("fighter", 6, []), at) for at in pals]
+        return w, me, there, here
+
+    def menu(w: Any, who: int, ref: str = wide) -> list[Any]:
+        return [a for a in _aimings(w, who, ref) if a.origin is not None]
+
+    foe_at, beside = (12, 7), [(11, 6), (11, 7)]
+    w, me, (foe,), pals = board([foe_at], beside)
+    offers = menu(w, me)
+    clear = [a for a in offers if a.targets == (foe,)]
+    out.that(len(clear) == 1, "**one empty square is offered that catches the foe alone**",
+             f"{[(a.origin, a.targets) for a in offers]}")
+    out.that(any(set(pals) & set(a.targets) for a in offers),
+             "and the choices that catch friends are still there")
+    out.that(bool(clear) and clear[0].origin in aim_points(w, me, get(wide))
+             and candidates(w, me, get(wide), clear[0].origin) == [foe],
+             "it is a square the power may be centred on, and it catches who it says")
+
+    # Down is not gone. #328: never a burst on a friend who is down.
+    w, me, (foe,), pals = board([foe_at], [(11, 6), (10, 12)])
+    w.need(pals[1], Health).hp = -3
+    w2, me2, (foe2,), _ = board([foe_at], [(11, 6)])
+    spots = [a.origin for a in menu(w, me) if a.targets == (foe,)]
+    free = [a.origin for a in menu(w2, me2) if a.targets == (foe2,)]
+    out.that(len(spots) == 1 and len(free) == 1 and free != spots
+             and pals[1] in candidates(w, me, get(wide), free[0]),
+             "**a friend who is down is kept clear of too**", f"{free} then {spots}")
+
+    # Two foes too far apart for one blast, and a third one beside the first.
+    w, me, there, _ = board([(12, 3), (13, 3), (12, 12)], [(11, 3), (11, 12)])
+    sets = [frozenset(a.targets) for a in menu(w, me) if not set(a.targets) - set(there)]
+    out.that(sorted(map(len, sets)) == [1, 2] and len(set(sets)) == 2,
+             "one square for each set of foes, and none for a part of a set", f"{sets}")
+
+    # A wall between the empty squares and the foe.
+    shut = tuple((x, 5) for x in range(6, 21))
+    out_there, near_it = (12, 3), [(10, 1), (14, 1)]
+    w, me, (foe,), _ = board([out_there], near_it)
+    far = [a.origin for a in menu(w, me) if a.targets == (foe,)]
+    w, me, (foe,), _ = board([out_there], near_it, wall=shut)
+    past = [a.origin for a in menu(w, me) if foe in a.targets and a.origin[1] > 4]
+    below = [sq for sq in aim_points(w, me, get(wide)) if sq[1] == 6 and sq[0] == 12]
+    out.that(len(far) == 1 and bool(below) and not past,
+             "nobody is caught through a wall", f"{far} then {past}, {below}")
+
+    # A row that hits foes only has no friends to spare, and gains the ground between two.
+    w, me, there, _ = board([(12, 6), (12, 8)], [(10, 6), (13, 6)], ref=choosy)
+    best = max((a.targets for a in menu(w, me, choosy)), key=len)
+    w3, me3, there3, _ = board([(12, 6), (12, 8)], [], ref=choosy)
+    best3 = max((a.targets for a in menu(w3, me3, choosy)), key=len)
+    out.that(set(best) == set(there) and set(best3) == set(there3),
+             "**empty ground between two foes catches both**", f"{best} {best3}")
+
+    # Monsters are offered it as well.
+    w, me, (foe,), _ = board([(12, 7)], [])
+    beast = loader.spawn(w, "m1007", (9, 7), team=Team.ENEMY)
+    pal = loader.spawn(w, "m1007", (2, 7), team=Team.ENEMY)
+    w.need(beast, Powers).known[:] = [theirs]
+    got = [a for a in menu(w, beast, theirs) if a.targets == (me,)]
+    out.that(len(got) == 1 and pal not in got[0].targets,
+             "a monster is offered the square that spares its own friend",
+             f"{[(a.origin, a.targets) for a in menu(w, beast, theirs)]}")
+
+    # And it can be used: through the list a player and the AI choose from.
+    w, me, (foe,), pals = board([foe_at], beside)
+    enc = Encounter(w)
+    enc.start()
+    for _ in range(9):
+        if w.turn == me:
+            break
+        enc.advance()
+    pick = next((a for a in legal(w, enc, me) if a.ref == wide and a.targets == (foe,)), None)
+    was = {e: w.need(e, Health).hp for e in (foe, *pals)}
+    if pick is not None:
+        perform(w, enc, me, pick)
+    out.that(pick is not None and w.need(foe, Health).hp < was[foe]
+             and all(w.need(e, Health).hp == was[e] for e in pals),
+             "used, it hurts the foe and nobody beside it", f"{pick}")
+
+
 def a_price_does_not_depend_on_what_was_priced_before(out: Result) -> None:
     """Every row is priced on one practice board, put back after each. #2311.
 
@@ -204704,6 +204808,10 @@ DRIVERS = {
         a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
+    ),
+    "aim_at_empty_ground": (
+        a_blast_may_be_centred_on_empty_ground,
+        "a blast is offered on empty ground where it catches foes and no friend (#2313)",
     ),
     "steady_prices": (
         a_price_does_not_depend_on_what_was_priced_before,
