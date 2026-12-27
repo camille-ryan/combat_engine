@@ -302,6 +302,7 @@ def main() -> int:
 
         _check_hero(server.base, browser, check)
         _check_languages(server.base, browser, check)
+        _check_full_bars(server.base, browser, check)
 
         _check_swing_doors(browser, check)
         _check_inn(server.base, browser, check)
@@ -763,6 +764,39 @@ def _bar_room(page, wide: int) -> tuple[int, int]:  # noqa: ANN001
         Math.round(document.querySelector('#table').getBoundingClientRect().bottom
                    - document.querySelector('#bar').getBoundingClientRect().top)]""")
     return rows, over
+
+
+def _check_full_bars(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """However many attacks a hero has, the bar takes one row, with icons as big as there
+    is room for. A level 10 wizard has twelve, the most of any class. #2306."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    want: dict = {}
+    page.route("**/api/encounter", lambda r: r.continue_(post_data=json.dumps(want))
+               if r.request.method == "POST" else r.continue_())
+    got, many, size = {}, {}, {}
+    for cls in ("wizard", "avenger", "fighter"):
+        want.update(seed=3, level=10, pcs=[cls] * 3)
+        page.goto(base)
+        icons = page.locator("#bar .bar-group").first.locator(".bar-icon")
+        icons.first.wait_for()
+        if not page.locator("#order .unit.current").inner_text().lower().count(cls):
+            check.skip("the fullest bars take one row", f"it is not the turn of a {cls}")
+            page.close()
+            return
+        many[cls] = icons.count()
+        got[cls] = {wide: _bar_room(page, wide) for wide in (1271, 1280, 1440, 1500, 1900)}
+        size[cls] = {}
+        for wide in (1280, 1900):
+            _bar_room(page, wide)
+            size[cls][wide] = round((icons.first.bounding_box() or {"width": 0})["width"])
+    check.that(many["wizard"] >= 12 and many["avenger"] >= 9 and all(
+                   rows == 1 and over <= 0 for one in got.values() for rows, over in one.values()),
+               "the fullest bars take one row, at any width", f"{many} {got}")
+    small = [size[cls][1280] for cls in ("wizard", "avenger", "fighter")]
+    check.that(30 <= small[0] < small[1] < small[2] and len(
+                   {one[1900] for one in size.values()}) == 1 and size["wizard"][1900] == small[2],
+               "and the icons are no smaller than that takes", str(size))
+    page.close()
 
 
 def _check_gate(page, check: Checks) -> None:  # noqa: ANN001

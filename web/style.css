@@ -1989,13 +1989,25 @@ body.tabletop:not(.replay-page):not(.with-list) main {
 body.tabletop:not(.replay-page) .table-stage {
   height: calc(100vh - 23.5rem);
 }
-/* One row still, when the wide buttons have only their words. */
-@media (max-width: 1420px) {
-  .bar .bar-open svg { display: none; }
+/* One row still: the wide buttons have only their words, then all of it is small.
+   `fit` in bar.js picks the step by what the bar holds. #2283, #2306. */
+.bar:is([data-fit="1"], [data-fit="2"], [data-fit="3"]) {
+  .bar-open svg { display: none; }
   .bar-strip .bar-icon { width: 2.75rem; height: 2.75rem; }
-  .bar .bar-open { height: 2.75rem; }
-  .bar .bar-open { padding: 0 0.5rem; }
+  .bar-open { height: 2.75rem; padding: 0 0.5rem; }
   .bar-strip { column-gap: 0.6rem; }
+}
+.bar:is([data-fit="2"], [data-fit="3"]) {
+  .bar-strip { column-gap: 0.4rem; padding-inline: 0.4rem; }
+  .bar-icons { gap: 0.25rem; }
+  .bar-end svg { display: none; }
+  .bar-end { height: 2.75rem; padding: 0 0.7rem; }
+}
+.bar[data-fit="3"] {
+  .bar-end { height: 2.2rem; padding: 0 0.6rem; }
+  .bar-strip .bar-icon { width: 2.2rem; height: 2.2rem; border-width: 2px; }
+  .bar-open { height: 2.2rem; padding: 0 0.35rem; }
+  .bar-icons { gap: 0.2rem; }
 }
 /* Here the bar needs a second row. */
 @media (max-width: 1270px) {
