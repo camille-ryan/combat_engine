@@ -15703,6 +15703,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import STEALTH_RESULT, Budget, Powers
     from combat_engine.engine.dsl import use as _use_spot
+    from combat_engine.engine.durations import When
     from combat_engine.engine.query import allies, enemies, hidden_from
     from combat_engine.engine.types import ActionType, Relation
 
@@ -15742,6 +15743,9 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     pair, who, _ = _board("p377", 3)
     quarry = sorted(enemies(pair, who))[0]
     mate = next(a for a in allies(pair, who) if a != who)
+    # Concealed, or it is seen the moment any action is over: nobody stays hidden in the
+    # open, and then neither arm would be about the spot. #2322.
+    Cast(world=pair, me=quarry, ref="drivers:hide").conceal(on=quarry, until=When.ENCOUNTER)
     Cast(world=pair, me=quarry, ref="drivers:hide").hide(from_=who, check=True)
     #: Laid directly for the second watcher rather than with a second
     #: `hide(check=True)`: that one rolls against the ally's passive
@@ -15783,6 +15787,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     # 4. Failure stands against that creature, budget or no budget.
     miss, who2, _ = _board("p377", 3)
     quarry2 = sorted(enemies(miss, who2))[0]
+    Cast(world=miss, me=quarry2, ref="drivers:hide").conceal(on=quarry2, until=When.ENCOUNTER)
     Cast(world=miss, me=quarry2, ref="drivers:hide").hide(from_=who2, check=True)
     quarry2_powers = miss.get(quarry2, Powers)
     assert quarry2_powers is not None, "the quarry has no Powers to record on"
