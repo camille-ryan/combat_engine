@@ -634,7 +634,16 @@ function person(p, m, lower) {
     const upright = main && /staff|spear|polearm|bow$/.test(`${main.group} ${main.slug}`);
     const long = twoHands || (main && /two/.test(main.hands || ""));
     const turn = upright ? (m.pose ? Math.min(pose.turn, LONGEST_TIP) * 0.6 : 0.08) : long ? Math.min(pose.turn, 0.5) - (pose.sink ? 0.4 : 0) : pose.turn;
-    const grip = [hand[0] - 26 * Math.sin(turn), hand[1] + 26 * Math.cos(turn)];
+    // Two hands go one behind the weapon and one in front of it. #2339. A bow has the far one
+    // on the wood and the near one on the string; a crossbow has the far one under the front.
+    const on = (x, y, by = turn) => [hand[0] + x * Math.cos(by) - y * Math.sin(by), hand[1] + x * Math.sin(by) + y * Math.cos(by)];
+    const kind = twoHands ? main.group : "";
+    const near = kind === "bow" ? on(-10, 4) : hand;
+    if (twoHands) {
+      const far = kind === "bow" ? on(14, 0) : kind === "crossbow" ? on(0, -26, turn + 1.1) : on(0, 26);
+      p.limb(sleeve, [[L + 10, 134], [(L + far[0]) / 2 - 4, Math.max(far[1], 150) + 14], far], thin);
+      p.oval(m.skin, ...far, 11);
+    }
     if (mainArt) {
       c.save();
       c.translate(...hand);
@@ -642,12 +651,10 @@ function person(p, m, lower) {
       mainArt(p);
       c.restore();
     }
-    if (twoHands) p.limb(sleeve, [[L + 10, 134], [(L + grip[0]) / 2 - 4, Math.max(grip[1], 150) + 14], grip], thin);
-    p.limb(sleeve, [[R - 6, 132], [pose.elbow[0] + spread * 2, pose.elbow[1]], hand], thin);
-    p.oval(m.skin, ...hand, blocky ? 17 : 11);
+    p.limb(sleeve, [[R - 6, 132], [pose.elbow[0] + spread * 2, pose.elbow[1]], near], thin);
+    p.oval(m.skin, ...near, blocky ? 17 : 11);
     // `plain` may be a bow its card forgot to list, so only the walking dead are given a lump for it.
     if (m.throws && !m.held?.length && THROWN[m.role] && (m.throws !== "plain" || m.pose === "shamble")) THROWN[m.role](p, ELEMENT[m.throws] || ELEMENT.plain, m, hand);
-    if (twoHands) p.oval(m.skin, ...grip, 11);
     if (metal && !blocky) p.oval(metal, R - 2, 126, 17, 14);
   });
   c.restore();

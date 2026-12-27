@@ -5476,6 +5476,53 @@ def _check_hands(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
                "putting a weapon away empties the hand on the table", f"{was} -> {held()}")
 
 
+def _check_between(page, check: Checks) -> None:  # noqa: ANN001
+    """A weapon in two hands runs between them: over the far fist, which it cuts in two,
+    and under the near one, which stays whole. #2339."""
+    got = page.evaluate("""async () => {
+      const { paintMini } = await import('./minis.js');
+      const pieces = (group, hands) => {
+        const { face } = paintMini({ shape: 'person', head: 'human', armour: 'plate',
+          skin: '#ff00ff', cloth: '#205080', hair: '#303030', trim: '#208050',
+          held: [{ slug: group, group, hands }], stowed: [] });
+        const { width: w, height: h } = face;
+        const px = face.getContext('2d').getImageData(0, 0, w, h).data;
+        const skin = (i) => px[i * 4] > 230 && px[i * 4 + 1] < 40 && px[i * 4 + 2] > 230;
+        const seen = new Set(), sizes = [];
+        // Below the face: there the only skin is the two fists.
+        for (let i = Math.floor(h * 0.5) * w; i < w * h; i++) {
+          if (seen.has(i) || !skin(i)) continue;
+          const todo = [i];
+          let size = 0;
+          seen.add(i);
+          while (todo.length) {
+            const at = todo.pop();
+            size += 1;
+            for (const to of [at - 1, at + 1, at - w, at + w]) {
+              if (to < 0 || to >= w * h || seen.has(to) || !skin(to)) continue;
+              seen.add(to);
+              todo.push(to);
+            }
+          }
+          if (size > 3) sizes.push(size);
+        }
+        return sizes.sort((a, b) => b - a);
+      };
+      const out = {};
+      for (const group of ['axe', 'hammer', 'polearm', 'staff', 'spear']) {
+        out[group] = pieces(group, 'two-handed');
+      }
+      out.one = pieces('axe', 'one-handed');
+      return out;
+    }""")
+    whole = got.pop("one")
+    check.that(len(whole) == 2 and min(whole) > max(whole) * 0.8,
+               "with a weapon in one hand both fists are whole", str(whole))
+    check.that(all(len(v) == 3 and abs(v[0] - whole[0]) < whole[0] * 0.1
+                   and v[1] + v[2] < whole[0] for v in got.values()),
+               "a weapon in two hands runs between them", f"{got} against {whole}")
+
+
 def _check_opening(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """On a big board a fight opens on whoever is fighting, large enough to tell apart, and
     one press shows the whole board. An ordinary room opens whole, as before. #2334."""
@@ -6162,6 +6209,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     _check_looks(page, check, served)
     _check_counters(page, check, served)
     _check_hands(page, check, served)
+    _check_between(page, check)
     _check_opening(page, check, served)
     _check_trap_lit(page, check, served)
 
