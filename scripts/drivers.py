@@ -108049,6 +108049,39 @@ def wire_session() -> Any:
     return Session.create(seed=3, level=1, pcs=["fighter", "cleric"])
 
 
+def a_given_action_says_whose_it_is(out: Result) -> None:
+    """An action a power gives while it lasts has that power's name on it, and its card says
+    what the power's card says of it. With names off it says neither. #2387."""
+    from combat_engine.api.wire import Wire, localisation
+    from combat_engine.engine.dsl import REGISTRY
+
+    given = [r for r in REGISTRY if r[0] in "pim" and r[1].isdigit() and ":" in r]
+    names, refs = Wire(show_names=True), Wire(show_names=False)
+    if not localisation():
+        out.skip("no names on this machine")
+        return
+    whole = {r: r.partition(":")[0] for r in given}
+    out.that(len(given) > 3 and all(
+        names.power(r) == f"{names.power(w)}: {r.partition(':')[2]}" and names.power(w) != w
+        for r, w in whole.items()), "each has the name of the power that gives it, and its own",
+        str([r for r, w in whole.items() if names.power(w) not in names.power(r)]))
+    told = {r: (names.printed(r).get("effect"), names.printed(w).get("effect"))
+            for r, w in whole.items()}
+    out.that(all(a == b for a, b in told.values()) and sum(bool(a) for a, _ in told.values()) > 1,
+             "and its card has the effect line of that power",
+             str({r: bool(a) for r, (a, _) in told.items()}))
+    swing = {r: names.printed(r) for r in given if r.endswith(":attack")}
+    push = {r: names.printed(r) for r in given if not r.endswith(":attack")}
+    out.that(any(v.get("hit") for v in swing.values())
+             and all(set(v) <= {"effect"} for v in push.values()),
+             "one that is the card's attack has its hit line too, and no other does",
+             str({r: [*v] for r, v in (swing | push).items()}))
+    out.that(all(refs.printed(r) == {} and refs.power(r) == r for r in given),
+             "with names off it is a ref and nothing else", str([refs.power(r) for r in given]))
+    out.that(names.power(f"{whole[given[0]]}:familiar") == "Familiar",
+             "what a power calls onto the board is still called what it is")
+
+
 def the_player_plays_whom_they_like(out: Result) -> None:
     """In a story's fights the player plays nobody, their own hero or the whole party, and
     any one hero otherwise. It changes at any time, and only the fights change. #2399."""
@@ -206289,6 +206322,10 @@ DRIVERS = {
     "run_button": (
         the_fight_page_has_a_way_to_run,
         "a player runs from a story's fight, on its page (#2245)",
+    ),
+    "given_action": (
+        a_given_action_says_whose_it_is,
+        "an action a power gives says which power, and what it does (#2387)",
     ),
     "who_plays": (
         the_player_plays_whom_they_like,

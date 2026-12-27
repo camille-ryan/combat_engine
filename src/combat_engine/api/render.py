@@ -78,7 +78,7 @@ from combat_engine.story.seat import Way
 from . import dangers, dto, terms
 from .mini import mini
 from .session import Session
-from .wire import Wire, printed_rules
+from .wire import Wire, part_of, printed_rules
 
 RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
@@ -1178,6 +1178,7 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 in_fight=not p.out_of_combat,
                 basic=ref in (MELEE, RANGED),
                 item=ref.startswith("i"),
+                given=bool(part_of(ref)),
                 waits=not indices and (
                     unmet_requirement(world, actor, p)
                     or (bool(p.trigger or p.triggers) and not p.also_chosen)

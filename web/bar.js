@@ -56,7 +56,8 @@ export function entriesOf(s, moves) {
   const entries = kit.map(({ p, power }, i) => ({
     name: p.name,
     group: isAttack(p) ? "attacks" : "utility",
-    out: isAttack(p) && !p.basic && !p.item && !elsewhere(p),
+    // What another power gives for a while is news, so it is not put away.
+    out: (p.given || (isAttack(p) && !p.basic && !p.item)) && !elsewhere(p),
     usage: String(p.usage || ""),
     reason: p.available && p.affordable !== false ? null : p.reason || p.cost_note || "not available now",
     icon: () => powerIcon(p, glyphs[i]),

@@ -172,6 +172,8 @@ class PowerDTO(BaseModel):
     #: What the action bar sorts by: a plain weapon swing, or a power out of an item.
     basic: bool = False
     item: bool = False
+    #: Another power gives it for as long as that one lasts. #2387.
+    given: bool = False
     #: True when it is stuck on more than where anybody stands: other gear, or its trigger.
     waits: bool = False
     squares: list[Square] = Field(default_factory=list)
