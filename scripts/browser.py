@@ -241,7 +241,7 @@ def main() -> int:
         served: list[dict] = []
 
         def remember(response) -> None:  # noqa: ANN001
-            if "/api/encounter" in response.url and response.request.method in ("POST", "GET"):
+            if _board_now(response.url):
                 with contextlib.suppress(Exception):
                     body = response.json()
                     if isinstance(body, dict) and "board" in body:
@@ -4438,6 +4438,11 @@ RARE = "i2659"
 PRICES_SEED = 6
 
 
+def _board_now(url: str) -> bool:
+    """Does this answer hold the board as it stands? `/open` gives it as the fight began."""
+    return "/api/encounter" in url and not url.endswith("/open")
+
+
 def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa: ANN001
     """Start a fresh fight from the page's own form, on a known seed.
 
@@ -4461,6 +4466,11 @@ def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa
         page.click("#restart")
     fight = answer.value.json()["id"]
     _settled(page, "#board .token", TOKENS_DRAWN)
+    # At any speed but `instant` the turns before the player's are played out first. #2384.
+    _became(page, lambda: page.locator("#skip-ahead").is_visible(), 1500)
+    if page.locator("#skip-ahead").is_visible():
+        page.click("#skip-ahead")
+        _became(page, lambda: page.locator("#skip-ahead").is_hidden(), 20000)
     if served is not None:
         deadline = time.monotonic() + 15
         while (not served or served[-1]["id"] != fight) and time.monotonic() < deadline:
@@ -5532,7 +5542,7 @@ def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN00
         got: list[dict] = []
 
         def keep(r) -> None:  # noqa: ANN001
-            if "/api/encounter" in r.url:
+            if _board_now(r.url):
                 with contextlib.suppress(Exception):
                     if "board" in (body := r.json()):
                         got.append(body)
@@ -5985,7 +5995,7 @@ def _check_swing_doors(browser, check: Checks) -> None:  # noqa: ANN001
         page.on("pageerror", lambda e: bad.append(str(e)))
 
         def remember(response) -> None:  # noqa: ANN001
-            if "/api/encounter" in response.url:
+            if _board_now(response.url):
                 with contextlib.suppress(Exception):
                     body = response.json()
                     if isinstance(body, dict) and "board" in body:
