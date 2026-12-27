@@ -3227,7 +3227,10 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # instead of the charge menu deciding for it.
     from .dsl import basic_options
 
-    swings = basic_options(world, actor, "charge")
+    # Not one it is barred from: it would run up and never swing. #2370.
+    swings = [r for r in basic_options(world, actor, "charge") if r not in known.forbidden]
+    if not swings:
+        return []
 
     # The charge context, so "+4 power bonus to speed when charging" is read
     # by the one measurement it is about.

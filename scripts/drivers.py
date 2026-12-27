@@ -12540,7 +12540,7 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
     verb that simply barred everything. #1345.
     """
     from combat_engine.engine import Cast, When, actions
-    from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.components import Budget, Position, Powers
     from combat_engine.engine.movement import place
 
     def menu(world, who: int) -> tuple[int, int, int]:  # noqa: ANN001
@@ -12595,6 +12595,17 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
              " substitute: the option is offered and the walk inside it"
              " then refuses",
              f"charges {was[0]}->{rooted[0]}")
+
+    # -- barred from the blow, and not from the run. #2370 ----------------
+    world, hand, foe = staged()
+    basic = must(world.get(foe, Powers), "Powers").basic
+    hand.forbid("p13586", on=foe, until=When.ENCOUNTER)
+    out.that(menu(world, foe)[0] == base[0],
+             "THE CONTROL: barred from another row, it is still offered its charge")
+    hand.forbid(basic, on=foe, until=When.ENCOUNTER)
+    out.that(menu(world, foe)[0] == 0 and menu(world, foe)[1] == base[1],
+             "**barred from its basic attack, it is offered no charge that would not swing**",
+             str(menu(world, foe)))
 
 def a_familiar_changing_mode_is_announced(out: Result) -> None:
     """`c.familiar_mode` did the work and said nothing.
