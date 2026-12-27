@@ -159725,6 +159725,8 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
              "a square with the wall in between is none to attack from")
     out.that(around.extra(w, hero, (6, 11), foe) == 0, "past the end of the wall nothing is added")
     long = around.extra(w, hero, (6, 2), foe)
+    out.that(1 in around.detours(w, hero, foe).values(),
+             "beside a wall a single step farther counts")
     enc = Encounter(w)
     enc.start()
     w.turn = hero
@@ -159738,12 +159740,13 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     w.grid.blocking |= wall - {(7, 0)}
     small = around.extra(w, hero, (6, 2), foe)
     w.need(hero, Position).size = Size.LARGE
+    D.forget()
     big = around.extra(w, hero, (5, 2), foe)
     out.that(0 < small < long, "a gap opened nearer by is seen at once", f"{small} from {long}")
     out.that(0 < small < big, "**somebody too big for the near gap is sent to the far one**",
              f"{small} and {big}")
     # Pillars, as an ordinary room has them.
-    w, _, hero, foe = board({(4, 4), (10, 7), (6, 9), (12, 3)}, "m1007")
+    w, _, hero, foe = board({(4, 4), (10, 4), (6, 9), (12, 6)}, "m1007")
     odd = [sq for sq in ((x, y) for x in range(15) for y in range(12))
            if around.extra(w, hero, sq, foe)]
     out.that(not odd, "a pillar on its own adds nothing", f"{odd}")
@@ -159891,6 +159894,19 @@ def a_door_opens_and_shuts(out: Result) -> None:
     after = D.best_from(w, hero, (6, 5))
     out.that(before == 0 < after, "**nothing is worth striking until it is open, and then it is**",
              f"{before} then {after}")
+    # As far off as a charge goes from the doorway, so one too far from beside it.
+    ai = D.DoctrinePolicy()
+    w, enc, hero, foe, _ = board(shut=False)
+    w.grid.lift(foe)
+    w.need(foe, Position).square = (13, 5)
+    w.grid.place(foe, w.need(foe, Position).squares)
+    D.forget()
+    D.T.keep_up(w)
+    closing = offers(w, enc, hero, "door")[0]
+    got = ai.weighed(w, enc, hero, closing)
+    out.that(D.best_from(w, hero, (7, 5)) > D.best_from(w, hero, (6, 5))
+             and closing.ref == "shut" and not got.get("reach_gained"),
+             "**shutting it is not paid as if one had stepped into it**", f"{got}")
     got = turns(stuck=5)
     out.that(got[0] > 0 and set(got[1]) == {"force_door"}, "and forces a stuck one", f"{got}")
     got = turns(monster=True, locked=99, breaks=99, keys=Team.ENEMY)

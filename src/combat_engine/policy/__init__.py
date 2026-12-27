@@ -538,18 +538,19 @@ def features(
                 world, actor, declared):
             f["swaps_stance"] = float(world.effects.stance_of(actor) is not None)
 
-    from .around import extra, opens_up
+    from .around import detours, opens_up
     from .doctrine import foes as standing
 
     foes = standing(world, actor)
     if foes:
+        far = {e: detours(world, actor, e) for e in foes}
         here = _square(world, actor)
         f["nearest_enemy"] = float(min(
-            distance_between(world, actor, e) + extra(world, actor, here, e) for e in foes))
+            distance_between(world, actor, e) + far[e].get(here, 0) for e in foes))
         f["enemies_left"] = float(len(foes))
     if action.kind in ("move", "run") and action.dest is not None and foes:
         after = min(distance(action.dest, _square(world, e))
-                    + extra(world, actor, action.dest, e) for e in foes)
+                    + far[e].get(action.dest, 0) for e in foes)
         f["closes_distance"] = f.get("nearest_enemy", 0.0) - after
 
     if action.kind in _AT_DOORS and action.dest is not None and foes:
