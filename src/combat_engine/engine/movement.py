@@ -368,7 +368,7 @@ def step(
                     kind_=kind, mode=mode,
                 )
                 # Attached and not declared, for the reason the class gives of `by`.
-                window.to = target  # type: ignore[attr-defined]
+                window.to = target  # ty: ignore[unresolved-attribute]
                 # **Saved and restored, not set and cleared.** Windows nest:
                 # resolving one opportunity attack can move somebody and
                 # open another, and a `finally` that writes None would hand
