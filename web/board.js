@@ -191,7 +191,7 @@ export function renderBoard(s) {
       if (blocking.has(k)) tile.classList.add("t-blocking");
       if (difficult.has(k)) tile.classList.add("t-difficult");
       if (obscuring.has(k)) tile.classList.add("t-obscuring");
-      if (under.get(k) && !blocking.has(k)) tile.style.background = under.get(k);
+      if (under.get(k) && !blocking.has(k)) tile.style.backgroundColor = under.get(k);
       place(tile, squareRect(x, y));
       boardLayer.appendChild(tile);
     }

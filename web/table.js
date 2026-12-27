@@ -900,8 +900,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       }
     }
     host.dataset.land = land.map((t) => `${t.label}:${t.squares.length}`).join(" ");
-    for (const sq of board.blocking || []) {
-      if (drawn.has(String(sq))) continue;
+    const bricks = (board.blocking || []).filter((sq) => !drawn.has(String(sq)));
+    host.dataset.bricks = bricks.map(String).sort().join(" ");
+    for (const sq of bricks) {
       const { x, z } = squaresToWorld([sq]);
       const wall = (mesh, y) => {
         put(mesh, x, y, z).userData.wall = sq.join();
@@ -991,7 +992,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       const [mx, mz] = [s.root.position.x - half, s.root.position.z - half];
       return Array.from({ length: s.span ** 2 }, (_, i) => worldToSquare(mx + (i % s.span), mz + Math.floor(i / s.span)).join());
     }));
-    for (const one of grown) if (one.low) one.model.scale.y = trodden.has(one.at) ? 0.35 : 1;
+    const pressed = [];
+    for (const one of grown.filter((g) => g.low)) {
+      one.model.scale.y = trodden.has(one.at) ? 0.35 : 1;
+      if (trodden.has(one.at)) pressed.push(one.at);
+    }
+    host.dataset.pressed = pressed.sort().join(" ");
     host.dataset.props = models.map((m) => `${m.what}@${m.x},${m.z}:${m.model.visible ? "up" : "aside"}`).join(" ");
   }
 

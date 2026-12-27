@@ -163935,6 +163935,106 @@ def the_page_is_sent_the_board_and_no_more(out: Result) -> None:
              "and every one on the board is", f"{sorted(now.obscuring)}")
 
 
+def the_page_is_told_a_fights_own_map(out: Result) -> None:
+    """What the map has reaches the page once, patch by patch, with what it does. #2297."""
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.api import render
+    from combat_engine.api import story as wire
+    from combat_engine.api.seat import StoryFight
+    from combat_engine.api.session import SESSIONS
+    from combat_engine.engine.components import Side
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import ZoneCreated
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Zone
+
+    rows = ["##############",
+            "#p.p........A#",
+            "#.p...bb....A#",
+            "#p.p..bb.oo..#",
+            "#.....:..oo..#",
+            "#..n......b..#",
+            "#........#####",
+            "##############"]
+    under = ["g" * 14] * 4 + ["r" * 14] * 2 + ["g" * 14] * 2
+
+    def at(letter: str, drawn: list[str] = rows) -> set[tuple[int, int]]:
+        return {(x, y) for y, r in enumerate(drawn) for x, one in enumerate(r) if one == letter}
+
+    def fought(tmp: str, drawn: bool) -> StoryFight:
+        path = Path(tmp) / f"module{drawn}.json"
+        path.write_text(json.dumps({
+            "id": f"land{drawn}", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+                "foes": [{"count": 2, "name": "zz first", "role": "brute", "level": 2}],
+                **({"map": {"rows": rows, "key": {
+                    "A": "zz first", "o": {"is": "solid", "what": "boulder"},
+                    "b": {"is": "rough", "what": "underbrush", "cover": "both", "dim": True},
+                    "n": {"is": "open", "what": "grave", "cover": "in"}},
+                    "floor": {"rows": under, "key": {"g": "grass", "r": "road"}}}}
+                   if drawn else {})}]}))
+        old = set(SESSIONS)
+        story = wire.start(str(path), seed=5, scripted=True)
+        story.by_hand_fights = True
+        wire.advance(story)
+        fight = next(s for k, s in SESSIONS.items() if k not in old and isinstance(s, StoryFight)
+                     and s.playing is False and not s.over)
+        for _ in range(60):
+            if fight.gate.question is None and fight.current in fight.mine:
+                break
+            fight.answer(99)
+        return fight
+
+    with tempfile.TemporaryDirectory() as tmp:
+        plain, fight = fought(tmp, False), fought(tmp, True)
+        bare, board = render.board(plain), render.board(fight)
+        land = [t for t in board.things if t.land]
+
+        def told(word: str) -> list[set[tuple[int, int]]]:
+            return sorted(({tuple(sq) for sq in t.squares} for t in land if t.label == word),
+                          key=len)
+
+        out.that(told("boulder") == [at("o")] and told("grave") == [at("n")]
+                 and told("underbrush") == [{(10, 5)}, at("b") - {(10, 5)}],
+                 "each patch is a thing by itself, on the squares it was drawn on",
+                 str([(t.label, t.squares) for t in land]))
+        ids = [t.id for t in land]
+        out.that(len(ids) == len(set(ids)) == 4, "and has a name of its own", str(ids))
+        says = {t.label: t.does for t in land}
+        out.that("Nobody can walk or shoot through" in says.get("boulder", "")
+                 and "costs two" not in says.get("grave", "costs two")
+                 and "harder to hit." in says["grave"] and "hide" not in says["grave"]
+                 and all(w in says.get("underbrush", "") for w in (
+                     "costs two", "attack from there", "hide")),
+                 "its card says what it does, and only that", str(says))
+        out.that({f.of: {tuple(sq) for sq in f.squares} for f in board.floors}
+                 == {"grass": at("g", under), "road": at("r", under)},
+                 "what is underfoot is told square by square",
+                 str([(f.of, len(f.squares)) for f in board.floors]))
+        mine = {z.label for z in board.zones} & {"underbrush", "grave"}
+        laid = [z.label for _, z in fight.world.each(Zone)]
+        out.that("underbrush" in laid and not mine,
+                 "brush is ground of the board too, and is told once", f"{laid} {mine}")
+        foe = next(e for e, s in fight.world.each(Side) if s.team is Team.ENEMY)
+        fight.world.zones.create(foe, "underbrush", frozenset({(3, 3)}), When.ENCOUNTER)
+        out.that([[tuple(sq) for sq in z.squares] for z in render.board(fight).zones
+                  if z.label == "underbrush"] == [[(3, 3)]],
+                 "but brush a creature makes grow is still shown")
+        lines = {z.label: render.narrate_span(fight, [ZoneCreated(
+            zone=e, owner=0, squares=sorted(z.squares), label=z.label)])
+            for e, z in fight.world.each(Zone)} | {"mud": render.narrate_span(fight, [
+                ZoneCreated(zone=0, owner=foe, squares=[(3, 3)], label="mud")])}
+        out.that(lines.get("underbrush") == "" and "covers" in lines["mud"],
+                 "the log does not count its squares", str(lines))
+        out.that(bare.floors == [] and not [t for t in bare.things if t.land],
+                 "a fight with no map of its own has none of it", str(bare.floors))
+        for each in (plain, fight):
+            each.play_for_me()
+
+
 def an_option_names_what_it_is_used_on(out: Result) -> None:
     """The page lights and clicks what the board has. What nobody found is not told. #2298."""
     from combat_engine.api import render
@@ -206182,6 +206282,10 @@ DRIVERS = {
     "battle_map": (
         a_fight_on_the_pages_own_map,
         "a fight is fought on the map its page draws, letter for letter (#2297)",
+    ),
+    "map_told": (
+        the_page_is_told_a_fights_own_map,
+        "the page is told what grows and lies on a fight's own map, once (#2297)",
     ),
     "gate_across": (
         a_gate_holds_one_side_back,

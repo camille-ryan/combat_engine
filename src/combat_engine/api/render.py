@@ -280,7 +280,9 @@ def _noticed(world, trap) -> bool:  # noqa: ANN001
 def _land(session: Session) -> list[dto.ThingDTO]:
     """What a scene's own map has on it, each patch by itself. #2297."""
     plan, out = session.plan, []
-    for letter, ground in plan.ground if plan else ():
+    if plan is None:
+        return []
+    for letter, ground in plan.ground:
         says = {"solid": "Nobody can walk or shoot through it.",
                 "rough": "Slow going: each square of it costs two."}.get(ground.kind, "")
         if ground.cover:
