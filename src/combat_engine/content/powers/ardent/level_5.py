@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     CHA,
@@ -27,7 +28,6 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.query import creatures
 
 PSIONIC_WEAPON = [Keyword.PSIONIC, Keyword.WEAPON]
 
@@ -160,47 +160,28 @@ def p11099(c: Cast) -> None:
     attack=Attack(CHA, vs=AC),
 )
 def p11100(c: Cast) -> None:
-    """**Both aftereffects are written now.** The old note said neither half
-    "can be said", and both could: `c.conceal(when=)` is handed the attack
-    context, so *against the target* is a gate rather than concealment from
-    everybody, and a Perception penalty is `c.penalty("skill:perception")`,
-    which five rows already use. #1341.
+    """Two **aftereffects**, one for each branch: they land when the blindness ends.
 
-    An **aftereffect**, not a second clause beside the blindness: the card
-    prints it under `Aftereffect:`, meaning it lands when the blindness
-    ends. `c.aftereffect` hangs it off the effect the branch just laid.
-
-    Both branches get one, which is what the card prints -- the Hit's
-    blindness is save-ends and the Miss's runs to the start of the next
-    turn, and the aftereffect itself is save-ends on either.
+    "(Save ends both)" is one save, the target's: the penalty and everybody's
+    concealment hang on one hold. #2324.
     """
     victim = c.target
 
-    def blinkered(until: When) -> None:
+    def blinkered() -> None:
         """Everyone is concealed from the target, and it sees badly."""
-        if victim is None:
-            return
-        for other in creatures(c.world):
-            if other == victim:
-                continue
-            c.conceal(
-                on=other,
-                until=until,
-                when=lambda ctx: ctx.get("attacker") == victim,
-            )
-        c.penalty("skill:perception", 5, on=victim, until=until)
+        if victim is not None:
+            sees_badly(c, victim, until=When.SAVE_ENDS, hold=c.penalty(
+                "skill:perception", 5, on=victim, until=When.SAVE_ENDS))
 
     if c.strike():
         c.damage(c.w(), c.cha_mod)
         c.aftereffect(
-            c.blinded(until=When.SAVE_ENDS),
-            lambda: blinkered(When.SAVE_ENDS),
+            c.blinded(until=When.SAVE_ENDS), blinkered,
         )
     else:
         c.half_damage(c.w(), c.cha_mod)
         c.aftereffect(
-            c.blinded(until=When.SONT),
-            lambda: blinkered(When.SAVE_ENDS),
+            c.blinded(until=When.SONT), blinkered,
         )
 
 

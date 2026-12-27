@@ -161062,6 +161062,7 @@ def a_creature_sees_somebody_badly(out: Result) -> None:
     attack, against somebody far off and somebody beside it.
     """
     from types import SimpleNamespace
+    from unittest.mock import patch
 
     from combat_engine import chargen
     from combat_engine.content import loader
@@ -161073,7 +161074,7 @@ def a_creature_sees_somebody_badly(out: Result) -> None:
     from combat_engine.engine.events import AttackRolled
     from combat_engine.engine.query import cover_between
     from combat_engine.engine.resolve import situational_attack
-    from combat_engine.engine.types import Cover, DamageType, Team
+    from combat_engine.engine.types import Condition, Cover, DamageType, Defense, Team
 
     # melee, ranged, close burst, close blast, area burst
     five = ("p13041", "p1167", "p12949", "p9414", "p1553")
@@ -161259,6 +161260,39 @@ def a_creature_sees_somebody_badly(out: Result) -> None:
     room = Room("p9655", "druid").aimed()
     got = [room.now(w) for w in (room.far, room.friend, room.near)]
     out.that(got == [two] * 3, "p9655: everybody, once its beast has hit", f"{got}")
+
+    # The target saves, once, and not each hero for themselves. #2324. The first two wait
+    # for the blindness to end; the last three count from the target's own square.
+    for ref, hero, want in (("p11100", "ardent", [two, two, two]),
+                            ("p3033", "sorcerer", [two, two, clear]),
+                            ("p4278", "warlock", [two, clear, two])):
+        room = Room(ref, hero).aimed()
+        blind = [e for e in room.w.effects.live.values() if Condition.BLINDED in e.conditions]
+        for one in blind:
+            room.w.effects.end(one, "saved")
+        got = [room.now(w) for w in (room.far, room.friend, room.near)]
+        held = [e for e in room.w.effects.live.values() if e.when is When.SAVE_ENDS]
+        whose = [e.owner for e in held]
+        for one in held:
+            room.w.effects.end(one, "saved")
+        after = room.now(room.far)
+        out.that(got == want and whose == [room.victim] and after == clear,
+                 f"{ref}: one save, the target's, and it clears everybody",
+                 f"{got} {whose} {room.victim} {after}")
+    for face in (19, 1):
+        room = Room("p1831", "rogue")
+        room.w.rng.loaded = face
+        clause: list[Any] = []
+        with patch.object(Cast, "lend_augment",
+                          lambda _c, _ref, _cost, run, clause=clause, **_k: clause.append(run)):
+            get("f3158").body(Cast(world=room.w, me=room.me, ref="f3158"))
+        use_ = Cast(world=room.w, me=room.me, ref="p1831", target=room.victim)
+        clause[0](use_)
+        use_.attack(5, Defense.WILL, on=room.victim)
+        got = [room.now(w) for w in (room.far, room.near)]
+        out.that(got == [total if face == 19 else clear, clear],
+                 f"f3158: past 5 squares, total, on a {'hit' if face == 19 else 'miss'}"
+                 f"{'' if face == 19 else ' nothing'}", f"{got}")
 
 
 def three_lines_blocked_is_superior_cover(out: Result) -> None:
