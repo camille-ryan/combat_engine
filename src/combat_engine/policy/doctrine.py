@@ -1445,6 +1445,27 @@ def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
     return False
 
 
+def _lets_it_act(world: Any, actor: int, action: Action) -> bool:
+    """Does ending this hold give back an attack this turn?
+
+    True only when the hold bars everything but itself and a few named things, and
+    a standard action is left once the ending is paid for. With none left the
+    creature keeps the shelter until its next turn. #2291.
+    """
+    from combat_engine.engine.components import Powers
+
+    known = world.get(actor, Powers)
+    budget = world.get(actor, Budget)
+    if (action.kind != "drop" or known is None or budget is None
+            or action.ref not in known.only_actions
+            or is_(world, actor, Condition.DAZED)):
+        return False
+    # A minor or a move pays for the ending. With neither, a standard has to.
+    if budget.minor + budget.move > 0:
+        return budget.standard >= 1
+    return budget.standard >= 2
+
+
 def _uses_the_attack(world: Any, actor: int, action: Action) -> bool:
     """Is the standard action gone once this is done? A move costs it too, when the
     move action is already spent."""
@@ -1916,6 +1937,8 @@ def doctrine_features(
         f["hp_swing"] = removed
     if worse_off:
         f["shoved_from_prey"] = worse_off
+    if _lets_it_act(world, actor, action):
+        f["reach_gained"] = T.potential(world, actor)
     # **What spending a daily costs on top of what it does.** Scaled by the row's own
     # worth, so a daily that would swing 40 hit points is held back harder than one
     # that would swing 5 -- which a flat -3.0 could not say.
