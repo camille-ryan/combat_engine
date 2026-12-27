@@ -199907,6 +199907,53 @@ def a_printed_rank_and_quest_are_read_off_the_page(out: Result) -> None:
              "a hook's quest is one way in of several, also from the page before", "")
 
 
+def a_scene_whose_heading_was_lost_still_has_a_name(out: Result) -> None:
+    """`story/titles.py`: half a sentence and "SETUP" are no names. #2353."""
+    from combat_engine.story import titles
+
+    good = ("Encounter 5: The Long Hall", "On the Road: Two Brigands", "A Night's Sleep",
+            "Talking at the Mill", "Interlude One: Home Again")
+    bad = ("SETUP", "Features of the Area", "I BEGIN", "Build-Up", "The old mill stands by the",
+           "As the adventure begins, the party finds", "Tam's boots lie atop the table in the",
+           "Dahn, they find the bell in the", "Worried that a gang is near Ford,", "* 14 *",
+           "Old Mill Road,")
+    out.that(not [n for n in good if titles.poor(n)], "a heading is a name",
+             str([n for n in good if titles.poor(n)]))
+    out.that(all(titles.poor(n) for n in bad), "a label and half a sentence are none",
+             str([n for n in bad if not titles.poor(n)]))
+    tidy = {"Z OLD MILL OF THE NORTH": "Old Mill of the North", "Chapter 1:Home": "Chapter 1: Home",
+            "The A1 Road": "The A1 Road", "A BELL": "A Bell", "XP and You": "XP and You"}
+    out.that({k: titles.tidy(k) for k in tidy} == tidy, "capitals and stray marks are put right",
+             str({k: titles.tidy(k) for k in tidy}))
+
+    def scene(kind: str, name: str, **more: Any) -> dict:
+        return {"id": f"s{len(asked)}", "kind": kind, "name": name, **more}
+    asked: list[tuple[dict, str]] = []
+    knows = {"knows": ["news"]}
+    for one, want in (
+            (("roleplay", "At the start, the party walks on to"), "How it begins"),
+            (("roleplay", "Long ago the party walked to the"), "Further on"),
+            (("roleplay", "The old mill stands by the"), "The old mill"),
+            (("roleplay", "SETUP", {"npcs": [{"name": "a stern guard", **knows}, {"name": "Orla"},
+                                             {"name": "Tam, Miller", **knows}]}), "Tam"),
+            (("combat", "SETUP", {"foes": [
+                {"name": "Wolf", "count": 3, "rank": "minion"},
+                {"name": "Tam, Miller", "count": 1, "rank": "elite"}]}), "Against Tam"),
+            (("combat", "SETUP", {"foes": [{"name": "Grey Wolf", "count": 3}]}),
+             "A fight: grey wolves"),
+            (("combat", "SETUP", {"foes": [{"name": "guardsman", "count": 1}]}),
+             "A fight: guardsman"),
+            (("combat", "Encounter 2: Wolves", {"foes": [{"name": "Wolf", "count": 1}]}),
+             "Encounter 2: Wolves")):
+        kind, name, *more = one
+        asked.append((scene(kind, name, **(more[0] if more else {})), want))
+    raw = {"start": "s0", "scenes": [s for s, _ in asked]}
+    titles.named(raw, lambda _x: None)
+    for s, want in asked:
+        out.that(s["name"] == want and not titles.poor(want),
+                 f"named by who or what is there: {want}", s["name"])
+
+
 def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     """Who the party meets, how a scene opens, and what the scanner misread. #2353.
 
@@ -205124,6 +205171,10 @@ DRIVERS = {
     "found_after": (
         the_party_finds_the_letter_when_the_fight_is_won,
         "a letter or a map is found once the fight is won, and kept (#1964)",
+    ),
+    "scene_titles": (
+        a_scene_whose_heading_was_lost_still_has_a_name,
+        "an imported scene has a name a player can read, whatever the scan did to it (#2353)",
     ),
     "printed_shapes": (
         a_printed_rank_and_quest_are_read_off_the_page,

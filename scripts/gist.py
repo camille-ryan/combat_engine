@@ -31,7 +31,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import heavy
-from combat_engine.story import gist, importer, intake, llm, meet, printed, propose, sight, unscan
+from combat_engine.story import (
+    gist,
+    importer,
+    intake,
+    llm,
+    meet,
+    printed,
+    propose,
+    sight,
+    titles,
+    unscan,
+)
 from combat_engine.story import module as module_mod
 
 ARM = "v4"
@@ -172,6 +183,7 @@ def main() -> int:
     raw = printed.put_right(raw, lambda n: intake.page_text(args.module, n, n)
                               if n in wanted else "",
                               say=lambda line: print("  " + line, flush=True))
+    raw = titles.named(raw, lambda line: print("  " + line, flush=True))
     raw["_arm"] = ARM
     view = into / "module.view.json"
     module_mod.parse(raw, view)
