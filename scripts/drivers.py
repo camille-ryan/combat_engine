@@ -120834,6 +120834,18 @@ def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
             on("content", "The friar refills his cup.")
         return "The friar refills his cup."
 
+    # A quarrel in the party is the one scene still written as free text, and streamed.
+    quarrel = mod.parse({
+        "id": "probe", "party_level": 2, "party_size": 4, "start": "v", "scenes": [{
+            "id": "v", "kind": "vignette", "name": "V", "exits": [], "sets": "A strongbox.",
+            "vignette": {"kind": "interaction", "conflict": "whether to open the strongbox",
+                         "sides": [{"name": "the impatient", "goal": "open it now",
+                                    "slots": [0, 1]},
+                                   {"name": "the cautious", "goal": "leave it shut",
+                                    "slots": [2, 3]}]}}]}, Path("<driver>")).scene("v")
+    free: list[list[dict]] = []
+    aloud: list[str] = []
+
     was_chat, was_stream = llm.chat, llm.stream
     heard: list[tuple[str, str]] = []
     llm.chat = tap_chat        # ty: ignore[invalid-assignment]
@@ -120843,19 +120855,29 @@ def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
         bt.Director(roles=llm.ROLES,
                     phases=lambda p, c: heard.append((p, c))).react(
             bt.Playing(scene=scene), [], [])
+        cut = len(asked)
+        bt.Director(roles=llm.ROLES).react(bt.Playing(scene=quarrel), [], [])
+        bt.Director(roles=llm.ROLES, phases=lambda p, _c: aloud.append(p)).react(
+            bt.Playing(scene=quarrel), [], [])
+        free, asked = asked[cut:], asked[:cut]
     finally:
         llm.chat = was_chat
         llm.stream = was_stream
 
-    out.that(len(asked) == 2 and asked[0] == asked[1],
+    out.that(len(free) == 2 and free[0] == free[1] and aloud == ["thinking", "content"],
+             "where the reply is free text it is streamed: the same prompt, and both phases"
+             " in order", f"{len(free)} prompts, heard {aloud}")
+    half = len(asked) // 2
+    out.that(half > 0 and asked[:half] == asked[half:],
              "the streamed and the unstreamed call are handed the **same**"
              " prompt, word for word and wrap for wrap -- a reflow of"
              " identical words flipped this model 5 of 5, so two copies"
              " would be two prompts",
-             f"{len(asked)} prompt(s) caught; identical:"
-             f" {asked[0] == asked[1] if len(asked) == 2 else 'n/a'}")
-    out.that([p for p, _ in heard] == ["thinking", "content"],
-             "and a Director with a sink is told both phases, in order",
+             f"{len(asked)} prompt(s) caught")
+    # Whoever is in the scene answers on a form, which comes whole and is not streamed.
+    # So the page is told that an answer is being written, and once. #2354.
+    out.that([p for p, _ in heard] == ["content"],
+             "and a Director with a sink is told that an answer is being written",
              f"heard {[p for p, _ in heard]}")
 
     # -- live, and OPT-IN rather than wired to one machine ---------------
