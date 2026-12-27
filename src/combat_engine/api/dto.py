@@ -223,6 +223,11 @@ class MiniDTO(BaseModel):
     #: The damage type of what a monster does from afar: `fire`, or `plain` for one with
     #: no type. Empty for one that does nothing from afar.
     throws: str = ""
+    #: What a power has made of its skin for now: `ice`, `bark`. Empty is its own.
+    coat: str = ""
+    #: The animals its player may choose between, for a hero who can turn into one the card
+    #: leaves open. The shape is `beast` while they are it. #2331.
+    beasts: list[str] = Field(default_factory=list)
 
 
 class ActorDTO(BaseModel):

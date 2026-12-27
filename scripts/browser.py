@@ -5006,6 +5006,62 @@ def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
     page.locator("#looks-panel").get_by_text("Done", exact=True).click()
 
 
+def _check_forms(page, check: Checks) -> None:  # noqa: ANN001
+    """Every shape a power can give is drawn, and a hero's player picks their animal. #2331."""
+    looks = sorted({tuple("" if word == "-" else word for word in line.split("\t")[2:5])
+                    for line in (ROOT / "src/combat_engine/api/forms.tsv").read_text().splitlines()
+                    if line and not line.startswith("#")})
+    odd = page.evaluate("""async (looks) => {
+      const { recipeFor, sketch } = await import('/minis.js');
+      const base = { shape: 'person', head: 'human', armour: 'hide', shield: 1, coat: '',
+        held: [], stowed: [], beasts: [] };
+      const face = (mini) => {
+        const r = recipeFor({ side: 'pc', id: 'pc_1', label: 'Drv', mini });
+        return r.letters ? 'letters' : sketch(r);
+      };
+      const seen = new Map([[face(base), 'nobody changed'], ['letters', 'a counter']]), out = [];
+      for (const [shape, head, coat] of looks) {
+        if (shape === 'beast') continue;
+        const now = face({ ...base, shape: shape || 'person', head: head || 'human', coat });
+        if (seen.has(now)) out.push(`${shape} ${head} ${coat} is drawn as ${seen.get(now)}`);
+        seen.set(now, `${shape} ${head} ${coat}`);
+      }
+      return out;
+    }""", looks)
+    check.that(len(looks) > 40 and not odd,
+               f"each of the {len(looks)} looks a power can give has its own picture", f"{odd}")
+    got = page.evaluate("""async () => {
+      const { openLooks, dressed } = await import('/looks.js');
+      const { choicesFor, sketch } = await import('/minis.js');
+      const mini = { shape: 'person', head: 'human', armour: 'hide', shield: 0, coat: '',
+        held: [], stowed: [], beasts: ['wolf', 'cat', 'bear'] };
+      const hero = { side: 'pc', id: 'pc_1', label: 'Drv', looks: {}, mini };
+      const changed = { ...hero, mini: { ...mini, shape: 'beast' } };
+      const box = document.createElement('dialog');
+      document.body.append(box);
+      let told = 0;
+      openLooks(box, [hero], () => { told += 1; });
+      const row = () => [...box.querySelectorAll('[data-part=beast]')];
+      const on = () => row().filter(b => b.getAttribute('aria-pressed') === 'true')
+        .map(b => b.dataset.value);
+      const first = [row().map(b => b.dataset.value), on(), dressed(changed).shape];
+      const plain = sketch(dressed(hero));
+      row()[2].click();
+      changed.looks = hero.looks;
+      const now = on();
+      box.remove();
+      return { first, then: [now, dressed(changed).shape, told],
+        same: plain === sketch(dressed(hero)),
+        nobody: choicesFor({ ...mini, beasts: [] }).beast };
+    }""")
+    check.that(got["first"] == [["wolf", "cat", "bear"], ["wolf"], "wolf"],
+               "who can turn into any animal is offered some, and is a wolf until they pick",
+               f"{got['first']}")
+    check.that(got["then"] == [["bear"], "bear", 1] and got["same"] and got["nobody"] == [],
+               "a picked animal is drawn only while they are one, and nobody else is asked",
+               f"{got}")
+
+
 def _check_glass(page, check: Checks, state: dict) -> None:  # noqa: ANN001
     """A wall goes see-through when somebody is behind it, from where the viewer sits.
 
@@ -6579,6 +6635,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     page.set_viewport_size(before)
 
     _check_looks(page, check, served)
+    _check_forms(page, check)
     _check_counters(page, check, served)
     _check_hands(page, check, served)
     _check_between(page, check)

@@ -165865,6 +165865,127 @@ def a_mini_changes_hands_when_the_weapon_does(out: Result) -> None:
     out.that(seen == {}, "and nothing is told where no weapon moved", str(seen))
 
 
+def a_mini_shows_the_form_somebody_is_in(out: Result) -> None:
+    """Who has turned into something is drawn as that, from the event it happened on until
+    the one it ends on. A body takes what was worn and held with it; new features leave the
+    weapon in the hand. #2331."""
+    from combat_engine.api import looks, mini, render
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers, Side, Team
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+
+    session = wire_session()
+    world, wire, me = session.world, session.wire, session.current
+    assert me is not None
+    # Nobody is here to answer, so nothing may be asked.
+    session._theirs = True
+    foe = next(e for e, side in world.each(Side) if side.team is Team.ENEMY)
+
+    def drawn(eid: int) -> Any:
+        return next(a for a in render.state(session).actors if a.id == wire.id(eid)).mini
+
+    def told(do: Callable[[], Any]) -> dict[str, dict]:
+        before = len(world.bus.log)
+        do()
+        return {who: new for ev in list(world.bus.log)[before:]
+                for who, new in render.event_dto(session, ev).data.get("minis", {}).items()}
+
+    def play(ref: str, target: int | None = None) -> None:
+        row = get(ref)
+        assert row is not None
+        c = Cast(world=world, me=me, ref=ref)
+        c.target = target
+        row.body(c)
+
+    def end(ref: str) -> None:
+        for eff in list(world.effects.live.values()):
+            if eff.by == ref or eff.label == ref:
+                world.effects.end(eff, "drv")
+
+    plain = drawn(me)
+    out.that(plain.shape == "person" and plain.held and not plain.coat and not plain.beasts,
+             "somebody who has not changed is drawn as they are", str(plain))
+
+    for ref, head, coat in (("p5103", "ram", ""), ("p5106", "frost", "ice"),
+                            ("p5532", plain.head, "scales")):
+        seen = told(lambda ref=ref: play(ref))
+        now = drawn(me)
+        out.that((now.shape, now.head, now.coat) == ("person", head, coat)
+                 and now.held == plain.held and now.armour == plain.armour
+                 and seen == {wire.id(me): now.model_dump()},
+                 f"{ref} changes the features and leaves the weapon in the hand", str(now))
+        seen = told(lambda ref=ref: end(ref))
+        out.that(drawn(me) == plain and seen == {wire.id(me): plain.model_dump()},
+                 "and it is over when the form is", str(drawn(me)))
+
+    world.need(me, Powers).known.append("p5032")
+    ready = drawn(me)
+    out.that(ready.shape == "person" and ready.beasts == list(mini.BEASTS),
+             "who can turn into any animal may pick one beforehand", str(ready))
+    seen = told(lambda: play("p5032"))
+    now = drawn(me)
+    out.that(now.shape == "beast" and not now.held and not now.armour and not now.shield
+             and now.beasts and seen == {wire.id(me): now.model_dump()},
+             "and is an animal then, with nothing in its hands", str(now))
+    seen = told(lambda: play("p5032"))
+    out.that(drawn(me) == ready and seen == {wire.id(me): ready.model_dump()},
+             "the same power turns them back", str(drawn(me)))
+
+    was = drawn(foe)
+    held = world.effects.apply(foe, me, When.ENCOUNTER, label="p9666", by="p9666")
+    out.that(held is not None and drawn(foe).shape == "rat" and drawn(me) == ready,
+             "somebody turned into an animal by another is one too, and only they", str(was))
+    assert held is not None
+    world.effects.suspend(held)
+    out.that(drawn(foe) == was, "not while that is lifted", str(drawn(foe)))
+    world.effects.end(held, "drv")
+    world.effects.apply(foe, me, When.ENCOUNTER, label="p9666 ac+2", by="p9666")
+    out.that(drawn(foe) == was, "and what else such a power gives changes no picture",
+             str(drawn(foe)))
+
+    for ref, label, want in (("p16087", "p16087", ("cloud", "")),
+                             ("p95", "p95", ("cloud", "shadow")),
+                             ("m6574a7", "m6574a7 bat", ("bat", "")),
+                             ("m6574a7", "m6574a7 mist", ("cloud", "")),
+                             ("p11165", "aspect", ("person", "stone")),
+                             # It turns to sand for one move, and this is on whom it blinds.
+                             ("m1432a5", "m1432a5", (was.shape, "")),
+                             ("p11165", "p11165", (was.shape, ""))):
+        held = world.effects.apply(foe, me, When.ENCOUNTER, label=label, by=ref)
+        now = drawn(foe)
+        out.that((now.shape, now.coat) == want, f"{label} by {ref} is drawn as {want}", str(now))
+        assert held is not None
+        world.effects.end(held, "drv")
+
+    held = world.effects.apply(foe, me, When.ENCOUNTER, label="m1986a4", by="m1986a4")
+    now = drawn(foe)
+    out.that((now.shape, now.coat, now.head) == ("ghost", "mist", was.head) and was.head != "",
+             "a ghost of somebody still has their face", f"{now} {was}")
+    assert held is not None
+    world.effects.end(held, "drv")
+
+    # Every line is about a real power, in words the page can draw.
+    page = (ROOT / "web/minis.js").read_text()
+
+    def words(name: str) -> set[str]:
+        body = page[page.index(f"const {name} = {{"):]
+        return set(re.findall(r"""[\s{]"?([a-z-]+)"?(?:: |\(|,\n)""", body[:body.index("\n};")]))
+
+    can = ({"", "beast", "ghost", *words("CREATURES")}, {"", "winged", "bird", *words("FACES")},
+           {"", *words("COATS")})
+    lost = {at: look for at, look in mini.forms().items()
+            if get(at[0]) is None or not any(look)
+            or any(word not in good for word, good in zip(look, can, strict=True))}
+    out.that(len(mini.forms()) > 140 and not lost,
+             f"each of the {len(mini.forms())} shapes on file is a power's, and can be drawn",
+             str(lost))
+
+    out.that(looks.clean({"beast": "bear"}) == {"beast": "bear"}
+             and looks.clean({"beast": "dragon"}) == {},
+             "a saved hero keeps the animal picked, if it is one of them")
+
+
 def the_page_is_told_of_doors(out: Result) -> None:
     """A door's card and buttons say what the engine will do with it. #2300."""
     from combat_engine.api import render
@@ -209385,6 +209506,10 @@ DRIVERS = {
     "stab_or_throw": (
         a_stab_and_a_throw_read_apart,
         "a button says stab or throw, and warns of the free attack one draws (#2338)",
+    ),
+    "mini_forms": (
+        a_mini_shows_the_form_somebody_is_in,
+        "a mini shows the shape its creature has taken, while it has it (#2331)",
     ),
     "terms_true": (
         a_card_claims_only_what_the_engine_does,

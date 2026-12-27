@@ -10,6 +10,10 @@ known, so a weak one can be found again and looked up:
 * `t` -- the card settles it: its keywords, attacks or description.
 * `b` -- a book describes the creature. `w` -- a web page does.
 * `k` -- recognised, with no source found. `u` -- a guess.
+
+`forms.tsv` holds one line per power that changes how somebody looks: its ref, which of
+the card's shapes (`-` for the only one), the outline, the head and the skin. A `-` in
+one of those three leaves it alone, so somebody given only a head still holds their sword.
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ from pathlib import Path
 
 from combat_engine.db import game
 from combat_engine.engine import query
-from combat_engine.engine.components import Barrier, Gear, Ident, Weapon
+from combat_engine.engine.components import Barrier, Gear, Ident, Powers, Weapon
 from combat_engine.engine.ecs import World
 from combat_engine.engine.events import (
     ActionSpent,
@@ -38,6 +42,11 @@ from combat_engine.engine.events import (
 from . import dto
 
 SHAPES = Path(__file__).with_name("mini_shapes.tsv")
+FORMS = Path(__file__).with_name("forms.tsv")
+
+#: What a `beast` may be drawn as, the first until a player picks. A card that says only
+#: "an animal" leaves it to whoever turns into it.
+BEASTS = ("wolf", "cat", "bear", "boar", "horse", "bull", "rat")
 
 #: The reaches that leave the hand.
 FAR = ("ranged", "area_burst", "close_blast")
@@ -71,6 +80,36 @@ def shapes() -> dict[str, tuple[str, str]]:
         ref, shape, head, _known = line.split("\t")
         out[ref] = (shape, "" if head == "-" else head)
     return out
+
+
+@cache
+def forms() -> dict[tuple[str, str], tuple[str, str, str]]:
+    """Outline, head and skin, by the power's ref and the card's word for the shape."""
+    out = {}
+    for line in FORMS.read_text().splitlines():
+        ref, word, *looks = line.split("\t")
+        shape, head, coat = ("" if x == "-" else x for x in looks)
+        out[ref, "" if word == "-" else word] = (shape, head, coat)
+    return out
+
+
+def form_of(world: World, eid: int) -> tuple[str, str, str] | None:
+    """What this creature has been turned into, if anything: the last of them to land.
+
+    A form is laid by `Cast.form`, or is the plain hold a power leaves under its own ref.
+    What else the power gives has more words in its label, and is looked at only where
+    `forms.tsv` names those words.
+    """
+    for eff in reversed(world.effects.of(eid)):
+        ref = eff.by or eff.label
+        if eff.suspended:
+            continue
+        word = eff.label.removeprefix(ref).removesuffix(" form").strip()
+        found = forms().get((ref, word)) or (
+            forms().get((ref, "")) if eff.is_form or eff.label == ref else None)
+        if found:
+            return found
+    return None
 
 
 @cache
@@ -149,9 +188,20 @@ def mini(world: World, eid: int) -> dto.MiniDTO:
         armour, shield = gear.armour, gear.shield
     # A focus is held as well as a weapon. The weapon goes in the front hand.
     held.sort(key=lambda w: w.group == "implement")
+    known = world.get(eid, Powers)
+    beasts = [] if ref.startswith("m") or known is None or not any(
+        forms().get((r, ""), ("",))[0] == "beast" for r in known.all) else list(BEASTS)
+    form = form_of(world, eid) or ("", "", "")
+    if form[0]:
+        # The whole body, with whatever it wore and held gone into it. A ghost of
+        # somebody still has their face.
+        return dto.MiniDTO(shape=form[0], coat=form[2], beasts=beasts,
+                           head=head if form[0] == "ghost" else "")
     return dto.MiniDTO(
         shape=shape,
-        head=head,
+        head=form[1] or head,
+        coat=form[2],
+        beasts=beasts,
         armour=armour,
         shield=shield or gear.shield,
         cloak="neck" in gear.worn,
@@ -177,7 +227,7 @@ class Watch:
 
     def __init__(self, world: World) -> None:
         self.world = world
-        self.known = {eid: self._key(eid) for eid, _ in world.each(Gear)}
+        self.known = {eid: self._key(eid) for eid, _ in world.each(Ident)}
         #: The minis that changed, by the event's number.
         self.after: dict[int, dict[int, dto.MiniDTO]] = {}
         for kind in LOOK_AFTER:
@@ -185,15 +235,13 @@ class Watch:
 
     def _key(self, eid: int) -> tuple:
         """What `mini` reads of it that can change in a fight, and cheaper than drawing."""
-        gear, ident = self.world.get(eid, Gear), self.world.get(eid, Ident)
-        if gear is None or ident is None:
-            return ()
-        return (ident.ref, gear.armour, gear.shield, tuple(w.ref for w in gear.weapons),
-                tuple(sorted(gear.stowed)),
+        gear, ident = self.world.get(eid, Gear) or Gear(), self.world.need(eid, Ident)
+        return (ident.ref, form_of(self.world, eid), gear.armour, gear.shield,
+                tuple(w.ref for w in gear.weapons), tuple(sorted(gear.stowed)),
                 tuple(ref for ref, left in gear.thrown_left.items() if left <= 0))
 
     def _look(self, ev: Event) -> None:
-        for eid, _ in list(self.world.each(Gear)):
+        for eid, _ in list(self.world.each(Ident)):
             now = self._key(eid)
             if self.known.get(eid, now) != now:
                 self.after.setdefault(ev.seq, {})[eid] = mini(self.world, eid)
