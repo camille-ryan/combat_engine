@@ -160895,6 +160895,56 @@ def a_blast_may_be_centred_on_empty_ground(out: Result) -> None:
              "used, it hurts the foe and nobody beside it", f"{pick}")
 
 
+def a_blast_counts_cover_from_its_centre(out: Result) -> None:
+    """Cover against an area attack is worked out from its centre square. #2314.
+
+    Glossary 376. It was worked out from whoever threw it, so a wall beside the
+    thrower sheltered a foe in the open, and one beside the foe did nothing.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get, reach_of, use
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.types import Team
+
+    def bonus(ref: str, wall: tuple[int, int] | None, at: tuple[int, int]) -> int | None:
+        """What the roll at the foe on (10, 5) adds up to."""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        if wall:
+            w.grid.blocking.add(wall)
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), (1, 5))
+        w.need(me, Powers).known[:] = [ref]
+        foe = loader.spawn(w, "m1007", (10, 5), team=Team.ENEMY)
+        said: list[int] = []
+        w.bus.on(AttackRolled, lambda ev: said.append(ev.bonus)
+                 if ev.target == foe else None)
+        if reach_of(w, me, get(ref)).kind == "area_burst":
+            use(w, me, ref, origin=at, spend=False)
+        else:
+            use(w, me, ref, targets=[foe], spend=False)
+        return said[0] if said else None
+
+    burst, shot, centre = "p1553", "p1167", (10, 7)
+    # One wall is between the thrower and the foe, the other between centre and foe.
+    first, second = (3, 5), (10, 6)
+    clear = bonus(burst, None, centre)
+    out.that(clear is not None and bonus(burst, first, centre) == clear,
+             "**a wall before the thrower gives no cover from the blast**",
+             f"{clear}, {bonus(burst, first, centre)}")
+    out.that(clear is not None and bonus(burst, second, centre) == clear - 2,
+             "**one between the centre and the foe does, though the thrower sees past it**",
+             f"{clear}, {bonus(burst, second, centre)}")
+    out.that(clear is not None and bonus(burst, second, (10, 4)) == clear,
+             "centred on the foe's own side of that wall, it gives none")
+    plain = bonus(shot, None, centre)
+    out.that(plain is not None and bonus(shot, first, centre) == plain - 2
+             and bonus(shot, second, centre) == plain,
+             "a shot counts it from the shooter, both ways round",
+             f"{plain}, {bonus(shot, first, centre)}, {bonus(shot, second, centre)}")
+
+
 def a_blast_is_not_centred_inside_a_wall(out: Result) -> None:
     """The centre needs line of effect, and blocking terrain stops it. #2319.
 
@@ -204854,6 +204904,10 @@ DRIVERS = {
     "aim_at_empty_ground": (
         a_blast_may_be_centred_on_empty_ground,
         "a blast is offered on empty ground where it catches foes and no friend (#2313)",
+    ),
+    "blast_cover_from_the_centre": (
+        a_blast_counts_cover_from_its_centre,
+        "cover against an area burst counts from its centre (#2314)",
     ),
     "no_blast_inside_a_wall": (
         a_blast_is_not_centred_inside_a_wall,

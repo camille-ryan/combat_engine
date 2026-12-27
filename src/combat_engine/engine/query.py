@@ -5207,8 +5207,12 @@ def kind_waived(
 def cover_between(
     world: World, attacker: int, target: int, *, ranged: bool = False,
     ctx: dict | None = None, target_at: Square | None = None,
+    centre: frozenset[Square] = frozenset(),
 ) -> Cover:
     """The worst cover the target has, measured from the attacker's best square.
+
+    `centre` is where an area burst is centred: its cover counts from there, not from
+    whoever threw it. #2314.
 
     Worked out at the moment of the attack by tracing corner to corner --
     `Grid.cover` does the drawing -- rather than stored anywhere, because
@@ -5243,7 +5247,7 @@ def cover_between(
     # tracing, the blockers and the carried cover cannot drift between
     # them. `cover_gained_in_move` is the caller.
     theirs = [target_at] if target_at is not None else squares(world, target)
-    mine = squares(world, attacker)
+    mine = centre or squares(world, attacker)
     if not theirs or not mine:
         return Cover.NONE
 

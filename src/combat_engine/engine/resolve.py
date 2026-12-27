@@ -279,7 +279,9 @@ def situational_attack(
         # argument to one `c.strike`.
         from_cover = int(cover_between(
             world, attacker, target,
-            ranged=_is_ranged(power, branch, world, attacker), ctx=ctx))
+            ranged=_is_ranged(power, branch, world, attacker), ctx=ctx,
+            centre=(ctx.get("origin") or frozenset())
+            if ctx.get("reach") == "area_burst" else frozenset()))
         # **Standing somewhere badly lit** is a fact about the square and
         # about who is looking, so it cannot be a modifier the target
         # carries the way `concealment_of` is. Reads `Grid.light`, which is
