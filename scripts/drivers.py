@@ -142033,7 +142033,7 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
         return tavern.Comer(maker.dealt("fighter", level=3, seed=1),
                             save_mod.Persona(name="Anka"))
 
-    def night(picks: list[str], *, have: int = 0, lines: tuple = (),
+    def night(picks: list[str], *, have: int = 0, lines: tuple = (), first: str = "",
               places: int = 5, made: Any = hero) -> tuple[Any, list, list]:
         """An evening where the player picks these, then the first on offer."""
         camp = run_mod.begin(built, seed=5)
@@ -142043,6 +142043,8 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
 
         def answer(q: Any) -> int:
             asked.append(q)
+            if first and q.key == "people" and "more than one" in q.prompt:
+                return next(i for i, o in enumerate(q.options) if o.ref == first)
             want = wanted.pop(0) if wanted else ""
             return next((i for i, o in enumerate(q.options)
                          if want and o.ref.startswith(want)), 0)
@@ -142053,6 +142055,8 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
 
     camp, asked, said = night([])
     sheets, who = camp.party.sheets, camp.personas
+    out.that(asked[-1].options[0].ref == "set out" and "That is everybody" in asked[-1].prompt,
+             "with every place taken the player is asked once more before they go")
     out.that(len(sheets) == len(who) == len(camp.control) == 5
              and camp.control == ["human", *["ai"] * 4]
              and who[0].name == "Anka",
@@ -142104,7 +142108,7 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
     race = next(r for r in chargen.RACES if tavern.race_word(r).isalpha())
     word = tavern.race_word(race)
     line = f"I travel with my friend Bezabel, a {word} wizard"
-    pal, _, _ = night(["friend", "set out"], lines=(line,))
+    pal, _, _ = night(["friend", "yes", "set out"], lines=(line,))
     got = pal.party.sheets[-1]
     out.that((pal.personas[-1].name, got.cls, got.race)
              == ("Bezabel", "wizard", race) and pal.control[-1] == "ai"
@@ -142121,31 +142125,112 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
             say = what.pop(
                 "line", "my old friend Bezabel, who throws fire")
             reply: Any = {"name": "", "race": "not said", "class": "",
-                          "tie": "", **what}
+                          "people": "", "tie": "", **what}
             stub: Any = lambda *_a, **_k: reply  # noqa: E731
             llm.structured = stub
             return tavern.describe(say, llm.Role("x"))
 
-        out.that(told(**{"class": "sorcerer"})["cls"] == "sorcerer",
+        out.that(told(**{"class": "sorcerer"}).cls == "sorcerer",
                  "the model may name a class the player did not write", "")
         off = told(name="Mirabel", race=word, tie="cousin")
-        out.that((off["name"], off["race"], off["tie"])
+        out.that((off.name, off.race, off.tie)
                  == ("Bezabel", "", "friend"),
                  "but not a name, a race or a tie they did not", f"{off}")
-        out.that(told(**{"class": "juggler"})["cls"] == "",
+        out.that(told(**{"class": "juggler"}).cls == "",
                  "nor a class there is not", "")
         out.that(told(line="my old friend Bezabel", name="Bezabel",
-                      tie="friend", **{"class": "bard"})["cls"] == "",
+                      tie="friend", **{"class": "bard"}).cls == "",
                  "a name and a tie say nothing about a class, so none is "
                  "guessed", "")
         soldier = told(line="Juno the soldier", name="Juno", tie="soldier",
                        **{"class": "fighter"})
-        out.that((soldier["cls"], soldier["tie"]) == ("fighter", ""),
+        out.that((soldier.cls, soldier.tie) == ("fighter", ""),
                  "a job is not how they know the player", f"{soldier}")
+        horse = told(line="a centaur cleric", people="centaur", kind=tavern.BORN)
+        job = told(line="a knight", people="knight", kind="not " + tavern.BORN)
+        out.that((horse.people, horse.race, job.people) == ("centaur", "", ""),
+                 "a people we do not have is kept as the player's word, and a job is none",
+                 f"{horse} {job}")
+        ell = told(line="a halfing rogue", race=tavern.race_word("r5"))
+        out.that(ell.race == "r5" and told(line="a tall cleric",
+                                           race=tavern.race_word("r4")).race == "",
+                 "a name spelled wrong is known if the model says so, and not one "
+                 "nobody wrote", f"{ell}")
         out.that(all(f"\n{c}: " in tavern._CLASS for c in chargen.CLASSES),
                  "the model is told what every class does", "")
     finally:
         llm.structured = real
+
+    # -- as players write it, with no model. #2343 -----------------------------
+    LINES = {
+        "an elven cleric": ("", "r4", "cleric", ""),
+        "a Dwarven fighter": ("", "r2", "fighter", ""),
+        "half elven bard called mirri": ("Mirri", "r6", "bard", ""),
+        "two half-elves": ("", "r6", "", ""),
+        "my sister Kora, a gnomish wizard": ("Kora", "r20", "wizard", "sister"),
+        "Tomas, a dwarf": ("Tomas", "r2", "", ""),
+        "bob the wizard": ("Bob", "", "wizard", ""),
+        "my friend bob": ("Bob", "", "", "friend"),
+        "my friend the ranger": ("", "", "ranger", "friend"),
+        "Grumpy old dwarf with an axe": ("", "r2", "", ""),
+        "a Grumpy old dwarf": ("", "r2", "", ""),
+        "a hobbit rogue": ("", "r5", "rogue", ""),
+        "a high elf wizard": ("", "r3", "wizard", ""),
+        "a wood elf druid": ("", "r59", "druid", ""),
+        "an Elven Cleric": ("", "r4", "cleric", ""),
+    }
+    read = {line: tavern.describe(line, None) for line in LINES}
+    off = {line: got for line, got in read.items()
+           if (got.name, got.race, got.cls, got.tie) != LINES[line]}
+    out.that(not off, "every form of a people is known, and none of it is a name", f"{off}")
+    every = [ref for ref in chargen.RACES if tavern.race_word(ref)]
+    lost = [ref for ref in every if tavern.describe(
+        f"a {tavern.race_word(ref).split(' (')[0]} cleric", None).race != ref]
+    out.that(not lost and len(every) > 40, "nor is any people we have missed", f"{lost}")
+    two = tavern.describe("a shifter ranger", None)
+    out.that(set(two.kinds) == {"r27", "r30"} and not two.race,
+             "one word for two peoples is asked about", f"{two}")
+
+    # -- shown before they join, and sent away. #2343, #2344 -------------------
+    shown, asked, _ = night(["friend", "people", "r2", "name", "yes", "set out"],
+                            lines=("a shifter ranger", "Odda"), first="r30")
+    got = shown.party.sheets[-1]
+    out.that([q.key for q in asked[1:-1]] == ["people", "friend", "people", "friend", "friend"]
+             and (got.race, got.cls, shown.personas[-1].name) == ("r2", "ranger", "Odda"),
+             "who they are is shown first, and the player may change it",
+             f"{[q.key for q in asked]} {got.race} {got.cls}")
+    said_it = asked[2].prompt
+    out.that("did not catch their name, so we picked" in said_it and "people" not in said_it,
+             "and is told what was picked for them", said_it)
+    nobody, _, _ = night(["friend", "nobody", "set out"], lines=("an elven cleric",))
+    out.that(len(nobody.party.sheets) == 1 and nobody.told.entities == {},
+             "and may think again")
+    before, _, _ = night(["set out"])
+    sent, asked, said = night(["ask", "friend", "yes", "make", "leave 1", "leave 1",
+                               "leave 1", "set out"], lines=("Pim, an elven cleric",))
+    out.that(save_mod.to_dict(sent) == save_mod.to_dict(before),
+             "everybody sent away leaves nothing behind, in no list and in nobody's memory",
+             f"{sent.told.entities} {[p.name for p in sent.personas]}")
+    on = [{o.ref for o in q.options if o.ref.startswith("ask ")} for q in asked]
+    hired_ref = next(iter(on[0] - on[1]))
+    out.that(hired_ref in on[-1] and "ask Pim" not in on[-1]
+             and "ask Anka" in on[-1],
+             "somebody from the inn is on offer again, and so is a hero the player made",
+             f"{on[-1]}")
+    out.that(not any(o.ref == "leave 0" for q in asked for o in q.options)
+             and _refused_with(lambda: tavern.leave(before, 0)) != "",
+             "the player's own first hero stays")
+    whole, asked, _ = night(["ask"] * 4 + ["leave 2", "ask"])
+    out.that(len(whole.party.sheets) == 5 and len(asked) == 7
+             and len(whole.told.entities) == 4,
+             "one can be sent away from a full party, and another asked", f"{len(asked)}")
+    mid = save_mod.from_dict(save_mod.to_dict(whole))
+    who = mid.persona(1).name
+    gone = tavern.leave(mid, 1)
+    out.that(gone.how == "asked" and gone.who.name == who and not gone.who.tie
+             and mid.told.find(who) is None
+             and len(mid.personas) == len(mid.control) == 4,
+             "and after a restart as well", f"{gone.how}")
 
     # -- what is remembered -------------------------------------------------
     hired, them = camp.personas[1], pal.personas[-1]
@@ -199853,14 +199938,8 @@ def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
         [], set(), count=4, level=1, seed=f"inn{n}")]
     out.that(bool(inn) and all(s.theme for s in inn),
              "and so has everybody looking for work at the inn")
-    said = tavern.describe
-    tavern.describe = lambda *_a, **_k: {  # ty: ignore[invalid-assignment]
-        "name": "", "cls": "ranger", "race": "", "tie": ""}
-    try:
-        pal = tavern.friend("My old friend the ranger", [], set(), level=1,
-                            seed="pal").sheet
-    finally:
-        tavern.describe = said
+    pal = tavern.friend(tavern.describe("My old friend the ranger", None), [], set(),
+                        level=1, seed="pal").sheet
     out.that(bool(pal.theme), "and a friend the player describes")
 
     many, apart = [], []
