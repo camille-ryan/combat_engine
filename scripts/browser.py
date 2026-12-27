@@ -5480,7 +5480,8 @@ def _check_hands(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
 
 def _check_between(page, check: Checks) -> None:  # noqa: ANN001
     """A weapon in two hands runs between them: over the far fist, which it cuts in two,
-    and under the near one, which stays whole. #2339."""
+    and under the near one, which stays whole. Everybody shows their right side, so the
+    near one is the lower. #2339."""
     got = page.evaluate("""async () => {
       const { paintMini } = await import('./minis.js');
       const pieces = (group, hands) => {
@@ -5495,20 +5496,21 @@ def _check_between(page, check: Checks) -> None:  # noqa: ANN001
         for (let i = Math.floor(h * 0.5) * w; i < w * h; i++) {
           if (seen.has(i) || !skin(i)) continue;
           const todo = [i];
-          let size = 0;
+          let size = 0, down = 0;
           seen.add(i);
           while (todo.length) {
             const at = todo.pop();
             size += 1;
+            down += Math.floor(at / w);
             for (const to of [at - 1, at + 1, at - w, at + w]) {
               if (to < 0 || to >= w * h || seen.has(to) || !skin(to)) continue;
               seen.add(to);
               todo.push(to);
             }
           }
-          if (size > 3) sizes.push(size);
+          if (size > 3) sizes.push([size, down / size]);
         }
-        return sizes.sort((a, b) => b - a);
+        return sizes.sort((a, b) => b[0] - a[0]);
       };
       const out = {};
       for (const group of ['axe', 'hammer', 'polearm', 'staff', 'spear']) {
@@ -5517,12 +5519,14 @@ def _check_between(page, check: Checks) -> None:  # noqa: ANN001
       out.one = pieces('axe', 'one-handed');
       return out;
     }""")
-    whole = got.pop("one")
+    whole = [size for size, _ in got.pop("one")]
     check.that(len(whole) == 2 and min(whole) > max(whole) * 0.8,
                "with a weapon in one hand both fists are whole", str(whole))
-    check.that(all(len(v) == 3 and abs(v[0] - whole[0]) < whole[0] * 0.1
-                   and v[1] + v[2] < whole[0] for v in got.values()),
-               "a weapon in two hands runs between them", f"{got} against {whole}")
+    check.that(all(len(v) == 3 and abs(v[0][0] - whole[0]) < whole[0] * 0.1
+                   and v[1][0] + v[2][0] < whole[0] and v[0][1] > max(v[1][1], v[2][1])
+                   for v in got.values()),
+               "a weapon in two hands runs between them, with the lower fist in front",
+               f"{got} against {whole}")
 
 
 def _check_feedback(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
