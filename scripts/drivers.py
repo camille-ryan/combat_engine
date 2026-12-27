@@ -113724,16 +113724,24 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                     if a.kind != "power" or len(a.targets) != 1:
                         continue
                     at = a.targets[0]
-                    now = min(threat.expected_vs(w, me, a.ref, at),
-                              float(threat.effective_hp(w, at)))
                     down = w.get(at, Health)
-                    if at not in enemies(w, me) or now <= 0 or not down or down.hp <= 0:
+                    if at not in enemies(w, me) or not down or down.hp <= 0:
                         continue
+                    # Too healthy for any roll to kill: what a blow deals past the last
+                    # hit point is worth nothing, and that is another rule's to check.
+                    hp_was, down.hp = down.hp, 10_000
+                    D.forget()
+                    threat.clear()
+                    now = threat.expected_vs(w, me, a.ref, at)
                     got = []
                     for mind in (1, 2):
                         stats.scores = {**was, Ability.INT: mind}
                         got.append(pol.weighed(w, enc, me, a).get("hp_swing", 0.0))
-                    blows.append((got[0], got[1], now))
+                    if now > 0:
+                        blows.append((got[0], got[1], now))
+                    down.hp = hp_was
+                    D.forget()
+                    threat.clear()
                 stats.scores = {**was, Ability.INT: 1}
                 # Nearly dead, and offered every square: does it still come on?
                 body.hp = max(1, body.max_hp // 10)
