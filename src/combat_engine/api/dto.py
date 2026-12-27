@@ -55,6 +55,8 @@ class ThingDTO(BaseModel):
     kind: str
     squares: list[Square]
     label: str
+    #: It is part of the land, off the scene's own map: rocks, brush, a grave. #2297.
+    land: bool = False
     #: Trap only: it has fired and not reset. A sprung trap is still drawn --
     #: the flag never clears and a landmark is worth seeing.
     sprung: bool = False
@@ -64,12 +66,19 @@ class ThingDTO(BaseModel):
     covers: list[Square] = Field(default_factory=list)
 
 
+class FloorDTO(BaseModel):
+    of: str
+    squares: list[Square]
+
+
 class BoardDTO(BaseModel):
     width: int
     height: int
     blocking: list[Square]
     #: Each way through a wall that crosses the room, as its squares in a line. #2149.
     doorways: list[list[Square]] = Field(default_factory=list)
+    #: What is underfoot on a scene's own map, square by square. Only for the picture. #2297.
+    floors: list[FloorDTO] = Field(default_factory=list)
     difficult: list[Square]
     obscuring: list[Square] = Field(default_factory=list)
     zones: list[ZoneDTO]

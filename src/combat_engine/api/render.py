@@ -182,6 +182,9 @@ def board(session: Session) -> dto.BoardDTO:
              if (x, y) not in world.grid.blocking]
     stand = {zone.label: session.props[zone.label] for _eid, zone in world.each(Zone)
              if zone.label in session.props}
+    # The land is told as things, once, though its brush is a zone of the board as well.
+    land = {(ground.what, frozenset(session.plan.at(letter)))
+            for letter, ground in session.plan.ground} if session.plan else set()
     return dto.BoardDTO(
         width=world.grid.width,
         height=world.grid.height,
@@ -219,13 +222,16 @@ def board(session: Session) -> dto.BoardDTO:
                 if zone.label in stand else [],
             )
             for eid, zone in world.each(Zone)
+            if (zone.label, frozenset(zone.squares)) not in land
         ] + [
             dto.ZoneDTO(id=f"place_{n}", owner=None, squares=sorted(squares),
                         label=what, does=how, made_of="task")
             for n, (who, when, what, how, squares) in enumerate(session.places)
             if (who, when) == (session.current, world.round)
         ],
-        things=_things(session),
+        things=_things(session) + _land(session),
+        floors=[dto.FloorDTO(of=word, squares=sorted(squares))
+                for word, squares in (session.plan.floors if session.plan else ())],
         water=dangers.water(swim_dc(world)) if _wet(world) else "",
     )
 
@@ -269,6 +275,31 @@ def _noticed(world, trap) -> bool:  # noqa: ANN001
         and (side := world.get(eid, Side)) is not None
         and side.team is Team.PC
     )
+
+
+def _land(session: Session) -> list[dto.ThingDTO]:
+    """What a scene's own map has on it, each patch by itself. #2297."""
+    plan, out = session.plan, []
+    for letter, ground in plan.ground if plan else ():
+        says = {"solid": "Nobody can walk or shoot through it.",
+                "rough": "Slow going: each square of it costs two."}.get(ground.kind, "")
+        if ground.cover:
+            says += " Whoever is in it is harder to hit" + (
+                ", and so is anybody they attack from there." if ground.cover == "both" else ".")
+        if ground.dim:
+            says += " Good to hide in."
+        left = set(plan.at(letter))
+        while left:
+            patch, edge = set(), {min(left)}
+            while edge:
+                patch |= edge
+                edge = {sq for sq in left - patch if any(
+                    abs(sq[0] - x) + abs(sq[1] - y) == 1 for x, y in edge)}
+            left -= patch
+            out.append(dto.ThingDTO(
+                id=f"land_{letter}{min(patch)[0]}_{min(patch)[1]}", kind="scenery", land=True,
+                squares=sorted(patch), label=ground.what, does=says.strip()))
+    return out
 
 
 def _seen_trap(world, eid: int, trap, fired: set[int]) -> bool:  # noqa: ANN001
