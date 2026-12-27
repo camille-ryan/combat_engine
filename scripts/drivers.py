@@ -142062,7 +142062,8 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                     del playing, intents
                     return {}
 
-                def declare(self, actor: Any, *_a: Any) -> Any:
+                def declare(self, actor: Any, playing: Any, situation: str) -> Any:
+                    del playing, situation
                     return bt.Intent(actor.slot, actor.name, played=True,
                                      speech=talk.declares[0], doing=talk.declares[1])
 
@@ -142237,8 +142238,9 @@ def a_stranger_says_who_they_are(out: Result) -> None:
         def _retell(self, *_a: Any, **_k: Any) -> str:
             return self.news
 
-        def clash(self, *_a: Any, **_k: Any) -> str:
-            return ""
+        def clash(self, says: str, record: list[str]) -> bool:
+            del says, record
+            return False
 
     def play(module: Any, news: str = "", camp: Any = None,
              typed: str = "Good evening.") -> tuple[Any, Any, str]:
@@ -142396,6 +142398,156 @@ def companions_think_in_a_challenge(out: Result) -> None:
              and len(hard.played.beats) < 40 and min(good) < max(good[1:]),
              "a hard one is still tried, and only by whoever is best at it",
              f"{who} of {good} in {len(hard.played.beats)} exchanges")
+
+
+def whoever_is_asked_rolls(out: Result) -> None:
+    """**A companion the player asks is the one who rolls, with their own bonus.** #2373.
+
+    > *"I tried asking another party member ot use a skill, and the engine assigned the
+    > check to me"*
+    """
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import heard, llm
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+    from combat_engine.story import table as table_mod
+
+    party = {1: ("Mira", "wizard", "elf"), 2: ("Tolly", "rogue", "halfling"),
+             3: ("cleric", "dwarf")}
+    asks = {
+        "Mira, can you read this?": (1,), "pick the lock, Tolly": (2,),
+        "could the dwarf have a look at his wound": (3,),
+        "I turn to Mira. What do you see out there?": (1,),
+        "wizard, tolly.... can one of you work out the pattern?": (1, 2),
+        "can somebody scout ahead?": (1, 2, 3), "who can climb that wall?": (1, 2, 3),
+        "Tolly, while I'm talking to him see if you can lift the key": (2,),
+    }
+    for line, want in asks.items():
+        got = heard.asked_of(line, party)
+        out.that(got is not None and got.who == want, f"asked: {line}", f"{got}")
+    for line in ("help me climb", "Tolly, help me climb", "cover me while I sneak past",
+                 "I climb up after Mira", "Mira told me about the stone", "Well done, Tolly.",
+                 "I want to search the desk before Tolly does", "Is Mira all right?",
+                 "the wizard in the tower lied to us", "Mira knows the way",
+                 "let us all sneak past", "I pick the lock"):
+        got = heard.asked_of(line, party)
+        out.that(got is None, f"the player's own, or only talk: {line}", f"{got}")
+    out.that(heard.asked_of("can anyone tell us who runs this?", party, crowd=True) is None
+             and heard.asked_of("can anyone climb that?", party, crowd=True) is not None,
+             "with people there, a question put to anybody is a question to them")
+
+    class Of(bt.Director):
+        """Matches by the word in the line. A companion left alone goes for stealth."""
+
+        def match(self, playing: Any, intents: list[Any]) -> dict[int, str]:
+            del playing
+            return {i.slot: next((w for k, w in (
+                ("climb", "athletics"), ("tracks", "nature"), ("leave", "door"))
+                if k in f"{i.speech} {i.doing}"), "none") for i in intents}
+
+    sent: list[str] = []
+
+    def play(module: Any, typed: str | list[str], names: tuple[str, ...] = ("Tolly", "Mira"),
+             ) -> tuple[Any, list[str], Any]:
+        camp = run_mod.begin(module, seed=2)
+        camp.control = ["human"] + ["ai"] * (len(camp.party.sheets) - 1)
+        camp.personas = [save_mod.Persona(name=n) for n in ("Sten", *names)]
+        for name in ("Mira", "Old Mill"):
+            camp.told.add(gr.Entity(id=name.lower(), name=name))
+        prompts: list[str] = []
+        lines = [typed] if isinstance(typed, str) else list(typed)
+
+        def canned(role: Any, messages: list[dict], schema: dict, **_k: Any) -> dict:
+            del role
+            if "speech" not in schema["properties"]:
+                sent.append(messages[-1]["content"])
+                return {}
+            prompts.append(messages[-1]["content"])
+            return {"speech": "On my way.", "doing": ""}
+
+        with patch.object(llm, "structured", canned):
+            step = run_mod.step(
+                camp, module, record=False, director=Of(roles=llm.ROLES),
+                ask_human=lambda _a, _s: ("", lines.pop(0) if lines else "goes on"))
+        return step, prompts, table_mod.lay(camp.party, seed=1)
+
+    def challenge(caps: dict[str, int] | None = None) -> Any:
+        return mod.parse({
+            "id": "pC", "party_level": 1, "party_size": 5, "start": "c", "scenes": [
+                {"id": "c", "kind": "skill_challenge", "name": "C", "sets": "A wall.",
+                 "complexity": 1, "exits": [], "primary": [
+                     {"skill": s, "what": f"try {s}", "dc": 2}
+                     for s in ("athletics", "nature")], "caps": caps or {}}]},
+            Path("<driver>"))
+
+    step, prompts, floor = play(challenge(), "Tolly, climb the wall")
+    first = step.challenge_tries[0]
+    out.that(first.slot == 1 and first.skill == "athletics",
+             "in a challenge the one who was asked makes the check", f"{first}")
+    rolled = [r for r in step.played.beats[0].rulings if r.affordance != "none"]
+    out.that([r.slot for r in rolled] == [1],
+             "and nobody else does in that exchange", f"{rolled}")
+    out.that(any("has just asked Tolly" in p and "climb the wall" in p for p in prompts),
+             "and is told what was asked of them", f"{prompts[-1:]}")
+    out.that(any("Sten left it to Tolly.\nTolly tried to try athletics, and it helped" in x
+                 for x in sent), "and whoever tells what happens is told who did it",
+             sent[0][-400:] if sent else "")
+    for line, skill in (("can somebody climb up?", "athletics"),
+                        ("can one of you look for tracks?", "nature")):
+        step, _, floor = play(challenge(), line)
+        slot = step.challenge_tries[0].slot
+        mods = [floor.modifier(i, skill) for i in range(5)]
+        out.that(slot > 0 and mods[slot] == max(mods[1:]) > min(mods[1:]),
+                 f"with nobody named it is whoever is best: {line}", f"{slot} of {mods}")
+    step, _, _ = play(challenge(), "Tolly, help me climb")
+    out.that(step.challenge_tries[0].slot == 0, "a hand lent leaves the check with the player",
+             f"{step.challenge_tries[0]}")
+    step, _, _ = play(challenge(caps={"athletics": 1}),
+                      ["Tolly, climb the wall", "Mira, climb the wall", "Mira, look for tracks"])
+    ours = [(a.slot, a.skill) for a in step.challenge_tries[:2]]
+    out.that(ours == [(1, "athletics"), (2, "nature")],
+             "asked for what is used up, nobody spends a try on it", f"{ours}")
+    second = [r.slot for r in step.played.beats[1].rulings if r.affordance != "none"]
+    out.that(second == [2] and sum("Athletics has done all" in str(x)
+                                   for x in step.lines) == 1,
+             "the player is told, and asks again in the same exchange", f"{second}")
+    step, _, _ = play(challenge(), "Mira, make an endurance check")
+    first = step.challenge_tries[0]
+    out.that((first.slot, first.skill, first.rolled) == (2, "endurance", True),
+             "a skill the page does not list is theirs to try as well", f"{first}")
+
+    talk = mod.parse({
+        "id": "pT", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
+            {"id": "a", "kind": "roleplay", "name": "A", "sets": "A yard.", "max_beats": 1,
+             "npcs": [{"name": "Orsa Pell", "wants": "peace", "looks": "a woman"}],
+             "affordances": [
+                 {"id": "athletics", "what": "climb the wall", "skill": "athletics",
+                  "dc": 2, "win": "up", "lose": "down"}],
+             "exits": []}]}, Path("<driver>"))
+    step, _, _ = play(talk, "Mira, climb the wall of the Old Mill")
+    got = [r for r in step.played.beats[0].rulings if r.affordance != "none"]
+    out.that([r.slot for r in got] == [2], "in a talk too", f"{got}")
+    out.that(any('Sten asks Mira, of the party: "Mira, climb' in x and "answer Mira before" in x
+                 for x in sent), "and those they talk to answer who was asked",
+             sent[-1][-500:])
+    about = [s.about for s in step.played.beats[0].standing]
+    out.that(about == ["Old Mill"], "and their name in it is no question about them, "
+             "where any other name still is one", f"{about}")
+    camp = run_mod.begin(talk, seed=2)
+    camp.control = ["human"] + ["ai"] * (len(camp.party.sheets) - 1)
+    camp.personas = [save_mod.Persona(name=n) for n in ("Sten", "Orsa", "Mira")]
+    shown = [run_mod.who_is_asked(camp, talk.scene("a"), x)
+             for x in ("mira, climb the wall", "orsa, climb the wall", "help me climb")]
+    out.that(shown == [["Mira"], [], []], "and a page can show who it is before it is sent",
+             f"{shown}")
+    step, _, _ = play(talk, "Orsa, climb the wall", names=("Orsa", "Mira"))
+    got = [r.slot for r in step.played.beats[0].rulings if r.affordance != "none"]
+    out.that(got != [1], "a name somebody of the scene has is theirs", f"{got}")
 
 
 def a_typed_line_is_said_or_done(out: Result) -> None:
@@ -205021,6 +205173,10 @@ DRIVERS = {
     "campaign_ending": (
         a_dead_party_is_not_a_finished_adventure,
         "a dead party is not a finished adventure (#1230)",
+    ),
+    "asked_rolls": (
+        whoever_is_asked_rolls,
+        "a companion the player asks is the one who rolls (#2373)",
     ),
     "typed_challenge": (
         a_typed_challenge_ends_by_its_tally,

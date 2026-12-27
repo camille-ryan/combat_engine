@@ -58,7 +58,7 @@ from typing import Any
 from combat_engine.dc import dc as dc_for
 from combat_engine.engine.skills import CheckResult
 
-from . import llm, tabletalk, whosays
+from . import heard, llm, tabletalk, whosays
 from .graph import Fact
 from .module import SETS_OFF, START_FIGHT, Affordance, Scene
 from .table import Table
@@ -206,6 +206,8 @@ class Actor:
     #: quotes back. Level is the most quotable figure on a sheet, so trained
     #: skills, race and temperament go in and everything countable stays out.
     sheet: str = ""
+    #: What a player may call them: a name, a class, an ancestry. #2373.
+    calls: tuple[str, ...] = ()
 
     @property
     def played(self) -> bool:
@@ -531,6 +533,9 @@ class Playing:
     hints: Callable[[Intent], bool] | None = None
     #: Tries nobody listed that the DM allows, by id.
     allowed_too: dict[str, Affordance] = field(default_factory=dict)
+    #: A companion the player asked, and the words they were asked with. Theirs is the
+    #: check this beat, and nobody else's. #2373.
+    asked_to: dict[int, str] = field(default_factory=dict)
 
     def cast(self) -> tuple:
         """Who is in the scene as far as anybody can tell.
@@ -2190,6 +2195,8 @@ class Director:
         # **Last, and it has to be last.** See `_COMPANION`: whatever ends the
         # prompt is the voice the model continues, so the prompt ends by
         # naming this character and asking them.
+        if words := playing.asked_to.get(actor.slot):
+            told.append(f"Somebody in the party has just asked {actor.name}: \"{words}\"")
         if (way := playing.taking.get(actor.slot)) is not None:
             told.append(f"What {actor.name} does now: {way.what or way.id}.")
         told.append(
@@ -3206,14 +3213,17 @@ class Director:
         elif playing.carried:
             told.append(f"BEFORE THIS: {playing.carried}")
         did = {r.slot for r in rulings if r.affordance and r.affordance != "none"}
-        now = [f"{i.name} " + "; ".join(x for x in (
+        helper = next((i.name for i in intents if i.slot in playing.asked_to), "")
+        now = [f'{i.name} asks {helper}, of the party: "{i.speech or i.doing}"'
+               if helper and not i.played else f"{i.name} " + "; ".join(x for x in (
             f'says: "{i.speech}"' if i.speech else "",
             f"{'does' if i.slot in did else 'tries'} this: {i.doing}" if i.doing else "")
             if x)
-            for i in intents if not i.says and (i.speech or not i.played)]
+            for i in intents if not i.says and (
+                i.speech or not i.played or i.slot in playing.asked_to)]
         if any(not i.played for i in intents):
-            now.append("They answer "
-                       f"{next(i.name for i in intents if not i.played)} before anybody else.")
+            first = helper or next(i.name for i in intents if not i.played)
+            now.append(f"They answer {first} before anybody else.")
         told += dict.fromkeys(playing.resting.values())
         if standing:
             told.append("TRUE ABOUT WHAT THEY SPOKE OF, and you do not contradict it:\n"
@@ -3323,7 +3333,10 @@ class Director:
         for i in intents:
             r = ruled.get(i.slot)
             way = playing.affordance(r.affordance) if r and r.affordance else None
-            if r is None or way is None:
+            if not i.played and playing.asked_to:
+                tried.append(f"{i.name} left it to " + " and ".join(
+                    x.name for x in intents if x.slot in playing.asked_to) + ".")
+            elif r is None or way is None:
                 tried.append(f"{i.name}: {i.doing or i.speech}. It changes nothing.")
             else:
                 how = ("it helped" if r.won else "it went wrong") if r.rolled else (
@@ -3569,6 +3582,45 @@ def collect_kept(playing: Playing) -> None:
     playing.keeping = None
 
 
+def askable(scene: Scene, actors: list[Actor]) -> dict[int, list[str]]:
+    """What each companion may be called, less what somebody of the scene is called. #2373."""
+    theirs = {w.lower() for n in scene.npcs for w in n.name.split()}
+    return {a.slot: [w for w in a.calls if w.lower() not in theirs]
+            for a in actors if a.played}
+
+
+def _handed(playing: Playing, table: Table, actors: list[Actor], director: Director,
+            typed: Intent) -> tuple[Affordance | None, str, int | None]:
+    """Whose check a typed line is, when it asks a companion: `(way, why not, slot)`. #2373.
+
+    Of several who were asked, the one who is best at it. A name, a class or an ancestry
+    that somebody of the scene also goes by is theirs. The slot is `None` when the line is
+    the player's own, and so is a line that would take the party out of the scene.
+    """
+    party = askable(playing.scene, actors)
+    asked = heard.asked_of(f"{typed.speech} {typed.doing}", party,
+                           crowd=bool(playing.cast()))
+    if asked is None:
+        return None, "", None
+    wanted = director.match(playing, [replace(
+        typed, speech="", doing=asked.deed)]).get(typed.slot, "none")
+    way = playing.affordance(wanted) if wanted != "none" else None
+    skill = heard.skill_named(asked.deed) or (way.skill if way is not None else "")
+    best = max(asked.who, key=lambda i: (table.modifier(i, skill), -i)) if skill \
+        else asked.who[0]
+    if playing.takes is not None and (skill or wanted == "none"):
+        way, why = playing.takes(
+            replace(typed, slot=best, speech="", doing=asked.deed), wanted)
+        if why:
+            return None, why, best
+        if way is not None and playing.affordance(way.id) is None:
+            playing.allowed_too[way.id] = way
+    if way is None:
+        # Nothing to roll for. Somebody spoken to by name still answers.
+        return None, "", best if len(asked.who) < len(party) else None
+    return (way, "", best) if way.skill and not way.leads_to else (None, "", None)
+
+
 def one_beat(
     playing: Playing, table: Table, actors: list[Actor], director: Director,
     *, ask_human: AskHuman, party_level: int,
@@ -3629,6 +3681,7 @@ def one_beat(
 
     #: What each player's own line comes to, by slot, where `takes` has said.
     own: dict[int, str] = {}
+    playing.asked_to = {}
     for actor in actors:
         if actor.played:
             continue
@@ -3642,13 +3695,19 @@ def one_beat(
             if playing.hints is not None and hinted < LONGEST and playing.hints(typed):
                 hinted += 1
                 continue
-            if playing.takes is None:
+            way, why, whom = _handed(playing, table, actors, director, typed)
+            if whom is None and playing.takes is None:
                 beat.intents.append(typed)
                 break
-            way, why = playing.takes(
-                typed, director.match(playing, [typed]).get(actor.slot, "none"))
+            if whom is None and playing.takes is not None:
+                way, why = playing.takes(
+                    typed, director.match(playing, [typed]).get(actor.slot, "none"))
             if not why or again == SENT_BACK:
                 beat.intents.append(typed)
+                if whom is not None:
+                    playing.asked_to = {whom: f"{speech} {doing}".strip()}
+                    playing.taking = {} if way is None else {whom: way}
+                    break
                 own[actor.slot] = "none" if way is None else way.id
                 if way is not None and playing.affordance(way.id) is None:
                     playing.allowed_too[way.id] = way
@@ -3661,7 +3720,18 @@ def one_beat(
         i.slot: told for i in beat.intents if playing.rests is not None
         and (told := playing.rests(f"{i.speech} {i.doing}"))}
 
-    for intent in pending.get() or []:
+    thought = pending.get() or []
+    if playing.asked_to:
+        # In place of whoever was going to come in, and of what they had in mind.
+        chosen = [a for a in actors if a.slot in playing.asked_to]
+        beat.joined = [a.slot for a in chosen]
+        if director.moment is not None:
+            director.moment(list(beat.joined))
+        thought = [director.declare(a, playing, situation) for a in chosen]
+        # Asked, and going to roll for it, whether or not a line came back.
+        thought = [replace(i, doing="gives it a try") if i.slot in playing.taking
+                   and not (i.speech or i.doing) else i for i in thought]
+    for intent in thought:
         if intent is not None and (intent.speech or intent.doing):
             beat.intents.append(intent)
     beat.intents.sort(key=lambda i: i.slot)
@@ -3682,7 +3752,9 @@ def one_beat(
     # -- match, then roll
     # A companion in a challenge has had a way picked for them, and was told it. Their
     # own words are not matched: a small model put them all on one skill. #2363.
-    if playing.way is None:
+    if playing.asked_to:
+        picks = {slot: way.id for slot, way in playing.taking.items()}
+    elif playing.way is None:
         picks = director.match(playing, beat.intents)
     else:
         picks = own if playing.takes is not None else director.match(
@@ -3767,7 +3839,10 @@ def one_beat(
                 if layer is None:
                     continue
                 for found in layer.mentions(said):
-                    if found.name in here:
+                    # Nor is a companion's name, in a line put to them, a question
+                    # about them: a reply took it for one. #2373.
+                    if found.name in here or (
+                            playing.asked_to and found.name in playing.party):
                         continue
                     here.append(found.name)
                     if found.name in seen:

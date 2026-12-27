@@ -3736,3 +3736,18 @@ what never came up is said as they part. Later scenes count on the party having 
 **A name is given by code.** The model was told who had never met whom, and did not say
 so. Left out: whoever the scene's own text names, "the guard", and anybody whose `hides`
 is about who they are. A story saved before `Campaign.met` counts everybody as known.
+
+## Whoever is asked is who rolls (#2373)
+
+The check went to the one who typed, so "can one of you work out the pattern?" was the
+player's own roll with the others helping. `heard.asked_of` reads who a line asks, by name,
+class or ancestry; with several asked or nobody named it is whoever is best at it.
+
+**By rule, because the small model was worse.** On three lists it was asked who should
+roll: 41 of 70, 37 of 60, 52 of 80, against 70, 54 and 60 for the rule as it then was. Its
+mistakes took the player's own tries away from them, and asking it only where the rule
+found nobody was no better than the rule alone.
+
+**A line it can't read stays the player's.** On 100 lines nobody had looked at, 84 were
+right and 13 of the 16 misses were that. Known gaps: two orders to two people in one line
+(the first one counts), "up you go", a nickname, "while I keep him busy".

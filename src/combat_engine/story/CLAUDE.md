@@ -25,7 +25,7 @@ between all of them. The combat engine is a thing this drives.
 | `formation.py` | where the party is standing when a fight starts. |
 | `tension.py`, `unquiet.py` | the party's recent record, read back into the next scene's numbers; what may break a rest, by the page's table. |
 | `dc.py` | what a check has to beat, by level and band. |
-| `beat.py`, `heard.py`, `whosays.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they know, what it changes; a typed line split into said and done; the form a reply is written on, and what is wrong with one. **A new fault in a reply gets a check in `whosays`**, not a sentence in the prompt. |
+| `beat.py`, `heard.py`, `whosays.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they know, what it changes; a typed line split into said and done, and **whoever it asks is who rolls** (`heard.asked_of`: a rule, never the model); the form a reply is written on, and what is wrong with one. **A new fault in a reply gets a check in `whosays`**, not a sentence in the prompt. |
 | `graph.py` | what a campaign knows: entities, facts, and where each fact came from. `docs/STORY_GRAPH.md` is the design. |
 | `shelf.py` | which pages of a book are an adventure and which only describe the world. By page, never by book. |
 | `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |

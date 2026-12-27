@@ -1820,8 +1820,24 @@ def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
             # with the skills a scene's open affordances ask for, to decide
             # whose moment a beat is.
             skills=tuple(s for s in sheet.skills if s),
+            calls=tuple(w for w in (
+                *(p for p in who.name.split()
+                  if p[:1].isupper() and p.lower() not in ("the", "of")),
+                sheet.cls,
+                race_word(sheet.race)) if w),
         ))
     return out
+
+
+def who_is_asked(campaign: Campaign, scene: Scene, line: str) -> list[str]:
+    """The companions a typed line asks to do something, by name. #2373.
+
+    For a page to show before the line is sent. Which of them rolls is settled once the
+    skill is known: whoever is best at it.
+    """
+    people = actors_for(campaign)
+    got = heard.asked_of(line, beat_mod.askable(scene, people), crowd=bool(scene.npcs))
+    return [a.name for a in people if got is not None and a.slot in got.who]
 
 
 def race_word(ref: str) -> str:
@@ -2615,7 +2631,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         mine = {n for n, a in enumerate(people) if not a.played}
         helping = {i for a in run.attempts[beat_from:] for i, _ in a.helped}
         made = ch.resolve(run, tbl, intent.slot, chosen.skill,
-                          mine | helping | playing.trying, allow=not intent.played)
+                          mine | helping | playing.trying,
+                          allow=not intent.played or intent.slot in playing.asked_to)
         step.watch(run)
         # **The fact comes off the challenge, once.** `scene.means` is the
         # printed sentence for that result, and a fact does not become true
