@@ -145495,7 +145495,7 @@ def only_who_has_the_language_is_told(out: Result) -> None:
              "a theme gives its language at the level it prints", "")
 
     # -- dealt, kept, and read back -----------------------------------------
-    four = ("fighter", "cleric", "rogue", "wizard")
+    four = ["fighter", "cleric", "rogue", "wizard"]
     dealt = [s for n in range(12) for s in Party.of(four, 1, seed=n).sheets]
     out.that(all(len(s.languages) == len(languages.given(
                  s.race, s.feats, s.theme, 1)[1]) for s in dealt)
@@ -145707,7 +145707,7 @@ def a_ritual_reads_what_nobody_can(out: Result) -> None:
     def begin(cls: str, chassis: str, *feats: str, coins: int = 0, scroll: int = 0,
               human: bool = True, theme: str = "", level: int = 1) -> Any:
         """After the yard, with one hero of that class and three who know no rituals."""
-        party = Party.of((cls, "fighter", "rogue", "ranger"), level, seed=3)
+        party = Party.of([cls, "fighter", "rogue", "ranger"], level, seed=3)
         for sheet in party.sheets:
             sheet.race, sheet.languages, sheet.theme, sheet.coins = "r3", [], "", 0
             sheet.feats = []
@@ -165666,6 +165666,53 @@ def the_player_has_writing_read(out: Result) -> None:
                  and "takes a night" in fresh and "Learned" in book(),
                  "a book that was bought is with their gear, learned after a night",
                  f"{fresh} {book()}")
+
+
+def an_aspect_slows_what_starts_beside_it(out: Result) -> None:
+    """p13030 lends the at-wills an Augment 1 that slows on a turn's start. #2316.
+
+    The clause runs only with the aspect up, an at-will augmented, and a turn starting
+    after that, so nothing had ever played it, and it stopped the fight with an error.
+    When the slow ends is not asked here: it lasts too long, and that is #2318.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position, PowerPoints, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.query import enemies, is_
+    from combat_engine.engine.types import Condition
+
+    def play(*, aspect: bool) -> list[bool]:
+        """Slowed at the start of its turn: beside the hero, and out of reach."""
+        world, me, _ = _board("p13030", 1)
+        world.add(me, PowerPoints(points=1))
+        world.need(me, Powers).known.append("p11156")
+        near, far, *rest = [e for e in sorted(enemies(world, me)) if world.get(e, Health)]
+        x, y = world.need(me, Position).square
+        world.need(near, Position).square = (x + 1, y)
+        for i, eid in enumerate((far, *rest)):
+            world.need(eid, Position).square = (x + 6 + i, y)
+        if aspect:
+            # The blow slows and holds too, so only its Effect is played here.
+            c = Cast(world=world, me=me, ref="p13030")
+            c.strike = lambda *a, **k: False
+            c.half_damage = c.slowed = lambda *a, **k: None
+            REGISTRY["p13030"].body(c)
+        use(world, me, "p11156", targets=[near], spend=False)
+        out.that(world.need(me, PowerPoints).points == 0,
+                 f"the at-will is augmented (aspect {aspect})")
+        world.need(near, Position).square = (x + 1, y)
+        seen = []
+        for eid in (near, far):
+            world.bus.emit(TurnStart(actor=eid, round=world.round))
+            seen.append(is_(world, eid, Condition.SLOWED))
+        return seen
+
+    beside, away = play(aspect=True)
+    out.that(beside, "an enemy that starts its turn beside the hero is slowed")
+    out.that(not away, "and one that starts six squares off is not")
+    beside, away = play(aspect=False)
+    out.that(not beside and not away, "without the aspect, the same augment slows nobody")
 
 
 def the_hero_page_asks_for_languages(out: Result) -> None:
@@ -208206,6 +208253,10 @@ DRIVERS = {
     "writing_read": (
         the_player_has_writing_read,
         "the player can have a ritual read what nobody can, and a shop sells it (#1761)",
+    ),
+    "aspect_slows": (
+        an_aspect_slows_what_starts_beside_it,
+        "an aspect's lent augment slows an enemy that starts its turn close by (#2316)",
     ),
     "tongues_asked": (
         the_hero_page_asks_for_languages,
