@@ -441,6 +441,11 @@ def _capped(run: Running, skill: str) -> bool:
         and run.won_with.get(skill, 0) >= cap + run.cap_bonus.get(skill, 0))
 
 
+def no_way_left(run: Running) -> bool:
+    """Has every skill that counts given all it can? Then nobody can win it."""
+    return all(_capped(run, s) for s in (*run.scene.primary, *run.opened))
+
+
 def faced(run: Running, skill: str) -> tuple[str, int]:
     """The band and the number a check with `skill` rolls against now.
 
@@ -1010,10 +1015,19 @@ def play(
     """
     run = open_challenge(scene, party_level=party_level,
                          record=record, behind=behind, extra=extra)
-    picker = choose or leading
     after(run)
+    return play_out(run, table, choose=choose, limit=limit, after=after)
+
+
+def play_out(
+    run: Running, table: Table, *, choose: Chooser | None = None, limit: int = 40,
+    after: Callable[[Running], None] = lambda _run: None,
+) -> Running:
+    """Go on with a challenge from where it stands until its tally ends it."""
+    picker = choose or leading
+    scene = run.scene
     for _ in range(limit):
-        if run.over:
+        if run.over or no_way_left(run):
             break
         pick = Pick(*picker(run, table))
         if pick.skill == ATTACK and scene.attack:

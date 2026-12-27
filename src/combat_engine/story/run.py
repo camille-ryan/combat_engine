@@ -2529,6 +2529,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     step.watch(run)
     meant: set[str] = set()
     people = actors_for(campaign)
+    typed = (ask_human is not beat_mod.silent and not director.scripted
+             and any(not a.played for a in people))
     #: How many of `run.attempts` `tell` has already printed. #1146.
     shown = 0
     #: The `Playing` the resolver was handed, so `tell` can read the note
@@ -2608,6 +2610,14 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
                              success=made.success) if made.rolled else None,
             won=made.success, fact=fact)
 
+    def show() -> None:
+        """Print every try that has not been printed yet."""
+        nonlocal shown
+        for attempt in run.attempts[shown:]:
+            step.say(f"  {attempt}", "roll", f"  {_told(campaign, attempt)}")
+        shown = len(run.attempts)
+        step.watch(run)
+
     def tell(made: beat_mod.Beat) -> None:
         """Print the beat the way `_roleplay` prints one.
 
@@ -2661,11 +2671,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # `Ruling.roll` would be a second spelling of the same fact and
         # the two would drift. Sliced from a high-water mark because a beat
         # may add several and `resolve` is what appends them.
-        nonlocal shown, beat_from
-        for attempt in run.attempts[shown:]:
-            step.say(f"  {attempt}", "roll",
-                     f"  {_told(campaign, attempt)}")
-        shown = len(run.attempts)
+        nonlocal beat_from
+        show()
         # **And the next beat starts here.** `tell` is `play_scene`'s
         # `after`, which runs once per beat after `one_beat` returns, so
         # this is the one place that knows a beat has ended. `#1809`.
@@ -2724,7 +2731,12 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         scene, table, people, director,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, options=_challenge_options(scene),
-        resolve=resolve, stop=lambda: run.over,
+        resolve=resolve, stop=lambda: run.over or ch.no_way_left(run),
+        # **Its tally ends a challenge, and `max_beats` does not.** Six exchanges
+        # and out was a loss at 2 of 4 with one failure, and a challenge that needs
+        # twelve could not be won. With nobody typing, the exchanges are only for
+        # the telling, and the party plays on below. #2365.
+        may_end=lambda _playing: not typed,
         asked=set(campaign.recalled),
         may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)),
@@ -2734,6 +2746,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     step.played = playing
     campaign.recalled = sorted(playing.asked)
     _keep(campaign, scene, playing)
+    if not run.over:
+        ch.play_out(run, table, after=lambda _run: show())
     return run
 
 
