@@ -145407,6 +145407,146 @@ def who_lived_fights_on(out: Result) -> None:
              refused({**GUARD, **WAS, "name": "x"})[-120:])
 
 
+def an_ally_comes_when_called(out: Result) -> None:
+    """`Obstacle.calls` and `FoeSpec.spared`. #2017.
+
+    One chapter gives the heroes a battle horn: a hero spends a standard action on it, a
+    named ally comes to the edge of the map, and goes right after that hero in the turn
+    order. Two of those allies come only if the party let them live, chapters before.
+    """
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+    from combat_engine.story import table as table_mod
+    from combat_engine.story.quits import Part
+
+    WHO = "the scout"
+    PAL = {"name": WHO, "role": "soldier", "rank": "standard", "level": 3, "worth": False}
+    HORN = {"what": "blow the horn", "action": "standard",
+            "calls": {"who": WHO, "says": "The scout runs in."}}
+    FOE = {"count": 3, "name": "the brute", "role": "brute", "rank": "standard", "hp": 90}
+
+    def book(pal: Any = PAL, horn: Any = HORN, foe: Any = FOE, **over: Any) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "f",
+            "flags": {"let-go": 0}, "quests": [
+                {"id": "keep", "kind": "minor", "xp": 100, "done_when": "f", "keeps": WHO}],
+            "scenes": [{"id": "f", "kind": "combat", "sets": "A hall.", "exits": [],
+                        "xp": 450, "foes": [foe], "allies": [pal],
+                        "obstacles": [horn], **over}]}, Path("p"))
+
+    class No:
+        """A player for every hero, who never takes what is offered."""
+
+        def __init__(self) -> None:
+            self.offered: list[str] = []
+
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            self.heroes = table_mod.characters(world)
+            return policy
+
+        def called(self, eid: int, name: str) -> None: ...
+
+        def holds(self, actor: int) -> bool:
+            return actor in self.heroes
+
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
+            self.offered += [w.what for w in ways]
+            return None
+
+        def far(self, actor: int, way: Any, squares: Any) -> None: ...
+
+        def rise(self) -> None: ...
+
+    def play(seed: int, seat: Any = None, flags: tuple[str, ...] = (),
+             **kw: Any) -> tuple[Any, Any, dict[str, Any]]:
+        built = book(**kw)
+        camp = run.begin(built, seed=seed)
+        camp.flags.update(dict.fromkeys(flags, 1))
+        seen: dict[str, Any] = {}
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if not seen:
+                w = self.world
+                seen.update(first=[p.name for _, p in w.each(Part)], turns=[])
+                w.bus.on(TurnStart, lambda ev: seen["turns"].append((ev.actor, getattr(
+                    w.get(ev.actor, Part), "name", ""))))
+            return was(self, *a, **k)
+        with patch.object(Encounter, "start", begun):
+            made = run.step(camp, built, record=False, seat=seat)
+        return made, camp, seen
+
+    came = [play(n) for n in range(1, 9)]
+    out.that(all(WHO not in s["first"] and len(m.allies) == 1 for m, _, s in came)
+             and all([ln.shown.strip() for ln in m.lines].count("The scout runs in.") == 1
+                     for m, _, _ in came),
+             "they are not there until a hero calls, then they are, once",
+             f"{[(s['first'], m.allies) for m, _, s in came]}")
+    after = []
+    for made, _, seen in came:
+        caller = made.standard_spenders[0][1] if made.standard_spenders else 0
+        order = seen["turns"]
+        mine = next((i for i, (_, name) in enumerate(order) if name == WHO), 0)
+        after.append((mine and order[mine - 1][0] == caller, len(made.standard_spenders)))
+    out.that(all(next_ and spent == 1 for next_, spent in after),
+             "it costs one standard action, and they go right after whoever called",
+             f"(right after, standard actions) {after}")
+
+    asked = [play(n, No()) for n in (1, 2, 3)]
+    out.that(all(not m.allies and m.uncalled == [WHO] and c.beside["f"] == {WHO: 1}
+                 for m, c, _ in asked),
+             "nobody calls for a player who won't, and who wasn't called is alive",
+             f"{[(m.allies, m.uncalled, c.beside) for m, c, _ in asked]}")
+    out.that(any(m.outcome == "won" for m, _, _ in asked) and all(
+                 c.quests.get("keep") == "open" for m, c, _ in asked if m.outcome == "won")
+             and any(c.quests.get("keep") == "done" for m, c, _ in came),
+             "and keeping them alive is not paid for unless they were in it",
+             f"{[c.quests for _, c, _ in asked + came]}")
+
+    here = [play(n, flags=f, pal={**PAL, "comes_if": "let-go"})[0]
+            for n in (1, 2) for f in ((), ("let-go",))]
+    seats = No()
+    play(1, seats, pal={**PAL, "comes_if": "let-go"})
+    out.that([len(m.allies) for m in here] == [0, 1, 0, 1] and not here[0].standard_spenders
+             and not seats.offered,
+             "one who would never come is not called, and nobody is asked to try",
+             f"{[m.allies for m in here]} {seats.offered}")
+
+    spare, slain = [], []
+    for seed in range(1, 13):
+        for least, into in ((25, spare), (1, slain)):
+            made, camp, _ = play(seed, foe={
+                **FOE, "count": 1, "spared": "let-go",
+                "quits": {"when": [{"hp": least}], "how": "yields"}})
+            if made.outcome == "won":
+                into.append(camp.flags["let-go"])
+    out.that(len(spare) > 5 and sum(spare) > 5 and len(slain) > 5 and sum(slain) < 3,
+             "a foe that gave up and lives puts its flag up, and a dead one does not",
+             f"{spare} {slain}")
+
+    def refused(**kw: Any) -> str:
+        try:
+            book(**kw)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    out.that("one line of allies" in refused(pal={**PAL, "name": "another"})
+             and "nothing else" in refused(horn={**HORN, "ends": "Over."})
+             and "nothing else" in refused(horn={**HORN, "calls": {"who": WHO}})
+             and "is spared" in refused(foe={**FOE, "spared": "let-go"})
+             and "is spared" in refused(pal={**PAL, "spared": "let-go"})
+             and "does not declare" in refused(
+                 foe={**FOE, "quits": {"when": [{"hp": 25}], "how": "yields"},
+                      "spared": "nothing"}) and not refused(),
+             "what is called has to be an ally here, and a flag has to be a real one", "")
+
+
 def a_friend_comes_along_if_the_party_took_them(out: Result) -> None:
     """`comes_if`, `unless` and `surges` on a line of allies. #2017.
 
@@ -168536,6 +168676,9 @@ def every_example_of_the_importers_second_page_loads(out: Result) -> None:
         inside = {"foe": "foes", "affordance": "affordances", "skill": "primary"}
         if on == "module":
             top = {**put, "quests": [*quests, *put.get("quests", [])]}
+        elif "spared" in put:
+            top = {"flags": {put["spared"]: 0}}
+            scene["foes"][0].update(put)
         elif on in inside:
             scene[inside[on]][0].update(put)
             if {"stands", "needs", "when", "goes_after"} & set(put):
@@ -202434,6 +202577,10 @@ DRIVERS = {
     "aid": (
         a_friend_who_helps_and_does_not_fight,
         "somebody who does not fight helps a hero to a second wind (#2017)",
+    ),
+    "called_in": (
+        an_ally_comes_when_called,
+        "a hero spends an action to call an ally in (#2017)",
     ),
     "comes_along": (
         a_friend_comes_along_if_the_party_took_them,

@@ -191,6 +191,11 @@ EXTRAS = (
                     "broken": "The grate breaks."},
            "obstacles": [{"what": "the lock of the grate", "skill": "thievery", "dc": 16,
                           "action": "standard", "opens": "The grate swings back."}]}),
+    Extra("combat", "A hero can spend an action to call somebody in. They are a line of `allies`, "
+          "and not here until then.",
+          {"allies": [{"name": "the healer", "role": "artillery"}],
+           "obstacles": [{"what": "blow the horn for the healer", "action": "standard",
+                          "calls": {"who": "the healer", "says": "She comes running."}}]}),
     Extra("combat", "A thing to work on with a skill in the fight: a lock, a wall, a lever. "
           "`throws` is something to tip over on them.",
           {"obstacles": [
@@ -262,6 +267,9 @@ EXTRAS = (
           "`yields`. `together`: hit one that gave up, and all of them fight again.",
           {"quits": {"when": [{"left": 1}, {"bloodied": True, "how": "yields"}],
                      "together": True, "says": "He throws down his knife."}}),
+    Extra("foe", "A flag goes up if it gave up or got away, and lives. An ally's `comes_if` can "
+          "name that flag.",
+          {"quits": {"when": [{"bloodied": True}], "how": "yields"}, "spared": "let-him-go"}),
     Extra("foe", "It gives up only if a hero talks it round. `unbloodied`: only a hero who is not "
           "bloodied may try.",
           {"quits": {"when": [{"bloodied": True}], "how": "yields",

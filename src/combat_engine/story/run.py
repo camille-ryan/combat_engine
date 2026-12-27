@@ -37,7 +37,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
@@ -300,6 +300,8 @@ class Step:
     allies: list[str] = field(default_factory=list)
     #: Allies who died in it, by the module's name for them. #2069.
     lost_allies: list[str] = field(default_factory=list)
+    #: Of those who had to be called, the ones nobody did.
+    uncalled: list[str] = field(default_factory=list)
     #: Creatures that walked on after the fight started, in arrival order.
     #: **Not in `enemies`**, which is the opening board -- `cleared`
     #: bookkeeping and the "Against:" line are both written against that,
@@ -863,6 +865,16 @@ def _fight(
     # cannot be mistaken for a character -- which is right for a per-scene
     # roster and is the limit of what this does.
     helpers: dict[int, str] = {}
+    # Whoever has to be called stays off the board until somebody does. #2017.
+    callable_ = {o.calls for o in scene.obstacles if o.calls}
+    apart = [*zip(dressed.allies, dressed.ally_flavours,
+                  dressed.ally_names or [""] * len(dressed.allies), strict=False)]
+    waiting_for = {name: [a for a in apart if a[2] == name]
+                   for name in callable_ & {a[2] for a in apart}}
+    apart = [a for a in apart if a[2] not in callable_]
+    dressed.allies = [a[0] for a in apart]
+    dressed.ally_flavours = [a[1] for a in apart]
+    dressed.ally_names = [a[2] for a in apart]
     step.allies = field_allies(world, dressed, helpers, plan)
     if len(step.allies) < len(dressed.allies):
         step.say(
@@ -1234,6 +1246,22 @@ def _fight(
             if got >= least:
                 call([i], f"a {got} on the d20, needing {least}")
 
+    def answers(name: str, caller: int) -> bool:
+        """The ally somebody called comes on, and goes right after the caller."""
+        before = set(helpers)
+        them = waiting_for.get(name, [])
+        stood = field_allies(world, Dressed(
+            allies=[a[0] for a in them], ally_flavours=[a[1] for a in them],
+            ally_names=[a[2] for a in them]), helpers, plan)
+        for eid in helpers.keys() - before:
+            if seat is not None:
+                seat.called(eid, name)
+            encounter.join(eid, beside=caller)
+        if stood:
+            del waiting_for[name]
+            step.allies += stood
+        return bool(stood)
+
     # Everybody who could ever walk on, each wave as often as it is due.
     listed = sum(
         len(w.refs) * (1 if w.when is not None else sum(
@@ -1430,7 +1458,8 @@ def _fight(
                           standards, obstacle_run, obstacle_open,
                           still=bool(to_come()), nobody_else=nobody_else,
                           all_stop=quitting.all_stop,
-                          seat=seat, working=working, shut=shut)
+                          seat=seat, working=working, shut=shut,
+                          uncalled=waiting_for, answers=answers)
         if swaying is not None:
             swaying.go(world, actor)
         if aiding is not None:
@@ -1514,7 +1543,14 @@ def _fight(
     if scene.allies:
         campaign.beside[scene.id] = dict(Counter(
             name for eid, name in helpers.items()
-            if alive(world, eid) and eid not in swayed))
+            if alive(world, eid) and eid not in swayed)
+            # Nobody called, so nothing happened to them.
+            + Counter({name: len(them) for name, them in waiting_for.items()}))
+        step.uncalled = sorted(waiting_for)
+    lived = {part.name for eid in quitting.left if alive(world, eid)
+             and (part := world.get(eid, Part)) is not None}
+    campaign.flags.update({f.spared: 1 for f in scene.foes
+                           if f.spared and f.name in lived})
     fallen: dict[str, int] = {}
     for eid in _enemy_eids(world):
         who = world.get(eid, Ident)
@@ -3306,6 +3342,8 @@ def _obstacle_try(
     seat: Seat | None = None,
     working: Working | None = None,
     shut: int = 0,
+    uncalled: Collection[str] = (),
+    answers: Callable[[str, int], bool] = lambda _name, _by: False,
 ) -> None:
     """One character's go at an obstacle, paid in actions. `#1837`.
 
@@ -3350,9 +3388,12 @@ def _obstacle_try(
             continue
         if obstacle.opens and encounter.world.get(shut, Barrier) is None:
             continue
+        if obstacle.calls and obstacle.calls not in uncalled:
+            continue        # never coming, or here already
         # The computer only works at what the page gives something for. To end
         # the fight, or for its own sake, is for a player to choose. #1929.
-        if not (obstacle.stops or obstacle.throws or obstacle.breaks or obstacle.opens) and (
+        if not (obstacle.stops or obstacle.throws or obstacle.breaks or obstacle.opens
+                or obstacle.calls) and (
                 seat is None or not seat.holds(actor)):
             continue
         bonus = _knack(encounter.world, actor, obstacle.skill)
@@ -3429,6 +3470,13 @@ def _obstacle_try(
                 if obstacle.once:
                     opened.add(i)
                 _lets_go(encounter.world, obstacle.throws, aim, step)
+            elif obstacle.calls:
+                if answers(obstacle.calls, actor):
+                    opened.add(i)
+                    step.obstacles_open.append(obstacle.what)
+                    step.say(f"{obstacle.calls} answers the call.", "scene", obstacle.says)
+                else:
+                    step.say(f"{obstacle.calls} finds no room to come in.", "note")
             else:
                 _gives(obstacle, i, step, opened, nobody_else, all_stop, working)
                 if obstacle.opens and bars_mod.away(encounter.world, shut):
@@ -3879,6 +3927,8 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
                      f"Quest failed: {plain.words(quest.id)}. "
                      f"{quest.keeps} is dead.")
             continue
+        if quest.keeps in made.uncalled and quest.done_when == scene.id:
+            continue        # kept from nothing: they were never in it
         # A fight or a challenge has to be won. #1975.
         here = quest.done_when == scene.id and (
             scene.kind not in ("combat", "skill_challenge")

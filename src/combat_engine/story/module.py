@@ -473,6 +473,9 @@ class FoeSpec:
     #: On a line of allies: healing surges the page prints for one. They then fall
     #: like a hero, and lie there until helped, where others die at 0. #2017.
     surges: int = 0
+    #: On a line of foes with `quits`: the flag that goes up if one of them gave up or
+    #: got away, and lives. #2017.
+    spared: str = ""
     #: Cards this line also has, by **ref**. #985.
     #:
     #: DMG2's theme step 4 adds powers to a stat block, and this is the
@@ -1319,6 +1322,10 @@ class Obstacle:
     #: Done, the scene's `bars` are out of the way: what the players are told.
     #: With no `position` it is the gate itself they work at, so they stand by it.
     opens: str = ""
+    #: Done, an ally of this name comes, who is not here until then, and acts right
+    #: after whoever called. `says` is what the players are told. #2017.
+    calls: str = ""
+    says: str = ""
 
 
 @dataclass(frozen=True)
@@ -2706,6 +2713,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         comes_if=str(raw.get("comes_if", "")).strip(),
         unless=str(raw.get("unless", "")).strip(),
         surges=whole("surges"),
+        spared=str(raw.get("spared", "")).strip(),
         powers=cards("powers"), spent=cards("spent"),
         when=_as_when(raw, where, problems),
         needs=_as_needs(raw.get("needs"), where, problems),
@@ -4169,8 +4177,15 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(f"{at}: opens is what the players are told when the "
                             "bars are out of the way, and it does nothing else")
             continue
+        calls = item.get("calls") or {}
+        if (not isinstance(calls, dict) or (calls and set(calls) != {"who", "says"})
+                or not all(isinstance(x, str) and x.strip() for x in calls.values())
+                or (calls and (stops or ends or throws or breaks or opens))):
+            problems.append(f"{at}: calls is an ally here ('who') and what the players "
+                            "are told as they come ('says'), and it does nothing else")
+            continue
         if skill not in SKILLS and skill not in PLAIN and not (
-                (stops or ends or throws or breaks or opens) and not skill):
+                (stops or ends or throws or breaks or opens or calls) and not skill):
             problems.append(
                 f"{at}: {skill!r} is not a skill. Known: "
                 f"{', '.join([*sorted(SKILLS), *PLAIN])}")
@@ -4228,7 +4243,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                                   position=spot, reach=near, stops=stops,
                                   ends=ends.strip(),
                                   throws=throws, once=once,
-                                  breaks=breaks.strip(), opens=opens.strip()))
+                                  breaks=breaks.strip(), opens=opens.strip(),
+                                  calls=calls.get("who", "").strip(),
+                                  says=calls.get("says", "").strip()))
     if obstacles and kind != "combat":
         # Belt and braces beside the `unused` table below, which catches the
         # field by name. This catches it having been *parsed*, so the two
@@ -4301,6 +4318,14 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if plan and (any(o.position for o in obstacles)
                  or (raw.get("objective") or {}).get("position")):
         problems.append(f"{where}: a 'position' word can't go on a map yet")
+    for o in obstacles:
+        if o.calls and [a.name for a in allies].count(o.calls) != 1:
+            problems.append(f"{where}: {o.what!r} calls {o.calls!r}, and that has to be "
+                            "one line of allies here")
+    for f in (*foes, *allies):
+        if f.spared and (f in allies or f.quits is None):
+            problems.append(f"{where}: {f.name!r} is spared, which is for foes who "
+                            "can give up or get away ('quits')")
     if any(o.opens for o in obstacles) and bars is None:
         problems.append(f"{where}: an obstacle opens the 'bars', and there are none")
     if any(o.breaks for o in obstacles) and rite is None:
@@ -4590,6 +4615,9 @@ def parse(raw: dict, path: Path) -> Module:
                     f"scene {scene.id!r}: {a.id!r} puts up flag {a.flag!r}, "
                     "which 'flags' does not declare")
         off = scene.ambush.unless if scene.ambush else ""
+        problems += [f"scene {scene.id!r}: {f.name!r} puts up flag {f.spared!r}, which "
+                     "'flags' does not declare"
+                     for f in scene.foes if f.spared and f.spared not in flags]
         for ally in scene.allies:
             for what in filter(None, (ally.comes_if, ally.unless)):
                 if what == scene.id or (what not in flags and what not in scenes):
