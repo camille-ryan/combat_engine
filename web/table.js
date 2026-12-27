@@ -43,6 +43,10 @@ import { makeProp } from "./props.js";
 
 const TILT = 0.66;
 const LENS = 20;
+//: A square narrower than this many dots is too small to tell two minis apart, and the view
+//: a fight opens on makes it this wide if everybody still fits.
+const SMALL = 32;
+const NEAR = 52;
 const SIDE = { pc: "#4b9bff", npc: "#ff6a4d" };
 const ZONES = ["#8f6bff", "#39c0a5", "#ffb02e", "#ff5f9e"];
 /** What a danger of the room is made of, where its page's numbers say. */
@@ -331,6 +335,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   const stands = new Map();
   const prints = new Map();
   const view = { yaw: Math.PI / 4, zoom: 1, panX: 0, panZ: 0 };
+  //: Which fight the view was set for, and whether it is still as it was set.
+  let opened = null;
+  let untouched = true;
   let size = { width: 0, height: 0 };
   let walls = [];
   let doorways = 0;
@@ -433,6 +440,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       s.yaw.rotation.y = yawOf(s);
       s.tray.rotation.y = view.yaw;
     }
+    host.dataset.dots = dots().toFixed(1);
     seeThrough();
     draw();
   }
@@ -487,6 +495,52 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
 
   let sliding = 0;
 
+  /** How wide a square is in the picture, in dots, where the view is centred. */
+  function dots() {
+    const far = camera.position.distanceTo(new THREE.Vector3(view.panX, 0, view.panZ).add(view.middle));
+    return host.clientHeight / (2 * far * Math.tan((LENS * Math.PI) / 360));
+  }
+
+  /**
+   * The view a fight opens on. The whole board, unless its squares would be too small to
+   * tell the minis apart: then as near as leaves everybody in sight, and no nearer than
+   * `NEAR`. #2334.
+   */
+  function open() {
+    sliding += 1;
+    Object.assign(view, { zoom: 1, panX: 0, panZ: 0 });
+    aim();
+    const all = [...stands.values()].filter((s) => !s.still && !s.down).map((s) => s.root.position);
+    if (!all.length || dots() >= SMALL) return;
+    // The middle of them as the viewer sees it: left to right, and near to far.
+    const [sin, cos] = [Math.sin(view.yaw), Math.cos(view.yaw)];
+    const half = (put) => (Math.min(...all.map(put)) + Math.max(...all.map(put))) / 2;
+    const across = half((p) => p.x * cos - p.z * sin);
+    const back = half((p) => p.x * sin + p.z * cos);
+    const put = (zoom) => {
+      view.zoom = zoom;
+      view.panX = across * cos + back * sin - view.middle.x;
+      view.panZ = back * cos - across * sin - view.middle.z;
+      aim();
+    };
+    const seen = () => all.every((p) => [0, TALL.medium].every((y) => {
+      const at = new THREE.Vector3(p.x, y, p.z).project(camera);
+      return Math.abs(at.x) < 0.88 && Math.abs(at.y) < 0.82;
+    }));
+    let least = 1;
+    let most = Math.min(4, NEAR / dots());
+    for (let i = 0; i < 7; i++) {
+      const zoom = i ? (least + most) / 2 : most;
+      put(zoom);
+      if (seen()) least = zoom;
+      else most = zoom;
+      if (least === most) break;
+    }
+    if (least > 1) return put(least);
+    Object.assign(view, { zoom: 1, panX: 0, panZ: 0 });
+    aim();
+  }
+
   /** Slide the view to these places, but only if one of them is out of sight. */
   function follow(places) {
     if (drag || !places.length) return;
@@ -515,7 +569,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    aim();
+    if (untouched && opened !== null) open();
+    else aim();
   }
   new ResizeObserver(resize).observe(host);
 
@@ -530,7 +585,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     });
   }
 
+  /** The whole board, or from there back to whoever is on it. */
   function recentre() {
+    untouched = false;
+    if (view.zoom === 1 && !view.panX && !view.panZ) return open();
+    sliding += 1;
     Object.assign(view, { zoom: 1, panX: 0, panZ: 0 });
     aim();
   }
@@ -1206,7 +1265,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       s.glow.visible = Boolean(actor.is_current) && !out;
     }
     report();
-    if (fresh) aim();
+    const fight = snapshot.id || "";
+    if (fight !== opened) {
+      opened = fight;
+      untouched = true;
+      open();
+    } else if (fresh) aim();
     const now = (snapshot.actors || []).find((a) => a.is_current)?.id;
     if (now !== current && stands.has(now)) follow([stands.get(now).root.position]);
     current = now;
@@ -1633,6 +1697,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     }
     if (!drag.moved && Math.hypot(ev.clientX - drag.from[0], ev.clientY - drag.from[1]) < DRAG) return;
     drag.moved = true;
+    untouched = false;
     onHover(null, ev);
     pointAt(null);
     const far = camera.position.distanceTo(new THREE.Vector3(view.panX, 0, view.panZ).add(view.middle));
@@ -1661,6 +1726,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     (ev) => {
       ev.preventDefault();
       sliding += 1;
+      untouched = false;
       const was = floorUnder(ev);
       view.zoom = Math.max(0.7, Math.min(4, view.zoom * Math.exp(-ev.deltaY * 0.0012)));
       if (view.zoom <= 1) Object.assign(view, { panX: 0, panZ: 0 });

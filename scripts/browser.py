@@ -5338,6 +5338,79 @@ def _check_hands(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
                "putting a weapon away empties the hand on the table", f"{was} -> {held()}")
 
 
+def _check_opening(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """On a big board a fight opens on whoever is fighting, large enough to tell apart, and
+    one press shows the whole board. An ordinary room opens whole, as before. #2334."""
+    got = page.evaluate("""async (snapshot) => {
+      const { createTable } = await import('./table.js');
+      const look = async (width, height, put, act) => {
+        const host = document.createElement('div');
+        host.style.cssText = 'width:1000px;height:460px;position:fixed;left:0;top:0;z-index:99';
+        document.body.append(host);
+        const table = createTable(host);
+        const shot = (n) => {
+          const actors = snapshot.actors.slice(0, 6).map((a, i) => {
+            const at = put(i, n);
+            return { ...a, squares: [at], square: at, size: 'medium' };
+          });
+          const board = { ...snapshot.board, width, height, blocking: [], things: [],
+            zones: [], doors: [], doorways: [], difficult: [], obscuring: [], floors: [] };
+          return { ...snapshot, id: 'f' + n, board, actors };
+        };
+        table.show(shot(0));
+        // The page tells the table how big it is a moment later.
+        await new Promise((r) => setTimeout(r, 300));
+        const dots = () => Number(host.dataset.dots);
+        const sees = (n) => {
+          const c = host.querySelector('canvas'), seen = new Set();
+          for (let y = 4; y < 460; y += 8) for (let x = 4; x < 1000; x += 8) {
+            c.dispatchEvent(new PointerEvent('pointermove',
+              { bubbles: true, clientX: x, clientY: y, button: -1 }));
+            seen.add(host.dataset.over);
+          }
+          return shot(n).actors.every((a) => seen.has(a.square.join()));
+        };
+        const out = act({ table, dots, sees, shot, host });
+        host.remove();
+        return out;
+      };
+      const near = (i, n) => [4 + n * 18 + (i % 3) * 2, 4 + n * 9 + (i > 2 ? 4 : 0)];
+      const far = (i) => [i % 2 ? 1 : 28, 2 + 3 * i];
+      const wheel = (host) => host.querySelector('canvas').dispatchEvent(
+        new WheelEvent('wheel', { bubbles: true, deltaY: -300, clientX: 500, clientY: 230 }));
+      return {
+        big: await look(30, 21, near, ({ table, dots, sees, shot, host }) => {
+          const out = { opens: dots(), all: sees(0) };
+          table.recentre();
+          out.whole = dots();
+          table.recentre();
+          out.back = dots();
+          wheel(host);
+          out.own = dots();
+          table.show(shot(0));
+          out.kept = dots();
+          table.show(shot(1));
+          out.next = sees(1) && dots();
+          return out;
+        }),
+        spread: await look(30, 21, far, ({ dots, sees }) => ({ opens: dots(), all: sees(0) })),
+        room: await look(16, 12, near, ({ table, dots }) => {
+          const opens = dots();
+          table.recentre();
+          return { opens, whole: dots() };
+        }),
+      };
+    }""", served[-1])
+    big, spread, room = got["big"], got["spread"], got["room"]
+    check.that(big["opens"] > 1.6 * big["whole"] and big["all"],
+               "a fight on a big board opens near, with everybody in sight", str(big))
+    check.that(big["back"] == big["opens"], "the button shows it all, and goes back", str(big))
+    check.that(big["kept"] == big["own"] != big["back"] and big["next"] == big["opens"],
+               "a view the player chose stays, until the next fight", str(big))
+    check.that(spread["all"], "people far apart are all in sight as well", str(spread))
+    check.that(room["opens"] == room["whole"], "an ordinary room opens whole", str(room))
+
+
 def _check_throws(page, check: Checks) -> None:  # noqa: ANN001
     """A monster with empty hands holds what it throws, in the right colour."""
     from combat_engine.api.mini import throws
@@ -5951,6 +6024,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     _check_looks(page, check, served)
     _check_counters(page, check, served)
     _check_hands(page, check, served)
+    _check_opening(page, check, served)
     _check_trap_lit(page, check, served)
 
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
