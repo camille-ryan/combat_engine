@@ -1370,7 +1370,8 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
             there = _square_of(world, foe)
             if there is None:
                 continue
-            if 2 <= distance(origin, there) + extra(world, actor, origin, foe) <= span:
+            if (2 <= distance(origin, there) + extra(world, actor, origin, foe) <= span
+                    and not walled_off(world, actor, origin, foe)):
                 best = max(best, T.row_damage(world, actor, basic))
                 break
     # **Hit points, not a share of the enemy pool.** #314. Dividing by the pool made
@@ -2128,7 +2129,8 @@ MINDLESS = 1
 #: waiting, and saving a power for a later fight.
 NOW = frozenset({
     "is_power", "augment_cost", "is_end", "is_move", "is_stand", "is_escape",
-    "is_second_wind", "is_open_lock", "is_move_zone", "is_move_conjuration",
+    "is_second_wind", "is_open_lock", "is_door", "is_force_door",
+    "is_move_zone", "is_move_conjuration",
     "is_close_conjuration", "is_conjuration_attack", "is_crawl",
     "is_coup_de_grace", "targets", "closes_distance", "nearest_enemy", "is_wield",
     "wield_reaches", "is_load", "load_buys_a_shot", "run_penalty",
@@ -2146,6 +2148,7 @@ NOW = frozenset({
 FIXED: dict[str, float] = {
     "is_power": 6.0, "augment_cost": -3.0, "is_end": 0.001, "is_move": -1.0,
     "is_stand": 3.0, "is_escape": 2.5, "is_second_wind": 0.0, "is_open_lock": 0.0,
+    "is_door": 0.0, "is_force_door": 0.0,
     "is_move_zone": 0.0, "is_move_conjuration": 0.0, "is_close_conjuration": 0.0,
     "is_conjuration_attack": 6.0, "is_crawl": 0.0, "is_coup_de_grace": 6.0,
     "targets": 0.0, "closes_distance": 2.0, "nearest_enemy": -0.1, "is_wield": -4.0,
@@ -2375,8 +2378,9 @@ def _can_charge_from(world: Any, actor: int, dest: Any) -> bool:
         return False
     for f in foes(world, actor):
         here = _square_of(world, f)
-        if here is not None and 2 <= distance(dest, here) + extra(
-                world, actor, dest, f) <= span:
+        if (here is not None and 2 <= distance(dest, here) + extra(
+                world, actor, dest, f) <= span
+                and not walled_off(world, actor, dest, f)):
             return True
     return False
 

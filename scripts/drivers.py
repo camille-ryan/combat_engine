@@ -159397,6 +159397,158 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     out.that(not odd, "a pillar on its own adds nothing", f"{odd}")
 
 
+def a_door_opens_and_shuts(out: Result) -> None:
+    """A plain door, at the printed costs. #2300, #1936.
+
+    "Opening a door takes a minor action, or a standard action if the door is stuck
+    and requires a Strength check." Breaking one down is Strength 16 for wood.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.events import DoorMoved, SkillCheck
+    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.policy import doctrine as D
+
+    wall = {(7, y) for y in range(12)} - {(7, 5), (7, 6)}
+    gap = [(7, 5), (7, 6)]
+
+    def board(at: tuple[int, int] = (6, 5), who: str = "m1007", solid: Any = wall,
+              **door: Any) -> tuple[Any, Any, int, int, Any]:
+        w = World(bus=Bus(), grid=Grid(15, 12, blocking=set(solid)), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character("fighter", 5, []), at)
+        foe = loader.spawn(w, who, (9, 5), team=Team.ENEMY)
+        hung = w.grid.hang(gap, **door)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(3):
+            if w.turn == hero:
+                break
+            enc.advance()
+        return w, enc, hero, foe, hung
+
+    def offers(w: Any, enc: Any, who: int, *kinds: str) -> list[Any]:
+        return [a for a in legal(w, enc, who) if a.kind in kinds]
+
+    every = ("door", "force_door", "open_lock")
+    w, enc, hero, foe, door = board()
+    through = lambda: w.grid.line_of_effect((6, 5), (9, 5))  # noqa: E731
+    out.that(not through() and not any(w.grid.passable(sq) for sq in gap),
+             "shut, nobody walks, sees or aims through it")
+    got = offers(w, enc, hero, *every)
+    out.that([(a.kind, a.ref, a.cost) for a in got] == [("door", "open", ActionType.MINOR)],
+             "**beside it, opening it is offered once, for a minor action**", f"{got}")
+    told: list[Any] = []
+    w.bus.on(DoorMoved, told.append)
+    before = w.need(hero, Budget).standard
+    perform(w, enc, hero, got[0])
+    out.that(through() and all(w.grid.passable(sq) for sq in gap)
+             and w.need(hero, Budget).standard == before,
+             "**open, both its squares are floor, and the standard action is still there**")
+    out.that([(e.actor, e.shut) for e in told] == [(hero, False)], "and it is told", f"{told}")
+    w.need(hero, Budget).refresh()
+    got = offers(w, enc, hero, *every)
+    out.that([a.ref for a in got] == ["shut"], "then shutting it is offered", f"{got}")
+    w.grid.lift(foe)
+    w.need(foe, Position).square = (7, 6)
+    w.grid.place(foe, frozenset({(7, 6)}))
+    out.that(not offers(w, enc, hero, *every), "**but not on somebody standing in it**")
+    w.grid.lift(foe)
+    w.need(foe, Position).square = (9, 5)
+    w.grid.place(foe, frozenset({(9, 5)}))
+    perform(w, enc, hero, offers(w, enc, hero, "door")[0])
+    out.that(not through(), "and shut again it is in the way again")
+
+    w, enc, hero, _, _ = board(at=(4, 5))
+    out.that(not offers(w, enc, hero, *every), "two squares away nothing is offered")
+
+    # -- stuck, and locked -------------------------------------------------
+    rolled: list[Any] = []
+    for need, opens in ((99, False), (1, True)):
+        w, enc, hero, _, door = board(stuck=need)
+        got = offers(w, enc, hero, *every)
+        out.that([(a.kind, a.cost) for a in got] == [("force_door", ActionType.STANDARD)],
+                 "a stuck one can only be forced, for a standard action", f"{got}")
+        w.bus.on(SkillCheck, rolled.append)
+        perform(w, enc, hero, got[0])
+        out.that(door.shut is not opens and w.grid.passable((7, 5)) is opens,
+                 f"**against Strength {need} it {'gives' if opens else 'holds'}**")
+    out.that([e.skill for e in rolled] == ["ability:str"] * 2, "and Strength is what is rolled",
+             f"{[e.skill for e in rolled]}")
+    w, enc, hero, _, door = board(locked=1, breaks=99)
+    got = offers(w, enc, hero, *every)
+    out.that(sorted(a.kind for a in got) == ["force_door", "open_lock"],
+             "a locked one offers the lock once, and force", f"{got}")
+    perform(w, enc, hero, next(a for a in got if a.kind == "open_lock"))
+    out.that(door.shut and not w.grid.locked and not w.grid.passable((7, 5)),
+             "a picked lock leaves the door shut")
+    out.that([a.ref for a in offers(w, enc, hero, "door")] == ["open"],
+             "**and now it opens for a minor action**")
+    w, enc, hero, _, door = board(locked=99, breaks=1)
+    perform(w, enc, hero, offers(w, enc, hero, "force_door")[0])
+    out.that(w.grid.passable((7, 5)) and door.broken and not w.grid.locked
+             and not offers(w, enc, hero, *every),
+             "**broken down, there is no door left to shut**")
+
+    w, enc, hero, foe, door = board(barred=True)
+    got = offers(w, enc, hero, *every)
+    out.that([a.kind for a in got] == ["force_door"] and door.breaks == 20,
+             "a barred one has no lock to pick, and is Strength 20", f"{got}")
+    w, enc, hero, _, door = board(locked=99, barred=True, keys=Team.PC)
+    got = offers(w, enc, hero, *every)
+    out.that("open" in [a.ref for a in got], "**whoever has the key just opens it**", f"{got}")
+    w, enc, hero, _, door = board(locked=99, barred=True, keys=Team.ENEMY)
+    out.that("door" not in [a.kind for a in offers(w, enc, hero, *every)],
+             "and the other side doesn't")
+
+    # -- the AI ------------------------------------------------------------
+    def turns(who: str = "m1007", *, monster: bool = False, at: tuple[int, int] = (4, 5),
+              **door: Any) -> tuple[int, list[str]]:
+        """The round it first attacks in, 0 for never in six, and what it did to doors."""
+        w, enc, hero, foe, _ = board(at=at, who=who, **door)
+        one, pol, did = (foe if monster else hero), D.DoctrinePolicy(), []
+        for _ in range(30):
+            if w.round > 6:
+                break
+            if w.turn == one:
+                for _ in range(8):
+                    act = pol.act(w, enc, one, legal(w, enc, one))
+                    if act.targets and act.kind in ("power", "charge") and (
+                            hero if monster else foe) in act.targets:
+                        return w.round, did
+                    if act.kind == "end":
+                        break
+                    if act.kind in every:
+                        did.append(act.ref or act.kind)
+                    perform(w, enc, one, act)
+            enc.advance()
+        return 0, did
+
+    for what, got in (("a hero", turns()), ("a monster", turns(monster=True)),
+                      ("a mindless one", turns("m5448", monster=True))):
+        out.that(0 < got[0] <= 4 and got[1] == ["open"],
+                 f"**{what} played by the AI opens it once, goes through and attacks**", f"{got}")
+    w, enc, hero, _, _ = board()
+    D.T.keep_up(w)
+    before = D.best_from(w, hero, (6, 5))
+    perform(w, enc, hero, offers(w, enc, hero, "door")[0])
+    D.T.keep_up(w)
+    after = D.best_from(w, hero, (6, 5))
+    out.that(before == 0 < after, "**nothing is worth striking until it is open, and then it is**",
+             f"{before} then {after}")
+    got = turns(stuck=5)
+    out.that(got[0] > 0 and set(got[1]) == {"force_door"}, "and forces a stuck one", f"{got}")
+    got = turns(monster=True, locked=99, breaks=99, keys=Team.ENEMY)
+    out.that(got[0] > 0 and got[1] == ["open"], "a monster with the key opens its own locked one",
+             f"{got}")
+    got = turns(solid={(7, y) for y in range(12)} - {(7, 5), (7, 6), (7, 4)}, at=(5, 4))
+    out.that(got[0] > 0 and not got[1], "with an open way beside it, it leaves the door alone",
+             f"{got}")
+
+
 def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     """The AI's price for a blow against the blow really struck. #1941, #2033, #2085.
 
@@ -201580,6 +201732,10 @@ DRIVERS = {
     "around_a_wall": (
         the_ai_walks_around_a_wall,
         "the AI walks round a wall to reach an enemy behind it (#2299)",
+    ),
+    "doors_open_and_shut": (
+        a_door_opens_and_shuts,
+        "a door opens and shuts at the printed costs, and the AI uses it (#2300, #1936)",
     ),
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,

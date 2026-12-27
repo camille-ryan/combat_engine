@@ -3386,6 +3386,16 @@ class Doused(Decision):
 
 
 @dataclass
+class DoorMoved(Event):
+    """A door was opened or shut, or broken down, by `actor`. #2300."""
+
+    actor: int
+    squares: tuple[Square, ...]
+    shut: bool
+    broken: bool = False
+
+
+@dataclass
 class ZoneEntered(Event):
     zone: int
     actor: int

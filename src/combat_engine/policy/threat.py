@@ -333,6 +333,10 @@ def keep_up(world: Any) -> None:
     laid = [e.id for eid in creatures(world) for e in world.effects.of(eid)]
     moved = moved or seen.get("laid", laid) != laid
     seen["laid"] = laid
+    # A door that opens lets blows through, with nobody moving. #2300.
+    doors = [d.shut for d in world.grid.doors]
+    moved = moved or seen.get("doors", doors) != doors
+    seen["doors"] = doors
     # A power used up by a miss leaves no effect behind, and its owner can do less. #2088.
     spent = [(eid, sorted(ref for ref in known.used if not known.available(ref)))
              for eid in creatures(world)

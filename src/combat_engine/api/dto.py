@@ -64,12 +64,24 @@ class ThingDTO(BaseModel):
     covers: list[Square] = Field(default_factory=list)
 
 
+class DoorDTO(BaseModel):
+    """One door, one or more squares wide. A shut one is in `blocking` too. #2300."""
+
+    squares: list[Square]
+    shut: bool
+    locked: bool = False
+    stuck: bool = False
+    barred: bool = False
+
+
 class BoardDTO(BaseModel):
     width: int
     height: int
     blocking: list[Square]
     #: Each way through a wall that crosses the room, as its squares in a line. #2149.
     doorways: list[list[Square]] = Field(default_factory=list)
+    #: Doors that open and shut. A broken one is gone. #2300.
+    doors: list[DoorDTO] = Field(default_factory=list)
     difficult: list[Square]
     obscuring: list[Square] = Field(default_factory=list)
     zones: list[ZoneDTO]

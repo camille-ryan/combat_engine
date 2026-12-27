@@ -43,7 +43,7 @@ from functools import lru_cache
 from itertools import pairwise, product
 from typing import TYPE_CHECKING
 
-from .types import Cover, Size
+from .types import Cover, Size, Team
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -258,6 +258,27 @@ SURFACE_WORDS = frozenset({
 })
 
 
+#: The Strength DC to break down a wooden door, and a barred one. The books print 25
+#: for stone or iron.
+BREAKS, BARRED = 16, 20
+
+
+@dataclass(eq=False)
+class Door:
+    """A door in the way, one or more squares wide. `Grid.hang` makes one. #2300."""
+
+    squares: frozenset[Square]
+    shut: bool = False
+    stuck: int = 0
+    breaks: int = BREAKS
+    #: A bar across it: no lock to pick, so it is lifted or broken.
+    barred: bool = False
+    #: The side it is no trouble to: they have the key, or stand by the bar.
+    keys: Team | None = None
+    #: In pieces. It stays in `Grid.doors` as the way through that it now is.
+    broken: bool = False
+
+
 @dataclass
 class Grid:
     """Terrain, plus an index of who is standing where.
@@ -323,6 +344,10 @@ class Grid:
     #: and `porous` alone. Giving a door a DC, and opening it, is the second
     #: half #786 scopes out.
     locked: dict[Square, int] = field(default_factory=dict)
+    #: The doors, shut and open. `hang` lays one and `swing` moves it; a shut one's
+    #: squares are in `blocking` and `porous` as well, and in `locked` if it is
+    #: locked. Empty on a board nobody has hung one on. #2300.
+    doors: list[Door] = field(default_factory=list)
     #: How well lit a square is, where it is not bright. Absent means
     #: `Light.BRIGHT`, which is the whole board until something darkens it --
     #: so the map is empty on every board that never mentions light, and the
@@ -422,6 +447,40 @@ class Grid:
     #: to prevent.
     aims: dict[object, tuple[Square, ...]] = field(
         default_factory=dict, compare=False, repr=False)
+
+    def hang(self, squares: Iterable[Square], *, shut: bool = True, locked: int = 0,
+             stuck: int = 0, breaks: int = 0, barred: bool = False,
+             keys: Team | None = None) -> Door:
+        """Put a door on these squares, which open and shut as one. #2300.
+
+        `locked` is the Thievery DC, `stuck` the Strength DC to get it moving and
+        `breaks` the Strength DC to break it down while it is locked or barred, the
+        printed one if not said. `keys` is the side that opens it all the same.
+        """
+        door = Door(frozenset(squares), stuck=stuck, barred=barred, keys=keys,
+                    breaks=breaks or (BARRED if barred else BREAKS))
+        self.doors.append(door)
+        if shut:
+            self.swing(door, shut=True)
+            if locked:
+                self.locked.update(dict.fromkeys(door.squares, locked))
+        return door
+
+    def swing(self, door: Door, *, shut: bool) -> None:
+        """Open or shut it. The caller has settled whether that may be done."""
+        door.shut = shut
+        if shut:
+            self.blocking |= door.squares
+            self.porous.update(dict.fromkeys(door.squares, "door"))
+            return
+        door.stuck, door.barred = 0, False
+        self.blocking -= door.squares
+        for sq in door.squares:
+            self.porous.pop(sq, None)
+            self.locked.pop(sq, None)
+
+    def door_at(self, sq: Square) -> Door | None:
+        return next((d for d in self.doors if sq in d.squares), None)
 
     def floor(self, sq: Square) -> int:
         if sq in self.bridged:

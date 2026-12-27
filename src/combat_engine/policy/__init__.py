@@ -27,7 +27,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from combat_engine.engine.actions import Action, legal, perform
+from combat_engine.engine.actions import Action, door_odds, legal, perform
 from combat_engine.engine.components import Gear, Health, Side
 from combat_engine.engine.dsl import get, keywords_of
 from combat_engine.engine.events import DamageApplied, Event, OpportunityWindow, PowerUsed
@@ -190,6 +190,8 @@ def features(
     # answer **between them**, because a priced mount beside a zero
     # dismount means climbing on and never getting off.
     f["is_open_lock"] = float(action.kind == "open_lock")
+    f["is_door"] = float(action.kind == "door")
+    f["is_force_door"] = float(action.kind == "force_door")
     f["is_move_zone"] = float(action.kind == "move_zone")
     f["is_move_conjuration"] = float(action.kind == "move_conjuration")
     f["is_close_conjuration"] = float(action.kind == "close_conjuration")
@@ -536,7 +538,7 @@ def features(
                 world, actor, declared):
             f["swaps_stance"] = float(world.effects.stance_of(actor) is not None)
 
-    from .around import extra
+    from .around import extra, opens_up
     from .doctrine import foes as standing
 
     foes = standing(world, actor)
@@ -549,6 +551,12 @@ def features(
         after = min(distance(action.dest, _square(world, e))
                     + extra(world, actor, action.dest, e) for e in foes)
         f["closes_distance"] = f.get("nearest_enemy", 0.0) - after
+
+    if action.kind in _AT_DOORS and action.dest is not None and foes:
+        door = world.grid.door_at(action.dest)
+        if door is not None and door.shut:
+            f["closes_distance"] = door_odds(world, actor, action) * opens_up(
+                world, actor, _square(world, actor), foes, door)
 
     # **Movement provokes, and this could not see it.** `provokes_now` was
     # computed only inside the `power` branch, off `Power.provokes` -- so the
@@ -569,6 +577,10 @@ def features(
             and _attacks_would_provoke(world, actor)
         )
     return dict(f)
+
+
+#: What gets a door out of the way.
+_AT_DOORS = ("door", "force_door", "open_lock")
 
 
 #: Movement that provokes. `movement._SAFE` is the complement and a shift is in
@@ -833,6 +845,9 @@ WEIGHTS: dict[str, float] = {
     # Picking a lock is out of combat; a zone step is already priced by the
     # geometry terms; crawling is a worse move with no upside. #1065.
     "is_open_lock": 0.0,
+    # Worth the steps they save, which `closes_distance` counts. #2300.
+    "is_door": 0.0,
+    "is_force_door": 0.0,
     "is_move_zone": 0.0,
     # **A conjuration step is the same decision as a zone step**, so it
     # takes the same declared zero and for the stated reason rather than a

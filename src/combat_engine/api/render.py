@@ -176,7 +176,14 @@ def board(session: Session) -> dto.BoardDTO:
         width=world.grid.width,
         height=world.grid.height,
         blocking=sorted(world.grid.blocking),
-        doorways=session.doorways,
+        # A door has its own frame on the page, and a broken one is only a gap.
+        doorways=[way for way in session.doorways if not any(
+            set(way) == door.squares for door in world.grid.doors)] + [
+            sorted(door.squares) for door in world.grid.doors if door.broken],
+        doors=[dto.DoorDTO(
+            squares=sorted(door.squares), shut=door.shut, stuck=door.stuck > 0,
+            locked=any(sq in world.grid.locked for sq in door.squares), barred=door.barred,
+        ) for door in world.grid.doors if not door.broken],
         difficult=sorted(world.difficult()),
         # **The rule existed for nine days before anything served it.**
         # `Zone.blocks_sight` landed in `3905bae`, `query.py` reads it inside
@@ -762,6 +769,12 @@ _KIND_WORDS = {
 }
 
 
+def _odds(session: Session, actor: int, action: Action) -> str:
+    from combat_engine.engine.actions import door_odds
+
+    return f"{door_odds(session.world, actor, action):.0%}"
+
+
 def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  # noqa: ANN001
     """What this option says on its button.
 
@@ -786,6 +799,12 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"{name} -> {who}" if who else name
     if action.kind == "move":
         return f"move to {tuple(action.dest)}"
+    if action.kind == "door":
+        return f"{action.ref} the door"
+    if action.kind == "force_door":
+        return f"force the door (Strength, {_odds(session, actor, action)})"
+    if action.kind == "open_lock" and session.world.grid.door_at(action.dest) is not None:
+        return f"pick the lock (Thievery, {_odds(session, actor, action)})"
     if action.kind == "shift":
         return f"shift to {tuple(action.dest)}"
     if action.kind == "instinctive" and action.subject is not None:
@@ -1121,6 +1140,18 @@ _BASICS = {
 }
 
 
+#: The same, on a board with a door on it. #2300.
+_AT_A_DOOR = {
+    "door": ("Open or shut a door", ActionType.MINOR,
+             "A door beside you that isn't locked, barred or stuck."),
+    "force_door": ("Force a door", ActionType.STANDARD,
+                   "Push a stuck door open, or break one that is locked or barred. "
+                   "Strength."),
+    "open_lock": ("Pick a lock", ActionType.STANDARD,
+                  "The door still has to be opened after. Thievery."),
+}
+
+
 def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
     """The actions that are not powers, with a reason on the ones not offered.
 
@@ -1134,7 +1165,8 @@ def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
     return [
         dto.BasicDTO(kind=kind, label=label, cost=cost.value, text=text,
                      reason=None if kind in offered else _why_not(session, actor, kind, cost))
-        for kind, (label, cost, text) in _BASICS.items()
+        for kind, (label, cost, text) in (
+            _BASICS | (_AT_A_DOOR if session.world.grid.doors else {})).items()
     ]
 
 
@@ -1156,9 +1188,35 @@ def _why_not(session: Session, actor: int, kind: str, cost: ActionType) -> str:
         if pool is None or pool.points <= 0:
             return "no action points left"
         return "already spent one"
+    if kind in _AT_A_DOOR and (why := _no_door(session, actor, kind)):
+        return why
     if not session.encounter.can_spend(actor, cost):
         return f"no {cost.value} action left"
     return "not available now"
+
+
+def _no_door(session: Session, actor: int, kind: str) -> str:
+    """What is wrong with the doors beside somebody, or `""` for nothing."""
+    from combat_engine.engine.actions import door_held
+    from combat_engine.engine.grid import spread
+    from combat_engine.engine.query import squares
+
+    world = session.world
+    near = spread(squares(world, actor), 1)
+    beside = [d for d in world.grid.doors if not d.broken and near & d.squares]
+    if not beside:
+        return "no door beside you"
+    door = beside[0]
+    if kind == "open_lock":
+        return "" if any(s in world.grid.locked for s in door.squares) else "it isn't locked"
+    if kind == "force_door":
+        return "" if door.shut and door_held(world, actor, door) else "it isn't held shut"
+    if door.shut and door_held(world, actor, door):
+        return "the door is " + (
+            "stuck" if door.stuck else "barred" if door.barred else "locked")
+    if not door.shut and any(world.grid.bodies(s) for s in door.squares):
+        return "somebody stands in it"
+    return ""
 
 
 def _stopped(session: Session, actor: int) -> str:
@@ -1472,6 +1530,7 @@ WIRE_KIND = {
     "LeaveSquare": "left_square",
     "AdjacencyGained": "adjacent_gained",
     "AdjacencyLost": "adjacent_lost",
+    "DoorMoved": "door_moved",
     "Note": "note",
 }
 
@@ -1902,6 +1961,9 @@ def narrate(session: Session, event: Event) -> str:
         return ""
     if kind == "PowerUsed":
         return f"{who('actor')} uses {wire.power(d['power'])}"
+    if kind == "DoorMoved":
+        how = "breaks down" if d["broken"] else "shuts" if d["shut"] else "opens"
+        return f"{who('actor')} {how} a door"
     if kind == "TrapSprung":
         return f"{who('trap')} goes off"
     if kind == "AttackRolled":
