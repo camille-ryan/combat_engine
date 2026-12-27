@@ -237,6 +237,8 @@ class Reflavour:
     goes_after: str = ""
     #: Whom it starts on the back of, by name. #2392.
     rides: str = ""
+    #: What puts it in the fight: a word of `module.JOINS`, or it sees or hears it.
+    joins: str = ""
 
     @property
     def mechanical(self) -> bool:
@@ -474,6 +476,8 @@ class Wave:
     #: Who this is on the campaign's list of runaways: the fight they ran
     #: from, the page's name, and their hit points. #2098, #2100.
     whence: tuple[str, str, int] | None = None
+    #: Its own square on the page's map, for one who hadn't noticed. #2297.
+    square: tuple[int, int] | None = None
 
     def due(self, round_now: int) -> bool:
         """Does this wave walk on at the start of `round_now`.
