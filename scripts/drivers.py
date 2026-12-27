@@ -159323,12 +159323,13 @@ def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.components import ActionPoints, Budget, Powers
     from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import Hit, Miss
     from combat_engine.engine.types import Team
     from combat_engine.policy import doctrine as D
 
     ref = "i3560p1"
 
-    def turn(**left: int) -> tuple[list[tuple[str, str]], bool]:
+    def shaped() -> tuple[Any, Any, int]:
         w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
         hero = chargen.spawn(w, chargen.Character("fighter", 10, []), (5, 6))
         w.need(hero, Powers).known.append(ref)
@@ -159342,6 +159343,10 @@ def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
             enc.advance()
         use(w, hero, ref, spend=False)
         w.drop(hero, ActionPoints)
+        return w, enc, hero
+
+    def turn(**left: int) -> tuple[list[tuple[str, str]], bool]:
+        w, enc, hero = shaped()
         budget = w.need(hero, Budget)
         for slot, n in left.items():
             setattr(budget, slot, n)
@@ -159353,6 +159358,25 @@ def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
                 break
             perform(w, enc, hero, act)
         return did, bool(w.need(hero, Powers).only_actions)
+
+    # No AI here: the menu a person picks from, before and after leaving.
+    w, enc, hero = shaped()
+    hits = [a for a in legal(w, enc, hero) if a.kind == "power" and a.targets]
+    out.that(not hits, "in the shape, a person is offered no power", f"{len(hits)}")
+    perform(w, enc, hero, next(
+        a for a in legal(w, enc, hero) if (a.kind, a.ref) == ("drop", "statue")))
+    swing = next((a for a in legal(w, enc, hero)
+                  if a.ref == "mba" and a.targets and a.available), None)
+    walk = any(a.kind == "move" and a.available for a in legal(w, enc, hero))
+    out.that(swing is not None and walk,
+             "**a person who leaves it can attack and walk in the same turn**",
+             f"attack {swing is not None}, walk {walk}")
+    if swing is not None:
+        struck: list[int] = []
+        for heard in (Hit, Miss):
+            w.bus.on(heard, lambda ev: struck.append(ev.attacker))
+        perform(w, enc, hero, swing)
+        out.that(hero in struck, "**and the attack is really rolled**", f"{struck}")
 
     did, shut = turn()
     out.that(did[0] == ("drop", "statue") and not shut,

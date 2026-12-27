@@ -1456,7 +1456,10 @@ def _lets_it_act(world: Any, actor: int, action: Action) -> bool:
             or action.ref not in known.only_actions
             or is_(world, actor, Condition.DAZED)):
         return False
-    return budget.standard > (budget.minor + budget.move <= 0)
+    # A minor or a move pays for the ending. With neither, a standard has to.
+    if budget.minor + budget.move > 0:
+        return budget.standard >= 1
+    return budget.standard >= 2
 
 
 def _uses_the_attack(world: Any, actor: int, action: Action) -> bool:
