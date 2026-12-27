@@ -1,4 +1,4 @@
-"""What a page prints in a fixed shape: a quest with its XP, a foe's rank. #2398.
+"""What a page prints in a fixed shape: a quest, a foe's rank, who may be surprised. #2398.
 
 A stat block's heading says "Level 3 Solo Brute", and a quest has its XP beside it. No
 model is needed for either, and a small one asked for the rank often gets it wrong.
@@ -76,13 +76,47 @@ def rank(name: str, page: str) -> str:
     return next(iter(best)) if len(best) == 1 and min(found) < 2 else ""
 
 
-def right_ranks(raw: dict[str, Any], page_text: Callable[[int], str],
-                say: Callable[[str], None] = print) -> dict[str, Any]:
-    """The same adventure with every foe the rank its own heading gives it."""
+_US = re.compile(r"\b(?:PCs?|characters?|adventurers?|party|intruders?)\b", re.I)
+#: The party may come up on them unseen, by the page.
+_NEAR = re.compile(r"\b(?:approach|enter|near|notic|unobserved|cautious)", re.I)
+_FIRST = re.compile(r"\bthey gain a surprise round", re.I)
+#: They come up on the party, and this is what notices it.
+_SPOT = re.compile(
+    r"passive Perception (?:score )?of (?P<passive>\d+) or (?P<way>higher|lower)"
+    r"|Perception check DC (?P<dc>\d+)|DC (?P<dc2>\d+) Perception check", re.I)
+_CAUGHT = re.compile(r"\b(?:surprised|unaware|surprise round)\b", re.I)
+
+
+def surprise(page: str) -> dict[str, Any]:
+    """Who may catch whom, as a scene's `ambush` or its `sneak`, or `{}`."""
+    creep = False
+    for one in re.split(r"(?<=[.!?])\s+", " ".join(page.split())):
+        if not _US.search(one):
+            continue
+        if (hit := _SPOT.search(one)) and _CAUGHT.search(one):
+            if hit["passive"]:
+                return {"ambush": {"dc": int(hit["passive"]) + (hit["way"].lower() == "lower"),
+                                   "passive": True}}
+            return {"ambush": {"dc": int(hit["dc"] or hit["dc2"])}}
+        creep |= bool(_FIRST.search(one) or (
+            "Stealth" in one and _NEAR.search(one) and "against the characters" not in one))
+    return {"sneak": True} if creep else {}
+
+
+def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
+              say: Callable[[str], None] = print) -> dict[str, Any]:
+    """The same adventure with every foe the rank its own heading gives it, and with
+    what the page says of surprise on a fight that has nothing yet. #2404."""
     for scene in raw["scenes"]:
         text = "\n".join(page_text(n) for n in _pages(scene))
         for foe in scene.get("foes", ()):
             if (said := rank(foe["name"], text)) and said != foe.get("rank", "standard"):
                 say(f"{foe['name']} is {said} by the page, not {foe.get('rank', 'standard')}")
                 foe["rank"] = said
+        # Whoever provokes a fight isn't creeping up on it.
+        if scene["kind"] == "combat" and not scene["id"].endswith("-if") and not any(
+                scene.get(k) for k in ("ambush", "sneak", "readiness")) and (
+                    who := surprise(text)):
+            scene.update(who)
+            say(f"{scene['name']}: {who}")
     return raw

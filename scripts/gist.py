@@ -169,7 +169,7 @@ def main() -> int:
     raw = meet.fill(raw, lambda n: intake.page_text(args.module, n, n)
                     if n in wanted else "", talk,
                     say=lambda line: print("  " + line, flush=True))
-    raw = printed.right_ranks(raw, lambda n: intake.page_text(args.module, n, n)
+    raw = printed.put_right(raw, lambda n: intake.page_text(args.module, n, n)
                               if n in wanted else "",
                               say=lambda line: print("  " + line, flush=True))
     raw["_arm"] = ARM

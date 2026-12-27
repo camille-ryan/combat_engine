@@ -199843,13 +199843,36 @@ def a_printed_rank_and_quest_are_read_off_the_page(out: Result) -> None:
                        ("Bog Hag", ""), ("Heron", "")):
         got = printed.rank(name, page)
         out.that(got == want, f"{name} is {want or 'left alone, the page being no help'}", got)
-    raw = {"scenes": [{"_pages": "3-3", "foes": [
+    raw = {"scenes": [{"_pages": "3-3", "id": "s", "kind": "roleplay", "foes": [
         {"name": "Marsh King", "rank": "elite"}, {"name": "Marsh Rat"}, {"name": "Heron"}]}]}
     said: list[str] = []
-    printed.right_ranks(raw, lambda n: page if n == 3 else "", said.append)
+    printed.put_right(raw, lambda n: page if n == 3 else "", said.append)
     out.that([f.get("rank") for f in raw["scenes"][0]["foes"]] == ["solo", "minion", None]
              and len(said) == 2,
              "a foe who came in as something else is put right, and it is said", str(said))
+    ways = (
+        ("Have any character who comes near the door make a Stealth check.", {"sneak": True}),
+        ("If the PCs avoid being noticed, they gain a surprise round.", {"sneak": True}),
+        ("The rats hide, so make Stealth checks against the characters' eyes as they near.", {}),
+        ("A rat near the door can make a Stealth check to hide.", {}),
+        ("Stealth +7 helps a character.", {}),
+        ("A character is surprised unless they have a passive Perception of 12 or higher.",
+         {"ambush": {"dc": 12, "passive": True}}),
+        ("A character with a passive Perception of 16 or lower is surprised.",
+         {"ambush": {"dc": 17, "passive": True}}),
+        ("Characters who fail a DC 21 Perception check are caught unaware.",
+         {"ambush": {"dc": 21}}),
+        ("A character finds the door with a DC 21 Perception check.", {}))
+    for line, want in ways:
+        out.that(printed.surprise(line) == want, f"surprise: {line}", str(printed.surprise(line)))
+    fights = [{"_pages": "1-1", "id": i, "name": "x", "kind": kind, **more}
+              for i, kind, more in (("a", "combat", {}), ("b", "roleplay", {}),
+                                    ("c", "combat", {"readiness": "asleep"}),
+                                    ("a-if", "combat", {}))]
+    printed.put_right({"scenes": fights}, lambda _n: ways[0][0], lambda _x: None)
+    out.that([bool(f.get("sneak")) for f in fights] == [True, False, False, False],
+             "it goes on a fight that has nothing of the sort yet, and on nothing else",
+             str(fights))
     text = ("QUEST: FIND THE BELL\n2nd-Level Major Quest (625 XP)\nBring it back.\n"
             "Minor Quest: Save Tam 20 XP\nQuest XP: 1,250 XP (major quest) for it.\n"
             "The quest was hard, and 300 XP went by.\n")
@@ -205042,7 +205065,7 @@ DRIVERS = {
     ),
     "printed_shapes": (
         a_printed_rank_and_quest_are_read_off_the_page,
-        "a foe's rank and a quest's XP are read off the page, with no model asked (#2398)",
+        "a foe's rank, a quest's XP and who may be surprised are read off the page (#2398, #2404)",
     ),
     "page_of_talk": (
         a_page_of_talk_becomes_somebody_to_meet,

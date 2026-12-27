@@ -18,6 +18,7 @@ gets and counts the ones that cannot. It asks no model.
 | `talk lost` | never meet somebody whose page has things for them to tell |
 | `quest lost` | never be offered a quest the book prints with its XP |
 | `rank` | fight something as weaker or stronger than the page has it |
+| `surprise` | creep up on nobody, or never be ambushed, where the page has it |
 | `misread` | read what the scanner made of a word |
 | `before its fight` | have the talk the page puts after a fight, first |
 
@@ -85,6 +86,11 @@ def against_the_book(module: module_mod.Module, raw: dict, name: str) -> Found:
     for scene in raw["scenes"]:
         lo, _, hi = str(scene.get("_pages", f"0-{max(pages)}")).partition("-")
         text = "\n".join(pages.get(n, "") for n in range(int(lo), int(hi or lo) + 1))
+        if scene["kind"] == "combat" and "_pages" in scene and not (
+                scene["id"].endswith("-if")) and not any(
+                scene.get(k) for k in ("ambush", "sneak", "readiness")) and (
+                    who := printed.surprise(text)):
+            out.append(("surprise", f"{scene['id'][:40]}: the page has {who}"))
         for foe in scene.get("foes", ()):
             said = printed.rank(foe["name"], text)
             if said and said != foe.get("rank", "standard"):
