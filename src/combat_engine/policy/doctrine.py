@@ -258,7 +258,7 @@ from . import (
     features,
 )
 from . import threat as T
-from .around import extra, walled_off
+from .around import detours, extra, walled_off
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
 #: one dict the policy carries; kept separate here so `scripts/doctrine.py` can report
@@ -2411,9 +2411,11 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     if not near or len(moves) <= KEEP:
         return moves
 
+    far = {f: detours(world, actor, f) for f in near}
+
     def steps(sq: Any, foe: int) -> int:
         """To walk, around walls. #2299."""
-        return distance(sq, _square_of(world, foe) or sq) + extra(world, actor, sq, foe)
+        return distance(sq, _square_of(world, foe) or sq) + far[foe].get(sq, 0)
 
     if mindless(world, actor):
         # Towards whoever is nearest. No square is better for what comes next,
@@ -2427,7 +2429,8 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     reach = best_reach(world, actor)
 
     def gap(sq: Any) -> int:
-        return min(steps(sq, f) + (FAR if walled_off(world, actor, sq, f) else 0)
+        return min(steps(sq, f) + (
+            FAR if sq in far[f] and walled_off(world, actor, sq, f) else 0)
                    for f in near)
 
     # Which way to walk, as opposed to which squares qualify. See `aim`.

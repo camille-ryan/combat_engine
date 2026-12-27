@@ -159386,6 +159386,7 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     w.grid.blocking |= wall - {(7, 0)}
     small = around.extra(w, hero, (6, 2), foe)
     w.need(hero, Position).size = Size.LARGE
+    D.forget()
     big = around.extra(w, hero, (5, 2), foe)
     out.that(0 < small < long, "a gap opened nearer by is seen at once", f"{small} from {long}")
     out.that(0 < small < big, "**somebody too big for the near gap is sent to the far one**",

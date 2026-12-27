@@ -41,6 +41,7 @@ def _store(world: Any) -> dict:
             store.clear()
             store["solid"], store["bridged"] = set(solid), set(bridged)
         store["asked"] = now
+        store["who"] = {}
     return store
 
 
@@ -80,25 +81,41 @@ def _steps(world: Any, store: dict, goal: Square, side: int) -> dict[Square, int
     return got
 
 
-def extra(world: Any, actor: int, sq: Square | None, foe: int) -> int:
-    """Steps `actor` must add to the straight line to walk from `sq` to `foe`.
+def detours(world: Any, actor: int, foe: int) -> dict[Square, int]:
+    """The squares from which `actor` has farther to walk to `foe` than it looks,
+    and by how many steps. Empty where nothing is in the way.
 
-    0 where there is no way at all, so that nobody is stopped from coming closer.
+    A square with no way at all is left out, so that nobody is stopped from
+    coming closer.
     """
-    if not world.grid.blocking or sq is None or phasing(world, actor):
-        return 0
+    if not world.grid.blocking:
+        return {}
+    store = _store(world)
+    who = store["who"]
+    got = who.get((actor, foe))
+    if got is not None:
+        return got
     mine, theirs = world.get(actor, Position), world.get(foe, Position)
-    if mine is None or theirs is None:
-        return 0
-    side, goal = mine.size.squares, theirs.square
-    steps = _steps(world, _store(world), goal, side).get(sq)
-    if steps is None:
-        return 0
-    more = steps - max(_off(sq[0], goal[0], side), _off(sq[1], goal[1], side))
-    return more if more > PILLAR else 0
+    if mine is None or theirs is None or phasing(world, actor):
+        got = {}
+    else:
+        side, goal = mine.size.squares, theirs.square
+        got = store.get(("far", goal, side))
+        if got is None:
+            got = store["far", goal, side] = {
+                sq: more for sq, steps in _steps(world, store, goal, side).items()
+                if (more := steps - max(_off(sq[0], goal[0], side),
+                                        _off(sq[1], goal[1], side))) > PILLAR}
+    who[actor, foe] = got
+    return got
+
+
+def extra(world: Any, actor: int, sq: Square | None, foe: int) -> int:
+    """Steps `actor` must add to the straight line to walk from `sq` to `foe`."""
+    return detours(world, actor, foe).get(sq, 0)
 
 
 def walled_off(world: Any, actor: int, sq: Square | None, foe: int) -> bool:
     """Is something solid between `sq` and `foe`, with a longer way round it?"""
-    return extra(world, actor, sq, foe) > 0 and not any(
+    return sq in detours(world, actor, foe) and not any(
         world.grid.line_of_effect(sq, at) for at in squares(world, foe))
