@@ -133,6 +133,24 @@ def sound(happens: str, **known: Any) -> str:
                     if len(_words(x)) > 3 and not amiss(x, **known))
 
 
+def _sentences(text: str) -> list[str]:
+    return [x.strip() for x in re.findall(r"[^.!?]+[.!?]+", text)]
+
+
+def not_by(happens: str, name: str) -> str:
+    """Why this doesn't show `name` doing it, or `""`. The player had asked them. #2373."""
+    first = next(iter(_sentences(happens)), "")
+    if re.search(rf"\b{re.escape(name)}\b", first, re.I) and not re.match(r"you\b", first, re.I):
+        return ""
+    return f"{name} does this and not the player, and the first sentence has to say so"
+
+
+def given_to(happens: str, name: str) -> str:
+    """The reply without what it has the player do, and with the one who was asked."""
+    rest = [x for x in _sentences(happens) if not re.match(r"you\b", x, re.I)]
+    return " ".join((f"{name} does as you ask.", *rest))
+
+
 def schema(names: Sequence[str]) -> dict[str, Any]:
     """The form. Only somebody who is answering can be named in it."""
     return {

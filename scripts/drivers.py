@@ -142481,6 +142481,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
                 ("climb", "athletics"), ("tracks", "nature"), ("leave", "door"))
                 if k in f"{i.speech} {i.doing}"), "none") for i in intents}
 
+    says = ["Tolly goes up the wall like a cat."]
     sent: list[str] = []
 
     def play(module: Any, typed: str | list[str], names: tuple[str, ...] = ("Tolly", "Mira"),
@@ -142497,7 +142498,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
             del role
             if "speech" not in schema["properties"]:
                 sent.append(messages[-1]["content"])
-                return {"happens": "Tolly goes up the wall like a cat."}
+                return {"happens": says[0]}
             prompts.append(messages[-1]["content"])
             return {"speech": "On my way.", "doing": ""}
 
@@ -142518,6 +142519,15 @@ def whoever_is_asked_rolls(out: Result) -> None:
                      for s in ("athletics", "nature")], "caps": caps or {}}]},
             Path("<driver>"))
 
+    says[0] = "You go up the wall. A stone comes loose above."
+    took = play(challenge(), "Tolly, climb the wall")[0].played.beats[0].reaction
+    out.that("Tolly" in took and "You go" not in took and "stone comes loose" in took,
+             "a reply can't give what somebody was asked to do back to the player", took)
+    out.that(any("Tolly does this and not the player" in x for x in sent),
+             "and the DM is told so and asked again", f"{len(sent)} asked")
+    own_go = play(challenge(), "climb the wall")[0].played.beats[0].reaction
+    out.that("You go up" in own_go, "what the player does stays theirs", own_go)
+    says[0] = "Tolly goes up the wall like a cat."
     step, prompts, floor = play(challenge(), "Tolly, climb the wall")
     first = step.challenge_tries[0]
     out.that(first.slot == 1 and first.skill == "athletics",
