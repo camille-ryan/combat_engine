@@ -1,0 +1,190 @@
+"""Words a scanner misread, put right by rule. #2353.
+
+A scanned page has "8raspin8" for "grasping", "theforest" run together and "f loor" cut
+in two. Whatever reads the page after that gets it wrong or reads it out to the players.
+Asked to mend a paragraph, a small model put back about half and changed names.
+
+**A word is only changed into one the books use.** `library` counts the words of every
+imported book. A word it knows stays as it is. For one it does not, the letters a scanner
+mixes up are swapped until it does, or it is parted into two known words, or joined with
+the piece next to it. What none of these makes known stays as the scan has it, so a name
+nobody has heard of is safe.
+"""
+from __future__ import annotations
+
+import functools
+import re
+from collections import Counter
+from pathlib import Path
+
+#: Seen this often, a word is a word and not a slip.
+COMMON = 3
+#: Seen this often, it can be half of two words run together.
+OFTEN = 60
+ENGLISH = Path("/usr/share/dict/words")
+
+#: What a scanner reads, and what was printed.
+_SWAPS = (
+    ("8", "g"), ("0", "o"), ("1", "l"), ("1", "i"), ("5", "s"), ("6", "b"), ("9", "g"),
+    ("l1", "h"), ("li", "h"), ("lt", "h"), ("ll", "h"), ("rn", "m"), ("m", "rn"), ("cl", "d"),
+    ("d", "cl"), ("ii", "n"), ("ri", "n"), ("tt", "n"), ("vv", "w"), ("l", "i"), ("i", "l"),
+    ("l", "t"), ("t", "l"), ("c", "e"), ("e", "c"), ("o", "a"), ("a", "o"), ("n", "u"),
+    ("u", "n"), ("h", "b"), ("b", "h"), ("j", "f"), ("j", "l"), ("f", "t"), ("t", "f"),
+    ("/", "l"), ("/", "i"), ("!", "l"), ("|", "l"), ("~", "e"), ("~", "u"), ("~", "a"),
+    ("~", "o"), ("<", "c"), ("\\", "l"), ("\u00b7", ""), (")", "l"), ("i/", "n"))
+#: A number, dice, a room, an old rule's name, a web address: digits that belong there.
+_FINE = re.compile(
+    r"\d+(?:d\d+)?(?:[+-]\d+)?|\d*d\d+s?|\d+(?:st|nd|rd|th|TH|s|x|gp|sp|cp|pp|lb|ft)"
+    r"|(?i:[a-z]{1,2}\d{1,3}[a-z]?|\d+[a-z])|[A-Z]{2,}\d+|[A-Z][a-z]{2}\d+.*|.*/[A-Z]\d.*|(?:.*\D)?\d+/\d+.*|(?:http|www).*|.*\.(?:com|org|net).*")
+_TOKEN = re.compile(
+    r"(?<![\w+])[a-zA-Z0-9/!|~<\\\u00b7)]*[a-zA-Z][a-zA-Z0-9/!|~<\\\u00b7)]*(?![\w+'\u2019\u00ad-])")
+#: What is run together with its neighbour is nearly always one of these.
+_BEFORE = frozenset((
+    "of", "the", "and", "to", "in", "you", "your", "from", "with", "for", "their", "is",
+    "on", "at", "by", "or", "as"))
+_AFTER = frozenset(("the", "from", "of", "and", "you", "your", "to", "their", "with"))
+
+
+def library(root: Path) -> Counter[str]:
+    """Every word of every imported book, counted."""
+    known: Counter[str] = Counter()
+    for page in root.glob("*/pages/*.txt"):
+        # Only whole words: "8raspin8" is no evidence for "raspin".
+        known.update(re.findall(
+            r"(?<![^\s(\"\u201c\u2018'-])[a-z]+(?![^\s.,;:!?)\"\u201d\u2019'-])",
+            page.read_text(errors="ignore").lower()))
+    if ENGLISH.exists():
+        for w in ENGLISH.read_text(errors="ignore").split():
+            if w.islower():
+                known[w] += COMMON
+    return known
+
+
+_shelf = functools.cache(library)
+
+
+@functools.cache
+def _badly(folder: Path) -> bool:
+    return rough("\n".join(f.read_text(errors="replace") for f in sorted(folder.glob("*.txt"))))
+
+
+def pages(root: Path, module_id: str, lo: int, hi: int) -> list[str]:
+    """Each page of the range that is there, mended. The files stay as scanned."""
+    folder = root / module_id / "pages"
+    found = [folder / f"{n:04d}.txt" for n in range(lo, hi + 1)]
+    return [unscan(f.read_text(errors="replace"), _shelf(root), badly=_badly(folder))
+            for f in found if f.exists()]
+
+
+def _known(word: str, known: Counter[str]) -> bool:
+    """A word, or one with an ending on it."""
+    if known[word] >= COMMON:
+        return True
+    for end, back in (("s", ("",)), ("es", ("",)), ("ies", ("y",)), ("ied", ("y",)),
+                      ("ed", ("", "e")), ("ing", ("", "e")), ("er", ("", "e")),
+                      ("est", ("", "e")), ("ier", ("y",)), ("ly", ("", "le"))):
+        if word.endswith(end) and len(word) > len(end) + 2:
+            stem = word[:-len(end)]
+            if any(known[stem + b] >= COMMON for b in back) or (
+                    stem[-1] == stem[-2] and known[stem[:-1]] >= COMMON):
+                return True
+    return False
+
+
+def _swapped(word: str, known: Counter[str], least: int, steps: int) -> str:
+    """The commonest known word a few mix-ups away, nearest first."""
+    seen, here = {word}, {word}
+    for _ in range(steps):
+        here = {x[:i] + new + x[i + len(old):] for x in here for old, new in _SWAPS
+                for i in range(len(x)) if x.startswith(old, i)} - seen
+        seen |= here
+        if good := [x for x in here if x.isalpha() and known[x] >= least]:
+            return max(good, key=lambda x: (known[x], x))
+        # A digit or a stroke has to go in any case, so the ways that lose one first.
+        marks = [sum(not c.isalpha() for c in x) for x in here]
+        here = {x for x, n in zip(here, marks, strict=True) if n == min(marks, default=0)}
+    return ""
+
+
+def _parted(word: str, known: Counter[str]) -> str:
+    """Two words run together, one of them a small one, or `""`."""
+    low = word.lower()
+    if len(low) < 5:
+        return ""
+    ways = [(min(known[low[:i]], known[low[i:]]), f"{word[:i]} {word[i:]}")
+            for i in range(1, len(low) - 1)
+            if (low[:i] in _BEFORE or low[i:] in _AFTER)
+            and min(known[low[:i]], known[low[i:]]) >= OFTEN]
+    return max(ways)[1] if ways else ""
+
+
+def _like(word: str, was: str) -> str:
+    if was.isupper() or sum(c.isupper() for c in was) > 2:
+        return word.upper()
+    return word[:1].upper() + word[1:] if was[:1].isupper() else word
+
+
+def rough(text: str) -> bool:
+    """Was this read badly throughout? Then a plain word nobody knows is a slip too."""
+    slips = len(re.findall(r"\b[a-z]+[0-9~][a-z]*\b|\b[0-9][a-z]{3,}\b|[a-z][/~][a-z]?\d", text))
+    return slips * 2000 > len(text.split())
+
+
+def unscan(text: str, known: Counter[str], *, badly: bool = False) -> str:
+    """`text` with the misread words the books can vouch for put right."""
+
+    def right(m: re.Match[str]) -> str:
+        was = m[0]
+        core = was.strip("/!|~<\\\u00b7)")
+        low = core.lower()
+        if len(core) < 3 or _FINE.fullmatch(core) or "\u00b7" in core or _known(low, known):
+            return was
+        if core.isalpha():
+            new = _parted(core, known)
+            # A capital may begin a name no other page has.
+            if not new and badly and core.islower() and len(core) > 3:
+                new = _swapped(core, known, OFTEN, 1)
+            return was.replace(core, new) if new else was
+        # "wizard/sage" is two words and no slip.
+        if all(not x or _known(x.lower(), known) for x in re.split(r"[/)]", core)):
+            return was
+        if new := _swapped(low, known, COMMON, 3):
+            return was.replace(core, _like(new, core))
+        for old, sub in _SWAPS[:7]:
+            if old in low and (new := _parted(low.replace(old, sub), known)):
+                return was.replace(core, _like(new, core))
+        return was
+
+    # A scanner's dot between two letters was a hyphen.
+    text = re.sub(r"(?<=[a-z0-9])\u00b7(?=[a-z])", "-", text)
+
+    # "f loor" and "half ling": a piece that is no word, and what stands next to it.
+    def joined(m: re.Match[str]) -> str:
+        a, b = m[1], m[2]
+        lone = len(a) == 1 and a not in "aAI"
+        if known[(a + b).lower()] >= (OFTEN if lone else COMMON) and (
+                not _known(b, known) or (known[(a + b).lower()] > known[b] if lone
+                                         else not _known(a.lower(), known))):
+            return a + b
+        return m[0]
+
+    text = re.sub(r"(?<![^\s(\"\u201c\u2018])([A-Za-z]+) ([a-z]{2,})(?![\w'\u2019])",
+                  joined, text)
+    return _TOKEN.sub(right, text)
+
+
+def odd(text: str, root: Path) -> list[str]:
+    """The words of `text` that still look misread: marks, digits or capitals inside one."""
+    known = _shelf(root)
+    out = []
+    for m in _TOKEN.finditer(text):
+        core = m[0].strip("/!|~<\\\u00b7)")
+        if core.isalpha():
+            fine = not re.search(r"[a-z]{2}[A-Z]", core) or _known(core.lower(), known)
+        else:
+            fine = len(core) < 3 or bool(_FINE.fullmatch(core)) or all(
+                not x or x.isdigit() or x.istitle() or _known(x.lower(), known)
+                for x in re.split(r"[/)]", core))
+        if not fine:
+            out.append(m[0])
+    return out

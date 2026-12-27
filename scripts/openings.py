@@ -15,6 +15,7 @@ gets and counts the ones that cannot. It asks no model.
 | `nobody asks` | meet nobody with anything to tell in the first scenes |
 | `knows nothing` | talk with somebody who has neither news nor a wish |
 | `told early` | read somebody's news before that person opened their mouth |
+| `talk lost` | never meet somebody whose page has things for them to tell |
 | `misread` | read what the scanner made of a word |
 | `before its fight` | have the talk the page puts after a fight, first |
 
@@ -33,7 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import importer, meet, sight
+from combat_engine.story import importer, meet, sight, unscan
 from combat_engine.story import module as module_mod
 from combat_engine.story.gist import _stems
 
@@ -65,7 +66,9 @@ def faults(module: module_mod.Module, met: dict[int, meet.Meeting]) -> Found:
         out.append(("nothing to see", first.id))
     elif not _WAY_IN.search(first.seen):
         out.append(("no way in", first.id))
-    if not any(n.knows for s in way[:SOON] for n in s.npcs):
+    # A page of hooks tells the players why they came, and nobody has to ask them.
+    told = any(m.errand and sight.to_you(m.errand)[:60] in first.sets for m in met.values())
+    if not told and not any(n.knows for s in way[:SOON] for n in s.npcs):
         out.append(("nobody asks", first.id))
     for scene in module.scenes.values():
         if scene.kind != "roleplay":
@@ -76,9 +79,13 @@ def faults(module: module_mod.Module, met: dict[int, meet.Meeting]) -> Found:
         if names and sight.told_later(scene.sets, names)[1]:
             out.append(("told early", scene.id))
     out += [("misread", s.id) for s in module.scenes.values()
-            if meet._MISREAD.search(" ".join(
-                [s.seen, *(k for n in s.npcs for k in n.knows)]))]
+            if unscan.odd(" ".join(
+                [s.seen, *(k for n in s.npcs for k in n.knows)]), importer.MODULES)]
+    seated = [_stems(n.name) for s in module.scenes.values() for n in s.npcs]
     for page, m in met.items():
+        out += [("talk lost", f"p{page}: {p['name']}") for p in m.people
+                if any(p["name"] == name for name, _ in m.tells)
+                and not any(_stems(p["name"]) & s for s in seated)]
         if not m.after or not m.people:
             continue
         who = _stems(m.people[0]["name"])

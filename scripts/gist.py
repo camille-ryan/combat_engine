@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import heavy
-from combat_engine.story import gist, importer, intake, llm, meet, propose, sight
+from combat_engine.story import gist, importer, intake, llm, meet, propose, sight, unscan
 from combat_engine.story import module as module_mod
 
 ARM = "v4"
@@ -143,7 +143,7 @@ def main() -> int:
                                  "gist": asdict(got)}) + "\n")
         return got
 
-    ask_meet = meet.reader(role)
+    ask_meet = meet.reader(role, lambda t: unscan.odd(t, importer.MODULES))
     met_at = into / "meets.jsonl"
     met: dict[int, meet.Meeting] = {}
     if met_at.exists():
