@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Any
 
 from combat_engine.dc import BANDS
-from combat_engine.engine.cast import TERRAIN_WORDS
+from combat_engine.engine.cast import DIFFICULT_LABELS, TERRAIN_WORDS
 from combat_engine.engine.skills import SKILLS
 from combat_engine.story.journey import GOING
 
@@ -66,6 +66,8 @@ from .aid import Aid
 from .aid import read as read_aid
 from .bars import Bars
 from .bars import read as read_bars
+from .battlemap import Plan
+from .battlemap import read as read_map
 from .cure import Healer
 from .cure import read as read_healer
 from .danger import Danger
@@ -1903,6 +1905,9 @@ class Scene:
     #: What stands in the room to hide behind, in the page's words, and how
     #: many of each. Empty leaves the board its random pillars. #2057.
     solid: tuple[tuple[str, int], ...] = ()
+
+    #: The page's own map, square by square, in place of both of those. #2297.
+    map: Plan | None = None
 
     #: Creatures fighting **on the party's side**. #961.
     #:
@@ -3814,6 +3819,21 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         problems.append(
             f"{where}: a {kind} scene lists solid things, but only a combat "
             "scene has a board to stand them on")
+    plan = read_map(raw["map"], where, [
+        (f.name, f.count, f.at <= 1 and f.when is None) for f in foes],
+        DIFFICULT_LABELS.__contains__, problems) if raw.get("map") else None
+    if raw.get("map"):
+        if kind != "combat":
+            problems.append(f"{where}: a {kind} scene has a map, and only a "
+                            "combat scene builds a board")
+        # These are put down by our own words for a room, not by square. Until
+        # they can be drawn too, a map with one would lie about where it is.
+        if extra := [k for k in ("room", "solid", "bars", "dangers", "features",
+                                 "traps") if raw.get(k)]:
+            problems.append(f"{where}: {', '.join(extra)} can't go on a map yet")
+        if any(f.stands for f in foes):
+            problems.append(f"{where}: with a map, the letters say who stands "
+                            "where, not 'stands'")
     if room and kind != "combat":
         problems.append(
             f"{where}: a {kind} scene states a room, but only a combat "
@@ -4241,6 +4261,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                      ) if raw.get("bars") else None
     if bool(raw.get("bars")) != (room is not None and room[2] == "gated"):
         problems.append(f"{where}: 'bars' and a 'gated' room come together")
+    if plan and (any(o.position for o in obstacles)
+                 or (raw.get("objective") or {}).get("position")):
+        problems.append(f"{where}: a 'position' word can't go on a map yet")
     if any(o.opens for o in obstacles) and bars is None:
         problems.append(f"{where}: an obstacle opens the 'bars', and there are none")
     if any(o.breaks for o in obstacles) and rite is None:
@@ -4411,6 +4434,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         traps=armed,
         allies=allies,
         room=room,
+        map=plan,
         solid=solid,
         tactics=str(raw.get("tactics", "")),
         readiness=readiness,

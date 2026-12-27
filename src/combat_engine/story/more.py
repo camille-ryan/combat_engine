@@ -117,6 +117,17 @@ EXTRAS = (
           {"room": {"width": 14, "height": 10, "kind": "divided"}}),
     Extra("combat", "What stands in the room to hide behind, and how many.",
           {"solid": {"pillar": 4, "stone altar": 1}}),
+    Extra("combat", "The page has a map with squares: draw it, one letter a square. `#` is "
+          "wall, `.` floor, `:` rubble, `p` where the party starts. The key says the rest: a "
+          "foe's name, or ground that `is` solid, rough or open. `cover` is `in` for whoever "
+          "stands there, `both` if it helps against them too, and `dim` ground hides people. "
+          "`floor` is what is underfoot, one word, or rows and a key of its own.",
+          {"map": {"floor": "stone",
+                   "rows": ["##########", "#p......M#", "#p..bb...#", "#p..bb.oo#",
+                            "#p.......#", "##########"],
+                   "key": {"M": "the miller", "o": {"is": "solid", "what": "millstone"},
+                           "b": {"is": "rough", "what": "debris", "cover": "both",
+                                 "dim": True}}}}),
     Extra("combat", "Traps the page lists beside its creatures, by the page's name.",
           {"traps": [{"name": "scythe in the wall", "count": 2}]}),
     Extra("combat", "The other side is `asleep`, `distracted` or `alert`.",

@@ -13,7 +13,7 @@ A plan. Nothing is built.
 | `thunderspire` | 27 | 26 |
 | `pyramid` | 34 | 33 |
 | `keep` | 20 | 20 |
-| `stonefang` | 10 | 10 |
+| HS2 | 10 | 10 |
 
 The two without are `pyramid`'s first fight and the demon that breaks a rest in `thunderspire`.
 
