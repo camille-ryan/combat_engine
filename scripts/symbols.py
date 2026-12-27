@@ -1804,7 +1804,7 @@ READERS: dict[str, list[str]] = {
         # allowance has to compare against the set, where `action_barred`
         # only needs the bool. #1676.
         "barred_by",
-        "can_act", "can_charge", "can_move", "can_react", "can_shift", "can_run",
+        "can_act", "may_attack", "can_charge", "can_move", "can_react", "can_shift", "can_run",
         "can_walk",
         "can_wield",
         "granted_actions", "held_by", "holding", "holds_somebody",

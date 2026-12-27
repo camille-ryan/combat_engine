@@ -3262,6 +3262,12 @@ def can_move(world: World, eid: int) -> bool:
     return can_act(world, eid) and not any(rules(c).cannot_move for c in active(world, eid))
 
 
+def may_attack(world: World, eid: int, target: int) -> bool:
+    """Has nothing told this creature it cannot attack that one? `c.cannot_attack`. #2370."""
+    return not any(e.bars is not None and not e.suspended and e.bars(target)
+                   for e in world.effects.of(eid))
+
+
 def can_charge(world: World, eid: int) -> bool:
     """"The target cannot charge." It may still walk, run and shift.
 

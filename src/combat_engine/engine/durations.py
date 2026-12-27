@@ -149,6 +149,9 @@ class Effect:
     #: Runs on a failed save. This is how "and worsens" powers are written.
     escalate: Callable[[Effect], None] | None = None
     subs: list[Sub] = field(default_factory=list)
+    #: Would this call off that creature's attack? Set by `Cast.cannot_attack`, and asked
+    #: through `query.may_attack` before one is offered. #2370.
+    bars: Callable[[int], bool] | None = None
     #: **`object`, not `None`.** These are fire-and-forget undo hooks and
     #: both call sites ignore what they return (`for fn in eff.on_end: fn()`),
     #: so `() -> None` demanded something the callers do not. A dozen are

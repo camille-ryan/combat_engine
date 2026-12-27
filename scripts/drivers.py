@@ -12606,6 +12606,17 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
     out.that(menu(world, foe)[0] == 0 and menu(world, foe)[1] == base[1],
              "**barred from its basic attack, it is offered no charge that would not swing**",
              str(menu(world, foe)))
+    world, hand, foe = staged()
+    near = [f for f in Cast(world=world, me=foe, ref="drivers:no_charge").enemies()]
+    hand.cannot_attack(on=foe, against=near[0], until=When.ENCOUNTER)
+    some = [a.targets[0] for a in actions.legal(world, world.encounter, foe)
+            if a.kind == "charge"] if menu(world, foe) else []
+    out.that(near[0] not in some and len(some) == base[0] - 1,
+             "**told it cannot attack one creature, it is offered no charge at that one**",
+             f"{some} of {near}")
+    hand.cannot_attack(on=foe, until=When.ENCOUNTER)
+    out.that(menu(world, foe)[0] == 0 and menu(world, foe)[1] == base[1],
+             "**and told it cannot attack at all, none**", str(menu(world, foe)))
 
 def a_familiar_changing_mode_is_announced(out: Result) -> None:
     """`c.familiar_mode` did the work and said nothing.

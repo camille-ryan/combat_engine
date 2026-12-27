@@ -18089,14 +18089,19 @@ class Cast:
             return None
 
         def refuse(ev: AttackDeclared) -> None:
-            if ev.attacker == who and (against is None or ev.target == against):
+        def bars(target: int) -> bool:
+            return against is None or target == against
+
+            if ev.attacker == who and bars(ev.target):
                 ev.cancel("cannot attack")
 
-        return self.watch(
+        held = self.watch(
             AttackDeclared, refuse, until=until, window=Window.BEFORE, on=who,
             label=f"{self.ref} cannot attack",
         )
 
+        held.bars = bars
+        return held
     def contract(
         self,
         ref: str,
