@@ -160196,6 +160196,44 @@ def a_door_opens_and_shuts(out: Result) -> None:
              f"{got}")
 
 
+def a_price_does_not_depend_on_what_was_priced_before(out: Result) -> None:
+    """Every row is priced on one practice board, put back after each. #2311.
+
+    `p9819` leaves ground that knocks down whoever is on it. Taking that ground away
+    knocked the practice enemy down again, and it stayed down for all the rows after.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Conditions, Powers
+    from combat_engine.policy import doctrine as D
+
+    w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+    hero = chargen.spawn(w, chargen.Character("warden", 1, []), (5, 6))
+    row = "p9819"
+    w.need(hero, Powers).known[:] = [row]
+
+    def price(ref: str) -> float:
+        kept = D.T.memo(w, D.T.ROWS)
+        for key in [k for k in kept if k[:2] == (hero, ref)]:
+            del kept[key]
+        return D.T.row_damage(w, hero, ref)
+
+    D.forget()
+    clean = price("mba")
+    first, again = price(row), price(row)
+    after = price("mba")
+    out.that(first > 0 and clean > 0, "premise: both rows deal something", f"{first} {clean}")
+    out.that(again == first, "**a row costs the same when it is priced again**",
+             f"{first} then {again}")
+    out.that(after == clean, "**and leaves the next row's price alone**",
+             f"{clean} then {after}")
+    b, me, foe = D.T._bench(w, hero)
+    D.T._expect(b, me, row, foe)
+    D.T.scrub(b, me, foe)
+    out.that(not b.need(foe, Conditions).counts, "nobody is left lying on the practice board",
+             f"{b.need(foe, Conditions).counts}")
+
+
 def the_ai_changes_shape_for_a_better_blow(out: Result) -> None:
     """`p5032` prints "you assume the form of a beast, or vice versa", and in that form
     only powers with the keyword may be used. #2293.
@@ -203803,6 +203841,10 @@ DRIVERS = {
         a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
+    ),
+    "steady_prices": (
+        a_price_does_not_depend_on_what_was_priced_before,
+        "pricing one row does not change the price of the next (#2311)",
     ),
     "changes_shape": (
         the_ai_changes_shape_for_a_better_blow,

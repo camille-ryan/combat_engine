@@ -698,6 +698,10 @@ HOME = ((4, 6), (5, 6))
 CHARGE_ROOM = 4
 
 
+#: How often `scrub` looks. Bounded, for a pair that would lay each other for ever.
+SWEEPS = 5
+
+
 def scrub(w: Any, me: int, foe: int) -> None:
     """Put a measuring board back the way `board` left it.
 
@@ -714,14 +718,19 @@ def scrub(w: Any, me: int, foe: int) -> None:
 
     `Effects.end` is the right tool rather than clearing `live` by hand: it
     runs the effect's `on_end` and drops its bus subscriptions, so nothing is
-    left watching. Running `on_end` on a board kept for measuring is harmless.
+    left watching. An `on_end` may lay something new, so it looks more than once.
     """
     from combat_engine.engine.movement import place
 
     kept = w.get(me, _Unspent)
     ears = kept.listening if kept is not None else ()
-    for eff in list(w.effects.live.values()):
-        if eff.id not in ears and {eff.owner, eff.source, eff.clock} & {me, foe}:
+    # Ending one can lay another. #2311.
+    for _ in range(SWEEPS):
+        left = [eff for eff in w.effects.live.values() if eff.id not in ears
+                and {eff.owner, eff.source, eff.clock} & {me, foe}]
+        if not left:
+            break
+        for eff in left:
             w.effects.end(eff, "measured")
     _switch_on(w, me, foe)
     for who in (me, foe):
