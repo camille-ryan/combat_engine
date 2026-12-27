@@ -1,0 +1,289 @@
+"""A fight's own map, square by square, as rows of letters. #2297.
+
+A person draws it from the page and can mend it by hand::
+
+    "map": {"rows": ["########",
+                     "#p..bb.#",
+                     "#p..ooM#",
+                     "########"],
+            "key": {"M": "the miller",
+                    "b": {"is": "rough", "what": "underbrush", "cover": "both", "dim": true},
+                    "o": {"is": "solid", "what": "boulder"}}}
+
+`#` is wall, `.` floor, `:` rough ground and `p` where the party starts. Every
+other letter is in the key: a foe's name, or a sort of ground. A foe's letter
+is on open floor, in its top left square.
+
+A `floor` says what is underfoot, for the picture and for nothing else: one word,
+or rows and a key of its own, as `{"rows": ["ggrrrr", ...], "key": {"g": "grass",
+"r": "road"}}`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from typing import Any
+
+from combat_engine.engine import Side, World
+from combat_engine.engine.components import Mod, Mods, Position
+from combat_engine.engine.durations import When
+from combat_engine.engine.events import TurnStart
+from combat_engine.engine.grid import distance, neighbours, spread
+from combat_engine.engine.movement import place, standing_at
+
+Square = tuple[int, int]
+
+SMALLEST, LARGEST = 5, 40
+WALL, FLOOR, ROUGH, PARTY = "#", ".", ":", "p"
+SOLID, SLOW, OPEN = KINDS = ("solid", "rough", "open")
+#: `in`: whoever stands there is harder to hit. `both`: and so is anybody they
+#: attack from there.
+IN, BOTH = COVERS = ("in", "both")
+
+
+@dataclass(frozen=True)
+class Ground:
+    """What a letter in the key stands for, when it is no foe."""
+
+    kind: str
+    what: str
+    cover: str = ""
+    #: Lightly obscured: somebody can hide there.
+    dim: bool = False
+
+
+@dataclass(frozen=True)
+class Plan:
+    rows: tuple[str, ...]
+    ground: tuple[tuple[str, Ground], ...]
+    #: Letter to the scene's name for that foe, in small letters.
+    foes: tuple[tuple[str, str], ...]
+    #: What is underfoot, and where. Empty when nobody said.
+    floors: tuple[tuple[str, frozenset[Square]], ...] = ()
+
+    @property
+    def things(self) -> list[tuple[str, frozenset[Square]]]:
+        """What stands or grows here and where, for the picture: rocks, brush."""
+        return [(g.what, frozenset(self.at(letter))) for letter, g in self.ground]
+
+    @property
+    def width(self) -> int:
+        return len(self.rows[0])
+
+    @property
+    def height(self) -> int:
+        return len(self.rows)
+
+    def at(self, letter: str) -> list[Square]:
+        """Its squares, top row first."""
+        return [(x, y) for y, row in enumerate(self.rows)
+                for x, one in enumerate(row) if one == letter]
+
+    @property
+    def shut(self) -> set[Square]:
+        """Every square nobody can stand on."""
+        return {sq for letter in (WALL, *(k for k, g in self.ground if g.kind == SOLID))
+                for sq in self.at(letter)}
+
+    def spots(self, name: str) -> list[Square]:
+        return [sq for letter, whom in self.foes if whom == name.lower()
+                for sq in self.at(letter)]
+
+    def lay(self, world: World) -> None:
+        """The walls and the ground. Nobody stands on it yet."""
+        grid = world.grid
+        grid.blocking |= self.shut
+        for sq in self.at(ROUGH):
+            grid.difficult[sq] = "rubble"
+        for letter, ground in self.ground:
+            squares = frozenset(self.at(letter))
+            if ground.kind == SOLID:
+                continue
+            world.zones.create(
+                0, ground.what, squares, When.ENCOUNTER,
+                difficult=ground.what if ground.kind == SLOW else False,
+                obscured="dim" if ground.dim else "")
+            if ground.cover:
+                _covers(world, squares, ground.cover == BOTH)
+
+    def party(self, bands: Iterable[str], many: int) -> list[Square]:
+        """Where each hero starts: those who walk in front, nearest the foes."""
+        foes = [sq for letter, _ in self.foes for sq in self.at(letter)]
+        starts = sorted(self.at(PARTY), key=lambda sq: (
+            min(distance(sq, foe) for foe in foes), sq))
+        shut, seen, queue = self.shut, set(starts), list(starts)
+        while queue and len(starts) < many:     # more heroes than places drawn
+            for sq in sorted(neighbours(queue.pop(0))):
+                if self.inside(sq) and sq not in seen | shut:
+                    seen.add(sq)
+                    queue.append(sq)
+                    if self.rows[sq[1]][sq[0]] == FLOOR:
+                        starts.append(sq)
+        starts = starts[:many]
+        rank = {"front": 0, "back": 2}
+        said = [*bands][:many]
+        said += [""] * (many - len(said))
+        out: list[Square] = [(0, 0)] * many
+        for sq, slot in zip(starts, sorted(
+                range(many), key=lambda i: rank.get(said[i], 1)), strict=False):
+            out[slot] = sq
+        return out
+
+    def inside(self, sq: Square) -> bool:
+        return 0 <= sq[0] < self.width and 0 <= sq[1] < self.height
+
+    def stand(self, world: World, who: list[tuple[int, str]]) -> int:
+        """Put each foe on a square with its letter. Returns how many had none left."""
+        for eid, _ in who:
+            world.grid.lift(eid)
+        over = 0
+        for eid, name in who:
+            to = next((sq for sq in self.spots(name) if _fits(world, eid, sq)), None)
+            if to is None:
+                over += 1
+                to = next((sq for sq in self.near(name)
+                           if _fits(world, eid, sq)), world.need(eid, Position).square)
+            place(world, eid, to)
+        return over
+
+    def near(self, name: str = "") -> list[Square]:
+        """Every open square, those by this foe's letters first, or by any foe's."""
+        by = self.spots(name) or [sq for letter, _ in self.foes for sq in self.at(letter)]
+        shut = self.shut
+        return sorted(
+            ((x, y) for x in range(self.width) for y in range(self.height)
+             if (x, y) not in shut),
+            key=lambda sq: (min(distance(sq, one) for one in by), sq))
+
+    def come_in(self, world: World, many: int, name: str) -> list[Square]:
+        """Where somebody who comes later walks on."""
+        return [sq for sq in self.near(name) if not world.grid.bodies(sq)][:many]
+
+    def beside_party(self, world: World, many: int) -> list[Square]:
+        by, shut = self.at(PARTY), self.shut
+        ring = [sq for sq in spread(set(by), 6) if self.inside(sq)]
+        return sorted((sq for sq in ring if sq not in shut and not world.grid.bodies(sq)),
+                      key=lambda sq: (min(distance(sq, p) for p in by), sq))[:many]
+
+
+def _fits(world: World, eid: int, at: Square) -> bool:
+    return all(world.grid.passable(sq) and not world.grid.bodies(sq)
+               for sq in standing_at(world.need(eid, Position), at))
+
+
+def _covers(world: World, squares: frozenset[Square], both: bool) -> None:
+    """Whoever stands there is harder to hit, and from there others may be too."""
+    label = f"map:{min(squares)}"
+
+    def hides(ctx: dict[str, Any]) -> bool:
+        ends = ("target", "attacker") if both else ("target",)
+        return any((at := world.get(ctx.get(end, 0), Position)) is not None
+                   and bool(at.squares & squares) for end in ends)
+
+    def give(_ev: TurnStart | None = None) -> None:
+        """To everybody, and to whoever has come since."""
+        for eid, _ in list(world.each(Side)):
+            mods = world.get(eid, Mods)
+            if mods is not None and not any(m.label == label for m in mods.items):
+                mods.items.append(Mod("cover", 2, label=label, when=hides))
+
+    world.bus.on(TurnStart, give)
+
+
+def _floors(said: Any, rows: list[str], wrong: Callable[[str], None],
+            ) -> tuple[tuple[str, frozenset[Square]], ...]:
+    if said is None:
+        return ()
+    if isinstance(said, str) and said.strip():
+        said = {"rows": ["x" * len(row) for row in rows], "key": {"x": said}}
+    if (not isinstance(said, dict) or set(said) != {"rows", "key"}
+            or not isinstance(said["rows"], list) or not isinstance(said["key"], dict)
+            or not all(isinstance(r, str) for r in said["rows"])
+            or [len(r) for r in said["rows"]] != [len(r) for r in rows]
+            or set("".join(said["rows"])) != set(said["key"])
+            or not all(isinstance(w, str) and w.strip() for w in said["key"].values())):
+        wrong("the floor is one word, or rows as big as the map's and a key with a "
+              "word for each letter in them")
+        return ()
+    return tuple((word.strip(), frozenset(
+        (x, y) for y, row in enumerate(said["rows"]) for x, one in enumerate(row)
+        if one == letter)) for letter, word in said["key"].items())
+
+
+def read(raw: Any, where: str, foes: list[tuple[str, int, bool]],
+         label: Callable[[str], bool], problems: list[str]) -> Plan | None:
+    """`foes` is each line's name, how many, and whether it is there from the
+    start. `label` says whether a word is a sort of rough ground."""
+    before = len(problems)
+
+    def wrong(what: str) -> None:
+        problems.append(f"{where}: map: {what}")
+
+    if not isinstance(raw, dict) or set(raw) - {"rows", "key", "floor"}:
+        wrong("it is 'rows' and a 'key', and a 'floor' if you like")
+        return None
+    rows, key = raw.get("rows"), raw.get("key", {})
+    if (not isinstance(rows, list) or not all(isinstance(r, str) for r in rows)
+            or not SMALLEST <= len(rows) <= LARGEST
+            or len({len(r) for r in rows}) != 1
+            or not SMALLEST <= len(rows[0]) <= LARGEST):
+        wrong(f"rows are {SMALLEST} to {LARGEST} strings, all equally long")
+        return None
+    if not isinstance(key, dict):
+        wrong("the key says what each letter is")
+        return None
+    ground: list[tuple[str, Ground]] = []
+    names: list[tuple[str, str]] = []
+    known = {name.lower() for name, _, _ in foes}
+    for letter, said in key.items():
+        if len(letter) != 1 or letter in (WALL, FLOOR, ROUGH, PARTY, " "):
+            wrong(f"{letter!r} can't be a letter in the key")
+        elif isinstance(said, str):
+            names.append((letter, said.lower()))
+            if said.lower() not in known:
+                wrong(f"{letter!r} is {said!r}, and no foe here is called that")
+        elif (not isinstance(said, dict) or set(said) - {"is", "what", "cover", "dim"}
+              or said.get("is") not in KINDS or not str(said.get("what", "")).strip()
+              or said.get("cover", IN) not in COVERS
+              or not isinstance(said.get("dim", False), bool)):
+            wrong(f"{letter!r} is a foe's name, or 'is' ({', '.join(KINDS)}) and "
+                  "'what', with 'cover' (in, both) and 'dim' if the page says so")
+        elif said["is"] == SOLID and set(said) - {"is", "what"}:
+            wrong(f"{letter!r} is solid, so nobody stands in it")
+        elif said["is"] == SLOW and not label(said["what"]):
+            wrong(f"{letter!r}: {said['what']!r} is no sort of rough ground we know")
+        else:
+            ground.append((letter, Ground(said["is"], said["what"].strip(),
+                                          said.get("cover", ""), said.get("dim", False))))
+    drawn = set("".join(rows))
+    if odd := sorted(drawn - {WALL, FLOOR, ROUGH, PARTY, *key}):
+        wrong(f"nothing says what {', '.join(map(repr, odd))} is")
+    if spare := sorted(set(key) - drawn):
+        wrong(f"{', '.join(map(repr, spare))} is in the key and not on the map")
+    plan = Plan(tuple(rows), tuple(ground), tuple(names),
+                _floors(raw.get("floor"), rows, wrong))
+    if not plan.at(PARTY):
+        wrong(f"no {PARTY!r}, so the party starts nowhere")
+    asked: dict[str, int] = {}
+    for name, many, here in foes:
+        if here:
+            asked[name.lower()] = asked.get(name.lower(), 0) + many
+    for name, many in asked.items():
+        if (found := len(plan.spots(name))) < many:
+            wrong(f"{many} of {name!r} start here, and it has {found} squares for them")
+    if len(problems) > before:
+        return None
+    reached, queue = {plan.at(PARTY)[0]}, [plan.at(PARTY)[0]]
+    shut = plan.shut
+    while queue:
+        for sq in neighbours(queue.pop()):
+            if plan.inside(sq) and sq not in shut and sq not in reached:
+                reached.add(sq)
+                queue.append(sq)
+    cut = [sq for letter in (PARTY, *(k for k, _ in names)) for sq in plan.at(letter)
+           if sq not in reached]
+    if cut:
+        wrong(f"nobody can walk between the party and {cut[0]}, counted from 0 "
+              "at the top left")
+    return plan if len(problems) == before else None

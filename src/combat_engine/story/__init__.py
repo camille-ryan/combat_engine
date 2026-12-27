@@ -29,6 +29,7 @@ exactly one thing that knows how to field one.
 from __future__ import annotations
 
 import collections
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 from functools import lru_cache
 from random import Random
@@ -2309,6 +2310,7 @@ def field_encounter(
     room: Shape | None = None,
     solid: list[tuple[int, int]] | None = None,
     paradigm: str | None = None,
+    floor: Callable[[World], None] | None = None,
 ) -> Fielded:
     """Build a board and put both sides on it.
 
@@ -2368,7 +2370,10 @@ def field_encounter(
     #
     # **`level=` matters**: `dress` takes it to decide what a trap on this board
     # is worth, and one of the two copies this replaces did not pass it.
-    terrain.dress(world, seed, level=level, traps=traps, solid=solid)
+    if floor is not None:
+        floor(world)        # the page's own map, and nothing drawn at random. #2297
+    else:
+        terrain.dress(world, seed, level=level, traps=traps, solid=solid)
     if room.kind in WALLED:
         # No pillar near the wall, or a big creature can't get to a way through.
         wall = corners_of(room)
