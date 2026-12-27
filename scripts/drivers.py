@@ -159542,6 +159542,19 @@ def a_door_opens_and_shuts(out: Result) -> None:
     after = D.best_from(w, hero, (6, 5))
     out.that(before == 0 < after, "**nothing is worth striking until it is open, and then it is**",
              f"{before} then {after}")
+    # As far off as a charge goes from the doorway, so one too far from beside it.
+    ai = D.DoctrinePolicy()
+    w, enc, hero, foe, _ = board(shut=False)
+    w.grid.lift(foe)
+    w.need(foe, Position).square = (13, 5)
+    w.grid.place(foe, w.need(foe, Position).squares)
+    D.forget()
+    D.T.keep_up(w)
+    closing = offers(w, enc, hero, "door")[0]
+    got = ai.weighed(w, enc, hero, closing)
+    out.that(D.best_from(w, hero, (7, 5)) > D.best_from(w, hero, (6, 5))
+             and closing.ref == "shut" and not got.get("reach_gained"),
+             "**shutting it is not paid as if one had stepped into it**", f"{got}")
     got = turns(stuck=5)
     out.that(got[0] > 0 and set(got[1]) == {"force_door"}, "and forces a stuck one", f"{got}")
     got = turns(monster=True, locked=99, breaks=99, keys=Team.ENEMY)

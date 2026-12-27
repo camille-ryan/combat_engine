@@ -1929,6 +1929,9 @@ def doctrine_features(
 
     # -- position, at the square this action would leave us in ---------------
     dest = action.dest if action.dest is not None else here
+    if world.grid.doors and action.kind in ("door", "force_door", "open_lock"):
+        # That `dest` is the door. Nobody goes anywhere. #2300.
+        dest = here
     if dest is not None and here is not None:
         near = foes(world, actor)
         if near and fights_in_melee(world, actor):
