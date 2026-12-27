@@ -10,6 +10,8 @@ const NS = "http://www.w3.org/2000/svg";
 
 /** Strokes in a 48 box. One starting with "!" is filled in, and with "-" is a dark hole in that. */
 const GLYPHS = {
+  door: ["M8 40 V8 H30 V40", "!M30 8 L42 13 V45 L30 40 Z", "-M33 25 H36 V29 H33 Z", "M5 40 H30"],
+  lock: ["M16 23 V16 C16 6 32 6 32 16 V23", "!M11 22 H37 V41 H11 Z", "-M22 28 H26 V36 H22 Z"],
   sword: ["!M40 8 L38 17 L22 33 L15 26 L31 10 Z", "M12 24 L24 36", "M17 31 L9 39"],
   dagger: ["!M35 13 L33 20 L24 29 L19 24 L28 15 Z", "M15 23 L25 33", "M19 29 L13 35"],
   axe: ["M16 38 L30 12", "!M27 10 C38 8 42 18 36 26 L24 20 Z"],
@@ -103,6 +105,7 @@ const ACTIONS = {
   sheathe: ["sheathe", CLOTH], shield_off: ["bare", STEEL], shield_on: ["shield", CLOTH],
   wield: ["sword", CLOTH], pick_up: ["hand", CLOTH], take_object: ["hand", CLOTH],
   hang_up: ["hand", CLOTH], shed_light: ["sun", CLOTH], cow: ["mask", "#6a4b7a"],
+  door: ["door", "#6b4a2a"], force_door: ["shove", "#6b4a2a"], open_lock: ["lock", "#6b4a2a"],
   release_grab: ["hand", CLOTH], stabilise: ["heart", "#2f8a5a"],
 };
 

@@ -948,9 +948,15 @@ function putDown() {
 /** Whether pointing at this square could mean this option. A join on what the server sent. */
 function reaches(o, square) {
   const at = key(square);
-  if (o.dest) return key(o.dest) === at || standsOn(o.targets, at);
+  if (o.dest) return placesOf(o).some((sq) => key(sq) === at) || standsOn(o.targets, at);
   if (o.origin) return key(o.origin) === at;
   return standsOn(o.targets, at);
+}
+
+/** Where it goes. For a door that is all of the door, however wide it is. */
+function placesOf({ kind, dest }) {
+  const door = /door|open_lock/.test(kind) && (state.board.doors || []).find((d) => d.squares.some((sq) => key(sq) === key(dest)));
+  return door ? door.squares : [dest];
 }
 
 /** Whether it is used on one place, so that a click on the map can mean it. */
@@ -1017,7 +1023,7 @@ function relight() {
 /** Every place an option goes to, and brighter, everybody one can be used on. */
 function lightOptions(indices) {
   const options = indices.map((i) => state.options[i]);
-  const spots = new Map(options.filter((o) => o.dest).map((o) => [key(o.dest), o.dest]));
+  const spots = new Map(options.filter((o) => o.dest).flatMap(placesOf).map((sq) => [key(sq), sq]));
   const who = new Set(options.flatMap((o) => o.targets || []));
   // A thing that is sent somewhere: the squares are the choice.
   if (spots.size && !(state.actors || []).some((a) => who.has(a.id))) who.clear();

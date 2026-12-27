@@ -193,6 +193,7 @@ def board(session: Session) -> dto.BoardDTO:
         doors=[dto.DoorDTO(
             squares=sorted(door.squares), shut=door.shut, stuck=door.stuck > 0,
             locked=any(sq in world.grid.locked for sq in door.squares), barred=door.barred,
+            does=_door_says(world, door),
         ) for door in world.grid.doors if not door.broken],
         difficult=_on(world, world.difficult()),
         # **The rule existed for nine days before anything served it.**
@@ -276,6 +277,18 @@ def _noticed(world, trap) -> bool:  # noqa: ANN001
         and (side := world.get(eid, Side)) is not None
         and side.team is Team.PC
     )
+
+
+def _door_says(world, door) -> str:  # noqa: ANN001
+    if not door.shut:
+        return "Open. Anybody can walk through."
+    if door.stuck:
+        return "Shut and stuck. Somebody strong can force it, as a standard action."
+    if door.barred:
+        return "Shut, with a bar across it. It has to be broken down."
+    if any(sq in world.grid.locked for sq in door.squares):
+        return "Shut and locked. The lock can be picked, or the door broken down."
+    return "Shut. Whoever stands beside it can open it, as a minor action."
 
 
 def _seen_trap(world, eid: int, trap, fired: set[int]) -> bool:  # noqa: ANN001
