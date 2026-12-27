@@ -1653,6 +1653,46 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
                    "and the one pressed is cured", str(sent))
         page.unroute_all(behavior="wait")
 
+        # What the party found and nobody can read. #1761.
+        sent.clear()
+        mark = {"by": "Ada", "scroll": False, "price": 10, "purse": 1200, "missing": ""}
+
+        def puzzled(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append(route.request.post_data_json)
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            route.fulfill(response=answer, json=answer.json() | {
+                "asking": None, "rests": [{"night": False, "why": ""}], "unread": [] if sent else [
+                    mark | {"language": "dwarven", "about": ["the bowl", "the lid", "the axe"]},
+                    mark | {"language": "deep speech", "about": ["the door"], "scroll": True},
+                    mark | {"language": "giant", "about": ["the sign"], "price": 0},
+                    mark | {"language": "elven", "about": ["the ring"],
+                            "missing": "Nobody knows how."}]})
+
+        page.route(re.compile(rf"/api/story/{story}(/read)?$"), puzzled)
+        page.goto(f"{base}/story.html?story={story}")
+        reads = page.locator("#rests button:visible", has_text="Read the")
+        _became(page, lambda: reads.count() == 4)
+        rows = [reads.nth(i).evaluate(
+            "b => [b.innerText, b.disabled, b.nextElementSibling.innerText]")
+            for i in range(reads.count())]
+        check.that(len(rows) == 4
+                   and rows[0][0] == "Read the Dwarven on the bowl, the lid and the axe"
+                   and all(w in rows[0][2] for w in (
+                       "Ada works a ritual", "until the next night",
+                       "10 gold of the party's 1,200"))
+                   and rows[1][0] == "Read the Deep Speech on the door" and "scroll" in rows[1][2]
+                   and "scroll" not in rows[0][2] and "costs nothing" in rows[2][2]
+                   and rows[3][1:] == [True, "Nobody knows how."]
+                   and not any(off for _, off, _ in rows[:3]),
+                   "writing nobody can read says who can read it, and for how much, or why not",
+                   str(rows))
+        reads.nth(1).click()
+        check.that(_became(page, lambda: reads.count() == 0)
+                   and sent == [{"language": "deep speech"}], "and the one pressed is read",
+                   str(sent))
+        page.unroute_all(behavior="wait")
+
         # Somebody who sells answers: what pays for one, and what is left to buy. #2029.
         sent.clear()
         sells = [{"who": "the imp", "gp": 100, "purse": 1240, "left": 3, "missing": "",

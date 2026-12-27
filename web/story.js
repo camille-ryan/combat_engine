@@ -10,6 +10,7 @@
 //   POST /api/story/{id}/rest      stop between two scenes, for a while or a night
 //   POST /api/story/{id}/raise     ask again about one of the dead
 //   POST /api/story/{id}/cure      have a hero cured of a disease
+//   POST /api/story/{id}/read      have a ritual read what nobody can
 //   POST /api/story/{id}/say       the line the person typed
 //   POST /api/story/{id}/hero      a hero the story waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
@@ -312,6 +313,16 @@ function cureSays(o) {
   return `${pays} It ${risk}.${o.hurt ? " Rest first: the less hurt, the safer." : ""}`;
 }
 
+/** "the bowl, the lid and the axe" */
+const all = (words) => [words.slice(0, -1).join(", "), words.at(-1)].filter(Boolean).join(" and ");
+
+/** Who reads what nobody can, and what it costs. #1761. */
+function readSays(o) {
+  if (o.missing) return o.missing;
+  const how = `${o.by} works a ritual${o.scroll ? " from a scroll, which is used up" : ""}, and can read it until the next night.`;
+  return o.price ? `${how} It costs ${o.price} gold of the party's ${o.purse.toLocaleString("en")}.` : `${how} It costs nothing today.`;
+}
+
 /** The ways to pay whoever sells answers: gold, or a healing surge of one of the heroes. #2029. */
 function answerWays({ who, gp, purse, left, missing, heroes }) {
   const more = `${who[0].toUpperCase()}${who.slice(1)} has ${left} more ${left === 1 ? "answer" : "answers"} to sell, until you move on.`;
@@ -326,11 +337,11 @@ function answerWays({ who, gp, purse, left, missing, heroes }) {
 }
 
 /** The two rests, between scenes. What one gives, or what stops it, is beside it. After them, any
- * of the dead who were left and can still be brought back, what the living can be cured of, and
- * whoever sells answers. */
-function drawRests(rests, raisable, ill, selling) {
+ * of the dead who were left and can still be brought back, what the living can be cured of, what
+ * nobody could read, and whoever sells answers. */
+function drawRests(rests, raisable, ill, unread, selling) {
   $("rests").hidden = !rests;
-  const now = JSON.stringify([rests, raisable, ill, selling]);
+  const now = JSON.stringify([rests, raisable, ill, unread, selling]);
   if (now === state.rests) return;
   state.rests = now;
   $("rests").replaceChildren(...(rests || []).flatMap(({ night, why }) => {
@@ -372,6 +383,20 @@ function drawRests(rests, raisable, ill, selling) {
     const says = document.createElement("span");
     says.className = o.missing ? "rest-why" : o.kills ? "rest-risk" : "rest-gives";
     says.textContent = cureSays(o);
+    return [b, says];
+  }), ...unread.flatMap((o) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `Read the ${o.language.replace(/\b[a-z]/g, (c) => c.toUpperCase())} on ${all(o.about)}`;
+    b.disabled = Boolean(o.missing);
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      state.rests = "";
+      await go("read", { language: o.language });
+    });
+    const says = document.createElement("span");
+    says.className = o.missing ? "rest-why" : "rest-gives";
+    says.textContent = readSays(o);
     return [b, says];
   }), ...(selling ? answerWays(selling) : []).flatMap(({ label, slot, missing, says }) => {
     const b = document.createElement("button");
@@ -437,7 +462,7 @@ function draw(st) {
   state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
   drawFinds(st.finds || []);
-  drawRests(st.rests, st.raisable || [], st.ill || [], st.selling);
+  drawRests(st.rests, st.raisable || [], st.ill || [], st.unread || [], st.selling);
   drawShop(st.shop || "", st.shopper || 0, st.for_sale || 0);
   const held = st.held || [];
   $("held").hidden = !held.length;

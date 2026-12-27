@@ -876,6 +876,12 @@ class Raise(BaseModel):
     at: int
 
 
+class Read(BaseModel):
+    """Which language, as `unread` has it."""
+
+    language: str
+
+
 class Cure(BaseModel):
     """Which hero, and of what. Both as `ill` has them."""
 
@@ -982,6 +988,17 @@ def cure_story(story_id: str, body: Cure) -> dict:
     made = _story(story_id)
     try:
         story_mode.cure(made, body.slot, body.ref)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
+@app.post("/api/story/{story_id}/read")
+def read_writing(story_id: str, body: Read) -> dict:
+    """Have a ritual read what nobody in the party can. #1761."""
+    made = _story(story_id)
+    try:
+        story_mode.read(made, body.language)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return story_mode.state(made)

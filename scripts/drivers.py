@@ -165208,6 +165208,129 @@ def the_page_is_told_of_doors(out: Result) -> None:
              f"{now.doors} {cannot}")
 
 
+def the_player_has_writing_read(out: Result) -> None:
+    """Between scenes the player is offered the ritual that reads what the party found, and
+    a shop says who gets a book and who a scroll. #1761."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from fastapi import HTTPException
+
+    from combat_engine.api import app
+    from combat_engine.api import story as wire
+    from combat_engine.story import gloss
+    from combat_engine.story import run as run_mod
+
+    def marks(language: str, about: str) -> dict[str, Any]:
+        return {"says": f"Marks on {about}.", "about": about,
+                "tongue": {"language": language, "means": f"Read off {about}."}}
+
+    scenes: list[dict[str, Any]] = [
+        {"id": "a", "kind": "roleplay", "name": "A", "exits": ["yard"],
+         "shop": {"says": "A stall.", "top": 0, "scrolls": [gloss.RITUAL]}},
+        {"id": "yard", "kind": "combat", "name": "Y", "exits": ["c"], "sets": "A yard.",
+         "difficulty": "standard", "foes": [{"count": 1, "name": "zz", "role": "brute"}],
+         "finds": [marks("dwarven", "the bowl"), marks("dwarven", "the lid"),
+                   marks("giant", "the axe")]},
+        {"id": "c", "kind": "roleplay", "name": "C", "exits": []}]
+
+    def ready(coins: int, cls: str = "fighter", chassis: str = "knight",
+              scroll: int = 0) -> Any:
+        """Between two scenes, with three things nobody can read."""
+        story = wire.start(str(path), seed=5, god=True)
+        camp = story.campaign
+        camp.control = ["human", "human", "ai", "ai"]
+        wire.advance(story)
+        for _ in range(20):
+            if wire.state(story)["asking"] is None:
+                break
+            wire.say(story, "I look around.", "")
+        for sheet in camp.party.sheets:
+            sheet.race, sheet.languages, sheet.theme = "r3", [], ""
+            sheet.feats, sheet.coins, sheet.carried = [], 0, {}
+            sheet.cls, sheet.chassis = "fighter", "knight"
+        one = camp.party.sheets[0]
+        one.cls, one.chassis, one.coins = cls, chassis, coins
+        if scroll:
+            camp.party.sheets[1].carried[gloss.RITUAL] = scroll
+        camp.visited.insert(0, "yard")  # so that they are at the stall now
+        yard = story.module.scenes["yard"]
+        for item in yard.finds:
+            run_mod._put_on_record(camp, yard, item.about, item.says)
+        return story
+
+    def press(story: Any, language: str) -> str:
+        try:
+            app.read_writing(story.id, app.Read(language=language))
+        except HTTPException as exc:
+            return f"{exc.status_code} {exc.detail}"
+        return ""
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 1, "party_size": 4,
+                                    "start": "a", "scenes": scenes}))
+        story = ready(25, "bard", "original")
+        who = story.campaign.persona(0).name
+        now = wire.state(story)["unread"]
+        out.that([(o["language"], o["about"], o["price"], o["purse"], o["by"], o["missing"])
+                  for o in now] == [("dwarven", ["the bowl", "the lid"], 10, 25, who, ""),
+                                    ("giant", ["the axe"], 10, 25, who, "")],
+                 "each language is offered with what is in it, who reads it and the price",
+                 str(now))
+        with patch.object(wire, "rests", lambda _story: None):
+            busy = wire.state(story)["unread"]
+        out.that(busy == [], "but not in the middle of a scene", str(busy))
+        refused = press(story, "elven")
+        out.that(refused.startswith("409") and "nothing to read" in refused,
+                 "nothing is read that isn't there", refused)
+        done, said = press(story, "dwarven"), [x["text"] for x in story.lines[-5:]]
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(done == "" and "Read off the bowl." in said and "Read off the lid." in said
+                 and [o["language"] for o in wire.state(story)["unread"]] == ["giant"]
+                 and sum(s["coins"] for s in kept["campaign"]["party"]) == 15,
+                 "pressed, the story says what it means, and it is paid for and written down",
+                 f"{done} {said}")
+        story = ready(4, "bard", "original")
+        poor = wire.state(story)["unread"][0]["missing"]
+        out.that("gold" in poor and press(story, "giant") == f"409 {poor}"
+                 and len(wire.state(story)["unread"]) == 2,
+                 "a party without the gold reads why not", poor)
+        story = ready(25, scroll=1)
+        out.that(all(o.get("scroll") for o in wire.state(story)["unread"])
+                 and not any(o.get("scroll") for o in now),
+                 "one read off a scroll says so")
+
+        def stalls(story: Any) -> dict[str, Any]:
+            return next(i for i in wire.shop_page(story, 0)["stock"]
+                        if i["ref"] == gloss.RITUAL)
+
+        plain, scholar, bard = (stalls(ready(60, *of)) for of in (
+            ("fighter", "knight"), ("wizard", "arcanist"), ("bard", "original")))
+        out.that("scroll" in str(plain["does"]) and "book" not in str(plain["does"])
+                 and "A book" in str(scholar["does"]) and "scroll" not in str(scholar["does"])
+                 and "already" in bard["helps"] and "already" not in plain["helps"],
+                 "the shop says who gets a scroll, who a book, and who needs neither",
+                 f"{plain['does']} {scholar['does']} {bard['helps']}")
+        story = ready(60, "wizard", "arcanist")
+        price = stalls(story)["price"]
+        wire.trade(story, 0, gloss.RITUAL, 1, sells=False)
+
+        def book() -> str:
+            return str([o["why_not"] for o in wire.gear(story, 0)["others"]
+                        if o["ref"] == gloss.RITUAL])
+
+        fresh = book()
+        story.campaign.rests += 1
+        out.that(story.campaign.party.sheets[0].coins == 60 - price
+                 and "takes a night" in fresh and "Learned" in book(),
+                 "a book that was bought is with their gear, learned after a night",
+                 f"{fresh} {book()}")
+
+
 def the_hero_page_asks_for_languages(out: Result) -> None:
     """Each free language is asked for where it comes from, and the sheet says what is
     spoken for certain. #2176."""
@@ -207699,6 +207822,10 @@ DRIVERS = {
     "map_told": (
         the_page_is_told_a_fights_own_map,
         "the page is told what grows and lies on a fight's own map, once (#2297)",
+    ),
+    "writing_read": (
+        the_player_has_writing_read,
+        "the player can have a ritual read what nobody can, and a shop sells it (#1761)",
     ),
     "tongues_asked": (
         the_hero_page_asks_for_languages,
