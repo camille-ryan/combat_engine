@@ -231,6 +231,8 @@ class Reflavour:
     quits: Quits | None = None
     #: Where it starts, by the page. `story/standing.py` reads it. #2056.
     stands: tuple[str, str] | None = None
+    #: Whom it waits for, by name, and then goes right after. #2297.
+    goes_after: str = ""
 
     @property
     def mechanical(self) -> bool:
