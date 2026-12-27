@@ -293,7 +293,8 @@ EXTRAS = (
           "last round. `worth` false pays no XP.",
           {"at": 2, "every": 1, "until": 5, "worth": False, "says": "More climb the wall."}),
     Extra("foe", "Something other than a round brings it: `hit_by` (a ref), `fallen`, "
-          "`bloodied_heroes`, or `roll` (a d20, this or higher).",
+          "`bloodied_heroes`, `roll` (a d20, this or higher), or `acted`: these others have "
+          "all had a turn, and it goes right after them from then on.",
           {"when": {"bloodied_heroes": 2}}),
     Extra("foe", "It only comes if somebody else is up to let it in.",
           {"at": 3, "needs": {"the miller": 1}}),

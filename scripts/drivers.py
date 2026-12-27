@@ -146175,7 +146175,7 @@ def only_who_has_the_language_is_told(out: Result) -> None:
              "a theme gives its language at the level it prints", "")
 
     # -- dealt, kept, and read back -----------------------------------------
-    four = ("fighter", "cleric", "rogue", "wizard")
+    four = ["fighter", "cleric", "rogue", "wizard"]
     dealt = [s for n in range(12) for s in Party.of(four, 1, seed=n).sheets]
     out.that(all(len(s.languages) == len(languages.given(
                  s.race, s.feats, s.theme, 1)[1]) for s in dealt)
@@ -146387,7 +146387,7 @@ def a_ritual_reads_what_nobody_can(out: Result) -> None:
     def begin(cls: str, chassis: str, *feats: str, coins: int = 0, scroll: int = 0,
               human: bool = True, theme: str = "", level: int = 1) -> Any:
         """After the yard, with one hero of that class and three who know no rituals."""
-        party = Party.of((cls, "fighter", "rogue", "ranger"), level, seed=3)
+        party = Party.of([cls, "fighter", "rogue", "ranger"], level, seed=3)
         for sheet in party.sheets:
             sheet.race, sheet.languages, sheet.theme, sheet.coins = "r3", [], "", 0
             sheet.feats = []
@@ -170649,6 +170649,105 @@ def some_foes_wait_for_others(out: Result) -> None:
     out.that(all("goes after" in refused(b) for b in bad) and not refused(raw()),
              "nobody waits for one who isn't here, or who waits as well",
              f"{[refused(b)[:60] for b in bad]}")
+
+    # Not on the board at all until then: "don't place any other monster on the map until
+    # it takes an action".
+    ROWS = ["##########", "#p..S.S..#", "#p......B#", "#p..S....#", "#p......B#", "##########"]
+    UNSEEN = {**{k: v for k, v in LAST.items() if k != "goes_after"},
+              "when": {"acted": "ZZ Small"}, "says": "zz two more stand up"}
+
+    def hidden(seed: int, kill: str = "") -> dict[str, Any]:
+        """What the board held as each turn began, and where the late ones came in."""
+        from combat_engine.engine import Health
+        from combat_engine.engine.components import Position
+        from combat_engine.engine.events import TurnEnd
+        said = raw(FIRST, UNSEEN)
+        said["scenes"][0]["map"] = {"rows": ROWS, "key": {"S": "zz small", "B": "zz big"}}
+        got: dict[str, Any] = {}
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if got:
+                return was(self, *a, **k)
+            w = self.world
+
+            def foes() -> list[int]:
+                return sorted(e for e, s in w.each(Side) if s.team is Team.ENEMY)
+            small = foes()
+            got.update(small=small, turns=[], w=w, seen=None)
+
+            def turn(ev: Any) -> None:
+                if not ev.ghost:
+                    got["turns"].append((ev.round, ev.actor))
+                late = [e for e in foes() if e not in small]
+                if late and got["seen"] is None:
+                    got["seen"] = (len(got["turns"]) - 1, late,
+                                   [w.need(e, Position).square for e in late])
+                if ev.round == 2:       # that is all we want to know
+                    for e in foes():
+                        w.need(e, Health).hp = 0
+
+            def fell(ev: Any) -> None:
+                if len(got["turns"]) == 1:
+                    for e in small if kill == "all" else [min(
+                            small, key=lambda e: w.need(e, Initiative).rolled)]:
+                        w.need(e, Health).hp = 0
+            w.bus.on(TurnStart, turn)
+            if kill:
+                w.bus.on(TurnEnd, fell)
+            for e in small:     # nobody else falls before their turn
+                w.need(e, Health).hp = w.need(e, Health).max_hp = 500
+            return was(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        with patch.object(Encounter, "start", begun):
+            got["made"] = run.step(run.begin(book, seed=seed), book, record=False)
+        return got
+
+    good, where, order, told, first = [], [], [], [], []
+    for seed in range(1, 9):
+        one = hidden(seed)
+        if one["seen"] is None:
+            continue
+        n, late_, at = one["seen"]
+        before = {a for _, a in one["turns"][:n]}
+        lived = {a for _, a in one["turns"]} & set(one["small"])
+        good.append(lived <= before)
+        where.append(sorted(at) == [(8, 2), (8, 4)])
+        rolls = [one["w"].need(e, Initiative).rolled for e in one["small"]]
+        # A hero on the very same count as the last of them is before them too.
+        first.append(next(a for _, a in one["turns"][n:] if a in late_ or one["w"].need(
+            a, Initiative).rolled != min(rolls)) in late_)
+        order.append([min(rolls) - one["w"].need(e, Initiative).rolled for e in late_])
+        told.append(sum("zz two more" in line.shown for line in one["made"].lines))
+    out.that(len(good) > 3 and all(good) and all(where),
+             "`acted`: they are not on the board until every one they wait for has had a "
+             "turn, and then stand on their own letters", f"{good} {where}")
+    out.that(bool(first) and all(first) and all(o == [1, 1] for o in order),
+             "they act right then, and 1 lower from then on", f"{first} {order}")
+    out.that(bool(told) and all(t == 1 for t in told), "and the page's words say so, once",
+             f"{told}")
+    one = hidden(3, kill="all")
+    out.that(one["seen"] is not None and one["seen"][0] == 1
+             and len(one["made"].arrived_worth) == 2,
+             "with the others dead before they could act, they come at once",
+             f"{one['seen']} {one['made'].arrived_worth}")
+    after = []
+    for seed in range(1, 7):
+        one = hidden(seed, kill="the slowest")
+        if one["seen"] is None:
+            continue
+        n, late_, _ = one["seen"]
+        need = one["w"].need
+        last = min(need(a, Initiative).rolled for r, a in one["turns"]
+                   if r == 1 and a in one["small"])
+        after.append(next(a for _, a in one["turns"][n:] if a in late_ or need(
+            a, Initiative).rolled != last) in late_)
+    out.that(len(after) > 3 and all(after),
+             "with the slowest dead, they go right after the slowest who isn't", f"{after}")
+    bad = [raw(FIRST, {**UNSEEN, "when": {"acted": w}}) for w in ("zz nobody", "", 3, "zz big")]
+    out.that(all("acted" in refused(b) for b in bad) and not refused(raw(FIRST, UNSEEN)),
+             "and it has to name foes who are here from the start",
+             f"{[refused(b)[-70:] for b in bad]}")
 
 
 def a_fight_on_the_pages_own_map(out: Result) -> None:
