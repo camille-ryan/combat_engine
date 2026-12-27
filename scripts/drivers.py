@@ -104250,7 +104250,8 @@ def a_trade_takes_a_power_with_a_level(out: Result) -> None:
         return {o.ref: o for s in slots for o in s.options}, {s.picked for s in slots}
 
     (thief, _), (other, _) = feats("thief"), feats("scoundrel")
-    shut = {r for r, o in thief.items() if o.closed}
+    # Some are shut for another reason: they ask for a god. `god_asked` has those.
+    shut = {r for r, o in thief.items() if o.closed and chargen.hands_over(r)}
 
     def costs_a_daily(ref: str) -> bool:
         return must(REGISTRY[ref].swap, f"{ref}'s `swap=`").usage is Usage.DAILY
