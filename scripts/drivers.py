@@ -25540,7 +25540,7 @@ def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
     asks: dict[str, dict[int, tuple[str, str, int | None]]] = {
         "x7_849": {1: ("opens", "x7_849f0", None)},
         "x7_853": {1: ("opens", "x7_853", 2)},
-        "x7_854": {5: ("skill", "x7_854f5", None)},
+        "x7_854": {1: ("language", "x7_854", None), 5: ("skill", "x7_854f5", None)},
         "x7_876": {1: ("opens", "x7_876f0", 3), 10: ("opens", "x7_876f10", 2)},
         "x7_915": {1: ("opens", "x7_915f0", 4)},
         "x7_917": {1: ("opens", "x7_917f0", 2), 5: ("opens", "x7_917f5", 2),
@@ -25561,7 +25561,7 @@ def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
             refs = [o.ref for o in q.options]
             if q.key == "theme":
                 return refs.index(theme)
-            if not themes.asks(q.kind):
+            if not themes.asks(q.kind) and (q.key, q.kind) != ("language", theme):
                 return q.default
             took = len(refs) - 1 if last else q.default
             q.meant = last
@@ -25595,9 +25595,11 @@ def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
             back = fresh(sheet)
             for qs in by_level.values():
                 for key, kind, _, took in qs:
-                    where = (back.skills if key == "skill" else back.powers
+                    where = (back.skills if key == "skill"
+                             else back.languages if key == "language" else back.powers
                              if kind in themes.EITHER else back.choices)
-                    note = (took if key == "skill" or kind in themes.EITHER
+                    note = (f"{kind}:{took}" if key == "language"
+                            else took if key == "skill" or kind in themes.EITHER
                             else f"option:{kind}:{took}")
                     # Nobody meant it, so nothing is written for a list no dealer draws.
                     if note not in where and (last or kind != "p15895"):
@@ -141718,7 +141720,10 @@ def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
                           "says": "Somebody is breathing behind the door."}],
              "foes": [{"count": 1, "name": "the cooper",
                        "words": ["humanoid"], "role": "brute",
-                       "rank": "standard"}]},
+                       "rank": "standard"},
+                      {"count": 1, "name": "his boy", "words": ["humanoid"],
+                       "role": "brute", "rank": "standard", "at": 2,
+                       "says": "A boy runs in with the lid."}]},
         ]}, Path("<driver>"))
 
     def ask(*said: tuple[str, str], by: str = "forge") -> Any:
@@ -141749,7 +141754,7 @@ def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
         ("if they ask the cook", False), ("history roll", False),
         ("known without a roll", True), ("if they look in the barrel", False),
         ("if they fail to look in the barrel", False),
-        ("perception roll", False)},
+        ("perception roll", False), ("when they come into the fight", False)},
         "each line says what it takes to hear it", f"{sorted(shown)}")
     late = ask(("well", "no rope"), by="yard")
     out.that("too late" in str(late), "a clue found afterwards is too late",
@@ -145405,6 +145410,173 @@ def who_lived_fights_on(out: Result) -> None:
              "it has to name another fight with an ally of that name, and foes "
              "have `cleared` for this",
              refused({**GUARD, **WAS, "name": "x"})[-120:])
+
+
+def only_who_has_the_language_is_told(out: Result) -> None:
+    """A hero knows languages, and words in one are told to who has it. #2176."""
+    import copy
+    from dataclasses import asdict
+    from pathlib import Path
+
+    from combat_engine.chargen import languages
+    from combat_engine.story import Party, maker, module, save
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.clues import lines
+
+    # -- what the pages give ------------------------------------------------
+    def has(race: str, *feats: str, theme: str = "", level: int = 1,
+            picked: tuple[str, ...] = ()) -> set[str]:
+        return set(languages.spoken(race, feats, theme, level, picked))
+
+    out.that(has("r1") == {"common", "draconic"} and has("r2") == {"common", "dwarven"},
+             "an ancestry gives the languages its page prints", f"{has('r1')} {has('r2')}")
+    out.that(has("r54") == has("r2") and len(has("r54")) == 2,
+             "a variant that prints none has its parent's", f"{has('r54')}")
+    out.that(len(has("r5")) == 2 and len(has("r35")) == 3 and len(has("r6")) == 3,
+             "one of your choice is one more, and two are two", f"{has('r35')}")
+    out.that(has("r37", picked=("born:giant",)) == {"common", "giant"}
+             and has("r37", picked=("born:elven",)) == {"common", "dwarven"},
+             "either of two is one of those two, whatever was asked for", "")
+    out.that(not {"abyssal", "supernal"} & {d.partition(":")[2] for n in range(300)
+                                          for d in languages.deal(f"{n}", "r5", (), "", 1)},
+             "a first language is neither of the two nobody starts with", "")
+    taken = ("born:giant", "f150:abyssal", "f150:elven", "f150:goblin")
+    out.that(has("r5", "f150", picked=taken)
+             == {"common", "giant", "abyssal", "elven", "goblin"}
+             and has("r5", picked=taken) == {"common", "giant"}
+             and has("r5", picked=taken[1:]) == {"common", "draconic"},
+             "a feat gives what was picked with it, and takes it along when it goes", "")
+    out.that("abyssal" not in has("r2", theme="x7_943", level=4)
+             and "abyssal" in has("r2", theme="x7_943", level=5),
+             "a theme gives its language at the level it prints", "")
+
+    # -- dealt, kept, and read back -----------------------------------------
+    four = ("fighter", "cleric", "rogue", "wizard")
+    dealt = [s for n in range(12) for s in Party.of(four, 1, seed=n).sheets]
+    out.that(all(len(s.languages) == len(languages.given(
+                 s.race, s.feats, s.theme, 1)[1]) for s in dealt)
+             and len({w for s in dealt for w in s.languages}) > 3,
+             "a dealt hero has picked every one, and not all the same", "")
+    asked = []
+
+    def last(question: Any) -> int:
+        if question.key != "language":
+            return question.default
+        asked.append([o.ref for o in question.options])
+        return len(question.options) - 1
+
+    made_one = maker.interview(last, cls="fighter", race="r35", seed=1)
+    out.that(len(asked) == 2 and not set(asked[1]) - set(asked[0])
+             and asked[0][-1] not in asked[1]
+             and set(made_one.speaks) == {"common", asked[0][-1], asked[1][-1]},
+             "a player picks their own, and never the same one twice", f"{asked}")
+    free = next(s for s in dealt if s.languages)
+    kept = save._sheet(copy.deepcopy(asdict(free)))
+    old = asdict(free)
+    del old["languages"]
+    back = save._sheet(copy.deepcopy(old))
+    out.that(kept.speaks == free.speaks and len(back.speaks) == len(free.speaks)
+             and set(languages._born(free.race)[0]) <= set(back.speaks),
+             "they are in the save, and a hero saved without any has their ancestry's",
+             f"{free.speaks} {back.speaks}")
+
+    # -- told ----------------------------------------------------------------
+    def yard(notices: list[dict], finds: list[dict]) -> Any:
+        return module.parse({
+            "id": "t", "title": "T", "level": 1, "start": "yard", "scenes": [
+                {"id": "yard", "kind": "combat", "name": "yard", "sets": "A yard.",
+                 "notices": notices, "finds": finds, "exits": ["end"],
+                 "difficulty": "standard",
+                 "foes": [{"count": 1, "name": "a cat", "words": ["beast"],
+                           "role": "skirmisher", "rank": "minion"}]},
+                {"id": "end", "kind": "roleplay", "name": "end", "sets": "Done.",
+                 "exits": []}]}, Path("<driver>"))
+
+    book = yard(
+        [{"says": "They hiss.", "about": "the hissing",
+          "tongue": {"language": "draconic", "means": "Is it them?"}},
+         {"skill": "perception", "dc": 15, "about": "the whisper",
+          "tongue": {"language": "giant", "means": "Hide the axe."}}],
+        [{"says": "Runes run round the bowl.", "about": "the bowl",
+          "tongue": {"language": "dwarven", "means": "Drink last."}}])
+
+    def play(races: tuple[str, ...], seed: int, down: int | None = None) -> tuple[Any, Any]:
+        party = Party.of(four, 1, seed=seed)
+        for sheet, race in zip(party.sheets, races, strict=True):
+            sheet.race, sheet.languages, sheet.theme = race, [], ""
+        if down is not None:
+            party.sheets[down].hp = -1
+        camp = run_mod.begin(book, seed=seed)
+        camp.party = party
+        return camp, run_mod.step(camp, book)
+
+    def said(made: Any, text: str) -> int:
+        return sum(text in x.shown for x in made.lines)
+
+    def known(camp: Any, about: str) -> list[str]:
+        held = camp.told.find(about)
+        return [f.text for f in held.facts] if held else []
+
+    # One hero of `r1` and one of `r2`, of whom the second reads Dwarven.
+    camp, made = play(("r1", "r2", "r3", "r3"), 3)
+    out.that(made.outcome == "won", "the fight was won, so the bowl was found", made.outcome)
+    who = camp.persona(0).name
+    out.that(said(made, "They hiss.") == 1 and said(made, f"{who} knows Draconic:") == 1
+             and said(made, "Is it them?") == 1,
+             "a hero who has the language is told, and the player hears who it was",
+             f"{[x.shown for x in made.lines][:8]}")
+    out.that(said(made, "Drink last.") == 1
+             and known(camp, "the bowl") == ["Runes run round the bowl.", "Drink last."],
+             "what is written on a thing they find is read too, and goes on record",
+             f"{known(camp, 'the bowl')}")
+    camp, made = play(("r3", "r3", "r3", "r3"), 3)
+    out.that(said(made, "They hiss.") == 1 and not said(made, "Is it them?")
+             and not said(made, "Drink last.")
+             and said(made, "in a language nobody in the party knows") == 2,
+             "with nobody who has it, the player hears only that nobody does", "")
+    out.that(not any("Drink last." in f for f in known(camp, "the bowl"))
+             and len(known(camp, "the bowl")) == 2,
+             "and what it means is on no record, so nobody can give it away",
+             f"{known(camp, 'the bowl')}")
+    camp, made = play(("r1", "r3", "r3", "r3"), 3, down=0)
+    out.that(not said(made, "Is it them?"), "somebody who is down reads nothing", "")
+
+    # `r25` speaks Giant. Told exactly when the one who does beat the number.
+    seen = {True: 0, False: 0}
+    wrong = []
+    for seed in range(14):
+        camp, made = play(("r25", "r3", "r3", "r3"), seed)
+        rolls = {slot: total for slot, _, dc, total in made.noticing if dc == 15}
+        mine = rolls[0] >= 15
+        seen[mine] += 1
+        if bool(said(made, "Hide the axe.")) != mine:
+            wrong.append((seed, rolls))
+        if (not mine and max(rolls.values()) >= 15) != bool(
+                said(made, "Nobody who noticed knows the language")):
+            wrong.append((seed, "nobody"))
+    out.that(not wrong and all(seen.values()),
+             "a hero who has it but misses the number is told nothing", f"{seen} {wrong}")
+
+    out.that({(x.how, x.text) for x in lines(book.scenes["yard"]) if "knows" in x.how}
+             == {("if a hero knows draconic", "Is it them?"),
+                 ("if a hero knows giant", "Hide the axe."),
+                 ("if a hero knows dwarven", "Drink last.")},
+             "and a clue in another language says what it takes", "")
+
+    # -- refused --------------------------------------------------------------
+    def refused(tongue: Any, **more: Any) -> bool:
+        try:
+            yard([{"says": "x", "tongue": tongue, **more}], [])
+        except module.ModuleError:
+            return True
+        return False
+
+    good = {"language": "Giant", "means": "y"}
+    out.that(not refused(good) and all(map(refused, (
+                 {**good, "language": "common"}, {**good, "language": "gibberish"},
+                 {**good, "means": ""}, {"language": "giant"}, "giant", None)))
+             and refused(good, skill="perception") and refused(good, dc=12),
+             "a language nobody could lack, or no meaning, is refused", "")
 
 
 def an_ally_comes_when_called(out: Result) -> None:
@@ -202577,6 +202749,10 @@ DRIVERS = {
     "aid": (
         a_friend_who_helps_and_does_not_fight,
         "somebody who does not fight helps a hero to a second wind (#2017)",
+    ),
+    "languages": (
+        only_who_has_the_language_is_told,
+        "words in a language are told to a hero who has it (#2176)",
     ),
     "called_in": (
         an_ally_comes_when_called,

@@ -259,6 +259,9 @@ class Sheet:
     #: Which ability the player put the race's own +2 on. Empty is the
     #: dealer's pick. #1950.
     race_up: str = ""
+    #: The languages picked where a page leaves a choice, each as
+    #: `<where it is from>:<language>`. `speaks` is all of them. #2176.
+    languages: list[str] = field(default_factory=list)
     #: The abilities the player raised at levels 4 and 8, two for each. Empty is
     #: the dealer's pick. #1951.
     rises: list[str] = field(default_factory=list)
@@ -633,6 +636,14 @@ class Sheet:
         self.hp = 1
 
     @property
+    def speaks(self) -> tuple[str, ...]:
+        """Every language this hero speaks and reads. #2176."""
+        from combat_engine.chargen import languages
+
+        return languages.spoken(self.race, self.feats, self.theme, self.level,
+                                self.languages)
+
+    @property
     def before(self) -> Sheet:
         """This hero without the levels still to be chosen for, worn as they are now."""
         return replace(self, owed={}, **self.owed)
@@ -815,6 +826,7 @@ class Party:
             deal_theme,
             dealt_hand,
             feats_for,
+            languages,
             power_swap,
             scores_for,
             superiors_for,
@@ -1021,6 +1033,7 @@ class Party:
                 background=history, theme=theme, worships=god,
                 race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
+                languages=languages.deal(f"{seed}:{key}", race, taken, theme, level),
             ))
             if due := themes.lessons(theme, kept):
                 from combat_engine.story import maker

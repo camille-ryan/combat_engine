@@ -56,6 +56,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from combat_engine.chargen.languages import SPOKEN
 from combat_engine.dc import BANDS
 from combat_engine.engine.cast import DIFFICULT_LABELS, TERRAIN_WORDS
 from combat_engine.engine.skills import SKILLS
@@ -1110,6 +1111,17 @@ class Vignette:
 
 
 @dataclass(frozen=True)
+class Tongue:
+    """Words in a language, and what they mean to a hero who has it. #2176.
+
+    Without one, the player is told only that nobody knows the language.
+    """
+
+    language: str
+    means: str
+
+
+@dataclass(frozen=True)
 class Notice:
     """What a sharp-eyed character sees or hears just before a fight. #1928.
 
@@ -1127,6 +1139,9 @@ class Notice:
     #: What it is about, by the word a player would ask with, as
     #: `Learned.about` is. Empty is shown once and not kept. #1935.
     about: str = ""
+    #: What only a hero with the language makes out, of those who beat `dc`. With
+    #: one, `dc` may be 0, for words nobody can miss, and `says` may be empty.
+    tongue: Tongue | None = None
 
 
 @dataclass(frozen=True)
@@ -1145,6 +1160,8 @@ class Found:
     #: The room this lets the party into: a secret door. Until it is found the
     #: door there is not a way on, not even as the book's next step. #2167.
     opens: str = ""
+    #: What is written on it, where that is not in Common.
+    tongue: Tongue | None = None
 
 
 @dataclass(frozen=True)
@@ -2939,6 +2956,24 @@ def _as_timed(raw: Any, where: str, problems: list[str]) -> Timed | None:
     )
 
 
+def _as_tongue(raw: Any, where: str, problems: list[str]) -> Tongue | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) != {"language", "means"}:
+        problems.append(f"{where}: tongue is an object with 'language' and 'means'")
+        return None
+    language = str(raw["language"]).strip().lower()
+    means = str(raw["means"]).strip()
+    if language not in SPOKEN or language == "common":
+        problems.append(f"{where}: {raw['language']!r} is not a language somebody may "
+                        f"lack. Known: {', '.join(w for w in SPOKEN if w != 'common')}")
+        return None
+    if not means:
+        problems.append(f"{where}: tongue needs what the words mean")
+        return None
+    return Tongue(language, means)
+
+
 def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: must be an object with 'skill', 'dc' and "
@@ -2948,19 +2983,21 @@ def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
     says = str(raw.get("says", "")).strip()
     before = len(problems)
     dc = _stated_dc(raw, where, "it", problems)
-    if skill not in SKILLS:
+    tongue = _as_tongue(raw.get("tongue"), where, problems)
+    plain = tongue is not None and not dc and not skill
+    if skill not in SKILLS and not plain:
         problems.append(f"{where}: {skill!r} is not a skill. Known: "
                         f"{', '.join(sorted(SKILLS))}")
-    if not says:
+    if not says and tongue is None:
         problems.append(f"{where}: says nothing, so passing it is worth "
                         "nothing")
-    if not dc and len(problems) == before:
+    if not dc and not plain and len(problems) == before:
         problems.append(f"{where}: needs the page's 'dc'. Without a number "
                         "everybody sees it, and it belongs in 'sets'")
     if len(problems) > before:
         return None
     return Notice(skill=skill, dc=dc, says=says,
-                  about=str(raw.get("about", "")).strip())
+                  about=str(raw.get("about", "")).strip(), tongue=tongue)
 
 
 def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
@@ -2971,6 +3008,7 @@ def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
             for k in ("says", "about", "skill", "opens")}
     before = len(problems)
     dc = _stated_dc(raw, where, "it", problems)
+    tongue = _as_tongue(raw.get("tongue"), where, problems)
     for name in ("says", "about"):
         if not said[name]:
             problems.append(f"{where}: needs {name!r}")
@@ -2983,7 +3021,8 @@ def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
     if len(problems) > before:
         return None
     return Found(says=said["says"], about=said["about"],
-                 skill=said["skill"].lower(), dc=dc, opens=said["opens"])
+                 skill=said["skill"].lower(), dc=dc, opens=said["opens"],
+                 tongue=tongue)
 
 
 _AMBUSH = ("passive", "warns", "turns", "safe", "told")

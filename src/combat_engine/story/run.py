@@ -138,9 +138,11 @@ from .module import (
     Cost,
     Find,
     FoeSpec,
+    Found,
     Gift,
     Haul,
     Module,
+    Notice,
     Obstacle,
     Puzzle,
     Scene,
@@ -3189,7 +3191,13 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
                           seed=seed_for(campaign, scene, "notice"))
     totals: dict[tuple[int, str], int] = {}
     for notice in scene.notices:
+        if not notice.dc:
+            if notice.says:
+                step.say(notice.says, "scene")
+            _in_words(campaign, scene, step, notice)
+            continue
         saw = []
+        slots = []
         for slot, sheet in enumerate(campaign.party.sheets):
             if sheet.hp is not None and sheet.hp <= 0:
                 continue
@@ -3199,14 +3207,17 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
             step.noticing.append((*key, notice.dc, totals[key]))
             if totals[key] >= notice.dc:
                 saw.append(campaign.persona(slot).name or sheet.cls.title())
+                slots.append(slot)
         if saw:
             step.say(f"  {notice.skill.title()} DC {notice.dc}: "
                      f"{', '.join(saw)}", "roll",
                      f"  Noticed by {', '.join(saw)}:")
-            step.say(notice.says, "scene")
-            if notice.about:
+            if notice.says:
+                step.say(notice.says, "scene")
+            if notice.about and notice.says:
                 _put_on_record(campaign, scene, notice.about, notice.says,
                                told_by=tuple(saw))
+            _in_words(campaign, scene, step, notice, slots)
     if hidden is None:
         return
     # The roll a page asks for here is the one it prints the sentence for, so
@@ -4693,6 +4704,34 @@ def search(campaign: Campaign, scene: Scene, made: Step) -> None:
         made.say(item.says, "scene")
         _put_on_record(campaign, scene, item.about, item.says,
                        told_by=tuple(saw))
+        _in_words(campaign, scene, made, item)
+
+
+def _in_words(campaign: Campaign, scene: Scene, step: Step,
+              item: Notice | Found, slots: list[int] | None = None) -> None:
+    """Tell the player what the words mean, or that nobody knows them. #2176.
+
+    `slots` is who came near enough to try; without it, everybody who is up. What
+    they mean goes on record only once somebody has read it, so nobody the DM plays
+    knows it before.
+    """
+    if (tongue := item.tongue) is None:
+        return
+    who = [campaign.persona(slot).name or sheet.cls.title()
+           for slot, sheet in enumerate(campaign.party.sheets)
+           if (slots is None or slot in slots) and not (sheet.hp is not None and sheet.hp <= 0)
+           and tongue.language in sheet.speaks]
+    if who:
+        step.say(f"  {', '.join(who)} {'know' if len(who) > 1 else 'knows'} "
+                 f"{tongue.language.title()}:", "roll")
+        step.say(tongue.means, "scene")
+        told = tongue.means
+    else:
+        told = ("The words are in a language nobody in the party knows." if slots is None
+                else "Nobody who noticed knows the language.")
+        step.say(told, "scene")
+    if item.about:
+        _put_on_record(campaign, scene, item.about, told, told_by=tuple(who))
 
 
 def _unfound(campaign: Campaign, module: Module) -> set[tuple[str, str]]:

@@ -218,6 +218,13 @@ EXTRAS = (
                "throws": {"name": "the ballista", "says": "A bolt lands.", "burst": 1,
                           "attack": 7, "against": "reflex", "damage": "2d6",
                           "puts_out": "fire"}}]}),
+    Extra("combat", "Words that are not in Common. `says` is what everybody sees or hears, "
+          "and `means` only a hero who has the language is told. On a notice or a find. A "
+          "notice nobody can miss has no `skill` and no `dc`.",
+          {"notices": [{"says": "They hiss at each other.",
+                        "tongue": {"language": "draconic", "means": "Is it them?"}}],
+           "finds": [{"says": "Runes run round the bowl.", "about": "the runes",
+                      "tongue": {"language": "dwarven", "means": "Drink last."}}]}),
     Extra("combat", "A terrain power the page gives the room, by its ref.",
           {"features": [{"ref": "x2_10", "position": "north", "uses": 1}]}),
     Extra("combat", "Somebody fights on the party's side. `worth` says whether they take a "
