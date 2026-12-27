@@ -16,7 +16,8 @@ from functools import cache
 from typing import Any
 
 from combat_engine import chargen
-from combat_engine.chargen import themes
+from combat_engine.chargen import languages, themes
+from combat_engine.chargen.languages import SPOKEN
 from combat_engine.db import game, localisation
 from combat_engine.engine.components import Gear, Health, Skills
 from combat_engine.engine.dsl import REGISTRY, get
@@ -208,6 +209,11 @@ class _Asked:
             q.options.sort(key=lambda o: -max(
                 map(self._skilled, chargen.background_skills(o.ref)), default=0))
             return 0
+        if q.key == "language":
+            q.options.sort(key=lambda o: -SPOKEN.get(o.ref, 0))
+            others = {ref for at, ref in self.answers.items()
+                      if at != slot and at.startswith("language:")}
+            return next((i for i, o in enumerate(q.options) if o.ref not in others), 0)
         if q.key == "knack":
             return max(range(len(refs)), key=lambda i: self._skilled(refs[i]))
         if q.key == "opens":
@@ -553,6 +559,9 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         arm = chargen.PRINTED[ref]
         label, facts, more["shelf"] = (
             _title(arm.slug), hero_gear.facts(arm), arm.group.capitalize())
+    elif q.key == "language":
+        label = _tongue(ref, wire)
+        facts = f"{SPOKEN[ref]} kinds of foe up to level 10 speak it." if ref in SPOKEN else ""
     elif q.key in ("skill", "knack"):
         label = _title(ref)
     elif q.key == "background":
@@ -717,6 +726,7 @@ def _hero(sheet: Sheet, wire: Wire) -> tuple[dto.HeroSheetDTO, Gear]:
             ("Speed", speed(world, eid)),
         ],
         skills=[_title(s) for s in sorted(skills.trained if skills else ())],
+        speaks=[_tongue(word, wire) for word in sheet.speaks],
         holds=hero_gear.listed(held) if held else "",
         belt=hero_gear.listed(belt) if belt else "",
     ), gear
@@ -728,6 +738,11 @@ def _fork_title(ref: str, wire: Wire) -> str:
     return wire.power(ref) if wire.show_names else "A choice your class gives you"
 
 
+def _tongue(ref: str, wire: Wire) -> str:
+    """A language. A people's own goes by their name."""
+    return wire.power(ref) if ref in chargen.RACES else _title(ref)
+
+
 def _giver(q: maker.Question) -> str:
     return "theme" if themes.asks(q.kind) else "feat"
 
@@ -736,7 +751,7 @@ def _of_theme(made: dict[str, list[dto.HeroSlotDTO]],
               asked: dict[str, maker.Question]) -> dict[str, list[dto.HeroSlotDTO]]:
     """The choices a theme brings, taken off the lists a feat's and a class's are on. #2011."""
     own = {}
-    for key in ("opens", "skill"):
+    for key in ("opens", "skill", "language"):
         slots = made.get(key, [])
         own[key] = [s for s in slots if _giver(asked[s.id]) == "theme"]
         made[key] = [s for s in slots if s not in own[key]]
@@ -752,9 +767,12 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Quest
         q = asked[slot.id]
         same = (key if key == "rise" else (q.kind, q.level) if key == "power" else
                 (q.key, q.kind) if q.key in ("known", "fork") else
-                (key, q.kind) if key == "skill" else slot.id)
+                (key, q.kind) if key in ("skill", "language") else slot.id)
         if out and same == last:
             out[-1].slots.append(slot)
+            if key == "language":
+                best = [o.ref for o in out[-1].slots[0].options]
+                out[-1].suggested = best[:len(out[-1].slots)]
             continue
         last = same
         note = ""
@@ -780,6 +798,13 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Quest
             title = "Two abilities go up by 1"
         elif key == "skill" and q.kind in hero_gear.feat_gates():
             title = f"{wire.power(q.kind)}: a skill to be trained in"
+        elif key == "language":
+            many = sum(asked[s.id].kind == q.kind for s in slots)
+            title = "Languages you also speak" if many > 1 else "A language you also speak"
+            by = ("Your ancestry" if q.kind == "born" else
+                  wire.power(q.kind) if wire.show_names else f"Your {_giver(q)}")
+            note = (f"{by} gives {'them' if many > 1 else 'it'}. Some notes and shouts "
+                    "make sense only to somebody who speaks the language.")
         elif key == "skill" and not q.kind:
             title = "Skills you are trained in"
         out.append(dto.HeroGroupDTO(
@@ -940,12 +965,22 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     if not chosen:
         # The picture has to show somebody. The words and numbers wait. #1950.
         bare = replace(sheet, race=chargen.NO_RACE)
-        hero = _hero(bare, wire)[0].model_copy(update={"mini": hero.mini})
+        hero = _hero(bare, wire)[0].model_copy(update={"mini": hero.mini, "speaks": []})
     # Only what is picked or given: a suggestion is not a training yet.
     unpicked = {q.options[took].ref for slot, q, took, _ in asked.slots
                 if q.key == "skill" and slot not in settled}
     hero.skills = [_title(s) for s in sorted(sheet.skills) if s not in unpicked]
     hero.unpicked = len(unpicked)
+    if chosen:
+        # A feat or theme only suggested gives nothing yet.
+        sure = set(settled.values())
+        spoken = languages.given(sheet.race, sure & set(sheet.feats),
+                                 sheet.theme if sheet.theme in sure else "", level)[0]
+        asks = [slot for slot, q, _, _ in asked.slots
+                if q.key == "language" and (q.kind == "born" or q.kind in sure)]
+        spoken += [settled[slot] for slot in asks if slot in settled]
+        hero.speaks = [_tongue(word, wire) for word in dict.fromkeys(spoken)]
+        hero.unspoken = sum(slot not in settled for slot in asks)
     trained = {s.lower() for s in sheet.skills}
 
     questions = {slot: q for slot, q, _, _ in asked.slots}
@@ -956,7 +991,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     locked = [p for p in offered if not hero_gear.in_play(p, gear)]
     made: dict[str, list[dto.HeroSlotDTO]] = {}
     for slot, q, took, first in asked.slots:
-        if q.key in ("boost", "trait", "borrow") and not chosen:
+        if (q.key in ("boost", "trait", "borrow") or q.kind == "born") and not chosen:
             continue
         # Beside the two it is about.
         made.setdefault("known" if q.key == "ready" else q.key, []).append(dto.HeroSlotDTO(
@@ -971,6 +1006,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         ))
     _feat_arms(made, fixer, sheet, gear, wire, questions, settled)
     own = _of_theme(made, questions)
+    tongues = made.pop("language", [])
     steps = []
     for key, title, keys in STEPS:
         slots = [s for k in keys for s in made.get(k, ())]
@@ -982,6 +1018,10 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             groups=_groups(key, slots, questions, wire)))
         if key == "feat":
             steps[-1].groups += _groups("opens", made.get("opens", []), questions, wire)
+        if key in ("race", "feat"):
+            steps[-1].groups += _groups("language", [
+                s for s in tongues if (questions[s.id].kind == "born") == (key == "race")],
+                questions, wire)
         if key == "theme":
             for kind, more in own.items():
                 steps[-1].groups += _groups(kind, more, questions, wire)
@@ -1011,8 +1051,8 @@ LEVEL_STEPS = (
     ("rise", "Abilities", ("rise",)),
     ("fork", "Class", ("fork",)),
     ("power", "Powers", ("known", "power")),
-    ("feat", "Feats", ("feat", "opens", "skill")),
-    ("theme", "Theme", ("opens", "skill")),
+    ("feat", "Feats", ("feat", "opens", "skill", "language")),
+    ("theme", "Theme", ("opens", "skill", "language")),
     ("swap", "Trade", ("out", "in")),
 )
 
@@ -1071,7 +1111,7 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
     gains = [dto.GainDTO(
         what={"rise": "Goes up by 1", "power": "You learn", "feat": "Your new feat",
               "opens": f"Your {_giver(q)} gives you", "skill": f"Your {_giver(q)} trains you in",
-              "fork": "Your class gives you",
+              "fork": "Your class gives you", "language": "You also speak",
               "known": "You learn", "ready": "Ready for a fight"}[q.key],
         name=_said(slot, picked[slot], wire), guess=slot not in standing)
         for slot, q, _, _ in asked.slots if q.key not in ("out", "in")]

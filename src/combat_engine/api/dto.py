@@ -749,6 +749,9 @@ class HeroSheetDTO(BaseModel):
     #: Trained in for certain. `unpicked` more are the player's to choose.
     skills: list[str] = Field(default_factory=list)
     unpicked: int = 0
+    #: Every language for certain. `unspoken` more are the player's to choose. #2176.
+    speaks: list[str] = Field(default_factory=list)
+    unspoken: int = 0
     holds: str = ""
     belt: str = ""
 

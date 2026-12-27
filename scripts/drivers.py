@@ -165072,6 +165072,61 @@ def the_page_is_told_of_doors(out: Result) -> None:
              f"{now.doors} {cannot}")
 
 
+def the_hero_page_asks_for_languages(out: Result) -> None:
+    """Each free language is asked for where it comes from, and the sheet says what is
+    spoken for certain. #2176."""
+    from combat_engine import chargen
+    from combat_engine.api import hero
+    from combat_engine.chargen import languages
+    from combat_engine.db import localisation
+
+    def seen(level: int = 1, **more: str) -> tuple[Any, list[tuple[str, Any]]]:
+        answers = {"class:0": "wizard"} | {k.replace("__", ":"): v for k, v in more.items()}
+        made = hero.draft(level, 3, "", answers)
+        return made, [(s.key, g) for s in made.steps for g in s.groups
+                      if g.slots[0].id.startswith("language:")]
+
+    guessed = next(c for c in chargen.CLASSES if languages.given(
+        hero._run(1, 3, hero.Party(), {"class:0": c})[0].race, (), "", 1)[1])
+    bare, none = seen(class__0=guessed)
+    out.that(none == [] and bare.hero.speaks == [] and bare.hero.unspoken == 0,
+             "nobody is asked before there is an ancestry", str(bare.hero.speaks))
+    made, asked = seen(race__0="r35")
+    best = sorted(languages.STARTS, key=lambda w: -languages.SPOKEN[w])
+    out.that([(k, len(g.slots)) for k, g in asked] == [("race", 2)]
+             and asked[0][1].suggested == best[:2]
+             and [o.ref for o in asked[0][1].slots[0].options] == best,
+             "an ancestry's two are one list on its own step, what most foes speak first",
+             str([(k, g.suggested) for k, g in asked]))
+    out.that((made.hero.speaks, made.hero.unspoken) == (["Common"], 2),
+             "a suggestion isn't spoken yet", f"{made.hero.speaks} {made.hero.unspoken}")
+    made, asked = seen(race__0="r35", language__born__0="giant")
+    out.that((made.hero.speaks, made.hero.unspoken) == (["Common", "Giant"], 1)
+             and "giant" not in [o.ref for o in asked[0][1].slots[1].options]
+             and len(set(asked[0][1].suggested)) == 2,
+             "a picked one is, and is not offered twice", f"{made.hero} {asked[0][1].suggested}")
+    where = {}
+    for ref, slot in (("f150", "feat__0"), ("x7_854", "theme__0")):
+        made, asked = seen(race__0="r2", **{slot: ref})
+        where[ref] = ([(k, len(g.slots), g.suggested[0]) for k, g in asked], made.hero.unspoken)
+    out.that(where == {"f150": ([("feat", 3, "draconic")], 3),
+                       "x7_854": ([("theme", 1, "draconic")], 1)},
+             "a feat's are on the feats and a theme's on the theme", str(where))
+    _, asked = seen(race__0="r1", theme__0="x7_854")
+    out.that([o.ref for o in asked[-1][1].slots[0].options] == ["elven", "dwarven"],
+             "a short list has the one most foes speak first too", str(asked[-1][1].slots[0]))
+    made, _ = seen(race__0="r2", theme__0="x7_944")
+    out.that(made.hero.speaks == ["Common", "Dwarven", "Primordial"],
+             "one that comes with a theme is on the sheet", str(made.hero.speaks))
+    made, _ = seen(race__0="r2", language__born__0="giant")
+    out.that(made.undone == ["Giant"] and "Giant" not in made.hero.speaks,
+             "one picked for another ancestry goes, and the page says so", str(made.undone))
+    want = (localisation().get("r51") or {}).get("name", "r51")
+    made, _ = seen(race__0="r51")
+    out.that(made.hero.speaks == ["Common", want], "a people's own language has their name",
+             str(made.hero.speaks))
+
+
 def an_option_names_what_it_is_used_on(out: Result) -> None:
     """The page lights and clicks what the board has. What nobody found is not told. #2298."""
     from combat_engine.api import render
@@ -207504,6 +207559,10 @@ DRIVERS = {
     "map_told": (
         the_page_is_told_a_fights_own_map,
         "the page is told what grows and lies on a fight's own map, once (#2297)",
+    ),
+    "tongues_asked": (
+        the_hero_page_asks_for_languages,
+        "the hero page asks for each free language where it comes from (#2176)",
     ),
     "door_told": (
         the_page_is_told_of_doors,

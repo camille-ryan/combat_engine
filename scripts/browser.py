@@ -301,6 +301,7 @@ def main() -> int:
         _check_party(page, check, problems)
 
         _check_hero(server.base, browser, check)
+        _check_languages(server.base, browser, check)
 
         _check_swing_doors(browser, check)
         _check_inn(server.base, browser, check)
@@ -2971,6 +2972,37 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
             other.close()
         check.that(said > 50 and not bad, f"every step still works with {why},"
                    " and prints none of the books' words", f"{said} cards; {bad[:3]}")
+
+
+def _check_languages(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """Two languages to pick on the Ancestry step, and the sheet beside it says so. #2176."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    page.goto(f"{base}/hero.html?seed=3")
+    page.wait_for_selector(".pick", timeout=30000)
+    ready()
+    page.locator(".pick[data-ref=fighter]").first.click()
+    ready()
+    early = page.locator("#hero-speaks").inner_text()
+    page.locator("#steps button", has_text="Ancestry").click()
+    page.locator(".pick[data-ref=r35]").first.click()
+    ready()
+    group = page.locator(".hero-group", has_text="Languages you also speak")
+    said = page.locator("#hero-speaks").inner_text()
+    check.that(early == "" and group.count() == 1 and said == "Speaks: Common, and 2 more to pick",
+               "the hero page asks for an ancestry's two languages", f"{early!r} {said!r}")
+    for ref in ("giant", "dwarven"):
+        group.locator(f".pick[data-ref={ref}]").click()
+        ready()
+    check.that(_became(page, lambda: page.locator("#hero-speaks").inner_text()
+                       == "Speaks: Common, Giant, Dwarven")
+               and group.locator(".pick[aria-pressed=true]").count() == 2,
+               "and the sheet lists the two that were picked",
+               page.locator("#hero-speaks").inner_text())
+    page.close()
 
 
 def _check_party(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN001
