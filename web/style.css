@@ -1588,8 +1588,35 @@ main {
   border-radius: 5px;
   cursor: pointer;
 }
+.aim-hint {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  max-width: calc(100% - 14rem);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.6rem;
+  background: rgba(20, 22, 27, 0.85);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  /* The squares under the words can still be clicked. */
+  pointer-events: none;
+}
+.aim-hint button {
+  flex: none;
+  padding: 0.2rem 0.5rem;
+  color: var(--ink);
+  background: #33415a;
+  border: 1px solid #5f7bab;
+  border-radius: 5px;
+  cursor: pointer;
+  pointer-events: auto;
+}
 /* `display` above and on `.board-wrap` would beat the browser's own `[hidden]`. */
 .table-stage[hidden],
+.aim-hint[hidden],
 .board-wrap[hidden] {
   display: none;
 }

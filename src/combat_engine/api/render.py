@@ -182,6 +182,9 @@ def board(session: Session) -> dto.BoardDTO:
              if (x, y) not in world.grid.blocking]
     stand = {zone.label: session.props[zone.label] for _eid, zone in world.each(Zone)
              if zone.label in session.props}
+    # The land is told as things, once, though its brush is a zone of the board as well.
+    land = {(ground.what, frozenset(session.plan.at(letter)))
+            for letter, ground in session.plan.ground} if session.plan else set()
     return dto.BoardDTO(
         width=world.grid.width,
         height=world.grid.height,
@@ -226,13 +229,16 @@ def board(session: Session) -> dto.BoardDTO:
                 if zone.label in stand else [],
             )
             for eid, zone in world.each(Zone)
+            if (zone.label, frozenset(zone.squares)) not in land
         ] + [
             dto.ZoneDTO(id=f"place_{n}", owner=None, squares=sorted(squares),
                         label=what, does=how, made_of="task")
             for n, (who, when, what, how, squares) in enumerate(session.places)
             if (who, when) == (session.current, world.round)
         ],
-        things=_things(session),
+        things=_things(session) + _land(session),
+        floors=[dto.FloorDTO(of=word, squares=sorted(squares))
+                for word, squares in (session.plan.floors if session.plan else ())],
         water=dangers.water(swim_dc(world)) if _wet(world) else "",
     )
 
@@ -278,6 +284,65 @@ def _noticed(world, trap) -> bool:  # noqa: ANN001
     )
 
 
+def _land(session: Session) -> list[dto.ThingDTO]:
+    """What a scene's own map has on it, each patch by itself. #2297."""
+    plan, out = session.plan, []
+    if plan is None:
+        return []
+    for letter, ground in plan.ground:
+        says = {"solid": "Nobody can walk or shoot through it.",
+                "rough": "Slow going: each square of it costs two."}.get(ground.kind, "")
+        if ground.cover:
+            says += " Whoever is in it is harder to hit" + (
+                ", and so is anybody they attack from there." if ground.cover == "both" else ".")
+        if ground.dim:
+            says += " Good to hide in."
+        left = set(plan.at(letter))
+        while left:
+            patch, edge = set(), {min(left)}
+            while edge:
+                patch |= edge
+                edge = {sq for sq in left - patch if any(
+                    abs(sq[0] - x) + abs(sq[1] - y) == 1 for x, y in edge)}
+            left -= patch
+            out.append(dto.ThingDTO(
+                id=f"land_{letter}{min(patch)[0]}_{min(patch)[1]}", kind="scenery", land=True,
+                squares=sorted(patch), label=ground.what, does=says.strip()))
+    return out
+
+
+def _is_land(session: Session, label: str) -> bool:
+    return session.plan is not None and any(g.what == label for _, g in session.plan.ground)
+
+
+def _seen_trap(world, eid: int, trap, fired: set[int]) -> bool:  # noqa: ANN001
+    return trap.sprung or eid in fired or _noticed(world, trap)
+
+
+def _aimed_at(session: Session, action: Action) -> list[str]:
+    """Who or what an option is used on, by the ids the board sends them under.
+
+    Looking about is used on nothing: its targets are what is hidden, and are not told.
+    """
+    from combat_engine.engine.components import Trap
+
+    world, wire = session.world, session.wire
+    if action.kind == "search":
+        return []
+    out = []
+    for eid in action.targets:
+        if known := wire.id(eid):
+            out.append(known)
+        elif world.get(eid, Zone) is not None:
+            out.append(wire.zone(eid))
+        elif (trap := world.get(eid, Trap)) is None or _seen_trap(
+            world, eid, trap,
+            {ev.trap for ev in world.bus.log if isinstance(ev, TrapSprung)},
+        ):
+            out.append(wire.thing(eid))
+    return out
+
+
 def _things(session: Session) -> list[dto.ThingDTO]:
     """Traps, scenery and conjurations -- the board's non-creatures.
 
@@ -296,7 +361,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
     # One that attacks every round is never `sprung`, and its first shot gives it away.
     fired = {ev.trap for ev in world.bus.log if isinstance(ev, TrapSprung)}
     for eid, trap in world.each(Trap):
-        if not (trap.sprung or eid in fired or _noticed(world, trap)):
+        if not _seen_trap(world, eid, trap, fired):
             continue
         pos = world.get(eid, Position)
         awake = world.get(eid, Initiative) is not None
@@ -588,7 +653,7 @@ def _threat(session: Session, eid: int) -> float:
 
 
 def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
-    world, wire = session.world, session.wire
+    world = session.world
     actor = session.current
     p = get(action.ref) if action.ref else None
 
@@ -616,7 +681,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         kind=action.kind,
         label=_option_label(session, action, p, actor),
         cost=action.cost.value,
-        targets=[wire.id(t) or str(t) for t in action.targets],
+        targets=_aimed_at(session, action),
         dest=action.dest,
         origin=action.origin,
         weapon=_weapon_word(session, actor, action.weapon) if action.weapon and actor else "",
@@ -1942,7 +2007,8 @@ def narrate_span(session: Session, events: list[Event],
             elif f"{who}: {what} ends" not in lines:
                 lines.append(f"{who} saves")
         # An aura goes where its owner goes: how many squares it has says nothing.
-        elif kind == "ZoneCreated" and d["label"] not in session.dangers and not (
+        elif kind == "ZoneCreated" and not _is_land(session, d["label"]) and (
+                d["label"] not in session.dangers) and not (
                 (zone := session.world.get(d["zone"], Zone)) is not None and zone.aura):
             lines.append(f"{wire.power(d['label'])} covers {_squares(d['squares'])}")
         elif kind == "MoveEnd":

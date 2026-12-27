@@ -55,6 +55,8 @@ class ThingDTO(BaseModel):
     kind: str
     squares: list[Square]
     label: str
+    #: It is part of the land, off the scene's own map: rocks, brush, a grave. #2297.
+    land: bool = False
     #: Trap only: it has fired and not reset. A sprung trap is still drawn --
     #: the flag never clears and a landmark is worth seeing.
     sprung: bool = False
@@ -74,6 +76,11 @@ class DoorDTO(BaseModel):
     barred: bool = False
 
 
+class FloorDTO(BaseModel):
+    of: str
+    squares: list[Square]
+
+
 class BoardDTO(BaseModel):
     width: int
     height: int
@@ -82,6 +89,8 @@ class BoardDTO(BaseModel):
     doorways: list[list[Square]] = Field(default_factory=list)
     #: Doors that open and shut. A broken one is gone. #2300.
     doors: list[DoorDTO] = Field(default_factory=list)
+    #: What is underfoot on a scene's own map, square by square. Only for the picture. #2297.
+    floors: list[FloorDTO] = Field(default_factory=list)
     difficult: list[Square]
     obscuring: list[Square] = Field(default_factory=list)
     zones: list[ZoneDTO]
@@ -278,6 +287,7 @@ class OptionDTO(BaseModel):
     kind: str
     label: str
     cost: str
+    #: Creatures, things and zones, by the ids the board has for them.
     targets: list[str] = Field(default_factory=list)
     #: Where a move, run or shift ends up. It was only ever in the label
     #: ("move to (3, 4)") and at `path[-1]`, so anything wanting to match a

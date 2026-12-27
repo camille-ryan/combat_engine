@@ -308,6 +308,7 @@ class Seat:
             self.fight.props = {
                 d.name: (model, partial(dangers.stands, d)) for d in scene.dangers
                 if (model := dangers.prop(d.name))}
+            self.fight.plan = scene.map
             self.fight.bars = dangers.gate(scene.bars, scene.obstacles) if scene.bars else ""
             self.fight.ways_out = partial(
                 _ways_out, self.fight, scene, party, campaign.party.sheets)
