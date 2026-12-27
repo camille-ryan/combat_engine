@@ -431,7 +431,7 @@ function choices(group) {
       }
       if (!abc && shelfOf(o) > part && !group.suggested.includes(o.ref)) {
         part = shelfOf(o);
-        list.append(div("picks-rest", o.asks ? NO_FEAT : group.ranked ? PARTS[part] : "These ask for something this hero is not:"));
+        list.append(div("picks-rest", o.asks ? NO_FEAT : id.startsWith("feat:") && part > 1 ? "You can't take these yet:" : group.ranked ? PARTS[part] : "These ask for something this hero is not:"));
       }
       list.append(card(group, o));
     }
@@ -599,6 +599,7 @@ function drawHero() {
   const warn = emptied($("warnings"));
   for (const line of state.draft.warnings) warn.append(div("warning", line));
   $("hero-skills").textContent = certain("Trained in", hero.skills, hero.unpicked);
+  $("hero-god").textContent = hero.god ? `Follows ${hero.god}` : "";
   $("hero-speaks").textContent = certain("Speaks", hero.speaks, hero.unspoken);
 }
 

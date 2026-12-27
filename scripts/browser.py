@@ -304,6 +304,7 @@ def main() -> int:
 
         _check_hero(server.base, browser, check)
         _check_languages(server.base, browser, check)
+        _check_god(server.base, browser, check)
         _check_full_bars(server.base, browser, check)
 
         _check_swing_doors(browser, check)
@@ -3128,7 +3129,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that(not wrong, "the hero page raised no error", str(wrong[:2]))
     page.close()
 
-    ref_word = re.compile(r"^(?:(?:[ifpr]|x[67]_)\d+\w*|No theme)$")
+    ref_word = re.compile(r"^(?:(?:[ifpr]|x[167]_)\d+\w*|No theme|No god)$")
     for why, server in (("no names on the machine", Server(localised=False)),
                         ("names switched off", Server(names=False))):
         with server as bare:
@@ -3140,10 +3141,10 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                 other.locator("#steps button").nth(i).click()
                 said += other.locator(".pick, .score").count()
                 bad += other.locator(".pick-text").all_inner_texts()
-                if i in (3, 4, 8, 9):
+                if i in (3, 4, 5, 9, 10):
                     said_line = other.locator(".small-line").all_inner_texts()
                     bad += [t for t in said_line if len(t) > 120]
-                if i in (2, 3, 4, 8, 9):
+                if i in (2, 3, 4, 5, 9, 10):
                     bad += [t for t in other.locator(
                                 ".small-name, .band" if i == 3  # a skill is the game's own word
                                 else ".pick-head, .small-name, .band").all_inner_texts()
@@ -3151,6 +3152,65 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
             other.close()
         check.that(said > 50 and not bad, f"every step still works with {why},"
                    " and prints none of the books' words", f"{said} cards; {bad[:3]}")
+
+
+def _check_god(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A feat shut for want of a god says so, and a press follows one and takes it. #2345."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    def step(title: str) -> None:
+        page.locator("#steps button", has_text=title).first.click()
+
+    def find(ref: str) -> None:
+        """Bring one card of a long list up, whole, in the panel."""
+        page.locator(".picks .more").last.click()
+        card = page.locator(f".pick[data-ref={ref}]")
+        card.scroll_into_view_if_needed()
+        card.click(force=True)
+        page.wait_for_selector(f"#detail-card [data-ref={ref}]")
+
+    page.goto(f"{base}/hero.html?seed=3")
+    page.wait_for_selector(".pick", timeout=30000)
+    ready()
+    page.locator(".pick[data-ref=cleric]").first.click()
+    ready()
+    step("Feats")
+    find("f1461")
+    said = page.locator("#detail-card .pick-why").inner_text()
+    ways = page.locator("#detail-card .fix").all_inner_texts()
+    check.that("skill domain" in said and len(ways) > 1
+               and all(w.startswith("Follow ") for w in ways)
+               and page.locator("#detail-pick").is_disabled()
+               and page.locator("#hero-god").inner_text() == "",
+               "a feat that needs another god says which kind, and offers some",
+               f"{said} {ways}")
+    page.locator("#detail-card .fix").first.click()
+    ready()
+    god = ways[0].removeprefix("Follow ")
+    check.that(_became(page, lambda: page.locator("#hero-god").inner_text() == f"Follows {god}")
+               and page.locator(".pick[data-ref=f1461][aria-pressed=true]").count() == 1,
+               "one press follows the god and takes the feat, and the sheet names the god",
+               page.locator("#hero-god").inner_text())
+    step("God")
+    shelves = page.locator(".shelves .chip").all_inner_texts()
+    on = page.locator(".pick[aria-pressed=true]").all_inner_texts()
+    check.that({"Good", "Unaligned", "Evil"} <= set(shelves) and len(on) == 1 and god in on[0]
+               and "Skill" in on[0] and page.locator("input[type=search]").count() == 1,
+               "the gods can be searched, are sorted by alignment, and show their domains",
+               f"{shelves} {on}")
+    page.locator(".pick[data-ref=x1_1]").click()
+    ready()
+    check.that(_became(page, lambda: page.locator("#undone").is_visible())
+               and not page.locator("#hero-god").inner_text().endswith(god),
+               "another god lets go of the feat, and the page says so",
+               page.locator("#undone").inner_text())
+    check.that(not wrong, "picking a god raised no error", str(wrong[:2]))
+    page.close()
 
 
 def _check_languages(base: str, browser, check: Checks) -> None:  # noqa: ANN001

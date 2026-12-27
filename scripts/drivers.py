@@ -166543,6 +166543,89 @@ def a_card_shows_the_powers_it_gives(out: Result) -> None:
              "a build shows the power that only it has", str(shown))
 
 
+def the_player_picks_a_god(out: Result) -> None:
+    """A hero's god is asked for, opens the feats that name it, and is kept. #2345."""
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.api import hero
+    from combat_engine.api.wire import Wire, names_enabled
+    from combat_engine.story import maker
+
+    wire = Wire(show_names=names_enabled())
+
+    def seen(**said: str) -> tuple[Any, dict[str, list[Any]]]:
+        made = hero.draft(1, 3, "", {f"{k}:0": v for k, v in said.items()})
+        return made, {s.key: [o for g in s.groups for slot in g.slots for o in slot.options]
+                      for s in made.steps}
+
+    made, lists = seen(**{"class": "cleric"})
+    keys = [s.key for s in made.steps]
+    out.that(keys.index("god") < min(keys.index("power"), keys.index("feat"))
+             and {o.ref for o in lists["god"]} == set(chargen._all_deities())
+             and made.hero.god == "",
+             "a cleric is asked before powers and feats, from every god, and must follow one",
+             f"{keys} {len(lists['god'])} {made.hero.god}")
+    none = {}
+    for cls, chassis in (("fighter", ""), ("paladin", "cavalier"), ("paladin", "original")):
+        made, lists = seen(**{"class": cls} | ({"chassis": chassis} if chassis else {}))
+        god = next(s for s in made.steps if s.key == "god").groups[0]
+        none[cls, chassis] = (lists["god"][0].ref == maker.NONE,
+                              god.suggested == [maker.NONE])
+    out.that(none == {("fighter", ""): (True, True), ("paladin", "cavalier"): (True, True),
+                      ("paladin", "original"): (False, False)},
+             "whoever needs no god may have none, and that is suggested", str(none))
+
+    # Read off the gods' own rows, not off the gate.
+    skilled = [g for g in chargen._all_deities() if "skill" in chargen.domains_of(g)]
+    others = [g for g in chargen._all_deities() if g not in skilled][:8]
+    opened = {}
+    for god in (*skilled, *others):
+        made, lists = seen(**{"class": "cleric", "god": god})
+        opened[god] = next((not o.closed for o in lists["feat"] if o.ref == "f1461"), None)
+        if made.hero.god != wire.power(god):
+            opened[god] = made.hero.god
+    out.that(len(skilled) >= 8 and opened == {g: g in skilled for g in opened},
+             f"f1461 is open to the {len(skilled)} gods of its domain and shut to others",
+             str({g: v for g, v in opened.items() if v != (g in skilled)}))
+
+    made, lists = seen(**{"class": "cleric", "god": others[0]})
+    shut = [o for o in lists["feat"] if o.closed and o.fixes]
+    wrong = {}
+    for card in shut[::12]:
+        for fix in card.fixes:
+            made, after = seen(**{"class": "cleric", "god": fix.answers["god:0"]})
+            if next(o for o in after["feat"] if o.ref == card.ref).closed:
+                wrong[card.ref] = fix.label
+    out.that(len(shut) > 100 and all("god" in o.why or "follow" in o.why for o in shut)
+             and not wrong, "a feat shut by the god says so, and each god it offers opens it",
+             f"{len(shut)} {wrong}")
+    told = next(o for o in shut if o.ref == "f1461")
+    out.that("skill domain" in told.why and 1 < len(told.fixes) <= hero.FEW_GODS,
+             "by its domain, with a few of the gods", f"{told.why} {len(told.fixes)}")
+
+    made, _ = seen(**{"class": "cleric", "god": skilled[0], "feat": "f1461"})
+    kept = made.answers.get("feat:0")
+    made, _ = seen(**{"class": "cleric", "god": others[0], "feat": "f1461"})
+    out.that(kept == "f1461" and "feat:0" not in made.answers
+             and made.undone == [wire.power("f1461")],
+             "a change of god drops the feat, and says which", f"{kept} {made.undone}")
+
+    ways = {chargen.alignment_of(chargen.deal_deity(Random(n))) for n in range(600)}
+    out.that(ways == {"good", "lawful good", "unaligned"}, "no dealt hero follows an evil god",
+             str(ways))
+    evil = next(g for g in chargen._all_deities() if chargen.alignment_of(g) == "evil")
+    for god in (skilled[0], others[0], evil):
+        sheet = hero._run(1, 3, hero.Party(), {"class:0": "cleric", "god:0": god})[0]
+        up = hero.level_draft(sheet, "Wren", 3, {})
+        card = next(o for s in up.steps if s.key == "feat" for g in s.groups
+                    for slot in g.slots for o in slot.options if o.ref == "f1461")
+        out.that(sheet.character.worships == god == hero.grown(sheet, 3, {})[0].worships
+                 and up.hero.god == wire.power(god) and card.closed == (god not in skilled),
+                 "a god stays through a new level, and its feats are open there",
+                 f"{god} {sheet.worships} {up.hero.god} {card.closed}")
+
+
 def the_hero_page_asks_for_languages(out: Result) -> None:
     """Each free language is asked for where it comes from, and the sheet says what is
     spoken for certain. #2176."""
@@ -209099,6 +209182,10 @@ DRIVERS = {
     "feat_cards": (
         a_card_shows_the_powers_it_gives,
         "a feat's or a build's card shows each power it gives, in full (#2346)",
+    ),
+    "god_asked": (
+        the_player_picks_a_god,
+        "a hero's god is asked for, opens the feats that name it, and is kept (#2345)",
     ),
     "tongues_asked": (
         the_hero_page_asks_for_languages,

@@ -5713,21 +5713,31 @@ def deal_second_race(rng: Random, race: str, cls: str, build: Build) -> tuple[st
 def deal_deity(rng: Random, cls: str = "") -> str:
     """Pick a deity for a character that names none. `#454`.
 
-    Uniform over the 134, which is the honest default: **which** god a
+    Uniform over every god who isn't evil (#2345): a paladin's or an invoker's
+    page wants an alignment that matches, and nothing here says a dealt hero is
+    evil. A player may still pick one who is. **Which** god a
     character follows is campaign flavour, and Camille's ruling put that
     half in campaign data -- *"Deities are campaign specific and should go
     in the graphrag for a campaign."* What the mechanics need is only that
     a character **has** one, so 194 worship prerequisites become answerable
     either way.
 
-    `cls` is taken and deliberately unused: a class's own page restricts
-    which gods suit it, and that restriction is campaign-and-flavour rather
-    than mechanical. Named in the signature so the one place to add it
+    `cls` is taken and deliberately unused: no class's page narrows the
+    gods any further. Named in the signature so the one place to add it
     later is obvious, and said here so the next reader does not take its
     absence for an oversight.
     """
-    pool = _all_deities()
-    return rng.choice(list(pool)) if pool else ""
+    pool = [g for g in _all_deities() if "evil" not in alignment_of(g)]
+    return rng.choice(pool) if pool else ""
+
+
+@cache
+def alignment_of(deity: str) -> str:
+    """`good`, `lawful good`, `unaligned`, `evil` or `chaotic evil`. #2345."""
+    from combat_engine.db import game
+
+    row = game().execute("SELECT alignment FROM deity WHERE ref = ?", (deity,)).fetchone()
+    return str(row["alignment"] or "") if row is not None else ""
 
 
 #: Deal a background, like `DEAL_DEITY`. Separate so the two can be

@@ -768,6 +768,8 @@ class HeroSheetDTO(BaseModel):
     #: Every language for certain. `unspoken` more are the player's to choose. #2176.
     speaks: list[str] = Field(default_factory=list)
     unspoken: int = 0
+    #: The god they follow, once it is picked. #2345.
+    god: str = ""
     holds: str = ""
     belt: str = ""
 
