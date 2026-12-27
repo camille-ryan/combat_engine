@@ -2044,6 +2044,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     page.unroute(working)
     _open_story(page, page.url.split("/story.html")[0])
     _check_names(page, check)
+    _check_hint(page, check)
     _open_story(page, page.url.split("/story.html")[0])
     _check_own_fight(page, check)
     _check_gate(page, check)
@@ -3222,6 +3223,45 @@ def _check_god(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                page.locator("#undone").inner_text())
     check.that(not wrong, "picking a god raised no error", str(wrong[:2]))
     page.close()
+
+
+def _check_hint(page, check: Checks) -> None:  # noqa: ANN001
+    """In a challenge played by typing, a button asks what could help. #2363.
+
+    Put in on the way to the page: with no model a challenge is played from buttons.
+    """
+    from combat_engine.story.heard import asks_hint
+
+    where, says = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/say$")
+    kind, sent = ["roleplay"], []
+
+    def answer(route) -> None:  # noqa: ANN001
+        now = route.fetch().json()
+        route.fulfill(json={**now, "scene_kind": kind[0], "over": False, "working": False,
+                            "asking": {"kind": "say", "prompt": "", "options": []}})
+
+    def heard(route) -> None:  # noqa: ANN001
+        sent.append(route.request.post_data_json)
+        route.abort()
+
+    ask, box = page.locator("#hint"), page.locator("#asking")
+    page.route(where, answer)
+    page.route(says, heard)
+    page.reload()
+    talk = _became(page, box.is_visible, 20000) and ask.is_hidden()
+    kind[0] = "skill_challenge"
+    page.reload()
+    there = _became(page, ask.is_visible, 20000)
+    page.fill("#speech", "Half a thought")
+    if there:
+        ask.click()
+    _became(page, lambda: bool(sent), 5000)
+    page.unroute(says)
+    page.unroute(where)
+    check.that(talk and there and len(sent) == 1 and asks_hint(sent[0].get("line") or "")
+               and page.input_value("#speech") == "Half a thought",
+               "in a challenge, and nowhere else, a button asks what could help",
+               f"{talk} {there} {sent}")
 
 
 def _check_names(page, check: Checks) -> None:  # noqa: ANN001

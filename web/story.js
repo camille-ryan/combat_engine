@@ -588,6 +588,8 @@ function draw(st) {
   $("moment").textContent = `This is a moment for ${theirs.join(" and ")}. Speak first, or let them go on.`;
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || st.asking.kind !== "say";
+  // Said anywhere else, it goes to the people who are there. #2363.
+  $("hint").hidden = !typing || st.asking.kind !== "say" || st.scene_kind !== "skill_challenge";
   $("give-up").hidden = $("tries").hidden = !puzzle;
   $("tries").textContent = `You get ${st.tries} tries, and a wrong one may earn you a hint. If you give up, the story still goes on.`;
   $("over").hidden = !st.over || asking;
@@ -856,6 +858,7 @@ $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
 $("end-scene").addEventListener("click", () => { press({ pick: 0 }); });
 $("listen").addEventListener("click", () => { press({ speech: "", doing: "" }); });
+$("hint").addEventListener("click", () => { press({ line: $("hint").textContent, how: "" }); });
 $("give-up").addEventListener("click", () => { press({ speech: "we give up", doing: "" }); });
 $("advance").addEventListener("click", () => { advance(); });
 $("play-on").addEventListener("click", () => { playOn(); });
