@@ -182,7 +182,7 @@ def p9855(c: Cast) -> None:
     """Moving through enemies' spaces *while shifting* is phasing with a
     condition on it, and `c.phasing` has no condition."""
     form = assume(c)
-    while_in(c, form, c.resist(5))
+    while_in(c, form, c.resist(5), c.shift_as(MOVE, 2, on=c.me, until=When.ENCOUNTER))
 
 
 @power(

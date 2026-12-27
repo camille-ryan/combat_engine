@@ -96071,6 +96071,290 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
              f"{twice} -> {later}")
 
 
+def a_lasting_power_lends_its_own_action(out: Result) -> None:
+    """"Until the rage ends, you can push every enemy adjacent to you 1 square
+    as a minor action once per round" -- and the nine cards like it. #2387.
+
+    Camille, 27 Dec 2026: *"it doesn't look like there's any way for me to use
+    the continual effect of [p9564]"*. Each such action is a row under a coined
+    `<parent>:<what>` ref, lent by `c.grant_row` while the parent's effect runs.
+    Everything here goes through `actions.legal` and `actions.perform`, which
+    is what the page and the AI both use.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.powers.druid.forms import BEAST
+    from combat_engine.engine import actions, dsl, turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health, Position, Stats
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import distance, spread
+    from combat_engine.engine.query import allies, creatures, enemies
+    from combat_engine.engine.types import Ability
+
+    def at(world: World, eid: int) -> Square:
+        return world.need(eid, Position).square
+
+    def stand(world: World, eid: int, sq: Square) -> None:
+        world.grid.lift(eid)
+        world.need(eid, Position).square = sq
+        world.grid.place(eid, frozenset({sq}))
+
+    def turn(world: World, me: int) -> None:
+        """A fresh set of actions for `me`, in a new round."""
+        world.round += 1
+        world.turn = me
+        full = world.need(me, Budget)
+        full.standard = full.move = full.minor = 1
+
+    def posed(ref: str) -> tuple[World, int, list[int], list[int]]:
+        """`me` in the open with two foes beside it, one 3 squares off, and a
+        friend 2 off. Everybody else is taken off the board."""
+        world, me, _ = _board(ref, 1)
+        grid = world.grid
+        foes = sorted(enemies(world, me))[:3]
+        friends = [a for a in sorted(allies(world, me)) if a != me][:1]
+        for eid in list(creatures(world)):
+            grid.lift(eid)
+            if eid != me and eid not in foes and eid not in friends:
+                world.drop(eid, Position)
+        x, y = next(
+            sq for sq in ((i, j) for i in range(4, 30) for j in range(4, 30))
+            if all(grid.inside(s) and grid.passable(s) and not grid.occupant(s)
+                   for s in spread(frozenset({sq}), 4)))
+        stand(world, me, (x, y))
+        for eid, spot in zip([*foes, *friends],
+                             ((x + 1, y), (x - 1, y), (x, y + 3), (x, y - 2)), strict=True):
+            stand(world, eid, spot)
+        for eid in foes:
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 500
+        world.decider = None
+        turn(world, me)
+        return world, me, foes, friends
+
+    def menu(world: World, me: int, ref: str) -> list[actions.Action]:
+        enc = world.encounter
+        assert isinstance(enc, turns.Encounter)
+        return [o for o in actions.legal(world, enc, me) if o.ref == ref]
+
+    def do(world: World, me: int, option: actions.Action) -> bool:
+        enc = world.encounter
+        assert isinstance(enc, turns.Encounter)
+        return actions.perform(world, enc, me, option)
+
+    def begin(ref: str, foe: int | None, world: World, me: int) -> None:
+        dsl.use(world, me, ref, targets=[foe] if foe else None, spend=False)
+        turn(world, me)
+
+    # -- p9564, which is the one Camille has ------------------------------
+    PUSH = "p9564:push"
+    world, me, foes, _friends = posed("p9564")
+    out.that(not menu(world, me, PUSH), "no push is offered before the rage", "none")
+    begin("p9564", foes[0], world, me)
+    for eid, off in zip(foes, (1, -1, 0), strict=True):
+        here = at(world, me)
+        stand(world, eid, (here[0] + off, here[1] + (0 if off else 3)))
+    offered = menu(world, me, PUSH)
+    out.that([o.cost.value for o in offered] == ["minor"],
+             "in the rage the push is on the menu, as a minor action",
+             f"{[(o.ref, o.cost.value) for o in offered]}")
+    was = {eid: at(world, eid) for eid in foes}
+    done = bool(offered) and do(world, me, offered[0])
+    gone = [distance(at(world, me), at(world, eid)) for eid in foes]
+    out.that(done and gone == [2, 2, 3] and at(world, foes[2]) == was[foes[2]],
+             "it pushes both foes beside the hero 1 square, and the one 3"
+             " squares off stays put", f"done {done}, distances {gone}")
+    out.that(world.need(me, Budget).minor == 0, "and it costs the minor action",
+             f"{world.need(me, Budget).minor} left")
+
+    def close_in() -> None:
+        here = at(world, me)
+        stand(world, foes[0], (here[0] + 1, here[1]))
+
+    close_in()
+    world.need(me, Budget).minor = 1
+    out.that(not menu(world, me, PUSH),
+             "a second push in the same round is refused, with a minor in hand",
+             f"{len(menu(world, me, PUSH))} offered")
+    turn(world, me)
+    out.that(len(menu(world, me, PUSH)) == 1, "it is back the next round",
+             f"{len(menu(world, me, PUSH))} offered")
+    rage = world.effects.stance_of(me)
+    if rage is not None:
+        world.effects.end(rage, "the rage ended")
+    turn(world, me)
+    out.that(rage is not None and not menu(world, me, PUSH),
+             "and it goes when the rage ends", f"{len(menu(world, me, PUSH))} offered")
+
+    # -- the others printed once a round, each with what it does ----------
+    def hurt(world: World, me: int) -> dict[int, int]:
+        return {e: world.need(e, Health).hp for e in creatures(world)
+                if world.has(e, Position)}
+
+    def once_a_round(parent: str, word: str, foe_first: bool) -> tuple[
+            World, int, list[int], list[int], dict[int, int], bool]:
+        ref = f"{parent}:{word}"
+        world, me, foes, friends = posed(parent)
+        mine = world.need(me, Health)
+        mine.max_hp = mine.hp = 200
+        for eid in friends:
+            world.need(eid, Health).hp = 5
+            world.need(eid, Health).max_hp = 60
+        if parent == "p16122":
+            Cast(world=world, me=me, ref=parent).effect(BEAST, on=me, until=When.ENCOUNTER)
+        out.that(not menu(world, me, ref), f"{ref} is not offered before {parent}", "none")
+        begin(parent, foes[0] if foe_first else None, world, me)
+        here = at(world, me)
+        stand(world, foes[0], (here[0] + 1, here[1]))
+        first = menu(world, me, ref)
+        before = hurt(world, me)
+        did = bool(first) and first[0].cost.value == "minor" and do(world, me, first[0])
+        world.need(me, Budget).minor = 1
+        again = menu(world, me, ref)
+        turn(world, me)
+        back = menu(world, me, ref)
+        out.that(did and not again and bool(back),
+                 f"{ref} is a minor action, once a round, and back the next",
+                 f"did {did}, again {len(again)}, next round {len(back)}")
+        return world, me, foes, friends, before, did
+
+    world, me, foes, _f, before, _d = once_a_round("p7392", "damage", True)
+    con = world.need(me, Stats).mod(Ability.CON)
+    paid = before[me] - world.need(me, Health).hp
+    dealt = {e: before[e] - world.need(e, Health).hp for e in foes}
+    out.that(paid == 5 and sorted(dealt.values()) == [0, 0, 5 + con],
+             "p7392: 5 to yourself, 5 + Constitution to one adjacent foe",
+             f"paid {paid}, dealt {dealt}, con {con}")
+
+    world, me, _fo, friends, _b, _d = once_a_round("p13564", "aid", False)
+    out.that(world.need(friends[0], Health).temp == 5,
+             "p13564: 5 temporary hit points to an ally",
+             f"{world.need(friends[0], Health).temp}")
+
+    world, me, _fo, friends, before, _d = once_a_round("p13565", "heal", False)
+    won = world.need(friends[0], Health).hp - before[friends[0]]
+    lost = before[me] - world.need(me, Health).hp
+    out.that(won >= 10 and lost == 10, "p13565: the ally gets 10 back and you take 10",
+             f"healed {won}, took {lost}")
+
+    world, me, _fo, _fr, _b, _d = once_a_round("p16122", "grow", False)
+    def ring() -> int:
+        return next((z.aura or 0 for _i, z in world.zones.all() if z.label == "p16122"), 0)
+    grew = [ring()]
+    for _ in range(5):
+        for o in menu(world, me, "p16122:grow")[:1]:
+            do(world, me, o)
+        grew.append(ring())
+        turn(world, me)
+    out.that(grew == [2, 3, 4, 5, 5, 5], "p16122: the aura grows 1 a round, up to 5",
+             f"{grew}")
+
+    # -- the ones that move somebody, each with where it may end ----------
+    world, me, foes, _fr = posed("p10059")
+    begin("p10059", foes[0], world, me)
+    stand(world, foes[0], (at(world, me)[0] + 3, at(world, me)[1]))
+    stand(world, foes[1], (at(world, me)[0] - 3, at(world, me)[1]))
+    for eid in foes:
+        world.need(eid, Health).hp = 500
+    dry = menu(world, me, "p10059:shift")
+    world.need(foes[0], Health).hp = 100
+    wet = menu(world, me, "p10059:shift")
+    went = bool(wet) and do(world, me, wet[0])
+    out.that(not dry and went and distance(at(world, me), at(world, foes[0])) == 1,
+             "p10059: 2 squares to beside a bloodied foe, and not offered with"
+             " none bloodied", f"unbloodied {len(dry)}, went {went}")
+    world.need(me, Budget).minor = 1
+    out.that(bool(menu(world, me, "p10059:shift")),
+             "p10059 prints no limit in a round, so a second minor buys another",
+             f"{len(menu(world, me, 'p10059:shift'))} offered")
+
+    world, me, foes, _fr = posed("p3922")
+    begin("p3922", foes[0], world, me)
+    stand(world, foes[0], (at(world, me)[0] + 4, at(world, me)[1]))
+    got = menu(world, me, "p3922:teleport")
+    went = bool(got) and got[0].cost.value == "move" and do(world, me, got[0])
+    out.that(went and distance(at(world, me), at(world, foes[0])) == 1,
+             "p3922: a move action lands you beside the target, 4 squares off",
+             f"offered {len(got)}, now {distance(at(world, me), at(world, foes[0]))} away")
+
+    for pick, who_moves in ((0, "you"), (1, "the target")):
+        world, me, foes, _fr = posed("p10433")
+        begin("p10433", foes[0], world, me)
+        world.decider = lambda _w, _k, pool, _t="", pick=pick, me=me: (
+            pool[pick] if me in pool else pool[0])
+        got = menu(world, me, "p10433:teleport")
+        spots = {e: at(world, e) for e in (me, *foes)}
+        went = bool(got) and got[0].cost.value == "move" and do(world, me, got[0])
+        moved = {e: distance(spots[e], at(world, e)) for e in spots}
+        want = {e: int(e == (me if pick == 0 else foes[0])) for e in spots}
+        out.that(went and moved == want, f"p10433: a move action teleports {who_moves}"
+                 " 1 square and nobody else", f"{moved}")
+
+    world, me, foes, _fr = posed("p10353")
+    begin("p10353", None, world, me)
+    here = at(world, me)
+    for eid, off in zip(foes, ((4, 0), (4, 2), (4, -2)), strict=True):
+        stand(world, eid, (here[0] + off[0], here[1] + off[1]))
+    got = menu(world, me, "p10353:teleport")
+    went = bool(got) and got[0].cost.value == "move" and do(world, me, got[0])
+    near = min(distance(at(world, me), at(world, e)) for e in foes)
+    out.that(went and near == 1 and distance(here, at(world, me)) == 3,
+             "p10353: 3 squares, ending beside an enemy", f"went {went}, {near} from a foe")
+    held = world.effects.stance_of(me)
+    if held is not None:
+        world.effects.end(held, "the stance ended")
+    turn(world, me)
+    out.that(held is not None and not menu(world, me, "p10353:teleport"),
+             "and it goes with the stance", f"{len(menu(world, me, 'p10353:teleport'))}")
+
+    world, me, _fo, friends = posed("p4576")
+    begin("p4576", None, world, me)
+    got = menu(world, me, "p4576:shift")
+    aims = {t for o in got for t in o.targets}
+    mate = next((o for o in got if friends[0] in o.targets), None)
+    spot = at(world, friends[0])
+    went = mate is not None and mate.cost.value == "move" and do(world, me, mate)
+    world.need(me, Budget).move = 1
+    again = menu(world, me, "p4576:shift")
+    out.that({me, friends[0]} <= aims and went
+             and distance(spot, at(world, friends[0])) == 1 and not again,
+             "p4576: you or an ally within 5 shifts 1, once on your turn",
+             f"aims {aims}, went {went}, again {len(again)}")
+
+    # -- two that only make the ordinary shift longer ---------------------
+    for parent in ("p4875", "p9855"):
+        world, me, foes, _fr = posed(parent)
+
+        def far(world: World = world, me: int = me) -> int:
+            enc = world.encounter
+            assert isinstance(enc, turns.Encounter)
+            return max((distance(at(world, me), o.dest)
+                        for o in actions.legal(world, enc, me)
+                        if o.kind == "shift" and o.cost.value == "move"
+                        and o.dest is not None), default=0)
+
+        was_far = far()
+        begin(parent, foes[0] if parent == "p4875" else None, world, me)
+        now_far = far()
+        held = world.effects.stance_of(me)
+        if held is not None:
+            world.effects.end(held, "it ended")
+        turn(world, me)
+        out.that((was_far, now_far, far()) == (1, 2, 1),
+                 f"{parent}: a move action shifts 2 while it lasts, and 1 before and after",
+                 f"{was_far}, {now_far}, {far()}")
+
+    # -- and nobody is dealt one -------------------------------------------
+    lent = sorted(r for r in REGISTRY if r[0] == "p" and ":" in r)
+    dealt_one = [
+        (cls, ref) for cls in ("barbarian", "swordmage", "paladin", "warlord", "druid")
+        for ref in chargen.loadout(cls, 10) if ref in lent]
+    out.that(len(lent) >= 10 and all(not REGISTRY[r].cls for r in lent) and not dealt_one,
+             "a lent action belongs to no class, so no hero is dealt one",
+             f"{len(lent)} rows, dealt {dealt_one}")
+
+
 def an_egg_variety_grants_its_own_minor_action(out: Result) -> None:
     """Two of `i3569p1`'s seven printed varieties grant a minor action of
     their own, printed in full with no id: *"you slide each slowed
@@ -204471,6 +204755,11 @@ DRIVERS = {
         a_zone_offers_one_attack_a_round,
         "i2980p1's zone offers one inline attack a round, latched on the"
         " round rather than capped by a Usage",
+    ),
+    "lent_action": (
+        a_lasting_power_lends_its_own_action,
+        "an action a power gives while it lasts is on the menu, does what the"
+        " card says, keeps its limit, and goes when the effect ends",
     ),
     "egg_granted_minor": (
         an_egg_variety_grants_its_own_minor_action,

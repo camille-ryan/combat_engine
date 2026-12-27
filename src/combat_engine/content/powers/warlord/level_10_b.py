@@ -29,6 +29,7 @@ from collections.abc import Callable
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
+    AT_WILL,
     DAILY,
     EACH_ENEMY,
     ENCOUNTER,
@@ -44,6 +45,7 @@ from combat_engine.engine import (
     STANDARD,
     WILL,
     YOU_AND_EACH_ALLY,
+    YOU_OR_ONE_ALLY,
     AttackDeclared,
     Cast,
     CloseBurst,
@@ -487,30 +489,29 @@ def p4575(c: Cast) -> None:
     keywords=[Keyword.MARTIAL, Keyword.STANCE],
 )
 def p4576(c: Cast) -> None:
-    """The standing offer is made at the start of the warlord's own turn and
-    the move action is really spent, so it cannot be taken twice and it costs
-    what it prints. Both halves of the "or" are the same square and the same
-    bonus, so who gets them is one choice rather than two branches.
+    stance = c.stance(label=c.ref)
+    hold = c.grant_row("p4576:shift", on=c.me)
+    if hold is not None:
+        stance.on_end.append(lambda: c.world.effects.end(hold, "stance ended"))
+
+
+@power(
+    "p4576:shift",
+    level=10,
+    cls="",
+    usage=AT_WILL,
+    action=MOVE,
+    reach=CloseBurst(5),
+    target=YOU_OR_ONE_ALLY,
+    keywords=[Keyword.MARTIAL],
+    once_per_turn=True,
+)
+def p4576_shift(c: Cast) -> None:
+    """Both halves of the printed "or" are the same square and the same
+    bonus, so who gets them is the target.
 
     The damage bonus runs to the start of the warlord's next turn whoever
     takes it -- `When.SONT` is clocked off the source, which is the warlord.
     """
-    me = c.me
-    stance = c.stance(label=c.ref)
-
-    def offer(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me or c.world.encounter is None or stance.ended:
-            return
-        if not c.may(f"spend a move action on {c.ref}", who=me):
-            return
-        pool = [me, *(a for a in c.within(5, side="ally") if a != me)]
-        who = c.choose(pool, "who steps and swings harder")
-        if who is None or not c.world.encounter.spend(me, MOVE):
-            return
-        c.shift(1, who=who)
-        c.bonus("damage", 2, on=who, until=When.SONT, kind="power")
-
-    hold = c.watch(
-        TurnStart, offer, until=When.ENCOUNTER, on=me, label=f"{c.ref} standing offer"
-    )
-    stance.on_end.append(lambda: c.world.effects.end(hold, "stance ended"))
+    c.shift(1, who=c.target)
+    c.bonus("damage", 2, until=When.SONT, kind="power")

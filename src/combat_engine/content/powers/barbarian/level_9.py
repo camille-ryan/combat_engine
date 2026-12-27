@@ -7,11 +7,9 @@ never on `When.STANCE`, because a second stance-clocked effect confuses
 `Effects.stance_of` and that is what decides what the next rage replaces.
 `rage.py` is where both halves live.
 
-`_each_turn` is the other recurring shape: "until the rage ends, once per
-round as a <action> you can ...". It is offered at the start of the
-barbarian's turn and the action is really spent, the arrangement
-`paladin/level_10.py` settled. It returns its watcher, so the offer goes
-down with the rage like everything else.
+**"Until the rage ends, you can ... as a minor action"** is a row of its own
+that `rage.lends` hands over, so it is on the menu all turn. `_each_turn` is
+only for "as the first action of each of your turns".
 
 **Durations.** "Until the end of your turn" laid on at the start of that
 same turn is `When.EOT`, not `When.EONT` -- and "until the end of its turn"
@@ -37,6 +35,7 @@ from collections.abc import Callable
 
 from combat_engine.engine import (
     AC,
+    AT_WILL,
     DAILY,
     FREE,
     MINOR,
@@ -71,7 +70,7 @@ from combat_engine.engine.grid import distance
 from combat_engine.engine.query import distance_between, team
 from combat_engine.engine.query import squares as squares_of
 
-from .rage import enter, held_by
+from .rage import enter, held_by, lends
 
 PRIMAL_WEAPON = [Keyword.PRIMAL, Keyword.WEAPON]
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -86,8 +85,8 @@ def _each_turn(
     fn: Callable[[], None],
     ready: Callable[[], bool] | None = None,
 ) -> Effect:
-    """"Once per round as a <cost> action you can ..." -- offered at the top
-    of the barbarian's turn, with the action really spent."""
+    """"As the first action of each of your turns, you can use a <cost>
+    action to ..." -- asked at the top of the turn, and really spent."""
     me = c.me
 
     def offer(ev: TurnStart) -> None:
@@ -312,7 +311,7 @@ def p4875(c: Cast) -> None:
     if not c.first:
         return
     stance = enter(c)
-    held_by(c, stance, _each_turn(c, MOVE, "shift 2 squares", lambda: c.shift(2)))
+    held_by(c, stance, c.shift_as(MOVE, 2, on=c.me, until=When.ENCOUNTER))
     c.note(f"{c.ref}: a charge on your own turn no longer ends it")
 
 
@@ -438,22 +437,25 @@ def p7392(c: Cast) -> None:
         c.half_damage(c.w(3), c.str_mod)
     if not c.first:
         return
-    me = c.me
-    stance = enter(c)
+    lends(c, enter(c), "p7392:damage")
 
-    def maul() -> None:
-        foes = sorted(c.within(1, side="enemy"))
-        victim = c.choose(foes, f"{c.ref}: who to maul")
-        if victim is None:
-            return
-        c.flat(5, on=me)
-        c.flat(5 + c.con_mod, on=victim, from_attack=False)
 
-    offer = _each_turn(
-        c, MINOR, "bleed to maul an adjacent enemy", maul,
-        ready=lambda: bool(c.within(1, side="enemy")),
-    )
-    held_by(c, stance, offer)
+@power(
+    "p7392:damage",
+    level=9,
+    cls="",
+    usage=AT_WILL,
+    action=MINOR,
+    reach=Melee(1),
+    target=ONE_CREATURE,
+    keywords=[Keyword.PRIMAL],
+    once_per_round=True,
+)
+def p7392_damage(c: Cast) -> None:
+    """"Once per round as a minor action you can take 5 damage to deal 5 + your
+    Constitution modifier damage to an enemy adjacent to you.\""""
+    c.flat(5, on=c.me)
+    c.flat(5 + c.con_mod, from_attack=False)
 
 
 @power(
