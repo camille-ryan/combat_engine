@@ -77,7 +77,7 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - How many items of that set the creature **wears or wields**.
 - `query.set_of(item_ref: 'str') -> 'str'`
   - Which printed set an item belongs to, or `""` for the ones in none.
-- `query.stat_block(world: 'World', eid: 'int') -> 'dict[str, Any]'`
+- `query.stat_block(world: 'World', eid: 'int') -> 'Mapping[str, Any]'`
   - The compendium row behind a creature, or `{}` if it has none.
 - `query.targetable(world: 'World', eid: 'int') -> 'bool'`
   - Can a power be aimed at this, and land on it?
