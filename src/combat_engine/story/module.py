@@ -513,6 +513,8 @@ class FoeSpec:
     stands: tuple[str, str] | None = None
     #: The foes here who act first, by name: these go right after them all fight. #2297.
     goes_after: str = ""
+    #: The foes here it starts on the back of, by name: one each. #2392.
+    rides: str = ""
 
     @property
     def arrives(self) -> bool:
@@ -2752,6 +2754,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         quits=_as_quits(raw.get("quits"), where, problems),
         stands=_as_stands(raw.get("stands"), where, problems),
         goes_after=str(raw.get("goes_after", "")).strip(),
+        rides=str(raw.get("rides", "")).strip(),
         says=str(raw.get("says", "")).strip(),
     )
 
@@ -3896,6 +3899,14 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(
                 f"{where}: {f.name} goes after {f.goes_after!r}. Both are foes who are "
                 "here from the start, and nobody waits for one who waits")
+    for f in (*foes, *allies):
+        beasts = [g for g in foes if g.name.lower() == f.rides.lower()
+                  and not (g.arrives or g.rides or g.goes_after)]
+        if f.rides and (f in allies or f.arrives or f.goes_after
+                        or sum(g.count for g in beasts) < f.count):
+            problems.append(
+                f"{where}: {f.name} rides {f.rides!r}. Both are foes who are here from the "
+                "start, with a mount for each rider, and neither waits for others")
     if any(f.lived for f in foes):
         problems.append(f"{where}: lived is for allies, not foes")
     if any(f.comes_if or f.unless or f.surges for f in foes):

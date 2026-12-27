@@ -298,6 +298,8 @@ EXTRAS = (
           {"stands": {"beside": "the miller"}}),
     Extra("foe", "It does nothing until some others here have acted, and then always goes right "
           "after them.", {"goes_after": "the miller"}),
+    Extra("foe", "It starts on the back of one of these, who are larger and here from the "
+          "start.", {"rides": "the miller"}),
     Extra("foe", "A power the page adds to it, by ref.", {"powers": ["m1a2"]}),
     Extra("foe", "The level the page prints for it.", {"level": 4}),
     Extra("ally", "No more of them than there are heroes, and only those who lived through "

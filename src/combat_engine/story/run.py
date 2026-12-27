@@ -47,6 +47,7 @@ from typing import Any, Protocol
 from combat_engine import chargen
 from combat_engine.content.terrain import lay_named
 from combat_engine.engine import Ident, Side, Team
+from combat_engine.engine.cast import Cast
 from combat_engine.engine.components import (
     Barrier,
     Condition,
@@ -60,7 +61,7 @@ from combat_engine.engine.components import (
 )
 from combat_engine.engine.ecs import World
 from combat_engine.engine.events import Hit, InitiativeRolled, TurnEnd
-from combat_engine.engine.query import alive, bloodied
+from combat_engine.engine.query import alive, bloodied, may_ride
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType
@@ -951,6 +952,9 @@ def _fight(
         step.notes.append(
             f"{scene.id}: fought on the page's own map, {plan.width}x{plan.height}"
             + (f"; {over} have no square of their own on it" if over else ""))
+    pairs, afoot = mount_up(world, [*zip(
+        _enemy_eids(world), dressed.flavours, strict=False)])
+    step.notes += [f"{scene.id}: {said}" for said in afoot]
     if room.kind in WALLED:
         step.notes.append(
             f"{scene.id}: a wall crosses this room; where it stands is ours, "
@@ -1003,6 +1007,7 @@ def _fight(
     install(world, encounter, {}, default=policy)
     _in_their_turn(world, encounter, [*zip(
         _enemy_eids(world), dressed.flavours, strict=False)])
+    _on_the_riders_count(world, encounter, pairs)
     # Attached before `start()`, which is the same reason the transcript is:
     # the watcher counts the opposition at the first round boundary and a
     # trait armed at the top of round one can already have killed somebody.
@@ -3775,6 +3780,43 @@ def still_beside(campaign: Campaign, scene: Scene) -> tuple[FoeSpec, ...]:
         if one.count:
             out.append(one)
     return tuple(out)
+
+
+def mount_up(world: World,
+             foes: list[tuple[int, Reflavour]]) -> tuple[dict[int, int], list[str]]:
+    """Whoever `rides` starts on the back of one of those, in its space. #2392.
+
+    Returns `rider -> mount`, and what to say of a pair the rules don't allow: whoever
+    stood in for one of them may have come out too small to carry the other.
+    """
+    pairs: dict[int, int] = {}
+    said: list[str] = []
+    for eid, f in foes:
+        if not f.rides:
+            continue
+        beast = next((e for e, g in foes if g.name.lower() == f.rides.lower()
+                      and may_ride(world, eid, e)), None)
+        if beast is None:
+            said.append(f"{f.name} starts on foot: {f.rides} can't carry them")
+            continue
+        world.grid.lift(eid)
+        # Not put on the grid: a rider shares its mount's squares, as when it's carried.
+        world.need(eid, Position).square = world.need(beast, Position).square
+        Cast(world=world, me=eid, ref="action:mount").ride(on=beast)
+        pairs[eid] = beast
+    return pairs, said
+
+
+def _on_the_riders_count(world: World, encounter: Encounter, pairs: dict[int, int]) -> None:
+    """A mount acts on its rider's initiative, in a turn of its own."""
+
+    def told(_ev: InitiativeRolled) -> None:
+        for rider, beast in pairs.items():
+            if not encounter.started:
+                world.need(beast, Initiative).rolled = world.need(rider, Initiative).rolled
+
+    if pairs:
+        world.bus.on(InitiativeRolled, told, late=True)
 
 
 def _in_their_turn(world: World, encounter: Encounter,

@@ -700,6 +700,8 @@ def _draw_for(
         flavour = replace(flavour, stands=spec.stands)
     if spec.goes_after:
         flavour = replace(flavour, goes_after=spec.goes_after)
+    if spec.rides:
+        flavour = replace(flavour, rides=spec.rides)
     return pool, flavour
 
 

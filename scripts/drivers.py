@@ -170531,6 +170531,95 @@ def some_foes_wait_for_others(out: Result) -> None:
              f"{[refused(b)[:60] for b in bad]}")
 
 
+def a_foe_starts_on_its_mount(out: Result) -> None:
+    """`rides`: in the mount's space, on the rider's count, in a turn of its own. #2392."""
+    import copy
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Ident, Initiative, Position
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.query import squares
+    from combat_engine.engine.types import Relation, Size
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    BEAST = {"count": 2, "name": "zz ox", "role": "brute", "level": 3, "words": ["beast", "mount"]}
+    RIDER = {"count": 1, "name": "zz chief", "role": "soldier", "level": 3,
+             "words": ["humanoid", "goblin"], "rides": "ZZ Ox"}
+
+    def raw(*foes: dict) -> dict:
+        return {"id": "probeR", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": list(foes) or [RIDER, BEAST]}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def opened(said: dict, seed: int, size: Size = Size.LARGE) -> tuple[Any, ...]:
+        got: list[Any] = []
+        was, field = Encounter.start, run.mount_up
+
+        def sized(world: Any, foes: Any) -> Any:
+            for eid, f in foes:
+                if f.name == "zz ox":
+                    world.grid.lift(eid)
+                    world.need(eid, Position).size = size
+                    world.grid.place(eid, squares(world, eid))
+            return field(world, foes)
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            w, took = self.world, []
+            if not got:
+                kin: dict[str, list[int]] = {}
+                for e, s in sorted(w.each(Side)):
+                    if s.team is Team.ENEMY:
+                        kin.setdefault(w.need(e, Ident).ref, []).append(e)
+                two, one = sorted(kin.values(), key=len, reverse=True)
+                up = w.relations.sources(Relation.RIDDEN_BY, one[0])
+                got.extend([one[0], two, up, squares(w, one[0]) == squares(w, up[0])
+                            if up else False, took, w])
+                w.bus.on(TurnStart, lambda ev: took.append((ev.round, ev.actor)))
+            return was(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        with patch.object(Encounter, "start", begun), patch.object(run, "mount_up", sized):
+            step = run.step(run.begin(book, seed=seed), book, record=False)
+        return (*got, step.notes)
+
+    same, apart = [], []
+    for seed in range(1, 4):
+        chief, oxen, up, shares, took, w, _ = opened(raw(), seed)
+        if not (up and up[0] in oxen and shares):
+            out.that(False, "the rider starts on a mount, in its space", f"seed {seed}: {up}")
+            return
+        roll = {e: w.need(e, Initiative).rolled for e in (chief, *oxen)}
+        same.append(roll[chief] == roll[up[0]])
+        free = next(o for o in oxen if o not in up)
+        apart.append(roll[chief] != roll[free])
+        first = [a for r, a in took if r == 1]
+        if chief in first and up[0] in first:
+            out.that(first.count(up[0]) == 1, "the mount has a turn of its own", f"seed {seed}")
+    out.that(True, "the rider starts on a mount, in its space")
+    out.that(all(same), "the mount acts on its rider's count", str(same))
+    out.that(any(apart), "CONTROL: a mount nobody is on keeps its own", str(apart))
+    *_, notes = opened(raw(), 1, Size.SMALL)
+    out.that(any("on foot" in n for n in notes),
+             "a stand-in too small to carry them leaves them on foot, and says so",
+             str(notes)[-200:])
+    _, _, up, *_ = opened(raw({**RIDER, "rides": ""}, BEAST), 1)
+    out.that(not up, "nobody rides unless the page says so")
+    bad = [raw(RIDER), raw({**RIDER, "count": 3}, BEAST), raw({**RIDER, "at": 3}, BEAST),
+           raw(RIDER, {**BEAST, "at": 2})]
+    out.that(all("rides" in refused(b) for b in bad) and not refused(raw()),
+             "a mount for each rider, and all of them here from the start",
+             f"{[refused(b)[:50] for b in bad]}")
+
+
 def a_fight_on_the_pages_own_map(out: Result) -> None:
     """`Scene.map`: the board is what was drawn, letter for letter. #2297."""
     import copy
@@ -171173,7 +171262,7 @@ def every_example_of_the_importers_second_page_loads(out: Result) -> None:
             scene["foes"][0].update(put)
         elif on in inside:
             scene[inside[on]][0].update(put)
-            if {"stands", "needs", "when", "goes_after"} & set(put):
+            if {"stands", "needs", "when", "goes_after", "rides"} & set(put):
                 scene["foes"] = [{**foes[0], "name": "a cat", **put}, *foes]
         elif on == "ally":
             scene["allies"] = [{**mates[0], **put}]
@@ -209090,6 +209179,10 @@ DRIVERS = {
     "deadline": (
         sleeping_past_a_deadline,
         "a page's hours to reach a scene are counted in nights, and can be lost (#2206)",
+    ),
+    "starts_mounted": (
+        a_foe_starts_on_its_mount,
+        "a foe the page has riding starts on its mount, on one initiative (#2392)",
     ),
     "waits_for_others": (
         some_foes_wait_for_others,

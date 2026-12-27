@@ -235,6 +235,8 @@ class Reflavour:
     stands: tuple[str, str] | None = None
     #: Whom it waits for, by name, and then goes right after. #2297.
     goes_after: str = ""
+    #: Whom it starts on the back of, by name. #2392.
+    rides: str = ""
 
     @property
     def mechanical(self) -> bool:
