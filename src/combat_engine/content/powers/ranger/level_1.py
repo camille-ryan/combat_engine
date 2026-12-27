@@ -209,10 +209,20 @@ def p1505(c: Cast) -> None:
     usually leaves none of.
     """
     arena = c.declare("Arena Fighting", "f980", "f988")
-    # The Effect line -- moving away afterwards does not provoke from this
-    # target -- has nowhere to go yet, so only the attack is here.
     if c.strike():
         c.damage(c.w(1), c.str_mod)
+    # "Leaving the first square adjacent to the target": once, and from it alone. Only
+    # asked while the target could swing, so the first window is that first square.
+    left: list[int] = []
+
+    def leaving(ctx: dict[str, Any]) -> bool:
+        if left or not ctx["to"]:
+            return False
+        left.append(1)
+        return True
+
+    if c.target is not None:
+        c.no_provoke(from_=c.target, until=When.EOT, when=leaving)
     if arena == "f980":
         with c.credit("f980"):
             c.bonus("speed", 2, on=c.me, until=When.EOT)

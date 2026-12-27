@@ -2594,7 +2594,10 @@ def m6346a3(c: Cast) -> None:
     foe = c.target
     if c.strike():
         c.hit()
+        safe = c.no_provoke(from_=foe, until=When.EOT)
         c.move(c.speed_of())
+        if safe is not None:
+            c.world.effects.end(safe, "the move ended")
         _hauls_the_grabbed(c, foe)
     else:
         c.hit(half=True)

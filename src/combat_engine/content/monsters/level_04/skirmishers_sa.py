@@ -2886,6 +2886,8 @@ def m5824a1(c: Cast) -> None:
             _hauls_the_grabbed(c, victim)
 
     c.watch(Moved, haul, until=When.ENCOUNTER, on=me, label=f"{c.ref} carries")
+    c.no_provoke(until=When.ENCOUNTER, when=lambda ctx: bool(
+        ctx["to"] and ctx["actor"] in c.grabbing(of=me)))
 
 
 @power(

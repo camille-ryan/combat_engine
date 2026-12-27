@@ -514,10 +514,11 @@ def p13595(c: Cast) -> None:
 )
 def p13596(c: Cast) -> None:
     """A modifier's value is a fixed number, so "the bonus equals the number
-    of your allies adjacent to it" is one gated modifier per count. Leaving
-    a square next to an ally is not written: allies do not take opportunity
-    attacks against you in the first place."""
+    of your allies adjacent to it" is one gated modifier per count."""
     held = c.stance()
+    # Whoever would swing: the line is about the square being left. #2390.
+    c.no_provoke(until=When.STANCE, when=lambda ctx: bool(
+        ctx["to"] and c.within(1, of=c.me, side="ally")))
 
     def helped(ctx: dict[str, Any]) -> bool:
         return _is_basic(ctx) and _helpers(c, ctx) >= 2

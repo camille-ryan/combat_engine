@@ -425,28 +425,10 @@ KNOWN_SILENT = {
                "creature with or without this armour. "
                "drivers.tremorsense_does_not_see_through_a_hide is the "
                "proof, with truesight as the control. #1501",
-    # **Two rows whose printed benefit this engine already grants every
-    # creature, so their bodies are deliberately empty.** Both carried
-    # `todo=` for it, which refuses a row in play -- so a benefit nobody
-    # could lose was the one thing a character could not have. #1499.
-    #
-    # These are not "unfinished and excused". There is no clause to
-    # write: the restriction each card waives does not exist here, and
-    # the day one does, the card is the waiver and its body gets written
-    # then from print, with nothing lost by its being empty now.
-    #
-    # The condition `scripts/CLAUDE.md` sets for an entry here is that a
-    # driver proves the row. For an inert row the only thing there is to
-    # prove is the **property it relies on**, and each has a rule doing
-    # exactly that -- so the day either model changes, the rule reds and
-    # names the row rather than this entry quietly covering it.
-    "f2417": "no opportunity attack for circling an enemy you are "
-             "already beside, which `movement.step` gives everybody: "
-             "`left` is computed against the destination, so vacating a "
-             "threatened square is not escaping reach. "
-             "drivers.circling_a_foe_provokes_nothing_from_it is the "
-             "proof, planted per-square and red on the circling arm "
-             "with the control still green. #1499",
+    # **A row whose printed benefit this engine already grants every creature, so its
+    # body is deliberately empty.** There is no clause to write: the restriction the card
+    # waives does not exist here, and a driver proves that it doesn't, so the day it does
+    # the rule reds and names the row. #1499. `f2417` was the other until #2390.
     "i3469x1": "both printed clauses already hold -- nothing in "
                "`movement.py` consults `line_of_sight` for a "
                "destination, and an occupied square is refused twice "

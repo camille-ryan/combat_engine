@@ -2219,15 +2219,16 @@ def f1303(c: Cast) -> None:
         foes = tuple(ev.targets)
         if not foes:
             return
-        spent: list[int] = []
+        spent: list[Any] = []
 
+        # "From **any** enemy", so it is the square that is remembered and not the
+        # first of them to ask.
         def leaving(ctx: dict[str, Any]) -> bool:
-            if spent or not ctx.get("move_kind"):
+            if not ctx["to"] or not any(c.adjacent_to(foe, me) for foe in foes):
                 return False
-            if not any(c.adjacent_to(foe, me) for foe in foes):
-                return False
-            spent.append(1)
-            return True
+            if not spent:
+                spent.append(c.here)
+            return c.here == spent[0]
 
         c.no_provoke(on=me, until=When.EOT, when=leaving)
 

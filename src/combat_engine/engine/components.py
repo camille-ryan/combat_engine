@@ -740,14 +740,8 @@ class Movement:
     #: `movement.walk`, which charges a flat 1 instead of the rough-ground
     #: price, and `Zones.create`'s hindering watch, which deals no damage.
     #:
-    #: **Not three readers, and not the opportunity window.** The hop's
-    #: provocation half cannot be carried by a flag of this shape: this
-    #: engine provokes on *escaping a watcher's reach* rather than per
-    #: square left, so the step a flag like this would allow is never the
-    #: step the window opens on, and using it there waived every flier's
-    #: window instead of all but one. `movement._hop_provokes` holds that
-    #: reasoning and the measurement; it tests `went_from` and needs no
-    #: state of its own.
+    #: **Not the opportunity window**, which asks where the move began:
+    #: `movement._takes_off`.
     #:
     #: Set and cleared by `walk` around each step, so it is false whenever
     #: nobody is moving -- a flag that outlived its move would make a

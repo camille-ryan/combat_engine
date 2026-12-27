@@ -9100,95 +9100,139 @@ def an_orbs_raise_narrows_to_what_it_struck(out: Result) -> None:
              f"bonus={other_bonus} wis={other_wis}")
 
 
-def circling_a_foe_provokes_nothing_from_it(out: Result) -> None:
-    """`f2417` is an empty body, and this is why that is safe.
+def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
+    """*"If an enemy leaves a square adjacent to you, you can make an opportunity attack
+    against that enemy."* Where it goes next is not asked. #2390.
 
-    *"Whenever you are adjacent to an enemy and move to another square
-    adjacent to that enemy, you do not provoke an opportunity attack
-    from that enemy for leaving your square."* Every creature on this
-    board already has that, so the row has no clause to write -- and it
-    carried `todo=` for it, which **refused a printed feat in play**
-    over a rule nobody is building. #1499.
-
-    What makes it true: `movement.step` computes `left` against the
-    *destination*, so a watcher's window opens on escaping its reach and
-    not on vacating a threatened square. The guarantee the empty body
-    needs is that this stays true, which is what this rule is for -- the
-    day `step` counts squares, it reds and names the row.
-
-    **Asserted per watcher, which is the correction that mattered.** The
-    first draft took "any window at all" as the observable and read the
-    engine as provoking: circling a foe to one of *its* other adjacent
-    squares can still escape a **different** creature's reach, and on
-    this board it does. So the question is only ever about the foe being
-    circled.
-
-    **And `OpportunityWindow`, not `AttackRolled`.** A window can open
-    and the watcher decline it, so an arm that listens for the swing is
-    silent on a board where nobody takes the shot -- which is this one.
-    The first control "passed" that way while never moving at all.
+    This rule said the opposite until 2026-12-27: that only a step out of a foe's reach
+    provokes, and that `f2417` had nothing to do.
     """
+    from combat_engine.content import loader
+    from combat_engine.engine import When, dsl, movement
+    from combat_engine.engine.actions import Action
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Position
-    from combat_engine.engine.events import OpportunityWindow
-    from combat_engine.engine.movement import reachable, step
-    from combat_engine.engine.query import squares
+    from combat_engine.engine.components import Movement, Position, Size, Team
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, OpportunityWindow
+    from combat_engine.engine.grid import Grid, footprint
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import ActionType
+    from combat_engine.policy.doctrine import provokers
 
-    def circle(out_of_reach: bool) -> tuple[bool, list[int], Square]:
-        """Step to a neighbour that does or does not escape the foe's reach.
+    def board(at: Square, *foes: Square, size: Size = Size.MEDIUM,
+              ) -> tuple[World, int, list[int]]:
+        """An open floor with the mover at `at` and a foe on each of `foes`."""
+        w = World(Grid(14, 14), Rng(3), Bus())
+        me = loader.spawn(w, "m75", at, team=Team.PC)
+        w.grid.lift(me)
+        w.need(me, Position).size = size
+        w.grid.place(me, footprint(at, size))
+        w.need(me, Movement).speed = 20
+        w.turn = me
+        return w, me, [loader.spawn(w, "m75", foe, team=Team.ENEMY) for foe in foes]
 
-        Returns whether the foe opened a window, everyone who did, and
-        where the mover went.
-        """
-        world, me, _ = _board("f2417", 1)
-        c = Cast(world=world, me=me, ref="drivers")
-        foe = sorted(c.enemies())[0]
-        there = world.need(foe, Position).square
-        start = (there[0] + 1, there[1])
-        world.need(me, Position).square = start
-        world.grid.place(me, frozenset(squares(world, me)))
-        world.turn = me
+    def opens(w: World, me: int, path: list[Square], kind: str = "walk",
+              mode: str | None = None) -> list[tuple[int, Square]]:
+        """Who got an opening, and where the mover stood at the time."""
+        seen: list[tuple[int, Square]] = []
+        w.bus.on(OpportunityWindow, lambda ev: seen.append(
+            (ev.actor, w.need(ev.provoker, Position).square)))
+        movement.walk(w, me, list(path), kind=kind, mode=mode)
+        return seen
 
-        def far(sq: Square) -> bool:
-            return max(abs(sq[0] - there[0]), abs(sq[1] - there[1])) > 1
+    def going(dest: Square, path: list[Square]) -> Action:
+        return Action("move", ActionType.MOVE, dest=dest, path=tuple(path))
 
-        want = [sq for sq in sorted(reachable(world, me, 1))
-                if far(sq) == out_of_reach]
-        if not want:
-            return False, [], start
-        dest = want[0]
-        seen: list[int] = []
-        world.bus.on(OpportunityWindow, lambda ev, into=seen: into.append(
-            ev.actor))
-        if not step(world, me, dest):
-            return False, [], start
-        return foe in seen, seen, dest
+    ROUND = [(6, 4), (6, 5), (6, 6)]
+    w, me, (foe,) = board((5, 4), (5, 5))
+    got = opens(w, me, ROUND)
+    out.that(got == [(foe, (5, 4)), (foe, (6, 4)), (foe, (6, 5))],
+             "walking round a foe opens a window at each square left, though the mover is"
+             " beside it all the way", f"{got}")
 
-    stayed, all_stayed, where_stayed = circle(out_of_reach=False)
-    left, all_left, where_left = circle(out_of_reach=True)
+    w, me, (foe,) = board((3, 4), (5, 5))
+    got = opens(w, me, [(4, 4), (5, 4)])
+    out.that(got == [(foe, (4, 4))],
+             "coming up to a foe opens nothing, and the next step along it does", f"{got}")
 
-    out.that(where_stayed != where_left,
-             "the two arms step somewhere different, so there is a"
-             " comparison to make -- the premise, and it fails on a board"
-             " that offers no free square of one of the two kinds",
-             f"circling to {where_stayed}, leaving to {where_left}")
-    out.that(left,
-             "a step that escapes the foe's reach DOES open its window --"
-             " the positive control, and without it the arm below would"
-             " pass on a board that never provokes at all",
-             f"watchers who opened one: {sorted(all_left)}")
-    out.that(not stayed,
-             "and moving to another square adjacent to the SAME foe opens"
-             " nothing from that foe, which is what f2417 prints and what"
-             " makes its body correctly empty: `left` is computed against"
-             " the destination, so vacating a threatened square is not"
-             " escaping reach",
-             f"watchers who opened one: {sorted(all_stayed)} -- the foe is"
-             f" not among them")
-    out.that(not stayed and sorted(all_stayed) != sorted(all_left),
-             "and the two arms are genuinely different sets, so the arm"
-             " above is not passing because nothing ever opens a window",
-             f"{sorted(all_stayed)} vs {sorted(all_left)}")
+    for kind in ("run", "charge"):
+        w, me, (foe,) = board((5, 4), (5, 5))
+        out.that(len(opens(w, me, ROUND, kind)) == 3, f"and so does a {kind}")
+    for kind in ("shift", "teleport", "push", "pull", "slide"):
+        w, me, (foe,) = board((5, 4), (5, 5))
+        out.that(not opens(w, me, [(6, 4)], kind), f"a {kind} opens nothing")
+
+    # -- a creature of four squares leaves only the ones it isn't still standing in
+    w, me, (foe,) = board((5, 5), (7, 7), size=Size.LARGE)
+    here = w.need(me, Position).squares
+    out.that(here == {(5, 5), (6, 5), (5, 6), (6, 6)}, "the big one stands on four",
+             f"{sorted(here)}")
+    got = opens(w, me, [(5, 6), (5, 7)])
+    out.that(got == [(foe, (5, 6))],
+             "its first step leaves two squares the foe isn't beside, and its second two"
+             " that it is", f"{got}")
+
+    # -- a flier hops
+    w, me, (near, _far) = board((2, 2), (2, 3), (6, 3))
+    w.need(me, Movement).modes["fly"] = 20
+    got = opens(w, me, [(x, 2) for x in range(3, 10)], mode="fly")
+    out.that(got == [(near, (2, 2))],
+             "a flier provokes for the first square it leaves, and once", f"{got}")
+
+    # -- f2417: one foe's swing is given up, and another's is not
+    w, me, (_kept, lost) = board((5, 4), (5, 5), (4, 3))
+    dsl.REGISTRY["f2417"].body(Cast(world=w, me=me, ref="f2417"))
+    allowed: list[int] = []
+    w.bus.on(OpportunityWindow, lambda ev: None if ev.cancelled else allowed.append(ev.actor))
+    movement.walk(w, me, [(6, 4)])
+    out.that(allowed == [lost],
+             "f2417: stepping to another square beside the same foe gives that foe nothing,"
+             " and the one left behind still swings", f"{allowed}, wanted {[lost]}")
+
+    # -- "the first square", and "squares adjacent to your allies", by the window's word
+    w, me, (foe,) = board((5, 4), (5, 5))
+    Cast(world=w, me=me, ref="drivers").no_provoke(
+        until=When.EOT, when=lambda ctx: ctx["first"])
+    left: list[Square] = []
+    w.bus.on(OpportunityWindow, lambda ev: None if ev.cancelled else left.append(
+        w.need(ev.provoker, Position).square))
+    movement.walk(w, me, list(ROUND))
+    out.that(left == [(6, 4), (6, 5)],
+             "a row that frees the first square of a move frees that one alone", f"{left}")
+
+    # -- the page's warning, the AI's price and the route search ask what `step` asks
+    for size in (Size.MEDIUM, Size.LARGE):
+        for mode in ("walk", "fly"):
+            wrong, tried, some = [], 0, 0
+            w, me, _foes = board((5, 5), (7, 7), (4, 8), (8, 4), size=size)
+            if mode == "fly":
+                w.need(me, Movement).modes["fly"] = 20
+            seen: list[int] = []
+            w.bus.on(OpportunityWindow, lambda ev, into=seen: into.append(ev.actor))
+            for dest, path in sorted(movement.reachable(w, me, 5).items()):
+                seen.clear()
+                said = sorted(provokers(w, me, going(dest, path)))
+                warned = movement.risk_along(w, me, path) == "provokes an opportunity attack"
+                movement.walk(w, me, list(path))
+                did = sorted(set(seen))
+                tried += 1
+                some += bool(did)
+                if said != did or warned != bool(did):
+                    wrong.append((dest, said, warned, did))
+                w.grid.lift(me)
+                w.need(me, Position).square = (5, 5)
+                w.grid.place(me, footprint((5, 5), size))
+            out.that(tried > 40 and not wrong and (some > 5 or mode == "fly"),
+                     f"a {size.name.lower()} creature's {mode}: the AI and the page name"
+                     " just who the walk gives a swing to",
+                     f"{tried} routes, {some} provoke, wrong {wrong[:3]}")
+
+    # Six squares from corner to corner of the foe's ring, and there are routes of the
+    # same length that never touch it.
+    w, me, (foe,) = board((2, 5), (5, 5))
+    route = movement.reachable(w, me, 8)[(8, 5)]
+    out.that(not provokers(w, me, going((8, 5), route)) and len(route) == 6,
+             "a walk past a foe goes wide of it when that is no longer", f"{route}")
 
 
 def a_teleport_asks_nothing_about_sight(out: Result) -> None:
@@ -30856,15 +30900,9 @@ def a_flier_hops_over_the_ground_it_crosses(out: Result) -> None:
     > first square they leave as well? The mental model is that fliers
     > 'hop'"*
 
-    **The three halves key off different things, which is the whole
-    difficulty.** A cost and a hazard are paid on *entering* a square, so
-    the waiver runs to `path[-1]` and stops. An opportunity attack is
-    provoked by **escaping a watcher's reach** -- not by leaving a square
-    -- so it does not line up with a per-step marker at all, and the first
-    draft of this used one flag for both and waived **every** flier's
-    window instead of all but one. `movement._hop_provokes` carries that
-    reasoning; the test is whether the watcher threatened the square the
-    flight began in.
+    A cost and a hazard are paid on *entering* a square, so the waiver runs to
+    `path[-1]` and stops. An opportunity attack is provoked by *leaving* one, and a
+    flier's is the square it took off from.
 
     **And the exception is asserted here beside the rule**, because the
     two are one change: `p11470` lays *"difficult terrain, even for
@@ -208741,10 +208779,10 @@ DRIVERS = {
         "i1986p1 raises the save penalty only for a creature hit"
         " through its own implement",
     ),
-    "circling_a_foe_provokes_nothing_from_it": (
-        circling_a_foe_provokes_nothing_from_it,
-        "f2417's empty body: escaping reach provokes, vacating a"
-        " threatened square does not",
+    "leaving_a_square_provokes": (
+        leaving_a_square_beside_a_foe_provokes,
+        "leaving any square beside a foe provokes, wherever the step goes, and the"
+        " page, the AI and f2417 go by the same test",
     ),
     "a_teleport_asks_nothing_about_sight": (
         a_teleport_asks_nothing_about_sight,

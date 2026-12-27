@@ -14540,6 +14540,7 @@ class Cast:
         all", which is why 13 rows carried a marker.
         """
         from .events import OpportunityWindow
+        from .query import moved_this_action
 
         # `from_` untouched by `_who`: None means **anybody**, which the
         # veto below already handles and which "you can move your speed
@@ -14583,7 +14584,13 @@ class Cast:
                  # do not provoke for making ranged or area attacks with
                  # alchemical items" needs the category of the row, and the
                  # row is the one thing the ctx did not carry.
-                 "by": getattr(ev, "by", "")}
+                 "by": getattr(ev, "by", ""),
+                 # **Which square is being left, and for where.** `first` is the
+                 # square a move began in, and `to` the space it steps to: both for
+                 # a window a move opened, and empty for any other. #2390.
+                 "first": ev.why == "moved away"
+                 and moved_this_action(self.world, ev.provoker) == 0,
+                 "to": getattr(ev, "to", frozenset())}
             ):
                 return
             ev.cancel("the power says it does not provoke")

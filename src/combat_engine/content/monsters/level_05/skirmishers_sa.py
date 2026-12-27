@@ -862,7 +862,8 @@ def m3254a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3254a2(c: Cast) -> None:
-    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda _ctx: c.charge)
+    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda ctx: (
+        ctx["first"] and ctx["move_kind"] == "charge"))
 
 
 @power(
@@ -3101,7 +3102,8 @@ def m6476a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6495a0(c: Cast) -> None:
-    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda _ctx: c.charge)
+    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda ctx: (
+        ctx["first"] and ctx["move_kind"] == "charge"))
 
 
 @power(

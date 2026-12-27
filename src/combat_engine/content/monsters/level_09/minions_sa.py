@@ -299,7 +299,8 @@ def m6641a1(c: Cast) -> None:
     is for -- it is the half that has to close."""
     me = c.me
     victim = c.target
-    c.no_provoke(on=me, until=When.EOT)
+    c.no_provoke(on=me, until=When.EOT, when=lambda ctx: bool(
+        ctx["to"] and victim is not None and c.adjacent_to(victim, me)))
     c.move(c.speed_of(), at="fly", toward=victim)
     if victim is not None:
         c.use_power("m6641a0", on=victim)

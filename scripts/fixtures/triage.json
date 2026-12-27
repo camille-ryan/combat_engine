@@ -9064,15 +9064,6 @@
     "verdict": "probable",
     "why": "Cast.pre_empt(ref, \"damage\", clause) + instead_of is the damage-replacement facility, and Cast.damage itself consults it, so the flurry row needs no change; c.flurry_of_blows() supplies the ref. The row's docstring only argues against a PowerUsed watch and never considers this. Unproven: whether the substitution reaches ONE chosen target rather than all, and whether the clause can read \"the damage you would have dealt\"."
   },
-  "movement.step(per_square=True)": {
-    "at": "2026-10-12",
-    "by": "slice2",
-    "found": "nothing",
-    "refused_rows": 1,
-    "rows": 1,
-    "verdict": "real",
-    "why": "f2417 is accurate and checked three ways: `movement.step` computes `left` against the destination, so a step between two squares both adjacent to an enemy provokes nothing from it, and `risk_along` and `_provokes_step` agree. The engine does not count squares, so there is no restriction for the feat to lift."
-  },
   "movement.walk": {
     "at": "2026-11-09",
     "by": "lane4",

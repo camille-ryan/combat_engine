@@ -197,9 +197,9 @@ def p12715(c: Cast) -> None:
     keywords=MARTIAL,
 )
 def p12716(c: Cast) -> None:
-    """The printed exemption is per square left, and a hold cannot be that
-    fine-grained -- so it covers the whole move and comes down after it."""
-    safe = c.no_provoke(until=When.EOT)
+    """The printed exemption is per square left, and asked as each one is."""
+    safe = c.no_provoke(until=When.EOT, when=lambda ctx: bool(
+        ctx["to"] and [a for a in c.within(1, of=c.me, side="ally") if a != c.me]))
     c.move(c.speed_of(), who=c.me)
     if safe is not None:
         c.world.effects.end(safe, "the move ended")

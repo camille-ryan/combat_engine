@@ -540,6 +540,7 @@ def features(
 
     from .around import detours, opens_up
     from .doctrine import foes as standing
+    from .doctrine import provoked
 
     foes = standing(world, actor)
     if foes:
@@ -566,7 +567,7 @@ def features(
     # fights, every one of the party's move-provocations had a shift available
     # and a shift does not provoke. See #258.
     if action.kind in _WALKS and action.dest is not None:
-        f["provokes_now"] = float(_would_provoke(world, actor, action.dest))
+        f["provokes_now"] = float(bool(provoked(world, actor, action)))
     # Stepping out of reach so the *next* action does not provoke. A shift is
     # free of provocation itself, so for a creature whose attacks would provoke
     # from where it stands, this is the move that pays for itself -- and nothing
@@ -622,27 +623,6 @@ def _in_reach(world: World, actor: int, where) -> bool:  # noqa: ANN001
         if not alive(world, foe):
             continue
         if distance(where, _square(world, foe)) <= _reach_of(world, foe):
-            return True
-    return False
-
-
-def _would_provoke(world: World, actor: int, dest) -> bool:  # noqa: ANN001
-    """Would walking to `dest` leave an enemy's reach?
-
-    The same question `movement.step` asks before opening the window: a creature
-    provokes when it *was* in reach and is not once it arrives. Asked per enemy,
-    because leaving one reach while staying in another still provokes from the
-    one left.
-    """
-    from combat_engine.engine.grid import distance
-
-    here = _square(world, actor)
-    for foe in enemies(world, actor):
-        if not alive(world, foe):
-            continue
-        reach = _reach_of(world, foe)
-        there = _square(world, foe)
-        if distance(here, there) <= reach and distance(dest, there) > reach:
             return True
     return False
 

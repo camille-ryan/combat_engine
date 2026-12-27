@@ -487,6 +487,9 @@ def p2327(c: Cast) -> None:
     friend = c.choose(pool, "who picks up the pace") if pool else None
     if friend is not None:
         c.bonus("speed", 2, on=friend, until=When.EONT, kind="power")
+        if c.build("tactical"):
+            c.no_provoke(on=friend, until=When.EONT,
+                         when=lambda ctx: ctx["move_kind"] == "charge")
 
 
 @power(
