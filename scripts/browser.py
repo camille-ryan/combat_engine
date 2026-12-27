@@ -4880,9 +4880,9 @@ def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa
     _settled(page, "#board .token", TOKENS_DRAWN)
     # At any speed but `instant` the turns before the player's are played out first. #2384.
     _became(page, lambda: page.locator("#skip-ahead").is_visible(), 1500)
-    if page.locator("#skip-ahead").is_visible():
-        page.click("#skip-ahead")
-        _became(page, lambda: page.locator("#skip-ahead").is_hidden(), 20000)
+    # In one step: the turns may be over between a look at it and a click.
+    page.eval_on_selector("#skip-ahead", "(e) => { if (!e.hidden) e.click(); }")
+    _became(page, lambda: page.locator("#skip-ahead").is_hidden(), 20000)
     if served is not None:
         deadline = time.monotonic() + 15
         while (not served or served[-1]["id"] != fight) and time.monotonic() < deadline:
@@ -5499,6 +5499,7 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     _check_shown(page, check, served)
     _check_who(page, check, served)
     _check_bar_waits(page, check, served)
+    _check_bar_ready(page, check)
     page.locator("#show-list").check()
     _set_freeform(page, True)
 
@@ -5928,6 +5929,54 @@ def _check_from_start(base: str, browser, check: Checks) -> None:  # noqa: ANN00
                and _became(page, lambda: turn.inner_text().startswith("Your turn"), 1500),
                "one press goes on to the player's turn", turn.inner_text())
     page.close()
+
+
+def _check_bar_ready(page, check: Checks) -> None:  # noqa: ANN001
+    """What the bar keeps out, and how one stands out as the hero makes it ready. #2378, #2387.
+
+    The bar is drawn alone, with a kit made up here: no hero of one class has all of these.
+    """
+    got = page.evaluate("""async () => {
+        const { drawBar, entriesOf } = await import("./bar.js");
+        const row = (name, more) => ({ name, cost: "standard", action: "standard", usage: "at-will",
+            keywords: [], attack_text: "+5 vs. AC", available: true, affordable: true, reason: null,
+            in_fight: true, squares: [], option_indices: [], ...more });
+        const off = { available: false, reason: "not yet" };
+        const host = document.createElement("div");
+        document.body.append(host);
+        const kit = (follow) => entriesOf({ actors: [], current: "a", options: [], roster: [
+            row("blow"), row("follow-up", follow),
+            row("with a bow", { ...off, waits: true }),
+            row("feast", { ...off, attack_text: null, own_doing: true, unready: true }),
+            row("ward", { attack_text: null, action: "minor", cost: "minor" }),
+            row("rage: push", { attack_text: null, action: "minor", cost: "minor", given: true }),
+        ] }, []);
+        const draw = (entries, who, busy = false) => {
+            drawBar(host, { who, entries, busy, spent: [], isPicked: () => false,
+                            onPress() {}, onPeek() {}, onLight() {}, end: null });
+            return [...host.querySelectorAll(".bar-icons > .bar-icon")].map((b) =>
+                [b.getAttribute("aria-label"), b.classList.contains("ready")]);
+        };
+        const waiting = kit({ ...off, unready: true });
+        const told = { first: draw(waiting, "a"), rolling: draw(kit({}), "a", true),
+                       made: draw(kit({}), "a"), again: draw(kit({}), "a") };
+        draw(waiting, "a");
+        told.other = draw(kit({}), "b");
+        await new Promise((r) => setTimeout(r, 2300));
+        draw(waiting, "a"); draw(kit({}), "a");
+        await new Promise((r) => setTimeout(r, 2300));
+        told.later = draw(kit({}), "a");
+        host.remove();
+        return told;
+    }""")
+    out = [name for name, _ in got["first"]]
+    check.that(out == ["blow", "follow-up: not yet", "feast: not yet", "rage: push"],
+               "the bar keeps out what this turn can make ready, and what another power gives",
+               str(out))
+    lit = {when: [name for name, on in icons if on] for when, icons in got.items()}
+    check.that(lit == {"first": [], "rolling": [], "made": ["follow-up"], "again": ["follow-up"],
+                       "other": [], "later": []},
+               "one stands out for a moment when it is made ready", str(lit))
 
 
 def _check_bar_waits(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001

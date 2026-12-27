@@ -78,7 +78,7 @@ from combat_engine.story.seat import Way
 from . import dangers, dto, terms
 from .mini import mini
 from .session import Session
-from .wire import Wire, part_of, printed_rules
+from .wire import Wire, _spec_lines, part_of, printed_rules
 
 RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
@@ -1179,8 +1179,10 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 basic=ref in (MELEE, RANGED),
                 item=ref.startswith("i"),
                 given=bool(part_of(ref)),
+                own_doing=_own_doing(p),
+                unready=not indices and unmet_requirement(world, actor, p) and _own_doing(p),
                 waits=not indices and (
-                    unmet_requirement(world, actor, p)
+                    (unmet_requirement(world, actor, p) and not _own_doing(p))
                     or (bool(p.trigger or p.triggers) and not p.also_chosen)
                 ),
                 shows=sorted(
@@ -1200,6 +1202,22 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
             )
         )
     return out
+
+
+#: What a hero can bring about on their own turn, as a card's Requirement says it. Told by
+#: its words: a row only answers yes or no. What isn't here needs other gear or somebody
+#: else's move, and waits in its tray. #2378.
+_OWN_DOING = re.compile(
+    r"during this turn|\b(beast|guardian) form|spirit companion must be present|be hidden"
+    r"|be flanking|be prone|a creature grabbed|(have|in) (cover|concealment|dim light)"
+    r"|adjacent to (a creature|an enemy|the same enemy)|squares of at least"
+    r"|used your second wind|must be active", re.IGNORECASE)
+
+
+def _own_doing(p) -> bool:  # noqa: ANN001
+    """Can the hero's own turn make this one ready?"""
+    asks = _spec_lines(p.ref).get("requirement") or p.requires_text or ""
+    return bool(p.requires) and bool(_OWN_DOING.search(asks))
 
 
 def _clickable(world, actor: int, p, branch: int = 0) -> list:  # noqa: ANN001

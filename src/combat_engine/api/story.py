@@ -171,15 +171,6 @@ class Story:
     #: That hero is dead, and what comes of it is not settled yet.
     bereft: bool = False
 
-    @property
-    def by_hand_fights(self) -> bool:
-        """Whether the player plays their own heroes, the only choice there once was."""
-        return bool(self.fights)
-
-    @by_hand_fights.setter
-    def by_hand_fights(self, on: bool) -> None:
-        self.fights = "own" if on else ""
-
     def seen(self, line: run_mod.Line, scene: str) -> None:
         """A line, the moment it happens. Wired to `Step.echo`."""
         self.lines.append({

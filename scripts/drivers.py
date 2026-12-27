@@ -105765,7 +105765,7 @@ def the_board_marks_where_a_task_can_be_done(out: Result) -> None:
                  "obstacles": [{"what": "pull the lever", "action": "minor", "dc": 99,
                                 "skill": "athletics", "position": "east"}]}]}))
         story = wire.start(str(path), seed=5)
-        story.by_hand_fights = True
+        story.fights = "own"
         wire.advance(story)
         fight = next(s for s in SESSIONS.values()
                      if isinstance(s, StoryFight) and s.playing is False and not s.over)
@@ -106001,7 +106001,7 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
                               "position": "everywhere"}]}]}))
         # A seed at which the fight lasts until the player has a turn.
         story = wire.start(str(path), seed=8)
-        story.by_hand_fights = True
+        story.fights = "own"
         wire.advance(story)
         asked = story.gate.question
         assert asked is not None and asked.kind == "fight"
@@ -107670,9 +107670,9 @@ def the_page_asks_which_door(out: Result) -> None:
         fresh = wire.start(str(path), seed=5, scripted=True, fights=True)
         del wire.STORIES[fresh.id]
         opened = wire.reopen(fresh.id, director=nobody)
-        out.that(opened.by_hand_fights and opened.scripted,
+        out.that(opened.fights == "own" and opened.scripted,
                  "a story opened again after a restart still lets the player fight",
-                 f"{opened.by_hand_fights} {opened.scripted}")
+                 f"{opened.fights} {opened.scripted}")
 
         before = wire.start(str(path), seed=5, god=True)
         question = to_a_door(before)
@@ -108049,6 +108049,59 @@ def wire_session() -> Any:
     return Session.create(seed=3, level=1, pcs=["fighter", "cleric"])
 
 
+def a_turn_can_make_a_power_ready(out: Result) -> None:
+    """A power the hero's own turn can make ready stays on the bar, grey. One that needs
+    other gear or somebody else's move is kept in its tray. #2378."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.query import enemies
+
+    fight = Session.create(seed=3, level=1, pcs=["fighter"])
+    world, me = fight.world, fight.current
+    assert me is not None
+    known = world.need(me, Powers)
+
+    def asks(words: str) -> list[str]:
+        return [r for r, p in REGISTRY.items() if r[0] == "p" and p.requires
+                and not p.trigger and words in (render._spec_lines(r).get("requirement")
+                                                or p.requires_text or "")]
+
+    # By what the card asks, in the card's words.
+    own = [asks(w)[0] for w in ("hit an enemy with a weapon attack during this turn",
+                                "beast form", "spirit companion must be present",
+                                "must be active")]
+    gear = [asks(w)[0] for w in ("wielding a bow", "a tome", "beast companion")]
+    other = [asks("must be bloodied")[0], asks("must be flanked")[0]]
+    waits = next(r for r, p in REGISTRY.items()
+                 if r[0] == "p" and p.attack and p.trigger and not p.also_chosen)
+    known.known = [*known.known, *own, *gear, *other, waits]
+    world.need(me, Health).hp = world.need(me, Health).max_hp
+
+    def now() -> dict[str, tuple[bool, bool, bool, bool]]:
+        return {r: (d.available, d.own_doing, d.unready, d.waits) for r, d in zip(
+            fight.roster_refs(), render.roster(fight, fight.options()), strict=True)}
+
+    first = now()
+    out.that(all(first[r] == (False, True, True, False) for r in own),
+             "what a hit, a form, a spirit or another power makes ready stays out, grey",
+             str({r: first[r] for r in own}))
+    out.that(all(first[r] == (False, False, False, True) for r in (*gear, *other, waits)),
+             "what needs a bow, a book, a beast, a wound, a foe's move or a trigger does not",
+             str({r: first[r] for r in (*gear, *other, waits)}))
+    blow = next(r for r, p in REGISTRY.items() if p.attack and p.reach.kind == "melee"
+                and any(k.value == "weapon" for k in p.keywords))
+    world.bus.log.append(Hit(attacker=me, target=enemies(world, me)[0], power=blow,
+                             critical=False))
+    after = now()
+    out.that(after[own[0]][1:] == (True, False, False)
+             and [after[r] for r in own[1:]] == [first[r] for r in own[1:]],
+             "after the hit it no longer waits for one, and the others still do",
+             str({r: after[r] for r in own}))
+
+
 def a_given_action_says_whose_it_is(out: Result) -> None:
     """An action a power gives while it lasts has that power's name on it, and its card says
     what the power's card says of it. With names off it says neither. #2387."""
@@ -108092,7 +108145,7 @@ def the_player_plays_whom_they_like(out: Result) -> None:
     from fastapi import HTTPException
 
     from combat_engine.api import app as wire_app
-    from combat_engine.api import render, session, whose
+    from combat_engine.api import dto, render, session, whose
     from combat_engine.api import story as wire
     from combat_engine.engine.components import Health
 
@@ -108121,9 +108174,9 @@ def the_player_plays_whom_they_like(out: Result) -> None:
         question = fight.gate.question
         return question.chooser if question else fight.current
 
-    def on(fight: Any, *, until: int = 10**6, to: Any = None) -> list[int]:
+    def on(fight: Any, *, until: int = 10**6, to: Any = None) -> list[int | None]:
         """The stand-in player plays on. Whom they were asked for, and `to` stops it."""
-        whom: list[int] = []
+        whom: list[int | None] = []
         while not fight.over and len(whom) < until and not (to and to(asked_for(fight))):
             question = fight.gate.question
             whom.append(asked_for(fight))
@@ -108139,6 +108192,11 @@ def the_player_plays_whom_they_like(out: Result) -> None:
             else:
                 fight.answer(0)
         return whom
+
+    def shown_hands(fight: Any) -> dto.HandsDTO:
+        hands = render.state(fight).hands
+        assert hands is not None
+        return hands
 
     def said(story: Any) -> list[bool]:
         return [h["plays"] for h in wire.state(story)["heroes"]]
@@ -108205,10 +108263,10 @@ def the_player_plays_whom_they_like(out: Result) -> None:
         story = begin("own")
         fight = opened(story)
         sid, party = fight.id, story.seat.party
-        ally = next(h for h in render.state(fight).hands.each if h.ally)
+        ally = next(h for h in shown_hands(fight).each if h.ally)
         eid = fight.wire.eid(ally.id)
         tell(who="all")
-        alls = {h.id: h.plays for h in render.state(fight).hands.each}
+        alls = {h.id: h.plays for h in shown_hands(fight).each}
         tell(actor_id=ally.id, plays=True)
         whom = on(fight, until=80, to=lambda who: who == eid)
         out.that(alls.pop(ally.id) is False and all(alls.values()) and len(alls) == 4
@@ -108264,7 +108322,7 @@ def the_player_plays_whom_they_like(out: Result) -> None:
         whose.hand(story, 1, True)
         now = json.loads(file.read_text())
         wire.STORIES.pop(story.id)
-        again = wire.reopen(story.id, director=lambda _s: None)
+        again = wire.reopen(story.id, director=wire_app._director)
         out.that(said(again) == [True, True, False, True] and again.fights == "own"
                  and {k for k in now if now[k] != kept[k]} == {"handed"},
                  "a choice made in the middle of a fight outlasts a restart, and nothing "
@@ -108295,7 +108353,7 @@ def the_player_plays_whom_they_like(out: Result) -> None:
         for by_hand in (True, False):
             file.write_text(json.dumps(old | {"by_hand_fights": by_hand}))
             wire.STORIES.pop(story.id, None)
-            ways[by_hand] = wire.reopen(story.id, director=lambda _s: None).fights
+            ways[by_hand] = wire.reopen(story.id, director=wire_app._director).fights
         out.that(ways == {True: "own", False: ""}, "an old story keeps the choice it had",
                  f"{ways}")
 
@@ -108478,7 +108536,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                seed: int = 7) -> dict[str, Any]:
         """A scene with the stand-in player, who says "play it for me" after `stop`."""
         story = begun(scene, humans, seed)
-        story.by_hand_fights = True
+        story.fights = "own"
         wire.advance(story)
         asked, turns, kinds, waits = story.gate.question, [], [], 0
         fight = SESSIONS[asked.options[0]["id"]] if asked and asked.kind == "fight" else None
@@ -108562,7 +108620,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         # The hero falls on their own turn, dying and then dead: nobody waits for them.
         for hurt in ("dying", "dead"):
             story = begun("cellar", (0,))
-            story.by_hand_fights = True
+            story.fights = "own"
             wire.advance(story)
             fight = SESSIONS[story.gate.question.options[0]["id"]]
             assert isinstance(fight, StoryFight)
@@ -108608,7 +108666,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
 
         # All four held: a companion the computer plays would do both before them.
         story = begun("cellar", (0, 1, 2, 3))
-        story.by_hand_fights = True
+        story.fights = "own"
         story.module.scenes["cellar"] = replace(story.module.scenes["cellar"], obstacles=(
             mod.Obstacle(what="the lever", action="minor", skill=""),
             mod.Obstacle(what="a rusted gate", action="minor", skill="athletics", dc=13)))
@@ -108658,7 +108716,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
 
         # Somebody else's fight, while this one waits for its player.
         waits = begun("cellar", (0,))
-        waits.by_hand_fights = True
+        waits.fights = "own"
         wire.advance(waits)
         other = played("loft", (1, 2))
         single = session_mod.Session.create(seed=3)
@@ -108674,7 +108732,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                  f"{len(half['turns'])} {half['after']}")
 
         nobody = begun("cellar", ())
-        nobody.by_hand_fights = True
+        nobody.fights = "own"
         wire.advance(nobody)
         out.that(nobody.gate.question is None and "cellar" in nobody.campaign.visited,
                  "with no hero of their own there is nothing to ask",
@@ -166469,7 +166527,7 @@ def the_page_is_told_a_fights_own_map(out: Result) -> None:
                    if drawn else {})}]}))
         old = set(SESSIONS)
         story = wire.start(str(path), seed=5, scripted=True)
-        story.by_hand_fights = True
+        story.fights = "own"
         wire.advance(story)
         fight = next(s for k, s in SESSIONS.items() if k not in old and isinstance(s, StoryFight)
                      and s.playing is False and not s.over)
@@ -166844,7 +166902,7 @@ def a_storys_model_is_loaded_early(out: Result) -> None:
     threading.Thread(target=host.serve_forever, daemon=True).start()
     before = llm.roles_for
     url = f"http://127.0.0.1:{host.server_port}"
-    llm.roles_for = lambda campaign="": {  # type: ignore[assignment]
+    llm.roles_for = lambda campaign="": {  # ty: ignore[invalid-assignment]
         name: replace(role, base_url=url) for name, role in llm.ROLES.items()}
     try:
         quiet = wire_app.create_story(wire_app.NewStory(scripted=True))["id"]
@@ -206322,6 +206380,10 @@ DRIVERS = {
     "run_button": (
         the_fight_page_has_a_way_to_run,
         "a player runs from a story's fight, on its page (#2245)",
+    ),
+    "own_doing": (
+        a_turn_can_make_a_power_ready,
+        "a power this turn can make ready stays on the bar (#2378)",
     ),
     "given_action": (
         a_given_action_says_whose_it_is,

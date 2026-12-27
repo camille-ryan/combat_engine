@@ -1946,6 +1946,9 @@ body.tabletop:not(.replay-page):not(.with-list) main {
   outline: 3px solid #ffd75e;
   outline-offset: 1px;
 }
+.bar-icon.ready { animation: made-ready 0.7s ease-in-out 3; }
+@keyframes made-ready { 50% { transform: translateY(-4px); box-shadow: 0 0 0 4px #f1e7d3, 0 0 14px 6px #ffd76a; } }
+@media (prefers-reduced-motion: reduce) { .bar-icon.ready { animation: none; box-shadow: 0 0 0 4px #f1e7d3; } }
 .bar-icon.grey {
   border-color: #55504a;
   cursor: help;

@@ -56,8 +56,9 @@ export function entriesOf(s, moves) {
   const entries = kit.map(({ p, power }, i) => ({
     name: p.name,
     group: isAttack(p) ? "attacks" : "utility",
-    // What another power gives for a while is news, so it is not put away.
-    out: (p.given || (isAttack(p) && !p.basic && !p.item)) && !elsewhere(p),
+    // What another power gives for a while is news, and what has to be made ready first is
+    // planned for. Neither is put away.
+    out: (p.given || p.own_doing || (isAttack(p) && !p.basic && !p.item)) && !elsewhere(p),
     usage: String(p.usage || ""),
     reason: p.available && p.affordable !== false ? null : p.reason || p.cost_note || "not available now",
     icon: () => powerIcon(p, glyphs[i]),
@@ -185,12 +186,29 @@ const watch = new ResizeObserver((seen) => {
   }
 });
 
+/** Whose bar was drawn last, what on it still had something to be done first, and when
+ * what the hero has made ready since became so. */
+let seen = { who: "", unready: new Set(), since: new Map() };
+const STANDS_OUT_MS = 2100;
+
+/** How long ago each was made ready, for those that still stand out for it. The bar is drawn
+ * more often than that lasts. #2378. */
+function justReady(who, entries) {
+  if (seen.who !== who) seen = { who, unready: new Set(), since: new Map() };
+  const now = performance.now();
+  for (const e of entries) if (!e.reason && seen.unready.has(e.name)) seen.since.set(e.name, now);
+  seen.unready = new Set(entries.filter((e) => e.power?.unready).map((e) => e.name));
+  return new Map([...seen.since].map(([name, at]) => [name, now - at]).filter(([, ms]) => ms < STANDS_OUT_MS));
+}
+
 /**
  * Draw the bar. `choices` is `{ prompt, answers: [{ label, onPick, squares }] }` when there
  * is something to answer first, shown in a row above the icons.
  */
 export function drawBar(host, options) {
   const { who, entries, busy, waiting, choices, spent, end, onLight } = options;
+  // Drawn while the dice still roll, it knows nothing new.
+  const ready = busy ? new Map() : justReady(who, entries);
   if (who !== openFor) closeTray();
   clear(host);
   host.classList.toggle("busy", Boolean(busy));
@@ -221,7 +239,12 @@ export function drawBar(host, options) {
     const icons = div("bar-icons");
     for (const e of mine.filter((one) => one.out)) {
       key += 1;
-      icons.appendChild(iconButton(e, key < 10 ? key : 0, options));
+      const b = iconButton(e, key < 10 ? key : 0, options);
+      if (!e.reason && ready.has(e.name)) {
+        b.classList.add("ready");
+        b.style.animationDelay = `-${Math.round(ready.get(e.name))}ms`;
+      }
+      icons.appendChild(b);
     }
     const inside = mine.filter((e) => !e.out);
     if (inside.length) icons.appendChild(tray(id, rest, inside, host, options));

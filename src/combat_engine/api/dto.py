@@ -174,6 +174,10 @@ class PowerDTO(BaseModel):
     item: bool = False
     #: Another power gives it for as long as that one lasts. #2387.
     given: bool = False
+    #: It has a Requirement that the hero's own turn can meet, #2378, and `unready` while
+    #: that isn't met.
+    own_doing: bool = False
+    unready: bool = False
     #: True when it is stuck on more than where anybody stands: other gear, or its trigger.
     waits: bool = False
     squares: list[Square] = Field(default_factory=list)
