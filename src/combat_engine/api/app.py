@@ -33,7 +33,7 @@ from combat_engine.story.module import ModuleError
 from combat_engine.story.save import SaveError
 
 from . import day as day_mode
-from . import dto, render, replay, restart
+from . import dto, feedback, render, replay, restart
 from . import hero as hero_mode
 from . import looks as looks_mode
 from . import story as story_mode
@@ -46,6 +46,7 @@ WEB = Path(__file__).resolve().parents[3] / "web"
 
 app = FastAPI(title="combat-engine")
 app.include_router(restart.router)
+app.include_router(feedback.router)
 
 
 class NewRecording(BaseModel):

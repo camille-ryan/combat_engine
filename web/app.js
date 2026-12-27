@@ -41,6 +41,7 @@ import {
   withNames,
 } from "./board.js";
 import { clear, div, refusal } from "./dom.js";
+import { onFeedback } from "./feedback.js";
 import { kept, onRestart, putBack } from "./restart.js";
 import { createStage } from "./stage.js";
 
@@ -2277,6 +2278,19 @@ cfg.form.addEventListener("submit", (ev) => {
   start();
 });
 
+onFeedback(() => ({
+  fight: state?.id,
+  story: tale?.story,
+  day: day?.id,
+  seed: state?.seed,
+  seq: state?.seq,
+  round: state?.round,
+  turn: state?.actors?.find((a) => a.id === state.current)?.label,
+  picked: typeof aiming === "number" ? state?.roster?.[aiming]?.name : aiming,
+  offered: offered?.map((i) => state.options[i]?.label),
+  asked: state?.pending && { prompt: state.pending.prompt, answers: state.pending.answers?.map((a) => a.label) },
+  table: el.table?.dataset && { ...el.table.dataset },
+}));
 onRestart({
   loses: () => {
     if (day && !day.finished) return "You are in a day of fights. It would start over from the first one.";

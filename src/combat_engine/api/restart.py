@@ -58,7 +58,7 @@ class Answer(BaseModel):
     say: Literal["no", "now"]
 
 
-def _only_here(request: Request) -> None:
+def only_here(request: Request) -> None:
     """Refuse anybody but this machine, and any page that is not the game's own."""
     host = request.headers.get("host", "")
     origin = request.headers.get("origin")
@@ -112,7 +112,7 @@ def _state() -> dict[str, object]:
 async def restart_state(request: Request) -> dict[str, object]:
     page = request.headers.get("x-page", "")
     if page:
-        _only_here(request)
+        only_here(request)
         with _lock:
             _pages[page[:64]] = time.monotonic()
     return _state()
@@ -121,7 +121,7 @@ async def restart_state(request: Request) -> dict[str, object]:
 @router.post("/api/restart")
 def ask_restart(request: Request, body: Ask) -> dict[str, object]:
     global _asked
-    _only_here(request)
+    only_here(request)
     if request.headers.get("origin") is not None:
         raise HTTPException(403, "a page may answer, not ask")
     if multiprocessing.parent_process() is not None:
@@ -142,7 +142,7 @@ def ask_restart(request: Request, body: Ask) -> dict[str, object]:
 
 @router.post("/api/restart/answer")
 def answer_restart(request: Request, body: Answer) -> dict[str, object]:
-    _only_here(request)
+    only_here(request)
     if _asked is None or _asked.id != body.id:
         raise HTTPException(409, "nobody is asking that any more")
     _settle(_asked, body.say)

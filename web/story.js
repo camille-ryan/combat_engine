@@ -23,6 +23,7 @@
 
 import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { paintMini, recipeFor } from "./minis.js";
+import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
 
 const POLL_MS = 700;
@@ -725,6 +726,7 @@ $("speech").addEventListener("keydown", (ev) => {
 loadSettings();
 // Nothing is playing until somebody starts one: a module is the user's own
 // file and the server should not open one on a page load.
+onFeedback(() => ({ story: state.id, lines: state.shown, asked: state.choices, playing: state.playing, fight: state.fight }));
 onRestart({
   loses: () => (state.playing
     ? `You are in the middle of a ${state.fight ? "fight" : "scene"}. It would start over; everything before it is kept.` : ""),

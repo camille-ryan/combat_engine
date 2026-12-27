@@ -38,6 +38,8 @@ ROOT = Path(__file__).resolve().parents[1]
 #: The stories played here, away from the ones somebody is playing.
 STORIES = tempfile.mkdtemp(prefix="browser-stories-")
 atexit.register(shutil.rmtree, STORIES, ignore_errors=True)
+#: What the feedback button keeps here, away from what a player said. #2348.
+NOTES = STORIES + "/notes"
 
 
 def free_port() -> int:
@@ -66,7 +68,7 @@ class Server:
              + ("" if self.localised else "db.NAMES = pathlib.Path('no-such-file')\n")
              + f"{self.before}\nuvicorn.run('combat_engine.api.app:app', port={self.port}, "
              "log_level='warning')"],
-            cwd=ROOT, env={**os.environ, "CE_OPEN": STORIES,
+            cwd=ROOT, env={**os.environ, "CE_OPEN": STORIES, "CE_FEEDBACK": NOTES,
                            **({} if self.names else {"CE_NAMES": "off"})},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             # **Its own process group, so teardown can reach the server.**
@@ -5523,6 +5525,93 @@ def _check_between(page, check: Checks) -> None:  # noqa: ANN001
                "a weapon in two hands runs between them", f"{got} against {whole}")
 
 
+def _check_feedback(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """The feedback button takes the screen as it was, with the table in it, keeps it with
+    the words and the fight, and costs the player nothing they had picked. #2348."""
+    home = page.url
+    _restart(page, START_SEED, served)
+    page.locator("#tabletop").set_checked(True)
+    fight = served[-1]["id"]
+    picked = page.locator("#bar .bar-icon.picked")
+    _became(page, lambda: page.evaluate("""() => {
+        if (document.querySelector('#bar .bar-icon.picked')) return true;
+        [...document.querySelectorAll('#bar .bar-icon')]
+          .find((e) => e.getAttribute('aria-label') === 'Move')?.click();
+        return false; }"""))
+    sent: list[str] = []
+
+    def note(request) -> None:  # noqa: ANN001
+        if request.method == "POST" and "/api/encounter" in request.url:
+            sent.append(request.url)
+
+    page.on("request", note)
+    before = page.locator(".aim-hint").inner_text()
+    # Opened, thought better of, and opened again.
+    page.locator("body").press("Shift+F")
+    shot = page.locator("#feedback-box img")
+    _became(page, shot.is_visible, 15000)
+    page.locator("#feedback-box button", has_text="Cancel").press("Escape")
+    page.locator("body").press("Shift+F")
+    came = _became(page, shot.is_visible, 15000)
+    # How many colours there are where the table is, and at the pillar of the page around it.
+    colours = page.evaluate("""async () => {
+      const img = document.querySelector('#feedback-box img');
+      if (!img.src.startsWith('data:image/png')) return [0, 0, 0];
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const d = c.getContext('2d');
+      d.drawImage(img, 0, 0);
+      const r = document.querySelector('#table canvas').getBoundingClientRect();
+      const seen = new Set();
+      const px = d.getImageData(r.left + r.width * 0.3, r.top + r.height * 0.3,
+                                r.width * 0.4, r.height * 0.4).data;
+      for (let i = 0; i < px.length; i += 4) seen.add(px[i] << 16 | px[i + 1] << 8 | px[i + 2]);
+      return [seen.size, c.width - innerWidth, c.height - innerHeight];
+    }""")
+    check.that(came and colours[0] > 300 and colours[1:] == [0, 0],
+               "the feedback picture is the screen, with the 3D table in it", str(colours))
+    page.locator("#feedback-box textarea").press_sequentially("F 1 the axe is wrong")
+    page.locator("#feedback-box button", has_text="Send").click()
+    closed = _became(page, lambda: not page.locator("#feedback-box").evaluate("(e) => e.open"))
+    check.that(closed and picked.count() == 1 and not sent
+               and page.locator(".aim-hint").inner_text() == before,
+               "and what was picked is still picked, with no move made", f"{before} {sent}")
+    kept = sorted(Path(NOTES).glob("*.json"))
+    said = json.loads(kept[-1].read_text()) if kept else {}
+    files = [Path(NOTES) / f for f in (said.get("picture"), *said.get("copies", [])) if f]
+    check.that(said.get("words") == "F 1 the axe is wrong" and said["about"]["fight"] == fight
+               and said["about"]["picked"] == "walk" and said["issue"] is None
+               and len(files) == 2 and all(f.stat().st_size > 1000 for f in files),
+               "the words, the picture, the fight and its log are kept together",
+               f"{ {k: said.get(k) for k in ('words', 'picture', 'copies', 'errors')} }")
+    page.remove_listener("request", note)
+
+    without, covered, blank = [], [], []
+    pages = sorted(p.name for p in (ROOT / "web").glob("*.html"))
+    for name in pages:
+        page.goto(home.split("?")[0].rsplit("/", 1)[0] + f"/{name}", wait_until="networkidle")
+        got = page.evaluate("""() => {
+          const b = document.getElementById('feedback')?.getBoundingClientRect();
+          if (!b) return null;
+          return [...document.querySelectorAll('button, a, input, select')].filter((e) => {
+            const r = e.getBoundingClientRect();
+            return e.id !== 'feedback' && r.width && r.left < b.right && b.left < r.right
+              && r.top < b.bottom && b.top < r.bottom; }).length; }""")
+        if got is None:
+            without.append(name)
+            continue
+        if got:
+            covered.append(name)
+        page.locator("#feedback").click()
+        _became(page, shot.is_visible, 15000)
+        if not (shot.get_attribute("src") or "").startswith("data:image/png"):
+            blank.append(name)
+    check.that(len(pages) > 4 and not without and not covered and not blank,
+               "every page has the feedback button, in nobody's way, and its picture",
+               f"none on {without}, in the way on {covered}, no picture of {blank}")
+    page.goto(home, wait_until="networkidle")
+
+
 def _check_opening(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """On a big board a fight opens on whoever is fighting, large enough to tell apart, and
     one press shows the whole board. An ordinary room opens whole, as before. #2334."""
@@ -6211,6 +6300,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     _check_hands(page, check, served)
     _check_between(page, check)
     _check_opening(page, check, served)
+    _check_feedback(page, check, served)
     _check_trap_lit(page, check, served)
 
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**

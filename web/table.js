@@ -373,6 +373,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     });
   }
 
+  /** The canvas is only full until the browser has shown it. #2348. */
+  const forPicture = () => host.isConnected && renderer.render(scene, camera);
+  addEventListener("picture", forPicture);
+
   function tween(ms, step, floats = false) {
     if (ms <= 0) {
       step(1);

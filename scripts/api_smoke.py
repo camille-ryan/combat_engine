@@ -43,6 +43,8 @@ ROOT = Path(__file__).resolve().parents[1]
 #: The stories played here, away from the ones somebody is playing.
 STORIES = tempfile.mkdtemp(prefix="smoke-stories-")
 atexit.register(shutil.rmtree, STORIES, ignore_errors=True)
+#: What the feedback button keeps here, away from what a player said. #2348.
+NOTES = STORIES + "/notes"
 
 
 def _printed_feature_names() -> set[str]:
@@ -86,7 +88,8 @@ class Server:
         self.proc: subprocess.Popen | None = None
 
     def __enter__(self) -> Server:
-        env = {**os.environ, "CE_NAMES": "on" if self.names else "off", "CE_OPEN": STORIES}
+        env = {**os.environ, "CE_NAMES": "on" if self.names else "off",
+               "CE_OPEN": STORIES, "CE_FEEDBACK": NOTES}
         self.proc = subprocess.Popen(
             [
                 "uv", "run", "uvicorn", "combat_engine.api.app:app",
@@ -1744,6 +1747,40 @@ def check_inn(server: Server, check: Checks, *, names: bool) -> None:
                f"{st['heroes']} {st['asking']['prompt']}")
 
 
+def check_feedback(server: Server, check: Checks) -> None:
+    """A note is kept for the game's own page and for nobody else, and the list shows it
+    until it has an issue. #2348."""
+    def send(**more: str) -> int:
+        asked = urllib.request.Request(
+            f"{server.base}/api/feedback", method="POST",
+            data=json.dumps({"words": "too dark", "about": {"story": "../../x"}}).encode(),
+            headers={"content-type": "application/json", **more})
+        try:
+            with urllib.request.urlopen(asked, timeout=30) as got:
+                return got.status
+        except urllib.error.HTTPError as no:
+            return no.code
+
+    def listed(*args: str) -> str:
+        return subprocess.run(["uv", "run", "scripts/feedback.py", *args], cwd=ROOT,
+                              capture_output=True, text=True, check=False,
+                              env={**os.environ, "CE_FEEDBACK": NOTES}).stdout
+
+    mine = {"x-combat-engine": "page"}
+    refused = [send(), send(**mine, origin="http://elsewhere.example")]
+    kept = send(**mine)
+    notes = list(Path(NOTES).glob("*"))
+    check.that(refused == [403, 403] and kept == 200 and len(notes) == 1,
+               "a note is kept for this machine's own page only", f"{refused} {kept} {notes}")
+    name = notes[0].stem if notes else ""
+    before = listed()
+    listed("--filed", name, "7")
+    after, every = listed(), listed("--all")
+    check.that(name in before and "too dark" in before and name not in after
+               and f"{name}  #7" in every,
+               "the list shows a note until it has an issue", f"{before}{after}{every}")
+
+
 def check_hosted(check: Checks) -> None:
     """The same game with names off. Nothing printed may come through."""
     with Server(names=False) as server:
@@ -1897,6 +1934,8 @@ def main() -> int:
         check_inn(server, check, names=True)
         print("\nplaying a campaign over HTTP")
         check_story(server, check, show=args.show)
+        print("\nkeeping what a player says")
+        check_feedback(server, check)
     print("\nthe same game with CE_NAMES=off")
     check_hosted(check)
 
