@@ -6377,6 +6377,10 @@ def step(
         )
         return made
 
+    # A hero the rules have changed since the last time. Said once. #2400, #2385.
+    for told in campaign.changed:
+        made.say(told, "note", told)
+    campaign.changed = []
     if ways_on(campaign, module):
         # Nobody said which door, so it is the book's.
         take(campaign, module, made=made, owe=owe)

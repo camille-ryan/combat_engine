@@ -172711,6 +172711,70 @@ def a_foe_line_names_its_letter_on_the_map(out: Result) -> None:
              refused(pair)[:200])
 
 
+def a_saved_hero_is_put_right_and_the_player_told(out: Result) -> None:
+    """A hero saved with a feature no book has. Opened, told once, and played. #2400, #2385."""
+    import json
+    from pathlib import Path
+
+    from combat_engine.engine import get
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, save
+    from combat_engine.story.save import Party
+
+    book = mod.parse({"id": "probeG", "party_level": 1, "party_size": 4, "start": "t", "scenes": [
+        {"id": "t", "kind": "roleplay", "name": "T", "sets": "A gate.", "exits": ["f"]},
+        {"id": "f", "kind": "combat", "name": "F", "sets": "A hall.", "exits": [], "foes": [
+            {"count": 2, "name": "zz grunt", "role": "brute", "rank": "minion", "level": 1}]}]},
+        Path("<driver>"))
+    old = {"avenger": ["cf:avenger-oath"], "barbarian": ["cf:barbarian-aura"],
+           "rogue": ["cf:rogue-tactic-stealth", "cf:rogue-tactic-club"]}
+    copies = {ref for refs in old.values() for ref in refs}
+
+    def saved(builds: dict[str, str]) -> dict:
+        campaign = run.begin(book, seed=3)
+        campaign.party = Party.of([*builds, "cleric"], 1, seed=3)
+        campaign.personas = [save.Persona(name=f"Zz{s.cls[:3]}") for s in campaign.party.sheets]
+        raw = json.loads(json.dumps(save.to_dict(campaign)))
+        for one in raw["party"]:
+            if one["cls"] in builds:
+                one["build"] = builds[one["cls"]]
+                one["powers"] = [*one["powers"], *old[one["cls"]]]
+        return raw
+
+    def names(raw: dict) -> dict[str, str]:
+        return {one["cls"]: raw["personas"][n]["name"] for n, one in enumerate(raw["party"])}
+
+    raw = saved({"avenger": "pursuit", "barbarian": "rageblood", "rogue": "aerialist"})
+    who, first = names(raw), save.from_dict(raw)
+    out.that(not copies & {p for s in first.party.sheets for p in s.powers}
+             and all(get(p) is not None for s in first.party.sheets for p in s.powers),
+             "nobody is left holding a feature that is gone")
+    out.that(len(first.changed) == 4 and all(
+        sum(line.startswith(who[cls]) for line in first.changed) == len(old[cls]) for cls in old),
+        "the player is told of each, by the hero's name", str(first.changed))
+    again = save.from_dict(json.loads(json.dumps(save.to_dict(first))))
+    out.that(again.changed == first.changed and
+             [s.powers for s in again.party.sheets] == [s.powers for s in first.party.sheets],
+             "opened again before anything was played it is the same, and still to be told")
+    step = run.step(again, book, record=False)
+    shown = [ln.shown for ln in step.lines]
+    out.that([x for x in shown if x in first.changed] == first.changed,
+             "it is said as they play on", str(shown[:6]))
+    third = save.from_dict(json.loads(json.dumps(save.to_dict(again))))
+    after = run.step(third, book, record=False)
+    out.that(not third.changed and not any(ln.shown in first.changed for ln in after.lines)
+             and after.outcome in ("won", "lost"), "once, and they can fight", after.outcome)
+
+    mine = saved({"barbarian": "berserker", "rogue": "cutthroat"})
+    theirs = save.from_dict(mine).changed
+    out.that(len(theirs) == 3 and "minor action" in theirs[0] and "another" in theirs[1]
+             and "once" in theirs[2],
+        "a build that keeps the printed one is told what is different", str(theirs))
+    clean = save.to_dict(first)
+    clean["changed"] = []
+    out.that(save.from_dict(clean).changed == [], "CONTROL: nobody else is told anything")
+
+
 def a_foe_starts_on_its_mount(out: Result) -> None:
     """`rides`: in the mount's space, on the rider's count, in a turn of its own. #2392."""
     import copy
@@ -211467,6 +211531,10 @@ DRIVERS = {
     "foe_spot": (
         a_foe_line_names_its_letter_on_the_map,
         "two groups of one name come in on two sides of a page's map (#2417)",
+    ),
+    "saved_hero_mended": (
+        a_saved_hero_is_put_right_and_the_player_told,
+        "a hero saved with a feature no book has is put right, and the player told once (#2400)",
     ),
     "starts_mounted": (
         a_foe_starts_on_its_mount,
