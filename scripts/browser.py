@@ -305,6 +305,7 @@ def main() -> int:
         _check_hero(server.base, browser, check)
         _check_languages(server.base, browser, check)
         _check_god(server.base, browser, check)
+        _check_buying(server.base, browser, check)
         _check_full_bars(server.base, browser, check)
 
         _check_swing_doors(browser, check)
@@ -3210,6 +3211,78 @@ def _check_god(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "another god lets go of the feat, and the page says so",
                page.locator("#undone").inner_text())
     check.that(not wrong, "picking a god raised no error", str(wrong[:2]))
+    page.close()
+
+
+def _check_buying(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """Ability scores bought with a plus and a minus, and back to the six numbers. #2347."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    def row(slot: str):  # noqa: ANN202
+        return page.locator(f".score[data-slot='buy:{slot}:0']")
+
+    def press(slot: str, name: str) -> None:
+        row(slot).get_by_role("button", name=name).click()
+        ready()
+
+    def values() -> list[str]:
+        return page.locator(".buying .score-value").all_inner_texts()
+
+    page.goto(f"{base}/hero.html?seed=3")
+    page.wait_for_selector(".pick", timeout=30000)
+    ready()
+    page.locator(".pick[data-ref=fighter]").first.click()
+    ready()
+    page.locator("#steps button", has_text="Ability").click()
+    ways = page.locator(".ways button")
+    check.that(ways.count() == 2 and ways.first.get_attribute("aria-pressed") == "true"
+               and page.locator(".buying").count() == 0
+               and page.locator(".score-value").all_inner_texts()[:1] == ["16"],
+               "the page gives six numbers to place, and offers to buy instead",
+               str(ways.all_inner_texts()))
+    # Move the 16 first: going over to buying keeps it where it was put.
+    page.locator(".score").first.locator("button[data-ref=cha]").click()
+    ready()
+    ways.last.click()
+    ready()
+    note = page.locator(".buying .group-count")
+    ups = page.locator(".buying button[aria-label^=Raise]")
+    check.that(row("cha").locator(".score-value").inner_text() == "16"
+               and note.inner_text().startswith("All 24 points are spent.")
+               and all(ups.nth(i).is_disabled() for i in range(6)),
+               "buying opens on the scores as they stood, with nothing left to spend",
+               f"{values()} {note.inner_text()}")
+    press("cha", "Lower")
+    check.that(row("cha").locator(".score-value").inner_text() == "15"
+               and note.inner_text().startswith("2 of 24 points left to spend.")
+               and "Next costs 2" in row("cha").inner_text()
+               and "2 points left" in page.locator("#warnings").inner_text(),
+               "a minus gives points back, and the page says they are not spent",
+               f"{values()} {note.inner_text()} {page.locator('#warnings').inner_text()}")
+    note.get_by_role("button", name="Start over").click()
+    ready()
+    for _ in range(8):
+        press("str", "Raise")
+    top = row("str").get_by_role("button", name="Raise")
+    check.that(sorted(values()) == ["10"] * 4 + ["18", "8"] and top.is_disabled()
+               and "18 is the most" in (top.get_attribute("title") or "")
+               and note.inner_text().startswith("8 of 24"),
+               "started over, one score goes up to 18 and no further", f"{values()}")
+    low = page.locator(".buying button[aria-label^=Lower]")
+    shut = [low.nth(i).is_disabled() for i in range(6)]
+    check.that(shut.count(True) == 5, "and only one score may be under 10", str(shut))
+    ways.first.click()
+    ready()
+    check.that(page.locator(".buying").count() == 0
+               and page.locator(".score-value").all_inner_texts()[:1] == ["16"]
+               and not page.locator("#undone").is_visible(),
+               "and the six numbers can be had back", page.locator("#undone").inner_text())
+    check.that(not wrong, "buying scores raised no error", str(wrong[:2]))
     page.close()
 
 

@@ -166626,6 +166626,102 @@ def the_player_picks_a_god(out: Result) -> None:
                  f"{god} {sheet.worships} {up.hero.god} {card.closed}")
 
 
+def the_player_buys_scores(out: Result) -> None:
+    """Ability scores can be bought, at the book's prices and never past the points. #2347."""
+    from combat_engine import chargen
+    from combat_engine.api import hero
+    from combat_engine.engine.components import Stats
+    from combat_engine.engine.types import Ability
+    from combat_engine.story import fielded
+
+    #: The page's own: 8 to 9 is 1 and 8 to 10 is 2; the rest is counted from 10.
+    printed = {8: 0, 9: 1, 10: 2}
+    above = {10: 0, 11: 1, 12: 2, 13: 3, 14: 5, 15: 7, 16: 9, 17: 12, 18: 16}
+    names = [a.value for a in Ability]
+
+    def seen(scores: dict[str, int] | None, **said: str) -> tuple[Any, Any]:
+        answers = {"class:0": "fighter", **{f"{k}:0": v for k, v in said.items()}}
+        if scores is not None:
+            answers |= {"way:0": "bought"} | {f"buy:{a}:0": str(v) for a, v in scores.items()}
+        made = hero.draft(1, 3, "", answers)
+        return made, next(s for s in made.steps if s.key == "ability").buying
+
+    def six(*values: int) -> dict[str, int]:
+        return dict(zip(names, values, strict=True))
+
+    made, shop = seen(None)
+    first = hero._run(1, 3, hero.Party(), {"class:0": "fighter"})[0]
+    out.that(shop is None and sorted(first.scores.values()) == [10, 10, 13, 14, 14, 16],
+             "nobody has to buy: the six numbers are what a hero has unless told",
+             str(first.scores))
+
+    _, shop = seen(six(10, 10, 10, 10, 10, 8))
+    out.that(shop.left == shop.points == chargen.BUY_POINTS == 24,
+             "five 10s and an 8 cost nothing, and there are 24 points", f"{shop.left}")
+    wrong = {}
+    for value, cost in above.items():
+        _, shop = seen(six(value, 10, 10, 10, 10, 8))
+        if shop.left != 24 - cost:
+            wrong[value] = shop.left
+    for value, cost in printed.items():
+        _, shop = seen(six(10, 10, 10, 10, 10, value))
+        if shop.left != 24 - cost:
+            wrong[value] = shop.left
+    out.that(not wrong, "each score costs what the book's table says", str(wrong))
+    _, shop = seen(six(16, 14, 14, 13, 10, 10))
+    out.that(shop.left == 0, "the six numbers a dealt hero has cost all 24", str(shop.left))
+
+    # Every step on offer is taken, and every step refused is not, from many places.
+    odd, steps, shut = [], 0, 0
+    for at in (six(18, 14, 11, 10, 10, 8), six(10, 10, 10, 10, 10, 9),
+               six(16, 14, 14, 13, 10, 10),
+               six(12, 12, 12, 12, 12, 8), six(18, 13, 10, 10, 10, 8), six(17, 15, 10, 10, 8, 10)):
+        _, shop = seen(at)
+        if {s.slot: s.value for s in shop.scores} != {f"buy:{a}:0": v for a, v in at.items()}:
+            odd.append(("start", at))
+        for name, s in zip(names, shop.scores, strict=True):
+            for by, why in ((1, s.no_up), (-1, s.no_down)):
+                made, then = seen(at | {name: at[name] + by})
+                took = made.answers.get(f"buy:{name}:0") == str(at[name] + by) and not made.undone
+                steps, shut = steps + (not why), shut + bool(why)
+                if took == bool(why) or then.left < 0 or sum(
+                        t.value < 10 for t in then.scores) > 1:
+                    odd.append((at, name, by, why, then.left))
+    out.that(steps > 20 and shut > 20 and not odd,
+             "a plus or a minus on offer works, and one that is shut would break the rules",
+             f"{steps} {shut} {odd[:2]}")
+
+    made, shop = seen(six(18, 18, 18, 18, 18, 18))
+    out.that(shop.left >= 0 and len(made.undone) > 0,
+             "asking for more than the points buy is refused",
+             f"{shop.left} {made.undone}")
+    made, shop = seen(six(14, 10, 10, 10, 10, 8))
+    out.that(any("19 points" in w for w in made.warnings), "points not spent are pointed out",
+             str(made.warnings))
+    made, _ = seen(six(16, 14, 14, 13, 10, 10))
+    out.that(not any("point" in w for w in made.warnings), "and not once they are",
+             str(made.warnings))
+
+    # What is bought is what fights, with the ancestry's +2s on top, and what the page says.
+    want = six(18, 14, 11, 10, 10, 8)
+    answers = {"class:0": "fighter", "race:0": "r35", "way:0": "bought",
+               **{f"buy:{a}:0": str(v) for a, v in want.items()}}
+    sheet = hero._run(1, 3, hero.Party(), answers)[0]
+    bare = seen(want)[1]
+    made, shop = seen(want, race="r35")
+    out.that([s.total for s in bare.scores] == list(want.values()) and not made.undone,
+             "before an ancestry is picked the page adds nothing for one",
+             f"{bare.scores} {made.undone}")
+    world, eid = fielded(sheet.character)
+    has = {a.value: v for a, v in world.need(eid, Stats).scores.items()}
+    gained = {a: has[a] - want[a] for a in names}
+    out.that(sheet.scores == want and sorted(gained.values()) == [0, 0, 0, 0, 2, 2]
+             and [s.total for s in shop.scores] == [has[a] for a in names]
+             and [s.modifier for s in shop.scores] == [has[a] // 2 - 5 for a in names],
+             "the hero fights with what was bought and the ancestry's +2s, as the page said",
+             f"{sheet.scores} {has}")
+
+
 def the_hero_page_asks_for_languages(out: Result) -> None:
     """Each free language is asked for where it comes from, and the sheet says what is
     spoken for certain. #2176."""
@@ -209186,6 +209282,10 @@ DRIVERS = {
     "god_asked": (
         the_player_picks_a_god,
         "a hero's god is asked for, opens the feats that name it, and is kept (#2345)",
+    ),
+    "scores_bought": (
+        the_player_buys_scores,
+        "ability scores can be bought at the book's prices, never past the points (#2347)",
     ),
     "tongues_asked": (
         the_hero_page_asks_for_languages,

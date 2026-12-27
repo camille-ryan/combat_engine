@@ -43,7 +43,7 @@ STEPS = (
     ("background", "Background", ("background", "knack")),
     ("god", "God", ("god",)),
     ("theme", "Theme", ("theme",)),
-    ("ability", "Ability scores", ("ability",)),
+    ("ability", "Ability scores", ("way", "ability", "buy")),
     ("skill", "Skills", ("skill",)),
     ("arms", "Weapons", ("arms",)),
     ("power", "Powers", ("borrow", "known", "power")),
@@ -611,6 +611,11 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         more["heading"], more["both"] = _raised(line, leg), raises(line, leg) == 0
         # The class's own gear, on somebody of this ancestry.
         face = _class_mini(cls).model_copy(update={"head": HEAD_OF.get(ref, "human")})
+    elif q.key == "way":
+        label = ("Use these six numbers" if ref == maker.DEALT
+                 else f"Buy your own with {chargen.BUY_POINTS} points")
+    elif q.key == "buy":
+        label = ref
     elif q.key in ("ability", "boost"):
         label = ABILITIES[ref]
     elif q.key == "rise":
@@ -817,6 +822,35 @@ def _either(words: list[str]) -> str:
 
 
 # ---------------------------------------------------------------- the hero
+
+
+def _buying(sheet: Sheet, chosen: bool) -> dto.HeroBuyDTO:
+    """The six scores being bought, and what each could do next. #2347."""
+    has = {a: sheet.scores[a.value] for a in Ability}
+    left = chargen.BUY_POINTS - chargen.points_spent(has.values())
+    who = sheet.character if chosen else replace(sheet, race=chargen.NO_RACE).character
+    total = chargen.scores_at(who, who.line, who.chosen)
+    dealt = chargen.scores_for(who.line, who.chosen)
+    weak = min(Ability, key=lambda a: dealt[a])
+    out = []
+    for a, value in has.items():
+        most, least = max(chargen.SCORE_COST), min(chargen.SCORE_COST)
+        cost = chargen.SCORE_COST[value + 1] - chargen.SCORE_COST[value] if value < most else 0
+        lower = [v - (b is a) for b, v in has.items()]
+        out.append(dto.HeroScoreDTO(
+            slot=f"buy:{a.value}:0", label=ABILITIES[a.value], value=value,
+            total=total[a], modifier=(total[a] - 10) // 2, cost=cost,
+            no_up=f"{most} is the most you can buy." if value == most else
+            f"That costs {cost}, and you have {left} left." if cost > left else "",
+            no_down=f"{least} is the least." if value == least else
+            "" if chargen.can_buy(lower) else "Only one score can be under 10."))
+    return dto.HeroBuyDTO(
+        points=chargen.BUY_POINTS, left=left, scores=out,
+        fresh={f"buy:{a.value}:0": str(8 if a is weak else 10) for a in Ability})
+
+
+def _points(many: int) -> str:
+    return f"{many} point{'' if many == 1 else 's'}"
 
 
 def _hero(sheet: Sheet, wire: Wire) -> tuple[dto.HeroSheetDTO, Gear]:
@@ -1153,6 +1187,10 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             for kind, more in own.items():
                 steps[-1].groups += _groups(kind, more, questions, wire)
 
+    buying = None
+    if picked.get("way:0") == maker.BOUGHT:
+        buying = _buying(sheet, chosen)
+        next(s for s in steps if s.key == "ability").buying = buying
     standing = settled
     odd = next((o.why for s in made.get("theme", ()) for o in s.options
                 if o.ref == sheet.theme and o.why), "")
@@ -1165,6 +1203,8 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         for slot, ref in picked.items()
         if slot.startswith("power:") and ref != maker.NONE and ref not in sheet.powers
     ]
+    if buying and buying.left:
+        warnings.append(f"You have {_points(buying.left)} left to spend on ability scores.")
     return dto.HeroDraftDTO(
         steps=steps, hero=hero, level=level,
         names=hero_names.names_for(sheet.race if chosen else "", set(taken), seed),
@@ -1286,6 +1326,10 @@ def _said(slot: str, ref: str, wire: Wire) -> str:
     key = slot.split(":", 1)[0]
     if key == "fork":
         return _fork(ref, wire)[0]
+    if key == "buy":
+        return f"{ABILITIES[slot.split(':')[1]]} {ref}"
+    if key == "way":
+        return "buying your scores" if ref == maker.BOUGHT else "the six numbers"
     if key == "god" and ref == maker.NONE:
         return "No god"
     if key in ("power", "known", "ready", "feat", "race", "trait", "borrow", "background",

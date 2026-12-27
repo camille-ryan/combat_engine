@@ -2191,6 +2191,13 @@ body.tabletop:not(.replay-page) .table-stage {
 
 .score { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
 .score-value { width: 2.5rem; font-size: 1.4rem; font-weight: 700; }
+.ways { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.8rem; }
+.score-name { width: 7rem; }
+.buying .score-value { text-align: center; }
+.score-cost { width: 8rem; opacity: 0.8; }
+.score .step { width: 2.6rem; font-size: 1.1rem; }
+.score .step:disabled { opacity: 0.35; }
+.unspent { color: var(--gold); font-weight: 700; }
 .chip { padding: 0.4rem 0.8rem; background: #45382d; color: inherit; border: 2px solid transparent; border-radius: 6px; }
 .chip[aria-pressed="true"] { background: var(--card); color: var(--card-ink); border-color: var(--gold); font-weight: 700; }
 

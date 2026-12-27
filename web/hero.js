@@ -492,10 +492,64 @@ function choices(group) {
 /** A group nobody has to open, under a lid that says what is in it. */
 
 /** The six numbers, a row each, with the abilities still free to take it. */
-function abilities(groups) {
+/** Go over to buying, from the scores as they stand, or back to the six numbers. */
+function scoreBy(way, groups) {
+  const now = groups.filter((g) => g.slots[0].id.startsWith("ability:"))
+    .map(({ slots: [s] }) => [`buy:${pickOf(s) || s.picked}:0`, s.prompt.match(/\d+/)[0]]);
+  for (const id of Object.keys(state.answers)) if (/^(ability|buy):/.test(id)) delete state.answers[id];
+  answer({ "way:0": way, ...(way === "bought" ? Object.fromEntries(now) : {}) });
+  refresh();
+}
+
+/** Six scores, each with a minus and a plus. What a press costs, and why not, is the server's. */
+function buying({ points, left, scores, fresh }) {
+  const box = div("hero-group buying");
+  const count = div("group-count", left ? `${left} of ${points} points left to spend.` : `All ${points} points are spent.`);
+  count.classList.toggle("unspent", left > 0);
+  count.append(button("Start over", "chip", () => (answer(fresh), refresh())));
+  box.append(count);
+  const set = (score, by) => {
+    // All six, so that none is moved to make room for this one.
+    answer(Object.fromEntries(scores.map((s) => [s.slot, String(s.value + (s === score ? by : 0))])));
+    refresh();
+  };
+  for (const s of scores) {
+    const row = div("score");
+    row.dataset.slot = s.slot;
+    const press = (text, by, why, says) => {
+      const b = button(text, "chip step", () => set(s, by));
+      b.disabled = Boolean(why);
+      b.title = why || says;
+      b.setAttribute("aria-label", says);
+      return b;
+    };
+    row.append(div("score-name", s.label),
+      press("−", -1, s.no_down, `Lower ${s.label}`), div("score-value", s.value),
+      press("+", 1, s.no_up, `Raise ${s.label}`),
+      div("score-cost", s.cost ? `Next costs ${s.cost}` : "At the top"),
+      div("score-total", `${s.total} on the sheet, ${s.modifier < 0 ? "−" : "+"}${Math.abs(s.modifier)}`));
+    box.append(row);
+  }
+  return box;
+}
+
+function abilities({ groups, buying: shop }) {
   const box = div("hero-group scores");
+  const way = groups.find((g) => g.slots[0].id === "way:0")?.slots[0];
+  if (way) {
+    const row = div("ways");
+    for (const o of way.options) {
+      const b = button(o.label, "chip", () => way.picked === o.ref || scoreBy(o.ref, groups));
+      b.dataset.ref = o.ref;
+      b.setAttribute("aria-pressed", String(way.picked === o.ref));
+      row.append(b);
+    }
+    box.append(row);
+  }
+  if (shop) return box.append(buying(shop)), box;
   for (const group of groups) {
     const [slot] = group.slots;
+    if (slot === way) continue;
     const row = div("score");
     row.append(div("score-value", slot.prompt.match(/\d+/)[0]));
     for (const o of slot.options) {
@@ -615,7 +669,7 @@ function toPick(step) {
   // Nobody has to trade. Giving a thing up does ask what comes in its place.
   if (step.key === "swap" && !slots.some((s) => s.id.startsWith("in:"))) return [0, 0];
   const real = slots
-    .filter((s) => s.learnt || s.options.filter((o) => !o.asks).length > 1);
+    .filter((s) => s.id !== "way:0" && (s.learnt || s.options.filter((o) => !o.asks).length > 1));
   // The six scores always stand somewhere: seen or moved is settled. #2112.
   const seen = step.key === "ability" && (state.scored || real.some(pickOf));
   return [real.length, seen ? 0 : real.filter((s) => !pickOf(s)).length];
@@ -643,7 +697,7 @@ function draw() {
   const box = emptied($("groups"));
   if (now === LEVEL) box.append(levelling());
   else if (now === NAME) box.append(naming());
-  else if (now.key === "ability") box.append(abilities(now.groups));
+  else if (now.key === "ability") box.append(abilities(now));
   else for (const g of now.groups) box.append(choices(g));
   lookAgain(now);
   drawHero();

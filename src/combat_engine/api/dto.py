@@ -745,11 +745,38 @@ class HeroLinkDTO(BaseModel):
     step: str
 
 
+class HeroScoreDTO(BaseModel):
+    """One ability score being bought. #2347."""
+
+    slot: str
+    label: str
+    value: int
+    #: What it comes to on the sheet, with the ancestry in, and what that adds to a roll.
+    total: int
+    modifier: int
+    #: What one more costs. 0 at the top.
+    cost: int = 0
+    #: Why it cannot go up, or down. Empty where it can.
+    no_up: str = ""
+    no_down: str = ""
+
+
+class HeroBuyDTO(BaseModel):
+    """Buying ability scores: the points, and the six."""
+
+    points: int
+    left: int
+    scores: list[HeroScoreDTO] = Field(default_factory=list)
+    #: The answers that hand every point back.
+    fresh: dict[str, str] = Field(default_factory=dict)
+
+
 class HeroStepDTO(BaseModel):
     key: str
     title: str
     note: str = ""
     link: HeroLinkDTO | None = None
+    buying: HeroBuyDTO | None = None
     groups: list[HeroGroupDTO] = Field(default_factory=list)
 
 

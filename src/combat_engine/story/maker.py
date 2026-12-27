@@ -61,6 +61,7 @@ from combat_engine.chargen import choices as ranking
 from combat_engine.chargen import languages, themes
 from combat_engine.engine.query import conjurable_weapons
 from combat_engine.engine.skills import SKILLS
+from combat_engine.engine.types import Ability
 
 from . import Sheet, xp
 
@@ -117,6 +118,9 @@ class Question:
 #: A mage's lists of two for the book, of which one is ready.
 BOOKS = frozenset(f"cf:wizard-mage-f{n}" for n in (9, 10, *range(13, 20)))
 
+
+#: The two ways to come by ability scores. #2347.
+DEALT, BOUGHT = "dealt", "bought"
 
 #: `(question) -> index into question.options`.
 Answerer = Callable[[Question], int]
@@ -324,6 +328,21 @@ def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
         if question.meant:
             records.add(f"background:{ref}:{took}")
     return ref
+
+
+def buy_scores(answer: Answerer, dealt: dict[Ability, int]) -> dict[str, int]:
+    """Six scores bought with points, before the ancestry's +2s. #2347."""
+    chose: dict[str, int] = {}
+    for ability in Ability:
+        offer = [v for v in sorted(chargen.SCORE_COST, reverse=True)
+                 if chargen.can_buy([*chose.values(), v])]
+        # As near the dealt score as there are points for.
+        near = min(range(len(offer)), key=lambda i: abs(offer[i] - dealt[ability]))
+        options = [Option(ref=str(v)) for v in offer]
+        chose[ability.value] = offer[answer(Question(
+            key="buy", kind=ability.value, prompt=f"What is your {ability.value}?",
+            options=options, default=near))]
+    return chose
 
 
 def ask_god(answer: Answerer, cls: str, chassis: str, dealt: str) -> str:
@@ -718,8 +737,12 @@ def interview(
         build)
     order = sorted(dealt_scores, key=lambda a: (-dealt_scores[a], a.value))
     left = list(order)
-    chose: dict[str, int] = {}
-    for slot, ability in enumerate(order):
+    ways = [Option(ref=DEALT), Option(ref=BOUGHT)]
+    bought = ways[answer(Question(
+        key="way", prompt="Use the six numbers, or buy your own?",
+        options=ways))].ref == BOUGHT
+    chose: dict[str, int] = buy_scores(answer, dealt_scores) if bought else {}
+    for slot, ability in enumerate([] if bought else order):
         value = dealt_scores[ability]
         offer = [Option(ref=a.value) for a in left]
         question = Question(

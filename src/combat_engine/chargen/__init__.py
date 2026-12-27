@@ -1028,6 +1028,30 @@ def _abilities(printed: str) -> list[Ability]:
 STANDARD_ARRAY = (16, 14, 14, 13, 10, 10)
 
 
+#: What a player who buys their scores has to spend. The book gives 22; Camille chose
+#: 24, which is what `STANDARD_ARRAY` costs: *"24 points is good"*. #2347.
+BUY_POINTS = 24
+#: What a score costs, counted from 10. PHB p.17.
+SCORE_COST = {8: -2, 9: -1, 10: 0, 11: 1, 12: 2, 13: 3, 14: 5, 15: 7, 16: 9, 17: 12, 18: 16}
+
+
+def points_spent(scores: Iterable[int]) -> int:
+    """What six scores cost. A buyer starts from five 10s and one 8."""
+    return sum(SCORE_COST[v] for v in scores) - SCORE_COST[8]
+
+
+def can_buy(scores: Sequence[int]) -> bool:
+    """Whether these scores, up to six of them, leave a way to buy the rest.
+
+    Only the score that starts at 8 may stay under 10.
+    """
+    low = sum(v < 10 for v in scores)
+    rest = [10] * (len(Ability) - len(scores))
+    if rest and not low:
+        rest[0] = 8
+    return low <= 1 and points_spent([*scores, *rest]) <= BUY_POINTS
+
+
 def _spread(order: list[Ability]) -> dict[Ability, int]:
     """The standard array, best score to the class's first-named ability."""
     rest = [a for a in Ability if a not in order]
