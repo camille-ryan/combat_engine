@@ -1909,15 +1909,8 @@ def m4322a2(c: Cast) -> None:
     """"Melee or ranged" is the choice the card offers, taken once for the
     pair. `c.basic` swings whichever row this creature's basic attack
     actually is, melee or ranged, which is what the printed line names."""
-    far = (c.choose(["near", "far"], f"{c.ref}: melee or ranged") or "near") == "far"
     for _ in range(2):
-        prey = (
-            min(c.enemies(), key=c.distance, default=None)
-            if far
-            else _adjacent_foe(c, c.ref)
-        )
-        if prey is not None:
-            c.basic(on=prey, ranged=far)
+        c.grant_basic(c.me)
 
 
 @power(

@@ -23805,6 +23805,42 @@ class Cast:
             self.world.bus.off(listening)
         return foe in landed
 
+    def in_reach_of(self, ref: str, who: int | None = None) -> list[int]:
+        """The foes `who` could use that row on from where it stands. #2341."""
+        from .dsl import candidates, get
+        from .query import enemies
+
+        actor, row = self.me if who is None else who, get(ref)
+        if row is None:
+            return []
+        foes = set(enemies(self.world, actor))
+        return [foe for foe in candidates(self.world, actor, row) if foe in foes]
+
+    def use_on_a_foe(
+        self, *refs: str, who: int | None = None, apart: Iterable[int | None] = (),
+        optional: bool = False, spend: bool = True, again: bool = False,
+    ) -> int | None:
+        """*"The warrior uses its bite"*, at a foe the bite can reach, of its own picking.
+
+        Offers every foe one of `refs` reaches from where `who` stands, and uses the first
+        of them that does. `apart` for "a different enemy". The foe, or `None` with nobody
+        in reach; `c.landed` says if it hit. `c.grant_basic` is the one for a basic
+        attack. #2341.
+        """
+        actor = self.me if who is None else who
+        ways: dict[int, list[str]] = {}
+        for ref in refs:
+            for foe in self.in_reach_of(ref, actor):
+                if foe not in apart:
+                    ways.setdefault(foe, []).append(ref)
+        if not ways:
+            self.note(f"{self.ref}: nobody in reach to attack")
+        foe = self.whom(ways, "who to attack", to="swing", by=actor, ways=ways,
+                        who=actor, optional=optional)
+        if foe is not None:
+            self.use_power(ways[foe][0], on=foe, who=actor, spend=spend, again=again)
+        return foe
+
     def choose_amount(
         self, high: int, *, low: int = 0, who: int | None = None,
         prompt: str = "", prefer: Callable[[], int] | None = None,

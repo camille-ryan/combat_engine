@@ -642,9 +642,7 @@ def m3331a2(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    foes = sorted(c.enemies(), key=lambda f: distance_between(c.world, mate, f))
-    if foes:
-        c.basic(who=mate, on=foes[0])
+    c.grant_basic(mate)
     c.flat(5, dtype=DamageType.NECROTIC, on=mate)
 
 

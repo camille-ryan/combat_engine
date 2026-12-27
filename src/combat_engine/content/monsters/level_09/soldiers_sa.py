@@ -1445,10 +1445,8 @@ def m3592a3(c: Cast) -> None:
     target=EACH_ALLY,
 )
 def m3592a4(c: Cast) -> None:
-    mate = c.target
-    near = sorted(c.enemies(), key=lambda f: distance_between(c.world, mate, f))
-    if near:
-        c.basic(who=mate, on=near[0])
+    if c.target is not None:
+        c.grant_basic(c.target)
 
 
 # ==========================================================================
@@ -1510,9 +1508,9 @@ def m3748a3(c: Cast) -> None:
     stands in for it -- the judgement every row of this shape in this tree
     has already made."""
     mate = c.target
-    near = sorted(c.enemies(), key=lambda f: distance_between(c.world, mate, f))
-    if near:
-        c.basic(who=mate, on=near[0])
+    if mate is None:
+        return
+    c.grant_basic(mate)
     c.heal(10, on=mate)
 
 
@@ -1550,11 +1548,8 @@ def m3988a1(c: Cast) -> None:
 def m3988a2(c: Cast) -> None:
     """`c.basic` with no `on=` falls back to `c.target`, which this row has
     none of -- an enemy has to be named by hand."""
-    near = sorted(c.enemies(), key=c.distance)
-    foe = near[0] if near else None
-    if foe is not None:
-        for _ in range(2):
-            c.basic(on=foe)
+    for _ in range(2):
+        c.grant_basic(c.me, melee=True)
 
 
 @power(
@@ -2366,9 +2361,7 @@ def m5620a2(c: Cast) -> None:
         if mate == me or c.distance(mate) > 5:
             continue
         c.shift(2, who=mate)
-        near = sorted(c.enemies(), key=lambda f: distance_between(c.world, mate, f))
-        if near:
-            c.basic(who=mate, on=near[0])
+        c.grant_basic(mate, melee=True)
 
 
 @power(
