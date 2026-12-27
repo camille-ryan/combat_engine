@@ -160895,6 +160895,48 @@ def a_blast_may_be_centred_on_empty_ground(out: Result) -> None:
              "used, it hurts the foe and nobody beside it", f"{pick}")
 
 
+def a_blast_is_not_centred_inside_a_wall(out: Result) -> None:
+    """The centre needs line of effect, and blocking terrain stops it. #2319.
+
+    The near face of a wall counted as reached. From inside the wall the blast then
+    caught whoever stood behind it. A shut door is a wall, and an open one is floor.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import aim_points, candidates, get, use
+    from combat_engine.engine.types import Team
+
+    ref, face, front = "p1553", (12, 5), (12, 6)
+
+    def board(*, door: bool | None = None) -> tuple[Any, int, int]:
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        w.grid.blocking.update((x, 5) for x in range(24) if door is None or (x, 5) != face)
+        if door is not None:
+            w.grid.hang([face], shut=door)
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), (1, 7))
+        w.need(me, Powers).known[:] = [ref]
+        return w, me, loader.spawn(w, "m1007", (12, 3), team=Team.ENEMY)
+
+    p = get(ref)
+    w, me, foe = board()
+    spots = aim_points(w, me, p)
+    out.that(front in spots and not set(spots) & w.grid.blocking,
+             "**no square of a wall may be the centre, and the floor before it may**",
+             f"{sorted(set(spots) & w.grid.blocking)[:4]}")
+    out.that(not candidates(w, me, p, face) and not candidates(w, me, p, front),
+             "so nobody behind it is caught, from the wall or from before it")
+    was = w.need(foe, Health).hp
+    use(w, me, ref, origin=face, spend=False)
+    out.that(w.need(foe, Health).hp == was, "and naming that square hurts nobody behind it")
+    w, me, foe = board(door=True)
+    out.that(face not in aim_points(w, me, p), "a shut door is no centre either")
+    w, me, foe = board(door=False)
+    out.that(face in aim_points(w, me, p) and candidates(w, me, p, face) == [foe],
+             "an open one is, and the blast goes through it")
+
+
 def a_price_does_not_depend_on_what_was_priced_before(out: Result) -> None:
     """Every row is priced on one practice board, put back after each. #2311.
 
@@ -204812,6 +204854,10 @@ DRIVERS = {
     "aim_at_empty_ground": (
         a_blast_may_be_centred_on_empty_ground,
         "a blast is offered on empty ground where it catches foes and no friend (#2313)",
+    ),
+    "no_blast_inside_a_wall": (
+        a_blast_is_not_centred_inside_a_wall,
+        "a blast is never centred on a square that is solid (#2319)",
     ),
     "steady_prices": (
         a_price_does_not_depend_on_what_was_priced_before,

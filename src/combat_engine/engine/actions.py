@@ -1901,9 +1901,6 @@ def _clear_origins(world: World, actor: int, p, branch: int, augment: int,  # no
     from .query import creatures, squares
 
     foes = set(enemies(world, actor))
-    # `aim_points` counts the near face of a wall as in sight. Centred inside one, a
-    # burst would catch whoever is behind it.
-    legal_aims = legal_aims - world.grid.blocking
     size = _burst_size(world, actor, p, branch, augment)
     near: dict[Square, set[int]] = {}
     for foe in foes:
