@@ -2016,13 +2016,16 @@ def i3560p1(c: Cast) -> None:
     # also let the creature shed anything else it holds. Measured on an
     # audit board, where it was holding a defender aura with the same
     # cost. #1529.
-    c.only_action("second_wind", "statue", on=c.me, until=When.ENCOUNTER)
+    # It ends with the form like the rest, or whoever left the shape stayed
+    # barred for the whole fight. #2291.
+    only = c.only_action("second_wind", "statue", on=c.me, until=When.ENCOUNTER)
 
     def hardening(ev: TurnStart) -> None:
         if getattr(ev, "actor", None) == c.me:
             c.temp_hp(5, on=c.me)
 
     for held in (
+        only,
         c.resist(20, on=c.me, until=When.ENCOUNTER),
         c.tremorsense(10, until=When.ENCOUNTER),
         c.grant_action("second_wind", MINOR, on=c.me, until=When.ENCOUNTER),
