@@ -145579,6 +145579,190 @@ def only_who_has_the_language_is_told(out: Result) -> None:
              "a language nobody could lack, or no meaning, is refused", "")
 
 
+def a_ritual_reads_what_nobody_can(out: Result) -> None:
+    """Whoever the rules let cast it reads what the party found. #1761, #2176."""
+    import json
+    from pathlib import Path
+
+    from combat_engine.story import Party, gloss, market, module, save, shop
+    from combat_engine.story import run as run_mod
+
+    def says(language: str, about: str) -> dict:
+        return {"says": f"Marks on {about}.", "about": about,
+                "tongue": {"language": language, "means": f"Read off {about}."}}
+
+    foe = {"count": 1, "name": "a cat", "words": ["beast"], "role": "skirmisher",
+           "rank": "minion"}
+    book = module.parse({
+        "id": "t", "title": "T", "level": 1, "start": "yard", "scenes": [
+            {"id": "yard", "kind": "combat", "name": "yard", "sets": "A yard.",
+             "finds": [says("dwarven", "the bowl"), says("dwarven", "the lid"),
+                       says("giant", "the axe")],
+             "exits": ["hall", "stall"], "difficulty": "standard", "foes": [foe]},
+            {"id": "hall", "kind": "combat", "name": "hall", "sets": "A hall.",
+             "notices": [{"says": "A shout.", "about": "the shout", "tongue": {
+                 "language": "dwarven", "means": "Shut the gate."}}],
+             "finds": [says("dwarven", "the door")],
+             "exits": ["end"], "difficulty": "standard", "foes": [foe]},
+            {"id": "stall", "kind": "roleplay", "name": "stall", "sets": "A stall.",
+             "shop": {"says": "A stall.", "top": 0, "scrolls": [gloss.RITUAL]},
+             "exits": ["end"]},
+            {"id": "end", "kind": "roleplay", "name": "end", "sets": "Done.",
+             "exits": []}]}, Path("<driver>"))
+
+    def begin(cls: str, chassis: str, *feats: str, coins: int = 0, scroll: int = 0,
+              human: bool = True, theme: str = "", level: int = 1) -> Any:
+        """After the yard, with one hero of that class and three who know no rituals."""
+        party = Party.of((cls, "fighter", "rogue", "ranger"), level, seed=3)
+        for sheet in party.sheets:
+            sheet.race, sheet.languages, sheet.theme, sheet.coins = "r3", [], "", 0
+            sheet.feats = []
+        one = party.sheets[0]
+        one.chassis, one.feats, one.theme = chassis, list(feats), theme
+        party.sheets[1].coins = coins
+        if scroll:
+            party.sheets[2].carried[gloss.RITUAL] = scroll
+        camp = run_mod.begin(book, seed=3)
+        camp.party = party
+        camp.control = ["human" if human else "ai"] * 4
+        camp.visited, camp.scene = ["yard"], "hall"
+        for item in book.scenes["yard"].finds:
+            run_mod._put_on_record(camp, book.scenes["yard"], item.about, item.says)
+        return camp
+
+    def why(camp: Any) -> str:
+        return gloss.offers(camp, book)[0]["missing"]
+
+    def facts(camp: Any, about: str) -> list[str]:
+        held = camp.told.find(about)
+        return [f.text for f in held.facts] if held else []
+
+    row = gloss.game().execute(
+        "SELECT * FROM ritual WHERE ref = ?", (gloss.RITUAL,)).fetchone()
+    out.that((gloss.price(), market.price(gloss.RITUAL), row["level"]) == (10, 50, 1),
+             "it costs 10 gold to cast and 50 for the scroll or the book, at level 1", "")
+
+    # -- who ---------------------------------------------------------------------
+    starts = {c: not why(begin(c, "original", coins=10)) for c in
+              ("bard", "invoker", "psion", "druid", "artificer")}
+    out.that(starts == {"bard": True, "invoker": True, "psion": True, "druid": False,
+                        "artificer": False},
+             "the three classes that start with a ritual of their choice can cast it",
+             f"{starts}")
+    out.that("Nobody in the party knows" in why(begin("bard", "skald", coins=10)),
+             "and not the kind of bard whose page gives no rituals", "")
+    can = {who: gloss.masters(begin(*who[:2], *who[2:]).party.sheets[0]) for who in (
+        ("cleric", "templar"), ("cleric", "warpriest"), ("wizard", "arcanist"),
+        ("wizard", "mage"), ("druid", "sentinel"), ("fighter", "knight"),
+        ("fighter", "knight", "f159"))}
+    out.that([w for w, yes in can.items() if yes]
+             == [("cleric", "templar"), ("wizard", "arcanist"), ("fighter", "knight", "f159")],
+             "only who has the feat, or a class that gives it, can learn from a book", f"{can}")
+    out.that([gloss.masters(begin("fighter", "knight", theme="x7_1003", level=n)
+                            .party.sheets[0]) for n in (4, 5)] == [False, True],
+             "a theme gives the feat from level 5", "")
+
+    # -- cast --------------------------------------------------------------------
+    camp = begin("bard", "original", coins=25)
+    offers = gloss.offers(camp, book)
+    out.that([(o["language"], o["about"], o["price"]) for o in offers]
+             == [("dwarven", ["the bowl", "the lid"], 10), ("giant", ["the axe"], 10)],
+             "each language is offered once, with what is written in it", f"{offers}")
+    lines = [x.shown for x in gloss.cast(camp, book, "dwarven")]
+    out.that("Read off the bowl." in lines and "Read off the lid." in lines
+             and "Read off the axe." not in lines
+             and facts(camp, "the bowl")[-1] == "Read off the bowl."
+             and sum(s.coins for s in camp.party.sheets) == 15,
+             "one casting reads all there is in one language, for 10 gold", f"{lines}")
+    out.that([o["language"] for o in gloss.offers(camp, book)] == ["giant"],
+             "what is read is not offered again", "")
+    gloss.cast(camp, book, "giant")
+    camp.party.sheets[1].coins = 0
+
+    # -- a day -------------------------------------------------------------------
+    back = save.from_dict(json.loads(json.dumps(save.to_dict(camp))))
+    made = run_mod.step(back, book)
+    heard = [x.shown for x in made.lines]
+    out.that(made.outcome == "won" and "Shut the gate." in heard
+             and "Read off the door." in heard,
+             "for the rest of the day the caster understands it, and the save knows",
+             f"{heard[:8]}")
+    camp.rests += 1
+    heard = [x.shown for x in run_mod.step(camp, book).lines]
+    out.that("Shut the gate." not in heard and "Read off the door." not in heard
+             and gloss.offers(camp, book)[0]["about"] == ["the door"],
+             "after a night it is gone, and only what was written can still be read",
+             f"{heard[:8]}")
+
+    # -- money, scrolls and the free one ---------------------------------------------
+    broke = begin("bard", "original", coins=9)
+    refused = ""
+    try:
+        gloss.cast(broke, book, "dwarven")
+    except ValueError as e:
+        refused = str(e)
+    out.that("costs 10 gold, and the party has 9" in refused
+             and not broke.glossed and facts(broke, "the bowl") == ["Marks on the bowl."],
+             "a party without the gold is told so, and nothing happens", refused)
+    camp = begin("fighter", "knight", coins=10, scroll=1)
+    gloss.cast(camp, book, "giant")
+    out.that(not camp.party.sheets[2].carried.get(gloss.RITUAL)
+             and facts(camp, "the axe")[-1] == "Read off the axe."
+             and "no scroll" in why(camp),
+             "a scroll serves anybody, whoever carries it, and is used up", why(camp))
+    camp = begin("bard", "original", coins=10, scroll=1)
+    gloss.cast(camp, book, "giant")
+    out.that(camp.party.sheets[2].carried.get(gloss.RITUAL) == 1,
+             "a hero who knows it leaves the scroll alone", "")
+    for feat in gloss.FREE:
+        camp = begin("fighter", "knight", feat)
+        camp.party.sheets[0].rituals = {gloss.RITUAL: -1}
+        first = why(camp)
+        gloss.cast(camp, book, "giant")
+        out.that(not first and "costs 10 gold" in why(camp),
+                 f"{feat} pays for it once a day", why(camp))
+
+    # -- a book ------------------------------------------------------------------------
+    camp = begin("cleric", "templar")
+    camp.party.sheets[0].coins = 50
+    camp.party.sheets[1].coins, camp.scene = 60, "stall"
+    got = [shop.buy(camp, book, slot, gloss.RITUAL, 1) for slot in (0, 1)]
+    priest, other = camp.party.sheets[:2]
+    out.that(got == ["", ""] and priest.rituals == {gloss.RITUAL: 0}
+             and not priest.carried.get(gloss.RITUAL)
+             and other.carried.get(gloss.RITUAL) == 1 and not other.rituals,
+             "who can master it buys the book, and anybody else the scroll", f"{got}")
+    del other.carried[gloss.RITUAL]
+    today = why(camp)
+    camp.rests += 1
+    out.that("needs a night" in today and not why(camp),
+             "the book takes a night to learn", today)
+    gloss.cast(camp, book, "giant")
+    out.that(gloss.knows(priest, camp.rests), "and it is not used up", "")
+
+    # -- nobody plays --------------------------------------------------------------------
+    def shopping(cls: str, chassis: str, coins: int) -> tuple[Any, list[str]]:
+        camp = begin(cls, chassis, coins=coins, human=False)
+        camp.scene = "stall"
+        made = run_mod.Step(scene=book.scenes["yard"])
+        run_mod._dealers(camp, book, made)
+        return camp, [x.shown for x in made.lines]
+
+    camp, lines = shopping("fighter", "knight", 70)
+    out.that(any("buys a scroll" in x for x in lines)
+             and "Read off the bowl." in lines and "Read off the axe." not in lines,
+             "heroes nobody plays buy the scroll they need, and use it", f"{lines}")
+    camp, lines = shopping("cleric", "templar", 70)
+    out.that(any("study it tonight" in x for x in lines) and "Read off the bowl." not in lines,
+             "or the book, for who can keep it", f"{lines}")
+    camp, lines = shopping("fighter", "knight", 59)
+    out.that(not any("ritual" in x for x in lines), "and not without the 10 to cast it", "")
+    camp = begin("bard", "original", coins=30)
+    made = run_mod.Step(scene=book.scenes["yard"])
+    run_mod._dealers(camp, book, made)
+    out.that(len(gloss.offers(camp, book)) == 2, "a player is left to decide", "")
+
+
 def an_ally_comes_when_called(out: Result) -> None:
     """`Obstacle.calls` and `FoeSpec.spared`. #2017.
 
@@ -202753,6 +202937,10 @@ DRIVERS = {
     "languages": (
         only_who_has_the_language_is_told,
         "words in a language are told to a hero who has it (#2176)",
+    ),
+    "reads_by_ritual": (
+        a_ritual_reads_what_nobody_can,
+        "a ritual reads what nobody in the party can (#1761)",
     ),
     "called_in": (
         an_ally_comes_when_called,
