@@ -107139,7 +107139,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (6, 5))
     wire = Wire.of(world)
     page: Any = SimpleNamespace(world=world, wire=wire, dangers={})
-    blow, answer, ruled = "m194a1", "p1395", "cf:avenger-oath"
+    blow, answer, ruled = "m194a1", "p1395", "cf:rogue-tactic-club"
     he, she = wire.label(foe), wire.label(hero)
 
     def told(*events: Any) -> list[str]:
@@ -107230,6 +107230,39 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
                           " turn]", why="start of turn") for kind in ("ac", "fort")]
     out.that(told(*both) == [f"{he}: second wind ends"],
              "one thing that helped two defences ends once", str(told(*both)))
+    # One thing over for several, and an aura that says so for each and for itself.
+    def past(who: int, what: str) -> Any:
+        return EffectExpired(actor=who, what=f"e7[{what}, end of encounter]", why="moved")
+
+    many = told(past(foe, "p1395"), past(hero, "p1395"), past(999, "zone p1395"),
+                past(foe, blow))
+    split = told(past(foe, "p1395"), went, past(hero, "p1395"), past(999, "zone m194a1"))
+    later = told(past(foe, "p1395"), went, past(999, "zone p1395"))
+    out.that(many == [f"{wire.power(answer)} ends for {he} and {she}, {he}: {shot} ends"]
+             and later == [f"{he}: {wire.power(answer)} ends, {he} moves to (5, 5)"]
+             and split == [f"{he}: {wire.power(answer)} ends, {he} moves to (5, 5), "
+                           f"{she}: {wire.power(answer)} ends, {shot} ends"],
+             "what ends for several at once is said once", f"{many} {later} {split}")
+    # What stops all of a blow is told, or a hit reads as if the page had lost it.
+    took_none = [told(replace(hurts(0), **why)) for why in (
+        {"resisted": 9}, {"absorbed": 4}, {"absorbed": 4, "resisted": 9}, {})]
+    out.that(took_none == [[f"{she} takes no damage (all of it resisted)"],
+                           [f"{she} takes no damage (4 off temporary hit points)"],
+                           [f"{she} takes no damage (9 resisted, 4 off temporary hit points)"], []]
+             and told(replace(hurts(7), absorbed=4))
+             == [f"{she} takes 7 (4 off temporary hit points)"],
+             "a blow that did nothing says what stopped it", str(took_none))
+    # Rows with no name of their own go by the card they are part of.
+    refs = ("cf:avenger-oath", "cf:barbarian-aura", "p10278c0", "f2793b", "p1395 cloud")
+    said = [wire.power(ref) for ref in refs]
+    aura = told(past(999, "zone cf:barbarian-aura"), past(foe, "p1395:"))
+    named = Wire(show_names=False)
+    out.that((not wire.show_names or (
+                 said == [wire.power(w) for w in ("p3069", "p12660", "p10278", "f2793", "p1395")]
+                 and not any(ref in said for ref in refs)
+                 and aura == [f"{wire.power('p12660')} ends, {he}: {wire.power('p1395')} ends"]))
+             and [named.power(ref) for ref in refs[:4]] == list(refs[:4]),
+             "a row with no name goes by its card's, and never by its code", f"{said} {aura}")
     # A breath whose poison ends on a save and leaves a slow behind, as the engine says it.
     held = "e9[the breath, save ends, ongoing 5 poison]"
     left = told(SavingThrow(actor=foe, against=held, natural=16, bonus=0, saved=True),
@@ -157592,8 +157625,9 @@ def the_log_says_why_a_blow_did_less(out: Result) -> None:
         ("m3436", (40,), {"resist": 5, "weak": 5},
          "takes 20 (halved: insubstantial, 5 resisted)",
          ["halved: insubstantial, 5 resisted"], "even when a weakness makes up for it"),
-        ("m3436", (40,), {"temp": 5}, "takes 15 (halved: insubstantial)",
-         ["halved: insubstantial"], "with temporary hit points gone too, no sum is told"),
+        ("m3436", (40,), {"temp": 5},
+         "takes 15 (halved: insubstantial, 5 off temporary hit points)",
+         ["halved: insubstantial"], "with temporary hit points gone too, they are named"),
         ("m3436", (40,), {"unpreventable": True}, "takes 40", [""],
          "what cannot be reduced is not said to be"),
         ("m884", (40,), {}, "takes 35 (5 resisted)", ["5 resisted"],

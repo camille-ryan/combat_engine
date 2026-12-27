@@ -1680,6 +1680,14 @@ def _less(d: dict) -> str:
                       *([f"{resisted} resisted"] if resisted else [])])
 
 
+def _soaked(d: dict) -> str:
+    """`_less`, and what temporary hit points took."""
+    if not d["amount"] and not d["absorbed"]:
+        return "all of it resisted" if d.get("resisted") else _less(d)
+    spare = f"{d['absorbed']} off temporary hit points" if d["absorbed"] else ""
+    return ", ".join(filter(None, (_less(d), spare)))
+
+
 def event_dto(session: Session, event: Event) -> dto.EventDTO:
     wire = session.wire
     data = event.wire()
@@ -1854,6 +1862,8 @@ def _effect_name(session: Session, what: str) -> str:
     if not found:
         return wire.in_text(what)
     label = found[1]
+    if label in ("mba", "rba"):
+        return wire.power(label)
     if label.replace("-", "").isalpha():
         # It can be several words, up to how long the effect lasts.
         words = re.match(rf"e\d+\[(.+?), (?:{_WHENS})\b", what)
@@ -1918,6 +1928,44 @@ def _saved_first(events: list[Event]) -> list[Event]:
                      and (e.actor, e.what) == (save.actor, save.against)]:
             out.remove(over)
             out.insert(out.index(save) + 1, over)
+    return out
+
+
+class _End(str):
+    """A line about something that is over: `what`, for `who`, or for nobody."""
+
+    who: str
+    what: str
+
+
+def _an_end(who: str, what: str) -> _End:
+    line = _End(f"{who}: {what} ends" if who else f"{what} ends")
+    line.who, line.what = who, what
+    return line
+
+
+def _ends_once(lines: list[str]) -> list[str]:
+    """One thing that ends for several in a row is one line, and an aura that is gone with
+    it is not said to end by itself."""
+    ending = {line.what for line in lines if isinstance(line, _End) and line.who}
+    out: list[str] = []
+    run: dict[str, list[str]] = {}
+
+    def flush() -> None:
+        for what, who in run.items():
+            out.append(_an_end("".join(who), what) if len(who) < 2 else
+                       f"{what} ends for {', '.join(who[:-1])} and {who[-1]}")
+        run.clear()
+
+    for line in lines:
+        if not isinstance(line, _End):
+            flush()
+            out.append(line)
+        elif line.who:
+            run.setdefault(line.what, []).append(line.who)
+        elif line.what not in ending:
+            run.setdefault(line.what, [])
+    flush()
     return out
 
 
@@ -1989,12 +2037,12 @@ def narrate_span(session: Session, events: list[Event],
             result("critical hit!" if d.get("critical") else "hit")
         elif kind == "Miss":
             result("miss")
-        elif kind == "DamageApplied" and d["amount"]:
+        elif kind == "DamageApplied" and (d["amount"] or d["absorbed"] or _less(d)):
             if d["target"] not in at:
                 at[d["target"]] = len(lines)
                 lines.append("")
             damage[d["target"]] = damage.get(d["target"], 0) + d["amount"]
-            less.setdefault(d["target"], []).append(_less(d))
+            less.setdefault(d["target"], []).append(_soaked(d))
             floor = d.get("detail", "")
             if (lasting := _ONGOING.search(floor)) is not None:
                 floor = f"ongoing {'damage' if lasting[1] == 'untyped' else lasting[1]}"
@@ -2060,7 +2108,7 @@ def narrate_span(session: Session, events: list[Event],
             who = _name(session, d["actor"])
             what = re.sub(r"^zone (?=.)", "", _effect_name(session, d["what"]))
             # A conjured thing or a zone is off the board by now, and has no name left.
-            line = f"{who}: {what} ends" if who != "?" else f"{what} ends"
+            line = _an_end(who if who != "?" else "", what)
             if d["why"] == "stood up":
                 line = f"{who} stands up"
             if line not in lines and line != "zone ends":
@@ -2076,8 +2124,9 @@ def narrate_span(session: Session, events: list[Event],
         why = (whys[0] if len(whys) == 1 else
                "each halved: insubstantial" if all("insubstantial" in w for w in whys) else "")
         floor = "" if "" in by[who] else " and ".join(by[who])
-        lines[at[who]] = (f"{_name(session, who)} takes {amount}"
+        lines[at[who]] = (f"{_name(session, who)} takes {amount or 'no damage'}"
                           + (f" from {floor}" if floor else "") + (f" ({why})" if why else ""))
+    lines = _ends_once(lines)
     if lines and within is not None:
         whose, which = _name(session, within[0]), wire.power(within[1])
         # A class's own rule can have no printed name, and its ref is no word to read.
