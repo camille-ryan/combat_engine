@@ -1,8 +1,8 @@
 """Bars or a gate across the room, that hold one side back until they give. #2053.
 
 Nobody walks through while it stands. Both sides see and shoot through
-it, at -2. **Where it stands is ours, not the page's**: the middle of the room,
-with wall to either side.
+it, at -2. Where it stands is on the page's map, if the scene has one. Else it is
+ours: the middle of the room, with wall to either side.
 
 It is on the side of whoever it keeps safe, so only those it holds back can
 attack it. It takes no turn and does not decide who won.
@@ -111,7 +111,7 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
         Mods(items=[Mod("blocks_entry", FAST, label="bars",
                         when=lambda ctx: not thin(ctx["mover"]))]))
     world.grid.place(thing, frozenset(gap))
-    column = gap[0][0]
+    bar = frozenset(gap)
 
     def across(ctx: dict[str, Any]) -> bool:
         a, b = (world.get(ctx.get(k, 0), Position) for k in ("attacker", "target"))
@@ -120,7 +120,9 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
         if bars.clear_beside and any(
                 distance(sq, at) <= 1 for sq in gap for at in a.squares):
             return False
-        return (a.square[0] < column) != (b.square[0] < column)
+        # With the walls, or a line would slip between them and the bars.
+        return not any(world.grid.unobstructed(x, y, bar | world.grid.blocking)
+                       for x in a.squares for y in b.squares)
 
     def cover(_ev: TurnStart | None = None) -> None:
         """Whoever has come since has it as well."""

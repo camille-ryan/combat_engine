@@ -58,7 +58,15 @@ from combat_engine.engine.components import (
     Trap,
 )
 from combat_engine.engine.ecs import World
-from combat_engine.engine.events import Hit, InitiativeRolled, TurnEnd
+from combat_engine.engine.events import (
+    AttackRolled,
+    DoorMoved,
+    Event,
+    Hit,
+    InitiativeRolled,
+    MoveEnd,
+    TurnEnd,
+)
 from combat_engine.engine.query import alive, bloodied
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
@@ -114,6 +122,7 @@ from . import grip as grip_mod
 from . import quake as quake_mod
 from . import table as table_mod
 from . import thrown as thrown_mod
+from . import unaware as unaware_mod
 from . import unquiet as unquiet_mod
 from . import xp as xp_mod
 from .aid import Aiding
@@ -948,6 +957,19 @@ def _fight(
         step.notes.append(
             f"{scene.id}: fought on the page's own map, {plan.width}x{plan.height}"
             + (f"; {over} have no square of their own on it" if over else ""))
+    # Those of this place who haven't noticed yet come off again. #2297.
+    waits = unaware_mod.split(world, [
+        (eid, ref, flavour, world.need(eid, Position).square) for eid, ref, flavour in zip(
+            _enemy_eids(world)[:own], dressed.refs, dressed.flavours, strict=False)],
+        unaware_mod.needed(scene)) if plan and scene.objective is None else {}
+    for eid in [_enemy_eids(world)[i] for i in waits]:
+        world.despawn(eid)
+    dressed.refs = [r for i, r in enumerate(dressed.refs) if i not in waits]
+    dressed.flavours = [f for i, f in enumerate(dressed.flavours) if i not in waits]
+    unaware = unaware_mod.Unaware(world, dict(enumerate(waits.values(), len(dressed.waves))))
+    dressed.waves += unaware_mod.waves(waits)
+    if waits:
+        step.notes.append(f"{scene.id}: {len(waits)} haven't noticed the party yet")
     if room.kind in WALLED:
         step.notes.append(
             f"{scene.id}: a wall crosses this room; where it stands is ours, "
@@ -1027,10 +1049,11 @@ def _fight(
     shut = 0
     calls = {ref: wave.name or wave.flavour.name
              for wave in dressed.waves for ref in wave.refs} | named
-    if scene.bars is not None and room.kind == "gated":
+    gap = sorted(plan.gate) if plan else ways_through(room)[0] if room.kind == "gated" else []
+    if scene.bars is not None and gap:
         kept = scene.bars
         shut = bars_mod.lay(
-            world, kept, ways_through(room)[0],
+            world, kept, gap,
             lambda: step.say(f"Broken: {kept.what}.", "scene", kept.broken),
             danger_mod.ref_name(calls, world))
         step.say(f"Shut: {kept.what}. It holds back the {kept.holds}.", "scene",
@@ -1199,7 +1222,7 @@ def _fight(
 
     def to_come() -> list[int]:
         """The waves that may still walk on."""
-        return [i for i, w in enumerate(dressed.waves) if i not in off
+        return [i for i, w in enumerate(dressed.waves) if i not in off and not w.square
                 and (i not in called if w.when is not None
                      else max(w.at, w.until) > world.round)]
 
@@ -1210,20 +1233,25 @@ def _fight(
             if dressed.waves[i].worth and not dressed.waves[i].every:
                 step.prevented.extend(dressed.waves[i].refs)
 
-    def call(which: list[int], why: str, behind: int | None = None) -> None:
+    def call(which: list[int], why: str, behind: int | None = None, says: str = "") -> None:
         """Bring in waves whose moment has come. #2015."""
         called.update(which)
         which = [i for i in which if coming(i)]
         if not which:
             return
         step.say(f"Called in by {why}.", "note")
-        walk_on([replace(dressed.waves[i], when=None, at=world.round,
-                         every=0, until=0) for i in which], world.round, behind)
+        walk_on([replace(dressed.waves[i], when=None, at=world.round, every=0, until=0,
+                         says=says or dressed.waves[i].says) for i in which],
+                world.round, behind)
 
     def waiting(word: str) -> list[tuple[int, Any]]:
         return [(i, w.when[1]) for i, w in enumerate(dressed.waves)
                 if w.when is not None and w.when[0] == word
                 and i not in called]
+
+    def seen(_ev: Event) -> None:
+        if them := unaware.saw():
+            call(them, "the sight of the party", says=unaware_mod.SAW)
 
     def struck(ev: Hit) -> None:
         if ev.cancelled:
@@ -1234,12 +1262,17 @@ def _fight(
     def turned(ev: TurnEnd) -> None:
         """Those that are a state of the board, asked as each turn ends."""
         acted.add(ev.actor)
-        for i, name in waiting("acted"):
+        seen(ev)
+        if them := unaware.listened():
+            call(them, "the noise", says=unaware_mod.HEARD)
+        after = waiting("acted")
+        for name in dict.fromkeys(name for _, name in after):
             them = [eid for eid, called in opened if called == str(name).lower()]
             if all(eid in acted or not alive(world, eid) for eid in them):
-                call([i], f"the last {name} having acted", behind=min(
-                    [eid for eid in them if alive(world, eid)] or them,
-                    key=lambda eid: world.need(eid, Initiative).rolled))
+                last = min([eid for eid in them if alive(world, eid)] or them,
+                           key=lambda eid: world.need(eid, Initiative).rolled)
+                call([i for i, n in after if n == name],
+                     f"the last {name} having acted", behind=last)
         down: dict[str, int] = {}
         for eid in _enemy_eids(world):
             who = world.get(eid, Ident)
@@ -1332,6 +1365,8 @@ def _fight(
         if not left:
             if sure:
                 call(sure, "the board being clear")
+            elif them := unaware.everybody():
+                call(them, "the quiet after the fight", says=unaware_mod.OVER)
             return
         soonest = min(left)[0]
         now = [i for r, i in left if r == soonest]
@@ -1344,7 +1379,7 @@ def _fight(
     # Before the arrivals' own watchers, which ask whether the board is clear.
     quitting = Quitting(
         world, lambda line, shown: step.say(line, "note", shown),
-        coming=lambda: any(
+        coming=lambda: bool(unaware.foes) or any(
             w.worth and w.when is None and max(w.at, w.until) > world.round
             and coming(i) for i, w in enumerate(dressed.waves)))
     quitting.attach()
@@ -1358,6 +1393,10 @@ def _fight(
         world.bus.on(TurnEnd, turned, late=True)
         world.bus.on(TurnEnd, no_pause, late=True)
         world.bus.on(Hit, struck, late=True)
+        if waits:
+            world.bus.on(MoveEnd, seen, late=True)
+            world.bus.on(DoorMoved, seen, late=True)
+            world.bus.on(AttackRolled, lambda ev: unaware.heard(ev.attacker, ev.target))
         for wave in dressed.waves:
             if wave.when is not None and wave.when[0] == "hit_by":
                 owner = str(wave.when[1]).rsplit("a", 1)[0]
@@ -3287,7 +3326,15 @@ def creep_up(campaign: Campaign, module: Module, scene: Scene, step: Step,
     return got >= sharp
 
 
-def _within(world: World, actor: int, position: str, reach: int) -> bool:
+def _spot(world: World, position: str, plan: Plan | None) -> frozenset[tuple[int, int]]:
+    """The squares a word means in a plain room, or a letter on the page's map."""
+    from .objective import area
+
+    return frozenset(plan.at(position) if plan else area(world, position))
+
+
+def _within(world: World, actor: int, position: str, reach: int,
+            plan: Plan | None = None) -> bool:
     """Is this creature near enough to the position word to work on it?
 
     `objective.area` resolves the word to squares, the same resolver
@@ -3307,23 +3354,20 @@ def _within(world: World, actor: int, position: str, reach: int) -> bool:
     """
     from combat_engine.engine.grid import spread
 
-    from .objective import area
-
     here = world.get(actor, Position)
     if here is None:
         return False
-    squares = area(world, position)
+    squares = _spot(world, position, plan)
     if not squares:
         return False
     near = {here.square} | (set(spread({here.square}, reach)) if reach else set())
     return bool(near & squares)
 
 
-def _around(world: World, position: str, reach: int) -> frozenset[tuple[int, int]]:
+def _around(world: World, position: str, reach: int,
+            plan: Plan | None = None) -> frozenset[tuple[int, int]]:
     """Every square on the board `_within` says yes to."""
-    from .objective import area
-
-    return _ring(world, area(world, position), reach)
+    return _ring(world, _spot(world, position, plan), reach)
 
 
 def _ring(world: World, squares: Iterable[tuple[int, int]],
@@ -3452,7 +3496,7 @@ def _obstacle_try(
         # different things on purpose.
         if obstacle.position and not _within(encounter.world, actor,
                                              obstacle.position,
-                                             obstacle.reach):
+                                             obstacle.reach, scene.map):
             # **Said, not silently skipped.** `#1107`'s call for a terrain
             # power that could be used and not reached: a character who
             # cannot get to the door hears so, because a check that never
@@ -3462,7 +3506,8 @@ def _obstacle_try(
             if seat is not None:
                 if seat.holds(actor):
                     seat.far(actor, Way(obstacle.what, obstacle.action, obstacle.skill),
-                             _around(encounter.world, obstacle.position, obstacle.reach))
+                             _around(encounter.world, obstacle.position, obstacle.reach,
+                                     scene.map))
                 continue
             step.say(
                 f"  {obstacle.what}: too far to work on from here"
@@ -3810,7 +3855,8 @@ def reinforce(
     beside = next(iter(_enemy_eids(world)), None)
     for wave in due:
         over = wave.flavour.stands == (OVER, "")
-        squares = plan.come_in(world, len(wave.refs), wave.flavour.name) if plan else (
+        squares = plan.come_in(
+            world, len(wave.refs), wave.flavour.name, wave.square) if plan else (
             over_the_wall if over else arrival_squares)(world, len(wave.refs))
         for ref, square in zip(wave.refs, squares, strict=False):
             eid = loader.spawn(world, ref, square, team=Team.ENEMY)
@@ -3823,7 +3869,9 @@ def reinforce(
                 still_hurt(world, eid, wave.whence[2])
             if called and (name := wave.name or wave.flavour.name):
                 called(eid, name)
-            encounter.join(eid, beside=beside if behind is None else behind)
+            # One who has just noticed rolls for itself.
+            encounter.join(eid, beside=None if wave.square else (
+                beside if behind is None else behind))
             if behind is not None:
                 # The place is behind them already. This is for who joins later.
                 world.need(eid, Initiative).rolled -= 1

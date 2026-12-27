@@ -3686,3 +3686,21 @@ The dead used to be dropped with their sheet. They wait now, for as long as the
 card allows, because Camille ruled on #2198 that a story goes on if somebody
 living has the ritual and the money. What the dead carried counts: the party has
 the body.
+
+## Foes in other rooms, on a page's map (#2297)
+
+Asked what they do, Camille said:
+
+> *"By the book."*
+
+The numbers are the Player's Handbook's for listening, set against what they passively
+notice: `BATTLE`, `DOOR`, `WALL` and `FAR` in `unaware.py`. It has no number for two
+doors, so here they are as good as a wall and no better. An open way round costs
+nothing, because sound goes round corners.
+
+**They are off the board, not hidden on it.** A foe standing in a shut room was still
+in the turn order, was still aimed at by bursts, and the page would have had to keep
+it from the player in three places. Off the board there is nothing to give away.
+
+**They come when the fight in sight is over, if nothing else brought them.** Else a
+party that won in one room was told it had won with the next room full.

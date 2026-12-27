@@ -127,12 +127,18 @@ EXTRAS = (
     Extra("combat", "The page has a map with squares: draw it, one letter a square. `#` is "
           "wall, `.` floor, `:` rubble, `p` where the party starts. The key says the rest: a "
           "foe's name, or ground that `is` solid, rough or open. `cover` is `in` for whoever "
-          "stands there, `both` if it helps against them too, and `dim` ground hides people. "
+          "stands there, `both` if it helps against them too, `past` for a low thing that "
+          "hides whoever is behind it, and `dim` ground hides people. `{\"is\": \"bars\"}` is "
+          "where the scene's `bars` are. "
+          "`+` is a shut door, and a door the page says more about has a letter: `locked`, "
+          "`stuck` and `breaks` are its numbers, `barred`, `open` and `theirs` (the foes "
+          "have the key) are true. "
           "`floor` is what is underfoot, one word, or rows and a key of its own.",
           {"map": {"floor": "stone",
                    "rows": ["##########", "#p......M#", "#p..bb...#", "#p..bb.oo#",
                             "#p.......#", "##########"],
-                   "key": {"M": "the miller", "o": {"is": "solid", "what": "millstone"},
+                   "key": {"M": {"foe": "the miller", "on": ":"},
+                           "o": {"is": "solid", "what": "millstone"},
                            "b": {"is": "rough", "what": "debris", "cover": "both",
                                  "dim": True}}}}),
     Extra("combat", "Traps the page lists beside its creatures, by the page's name.",
@@ -306,6 +312,9 @@ EXTRAS = (
           {"stands": {"beside": "the miller"}}),
     Extra("foe", "It does nothing until some others here have acted, and then always goes right "
           "after them.", {"goes_after": "the miller"}),
+    Extra("foe", "On a map, one in another room comes when it sees the party or hears the "
+          "fight. `sees`: only if it sees them. `start`: it is in the fight at once.",
+          {"joins": "sees"}),
     Extra("foe", "A power the page adds to it, by ref.", {"powers": ["m1a2"]}),
     Extra("foe", "The level the page prints for it.", {"level": 4}),
     Extra("ally", "No more of them than there are heroes, and only those who lived through "
