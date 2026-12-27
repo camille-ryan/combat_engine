@@ -158658,7 +158658,7 @@ def the_log_says_why_a_blow_did_less(out: Result) -> None:
     from types import SimpleNamespace
 
     from combat_engine import chargen
-    from combat_engine.api import render
+    from combat_engine.api import mini, render
     from combat_engine.api.wire import Wire
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Grid, World
@@ -158687,7 +158687,8 @@ def the_log_says_why_a_blow_did_less(out: Result) -> None:
         since = len(world.bus.log)
         for blow in blows:
             deal_damage(world, hero, foe, blow, T.UNTYPED, **how)
-        page: Any = SimpleNamespace(world=world, wire=Wire.of(world), dangers={})
+        page: Any = SimpleNamespace(world=world, wire=Wire.of(world), dangers={},
+                                    minis=mini.Watch(world))
         landed = [e for e in world.bus.log[since:] if isinstance(e, DamageApplied)]
         line = render.narrate_span(page, [*landed])
         return (line[line.index("takes"):] if "takes" in line else line,
