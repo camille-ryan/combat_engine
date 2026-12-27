@@ -16,6 +16,8 @@ gets and counts the ones that cannot. It asks no model.
 | `knows nothing` | talk with somebody who has neither news nor a wish |
 | `told early` | read somebody's news before that person opened their mouth |
 | `talk lost` | never meet somebody whose page has things for them to tell |
+| `quest lost` | never be offered a quest the book prints with its XP |
+| `rank` | fight something as weaker or stronger than the page has it |
 | `misread` | read what the scanner made of a word |
 | `before its fight` | have the talk the page puts after a fight, first |
 
@@ -34,7 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import importer, meet, sight, unscan
+from combat_engine.story import importer, intake, meet, printed, sight, unscan
 from combat_engine.story import module as module_mod
 from combat_engine.story.gist import _stems
 
@@ -55,6 +57,35 @@ def road(module: module_mod.Module, most: int = 400) -> list[module_mod.Scene]:
         scene = module.scene(at)
         out.append(scene)
         at = scene.exits[0] if scene.exits else ""
+    return out
+
+
+def against_the_book(module: module_mod.Module, raw: dict, name: str) -> Found:
+    """What the pages print that the file lacks or has otherwise. #2398."""
+    pages = {n: intake.page_text(name, n, n) for n in range(1 + max(
+        (int(f.stem) for f in (importer.MODULES / name / "pages").glob("*.txt")), default=0))}
+    have = Counter(q.xp for q in module.quests)
+    out: Found = []
+    hooks = []
+    for n, page in pages.items():
+        for quest in printed.quests(page, module.party_size, pages.get(n - 1, "")):
+            mine = have[quest.xp] > 0
+            have[quest.xp] -= mine
+            if quest.hook:
+                hooks.append((mine, n, quest.xp))
+            elif not mine:
+                out.append(("quest lost", f"p{n}: {quest.name or 'one'}, {quest.xp} XP"))
+    # Of a page of hooks one is used, and the others are no loss.
+    if hooks and not any(mine for mine, _, _ in hooks):
+        out.append(("quest lost", f"p{hooks[0][1]}: a hook's, {hooks[0][2]} XP"))
+    for scene in raw["scenes"]:
+        lo, _, hi = str(scene.get("_pages", f"0-{max(pages)}")).partition("-")
+        text = "\n".join(pages.get(n, "") for n in range(int(lo), int(hi or lo) + 1))
+        for foe in scene.get("foes", ()):
+            said = printed.rank(foe["name"], text)
+            if said and said != foe.get("rank", "standard"):
+                out.append(("rank", f"{scene['id'][:40]}: {foe['name']} is {said}, and "
+                                    f"came in as {foe.get('rank', 'standard')}"))
     return out
 
 
@@ -117,7 +148,8 @@ def main() -> int:
         kept = importer.MODULES / name / "v4" / "meets.jsonl"
         met = {row["page"]: meet.Meeting(**row["met"]) for row in map(
             json.loads, kept.read_text().splitlines())} if kept.exists() else {}
-        found = faults(module_mod.parse(raw, file), met)
+        module = module_mod.parse(raw, file)
+        found = faults(module, met) + against_the_book(module, raw, name)
         seen += 1
         total.update(kind for kind, _ in found)
         print(f"{name}: {len(found)} fault(s)" + ("" if met else "  (no page reader's answers)"))

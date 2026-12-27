@@ -199829,6 +199829,39 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
              "and without the sentence are never even compared")
 
 
+def a_printed_rank_and_quest_are_read_off_the_page(out: Result) -> None:
+    """A stat block's heading has the rank, and a quest has its XP beside it. #2398."""
+    from combat_engine.story import printed
+
+    page = ("3 Marsh Rats (R) Level 1 Minion\nMarsh King (K) Level 3 Solo Brute\n"
+            "Marsh Guard Level 2 Soldier\nMarsh Guard Captain Level 4 Elite Soldier\n"
+            "The guard is level 9 at heart\nBog Hag Level 3 Elite Lurker\n"
+            "Bog Hag Level 3 Lurker\n")
+    for name, want in (("Marsh Rat", "minion"), ("Marsh King", "solo"),
+                       ("Marsh Guard", "standard"), ("Marsh Guard Captain", "elite"),
+                       ("Bog Hag", ""), ("Heron", "")):
+        got = printed.rank(name, page)
+        out.that(got == want, f"{name} is {want or 'left alone, the page being no help'}", got)
+    raw = {"scenes": [{"_pages": "3-3", "foes": [
+        {"name": "Marsh King", "rank": "elite"}, {"name": "Marsh Rat"}, {"name": "Heron"}]}]}
+    said: list[str] = []
+    printed.right_ranks(raw, lambda n: page if n == 3 else "", said.append)
+    out.that([f.get("rank") for f in raw["scenes"][0]["foes"]] == ["solo", "minion", None]
+             and len(said) == 2,
+             "a foe who came in as something else is put right, and it is said", str(said))
+    text = ("QUEST: FIND THE BELL\n2nd-Level Major Quest (625 XP)\nBring it back.\n"
+            "Minor Quest: Save Tam 20 XP\nQuest XP: 1,250 XP (major quest) for it.\n"
+            "The quest was hard, and 300 XP went by.\n")
+    got = [(q.name, q.kind, q.xp, q.hook) for q in printed.quests(text, 5)]
+    out.that(got == [("FIND THE BELL", "major", 625, False), ("Save Tam", "minor", 100, False),
+                     ("", "major", 1250, False)],
+             "three ways a book prints a quest, and one hero's share made the party's", str(got))
+    hook = "Hook: The Bell\nTam wants it.\n"
+    out.that([q.hook for q in printed.quests(hook + "Quest XP: 500 XP")] == [True]
+             and [q.hook for q in printed.quests("Quest XP: 500 XP", before=hook)] == [True],
+             "a hook's quest is one way in of several, also from the page before", "")
+
+
 def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     """Who the party meets, how a scene opens, and what the scanner misread. #2353.
 
@@ -199910,6 +199943,13 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     out.that(len(met.keeps) == 1 and met.need == met.tells, "a secret is kept apart",
              str(met.keeps))
 
+    out.that(meet.sentences("12\nThe road is\nwet.") == ["The road is wet."],
+             "a page's number is no word of it", str(meet.sentences("12\nThe road is\nwet.")))
+    met, asked = read('"You are dead," said the king.\n\n"I am," said the shade.\n\n'
+                      '"Then go," said the king, and he wept.',
+                      MEET={"people": [person("the shade")]})
+    out.that(met.tale and not met.people and not asked,
+             "a page of talk that never names the party is a tale", f"{met.tale} {asked}")
     story = ('"You know me," said the shade.\n\nThe king of the hill saw it and wept.')
     met, asked = read(story, SEEN={"aloud": [1, 2], "way": 0},
                       MEET={"people": [person("the shade")]}, NOW={"page": "about"})
@@ -199917,17 +199957,18 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
              "a tale about other people isn't read out as if the party stood in it",
              f"{met.aloud!r} {met.people}")
 
-    hooks = ("The player characters are walking to Fenwick.\n\nHook: The Lost Teacher\n\n"
+    hooks = ("The player characters are walking to Fenwick.\n\nThe baron wants war.\n\n"
+             "Hook: The Lost Teacher\n\n"
              "The characters look for their old teacher Tam.\n\nQuest XP: 100 XP.\n\n"
              "Hook: The Map\n\nA dealer pays them for a map.")
     met, asked = read(hooks, SEEN={"aloud": [], "way": 1},
-                      MEET={"people": [person("Tam")]}, ERRAND={"lines": [3, 4]})
+                      MEET={"people": [person("Tam")]}, ERRAND={"lines": [2, 3, 4, 5]})
     out.that(not met.people and met.errand == "The characters look for their old teacher Tam.",
              "on a page of hooks nobody is met: one of them is why the party came",
              f"{met.people} {met.errand!r}")
 
     met, asked = read(hooks.replace("Hook: The Map\n\nA dealer pays them for a map.", ""),
-                      MEET={"people": [person("Tam")]}, ERRAND={"lines": [3, 4]})
+                      MEET={"people": [person("Tam")]}, ERRAND={"lines": [4, 5]})
     out.that(met.errand and not met.people, "one hook on a page is still a way to begin",
              f"{met.errand!r} {asked}")
     met, _ = read(inn.replace("The characters", "They"), SEEN={"aloud": [3], "way": 0},
@@ -199939,14 +199980,15 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     out.that(not met.people, "somebody with no news and no wish isn't put in a talk")
 
     # The scenes.
-    def woven(*pages: tuple[str, str, Any], foes: Sequence[int] = ()) -> dict[str, Any]:
+    def woven(*pages: tuple[str, str, Any], foes: Sequence[int] = (),
+              text: str = "HP 20; Initiative +3") -> dict[str, Any]:
         scenes: list[dict[str, Any]] = []
         for n, (name, sets, _met) in enumerate(pages, 1):
             scenes.append({"id": f"s{n}", "kind": "combat" if n in foes else "roleplay",
                            "name": name, "_pages": f"{n}-{n}", "sets": sets,
                            "exits": [f"s{n + 1}"] if n < len(pages) else []}
                           | ({"foes": [{"name": "wolf", "count": 2}]} if n in foes else {}))
-        return meet.fill({"scenes": scenes}, lambda _n: "a page",
+        return meet.fill({"scenes": scenes}, lambda _n: text,
                          lambda n, _b: pages[n - 1][2], say=lambda _x: None)
 
     def meeting(**kw: Any) -> Any:
@@ -199996,6 +200038,25 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
              == "You are walking to Fenwick.\n\nYou look for Tam.",
              "the players are told how they come to be there, and why",
              raw["scenes"][0]["sets"])
+    talk = ("The Table", long, meeting(aloud="You leave at dawn.", people=orla, tells=news))
+    raw = woven(("The Road", long, meeting(aloud=long)), talk, foes=(2,),
+                text="Orla tells of a banker.")
+    out.that([s["kind"] for s in walk(raw)] == ["roleplay", "roleplay"]
+             and walk(raw)[1]["npcs"][0]["name"] == "Orla" and "foes" not in walk(raw)[1],
+             "somebody only talked about, with no fight printed, isn't there to be fought",
+             str([(s["id"], s["kind"]) for s in walk(raw)]))
+    for text, first in (("The well is dry. You leave at dawn.", True),
+                        ("You leave at dawn. The well is dry.", False)):
+        way = walk(woven(("The Road", long, meeting(aloud=long)), talk, text=text))
+        out.that((len(way) == 3 and bool(way[1]["npcs"]) and not way[2].get("npcs")) is first,
+                 "what is read out is before the talk or after it, as on the page",
+                 str([(s["id"], s["sets"][:20]) for s in way]))
+    raw = woven(("The Road", long, meeting(aloud=long)), ("How To Play", "How To Play.", meeting()),
+                ("A Tale", long, meeting(tale=True)), ("On", long, meeting(aloud=long)))
+    out.that([s["id"] for s in walk(raw)] == ["s1", "s4"]
+             and {b["id"] for b in raw["_before"]} == {"s2", "s3"},
+             "a bare title and a tale about others aren't scenes, and both are listed",
+             str([s["id"] for s in walk(raw)]))
     raw = woven(("Ways In", "The villain has a long plan and many words to say about it here.",
                  meeting(errand="The characters look for Tam.")),
                 ("More Ways", long, meeting(errand="A dealer hires the characters.")),
@@ -204933,6 +204994,10 @@ DRIVERS = {
     "found_after": (
         the_party_finds_the_letter_when_the_fight_is_won,
         "a letter or a map is found once the fight is won, and kept (#1964)",
+    ),
+    "printed_shapes": (
+        a_printed_rank_and_quest_are_read_off_the_page,
+        "a foe's rank and a quest's XP are read off the page, with no model asked (#2398)",
     ),
     "page_of_talk": (
         a_page_of_talk_becomes_somebody_to_meet,
