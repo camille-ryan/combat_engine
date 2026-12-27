@@ -166302,6 +166302,103 @@ def a_card_claims_only_what_the_engine_does(out: Result) -> None:
     out.that(not bad, "and a door's gives the numbers that are rolled against", str(bad))
 
 
+def a_zones_card_is_in_short_terms(out: Result) -> None:
+    """A sentence about a zone is cut to a term with nothing lost, and one that is not all
+    understood is told as printed. #2332."""
+    import inspect
+    from collections import Counter
+
+    from combat_engine.api import render, shorter, terms
+    from combat_engine.api.wire import printed_rules
+    from combat_engine.engine.components import Side, Stats, Team
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Ability
+    from combat_engine.engine.zones import Zone
+
+    mods = {"wisdom": 4}
+    for line, short in {
+        "Any creature that enters the zone or starts its turn there takes 1d6 + your Wisdom "
+        "modifier fire damage": ["Enter or start turn here: 1d6 + 4 fire damage"],
+        "Each enemy that ends its turn within the zone takes 3 + your Wisdom modifier cold "
+        "damage and is slowed (save ends)":
+            ["End turn here (enemies): 7 cold damage and slowed (save ends)"],
+        "While within the zone, you and your allies gain a +2 power bonus to AC":
+            ["You and your allies: +2 power bonus to AC"],
+        "Enemies in the aura take a \u22122 penalty to attack rolls":
+            ["Enemies: -2 to attack rolls"],
+        "The zone blocks line of sight and is difficult terrain for enemies":
+            ["Blocks line of sight", "Difficult terrain for enemies"],
+        "As a move action, you can move the zone 3 squares":
+            ["Can be moved 3 squares (move action)"],
+        # A word more than is understood, and the whole line stays.
+        "Any ally within the aura that bloodies an enemy can shift 1 square": [],
+        "Any creature that starts its turn adjacent to the wall takes 5 fire damage": [],
+        "The zone is lightly obscured, and any enemy that enters it falls": [],
+    }.items():
+        got = shorter.cut(line, mods)
+        out.that(got == (short or [line]), f"{short or 'as printed'}", str(got))
+
+    # Every card there is. Numbers are counted, words are only looked for.
+    laid = re.compile(r"\bc\.(?:zone|aura|wall)\b|zones\.create")
+    said = [(ref, line) for ref, row in REGISTRY.items() if laid.search(inspect.getsource(row.body))
+            for line in terms.printed(printed_rules(ref))]
+    if not said:
+        out.skip("no cards on this machine")
+        return
+    kept = re.compile(
+        r"\b(?:fire|cold|acid|poison|necrotic|radiant|psychic|thunder|lightning|force|slowed|dazed|"
+        r"stunned|weakened|blinded|immobilized|restrained|marked|dominated|vulnerable|resist|"
+        r"concealment|cover|bloodied|living|undead|save ends|once|except|other than|cannot|can't|"
+        r"unless|prone|half|ongoing|extra|must|enem|all[yi]|start|end|enter|leave|willing)", re.I)
+    lost, cut, bare = {}, 0, re.compile(r"(?:you activate an? )?aura \d", re.I)
+    for ref, line in said:
+        got = shorter.cut(line)
+        if got == [line]:
+            continue
+        cut += 1
+        if bare.match(line):
+            continue
+        old, new = line, " ".join(got)
+        # A piece of ground is not told how long it lasts: nothing else here is.
+        old = re.sub(r"(difficult terrain) until [^,]+$", r"\1", old)
+        gone = Counter(re.findall(r"\d+", old)) - Counter(re.findall(r"\d+", new))
+        words = {w.lower() for w in kept.findall(old)} - {w.lower() for w in kept.findall(new)}
+        if gone or words - {"all" + "y", "alli"} or re.search(r"\band[a-z]{4}", new) \
+                or ("ally" in words and "alli" not in new.lower()):
+            lost[ref] = (line, got, sorted(gone), sorted(words))
+    out.that(cut > 500 and not lost,
+             f"no number, damage, condition or side is lost in {cut} lines cut, of {len(said)}",
+             str(list(lost.items())[:4])[:900])
+
+    # On a board: the owner's own number, whose enemies they are, and each thing once.
+    session = wire_session()
+    world, me = session.world, session.current
+    assert me is not None
+    foe = next(e for e, side in world.each(Side) if side.team is Team.ENEMY)
+    world.need(me, Stats).scores[Ability.WIS] = 18
+    card = ("Effect: The burst creates a zone that lasts until the end of your next turn. The area "
+            "becomes difficult terrain until the end of your next turn. Any enemy that ends its "
+            "turn in the zone takes 1 + your Wisdom "
+            "modifier fire damage.")
+    told = {}
+    for who in (me, foe):
+        eid = world.zones.create(who, "drv", {(5, 5)}, When.ENCOUNTER, difficult=True)
+        told[who] = terms.zone(world, world.need(eid, Zone), card)
+        world.zones.end(eid)
+    out.that(told[me] == ["Difficult terrain", "End turn here (enemies): 5 fire damage"],
+             "its ground once, and the number of whoever laid it", str(told[me]))
+    out.that(told[foe][1].startswith("End turn here (its enemies): "),
+             "a monster's enemies are called its own", str(told[foe]))
+    real = next(r for r, line in said if shorter.cut(line) != [line] and "takes 5 fire" in line)
+    eid = world.zones.create(foe, real, {(5, 5)}, When.ENCOUNTER)
+    shown = next(z.does for z in render.board(session).zones
+                 if [*map(tuple, z.squares)] == [(5, 5)])
+    out.that(any("5 fire damage" in t and "takes" not in t for t in shown),
+             "and the page is sent the terms", f"{real} {shown}")
+    world.zones.end(eid)
+
+
 def a_stab_and_a_throw_read_apart(out: Result) -> None:
     """ "Melee or Ranged weapon": the half used from afar draws an opportunity attack and the
     one up close does not. Every button says which it is, and which one costs. #2338."""
@@ -210180,6 +210277,10 @@ DRIVERS = {
     "terms_true": (
         a_card_claims_only_what_the_engine_does,
         "each game term on a card is what the engine does there (#2326)",
+    ),
+    "zone_terms": (
+        a_zones_card_is_in_short_terms,
+        "what a power's zone does is in short terms, with nothing lost (#2332)",
     ),
     "door_told": (
         the_page_is_told_of_doors,
