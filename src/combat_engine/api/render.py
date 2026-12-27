@@ -196,6 +196,7 @@ def board(session: Session) -> dto.BoardDTO:
         doors=[dto.DoorDTO(
             squares=sorted(door.squares), shut=door.shut, stuck=door.stuck > 0,
             locked=any(sq in world.grid.locked for sq in door.squares), barred=door.barred,
+            does=_door_says(world, door),
         ) for door in world.grid.doors if not door.broken],
         difficult=_on(world, world.difficult()),
         # **The rule existed for nine days before anything served it.**
@@ -282,6 +283,36 @@ def _noticed(world, trap) -> bool:  # noqa: ANN001
         and (side := world.get(eid, Side)) is not None
         and side.team is Team.PC
     )
+
+
+#: What a roll was made for, and what came of it. The action is gone either way. #2300.
+_AT_THE_DOOR = {
+    "door": ("pushes at a door", "it gives", "it holds"),
+    "break objects": ("tries to break a door down", "it gives", "it holds"),
+    "open lock": ("picks at a lock", "it opens", "it stays shut"),
+}
+
+
+def _door_line(who: str, moved: dict) -> str:
+    how = "breaks down" if moved["broken"] else "shuts" if moved["shut"] else "opens"
+    return f"{who} {how} a door"
+
+
+def _door_says(world, door) -> str:  # noqa: ANN001
+    if not door.shut:
+        return "Open. Anybody can walk through."
+    if door.stuck:
+        return "Shut and stuck. Somebody strong can force it, as a standard action."
+    locked = any(sq in world.grid.locked for sq in door.squares)
+    if door.keys is Team.PC and (door.barred or locked):
+        return ("Shut, with a bar on your side. " if door.barred else
+                "Locked, but your side has the key. ") + (
+            "Whoever of you stands beside it can open it, as a minor action.")
+    if door.barred:
+        return "Shut, with a bar across it. It has to be broken down."
+    if locked:
+        return "Shut and locked. The lock can be picked, or the door broken down."
+    return "Shut. Whoever stands beside it can open it, as a minor action."
 
 
 def _land(session: Session) -> list[dto.ThingDTO]:
@@ -878,7 +909,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"{action.ref} the door"
     if action.kind == "force_door":
         return f"force the door (Strength, {_odds(session, actor, action)})"
-    if action.kind == "open_lock" and session.world.grid.door_at(action.dest) is not None:
+    if action.kind == "open_lock" and action.dest and session.world.grid.door_at(action.dest):
         return f"pick the lock (Thievery, {_odds(session, actor, action)})"
     if action.kind == "shift":
         return f"shift to {tuple(action.dest)}"
@@ -2011,6 +2042,13 @@ def narrate_span(session: Session, events: list[Event],
                 d["label"] not in session.dangers) and not (
                 (zone := session.world.get(d["zone"], Zone)) is not None and zone.aura):
             lines.append(f"{wire.power(d['label'])} covers {_squares(d['squares'])}")
+        elif kind == "SkillCheck" and d["purpose"] in _AT_THE_DOOR:
+            does, won, lost = _AT_THE_DOOR[d["purpose"]]
+            lines.append(f"{_name(session, d['actor'])} {does}: {d['natural']}"
+                         f"{d['total'] - d['natural']:+d} vs {d['dc']}, "
+                         + (won if d["success"] else lost))
+        elif kind == "DoorMoved":
+            lines.append(_door_line(_name(session, d["actor"]), d))
         elif kind == "MoveEnd":
             lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
@@ -2068,8 +2106,7 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "PowerUsed":
         return f"{who('actor')} uses {wire.power(d['power'])}"
     if kind == "DoorMoved":
-        how = "breaks down" if d["broken"] else "shuts" if d["shut"] else "opens"
-        return f"{who('actor')} {how} a door"
+        return _door_line(who("actor"), d)
     if kind == "TrapSprung":
         return f"{who('trap')} goes off"
     if kind == "AttackRolled":

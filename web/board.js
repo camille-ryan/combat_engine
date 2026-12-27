@@ -46,6 +46,11 @@ function setOf(squares) {
   return new Set((squares || []).map(key));
 }
 
+/** The doors as things on the board, so they have a card and can be pointed at. #2300. */
+export function doorsOf(board) {
+  return (board?.doors || []).map((d) => ({ ...d, kind: "door", label: d.shut ? "a shut door" : "an open door" }));
+}
+
 /** The actors of the frame on screen, by wire id. */
 export function actorsById() {
   return new Map((shown && shown.actors ? shown.actors : []).map((a) => [a.id, a]));
@@ -217,10 +222,10 @@ export function renderBoard(s) {
   });
 
   // Traps last: one may lie under a plant, and is what a player has to see.
-  const things = [...(board.things || [])].sort((a, b) => (a.kind === "trap") - (b.kind === "trap"));
+  const things = [...doorsOf(board), ...(board.things || [])].sort((a, b) => (a.kind === "trap") - (b.kind === "trap"));
   for (const thing of things) {
     for (const sq of thing.squares || []) {
-      const t = div(`thing thing-${thing.kind}${thing.sprung ? " sprung" : ""}`);
+      const t = div(`thing thing-${thing.kind}${thing.sprung ? " sprung" : ""}${thing.shut ? " shut" : ""}`);
       place(t, squareRect(sq[0], sq[1]));
       hovers(t, () => thingCard(thing));
       t.addEventListener("mouseenter", () => showReach(thing));

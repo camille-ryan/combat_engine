@@ -74,6 +74,8 @@ class DoorDTO(BaseModel):
     locked: bool = False
     stuck: bool = False
     barred: bool = False
+    #: How it stands and what can be done about it, for its card.
+    does: str = ""
 
 
 class FloorDTO(BaseModel):

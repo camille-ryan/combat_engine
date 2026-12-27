@@ -164688,6 +164688,118 @@ def the_page_is_told_a_fights_own_map(out: Result) -> None:
             each.play_for_me()
 
 
+def the_page_is_told_of_doors(out: Result) -> None:
+    """A door's card and buttons say what the engine will do with it. #2300."""
+    from combat_engine.api import render
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.events import DoorMoved
+    from combat_engine.engine.types import Team
+
+    def posed(**how: Any) -> tuple[Any, int, Any, list[tuple[int, int]]]:
+        """A door two squares wide in a wall, with whoever's turn it is beside it."""
+        session = wire_session()
+        world, me = session.world, session.current
+        assert me is not None
+        grid = world.grid
+        x, y = world.need(me, Position).square
+        side = 1 if x + 1 < grid.width and not grid.bodies((x + 1, y)) else -1
+        down = 1 if y + 1 < grid.height and not grid.bodies((x + side, y + 1)) else -1
+        gap = [(x + side, y), (x + side, y + down)]
+        for sq in gap:
+            grid.blocking.discard(sq)
+        budget = world.need(me, Budget)
+        budget.standard = budget.minor = budget.move = 1
+        return session, me, grid.hang(gap, **how), sorted(gap)
+
+    def told(session: Any, me: int) -> tuple[dict[str, str], dict[str, str]]:
+        """What can be done about doors, and why the rest can't."""
+        options = legal(session.world, session.encounter, me)
+        rows = {b.kind: b.reason for b in render.basics(session, options)}
+        kinds = ("door", "force_door", "open_lock")
+        return ({a.kind: render.option_dto(session, n, a).label
+                 for n, a in enumerate(options) if a.kind in kinds},
+                {k: v for k, v in rows.items() if k in kinds and v})
+
+    session, me, door, gap = posed()
+    can, cannot = told(session, me)
+    now = render.board(session)
+    out.that([(sorted(tuple(s) for s in d.squares), d.shut, d.locked, d.stuck, d.barred)
+              for d in now.doors] == [(gap, True, False, False, False)],
+             "a door is told in one piece, however wide", str(now.doors))
+    out.that(can == {"door": "open the door"}
+             and "minor action" in now.doors[0].does
+             and cannot == {"force_door": "it isn't held shut", "open_lock": "it isn't locked"},
+             "a plain one can be opened, and the other buttons say why not", f"{can} {cannot}")
+    seen: list[Any] = []
+    session.world.bus.on(DoorMoved, seen.append)
+    act = next(a for a in legal(session.world, session.encounter, me) if a.kind == "door")
+    perform(session.world, session.encounter, me, act)
+    now = render.board(session)
+    session.world.need(me, Budget).minor = 1
+    out.that([d.shut for d in now.doors] == [False] and not set(gap) & set(map(tuple, now.blocking))
+             and now.doors[0].does.startswith("Open.") and told(session, me)[0] == {
+                 "door": "shut the door"},
+             "opened, its card and its button say so", f"{now.doors} {told(session, me)}")
+    seen += [DoorMoved(actor=me, squares=tuple(gap), shut=True),
+             DoorMoved(actor=me, squares=tuple(gap), shut=False, broken=True)]
+    said = [render.narrate_span(session, [ev]) for ev in seen]
+    who = session.wire.label(me)
+    out.that(said == [f"{who} {how} a door" for how in ("opens", "shuts", "breaks down")],
+             "and so does the log", str(said))
+    tried = {}
+    for what, kind in (("stuck", "force_door"), ("breaks", "force_door"), ("locked", "open_lock")):
+        for dc in (1, 60):
+            fight, one, _door, _gap = posed(**({"locked": 15} | {what: dc} if what != "stuck"
+                                               else {what: dc}))
+            before = len(fight.world.bus.log)
+            perform(fight.world, fight.encounter, one, next(
+                a for a in legal(fight.world, fight.encounter, one) if a.kind == kind))
+            tried[what, dc] = render.narrate_span(fight, list(fight.world.bus.log)[before:])
+    want = {("stuck", 1): ("pushes at", "vs 1, it gives", "opens a door"),
+            ("stuck", 60): ("pushes at", "vs 60, it holds"),
+            ("breaks", 1): ("break a door", "vs 1, it gives", "breaks down a door"),
+            ("breaks", 60): ("break a door", "vs 60, it holds"),
+            ("locked", 1): ("picks at a lock", "vs 1, it opens"),
+            ("locked", 60): ("picks at a lock", "vs 60, it stays shut")}
+    bad = {k: said for k, said in tried.items() if not all(w in said for w in want[k])
+           or (k[1] == 60 and ("opens" in said or "breaks down" in said))}
+    out.that(len(tried) == 6 and not bad and not any("+-" in said for said in tried.values()),
+             "a push, a break and a picked lock are told with the roll, and when they fail too",
+             str(bad))
+    door.broken, door.shut = True, False
+    now = render.board(session)
+    out.that(now.doors == [] and gap in [sorted(map(tuple, w)) for w in now.doorways],
+             "a broken one is a gap in the wall", f"{now.doors} {now.doorways}")
+
+    ways = {
+        "locked": ({"locked": 15}, {"force_door", "open_lock"}, "locked", "picked"),
+        "barred": ({"barred": True}, {"force_door"}, "barred", "broken down"),
+        "stuck": ({"stuck": 12}, {"force_door"}, "stuck", "force it"),
+        "locked, with the key": ({"locked": 15, "keys": Team.PC}, {"door"}, "", "has the key"),
+        "barred on this side": ({"barred": True, "keys": Team.PC}, {"door"}, "", "on your side"),
+    }
+    bad = {}
+    for name, (how, kinds, why, card) in ways.items():
+        session, me, _door, _gap = posed(**how)
+        can, cannot = told(session, me)
+        does = render.board(session).doors[0].does
+        ok = (kinds <= set(can) and card in does
+              and (("door" in can) if not why else cannot.get("door") == f"the door is {why}")
+              and all("%" in can[k] for k in kinds - {"door"}))
+        if not ok:
+            bad[name] = (can, cannot, does)
+    out.that(not bad, "one held shut says how, what can be done, and the odds", str(bad))
+
+    session, me, _door, _gap = posed(keys=Team.ENEMY, locked=15)
+    does = render.board(session).doors[0].does
+    out.that("key" not in does, "but not that the other side has the key", does)
+    session = wire_session()
+    now, (_can, cannot) = render.board(session), told(session, session.current)
+    out.that(now.doors == [] and cannot == {}, "a board with no door has no door buttons",
+             f"{now.doors} {cannot}")
+
+
 def an_option_names_what_it_is_used_on(out: Result) -> None:
     """The page lights and clicks what the board has. What nobody found is not told. #2298."""
     from combat_engine.api import render
@@ -207116,6 +207228,10 @@ DRIVERS = {
     "map_told": (
         the_page_is_told_a_fights_own_map,
         "the page is told what grows and lies on a fight's own map, once (#2297)",
+    ),
+    "door_told": (
+        the_page_is_told_of_doors,
+        "a door's card and its buttons say what can be done with it (#2300)",
     ),
     "gate_across": (
         a_gate_holds_one_side_back,
