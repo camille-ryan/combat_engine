@@ -259,7 +259,7 @@ from . import (
     features,
 )
 from . import threat as T
-from .around import detours, extra, walled_off
+from .around import detours, extra, saved_by, walled_off
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
 #: one dict the policy carries; kept separate here so `scripts/doctrine.py` can report
@@ -843,6 +843,7 @@ def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
 
     That is any attack on one that stands on the actor's own side, and a daily attack on
     any: a gate gives way to at-will blows as well, and the daily is gone until tomorrow.
+    And any attack on one that it is no slower to walk round. #2349.
     """
     if action.kind not in ("power", "charge") or not action.targets:
         return False
@@ -854,7 +855,20 @@ def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
     if set(enemies(world, actor)).isdisjoint(action.targets):
         return True
     p = get(action.ref) if action.ref else None
-    return p is not None and p.usage is Usage.DAILY
+    if p is not None and p.usage is Usage.DAILY:
+        return True
+    return all(quicker_round(world, actor, t, action.ref) for t in action.targets)
+
+
+def quicker_round(world: Any, actor: int, gate: int, ref: str = "") -> bool:
+    """Would walking round take no longer than breaking the gate down? #2349."""
+    foes = [f for f in enemies(world, actor)
+            if world.get(f, Barrier) is None and world.get(f, Position) is not None]
+    more = saved_by(world, actor, gate, foes)
+    if more is None:
+        return False
+    blow = (T.row_damage(world, actor, ref) if ref else 0) or 1
+    return more <= speed(world, actor) * max(1.0, world.need(gate, Health).hp / blow)
 
 
 def inert(world: Any, actor: int, ref: str) -> bool:

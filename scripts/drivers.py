@@ -167678,15 +167678,17 @@ def nobody_wastes_an_attack_on_a_gate(out: Result) -> None:
     from combat_engine.policy import install
     from combat_engine.story import bars as B
 
-    def at_the_gate(holds: str) -> tuple[Any, ...]:
+    def at_the_gate(holds: str, rows: tuple[int, ...] = tuple(range(5)),
+                    rock: tuple[tuple[int, int], ...] = (), hp: int = 50) -> tuple[Any, ...]:
         """A wizard three squares from a gate, and one foe far behind it."""
         pol = D.DoctrinePolicy()
         world = World(Grid(40, 5), Rng(3), Bus())
         me = chargen.spawn(world, chargen.Character(
             "wizard", 5, ["p13974", "p464"], race="r7"), (5, 2))
         loader.spawn(world, "m1000", (38, 2), team=Team.ENEMY)
-        shut = B.lay(world, B.Bars("the bars", holds, 50, 12, 10, 10, "shut", "open"),
-                     [(8, y) for y in range(5)], lambda: None, lambda eid: "")
+        world.grid.blocking.update(rock)
+        shut = B.lay(world, B.Bars("the bars", holds, hp, 12, 10, 10, "shut", "open"),
+                     [(8, y) for y in rows], lambda: None, lambda eid: "")
         enc = Encounter(world)
         install(world, enc, {}, default=pol)
         enc.start()
@@ -167730,6 +167732,26 @@ def nobody_wastes_an_attack_on_a_gate(out: Result) -> None:
     both = [a for a in menu if a.available and a.kind == "power" and foe in a.targets]
     out.that(not any(D.wasted_on_a_gate(world, me, a) for a in both),
              "an attack on a foe is left alone", str(both[:2]))
+
+    # -- a way round. #2349 -------------------------------------------------
+    def at_will(*args: Any, **kw: Any) -> tuple[bool, bool]:
+        """Is an at-will attack on the gate offered, and does the hero make it?"""
+        pol, world, enc, me, shut = at_the_gate("party", *args, **kw)
+        menu = legal(world, enc, me)
+        end = next(a for a in menu if a.kind == "end")
+        will = only(menu, shut, Usage.AT_WILL)
+        return bool(will), pol.act(world, enc, me, [*will, end]) in will
+
+    out.that(at_will((0, 1, 2, 3)) == (True, False),
+             "**a gate with an open square beside it is not attacked**")
+    # A wall down the board, open only at its far end: many steps back and round.
+    long = (*((x, 3) for x in range(1, 30)), (8, 0))
+    out.that(at_will((1, 2), long, 4) == (True, True),
+             "a thin gate is, when the way round is long")
+    out.that(at_will((1, 2), long, 400) == (True, False),
+             "and a thick one isn't: walking is quicker")
+    out.that(at_will((1, 2), (*long, (0, 3)), 400) == (True, True),
+             "**with no way round, a thick one is attacked too**")
 
 
 def an_attack_on_up_to_two_takes_the_best_two(out: Result) -> None:
@@ -207438,7 +207460,7 @@ DRIVERS = {
     ),
     "wastes_nothing_on_a_gate": (
         nobody_wastes_an_attack_on_a_gate,
-        "nobody attacks their own gate, or spends a daily attack on any",
+        "nobody attacks their own gate or one with a quick way round, or spends a daily on any",
     ),
     "finish_by_the_odds": (
         a_nearly_dead_enemy_is_priced_by_the_odds,
