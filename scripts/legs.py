@@ -360,10 +360,8 @@ def chassis_census() -> tuple[list[str], dict[str, int]]:
     2 towards 25, and a class dropping *back* to one would mean a declared
     chassis had been lost.
 
-    A ref the `class_feature` table does not list is a **hand-coined** one
-    (`cf:barbarian-aura`, `cf:rogue-tactic-club`, and two more), described
-    only in the class's own page as `content/features/__init__.py` says. It
-    belongs to no chassis and is counted against none.
+    A ref the `class_feature` table does not list is a **hand-coined** one.
+    It belongs to no chassis, is counted against none, and is never dealt.
     """
     import combat_engine.content  # noqa: F401  registers the rows
     from combat_engine.db import game

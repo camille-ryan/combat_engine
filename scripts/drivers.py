@@ -90751,7 +90751,7 @@ def the_thief_shares_the_scoundrels_latch_and_none_of_its_rows(
     `cf:rogue-thief-f2` pays its extra damage under the **scoundrel's**
     label, because the card says to: *"based on your level (see the
     `cf:rogue-scoundrel-f4` table)"*. That shares the once-a-turn latch, the
-    `cf:rogue-tactic-*` bonuses keyed on it and `FORGO_A_DIE`'s `f952`
+    tactic bonuses keyed on it and `FORGO_A_DIE`'s `f952`
     trade -- none of which a label of its own would reach.
 
     `cf:rogue-thief-f1` is the scoundrel's `cf:rogue-scoundrel-f0` sentence word for
@@ -96069,6 +96069,236 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
              " rather than the encounter -- a latch that never released"
              " would pass the arm above and fail the card",
              f"{twice} -> {later}")
+
+
+def a_hand_written_feature_does_not_double_a_printed_one(out: Result) -> None:
+    """A class feature no printed table lists is dealt to nobody. #2400, #2385.
+
+    Four were, to the whole class each: a second oath, an aura only the
+    berserker is granted, and two rogue tactics beside the printed two.
+    """
+    from dataclasses import replace
+    from random import Random
+
+    from combat_engine.chargen import (
+        CLASSES,
+        ORIGINAL,
+        Character,
+        declared_chassis,
+        legs_for,
+        loadout,
+        mended,
+        spawn,
+    )
+    from combat_engine.db import game
+    from combat_engine.engine import actions, dsl, turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Conditions, Health, Position, Powers
+    from combat_engine.engine.events import AttackRolled, Dropped, OpportunityWindow, PowerUsed
+    from combat_engine.engine.grid import footprint, spread
+    from combat_engine.engine.query import (
+        adjacent,
+        creatures,
+        enemies,
+        has_combat_advantage,
+    )
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Condition
+
+    COPIES = {"cf:avenger-oath", "cf:barbarian-aura",
+              "cf:rogue-tactic-club", "cf:rogue-tactic-stealth"}
+    dsl.REGISTRY["cf:fighter-coined"] = replace(
+        dsl.REGISTRY["cf:avenger-f3"], ref="cf:fighter-coined", cls="fighter")
+    try:
+        hands = {
+            (cls, chassis, leg.name): loadout(cls, 10, leg, Random(1), who_chassis=chassis)
+            for cls in CLASSES for chassis in declared_chassis(cls)
+            for leg in legs_for(cls, chassis)
+        }
+    finally:
+        del dsl.REGISTRY["cf:fighter-coined"]
+    # Off the table itself, not through the dealer's own `made_up`.
+    printed = {r["ref"] for r in game().execute("SELECT ref FROM class_feature")}
+    dealt = {ref for hand in hands.values() for ref in hand
+             if ref.startswith("cf:") and ref not in printed}
+    out.that(len(hands) > 100 and not dealt,
+             "no class, chassis or build is dealt a feature no table lists,"
+             " one coined on the spot included", f"{len(hands)} hands, dealt {sorted(dealt)}")
+
+    def holders(ref: str) -> set[tuple[str, str]]:
+        return {(c, leg) for (c, _ch, leg), hand in hands.items() if ref in hand}
+
+    out.that(holders("cf:barbarian-berserker-f1") == {("barbarian", "berserker")}
+             and holders("cf:rogue-scoundrel-f1s2") == {("rogue", "shadowy")}
+             and holders("cf:rogue-scoundrel-f1s3") == {("rogue", "cutthroat")},
+             "the aura goes to the berserker, and each tactic to its own build",
+             f"{holders('cf:barbarian-berserker-f1')}, {holders('cf:rogue-scoundrel-f1s2')},"
+             f" {holders('cf:rogue-scoundrel-f1s3')}")
+    oaths = [h.count("p3069") for (c, _ch, _l), h in hands.items() if c == "avenger"]
+    out.that(bool(oaths) and set(oaths) == {1}, "every avenger has the oath, once", f"{oaths}")
+
+    # -- on the board ----------------------------------------------------
+    def fielded(cls: str, build: str, chassis: str = "") -> tuple[World, int, list[int]]:
+        """A dealt hero in the open, one foe beside it and two farther off."""
+        world, old, _ = _board("p9564", 1)
+        foes = sorted(enemies(world, old))[:3]
+        for eid in list(creatures(world)):
+            world.grid.lift(eid)
+            if eid not in foes:
+                world.drop(eid, Position)
+        x, y = next(sq for sq in ((i, j) for i in range(5, 30) for j in range(5, 30))
+                    if all(world.grid.inside(q) and world.grid.passable(q)
+                           for q in spread(frozenset({sq}), 5)))
+        me = spawn(world, Character(cls, 5, build=build, chassis=chassis), (x, y))
+        for eid, at in zip(foes, ((x + 1, y), (x + 4, y), (x + 4, y + 3)), strict=True):
+            legs = world.need(eid, Position)
+            legs.square = at
+            world.grid.place(eid, footprint(at, legs.size))
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 500
+        world.decider = None
+        world.turn = me
+        return world, me, foes
+
+    def menu(world: World, me: int, ref: str) -> list[actions.Action]:
+        enc = world.encounter
+        assert isinstance(enc, turns.Encounter)
+        budget = world.need(me, Budget)
+        budget.standard = budget.move = budget.minor = 1
+        return [a for a in actions.legal(world, enc, me) if a.ref == ref]
+
+    def enter(world: World, eid: int) -> None:
+        """Into the fight, with its standing features on."""
+        enc = world.encounter
+        assert isinstance(enc, turns.Encounter)
+        enc.join(eid)
+        world.turn = eid
+
+    for cls, build, ref in (("avenger", "pursuit", "p3069"),
+                            ("ranger", "archer", "cf:ranger-f1"),
+                            ("warlock", "infernal", "cf:warlock-f4")):
+        world, me, foes = fielded(cls, build, ORIGINAL)
+        opened: list[int] = []
+        world.bus.on(OpportunityWindow, lambda ev, opened=opened: opened.append(ev.actor))
+        pick = menu(world, me, ref)
+        enc = world.encounter
+        assert isinstance(enc, turns.Encounter)
+        did = bool(pick) and actions.perform(world, enc, me, pick[0])
+        out.that(did and adjacent(world, me, foes[0]) and not opened,
+                 f"{ref}, used beside a foe, gives it no free attack",
+                 f"did {did}, windows {len(opened)}")
+
+    for build, chassis, up in (("rageblood", ORIGINAL, False), ("berserker", "berserker", True)):
+        world, me, _foes = fielded("barbarian", build, chassis)
+        enter(world, me)
+        rings = [z for _i, z in world.zones.all() if z.owner == me and z.aura]
+        offered = menu(world, me, "p12660")
+        out.that(not rings and bool(offered) is up,
+                 f"a {build} barbarian {'can raise the aura' if up else 'has no aura'},"
+                 " and none starts with it up",
+                 f"{len(rings)} up, {len(offered)} offered")
+
+    # The three rows that ask about that aura still find it, once it is up.
+    world, me, foes = fielded("barbarian", "berserker", "berserker")
+    ally = spawn(world, Character("fighter", 5), (world.need(me, Position).square[0],
+                                                  world.need(me, Position).square[1] + 1))
+    beside = world.need(ally, Position).square
+    enter(world, ally)
+    enter(world, me)
+    known = world.need(me, Powers).known
+    known.extend(r for r in ("p12660", "p14420", "p14428") if r not in known)
+
+    before = has_combat_advantage(world, ally, foes[0])
+    raised = dsl.use(world, me, "p12660", spend=False)
+    dsl.use(world, me, "p14420", targets=[foes[0]], spend=False)
+    after = has_combat_advantage(world, ally, foes[0])
+    out.that(raised and not before and after,
+             "p14420: a foe in the aura grants advantage", f"before {before}, after {after}")
+    dsl.use(world, me, "p14428", targets=[foes[0]], spend=False)
+    answered: list[str] = []
+    world.decider = lambda _w, _k, pool, _t="": pool[0]
+    world.bus.on(PowerUsed, lambda ev: answered.append(ev.power))
+    stuck = False
+    world.rng = Rng(3)
+    for _ in range(6):
+        world.turn = foes[0]
+        # p14428 let the ally step clear of the foe, so back it comes.
+        world.grid.lift(ally)
+        world.need(ally, Position).square = beside
+        world.grid.place(ally, footprint(beside, world.need(ally, Position).size))
+        world.need(me, Budget).opportunity_turn = -1
+        Cast(world=world, me=foes[0], ref="mba").basic(on=ally)
+        stuck = bool(
+            world.need(foes[0], Conditions).counts.get(Condition.IMMOBILIZED))
+        if stuck:
+            break
+    out.that("p15848" in answered, "p15848: it answers a foe in the aura that hits an ally",
+             f"{answered[:6]}")
+    out.that(stuck, "p14428: and that answer holds the foe in place", f"{stuck}")
+
+    # -- the oath moves whole -------------------------------------------
+    world, me, foes = fielded("avenger", "pursuit")
+    dsl.use(world, me, "p3069", targets=[foes[0]])
+    if "p5338" not in world.need(me, Powers).known:
+        world.need(me, Powers).known.append("p5338")
+    world.need(me, Budget).minor = 1
+    # The rolls are counted after the swing: the oath adds its die to the
+    # same event, and may be listening after this is.
+    dice: dict[int, list[int]] = {}
+
+    def rolled(ev: AttackRolled) -> None:
+        if ev.attacker == me:
+            dice[ev.target] = ev.result.rolls
+
+    def swing(at: int) -> int:
+        """Beside `at` and nobody else; how many dice its one attack rolled."""
+        here = world.need(me, Position).square
+        for eid, spot in zip([at, *(f for f in foes if f != at)],
+                             ((1, 0), (4, 0), (4, 3)), strict=True):
+            world.grid.lift(eid)
+            legs = world.need(eid, Position)
+            legs.square = (here[0] + spot[0], here[1] + spot[1])
+            world.grid.place(eid, footprint(legs.square, legs.size))
+        dice.clear()
+        Cast(world=world, me=me, ref="mba").basic(on=at)
+        return len(dice.get(at, []))
+
+    world.bus.on(AttackRolled, rolled)
+    first = (swing(foes[0]), swing(foes[1]))
+    moved = dsl.use(world, me, "p5338", targets=[foes[1]])
+    then = (swing(foes[0]), swing(foes[1]))
+    out.that(first[0] == first[1] + 1 and then[1] == then[0] + 1,
+             "two rolls against the sworn foe, and a power that moves the oath"
+             " moves them", f"moved {moved}, dice (first, second foe): {first}, then {then}")
+    spent = not menu(world, me, "p3069")
+    world.bus.emit(Dropped(actor=foes[1], source=me))
+    out.that(spent and bool(menu(world, me, "p3069")),
+             "and the oath can be sworn again once that foe falls",
+             f"spent {spent}, offered {len(menu(world, me, 'p3069'))}")
+
+    # -- a hero saved before this ----------------------------------------
+    club, hide = "cf:rogue-tactic-club", "cf:rogue-tactic-stealth"
+    s2, s3 = "cf:rogue-scoundrel-f1s2", "cf:rogue-scoundrel-f1s3"
+    old = "cf:barbarian-aura"
+    cases = [
+        (("avenger", "pursuit", ["a", "cf:avenger-oath", "p3069"]), ["a", "p3069"]),
+        (("avenger", "unity", ["cf:avenger-oath", "a"]), ["p3069", "a"]),
+        (("barbarian", "rageblood", ["a", old]), ["a"]),
+        (("barbarian", "berserker", [old, "a"]), ["cf:barbarian-berserker-f1", "a"]),
+        (("rogue", "aerialist", ["a", hide]), ["a"]),
+        (("rogue", "shadowy", [hide, s2]), [s2]),
+        (("rogue", "cutthroat", [club, hide, s3]), [s3]),
+        (("rogue", "brawny", [club, hide, s2, s3, "a"]), ["a"]),
+        (("rogue", "brawny", ["a", "b"]), ["a", "b"]),
+        (("rogue", "brawny", []), []),
+        (("fighter", "guardian", ["a"]), ["a"]),
+    ]
+    wrong = [(ask, got) for ask, want in cases
+             if (got := mended(*ask)) != want or mended(ask[0], ask[1], got) != want]
+    out.that(not wrong, "a saved hero loses the copy and holds the printed row"
+             " once, if its build is owed it", f"{wrong}")
+    out.that(not COPIES & set(dsl.REGISTRY), "and none of the four is a row any more",
+             f"{sorted(COPIES & set(dsl.REGISTRY))}")
 
 
 def a_lasting_power_lends_its_own_action(out: Result) -> None:
@@ -107434,7 +107664,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (6, 5))
     wire = Wire.of(world)
     page: Any = SimpleNamespace(world=world, wire=wire, dangers={})
-    blow, answer, ruled = "m194a1", "p1395", "cf:avenger-oath"
+    blow, answer, ruled = "m194a1", "p1395", "p3069"
     he, she = wire.label(foe), wire.label(hero)
 
     def told(*events: Any) -> list[str]:
@@ -204909,6 +205139,10 @@ DRIVERS = {
         a_zone_offers_one_attack_a_round,
         "i2980p1's zone offers one inline attack a round, latched on the"
         " round rather than capped by a Usage",
+    ),
+    "no_copied_feature": (
+        a_hand_written_feature_does_not_double_a_printed_one,
+        "no hero holds a hand-written copy of a printed feature (#2400, #2385)",
     ),
     "lent_action": (
         a_lasting_power_lends_its_own_action,
