@@ -302,6 +302,10 @@ def _land(session: Session) -> list[dto.ThingDTO]:
     return out
 
 
+def _is_land(session: Session, label: str) -> bool:
+    return session.plan is not None and any(g.what == label for _, g in session.plan.ground)
+
+
 def _seen_trap(world, eid: int, trap, fired: set[int]) -> bool:  # noqa: ANN001
     return trap.sprung or eid in fired or _noticed(world, trap)
 
@@ -1942,7 +1946,8 @@ def narrate_span(session: Session, events: list[Event],
             elif f"{who}: {what} ends" not in lines:
                 lines.append(f"{who} saves")
         # An aura goes where its owner goes: how many squares it has says nothing.
-        elif kind == "ZoneCreated" and d["label"] not in session.dangers and not (
+        elif kind == "ZoneCreated" and not _is_land(session, d["label"]) and (
+                d["label"] not in session.dangers) and not (
                 (zone := session.world.get(d["zone"], Zone)) is not None and zone.aura):
             lines.append(f"{wire.power(d['label'])} covers {_squares(d['squares'])}")
         elif kind == "MoveEnd":
