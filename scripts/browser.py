@@ -5160,6 +5160,97 @@ def _check_trap_lit(page, check: Checks, served: list[dict]) -> None:  # noqa: A
                "and its card says anybody can walk through it", said[:120])
 
 
+def _over(page, x: float, y: float) -> str:  # noqa: ANN001
+    """The square under this spot of the table's picture, as the table itself says."""
+    return page.evaluate("""([x, y]) => {
+        const c = document.querySelector('#table canvas'), r = c.getBoundingClientRect();
+        c.dispatchEvent(new PointerEvent('pointermove',
+            { bubbles: true, clientX: r.x + x, clientY: r.y + y, button: -1 }));
+        return document.getElementById('table').dataset.over; }""", [x, y])
+
+
+def _check_view(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """The board fills the picture, and a zoomed picture goes where the fight is. #2302."""
+    page.locator("#show-list").uncheck()  # beside it the table is narrow, and the width decides
+    _restart(page, START_SEED, served)
+    page.locator("#recentre").click()
+    box = page.locator("#table canvas").bounding_box()
+    wide, high = box["width"], box["height"]
+    on = [(x, y) for y in range(2, int(high), 6) for x in range(4, int(wide), 24)
+          if _over(page, x, y)]
+    above, below = min(y for _, y in on) / high, 1 - max(y for _, y in on) / high
+    check.that(above < 0.14 and below < 0.05, "the board fills the height of the table",
+               f"{above:.0%} free above, {below:.0%} below")
+
+    at = (wide * 0.62, high * 0.55)
+    was = _over(page, *at)
+    page.mouse.move(box["x"] + at[0], box["y"] + at[1])
+    for _ in range(12):
+        page.mouse.wheel(0, -100)
+        page.wait_for_timeout(30)
+    beside = {_over(page, at[0] + dx, at[1]) for dx in (-4, 0, 4)}
+    check.that(bool(was) and beside == {was}, "the wheel zooms in on what is pointed at",
+               f"{was}, then {beside}")
+
+    def sees(who: str) -> bool:
+        actor = next(a for a in served[-1]["actors"] if a["id"] == who)
+        want = {f"{x},{y}" for x, y in actor["squares"]}
+        return any(_over(page, x, y) in want for y in range(6, int(high), 24)
+                   for x in range(6, int(wide), 24))
+
+    def awake() -> bool:
+        end = page.locator("#bar:not(.busy) .bar-end:enabled")
+        return end.count() > 0 and "playing" not in _table(page)
+
+    speed = page.eval_on_selector("#speed", "el => el.value")
+    for how in ("instant", "normal"):  # a table that shows no steps slides as well
+        _set_speed(page, how)
+        me = served[-1]["current"]
+        for _ in range(8):
+            if not sees(me):
+                break
+            page.mouse.move(box["x"] + wide / 2, box["y"] + 40)
+            page.mouse.down()
+            page.mouse.move(box["x"] + wide / 2, box["y"] + high - 40, steps=6)
+            page.mouse.up()
+        away, before = not sees(me), len(served)
+        page.locator("#bar .bar-end").click()
+        back = _became(page, lambda n=before: len(served) > n and awake(), timeout=60000)
+        page.wait_for_timeout(600)
+        now = served[-1]["current"]
+        check.that(away and back and sees(now),
+                   f"zoomed in, it slides to whoever's turn it is, speed {how}",
+                   f"out of sight first: {away}; {now} {back}")
+    before, seen = len(served), set()
+    page.locator("#bar .bar-end").click()
+
+    def over() -> bool:
+        if "playing" in _table(page):
+            seen.add(_over(page, wide / 2, high / 2))
+        return len(served) > before and awake()
+
+    _became(page, over, timeout=60000)
+    spots = [tuple(map(int, s.split(","))) for s in seen if s]
+    # Further than a mini in the way could make it.
+    far = max((abs(a[0] - b[0]) + abs(a[1] - b[1]) for a in spots for b in spots), default=0)
+    check.that(far > 3, "and to the others while they take their turns", f"{far}: {sorted(seen)}")
+
+    page.locator("#recentre").click()
+    spots = [(wide * f, high * g) for f in (0.35, 0.5, 0.65) for g in (0.4, 0.6)]
+    still = [_over(page, *s) for s in spots]
+    before = len(served)
+    page.locator("#bar .bar-end").click()
+    _became(page, lambda: len(served) > before and awake(), timeout=60000)
+    stood = {f"{x},{y}" for s in served[before - 1:] for a in s["actors"] for x, y in a["squares"]}
+    same = [(a, b) for a, b in ((a, _over(page, *s)) for a, s in zip(still, spots, strict=True))
+            if not {a, b} & stood]
+    check.that(len(same) > 1 and all(a == b for a, b in same),
+               "and with everything in sight it never moves by itself", str(same))
+    _set_speed(page, speed)
+    page.locator("#show-list").check()
+    page.locator("#recentre").click()
+
+
 def _press_icon(page, name: str) -> None:  # noqa: ANN001
     """Press an icon of the bar with the mouse, in whichever menu it is."""
     icon = page.locator("#bar .bar-icon").filter(visible=True).and_(
@@ -5288,6 +5379,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
 
     _check_skip(page, check, served)
     _check_aim_hint(page, check, served, calls)
+    _check_view(page, check, served)
     _restart(page, HIDDEN_SEED, served)
     _check_glass(page, check, served[-1])
     _restart(page, START_SEED, served)
