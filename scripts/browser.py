@@ -47,8 +47,10 @@ def free_port() -> int:
 
 
 class Server:
-    def __init__(self, names: bool = True, localised: bool = True) -> None:
+    def __init__(self, names: bool = True, localised: bool = True, before: str = "") -> None:
         self.names = names
+        #: Python to run in it first, for a board the game doesn't make yet.
+        self.before = before
         #: False serves as a machine with no `localization/` would.
         self.localised = localised
         self.port = free_port()
@@ -58,11 +60,11 @@ class Server:
         self.proc = subprocess.Popen(
             ["uv", "run", "uvicorn", "combat_engine.api.app:app",
              "--port", str(self.port), "--log-level", "warning"]
-            if self.localised else
+            if self.localised and not self.before else
             ["uv", "run", "python", "-c",
-             "import pathlib, uvicorn, combat_engine.db as db; "
-             "db.NAMES = pathlib.Path('no-such-file'); "
-             f"uvicorn.run('combat_engine.api.app:app', port={self.port}, "
+             "import pathlib, uvicorn, combat_engine.db as db\n"
+             + ("" if self.localised else "db.NAMES = pathlib.Path('no-such-file')\n")
+             + f"{self.before}\nuvicorn.run('combat_engine.api.app:app', port={self.port}, "
              "log_level='warning')"],
             cwd=ROOT, env={**os.environ, "CE_OPEN": STORIES,
                            **({} if self.names else {"CE_NAMES": "off"})},
@@ -300,6 +302,7 @@ def main() -> int:
 
         _check_hero(server.base, browser, check)
 
+        _check_doors(browser, check)
         _check_inn(server.base, browser, check)
         _check_level(server.base, browser, check)
 
@@ -5264,6 +5267,107 @@ def _check_trap_lit(page, check: Checks, served: list[dict]) -> None:  # noqa: A
     said = page.locator("#card").inner_text()
     check.that(bool(found) and "Anybody can walk through it" in said,
                "and its card says anybody can walk through it", said[:120])
+
+
+#: A wall beside whoever starts, with a door two squares wide by them, and three more.
+DOORS = """
+from combat_engine.api.session import Session
+from combat_engine.engine.components import Health, Position
+made = Session.create.__func__
+def create(cls, *a, **k):
+    session = made(cls, *a, **k)
+    world, grid = session.world, session.world.grid
+    x, y = world.need(session.current, Position).square
+    here = {sq for e, _ in world.each(Health) for sq in world.need(e, Position).squares}
+    x, y = next((i, j) for i in (x + 1, x - 1) for j in (y, y - 1) if all(
+        grid.inside(sq) and sq not in here for sq in ((i, j), (i, j + 1))))
+    grid.blocking |= {(x, n) for n in range(grid.height)} - here
+    grid.hang([(x, y), (x, y + 1)])
+    free = [n for n in range(1, grid.height - 1) if not y - 2 < n < y + 3 and (x, n) not in here]
+    for n, how in zip(free[::2], ({'locked': 20}, {'barred': True}, {'shut': False})):
+        grid.hang([(x, n)], **how)
+    return session
+Session.create = classmethod(create)
+"""
+
+
+def _check_doors(browser, check: Checks) -> None:  # noqa: ANN001
+    """A door is one thing however wide: lit, pointed at and opened as one. #2300."""
+    with Server(before=DOORS) as server:
+        page = browser.new_page(viewport={"width": 1400, "height": 900})
+        served, bad = [], []
+        page.on("pageerror", lambda e: bad.append(str(e)))
+
+        def remember(response) -> None:  # noqa: ANN001
+            if "/api/encounter" in response.url:
+                with contextlib.suppress(Exception):
+                    body = response.json()
+                    if isinstance(body, dict) and "board" in body:
+                        served.append(body)
+
+        page.on("response", remember)
+        page.goto(server.base, wait_until="networkidle")
+        page.evaluate("localStorage.setItem('dnd4e.tabletop', 'off')")
+        page.reload(wait_until="networkidle")
+        page.fill("#party", "fighter, cleric")
+        _restart(page, 8, served)
+        doors = served[-1]["board"]["doors"]
+        wide = next(d for d in doors if len(d["squares"]) == 2)
+        two = {f"{x},{y}" for x, y in wide["squares"]}
+        shut = sum(len(d["squares"]) for d in doors if d["shut"])
+        check.that(len(doors) > 2 and page.locator("#board .thing-door.shut").count() == shut
+                   and page.locator("#board .thing-door").count()
+                   == sum(len(d["squares"]) for d in doors),
+                   "the flat board shows each door, and which are shut", str(doors)[:200])
+
+        page.locator("#tabletop").check()
+        _set_speed(page, "normal")
+
+        def hung() -> dict[str, str]:
+            return dict(one.rsplit(":", 1) for one in _table(page).get("doors", "").split())
+
+        want = {";".join(sorted(f"{x},{y}" for x, y in d["squares"])):
+                "shut" if d["shut"] else "open" for d in doors}
+        check.that(_became(page, lambda: hung() == want), "and so does the table, in one piece",
+                   f"{hung()} for {want}")
+        wood = {f"{x},{y}" for d in doors for x, y in d["squares"]}
+        check.that(not wood & set(_table(page)["bricks"].split()), "with no wall in a door's place",
+                   _table(page)["bricks"][:120])
+
+        icon = page.locator('#bar .bar-icon[aria-label^="Open or shut a door"]:visible')
+        for n in range(page.locator("#bar .bar-open").count()):
+            if icon.count():
+                break
+            page.locator("#bar .bar-open").nth(n).click()
+            page.wait_for_timeout(200)
+        icon.first.click()
+        lit = _became(page, lambda: sum(
+            int(one.split(":")[1]) for one in _table(page).get("lit", "").split()) == 2)
+        check.that(lit, "picked to be opened, all of a wide door lights up",
+                   str(_table(page).get("lit")))
+        dest = next(o["dest"] for o in served[-1]["options"] if o["kind"] == "door")
+        other = two - {",".join(map(str, dest))}
+        box, spot, said = page.locator("#table canvas").bounding_box(), None, ""
+        for i, j in itertools.product(range(6, 95, 2), range(10, 95, 2)):
+            x, y = box["x"] + box["width"] * i / 100, box["y"] + box["height"] * j / 100
+            page.mouse.move(x, y)
+            if _table(page).get("over") in other:
+                card = page.locator("#card")  # a mini may stand in front of the door
+                said = card.inner_text() if card.is_visible() else ""
+                if "a shut door" in said:
+                    spot = (x, y)
+                    break
+        check.that(bool(spot) and "a shut door" in said and "minor action" in said,
+                   "pointed at, it says how it is opened", said[:120])
+        if spot:
+            page.mouse.click(*spot[:2])
+        at = ";".join(sorted(two))
+        check.that(_became(page, lambda: hung().get(at) == "open", 10000)
+                   and "opens a door" in page.locator("#log").inner_text(),
+                   "a click on either half opens it, and the log says so",
+                   f"{spot} {hung()} {page.locator('#log').inner_text()[-80:]}")
+        check.that(not bad, "with no script errors", str(bad[:2]))
+        page.close()
 
 
 def _over(page, x: float, y: float) -> str:  # noqa: ANN001
