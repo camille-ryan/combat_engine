@@ -19,6 +19,8 @@ from pathlib import Path
 
 #: Seen this often, a word is a word and not a slip.
 COMMON = 3
+#: Seen this often, a long word may be what another was meant to be.
+MEANT = 10
 #: Seen this often, it can be half of two words run together.
 OFTEN = 60
 ENGLISH = Path("/usr/share/dict/words")
@@ -32,6 +34,8 @@ _SWAPS = (
     ("u", "n"), ("h", "b"), ("b", "h"), ("j", "f"), ("j", "l"), ("f", "t"), ("t", "f"),
     ("/", "l"), ("/", "i"), ("!", "l"), ("|", "l"), ("~", "e"), ("~", "u"), ("~", "a"),
     ("~", "o"), ("<", "c"), ("\\", "l"), ("\u00b7", ""), (")", "l"), ("i/", "n"))
+#: And a sloping g. Tried after the others: chained with them it makes words of anything.
+_SLOPING = (*_SWAPS, ("a", "g"), ("b", "g"), ("lj", "g"))
 #: A number, dice, a room, an old rule's name, a web address: digits that belong there.
 _FINE = re.compile(
     r"\d+(?:d\d+)?(?:[+-]\d+)?|\d*d\d+s?|\d+(?:st|nd|rd|th|TH|s|x|gp|sp|cp|pp|lb|ft)"
@@ -41,8 +45,10 @@ _TOKEN = re.compile(
 #: What is run together with its neighbour is nearly always one of these.
 _BEFORE = frozenset((
     "of", "the", "and", "to", "in", "you", "your", "from", "with", "for", "their", "is",
-    "on", "at", "by", "or", "as"))
+    "on", "at", "by", "or", "as", "if", "off"))
 _AFTER = frozenset(("the", "from", "of", "and", "you", "your", "to", "their", "with"))
+#: Before a capital: "inForm" and "InSight" are something else.
+_CAPITAL = frozenset(("of", "if", "the", "and", "from", "with", "for", "by", "at"))
 
 
 _NOBODY: Counter[str] = Counter()
@@ -67,6 +73,11 @@ _shelf = functools.cache(library)
 
 
 @functools.cache
+def _english(path: Path) -> frozenset[str]:
+    return frozenset(path.read_text(errors="ignore").split()) if path.exists() else frozenset()
+
+
+@functools.cache
 def _book(folder: Path) -> tuple[bool, Counter[str]]:
     text = "\n".join(f.read_text(errors="replace") for f in sorted(folder.glob("*.txt")))
     return rough(text), names(text)
@@ -83,8 +94,10 @@ def pages(root: Path, module_id: str, lo: int, hi: int) -> list[str]:
 
 def _known(word: str, known: Counter[str]) -> bool:
     """A word, or one with an ending on it."""
-    if known[word] >= COMMON:
-        return True
+    return known[word] >= COMMON or _ends(word, known)
+
+
+def _ends(word: str, known: Counter[str]) -> bool:
     for end, back in (("s", ("",)), ("es", ("",)), ("ies", ("y",)), ("ied", ("y",)),
                       ("ed", ("", "e")), ("ing", ("", "e")), ("er", ("", "e")),
                       ("est", ("", "e")), ("ier", ("y",)), ("ly", ("", "le"))):
@@ -96,11 +109,12 @@ def _known(word: str, known: Counter[str]) -> bool:
     return False
 
 
-def _swapped(word: str, known: Counter[str], least: int, steps: int) -> str:
+def _swapped(word: str, known: Counter[str], least: int, steps: int,
+             swaps: tuple[tuple[str, str], ...] = _SWAPS) -> str:
     """The commonest known word a few mix-ups away, nearest first."""
     seen, here = {word}, {word}
     for _ in range(steps):
-        here = {x[:i] + new + x[i + len(old):] for x in here for old, new in _SWAPS
+        here = {x[:i] + new + x[i + len(old):] for x in here for old, new in swaps
                 for i in range(len(x)) if x.startswith(old, i)} - seen
         seen |= here
         if good := [x for x in here if x.isalpha() and known[x] >= least]:
@@ -121,6 +135,18 @@ def _parted(word: str, known: Counter[str]) -> str:
             if (low[:i] in _BEFORE or low[i:] in _AFTER)
             and min(known[low[:i]], known[low[i:]]) >= OFTEN]
     return max(ways)[1] if ways else ""
+
+
+def _run_together(word: str, known: Counter[str]) -> str:
+    """Two words a scanner joined so often that the books seem to know them as one."""
+    if m := re.fullmatch(r"([A-Za-z][a-z]*)([A-Z][a-z]{2,})", word):
+        return f"{m[1]} {m[2]}" if m[1].lower() in _CAPITAL else ""
+    low, english = word.lower(), _english(ENGLISH)
+    if low == "ofa":
+        return f"{word[:2]} a"
+    new = _parted(word, known) if english and low not in english and not _ends(
+        low, known) else ""
+    return new if new and known[low] * 20 < min(known[x] for x in new.lower().split()) else ""
 
 
 def _like(word: str, was: str) -> str:
@@ -155,7 +181,11 @@ def unscan(text: str, known: Counter[str], *, badly: bool = False,
         was = m[0]
         core = was.strip("/!|~<\\\u00b7)")
         low = core.lower()
-        if len(core) < 3 or _FINE.fullmatch(core) or "\u00b7" in core or _known(low, known):
+        if len(core) < 3 or _FINE.fullmatch(core) or "\u00b7" in core:
+            return was
+        if core.isalpha() and (new := _run_together(core, known)):
+            return was.replace(core, new)
+        if _known(low, known):
             return was
         if core.isalpha():
             new = _parted(core, known)
@@ -164,12 +194,15 @@ def unscan(text: str, known: Counter[str], *, badly: bool = False,
                 if core.istitle():
                     new = _named(core, ours)
                 if not new and (core.islower() or (core.istitle() and ours[core] < 3)):
-                    new = _like(_swapped(low, known, OFTEN, 1), core)
+                    # A long word is hardly one mix-up away from another by chance.
+                    sure = MEANT if core.islower() and len(core) > 7 else OFTEN
+                    new = _like(_swapped(low, known, sure, 1) or _swapped(
+                        low, known, sure, 1, _SLOPING), core)
             return was.replace(core, new) if new else was
         # "wizard/sage" is two words and no slip.
         if all(not x or _known(x.lower(), known) for x in re.split(r"[/)]", core)):
             return was
-        if new := _swapped(low, known, COMMON, 3):
+        if new := _swapped(low, known, COMMON, 3) or _swapped(low, known, COMMON, 2, _SLOPING):
             return was.replace(core, _like(new, core))
         for old, sub in _SWAPS[:7]:
             if old in low and (new := _parted(low.replace(old, sub), known)):

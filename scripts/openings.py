@@ -15,6 +15,7 @@ gets and counts the ones that cannot. It asks no model.
 | `nobody asks` | meet nobody with anything to tell in the first scenes |
 | `knows nothing` | talk with somebody who has neither news nor a wish |
 | `told early` | read somebody's news before that person opened their mouth |
+| `to the DM` | be read what the book tells the DM to do |
 | `talk lost` | never meet somebody whose page has things for them to tell |
 | `quest lost` | never be offered a quest the book prints with its XP |
 | `rank` | fight something as weaker or stronger than the page has it |
@@ -116,6 +117,7 @@ def faults(module: module_mod.Module, met: dict[int, meet.Meeting]) -> Found:
             continue
         out += [("knows nothing", f"{scene.id}: {n.name}") for n in scene.npcs
                 if not n.knows and not n.wants]
+        out += [("to the DM", f"{scene.id[:40]}: {said[:60]}") for said in sight.orders(scene.sets)]
         names = [n.name for n in scene.npcs]
         if names and sight.told_later(scene.sets, names)[1]:
             out.append(("told early", scene.id))

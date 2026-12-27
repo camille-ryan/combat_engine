@@ -408,7 +408,8 @@ def reader(role: llm.Role,
 
 def _stems(name: str) -> set[str]:
     """The words of a name, near enough to match a plural to its singular."""
-    return {w[:5] for w in re.findall(r"[a-z]{3,}", name.lower())}
+    return {re.sub(r"ves$", "f", w)[:5] for w in re.findall(r"[a-z]{3,}", name.lower())
+            if w not in ("the", "and")}
 
 
 _NUMBERED = re.compile(r"(?m)^[ \t]*(\d{1,2})[.)][ \t]+\S")

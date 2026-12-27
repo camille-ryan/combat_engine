@@ -199926,6 +199926,24 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
             got, Path(tmp)), "and what is left is named, dice apart",
             str(unscan.odd(got, Path(tmp))))
         out.that((folder / "0002.txt").read_text() == bad, "the page itself isn't touched")
+        # Words the books have learnt from their own bad scans, and a sloping g.
+        words = Path(tmp) / "words"
+        words.write_text("lantern\nwithstand\nnumbers\n")
+        (folder / "0004.txt").write_text(
+            "We saw ofthe thing. " * 4 + "The bystand is by it with a stand. " * 70
+            + "A growling and glimmering reflects. " * 11 + "She was young, off work. " * 70)
+        unscan._shelf.cache_clear()
+        unscan._book.cache_clear()
+        with patch.object(unscan, "ENGLISH", words):
+            (folder / "0005.txt").write_text(
+                "swin8in8 lar8e 8ray\nWe came ofthe tower ofa king ofKeld, offwork. A bystand can withstand "
+                "an inForm youna 8rowlina wolf; it reflecls glimmerina.")
+            got = unscan.pages(Path(tmp), "a", 5, 5)[0]
+        unscan._shelf.cache_clear()
+        unscan._book.cache_clear()
+        for word in ("of the tower", "of a king", "of Keld", "off work", "bystand", "withstand", "inForm",
+                     "young", "growling", "reflects", "glimmering"):
+            out.that(word in got, f"run together, or a sloping g: {word}", got)
 
     # One page at a time.
     prompts: list[str] = []
@@ -200076,6 +200094,23 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
              and way[1]["npcs"][0]["name"] == "Orla",
              "a fight that breaks into a talk has the talk before it",
              str([s["id"] for s in way]))
+    raw = woven(("The Inn", long, meeting(aloud=long, people=orla, tells=news,
+                                          after="wolves", after_line="After the wolves.")),
+                ("Wolves", "Wolves come.", meeting(people=orla, tells=news)), foes=(2,))
+    out.that([s["kind"] for s in walk(raw)] == ["roleplay", "combat", "roleplay"],
+             "whoever waits past a fight isn't met before it, though its page names them",
+             str([s["id"] for s in walk(raw)]))
+    raw = woven(("The Road", long, meeting(aloud=long + " And a bell.", way="2 wolves (W) 3 grey "
+                                           "bears As the characters walk, it rains .")),
+                ("On", "Other words, and enough of them to stand by themselves on any page.",
+                 meeting(aloud=long)))
+    out.that(raw["scenes"][0]["sets"] == f"As you walk, it rains.\n\n{long} And a bell.",
+             "a text cut short gives way to all of it, and a list of foes is no part of it",
+             raw["scenes"][0]["sets"])
+    out.that(raw["scenes"][1]["sets"].startswith("Other words"), "other words stay",
+             raw["scenes"][1]["sets"])
+    out.that(meet._stems("the wolves") == meet._stems("Wolf"), "wolves are a wolf",
+             str(meet._stems("the wolves")))
     raw = woven(("The Road", long, meeting(aloud=long)),
                 ("The Shrine", long, meeting(people=orla)), foes=(2,))
     out.that(len(raw["scenes"]) == 2, "somebody in a fight with nothing to tell only fights",
@@ -201014,7 +201049,10 @@ def an_imported_scene_never_shows_the_players_the_notes(
            f"{secret} As they get their bearings, the PCs find themselves by "
            "a dry well. If the heroes look down, they see a rope. Two men are "
            "hidden behind the well wall. A tall man called Ossin sweeps the "
-           "yard. The gate will fall shut at dusk behind the last of them.",
+           "yard. The gate will fall shut at dusk behind the last of them. "
+           "Have a large group of men appear from the lane. It could be a "
+           "raiding party on its way home. Try to create a tense scene as "
+           "they pass.",
         3: f"# The Ledger\n{secret}",
         4: f"# The Silence\n{secret}",
         5: f"# The Guards\n{secret} Two guards lean on their spears by the "
@@ -201027,7 +201065,10 @@ def an_imported_scene_never_shows_the_players_the_notes(
             "Two men are hidden behind the well wall.",
             "A tall man called Ossin sweeps the yard.",
             "The gate will fall shut at dusk behind the last of them.",
-            "A grey cat with one white ear sleeps on a barrel of salt."],
+            "A grey cat with one white ear sleeps on a barrel of salt.",
+            "Have a large group of men appear from the lane.",
+            "It could be a raiding party on its way home.",
+            "Try to create a tense scene as they pass."],
         3: [],
         5: ["Two guards lean on their spears by the door."],
     }

@@ -378,9 +378,12 @@ def _seat(scene: dict[str, Any], met: Meeting) -> None:
 
 
 def _shown(met: Meeting) -> str:
-    way = sight.to_you(re.sub(
+    # "2 wolves (W) As the characters ...": the list of foes beside it is no part of it.
+    way = re.sub(r"^(?:\d+ [a-z][a-z' ()-]*(?:\([A-Z]\) ?)?)+(?=[A-Z][a-z]* )", "", met.way)
+    way = re.sub(
         r"^(?:At the (?:beginning|start) of the adventure|As the adventure (?:begins|starts)"
-        r"|When the adventure (?:begins|starts)),? ", "", met.way)) if met.way else ""
+        r"|When the adventure (?:begins|starts)),? ", "", way)
+    way = sight.to_you(re.sub(r" (?=[.,;!?])", "", way)) if way else ""
     return "\n\n".join(x for x in (
         way if met.aloud or met.errand else "", sight.to_you(met.errand), met.aloud) if x)
 
@@ -467,6 +470,8 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
 
     alive: set[str] = set()
     spare: set[str] = set()
+    #: Who waits past a fight, by the id of that fight: the page before said so.
+    past: dict[str, list[set[str]]] = {}
     errand = ""
     for scene in list(scenes):
         if scene["kind"] == "rest" or scene["id"].endswith("-if"):
@@ -496,8 +501,12 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
             if opens and met.errand:
                 # What was read off this page before was the book talking to the DM.
                 scene["sets"] = shown
-            if opens and shown and len(str(scene.get("sets", ""))) < max(
-                    SAYS_LITTLE, len(scene.get("name", "")) + 5):
+            seen = str(scene.get("sets", ""))
+            if opens and shown and (
+                    len(seen) < max(SAYS_LITTLE, len(scene.get("name", "")) + 5)
+                    # The same words, and more of them.
+                    or (met.aloud[:40] and seen.startswith(met.aloud[:40])
+                        and len(shown) > len(seen))):
                 scene["sets"] = shown
             if opens and (met.aloud or met.errand):
                 alive.add(scene["id"])
@@ -515,13 +524,16 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
                 where = scene if fights else the_fight(scene, page, met)
                 if where is not None:
                     after(where, talk(page, met, scene, f"after-p{page}"))
+                    past.setdefault(where["id"], []).extend(_stems(p["name"]) for p in met.people)
                     say(f"p{page}: {names}, once the fight in {where['name']!r} is over")
                     continue
             if fights:
                 # A fight in stages: somebody to talk with, and then the attack. Those
                 # with nothing to tell only shout, and stay in the fight.
                 tell = {name for name, _ in met.tells}
-                met = replace(met, people=[p for p in met.people if p["name"] in tell])
+                met = replace(met, people=[
+                    p for p in met.people if p["name"] in tell
+                    and not any(_stems(p["name"]) & s for s in past.get(scene["id"], ()))])
                 if opens and met.people and not (
                         re.match(r"encounter\b", scene["name"], re.I) or _FOUGHT.search(
                             " ".join(page_text(n) for n in _pages(scene)))):
