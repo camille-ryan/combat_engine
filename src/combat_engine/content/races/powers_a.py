@@ -322,7 +322,7 @@ def p10043(c: Cast) -> None:
         return
     for foe in c.overrun(to=where):
         if c.strike(on=foe):
-            c.damage("1d8", c.str_mod, dtype=DamageType.ACID, on=foe)
+            c.damage("1d8", c.attack_mod, dtype=DamageType.ACID, on=foe)
 
 
 @power(
@@ -376,12 +376,12 @@ def p14075(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
-    attack=Attack(STR, vs=REF, plus=2),
+    attack=Attack((STR, CON, DEX), vs=REF, plus=2),
     trigger="an enemy hits you with a melee attack",
     on=Trigger(Hit, both(hits_me, by_melee), "an enemy hits you with a melee attack"),
 )
 def p1766(c: Cast) -> None:
-    c.strike() and c.damage("1d6", c.str_mod, dtype=DamageType.FIRE)
+    c.strike() and c.damage("1d6", c.attack_mod, dtype=DamageType.FIRE)
 
 
 @power(
@@ -1151,7 +1151,7 @@ def p11739(c: Cast) -> None:
     """"A bonus to the damage roll equal to the number of targets" is read
     off `c.targets`, which is the whole list rather than this one."""
     if c.strike():
-        c.damage("1d8", c.str_mod + len(c.targets))
+        c.damage("1d8", c.attack_mod + len(c.targets))
 
 
 @power(

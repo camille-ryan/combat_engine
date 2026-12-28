@@ -62,6 +62,8 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.query import bloodied, enemies, team
 
+from ._picked import through_chosen
+
 DIVINE = [Keyword.DIVINE]
 ARCANE = [Keyword.ARCANE]
 
@@ -233,7 +235,8 @@ _COMPANION_SPIRIT = {
 
 
 @power("f668", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which spirit lends you its at-will power?",))
 def f668(c: Cast) -> None:
     """A multiclass feat: the spirit, its at-will, and the daily.
 
@@ -247,7 +250,7 @@ def f668(c: Cast) -> None:
     encounter power" and the daily as one use.
     """
     c.grant_row("p6515", on=c.me, until=When.ENCOUNTER)
-    taken = c.choose(sorted(_COMPANION_SPIRIT), f"{c.ref}:spirit")
+    taken = c.pick(sorted(_COMPANION_SPIRIT), f"{c.ref}:spirit")
     if taken:
         c.grant_row(_COMPANION_SPIRIT[taken], on=c.me, until=When.ENCOUNTER,
                     uses=1)
@@ -472,15 +475,13 @@ def f741b(c: Cast) -> None:
 @power("f734", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f734(c: Cast) -> None:
-    """A feat bonus to attack with one *type* of implement -- rod, staff,
-    wand. The engine has one implement group and not the printed types,
-    so the choice collapses to "your implement", which is what a
-    character carrying one implement means anyway."""
+    """One kind of implement, asked when the feat is taken. Every kind for a hero
+    nobody asked. #2443."""
     c.bonus(
         "attack", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: (
             (p := get(ctx.get("power", ""))) is not None
-            and Keyword.IMPLEMENT in p.keywords
+            and Keyword.IMPLEMENT in p.keywords and through_chosen(c, "f734")
         ),
     )
 
@@ -569,7 +570,8 @@ def f800(c: Cast) -> None:
 
 
 @power("f651", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which of these marks do you bear?",))
 def f651(c: Cast) -> None:
     """A campaign-setting option offering a choice of three traits.
 
@@ -590,7 +592,7 @@ def f651(c: Cast) -> None:
     printed day or the printed "until the end of your next turn" -- this
     horizon is one fight, and the speed option has read that way since it
     was written."""
-    pick = c.choose(["darkvision", "speed", "reach"], f"{c.ref}: which trait")
+    pick = c.pick(["darkvision", "speed", "reach"], f"{c.ref}: which trait")
     if pick == "darkvision":
         c.darkvision(1)
     elif pick == "speed":

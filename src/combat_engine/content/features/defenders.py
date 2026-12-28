@@ -36,7 +36,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import get
-from combat_engine.engine.events import AttackDeclared, AttackRolled, Hit, Moved
+from combat_engine.engine.events import AttackDeclared, AttackRolled, Moved
 from combat_engine.engine.query import alive, enemies, swung
 
 from . import CHANNEL_DIVINITY
@@ -244,14 +244,11 @@ def fighter_grip(c: Cast) -> None:
     asks the leg rather than assuming that any fighter not on the
     great-weapon leg fights one-handed -- four of the six do not.
 
-    Three are written. The two weapon talents check what is actually in
-    hand, which is the printed Requirement and not a restatement of the
-    build: a fighter on the great-weapon leg who has swapped to one hand
-    is not getting this. The third is the temporary hit points a hit buys.
-
-    The other three are in `docs/blocked.json`: they turn on an empty off
-    hand, on improvised weapons, and on wearing something lighter than
-    the chassis wears, and `Build` records none of the three.
+    Two are written here, the weapon talents that have no row of their own.
+    They check what is in hand, which is the printed Requirement: a fighter
+    on the great-weapon leg who has swapped to one hand is not getting this.
+    The other four have rows, `cf:fighter-weaponmaster-f3s0` to `-f3s4`, and
+    the temporary hit points of `-f3s1` used to be handed out here too. #2450.
     """
     me, world = c.me, c.world
 
@@ -269,22 +266,6 @@ def fighter_grip(c: Cast) -> None:
             )
 
         c.bonus("attack", 1, until=When.ENCOUNTER, on=me, kind="untyped", when=grip)
-        return
-
-    if c.build("battlerager"):
-        # "Plus any temporary hit points normally granted by the power" is
-        # the power's own line and lands on its own; this is the rest of
-        # the sentence. The damage half of the same talent is not written:
-        # it wants light armour or chainmail and the chassis wears scale,
-        # so a gate on it would be false for every fighter in the tree.
-        def on_hit(ev: Hit) -> None:
-            if ev.attacker != me:
-                return
-            dealt = get(ev.power)
-            if dealt is not None and dealt.reach.kind in _MELEE_OR_CLOSE:
-                c.temp_hp(c.con_mod, on=me)
-
-        c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label="cf:fighter-weaponmaster-f3")
 
 
 @power(

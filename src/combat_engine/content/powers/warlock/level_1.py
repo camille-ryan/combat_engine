@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.features.warlock import BOON
 from combat_engine.engine import (
     AT_WILL,
     CHA,
@@ -415,7 +416,7 @@ def p1471(c: Cast) -> None:
     on=_ON_CURSED_DROPS,
 )
 def p2094(c: Cast) -> None:
-    c.teleport(3)
+    c.instead_of(BOON, lambda: c.teleport(3, who=c.me))
 
 
 @power(
@@ -431,7 +432,8 @@ def p2094(c: Cast) -> None:
     on=_ON_CURSED_DROPS,
 )
 def p2095(c: Cast) -> None:
-    c.instead_of("temp_hp", lambda: c.temp_hp(c.level, on=c.me))
+    c.instead_of(BOON, lambda: c.instead_of(
+        "temp_hp", lambda: c.temp_hp(c.level, on=c.me)))
 
 
 @power(

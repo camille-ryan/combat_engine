@@ -316,7 +316,7 @@ def f1232(c: Cast) -> None:
     standing = [f for f in enemies(c.world, me) if not _is_my_quarry(c, f)]
     if not standing:
         return
-    near = [f for f in nearest_enemy(c.world, me) if f in standing]
+    near = [f for f in nearest_enemy(c.world, me, seen=True) if f in standing]
     fresh = c.whom(near, "who is the new quarry", to="mark", optional=True)
     if fresh is None:
         return
