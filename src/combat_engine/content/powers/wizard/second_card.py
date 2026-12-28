@@ -401,7 +401,7 @@ def _resolving(ref: str) -> Any:
     """"Secondary Target: each creature in the burst other than the primary."
 
     The block is the back half of one use of its parent and is never a choice
-    of its own, so the gate is "the parent is running now": `dsl._IN_FLIGHT`
+    of its own, so the gate is "the parent is running now": `world.in_flight`
     holds `(caster, ref)` for exactly the length of the parent's body. True
     where `c.use_power` reaches for this row and false everywhere a menu is
     built -- and false at the start of a fight, which is what keeps a No
@@ -409,9 +409,7 @@ def _resolving(ref: str) -> Any:
     """
 
     def check(world: World, eid: int) -> bool:
-        from combat_engine.engine.dsl import _IN_FLIGHT
-
-        return (eid, ref) in _IN_FLIGHT
+        return (eid, ref) in world.in_flight
 
     return check
 

@@ -43,13 +43,6 @@ SQUARES_PER_DIE = 2
 AIRBORNE = ("fly", "hover", "levitate", "climb")
 
 
-#: Who is in the middle of a fall. An interrupt that answers `Fell` runs
-#: *inside* the announcement, and two of the rows that answer one move the
-#: creature -- so the step it takes would start a second fall from the
-#: height the first one has not come down from yet.
-_FALLING: set[tuple[int, int]] = set()
-
-
 def airborne(world: World, eid: int) -> bool:
     mv = world.get(eid, Movement)
     return mv is not None and mv.using in AIRBORNE
@@ -169,8 +162,10 @@ def drop(world: World, eid: int, squares: int = 0, *, by: int = 0, safe: bool = 
     pos = world.get(eid, Position)
     if pos is None:
         return 0
-    key = (id(world), eid)
-    if key in _FALLING:
+    # An interrupt that answers `Fell` runs *inside* the announcement, and two of
+    # the rows that answer one move the creature -- so the step it takes would
+    # start a second fall from the height the first has not come down from yet.
+    if eid in world.falling:
         return 0
     floor = world.grid.floor(pos.square)
     far = squares if squares else pos.height - floor
@@ -181,7 +176,7 @@ def drop(world: World, eid: int, squares: int = 0, *, by: int = 0, safe: bool = 
         world.bus.emit(Note(text=f"{eid} descends {far} squares safely"))
         return 0
 
-    _FALLING.add(key)
+    world.falling.add(eid)
     try:
         ev = world.bus.emit(Fell(actor=eid, squares=far, from_=by))
         if ev.cancelled:
@@ -218,7 +213,7 @@ def drop(world: World, eid: int, squares: int = 0, *, by: int = 0, safe: bool = 
             )
         return hurt
     finally:
-        _FALLING.discard(key)
+        world.falling.discard(eid)
 
 
 #: What an edge save has to beat -- the printed saving-throw number, and the
