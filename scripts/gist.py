@@ -186,6 +186,7 @@ def main() -> int:
                               if n in wanted else "",
                               say=lambda line: print("  " + line, flush=True))
     raw = scrub.scrub(raw, lambda line: print("  " + line, flush=True))
+    raw = unscan.scenes(raw, importer.MODULES)
     raw = titles.named(raw, lambda line: print("  " + line, flush=True))
     raw["_arm"] = ARM
     view = into / "module.view.json"

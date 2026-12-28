@@ -16,6 +16,7 @@ import functools
 import re
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 #: Seen this often, a word is a word and not a slip.
 COMMON = 3
@@ -103,6 +104,23 @@ def pages(root: Path, module_id: str, lo: int, hi: int) -> list[str]:
             for f in found if f.exists()]
 
 
+def scenes(raw: dict[str, Any], root: Path) -> dict[str, Any]:
+    """An import whose kept answers were read before a slip in them could be mended."""
+    badly, ours = _book(root / raw["id"] / "pages")
+
+    def right(x: Any) -> Any:
+        if isinstance(x, list):
+            return [right(one) for one in x]
+        return unscan(x, _shelf(root), badly=badly, ours=ours) if isinstance(x, str) else x
+
+    def told(what: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+        return {k: right(v) if k in keys else v for k, v in what.items()}
+    return {**raw, "scenes": [
+        {**told(s, ("sets",)), **({"npcs": [told(n, ("knows", "hides", "wants"))
+                                            for n in s["npcs"]]} if s.get("npcs") else {})}
+        for s in raw["scenes"]]}
+
+
 def _known(word: str, known: Counter[str]) -> bool:
     """A word, or one with an ending on it."""
     return known[word] >= COMMON or _ends(word, known)
@@ -134,6 +152,17 @@ def _swapped(word: str, known: Counter[str], least: int, steps: int,
         marks = [sum(not c.isalpha() for c in x) for x in here]
         here = {x for x, n in zip(here, marks, strict=True) if n == min(marks, default=0)}
     return ""
+
+
+def _only(word: str, known: Counter[str]) -> str:
+    """The one word of the dictionary that is one mix-up away and that the books often
+    use, if there is no other."""
+    english = _english(ENGLISH)
+    if len(word) < 5 or word in english:
+        return ""
+    near = {x for old, new in _SLOPING for i in range(len(word)) if word.startswith(old, i)
+            and known[x := word[:i] + new + word[i + len(old):]] >= MEANT}
+    return near.pop() if len(near) == 1 and near <= english else ""
 
 
 def _parted(word: str, known: Counter[str]) -> str:
@@ -208,7 +237,7 @@ def unscan(text: str, known: Counter[str], *, badly: bool = False,
                     # A long word is hardly one mix-up away from another by chance.
                     sure = MEANT if core.islower() and len(core) > 6 else OFTEN
                     new = _like(_swapped(low, known, sure, 1) or _swapped(
-                        low, known, sure, 1, _SLOPING), core)
+                        low, known, sure, 1, _SLOPING) or _only(low, known), core)
             return was.replace(core, new) if new else was
         # "wizard/sage" is two words and no slip.
         if all(not x or _known(x.lower(), known) for x in re.split(r"[/)]", core)):
