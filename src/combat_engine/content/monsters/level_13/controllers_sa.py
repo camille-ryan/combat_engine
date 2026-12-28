@@ -145,6 +145,7 @@ from combat_engine.engine import (
     Damage,
     DamageApplied,
     DamageType,
+    Died,
     Dropped,
     Effect,
     Event,
@@ -4161,7 +4162,7 @@ def m5221a0(c: Cast) -> None:
     """Whatever it kills gets up on its side at the top of its next turn.
 
     The creature put on the board is **this** one, read off `Ident.ref`, so
-    the sentence needs no printed word at all. `Dropped` says who fell and
+    the sentence needs no printed word at all. `Died` says who fell and
     not who felled it, which is what `_killer_of` reads off the blow before
     it; the square is where the body lies, or the nearest free one, which is
     the printed fallback. The rising is deferred to its creator's next turn,
@@ -4171,7 +4172,7 @@ def m5221a0(c: Cast) -> None:
     me = c.me
     waiting: list[Any] = []
 
-    def fell(ev: Dropped) -> None:
+    def fell(ev: Died) -> None:
         if ev.actor == me or _killer_of(c, ev.actor) != me:
             return
         words = c.kinds_of(ev.actor)
@@ -4191,7 +4192,7 @@ def m5221a0(c: Cast) -> None:
             if ref and landing is not None:
                 c.summon(ref, at=landing)
 
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=_M5221_SPAWNED)
+    c.watch(Died, fell, until=When.ENCOUNTER, on=me, label=_M5221_SPAWNED)
     c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rising")
 
 

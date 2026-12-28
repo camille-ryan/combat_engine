@@ -130,6 +130,7 @@ from combat_engine.engine.events import (
     AttackDeclared,
     DamageApplied,
     DamageRolled,
+    Died,
     Dropped,
     EffectApplied,
     Hit,
@@ -2763,7 +2764,7 @@ def m5192a1(c: Cast) -> None:
     me = c.me
     queue: list[Any] = []
 
-    def slain(ev: Dropped) -> None:
+    def slain(ev: Died) -> None:
         if ev.source != me or ev.actor is None:
             return
         if "humanoid" not in c.kinds_of(on=ev.actor):
@@ -2779,7 +2780,7 @@ def m5192a1(c: Cast) -> None:
             c.summon("m5192", at=spot, team=Team.NEUTRAL)
         queue.clear()
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} spawn")
+    c.watch(Died, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} spawn")
     c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rise")
 
 

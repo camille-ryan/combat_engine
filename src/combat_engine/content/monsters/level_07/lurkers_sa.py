@@ -83,7 +83,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import (
     AttackDeclared,
     Bloodied,
-    Dropped,
+    Died,
     Hit,
     Miss,
     Moved,
@@ -1373,7 +1373,7 @@ def m963a4(c: Cast) -> None:
     me = c.me
     pending: list = []
 
-    def slain(ev: Dropped) -> None:
+    def slain(ev: Died) -> None:
         if ev.source != me or ev.actor is None or not c.is_kind("humanoid", on=ev.actor):
             return
         pos = c.world.get(ev.actor, Position)
@@ -1387,5 +1387,5 @@ def m963a4(c: Cast) -> None:
             c.summon("m963", at=square)
         pending.clear()
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} mark")
+    c.watch(Died, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} mark")
     c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rise")

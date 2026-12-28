@@ -118,6 +118,7 @@ from combat_engine.engine import (
     DamageApplied,
     DamageRolled,
     DamageType,
+    Died,
     Dropped,
     Effect,
     Escaped,
@@ -3146,11 +3147,9 @@ def m5480a4(c: Cast) -> None:
     dropped=("c.no_raise()",),
 )
 def m5761a0(c: Cast) -> None:
-    """The petrification plays and runs to the end of the fight.
+    """The petrification is laid, and goes at once with all else on a corpse.
 
-    `Dropped` is the event, because it says who struck the blow where `Died`
-    says only who went; `dead` is the half that means killed rather than
-    dying.
+    `Died` is the event: a hero this only knocks down is not petrified.
 
     "Cannot be raised from the dead" has no gate: `c.reanimate` puts a corpse
     back on the board and takes no account of anything on it, so there is
@@ -3160,11 +3159,11 @@ def m5761a0(c: Cast) -> None:
     """
     me = c.me
 
-    def felled(ev: Dropped) -> None:
-        if ev.dead and ev.source == me:
+    def felled(ev: Died) -> None:
+        if ev.source == me:
             c.condition(Condition.PETRIFIED, until=When.ENCOUNTER, on=ev.actor)
 
-    c.watch(Dropped, felled, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Died, felled, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(
