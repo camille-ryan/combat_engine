@@ -37,6 +37,8 @@ from .components import turn_window as _turn_window
 from .durations import Effect, When
 from .events import (
     Aided,
+    AttackDeclared,
+    AttackRolled,
     Boosted,
     CompanionDestroyed,
     Event,
@@ -512,6 +514,14 @@ def _opening_ctx(ev: OpportunityWindow) -> dict[str, Any]:
 class OutOfReach(Exception):
     """The printed first move ended too far from the target, so the attack is not made.
     `dsl.use` catches it and goes on to the next one. #2280."""
+
+
+def _blow_of(ev: Any, who: int) -> AttackResult | None:
+    """The attack at `who` that this event is the start of, before it is settled."""
+    if not isinstance(ev, AttackDeclared | AttackRolled) or ev.target != who:
+        return None
+    # Not `or`: a result that hasn't hit is false.
+    return getattr(ev, "blow" if isinstance(ev, AttackDeclared) else "result", None)
 
 
 @dataclass
@@ -21158,6 +21168,7 @@ class Cast:
         clip: bool = False,
         roll: Callable[[], int] | None = None,
         hold_label: str = "",
+        against: Event | None = None,
     ) -> Effect | None:
         """A numeric modifier with a duration.
 
@@ -21231,6 +21242,11 @@ class Cast:
         bonus that evaporated on being thought about would be a hard thing to
         ever notice.
 
+        **A defence `once` is against one attack, the one being answered**, and
+        no other: an attack in between neither meets it nor uses it up. In a
+        row set off by an attack that is its trigger. A watcher says which with
+        `against=ev`, on `AttackDeclared` or `AttackRolled`. #2514.
+
         `dice` is a **rolled** modifier -- "roll a d6 and add it as a power
         bonus to the roll" -- and it is rolled afresh every time the modifier
         is read, which is once per roll, because that is what the sentence
@@ -21282,6 +21298,16 @@ class Cast:
                 return (not unused(self.world, self.me, self.ref,
                                    ctx.get("power") or "")
                         and (card is None or card(ctx)))
+        blow = None
+        if once and isinstance(what, Defense):
+            blow = _blow_of(against if against is not None else self.trigger, who)
+        elif against is not None:
+            raise ValueError(f"{self.ref}: c.bonus(against=) is for a defence, with once=True")
+        if blow is not None:
+            also = when
+
+            def when(ctx: dict[str, Any]) -> bool:
+                return ctx.get("blow") is blow and (also is None or also(ctx))
         if dtype is not None and key not in ("damage", "crit_damage"):
             raise ValueError(
                 f"{self.ref}: c.bonus(dtype=) is the type of the extra "
@@ -21440,7 +21466,8 @@ class Cast:
                 from .events import Miss
 
                 def spend_defence(ev: Hit | Miss) -> None:
-                    if ev.target == who:
+                    if ev.target == who and (
+                            blow is None or getattr(ev, "result", None) is blow):
                         self.world.effects.end(effect, "used")
 
                 # **`event` and not `kind`.** This loop target was

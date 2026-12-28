@@ -871,6 +871,8 @@ def attack(
             "attacker": attacker,
             "target": target,
             "power": power,
+            # Which attack this is, for a bonus against this one alone. #2514.
+            "blow": result,
             # **Where the swing comes FROM, which `attacker` does not
             # answer.** `p16653` prints "+4 to all defenses against attacks
             # that originate outside the zone", and the attacker's own
@@ -1389,6 +1391,7 @@ def attack(
         world.relations.clear_source(Relation.HIDDEN_FROM, attacker, "attacked")
 
     announced = AttackDeclared(attacker=attacker, target=target, power=power, vs=vs)
+    announced.blow = result  # ty: ignore[unresolved-attribute]
     announced.among = among or (target,)
     announced.branch = branch
     announced.opportunity = opportunity

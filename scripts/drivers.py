@@ -214918,6 +214918,91 @@ def a_hero_says_what_is_ready_for_the_day(out: Result) -> None:
              "THE CONTROL: a fighter has nothing to choose")
 
 
+def a_guard_is_against_one_attack(out: Result) -> None:
+    """*"+2 power bonus to all defenses against the attack."* An attack in between used the
+    bonus up, so the one it answered still hit. And two cards laid theirs once the attack
+    was settled, for the next one. #2514."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import AttackRolled, Bus, Hit, Miss
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team, Window
+
+    def blows(ref: str, die: int, *, between: int = 0, again: int = 0,
+              arm: Callable[[World, int, int], None] | None = None) -> list[bool]:
+        """Did each blow at the hero hit, in the order they were settled?"""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        me = dummy.spawn(w, 5, (6, 6), team=Team.PC)
+        pal = dummy.spawn(w, 5, (6, 7), team=Team.PC)
+        foe, other = (dummy.spawn(w, 5, sq, team=Team.ENEMY) for sq in ((7, 6), (5, 6)))
+        for who in (foe, other):
+            w.need(who, Powers).known.append("mba")
+        if ref:
+            w.need(pal if ref == "p10893" else me, Powers).known.append(ref)
+        turns.arm_traits(w, me)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = foe
+        if arm is not None:
+            arm(w, me, pal)
+        got: list[tuple[int, bool]] = []
+        for kind, hit in ((Hit, True), (Miss, False)):
+            w.bus.on(kind, lambda ev, hit=hit: got.append((ev.attacker, hit))
+                     if ev.target == me else None)
+        cut = [between == 0]
+
+        def cut_in(ev: AttackRolled) -> None:
+            if cut[0] or ev.attacker != foe:
+                return
+            cut[0] = True
+            w.rng.loaded = between
+            use(w, other, "mba", targets=[me], spend=False)
+            w.rng.loaded = die
+
+        # After the answers to this same roll, and before it is settled.
+        w.bus.on(AttackRolled, cut_in, window=Window.BEFORE)
+        for n in (die, *([again] if again else [])):
+            w.rng.loaded = n
+            use(w, foe, "mba", targets=[me], spend=False)
+        w.rng.loaded = None
+        return [hit for who, hit in got if who == foe or between > 2]
+
+    least = next(n for n in range(2, 20) if blows("", n) == [True])
+    out.that(blows("", least, between=2) == [True], "THE CONTROL: it hits, with nothing up")
+    for ref in ("p14546", "p10893", "p5277"):
+        if ref not in REGISTRY:
+            out.skip(f"{ref} is not declared")
+            continue
+        out.that(blows(ref, least) == [False], f"{ref} turns a near hit into a miss",
+                 f"{blows(ref, least)}")
+        out.that(blows(ref, least, between=2) == [False],
+                 f"**{ref}: and still does with another attack in between**",
+                 f"{blows(ref, least, between=2)}")
+        out.that(blows(ref, least, between=least) == [True, False],
+                 f"{ref}: and the one in between hits as if it weren't there",
+                 f"{blows(ref, least, between=least)}")
+        out.that(blows(ref, least, again=least) == [False, True],
+                 f"{ref}: the next attack doesn't meet it", f"{blows(ref, least, again=least)}")
+
+    def ward(w: World, me: int, _pal: int) -> None:
+        REGISTRY["p7642"].body(Cast(world=w, me=me, ref="p7642", target=me, targets=[me]))
+
+    out.that(blows("", least + 3, arm=ward, again=least + 1) == [False, True],
+             "**p7642: the +4 is against the attack that hit, and then all of it is gone**",
+             f"{blows('', least + 3, arm=ward, again=least + 1)}")
+    out.that(blows("", least + 3, arm=ward, between=2) == [False],
+             "with another attack in between, too")
+    out.that(blows("", least + 4, arm=ward, again=least) == [True, False],
+             "and it isn't given up where it wouldn't help",
+             f"{blows('', least + 4, arm=ward, again=least)}")
+
+
 def a_free_swap_beside_a_light_shield(out: Result) -> None:
     """*"Draw or stow a weapon and then draw another weapon."* With a light shield the new
     one went to the shield's hand, which can't attack, for no way to swap free. #2106."""
@@ -223611,6 +223696,10 @@ DRIVERS = {
     "ready_today": (
         a_hero_says_what_is_ready_for_the_day,
         "a mage's spells and an executioner's vials are chosen each day (#2108, #2111)",
+    ),
+    "one_guard_one_blow": (
+        a_guard_is_against_one_attack,
+        "a bonus against the attack is met by that attack and no other (#2514)",
     ),
     "strikers_extra": (
         a_strikers_extra_is_on_the_blow,

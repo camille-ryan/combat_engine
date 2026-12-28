@@ -198,7 +198,7 @@ def _wards(c: Cast, d: Defense, to: int) -> None:
             return
         if not c.may("replace that defence", who=c.me):
             return
-        c.bonus(d, to - ev.defence, on=c.me, until=When.EOT, once=True)
+        c.bonus(d, to - ev.defence, on=c.me, until=When.EOT, once=True, against=ev)
 
     c.watch(AttackRolled, guard, until=When.ENCOUNTER, on=c.me,
             once=True, label=f"{c.ref} ward")

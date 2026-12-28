@@ -17,7 +17,7 @@ Points off and points back on, and the dice behind them.
   - Give an existing zone teeth: enter it or start a turn in it and it
 - `c.cushion(self, amount: 'int' = 0, *, squares: 'int' = 0) -> 'bool'`
   - Soften the fall being answered. With no number, all of it. `squares=` is
-- `c.damage(self, dice: 'str | int' = 0, bonus: 'int' = 0, *, dtype: 'DamageType' = <DamageType.UNTYPED: 'untyped'>, dtypes: 'Sequence[DamageType]' = (), on: 'int | None' = None, detail: 'str' = '') -> 'int'`
+- `c.damage(self, dice: 'str | int' = 0, bonus: 'int' = 0, *, dtype: 'DamageType' = <DamageType.UNTYPED: 'untyped'>, dtypes: 'Sequence[DamageType]' = (), on: 'int | None' = None, detail: 'str' = '', hit: 'Hit | None' = None) -> 'int'`
   - Roll and apply damage. A critical hit maxes the dice, as printed.
 - `c.deals(self, dtype: 'DamageType' = <DamageType.UNTYPED: 'untyped'>, *, dtypes: 'Sequence[DamageType]' = (), until: 'When' = <When.ENCOUNTER: 'end of encounter'>, on: 'int | None' = None, implement: 'bool' = False, through: 'Keyword | None' = None, from_: 'DamageType | Sequence[DamageType] | None' = None, once: 'bool' = False, add: 'bool' = False, half: 'bool' = False, ranged: 'bool' = False, ref: 'str' = '', vs_kind: 'str' = '', when: 'Callable[[dict], bool] | None' = None) -> 'Effect | None'`
   - This creature's weapon attacks deal that type from now on.

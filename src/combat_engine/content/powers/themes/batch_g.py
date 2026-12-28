@@ -1019,7 +1019,7 @@ def p14169(c: Cast) -> None:
             return
         crowd = len(c.within(1, side="enemy"))
         if crowd:
-            c.bonus(ev.vs, crowd, on=c.me, until=When.EOT, kind="power", once=True)
+            c.bonus(ev.vs, crowd, on=c.me, until=When.EOT, kind="power", once=True, against=ev)
 
     c.watch(AttackDeclared, braced, until=When.EONT, window=Window.BEFORE,
             label=f"{c.ref} brace")

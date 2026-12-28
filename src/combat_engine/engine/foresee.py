@@ -170,7 +170,8 @@ def turns(world: World, me: int, ref: str, ev: Event, *, branch: int = 0,
         row.body_of(branch)(cast)
     if blow.cancelled:
         return True
-    told = getattr(ev, "ctx", None) or {"attacker": ev.attacker, "target": ev.target}
+    told = {**(getattr(ev, "ctx", None) or {"attacker": ev.attacker, "target": ev.target}),
+            "blow": got}
     mine = [m for who, m in look.effects.mods
             if who == ev.target and m.what in {d.value for d in DEFENCES}]
     numbers = (got.total, got.target_defence, got.turned) != (
