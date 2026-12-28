@@ -1436,6 +1436,50 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
         else min(1, caught)
 
 
+def after_a_run(world: Any, actor: int) -> float:
+    """The share of its hits a creature keeps in the turn it runs, at -5. #327.
+
+    All of them, once its attack is spent: the next one comes after the penalty.
+    """
+    from combat_engine.engine.actions import RUN_PENALTY
+    from combat_engine.engine.resolve import _mods as read_mods
+
+    if world.need(actor, Budget).standard <= 0:
+        return 1.0
+    paid = max(0, RUN_PENALTY - read_mods(world, actor, "run_softened", {})) / 20
+    hits = [got for foe in foes(world, actor) if (got := T._best_hit(world, actor, foe))]
+    return max(0.05, max(hits) - paid) / max(hits) if hits else 1.0
+
+
+def in_its_range(world: Any, actor: int, walk: int = 0) -> bool:
+    """Can it make its best attack from where it stands, or `walk` squares nearer? #327.
+
+    Then going nearer to the foe is worth nothing by itself. The best, so that somebody
+    with a sword and a weaker throw still comes on.
+    """
+    from combat_engine.engine.components import Powers
+
+    known, here = world.get(actor, Powers), _square_of(world, actor)
+    if known is None or here is None:
+        return False
+    usable = [(T.row_damage(world, actor, ref), ref) for ref in T.swings(world, actor)
+              if known.available(ref) and not T.shut_out(world, actor, ref)]
+    best = max((worth for worth, _ in usable), default=0.0)
+    if best <= 0:
+        return False
+    for worth, ref in usable:
+        if worth < best:
+            continue
+        if _in_area(world, actor, here, ref):
+            return True
+        p = get(ref)
+        if walk and p is not None and p.reach is not None and p.reach.kind != "personal" and any(
+                distance_between(world, actor, foe) + extra(world, actor, here, foe)
+                <= walk + max(1, p.reach.size) for foe in foes(world, actor)):
+            return True
+    return False
+
+
 def charge_reach(world: Any, eid: int) -> int:
     """How far away a creature can be and still be charged by this one.
 
@@ -2203,7 +2247,10 @@ def doctrine_features(
                 f["threat_conceded"] = conceded(world, actor, giving)
             # Only while the attack is still to come. A charge is the attack, and a
             # second move is paid for with it. #2084.
-            gained = best_from(world, actor, dest) - best_from(world, actor, here)
+            there = best_from(world, actor, dest)
+            if action.kind == "run":
+                there *= after_a_run(world, actor)
+            gained = there - best_from(world, actor, here)
             if gained and not _uses_the_attack(world, encounter, actor, action):
                 f["reach_gained"] = gained
 
@@ -2636,6 +2683,9 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
             return min(steps(to, f) for f in near), str(a)
 
         return sorted(moves, key=straight)[:KEEP]
+    if in_its_range(world, actor, speed(world, actor)):
+        # A run gets nearest and would take every place, where a walk is enough. #327.
+        moves = [a for a in moves if a.kind != "run"] or moves
     melee = fights_in_melee(world, actor)
     reach = best_reach(world, actor)
 
@@ -2984,6 +3034,11 @@ class DoctrinePolicy:
             if second and not mindless(world, actor) and not best_from(world, actor, action.dest) \
                     and not _can_charge_from(world, actor, action.dest):
                 f["closes_distance"] = 0.0
+        if f.get("closes_distance", 0.0) > 0 and action.kind in ("move", "run") and (
+                not mindless(world, actor)
+                and in_its_range(world, actor,
+                                 speed(world, actor) if action.kind == "run" else 0)):
+            f["closes_distance"] = 0.0
         if action.kind == "total_defence" and best_from(world, actor, _square_of(world, actor)):
             # **Camille's rule: total defence is what you do when you have closed as
             # far as you can and still cannot reach anybody.** So it is worth nothing

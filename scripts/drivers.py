@@ -170872,6 +170872,69 @@ def the_ai_halves_what_the_target_halves(out: Result) -> None:
              f"{said}, {took}")
 
 
+def a_foe_that_can_shoot_does_not_run_in(out: Result) -> None:
+    """Two shooters 9 squares off ran 8 and clawed at -5. #327."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import Action, legal
+    from combat_engine.engine.components import Budget
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.policy import doctrine as D
+
+    def scene(who: str, at: tuple[int, int], solid: Any = ()) -> tuple[Any, ...]:
+        D.forget()
+        grid = Grid(30, 14)
+        grid.blocking |= set(solid)
+        world = World(grid, Rng(3), Bus())
+        chargen.spawn(world, chargen.Character("fighter", 3, [], race="r7"), (3, 6))
+        foe = loader.spawn(world, who, at, team=Team.ENEMY)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != foe:
+            enc.advance()
+        pol = D.DoctrinePolicy()
+        return pol, world, enc, foe
+
+    def first(*a: Any) -> Any:
+        pol, world, enc, foe = scene(*a)
+        return pol.act(world, enc, foe, legal(world, enc, foe))
+
+    # `m115816`: a claw and a shot of ranged 10, 5 damage each.
+    took = first("m115816", (12, 9))
+    out.that(took.ref == "m115816a2", "**nine squares off, it shoots from where it stands**",
+             f"{took}")
+    took = first("m115816", (17, 6))
+    out.that(took.kind == "move", "**out of range by four, it walks and doesn't run**", f"{took}")
+    took = first("m115816", (28, 6))
+    out.that(took.kind == "run", "THE CONTROL: too far to walk into range, it runs", f"{took}")
+    took = first("m115816", (9, 6), [(6, y) for y in range(2, 14)])
+    out.that(took.kind in ("move", "run"), "THE CONTROL: with a wall between, it goes round",
+             f"{took}")
+    # `m1000` throws for half of what its axe does.
+    pol, world, enc, foe = scene("m1000", (14, 9))
+    walk = Action(kind="move", cost=ActionType.MOVE, dest=(10, 9), path=((13, 9), (12, 9),
+                                                                      (11, 9), (10, 9)))
+    out.that(pol.weighed(world, enc, foe, walk).get("closes_distance", 0) > 0,
+             "THE CONTROL: one that does more with its blade is still paid to come on")
+    took = pol.act(world, enc, foe, legal(world, enc, foe))
+    out.that(took.kind in ("move", "run", "charge"), "and it does", f"{took}")
+
+    def gained(kind: str, left: int) -> float:
+        pol, world, enc, foe = scene("m115816", (17, 6))
+        world.need(foe, Budget).standard = left
+        go = Action(kind=kind, cost=ActionType.MOVE, dest=(12, 6),
+                    path=tuple((x, 6) for x in range(16, 11, -1)))
+        return pol.weighed(world, enc, foe, go).get("reach_gained", 0.0)
+
+    walked, run = gained("move", 1), gained("run", 1)
+    out.that(0 < run < walked, "**the attack after a run is worth less, at -5**", f"{run} {walked}")
+    out.that(gained("run", 0) == gained("move", 0) > 0,
+             "THE CONTROL: with the attack spent, next turn's is worth the same either way")
+
+
 def a_foe_leaves_a_beaten_party_alone(out: Result) -> None:
     """The foe that dropped the last hero went on hitting the fallen. #2394."""
     from combat_engine import chargen
@@ -210988,6 +211051,10 @@ DRIVERS = {
     "best_two": (
         an_attack_on_up_to_two_takes_the_best_two,
         "an attack on up to two goes for the two it is worth most on (#2226)",
+    ),
+    "a_shooter_shoots_from_where_it_stands": (
+        a_foe_that_can_shoot_does_not_run_in,
+        "a foe that can shoot from where it stands doesn't run in to claw (#327)",
     ),
     "a_beaten_party_is_left_alone": (
         a_foe_leaves_a_beaten_party_alone,
