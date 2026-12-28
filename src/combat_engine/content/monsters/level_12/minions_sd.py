@@ -190,8 +190,8 @@ def _drags_its_captive(c: Cast) -> None:
     separate re-grab.
 
     The waived opportunity attack is narrower than `no_provoke=True` on every
-    row: the printed line waives it only for the creature being dragged, so it
-    is laid per captive as the hold is taken.
+    row: the printed line waives it only for the creature being dragged, so who
+    that is gets asked as each opening comes.
     """
     me = c.me
 
@@ -200,9 +200,10 @@ def _drags_its_captive(c: Cast) -> None:
             return
         for caught in c.grabbing(of=me):
             c.slide(0, on=caught, to=ev.from_)
-            c.no_provoke(from_=caught, on=me, until=When.ENCOUNTER)
 
     c.watch(Moved, along, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.no_provoke(on=me, until=When.ENCOUNTER, when=lambda ctx: bool(
+        ctx["to"] and ctx["actor"] in c.grabbing(of=me)))
 
 
 def _used_this_turn_by_another(c: Cast, ref: str) -> bool:

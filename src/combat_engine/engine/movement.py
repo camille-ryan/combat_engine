@@ -27,7 +27,7 @@ and `settle` puts anything still overlapping into the nearest square it fits.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 from .components import (
@@ -336,49 +336,28 @@ def step(
         world.bus.emit(LeaveSquare(actor=eid, square=sq))
 
     if kind not in _SAFE:
-        # How far each watcher threatens is asked of the watcher, below.
-        # It was a ring fixed at one square around the destination, so "it
-        # can make opportunity attacks against enemies within 2 squares"
-        # had nowhere to go -- the row that wanted it watched `Moved` and
-        # fired a beat after the engine's own window, which interrupts.
-        # The common ring, computed once. Almost nothing has extended reach,
-        # and asking each watcher separately turned a full audit from 84
-        # seconds into 331 -- the cost is per watcher per step, and a fight
-        # takes thousands of steps.
-        after_reach = spread(target, 1)
-        foes = enemies(world, eid)
-        for other in sorted(watchers):
-            # **`watchers` is already side-agnostic and this line is the
-            # side test**, which is why "your allies provoke opportunity
-            # attacks from you" is one condition here rather than a second
-            # loop. `provoked_by_allies` fast-paths on an empty dict, so
-            # the per-watcher-per-step cost this loop's note is about is
-            # one `dict.get` when nobody holds the trait.
+        # **"If an enemy leaves a square adjacent to you, you can make an opportunity
+        # attack against that enemy."** Where it goes next is not asked: walking round
+        # somebody provokes as walking away does. #2390. This asked for escaping reach,
+        # and `threats_to` is the same test for everybody who looks ahead.
+        #
+        # **`watchers` is the answer already** for a creature of one square, so a step
+        # asks nobody how far they reach. Asking each of them separately once turned a
+        # full audit from 84 seconds into 331. A big one leaves only the squares that it
+        # isn't still standing in, and those are looked at.
+        vacated = pos.squares - target
+        big, foes = len(pos.squares) > 1, enemies(world, eid)
+        gone = world.get(eid, Movement)
+        first = gone is None or gone.went == 0
+        hops = mode == "fly" and not _takes_off(world, eid, from_)
+        for other in () if hops else sorted(watchers):
+            # **`watchers` is side-agnostic and this line is the side test**, which is
+            # why "your allies provoke opportunity attacks from you" is one condition
+            # here. `provoked_by_allies` fast-paths on an empty dict.
             if other not in foes and not provoked_by_allies(world, other, eid):
                 continue
-            reach = _threat(world, other, eid)
-            # **Not `from_`**, which this function already binds to
-            # `pos.square` for the `Moved` event it emits further down.
-            # Shadowing it put a `frozenset` on every `Moved` in the tree
-            # and diverged all 8 replay fixtures at once.
-            threat_from = threatening_squares(world, other)
-            left = (
-                not (after_reach & threat_from) if reach == 1
-                else not (spread(threat_from, reach) & target)
-            )
-            # **A flier provokes only from the square it started in.**
-            # Camille's rule, and the mental model is that fliers "hop":
-            # passing over a threatened square is not leaving one.
-            # Only a watcher that had this flier in reach when it took
-            # off, which is what the rule comes to once you notice this
-            # engine provokes on *escaping reach* rather than per square
-            # left -- see `_hop_provokes`, which is where that reasoning
-            # and the measurement behind it live.
-            #
-            # **Not `Movement.passing`**: that is the *cost* half, keyed on
-            # the square being entered, and a step-shaped flag cannot
-            # express this one at all.
-            if left and (mode != "fly" or _hop_provokes(world, eid, threat_from, reach)):
+            if not big or vacated & spread(
+                    threatening_squares(world, other), _threat(world, other, eid)):
                 # No `by`: a move is not a row, and **the absence is the
                 # signal**. `f1302` prints "opportunity attacks provoked by
                 # this movement" and `f2565` prints "that you provoke when
@@ -390,6 +369,8 @@ def step(
                     actor=other, provoker=eid, why="moved away",
                     kind_=kind, mode=mode,
                 )
+                # Attached and not declared, for the reason the class gives of `by`.
+                window.step = (first, pos.squares, target)  # ty: ignore[unresolved-attribute]
                 # **Saved and restored, not set and cleared.** Windows nest:
                 # resolving one opportunity attack can move somebody and
                 # open another, and a `finally` that writes None would hand
@@ -1127,53 +1108,49 @@ def _braced_between(world: World, square: Square) -> bool:
     )
 
 
-def _hop_provokes(world: World, eid: int, stands: frozenset | set, reach: int) -> bool:
-    """Does a flier owe this watcher its window.
+def _takes_off(world: World, eid: int, at: Square) -> bool:
+    """Is this the first square a flier leaves?
 
-    **Only if the watcher threatened the square the flight began in.**
-    Camille's rule is that a flier *"ignores opportunity attacks except on
-    the first square they leave"* -- the mental model being that fliers
-    hop -- and that sentence does not translate into a per-step test,
-    because this engine does not provoke per square left.
-
-    What it provokes on is **escaping a watcher's reach**: `step`'s `left`
-    is "nothing the watcher threatens touches where I am going", so a
-    creature walking away from an adjacent enemy provokes on whichever
-    step carries it out of range, which is usually not the first. Measured
-    on a nine-square lane with watchers beside the 1st, 5th and 9th
-    squares: both windows opened mid-route, neither on step one.
-
-    So a per-step flag got this wrong in the most expensive direction --
-    it suppressed **every** flier window, since a flier's escape is never
-    on the step the flag allows. That is a far stronger rule than the one
-    printed, and it reads as working.
-
-    The faithful test is about the *start of the move* rather than the
-    step: a watcher that had the flier in reach when it took off gets its
-    attack, and anything the flier merely passed over gets nothing. That
-    is the same shape as the cost half -- the start and the landing square
-    are what count -- and it needs no new state, because `walk` already
-    records where the move began for the Stealth clause.
-
-    **One square, not a footprint.** `went_from` is a single square, so a
-    large flier is judged by its origin square alone. Honest and narrow:
-    the alternative is storing the whole take-off footprint for a case no
-    row in the tree asks about.
-
-    **`stands` is where the watcher *is*, not what it threatens**, which
-    is the shape `threatening_squares` returns and cost a wrong reading
-    here: testing the start square against it directly asks whether the
-    flier took off from inside the watcher's own body, which is false for
-    every ordinary board, so the rule waived everything. `left` above has
-    the same asymmetry -- it spreads whichever side is cheaper -- so the
-    reach is spread here too.
+    Camille's rule is that a flier *"ignores opportunity attacks except on the first
+    square they leave"* -- the mental model being that fliers hop.
     """
     mv = world.get(eid, Movement)
-    if mv is None or mv.went_from is None:
-        # Nothing recorded where this began -- a bare `step` rather than a
-        # `walk`. Fail toward the ordinary rule rather than a waiver.
-        return True
-    return mv.went_from in spread(stands, reach)
+    # Nothing recorded where a bare `step` began, and then it is the ordinary rule.
+    return mv is None or mv.went_from in (None, at)
+
+
+def threats_to(world: World, eid: int) -> dict[int, frozenset[Square]]:
+    """Whoever may strike this creature as it moves, and the squares each one covers.
+
+    To leave one of those squares by walking, running or charging is what provokes, and
+    `step` opens a window by the same test. The route search, the page's warning and the
+    AI's price of a path all read it here.
+    """
+    foes = enemies(world, eid)
+    return {
+        who: frozenset(spread(threatening_squares(world, who), _threat(world, who, eid)))
+        for who in creatures(world)
+        if who != eid and alive(world, who)
+        and (who in foes or provoked_by_allies(world, who, eid))
+    }
+
+
+def provoked_along(world: World, eid: int, path: Iterable[Square],
+                   threats: dict[int, frozenset[Square]] | None = None) -> list[int]:
+    """Who gets an opening when this creature walks that path, each of them once."""
+    pos, out = world.get(eid, Position), []
+    if pos is None:
+        return out
+    threats = threats_to(world, eid) if threats is None else threats
+    here, flies = pos.squares, mode_of(world, eid, None) == "fly"
+    for sq in path if threats else ():
+        there = footprint(sq, pos.size)
+        out += [who for who, where in threats.items()
+                if who not in out and (here - there) & where]
+        if flies:
+            break       # it hops: only the first square it leaves
+        here = there
+    return out
 
 
 def mode_of(world: World, eid: int, mode: str | None) -> str:
@@ -1475,31 +1452,20 @@ def risk_along(world: World, eid: int, path: list[Square]) -> str:
     if pos is None or not path:
         return ""
 
-    foes = [o for o in enemies(world, eid) if alive(world, o)]
-    where = {o: threatening_squares(world, o) for o in foes}
-    at = pos.square
+    threats = threats_to(world, eid)
     hostile: set[Square] = set()
     for _zid, zone in world.zones.all():
-        if zone.owner in where:
+        if zone.owner in threats:
             hostile |= zone.squares
 
-    # Each foe's own reach, read once rather than per step: the hardcoded 1 here
-    # made this preview disagree with `step`, which has always spread by the
-    # watcher's reach. A creature with a reach weapon provoked in play and not in
-    # the preview the policy scores against.
-    spans = {foe: _threat(world, foe, eid) for foe in foes}
-    for nxt in path:
-        next_space = footprint(nxt, pos.size)
-        # Leaving a square somebody threatens, and not staying in their
-        # reach, is what opens the window -- the same test `step` makes.
-        for foe in foes:
-            span = spans[foe]
-            here_reach = spread(footprint(at, pos.size), span)
-            if (here_reach & where[foe]) and not (spread(next_space, span) & where[foe]):
-                return "provokes an opportunity attack"
-        if next_space & hostile:
+    flies, here = mode_of(world, eid, None) == "fly", pos.squares
+    for i, nxt in enumerate(path):
+        there = footprint(nxt, pos.size)
+        if (i == 0 or not flies) and any((here - there) & at for at in threats.values()):
+            return "provokes an opportunity attack"
+        if there & hostile:
             return "walks into an enemy zone"
-        at = nxt
+        here = there
     return ""
 
 
@@ -2064,7 +2030,10 @@ def reachable(
     # question from what it costs -- see `World.barred`.
     shut = world.barred(eid, kind)
     start = pos.square
-    threat = _threatened_from(world, eid)
+    # A flier provokes from the square it takes off in alone, on every route the same.
+    threat = {} if kind in _SAFE or mode_of(world, eid, mode) == "fly" else threats_to(
+        world, eid)
+    danger = frozenset().union(*threat.values())
     # A flier takes nothing from what it only passes over.
     fires = [] if overhead else _burns_on_entry(world, eid)
 
@@ -2095,18 +2064,8 @@ def reachable(
     # Asked once a square and not once a step into it: up to eight steps arrive at
     # each, and neither answer depends on which.
     open_: dict[Square, bool] = {}
-    beside: dict[Square, frozenset[int]] = {}
 
-    def menaced(sq: Square) -> frozenset[int]:
-        """Who could strike this creature standing here. A step that leaves one of
-        them behind opens an opportunity window, which is what `step` tests too."""
-        got = beside.get(sq)
-        if got is None:
-            near = spread(footprint(sq, pos.size), 1)
-            got = beside[sq] = frozenset(
-                who for who, where in threat.items() if near & where)
-        return got
-
+    small = len(footprint(start, pos.size)) == 1
     # A price only changes along with an arrival, so in between the order stands.
     ordered = False
     while frontier:
@@ -2132,7 +2091,8 @@ def reachable(
             if not clear:
                 continue
             full = price(here, nxt)
-            provokes = int(bool(threat) and not menaced(here) <= menaced(nxt))
+            provokes = int(here in danger if small else bool(
+                danger and (footprint(here, pos.size) - footprint(nxt, pos.size)) & danger))
             enters = 0 if not fires else sum(
                 1 for fire in fires if fire & footprint(nxt, pos.size)
                 and not fire & footprint(here, pos.size))
@@ -2413,15 +2373,6 @@ def _burns_on_entry(world: World, eid: int) -> list[frozenset[Square]]:
              or ("enter" in zone.harm.when and eid not in zone.harm.spares))
         and notices(world, eid, zid)
     ]
-
-
-def _threatened_from(world: World, eid: int) -> dict[int, frozenset[Square]]:
-    """Which squares each living enemy threatens from, for the threat test."""
-    return {
-        foe: threatening_squares(world, foe)
-        for foe in enemies(world, eid)
-        if alive(world, foe)
-    }
 
 
 def _straightest(start: Square, dest: Square, came: dict[Square, list[Square]]) -> list[Square]:

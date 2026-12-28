@@ -118,7 +118,7 @@ def safest(world: Any, encounter: Any, me: int) -> tuple[int, Any, Any] | None:
     for step in legal(world, encounter, me):
         if step.kind in ("move", "shift") and step.available and step.dest is not None:
             swings = 0 if step.kind == "shift" else len(
-                D.provokers(world, me, step.dest, step.path))
+                D.provokers(world, me, step))
             offers.append((step.dest, step, swings, len(step.path)))
     good = [(reach.hit_at(to) + swings, walk, to, step.kind if step else "", step)
             for to, step, swings, walk in offers if _attacks_from(world, me, to)]

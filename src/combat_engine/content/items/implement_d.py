@@ -895,7 +895,8 @@ def i668p1(c: Cast) -> None:
         for e in (c.within(5, of=victim, side="enemy") if victim else [])
         if e != victim
     ]
-    foe = next(iter(near), None) or next(iter(c.within(5, side="enemy")), None)
+    foe = c.whom(near or c.within(5, side="enemy"), "who is hurt and held", to="harm",
+                 hp=c.cha_mod)
     if foe is None:
         return
     c.flat(c.cha_mod, dtype=DamageType.COLD, on=foe)
@@ -937,7 +938,7 @@ def i929p1(c: Cast) -> None:
     is `c.initiative`, which is the only thing that moves a creature in the
     order once the d20s are down: `Initiative.rolled` is the sort key, so
     one below mine puts him in the next slot."""
-    mate = next(iter(c.within(10, side="ally")), None)
+    mate = c.whom(c.within(10, side="ally"), "who goes next", to="aid")
     if mate is None:
         return
     mine = c.world.get(c.me, Initiative)
@@ -1046,7 +1047,8 @@ def i1350p2(c: Cast) -> None:
         if victim is not None
         else c.enemies()
     )
-    foe = next(iter(pool), None)
+    foe = c.whom([e for e in pool if _beside(c, e) is not None], "who to appear beside",
+                 to="swing")
     if foe is None:
         return
     square = _beside(c, foe)
@@ -2688,7 +2690,7 @@ def i2787p1(c: Cast) -> None:
     """`c.cannot_attack(against=)` bars one creature rather than all of
     them, which is the printed line."""
     foe = _struck(c)
-    mate = next(iter(c.within(5, side="ally")), None)
+    mate = c.whom(c.within(5, side="ally"), "who it can't attack", to="guard")
     if foe is None or mate is None:
         return
     c.cannot_attack(on=foe, against=mate, until=When.EONT)
@@ -2767,7 +2769,8 @@ def i2917p1(c: Cast) -> None:
     entering as well as at the start of a turn and the printed line bites
     only at the start of one, so the damage goes in the same watcher as
     the slow rather than in a burn."""
-    mate = next(iter(c.within(10, side="ally")), None)
+    mate = c.whom(c.within(10, side="ally"), "who the zone is laid round, and teleports",
+                  to="guard")
     if mate is None:
         return
     pos = c.world.get(mate, Position)

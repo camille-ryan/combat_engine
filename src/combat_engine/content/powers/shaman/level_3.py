@@ -44,8 +44,6 @@ from ._spirit import (
     beside_spirit,
     by_hand,
     friends,
-    granted_hit,
-    pick_foe,
     spirit_present,
     spirit_square,
 )
@@ -307,16 +305,12 @@ def p5537(c: Cast) -> None:
 )
 def p9749(c: Cast) -> None:
     mate = c.target
-    foe = pick_foe(c, mate)
-    if mate is None or foe is None:
+    if mate is None or not c.grant_basic(mate):
         return
-    if not granted_hit(c, mate, foe):
-        return
-    second = c.choose(
-        [a for a in beside(c) if a not in (c.me, mate)], "who swings next"
-    )
+    second = c.whom([a for a in beside(c) if a not in (c.me, mate)], "who swings next",
+                    to="aid")
     if second is not None:
-        c.grant_attack(second, on=pick_foe(c, second) or foe)
+        c.grant_basic(second)
 
 
 @power(

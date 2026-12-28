@@ -60,7 +60,14 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.components import Defences
-from combat_engine.engine.query import distance_between, holding, swung, swung_by, team
+from combat_engine.engine.query import (
+    distance_between,
+    holding,
+    nearest_enemy,
+    swung,
+    swung_by,
+    team,
+)
 
 DIVINE = [Keyword.DIVINE]
 
@@ -1007,13 +1014,14 @@ def f335(c: Cast) -> None:
 @power("f336", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f336(c: Cast) -> None:
-    """`c.quarry` is the feature, so this one is writable without a ref. The
-    feat shortens the naming to the end of your next turn."""
+    """`c.quarry` is the feature, so this one is writable without a ref, and it
+    names the nearest enemy, as that does. The feat shortens the naming to the end
+    of your next turn."""
 
     def designate(who: int) -> None:
-        foes = c.within(10, of=who, side="enemy")
-        if foes:
-            c.quarry(on=foes[0], until=When.EOTNT)
+        foe = c.whom(nearest_enemy(c.world, who), "who is the quarry", to="mark")
+        if foe is not None:
+            c.quarry(on=foe, until=When.EOTNT)
 
     c.give(fn=designate, on=c.me, uses=1, cost=MINOR)
 

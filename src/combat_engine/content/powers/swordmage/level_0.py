@@ -132,7 +132,7 @@ def p3322(c: Cast) -> None:
             return
         last["round"] = c.world.round
         c.teleport(20, to=landing)
-        c.basic(on=victim)
+        c.basic(on=victim, window="aegis")
         _f1156(c, me, victim)
 
     c.watch(Hit, punish, until=When.ENCOUNTER, on=me, label=f"{c.ref} answer")

@@ -9100,95 +9100,167 @@ def an_orbs_raise_narrows_to_what_it_struck(out: Result) -> None:
              f"bonus={other_bonus} wis={other_wis}")
 
 
-def circling_a_foe_provokes_nothing_from_it(out: Result) -> None:
-    """`f2417` is an empty body, and this is why that is safe.
+def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
+    """*"If an enemy leaves a square adjacent to you, you can make an opportunity attack
+    against that enemy."* Where it goes next is not asked. #2390.
 
-    *"Whenever you are adjacent to an enemy and move to another square
-    adjacent to that enemy, you do not provoke an opportunity attack
-    from that enemy for leaving your square."* Every creature on this
-    board already has that, so the row has no clause to write -- and it
-    carried `todo=` for it, which **refused a printed feat in play**
-    over a rule nobody is building. #1499.
-
-    What makes it true: `movement.step` computes `left` against the
-    *destination*, so a watcher's window opens on escaping its reach and
-    not on vacating a threatened square. The guarantee the empty body
-    needs is that this stays true, which is what this rule is for -- the
-    day `step` counts squares, it reds and names the row.
-
-    **Asserted per watcher, which is the correction that mattered.** The
-    first draft took "any window at all" as the observable and read the
-    engine as provoking: circling a foe to one of *its* other adjacent
-    squares can still escape a **different** creature's reach, and on
-    this board it does. So the question is only ever about the foe being
-    circled.
-
-    **And `OpportunityWindow`, not `AttackRolled`.** A window can open
-    and the watcher decline it, so an arm that listens for the swing is
-    silent on a board where nobody takes the shot -- which is this one.
-    The first control "passed" that way while never moving at all.
+    This rule said the opposite until 2026-12-27: that only a step out of a foe's reach
+    provokes, and that `f2417` had nothing to do.
     """
+    from combat_engine.content import loader
+    from combat_engine.content.powers.cards import frees_the_first_square
+    from combat_engine.engine import When, dsl, movement
+    from combat_engine.engine.actions import Action
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Position
-    from combat_engine.engine.events import OpportunityWindow
-    from combat_engine.engine.movement import reachable, step
+    from combat_engine.engine.components import Movement, Position, Size, Team
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, OpportunityWindow
+    from combat_engine.engine.grid import Grid, footprint, spread
     from combat_engine.engine.query import squares
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import ActionType
+    from combat_engine.policy.doctrine import provokers
 
-    def circle(out_of_reach: bool) -> tuple[bool, list[int], Square]:
-        """Step to a neighbour that does or does not escape the foe's reach.
+    def board(at: Square, *foes: Square, size: Size = Size.MEDIUM,
+              ) -> tuple[World, int, list[int]]:
+        """An open floor with the mover at `at` and a foe on each of `foes`."""
+        w = World(Grid(14, 14), Rng(3), Bus())
+        me = loader.spawn(w, "m75", at, team=Team.PC)
+        w.grid.lift(me)
+        w.need(me, Position).size = size
+        w.grid.place(me, footprint(at, size))
+        w.need(me, Movement).speed = 20
+        w.turn = me
+        return w, me, [loader.spawn(w, "m75", foe, team=Team.ENEMY) for foe in foes]
 
-        Returns whether the foe opened a window, everyone who did, and
-        where the mover went.
-        """
-        world, me, _ = _board("f2417", 1)
-        c = Cast(world=world, me=me, ref="drivers")
-        foe = sorted(c.enemies())[0]
-        there = world.need(foe, Position).square
-        start = (there[0] + 1, there[1])
-        world.need(me, Position).square = start
-        world.grid.place(me, frozenset(squares(world, me)))
-        world.turn = me
+    def opens(w: World, me: int, path: list[Square], kind: str = "walk",
+              mode: str | None = None) -> list[tuple[int, Square]]:
+        """Who got an opening, and where the mover stood at the time."""
+        seen: list[tuple[int, Square]] = []
+        w.bus.on(OpportunityWindow, lambda ev: seen.append(
+            (ev.actor, w.need(ev.provoker, Position).square)))
+        movement.walk(w, me, list(path), kind=kind, mode=mode)
+        return seen
 
-        def far(sq: Square) -> bool:
-            return max(abs(sq[0] - there[0]), abs(sq[1] - there[1])) > 1
+    def going(dest: Square, path: list[Square]) -> Action:
+        return Action("move", ActionType.MOVE, dest=dest, path=tuple(path))
 
-        want = [sq for sq in sorted(reachable(world, me, 1))
-                if far(sq) == out_of_reach]
-        if not want:
-            return False, [], start
-        dest = want[0]
-        seen: list[int] = []
-        world.bus.on(OpportunityWindow, lambda ev, into=seen: into.append(
-            ev.actor))
-        if not step(world, me, dest):
-            return False, [], start
-        return foe in seen, seen, dest
+    ROUND = [(6, 4), (6, 5), (6, 6)]
+    w, me, (foe,) = board((5, 4), (5, 5))
+    got = opens(w, me, ROUND)
+    out.that(got == [(foe, (5, 4)), (foe, (6, 4)), (foe, (6, 5))],
+             "walking round a foe opens a window at each square left, though the mover is"
+             " beside it all the way", f"{got}")
 
-    stayed, all_stayed, where_stayed = circle(out_of_reach=False)
-    left, all_left, where_left = circle(out_of_reach=True)
+    w, me, (foe,) = board((3, 4), (5, 5))
+    got = opens(w, me, [(4, 4), (5, 4)])
+    out.that(got == [(foe, (4, 4))],
+             "coming up to a foe opens nothing, and the next step along it does", f"{got}")
 
-    out.that(where_stayed != where_left,
-             "the two arms step somewhere different, so there is a"
-             " comparison to make -- the premise, and it fails on a board"
-             " that offers no free square of one of the two kinds",
-             f"circling to {where_stayed}, leaving to {where_left}")
-    out.that(left,
-             "a step that escapes the foe's reach DOES open its window --"
-             " the positive control, and without it the arm below would"
-             " pass on a board that never provokes at all",
-             f"watchers who opened one: {sorted(all_left)}")
-    out.that(not stayed,
-             "and moving to another square adjacent to the SAME foe opens"
-             " nothing from that foe, which is what f2417 prints and what"
-             " makes its body correctly empty: `left` is computed against"
-             " the destination, so vacating a threatened square is not"
-             " escaping reach",
-             f"watchers who opened one: {sorted(all_stayed)} -- the foe is"
-             f" not among them")
-    out.that(not stayed and sorted(all_stayed) != sorted(all_left),
-             "and the two arms are genuinely different sets, so the arm"
-             " above is not passing because nothing ever opens a window",
-             f"{sorted(all_stayed)} vs {sorted(all_left)}")
+    for kind in ("run", "charge"):
+        w, me, (foe,) = board((5, 4), (5, 5))
+        out.that(len(opens(w, me, ROUND, kind)) == 3, f"and so does a {kind}")
+    for kind in ("shift", "teleport", "push", "pull", "slide"):
+        w, me, (foe,) = board((5, 4), (5, 5))
+        out.that(not opens(w, me, [(6, 4)], kind), f"a {kind} opens nothing")
+
+    # -- a creature of four squares leaves only the ones it isn't still standing in
+    w, me, (foe,) = board((5, 5), (7, 7), size=Size.LARGE)
+    here = w.need(me, Position).squares
+    out.that(here == {(5, 5), (6, 5), (5, 6), (6, 6)}, "the big one stands on four",
+             f"{sorted(here)}")
+    got = opens(w, me, [(5, 6), (5, 7)])
+    out.that(got == [(foe, (5, 6))],
+             "its first step leaves two squares the foe isn't beside, and its second two"
+             " that it is", f"{got}")
+
+    # -- a flier hops
+    w, me, (near, _far) = board((2, 2), (2, 3), (6, 3))
+    w.need(me, Movement).modes["fly"] = 20
+    got = opens(w, me, [(x, 2) for x in range(3, 10)], mode="fly")
+    out.that(got == [(near, (2, 2))],
+             "a flier provokes for the first square it leaves, and once", f"{got}")
+
+    # -- f2417: one foe's swing is given up, and another's is not
+    w, me, (_kept, lost) = board((5, 4), (5, 5), (4, 3))
+    dsl.REGISTRY["f2417"].body(Cast(world=w, me=me, ref="f2417"))
+    allowed: list[int] = []
+    w.bus.on(OpportunityWindow, lambda ev: None if ev.cancelled else allowed.append(ev.actor))
+    movement.walk(w, me, [(6, 4)])
+    out.that(allowed == [lost],
+             "f2417: stepping to another square beside the same foe gives that foe nothing,"
+             " and the one left behind still swings", f"{allowed}, wanted {[lost]}")
+
+    # -- "the first square", and "squares adjacent to your allies", by the window's word
+    w, me, (foe,) = board((5, 4), (5, 5))
+    Cast(world=w, me=me, ref="drivers").no_provoke(
+        until=When.EOT, when=lambda ctx: ctx["first"])
+    left: list[Square] = []
+    w.bus.on(OpportunityWindow, lambda ev: None if ev.cancelled else left.append(
+        w.need(ev.provoker, Position).square))
+    movement.walk(w, me, list(ROUND))
+    out.that(left == [(6, 4), (6, 5)],
+             "a row that frees the first square of a move frees that one alone", f"{left}")
+
+    # -- p1505: the first square beside the target, from the target, and once
+    w, me, (hit, other) = board((5, 4), (5, 5), (5, 3))
+    c = Cast(world=w, me=me, ref="p1505")
+    frees_the_first_square(c, (hit,), from_=hit)
+    swung: list[tuple[int, Square]] = []
+    w.bus.on(OpportunityWindow, lambda ev: None if ev.cancelled else swung.append(
+        (ev.actor, w.need(ev.provoker, Position).square)))
+    movement.walk(w, me, [(6, 4), (7, 4)])
+    out.that(swung == [(other, (5, 4)), (hit, (6, 4)), (other, (6, 4))],
+             "leaving the first square beside the target gives the target nothing, and the"
+             " second does", f"{swung}")
+
+    # -- p12716: squares beside an ally, and no others
+    w, me, (foe,) = board((5, 4), (5, 5))
+    loader.spawn(w, "m75", (4, 3), team=Team.PC)
+    c = Cast(world=w, me=me, ref="p12716")
+    beside_ally: list[Square] = []
+    w.bus.on(OpportunityWindow, lambda ev: None if ev.cancelled else beside_ally.append(
+        w.need(ev.provoker, Position).square))
+    c.no_provoke(until=When.EOT, when=lambda ctx: any(
+        spread(squares(w, a), 1) & ctx["left"] for a in c.allies()))
+    movement.walk(w, me, [(6, 4), (7, 4)])
+    out.that(beside_ally == [(6, 4)],
+             "a row that frees squares beside an ally frees those and no others",
+             f"{beside_ally}")
+
+    # -- the page's warning, the AI's price and the route search ask what `step` asks
+    for size in (Size.MEDIUM, Size.LARGE):
+        for mode in ("walk", "fly"):
+            wrong, tried, some = [], 0, 0
+            w, me, _foes = board((5, 5), (7, 7), (4, 8), (8, 4), size=size)
+            if mode == "fly":
+                w.need(me, Movement).modes["fly"] = 20
+            seen: list[int] = []
+            w.bus.on(OpportunityWindow, lambda ev, into=seen: into.append(ev.actor))
+            for dest, path in sorted(movement.reachable(w, me, 5).items()):
+                seen.clear()
+                said = sorted(provokers(w, me, going(dest, path)))
+                warned = movement.risk_along(w, me, path) == "provokes an opportunity attack"
+                movement.walk(w, me, list(path))
+                did = sorted(set(seen))
+                tried += 1
+                some += bool(did)
+                if said != did or warned != bool(did):
+                    wrong.append((dest, said, warned, did))
+                w.grid.lift(me)
+                w.need(me, Position).square = (5, 5)
+                w.grid.place(me, footprint((5, 5), size))
+            out.that(tried > 40 and not wrong and (some > 5 or mode == "fly"),
+                     f"a {size.name.lower()} creature's {mode}: the AI and the page name"
+                     " just who the walk gives a swing to",
+                     f"{tried} routes, {some} provoke, wrong {wrong[:3]}")
+
+    # Six squares from corner to corner of the foe's ring, and there are routes of the
+    # same length that never touch it.
+    w, me, (foe,) = board((2, 5), (5, 5))
+    route = movement.reachable(w, me, 8)[(8, 5)]
+    out.that(not provokers(w, me, going((8, 5), route)) and len(route) == 6,
+             "a walk past a foe goes wide of it when that is no longer", f"{route}")
 
 
 def a_teleport_asks_nothing_about_sight(out: Result) -> None:
@@ -30856,15 +30928,9 @@ def a_flier_hops_over_the_ground_it_crosses(out: Result) -> None:
     > first square they leave as well? The mental model is that fliers
     > 'hop'"*
 
-    **The three halves key off different things, which is the whole
-    difficulty.** A cost and a hazard are paid on *entering* a square, so
-    the waiver runs to `path[-1]` and stops. An opportunity attack is
-    provoked by **escaping a watcher's reach** -- not by leaving a square
-    -- so it does not line up with a per-step marker at all, and the first
-    draft of this used one flag for both and waived **every** flier's
-    window instead of all but one. `movement._hop_provokes` carries that
-    reasoning; the test is whether the watcher threatened the square the
-    flight began in.
+    A cost and a hazard are paid on *entering* a square, so the waiver runs to
+    `path[-1]` and stops. An opportunity attack is provoked by *leaving* one, and a
+    flier's is the square it took off from.
 
     **And the exception is asserted here beside the rule**, because the
     two are one change: `p11470` lays *"difficult terrain, even for
@@ -72823,6 +72889,221 @@ def a_row_that_stands_in_for_a_basic_on_its_own_card(out: Result) -> None:
              "and the windowless menu stays the basic attack and whatever"
              " was *granted*, not every at-will the creature knows",
              f"{plain}")
+
+
+def a_charge_offers_what_its_cards_allow(out: Result) -> None:
+    """"When charging, you can use this power in place of a melee basic attack." #2382.
+
+    Every row whose card says so is found by its words, declares it, is offered at the end
+    of a charge and is what is swung there. The rest are the clauses hung on that line.
+    """
+    import re
+    import sqlite3
+    from unittest.mock import patch
+
+    from combat_engine.db import GAME
+    from combat_engine.engine import AC, REF, Cast, actions, dsl
+    from combat_engine.engine.components import (
+        Budget,
+        Health,
+        Mods,
+        Movement,
+        Position,
+        Powers,
+        Stats,
+    )
+    from combat_engine.engine.events import AttackDeclared, AttackRolled, PowerUsed
+    from combat_engine.engine.grid import distance, spread
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.resolve import AttackResult
+    from combat_engine.engine.types import Ability, Relation
+    from combat_engine.policy import install
+    from combat_engine.policy.doctrine import doctrine_features
+
+    says = re.compile(
+        r"can use this (?:power|attack)[^.]*in place of a (?:melee )?basic attack[^.]*charg"
+        r"|charg[^.]*can use this (?:power|attack)[^.]*in place of a (?:melee )?basic attack",
+        re.I)
+    #: Its card holds two rows, and the attack is the second.
+    halves = {"p10842": "p10842b"}
+    book = sqlite3.connect(GAME)
+    cards = {halves.get(ref, ref) for table in ("power", "monster_power")
+             for ref, spec in book.execute(f"SELECT ref, spec FROM {table}")
+             if spec and says.search(spec.replace("\n", " ")) and dsl.get(ref) is not None}
+    out.that(len(cards) >= 54, "THE CONTROL: the words are found on the cards", str(len(cards)))
+    silent = sorted(r for r in cards if "charge" not in must(dsl.get(r), r).instead_of_basic)
+    out.that(not silent, "**every row whose card allows it on a charge declares it**", str(silent))
+
+    def stood(ref: str, far: int = 4, **how: Any) -> tuple[World, int, int]:
+        """The auditor's board for a row, with its first foe `far` squares down the line."""
+        world, me, _ = _board(ref, 1, **how)
+        foe, here = sorted(enemies(world, me))[0], world.need(me, Position).square
+        # Nobody beside it, which is when anybody would charge.
+        for i, other in enumerate(f for f in sorted(enemies(world, me)) if f != foe):
+            place(world, other, (world.grid.width - 2 - 2 * i, 0))
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            place(world, foe, (here[0] + dx * far, here[1] + dy * far))
+            if any(a.ref == "mba" or a.ref == ref for a in charges(world, me, foe)):
+                break
+        return world, me, foe
+
+    def charges(world: World, me: int, foe: int) -> list[Any]:
+        world.turn = me
+        world.need(me, Budget).refresh()
+        return [a for a in actions.legal(world, must(world.encounter, "a fight"), me)
+                if a.kind == "charge" and a.targets == (foe,)]
+
+    def run(world: World, me: int, foe: int, ref: str) -> list[Any]:
+        """Charge with it, and what was announced on the way."""
+        act = next((a for a in charges(world, me, foe) if a.ref == ref), None)
+        mark = len(world.bus.log)
+        if act is not None:
+            actions.perform(world, must(world.encounter, "a fight"), me, act)
+        return world.bus.log[mark:]
+
+    missing, unswung = [], []
+    for ref in sorted(cards):
+        world, me, foe = stood(ref, pose=ref in halves.values())
+        if ref not in {a.ref for a in charges(world, me, foe)}:
+            missing.append(ref)
+        elif not any(isinstance(e, PowerUsed) and e.actor == me and e.power == ref
+                     for e in run(world, me, foe, ref)):
+            unswung.append(ref)
+    out.that(not missing, "**each is offered at the end of a charge**", str(missing))
+    out.that(not unswung, "**and is what is swung there**", str(unswung))
+
+    # -- a longer run, while raging ----------------------------------------
+    seen = {}
+    for raging in (False, True):
+        world, me, foe = stood("p4818")
+        reach = world.need(me, Movement).speed
+        if raging:
+            Cast(world=world, me=me, ref="drivers:charge").stance(label="drivers rage")
+        here, seen[raging] = world.need(me, Position).square, set()
+        for far in range(3, reach + 6):
+            for dx in (1, -1):
+                at = (here[0] + dx * far, here[1])
+                if world.grid.inside(at) and not world.grid.bodies(at):
+                    place(world, foe, at)
+                    seen[raging] |= {(a.ref, far) for a in charges(world, me, foe)}
+    far_of = {(rage, ref): max((d for r, d in got if r == ref), default=0)
+              for rage, got in seen.items() for ref in ("mba", "p4818")}
+    out.that(far_of[False, "p4818"] == far_of[False, "mba"] > 0,
+             "THE CONTROL: out of a rage p4818 charges as far as the plain swing", str(far_of))
+    out.that(far_of[True, "p4818"] == far_of[True, "mba"] + 2,
+             "**raging, it charges two squares further**", str(far_of))
+
+    # -- what the run in pays ----------------------------------------------
+    def past(ref: str, swing: str, build: str = "", drawn: bool = True) -> tuple[Any, Any, int]:
+        """A charge with `swing` on `ref`'s board, past a foe who may swing back."""
+        world, me, foe = stood(ref)
+        if build:
+            Cast(world=world, me=me, ref="drivers:charge").set_build(build)
+        here, there = world.need(me, Position).square, world.need(foe, Position).square
+        for i, other in enumerate(f for f in sorted(enemies(world, me)) if f != foe):
+            dx, dy = there[0] - here[0], there[1] - here[1]
+            beside = (here[0] - (dx > 0) + (dx < 0), here[1] - (dy > 0) + (dy < 0))
+            if drawn and not i:
+                place(world, other, beside)
+        world.need(me, Health).hp = world.need(me, Health).max_hp = 500
+        install(world, must(world.encounter, "a fight"), {})
+        flat: list[int] = []
+        real = Cast.damage
+
+        def spy(self: Cast, dice: Any = "", plus: int = 0, *a: Any, **how: Any) -> Any:
+            if self.ref == swing:
+                flat.append(plus)
+            return real(self, dice, plus, *a, **how)
+
+        with patch.object(Cast, "damage", spy):
+            log = run(world, me, foe, swing)
+        rolls = [e for e in log if isinstance(e, AttackRolled)]
+        mine = next((e for e in rolls if e.power == swing and e.attacker == me), None)
+        theirs = next((e for e in rolls if e.target == me and e.opportunity), None)
+        return mine, theirs, flat[0] if flat else 0
+
+    for ref, build, more in (("p2893", "", 4), ("p4940", "thaneborn", -1), ("p4940", "", 0)):
+        _, guarded, _ = past(ref, ref, build)
+        _, plain, _ = past(ref, "mba", build)
+        if more < 0:
+            more = stood(ref)[0].need(stood(ref)[1], Stats).mod(Ability.CHA)
+        out.that(guarded is not None and plain is not None
+                 and guarded.defence - plain.defence == more,
+                 f"**{ref} {build or 'alone'}: {more} AC against what the run provokes**",
+                 f"{guarded and guarded.defence} against {plain and plain.defence}")
+    world, me, foe = stood("p2893")
+    held = len(world.need(me, Mods).items)
+    run(world, me, foe, "p2893")
+    out.that(not [m for m in world.need(me, Mods).items[held:] if m.label == "p2893"],
+             "and it is gone when the charge is over")
+    drew, _, _ = past("p4940", "p4940")
+    free, _, _ = past("p4940", "p4940", drawn=False)
+    out.that(drew is not None and free is not None and drew.bonus - free.bonus == 2,
+             "**p4940 gains 2 to the roll for the one opportunity attack it drew**",
+             f"{drew and drew.bonus} against {free and free.bonus}")
+    keen, _, _ = past("p3952", "p3952", "ensnarement", drawn=False)
+    dull, _, _ = past("p3952", "p3952", "assault", drawn=False)
+    out.that(keen is not None and dull is not None and keen.bonus - dull.bonus == 1,
+             "**p3952 charges at +2 for one aegis, and +1 for another**",
+             f"{keen and keen.bonus} against {dull and dull.bonus}")
+    sly, _, _ = past("p10753", "p10753", "trickster", drawn=False)
+    bold, _, _ = past("p10753", "p10753", "brawny", drawn=False)
+    out.that(sly is not None and bold is not None and (sly.vs, bold.vs) == (REF, AC),
+             "**p10753 may go for Reflex on a charge, for one build**",
+             f"{sly and sly.vs} and {bold and bold.vs}")
+
+    # -- a bonus for every square run ----------------------------------------
+    world, me, foe = stood("p11562")
+    ran = len(must(next((a for a in charges(world, me, foe) if a.ref == "p11562"), None),
+                   "a charge").path)
+    with patch.object(Cast, "strike", lambda self, **how: AttackResult(hit=True)):
+        _, _, flat = past("p11562", "p11562", drawn=False)
+    base = world.need(me, Stats).mod(Ability.STR)
+    out.that(ran >= 2 and flat == base + ran, "**p11562 adds the squares it ran to its damage**",
+             f"{flat}: {base} and {ran} squares")
+
+    # -- a burst stays a burst, and the run can spoil a swing ----------------
+    world, me, foe = stood("p10505")
+    there = world.need(foe, Position).square
+    act = next(a for a in charges(world, me, foe) if a.ref == "p10505")
+    dest, others = must(act.dest, "a square"), [f for f in enemies(world, me) if f != foe]
+    near = next(sq for sq in spread({dest}, 1) if sq != dest and sq not in act.path
+                and sq != there and distance(sq, world.need(me, Position).square) > 1)
+    place(world, others[0], near)
+    hit = {e.target for e in run(world, me, foe, "p10505") if isinstance(e, AttackDeclared)}
+    out.that({foe, others[0]} <= hit, "**p10505 takes in everybody round the end of the run**",
+             str(hit))
+    world, me, foe = stood("m4995a2")
+    act = next(a for a in charges(world, me, foe) if a.ref == "m4995a2")
+    for seer in list(world.relations.targets(Relation.HIDDEN_FROM, me)):
+        world.relations.clear(Relation.HIDDEN_FROM, me, seer, "seen on the run")
+    mark = len(world.bus.log)
+    actions.perform(world, must(world.encounter, "a fight"), me, act)
+    used = [e.power for e in world.bus.log[mark:] if isinstance(e, PowerUsed) and e.actor == me]
+    out.that(used[:1] == [world.need(me, Powers).basic],
+             "**seen on the way in, m4995a2 swings its plain attack and loses nothing**", str(used))
+
+    # -- the swing an aegis gives ---------------------------------------------
+    for ref in ("p1729", "m1110a1", "m4593a1"):
+        world, me, foe = stood(ref)
+        here = world.need(me, Position).square
+        place(world, foe, (here[0] + 1, here[1]))
+        out.that(ref in dsl.basic_options(world, me, "aegis")
+                 and ref not in dsl.basic_options(world, me, "opportunity")
+                 and ref not in dsl.basic_options(world, me, ""),
+                 f"**{ref} is offered for an aegis too, and for no other swing**")
+
+    # -- and the AI weighs a daily on a charge as it does anywhere ------------
+    world, me, foe = stood("p14414")
+    world.fights_left = 4
+    for who, health in list(world.each(Health)):    # a fight in hand, with nobody hurt
+        health.hp = 1 if who in enemies(world, me) else health.max_hp
+    asked = {a.ref: doctrine_features(world, must(world.encounter, "a fight"), me, a)
+             for a in charges(world, me, foe)}
+    out.that(asked["p14414"].get("reserve_cost", 0) > 0 and not asked["mba"].get("reserve_cost"),
+             "**a daily on a charge is priced as one, and the plain swing is free**",
+             str({r: f.get("reserve_cost") for r, f in asked.items()}))
 
 
 def run_only_bar(out: Result) -> None:
@@ -163534,6 +163815,187 @@ def a_door_opens_and_shuts(out: Result) -> None:
              f"{got}")
 
 
+def the_player_picks_whom(out: Result) -> None:
+    """"One enemy adjacent to you", partway through a row, is a pick. #2340.
+
+    The rows used to take the first in the list or the nearest. The player is asked, and
+    the AI goes by what the pick is for. Every board puts the right answer last.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import (
+        Gear,
+        Health,
+        Position,
+        Powers,
+        weapon_from_printed,
+    )
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackDeclared, DamageApplied
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import install
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    def board(cls: str, *foes: tuple[int, int], pals: tuple[tuple[str, int, int], ...] = (),
+              level: int = 5, rows: tuple[str, ...] = (),
+              ) -> tuple[Any, Any, int, list[int], list[int]]:
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(cls, level, []), (4, 7))
+        known = w.need(me, Powers).known
+        known += [ref for ref in rows if ref not in known]
+        there = [loader.spawn(w, "m1007", at, team=Team.ENEMY) for at in foes]
+        here = [chargen.spawn(w, chargen.Character(who, level, []), (x, y))
+                for who, x, y in pals]
+        for foe in there:
+            w.need(foe, Health).hp = w.need(foe, Health).max_hp = 200
+        enc = Encounter(w)
+        enc.start()
+        return w, enc, me, there, here
+
+    def answering(w: Any, wanted: Any) -> list[tuple[int, str, list[Any], str]]:
+        asked: list[tuple[int, str, list[Any], str]] = []
+
+        def decide(actor: int, kind: str, options: list[Any], prompt: str) -> Any:
+            asked.append((actor, w.picking.to if w.picking else kind, list(options), prompt))
+            return next((o for o in options if o in wanted), options[0])
+
+        w.decider = decide
+        return asked
+
+    # -- the question ----------------------------------------------------
+    w, _enc, me, foes, _ = board("fighter", (5, 7), (5, 8), (5, 6))
+    c = Cast(w, me, "p12663")
+    asked = answering(w, {foes[2]})
+    out.that(c.whom(foes, "who", to="harm") == foes[2] and len(asked) == 1
+             and asked[0][3].startswith("p12663: "),
+             "**the player picks, and the question names the power**", f"{asked}")
+    out.that(c.whom(foes[:1], "who", to="harm") == foes[0] and c.whom([], "who", to="harm") is None
+             and len(asked) == 1, "with one to pick from, or nobody, nothing is asked")
+    out.that(c.whom(foes[:1], "who", to="harm", optional=True) == foes[0] and len(asked) == 2
+             and len(asked[1][2]) == 2,
+             "a printed *can* is asked even so, with a no among the answers")
+    out.that(w.picking is None, "what it was for is forgotten once it is answered")
+
+    # -- the AI, by what it is for ---------------------------------------
+    w, enc, me, foes, pals = board(
+        "fighter", (5, 7), (5, 8), (5, 6),
+        pals=(("cleric", 3, 7), ("wizard", 3, 8), ("rogue", 3, 6)))
+    ai = DoctrinePolicy()
+    install(w, enc, dict.fromkeys(Team, ai))
+    c = Cast(w, me, "p12663")
+    hp = {eid: w.need(eid, Health) for eid in (*foes, *pals)}
+    hp[foes[2]].hp = 5
+    out.that(c.whom(foes, "who", to="harm", hp=5) == foes[2],
+             "**harm: the one it finishes**")
+    out.that(c.whom(foes, "who", to="swing") == foes[2], "a swing: the one it is likely to finish")
+    hp[foes[0]].hp = 0
+    out.that(c.whom(foes, "who", to="harm", hp=5) == foes[2]
+             and c.whom(foes[:2], "who", to="harm", hp=5) == foes[1],
+             "**never the fallen while another stands**")
+    hp[pals[2]].hp -= 20
+    out.that(c.whom(pals, "who", to="heal") == pals[2], "healing: the friend missing most")
+    hp[pals[1]].hp = 0
+    out.that(c.whom(pals, "who", to="heal") == pals[1], "**and one who is down before them**")
+    hp[pals[1]].hp = hp[pals[1]].max_hp
+    from combat_engine.policy import threat as T
+
+    most = max(pals, key=lambda e: T.output(w, e))
+    out.that(c.whom([p for p in pals if p != most] + [most], "who", to="aid") == most,
+             "help: the friend who deals most", f"{[round(T.output(w, e), 1) for e in pals]}")
+    frail = max(pals, key=lambda e: T.risked(w, e, 1))
+    out.that(c.whom(pals, "who", to="guard") == frail, "cover: the friend with most to lose")
+
+    for eid in pals:
+        hp[eid].hp = hp[eid].max_hp
+    out.that(c.whom(pals, "who", to="heal", optional=True) is None,
+             "no healing surge is spent on friends who miss nothing")
+    w.need(foes[1], Position).square = (9, 7)
+    out.that(foes[1] in c.chargeable() and foes[2] not in c.chargeable(),
+             "one beside you can't be charged, and one a run away can")
+
+    # -- the rows ----------------------------------------------------------
+    def hurt(w: Any, mark: int) -> list[int]:
+        return [e.target for e in w.bus.log[mark:] if isinstance(e, DamageApplied)]
+
+    def struck(w: Any, mark: int, by: int) -> list[int]:
+        return [e.target for e in w.bus.log[mark:]
+                if isinstance(e, AttackDeclared) and e.attacker == by]
+
+    w, _enc, me, foes, _ = board("fighter", (5, 7), (5, 8), (5, 6), rows=("p12663",))
+    use(w, me, "p12663", spend=False)
+    asked = answering(w, {foes[2]})
+    for _ in range(12):
+        mark = len(w.bus.log)
+        use(w, me, "mba", targets=[foes[0]], spend=False)
+        if hurt(w, mark):
+            break
+    out.that(foes[2] in hurt(w, mark) and foes[1] not in hurt(w, mark),
+             "**`p12663` hurts the one picked beside you**", f"{hurt(w, mark)} of {foes}")
+
+    w, _enc, me, foes, _ = board("sorcerer", (5, 7), (6, 9), (6, 6), rows=("p16235",))
+    asked = answering(w, {foes[2]})
+    w.need(foes[1], Position).square = (6, 8)
+    c = Cast(w, me, "p16235", targets=[foes[0]])
+    for _ in range(12):
+        mark = len(w.bus.log)
+        use(w, me, "p16235", targets=[foes[0]], spend=False)
+        if foes[0] in hurt(w, mark):
+            break
+    out.that(foes[2] in hurt(w, mark) and foes[1] not in hurt(w, mark),
+             "**`p16235`'s arc jumps to the one picked beside the target**",
+             f"{hurt(w, mark)} of {foes}")
+
+    w, _enc, me, foes, pals = board("shaman", (8, 7), (8, 8), (14, 7),
+                                      pals=(("ranger", 7, 7),), rows=("p9740",))
+    asked = answering(w, {foes[1]})
+    mark = len(w.bus.log)
+    use(w, me, "p9740", targets=[pals[0]], spend=False)
+    out.that(struck(w, mark, pals[0])[:1] == [foes[1]] and asked and asked[0][0] == pals[0],
+             "**`p9740`'s friend picks their own target**",
+             f"{struck(w, mark, pals[0])} of {foes}: {asked[:1]}")
+    first = asked[0][2] if asked else []
+    w, _enc, me, foes, pals = board("shaman", (8, 7), (8, 8), (14, 7),
+                                    pals=(("ranger", 7, 7),), rows=("p9740",))
+    gear = w.need(pals[0], Gear)
+    gear.weapons = [must(weapon_from_printed("w3631"), "a bow")]
+    asked = answering(w, {foes[2]})
+    use(w, me, "p9740", targets=[pals[0]], spend=False)
+    out.that(foes[2] not in first and bool(asked) and foes[2] in asked[0][2],
+             "one out of reach is offered only to a friend who can shoot",
+             f"{first}, then {asked[:1]}")
+
+    w, _enc, me, foes, _ = board("psion", (10, 7), (12, 8), (12, 6), rows=("p8233",))
+    asked = answering(w, {foes[2]})
+    for _ in range(12):
+        w.need(foes[0], Position).square = (10, 7)
+        mark = len(w.bus.log)
+        use(w, me, "p8233", targets=[foes[0]], spend=False)
+        if struck(w, mark, foes[0]):
+            break
+    out.that(struck(w, mark, foes[0]) == [foes[2]],
+             "**`p8233`'s target attacks the one picked, and is slid beside them**",
+             f"{struck(w, mark, foes[0])} of {foes}: {asked}")
+
+    w, _enc, me, foes, _ = board("battlemind", (5, 7), (6, 10), (5, 5), rows=("p13042",))
+    spots = answering(w, {0, (5, 6), (4, 6)})
+    use(w, me, "p13042", targets=[foes[0]], spend=False)
+    shifts = [o for _a, kind, o, _p in spots if kind == "shift"]
+    near = {(x, y) for fx, fy in ((6, 10), (5, 5)) for x in range(fx - 1, fx + 2)
+            for y in range(fy - 1, fy + 2)}
+    out.that(len(shifts) == 1 and set(shifts[0]) <= near
+             and w.need(me, Position).square in ((5, 6), (4, 6)),
+             "**`p13042` shifts to the square picked, beside a foe other than the target**",
+             f"{shifts}, now {w.need(me, Position).square}")
+    w, _enc, me, foes, _ = board("battlemind", (5, 7), (8, 10), (8, 4), rows=("p13042",))
+    answering(w, {2, foes[2]})
+    mark = len(w.bus.log)
+    use(w, me, "p13042", targets=[foes[0]], spend=False)
+    out.that(struck(w, mark, me)[-1:] == [foes[2]], "and its charge goes at the one picked",
+             f"{struck(w, mark, me)} of {foes}")
+
+
 def the_hunters_shots(out: Result) -> None:
     """Three rows whose whole effect is "you make a ranged basic attack". #2335.
 
@@ -211620,6 +212082,10 @@ DRIVERS = {
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
     ),
+    "player_picks_whom": (
+        the_player_picks_whom,
+        "a pick partway through a row is the player's, and the AI makes it by worth (#2340)",
+    ),
     "hunter_shots": (
         the_hunters_shots,
         "the hunter's shots go where they are aimed, at the chance shown (#2335, #2336,"
@@ -212627,6 +213093,10 @@ DRIVERS = {
     "stands_in_on_a_charge": (
         a_row_that_stands_in_for_a_basic_on_its_own_card,
         "a row that stands in for a basic attack on its own card (#677)",
+    ),
+    "swings_on_a_charge": (
+        a_charge_offers_what_its_cards_allow,
+        "every card usable in place of a basic attack on a charge is offered on one (#2382)",
     ),
     "reroll_dice": (
         dice_rerolled_where_the_card_prints_no_threshold,
@@ -214869,10 +215339,10 @@ DRIVERS = {
         "i1986p1 raises the save penalty only for a creature hit"
         " through its own implement",
     ),
-    "circling_a_foe_provokes_nothing_from_it": (
-        circling_a_foe_provokes_nothing_from_it,
-        "f2417's empty body: escaping reach provokes, vacating a"
-        " threatened square does not",
+    "leaving_a_square_provokes": (
+        leaving_a_square_beside_a_foe_provokes,
+        "leaving any square beside a foe provokes, wherever the step goes, and the"
+        " page, the AI and f2417 go by the same test",
     ),
     "a_teleport_asks_nothing_about_sight": (
         a_teleport_asks_nothing_about_sight,

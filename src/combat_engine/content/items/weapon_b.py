@@ -1112,8 +1112,9 @@ def i1621p1(c: Cast) -> None:
         near = [w for w in sorted(c.enemies())
                 if w != victim
                 and query.distance_between(c.world, w, victim) <= 2]
-        if near:
-            c.ongoing(5, DamageType.FIRE, on=near[0])
+        foe = c.whom(near, "who catches fire", to="harm", hp=5)
+        if foe is not None:
+            c.ongoing(5, DamageType.FIRE, on=foe)
 
     c.aftereffect(burn, spreads)
 
@@ -3997,9 +3998,9 @@ def i3428x1(c: Cast) -> None:
         p = get(ev.power)
         if p is None or Keyword.FIRE not in p.keywords:
             return
-        near = c.within(1, side="enemy")
-        if near:
-            c.flat(1 + plus, dtype=DamageType.FIRE, on=near[0])
+        foe = c.whom(c.within(1, side="enemy"), "who else is hurt", to="harm", hp=1 + plus)
+        if foe is not None:
+            c.flat(1 + plus, dtype=DamageType.FIRE, on=foe)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER)
 

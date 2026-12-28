@@ -1047,6 +1047,18 @@ def charging(world: World, eid: int) -> bool:
     return mv is not None and mv.charging
 
 
+def openings_drawn(world: World, eid: int) -> int:
+    """How many opportunity attacks were made at this creature on the charge it is making."""
+    from .events import AttackDeclared, MoveStart
+
+    drawn = 0
+    for past in reversed(world.bus.log):
+        if isinstance(past, MoveStart) and past.actor == eid and past.kind_ == "charge":
+            return drawn
+        drawn += isinstance(past, AttackDeclared) and past.target == eid and past.opportunity
+    return 0
+
+
 def moved_this_action(world: World, eid: int) -> int:
     """How many squares this creature entered during its current move action.
 

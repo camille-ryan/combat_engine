@@ -234,12 +234,12 @@ def p12634(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.LIGHTNING, Keyword.THUNDER],
     attack=Attack(WIS, vs=FORT),
+    instead_of_basic="charge",
 )
 def p12635(c: Cast) -> None:
     """Lightning *and* thunder: the damage carries the first of the two
     printed types, which is what a resistance check reads, and both keywords
-    carry the rest. The Special line about charging is a note on how the row
-    may be used, not an Effect that charges.
+    carry the rest.
     """
     if c.strike():
         c.damage(c.w(1), c.wis_mod, dtype=DamageType.LIGHTNING)
@@ -588,12 +588,9 @@ def p10088(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p11042(c: Cast) -> None:
-    """The Special line -- this row in place of a melee basic when charging --
-    is a note on how it may be used; `charges=True` is for a row whose
-    printed Effect is itself a charge.
-    """
     if c.strike():
         c.damage(c.w(3), c.str_mod)
         c.mark(until=When.ENCOUNTER)

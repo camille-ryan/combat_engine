@@ -1722,7 +1722,8 @@ def m3471a2(c: Cast) -> None:
 
 @power("m3471a3", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m3471a3(c: Cast) -> None:
-    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda ctx: bool(ctx.get("charge")))
+    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda ctx: (
+        ctx["first"] and ctx["move_kind"] == "charge"))
 
 
 @power(

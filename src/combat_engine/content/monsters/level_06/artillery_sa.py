@@ -2797,7 +2797,10 @@ def m6114a4(c: Cast) -> None:
 )
 def m6114a5(c: Cast) -> None:
     _recharge_when_bloodied(c)
+    safe = c.no_provoke(until=When.EOT, when=lambda ctx: ctx["first"])
     c.move(9, at="burrow")
+    if safe is not None:
+        c.world.effects.end(safe, "the move ended")
 
 
 @power(

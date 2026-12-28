@@ -168,11 +168,7 @@ def p5401(c: Cast) -> None:
         mate = getattr(ev, "actor", None)
         if mate not in c.allies() or not c.adjacent_to(warlord, mate):
             return
-        foes = c.enemies()
-        if not foes:
-            return
-        victim = min(foes, key=lambda f: distance_between(c.world, mate, f))
-        c.basic(who=mate, on=victim)
+        c.grant_basic(mate)
 
     c.watch(TurnStart, rally, until=When.ENCOUNTER, on=c.me)
 

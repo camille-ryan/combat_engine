@@ -252,13 +252,11 @@ def p10131(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*MARTIAL_WEAPON, Keyword.HEALING],
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p10945(c: Cast) -> None:
     """The Effect is printed before the attack and is armed first, so this
     very use pays out when the Special line is taken up and it is a charge.
-
-    Not `charges=True`: the printed Effect is not itself a charge, and the
-    Special line is a note about how the row may be used.
     """
 
     def rally(ev: Hit) -> None:

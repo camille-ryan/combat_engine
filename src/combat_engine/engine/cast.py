@@ -14579,6 +14579,7 @@ class Cast:
             # creature you marked" -- conditions on the opening, not on the
             # creature. Keys follow the convention `escape` and `skills` use: the
             # participants by name, plus the reason the window opened.
+            step = getattr(ev, "step", (False, frozenset(), frozenset()))
             if when is not None and not when(
                 {"actor": ev.actor, "provoker": ev.provoker, "why": ev.why,
                  # How and by what means the provoker moved, for the rows that
@@ -14604,7 +14605,11 @@ class Cast:
                  # do not provoke for making ranged or area attacks with
                  # alchemical items" needs the category of the row, and the
                  # row is the one thing the ctx did not carry.
-                 "by": getattr(ev, "by", "")}
+                 "by": getattr(ev, "by", ""),
+                 # **Which square is being left, and for where.** `first` is the
+                 # square a move began in, `left` the space stood in and `to` the
+                 # space stepped to: empty for a window that no move opened. #2390.
+                 "first": step[0], "left": step[1], "to": step[2]}
             ):
                 return
             ev.cancel("the power says it does not provoke")
@@ -16545,6 +16550,19 @@ class Cast:
             walk(self.world, runner, list(best[2]), kind=kind)
         return adjacent(self.world, runner, victim)
 
+    def chargeable(self, who: int | None = None) -> list[int]:
+        """The foes that creature could run at now, for `c.charge_at`. #2340."""
+        from .query import enemies, squares
+        from .query import speed as _speed
+
+        runner = self.me if who is None else who
+        here = spread(squares(self.world, runner), 1)
+        there = set(self.world.reachable_paths(
+            runner, _speed(self.world, runner, {"charge": True})))
+        return [foe for foe in enemies(self.world, runner)
+                if (at := squares(self.world, foe)) and not at & here
+                and there & spread(at, 1)]
+
     def charge_at(self, victim: int, ref: str = "", *, who: int | None = None,
                   ignoring: Condition | None = None) -> bool:
         """Run at somebody and swing, with the swing marked as a charge.
@@ -16566,7 +16584,7 @@ class Cast:
         the door is not"*. Threaded through `dsl.use` to `dsl.usable`.
         """
         from .components import Movement, Powers
-        from .dsl import basic_options, use
+        from .dsl import basic_options, get, use
 
         # `who` charges instead of the caster -- "three of its allies can
         # charge one creature of its choice". `c.grant_attack` hands over
@@ -16606,9 +16624,11 @@ class Cast:
                         runner, "choose", offered, "which attack to make"
                     )
             with self._noting(runner, ref, victim):
+                row = get(ref)
+                burst = row is not None and row.reach_of(0).kind.startswith("close")
                 return use(
-                    self.world, runner, ref, targets=[victim], spend=False,
-                    charge=True, granted_by=self.me, granted_via=self.ref,
+                    self.world, runner, ref, targets=None if burst else [victim],
+                    spend=False, charge=True, granted_by=self.me, granted_via=self.ref,
                     ignoring=ignoring,
                 )
         finally:
@@ -23721,6 +23741,98 @@ class Cast:
             prompt or self.ref,
         )
         return None if isinstance(picked, _Decline) else picked
+
+    def whom(
+        self, pool: Iterable[int], prompt: str = "", *, to: str, hp: int = 0,
+        by: int | None = None, ways: Mapping[int, Sequence[str]] | None = None,
+        who: int | None = None, optional: bool = False,
+    ) -> int | None:
+        """One creature out of `pool`, picked by the player. *"One enemy adjacent to you."*
+
+        For a pick that comes partway through a row; a row aimed at its pick from the
+        start says so in its header. Lit on the map, under the row's name. Not asked with
+        one to pick from, unless `optional`, which is a printed "can". `None` when it is
+        declined, or when there is nobody. #2340.
+
+        `to` is what is about to happen, which is how the AI picks by worth: `"harm"`
+        (with `hp`), `"swing"` (`by` attacks with a row of `ways`, or its melee basic),
+        `"mark"`, `"aid"`, `"guard"` or `"heal"`. `who` picks, or else the caster.
+        """
+        from .components import Powers
+        from .ecs import Picking
+
+        found = sorted(set(pool))
+        if not found:
+            return None
+        if len(found) == 1 and not optional:
+            return found[0]
+        chooser = self.me if who is None else who
+        swinger = chooser if by is None else by
+        if to == "swing" and ways is None:
+            known = self.world.get(swinger, Powers)
+            ways = dict.fromkeys(found, (known.basic,)) if known is not None else {}
+        before = self.world.picking
+        self.world.picking = Picking(to, hp, swinger, ways or {})
+        try:
+            return self.choose(found, f"{self.ref}: {prompt}?", optional=optional,
+                               decline="nobody", who=chooser)
+        finally:
+            self.world.picking = before
+
+    def grant_basic(
+        self, who: int, *, melee: bool = False, attack_bonus: int = 0,
+        damage_bonus: int = 0,
+    ) -> bool | None:
+        """*"The target can make a basic attack"*, at a foe of its own picking. #2340.
+
+        Offers every foe it can reach from where it stands, with its melee basic
+        attack or its ranged one, and asks which of the two where both would do.
+        "Can", so it may say no. `melee=True` for "a melee basic attack".
+        `c.grant_attack` is the one for a row that names the foe. True if it landed,
+        and `None` if nobody was attacked.
+        """
+        from .basic import MELEE, RANGED
+        from .components import Powers
+        from .dsl import candidates, get
+        from .events import Hit
+        from .query import enemies
+
+        known, gear = self.world.get(who, Powers), self.world.get(who, Gear)
+        if known is None:
+            return None
+        rows = [known.basic or MELEE]
+        if not melee and (known.ranged not in ("", RANGED)
+                          or (gear is not None and gear.ranged is not None)):
+            rows.append(known.ranged or RANGED)
+        foes = set(enemies(self.world, who))
+        ways: dict[int, list[str]] = {}
+        for ref in rows:
+            row = get(ref)
+            for foe in candidates(self.world, who, row) if row is not None else ():
+                if foe in foes:
+                    ways.setdefault(foe, []).append(ref)
+        if not ways:
+            self.note(f"{self.ref}: nobody in reach to attack")
+        foe = self.whom(ways, "who to attack", to="swing", by=who, ways=ways, who=who,
+                        optional=True)
+        if foe is None:
+            return None
+        ref = ways[foe][0]
+        if len(ways[foe]) > 1:
+            ref = self.choose(ways[foe], "which attack to make", who=who) or ref
+        landed: list[int] = []
+
+        def tally(ev: Hit) -> None:
+            if ev.attacker == who:
+                landed.append(ev.target)
+
+        listening = self.world.bus.on(Hit, tally, owner=self.me)
+        try:
+            self.grant_attack(who, on=foe, ref=ref, attack_bonus=attack_bonus,
+                              damage_bonus=damage_bonus)
+        finally:
+            self.world.bus.off(listening)
+        return foe in landed
 
     def choose_amount(
         self, high: int, *, low: int = 0, who: int | None = None,

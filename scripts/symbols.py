@@ -92,7 +92,7 @@ CATEGORIES: dict[str, dict] = {
                 # which is what keeps both out of `cast_from`'s meaning.
                 "see_from", "see_from_as_well",
                 "disarm",
-                "flurry_of_blows", "grant_attack", "hit", "hit_becomes",
+                "flurry_of_blows", "grant_attack", "grant_basic", "hit", "hit_becomes",
                 "landed", "oversized", "keep_a_hand_free",
                 "provoke",
                 # Beside `provoke` and not beside `no_provoke`, because the
@@ -804,7 +804,7 @@ CATEGORIES: dict[str, dict] = {
             # the same split `c.size_of` already sits on -- `c.level` is
             # the caster's and is in that section.
             ("who and where", [
-                "adjacent", "adjacent_to", "allies", "beast", "can_flank",
+                "adjacent", "adjacent_to", "chargeable", "allies", "beast", "can_flank",
                 "beast_kind",
                 "can_hear", "can_see", "carrying", "companion", "companions",
                 "conjurations", "distance", "enemies", "fallen", "familiar",
@@ -1152,7 +1152,7 @@ CATEGORIES: dict[str, dict] = {
                 "variant",
             ]),
             ("asking", ["choose", "choose_amount", "declare", "may",
-                        "note"]),
+                        "note", "whom"]),
         ],
     },
     "gates": {
@@ -1688,7 +1688,7 @@ READERS: dict[str, list[str]] = {
         # actions done with your hands read it -- `actions._disabling`
         # and `actions._touching`. #1597.
         "hand_squares",
-        "moved_this_action", "moving_as", "on_the_ground",
+        "moved_this_action", "moving_as", "openings_drawn", "on_the_ground",
         # **A question about a ROW, not a creature**, and it sits here
         # because the thing it is about is movement: "does using this
         # power let its user move". Read off the row's body as an `ast`

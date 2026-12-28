@@ -568,8 +568,9 @@ def p5366(c: Cast) -> None:
         if ev.actor != made:
             return
         near = c.within(1, of=made, side="enemy")
-        if near and c.command(made, on=near[0]):
-            c.push(1, on=near[0], by=made)
+        foe = c.whom(near, "who it attacks as it falls", to="harm", optional=True)
+        if foe is not None and c.command(made, on=foe):
+            c.push(1, on=foe, by=made)
 
     c.watch(
         Dropped, last_gasp, until=When.ENCOUNTER, once=True,

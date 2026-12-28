@@ -2348,7 +2348,10 @@ def m5702a3(c: Cast) -> None:
 )
 def m5702a4(c: Cast) -> None:
     _recharge_on(c, Bloodied, lambda ev: ev.actor == c.me)
+    safe = c.no_provoke(until=When.EOT, when=lambda ctx: ctx["to"] and not ctx["first"])
     c.jump(c.speed_of())
+    if safe is not None:
+        c.world.effects.end(safe, "it landed")
 
 
 # ==========================================================================

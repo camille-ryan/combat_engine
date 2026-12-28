@@ -661,6 +661,7 @@ def p4542(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=FORT),
+    instead_of_basic="charge",
 )
 def p4543(c: Cast) -> None:
     if not c.strike():
@@ -886,11 +887,11 @@ def p6006(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p7389(c: Cast) -> None:
     """The damage context carries `charge` and `target`, which is the whole
-    of the printed gate. The Special line is a note about how the row may be
-    used and not a row that charges, so no `charges=True`.
+    of the printed gate.
     """
     if not c.strike():
         return

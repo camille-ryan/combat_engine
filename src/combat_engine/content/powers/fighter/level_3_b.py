@@ -173,10 +173,9 @@ def p10334(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*MARTIAL_WEAPON, Keyword.INVIGORATING],
     attack=Attack(STR, vs=FORT),
+    instead_of_basic="charge",
 )
 def p10488(c: Cast) -> None:
-    """The Special line -- swinging this instead of a basic attack when
-    charging -- has no header field; see the report."""
     if not c.strike():
         return
     c.damage(c.w(2), c.str_mod)

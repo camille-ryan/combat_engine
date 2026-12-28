@@ -698,6 +698,7 @@ EVERY_DEFENCE = (AC, FORT, REF, WILL)
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14),
     damage=Damage("2d12", 5, kind=LIMITED),
+    instead_of_basic="charge",
 )
 def m2976a1(c: Cast) -> None:
     """A swing that splashes, and a guard raised whether or not it lands.
@@ -728,7 +729,6 @@ def m2976a1(c: Cast) -> None:
                 c.damage("1d12", on=spread_to)
     for defence in EVERY_DEFENCE:
         c.bonus(defence, 3, until=When.SONT, on=me)
-    c.note("m2976a1: when charging, it may swing this in place of a melee basic attack")
 
 
 @power(

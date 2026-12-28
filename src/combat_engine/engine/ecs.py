@@ -12,7 +12,8 @@ than three special cases.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -20,6 +21,21 @@ if TYPE_CHECKING:
     from .grid import Grid
     from .rng import Rng
     from .zones import Zone
+
+
+@dataclass(frozen=True)
+class Picking:
+    """What is about to happen to the creature being picked, for whoever answers.
+
+    `to` is one of `Cast.whom`'s words. `hp` is the damage or healing coming, 0 when
+    nobody can say. `by` swings when `to` is "swing", at each creature with one of the
+    rows `ways` has for it.
+    """
+
+    to: str
+    hp: int = 0
+    by: int = 0
+    ways: Mapping[int, Sequence[str]] = field(default_factory=dict)
 
 
 class World:
@@ -215,6 +231,8 @@ class World:
         self.effects = Effects(self)
         self.zones = Zones(self)
         #: Whoever is playing. Set by the CLI, the API, or a monster brain.
+        # What a creature is being picked for, while that is asked. See `Cast.whom`.
+        self.picking: Picking | None = None
         self.decider: Callable[[int, str, list[Any], str], Any] | None = None
 
     # -- choices -------------------------------------------------------------

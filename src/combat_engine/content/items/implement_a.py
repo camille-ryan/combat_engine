@@ -748,7 +748,7 @@ def i1923p1(c: Cast) -> None:
     near = set(c.within(1, side="ally"))
     if foe is not None:
         near |= set(c.within(1, of=foe, side="ally"))
-    mate = next(iter(sorted(near)), None)
+    mate = c.whom(near, "who may spend a healing surge", to="heal", optional=True)
     if mate is not None:
         c.surge(on=mate, bonus=c.enhancement)
 
@@ -1154,10 +1154,11 @@ def i2407p1(c: Cast) -> None:
         return
     count = c.shrouds(on=foe)
     others = [e for e in c.within(10, side="enemy") if e != foe]
-    if not count or not others:
+    other = c.whom(others if count else (), "who takes the shrouds", to="mark")
+    if other is None:
         return
     for _ in range(count):
-        c.shroud(on=others[0])
+        c.shroud(on=other)
 
 
 @power(
@@ -1585,7 +1586,7 @@ def i2773p1(c: Cast) -> None:
     first roll that could have used any of them ends all three; `SkillCheck`
     sums its modifiers in the resolve callback, so an after-window watch
     reads a roll the bonus has already paid for."""
-    mate = next(iter(c.within(10, side="ally")), None)
+    mate = c.whom(c.within(10, side="ally"), "who gains the bonus", to="aid")
     if mate is None:
         return
     laid = [
@@ -4021,10 +4022,10 @@ def i2304p1(c: Cast) -> None:
 def i2315p1(c: Cast) -> None:
     n = c.enhancement
     c.teleport(n)
-    mate = next(iter(c.within(5, side="ally")), None)
+    mate = c.whom(c.within(5, side="ally"), "which ally teleports", to="guard")
     if mate is not None:
         c.teleport(n, who=mate)
-    foe = next(iter(c.within(5, side="enemy")), None)
+    foe = c.whom(c.within(5, side="enemy"), "which enemy teleports", to="mark")
     if foe is not None:
         c.teleport(n, who=foe)
 

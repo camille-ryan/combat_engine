@@ -157,8 +157,9 @@ def f2742(c: Cast) -> None:
 
     def boon(ev: Any) -> None:
         near = [a for a in allies(c.world, me) if a != me and c.can_see(a)]
-        if near:
-            _defences(c, near[0])
+        mate = c.whom(near, "who is harder to hit", to="guard")
+        if mate is not None:
+            _defences(c, mate)
 
     _on_crit(c, boon)
 
@@ -211,9 +212,8 @@ def f2746(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def f2747(c: Cast) -> None:
     """"Any unoccupied square adjacent to your oath target" names the
-    destination, so the square is chosen here rather than left to the
-    decider -- `c.teleport(to=)` exists for exactly that. Five squares
-    is the limit and the nearest qualifying square is taken."""
+    destination, so the square is picked from those, nearest first.
+    Five squares is the limit."""
     _religion(c)
 
     def boon(ev: Any) -> None:
@@ -228,8 +228,10 @@ def f2747(c: Cast) -> None:
             and c.world.grid.occupant(sq) is None
             and distance(sq, c.here) <= 5
         ]
-        if spots:
-            c.teleport(5, to=min(spots, key=lambda sq: distance(sq, c.here)))
+        spots.sort(key=lambda sq: distance(sq, c.here))
+        to = c.choose(spots, f"{c.ref}: where to teleport", optional=True)
+        if to is not None:
+            c.teleport(5, to=to)
 
     _on_crit(c, boon)
 

@@ -728,7 +728,9 @@ BEST = "best"
 #: Cover from the nearest enemy, per (round, creature, square). 29,798 calls
 #: for 3.6 seconds, and `Grid.cover` traces corner to corner each time.
 COVER = "cover"
-T.PLACED |= {FOES, BEST, COVER}
+#: Who may swing at a creature as it moves, and from where, per (round, creature).
+OPENERS = "openers"
+T.PLACED |= {FOES, BEST, COVER, OPENERS}
 
 def _round(world: Any) -> int:
     return getattr(world, "round", 0)
@@ -774,6 +776,41 @@ def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
         return options
     up = [e for e in who if not _is_down(world, e) or _undying(world, e)]
     return up or options
+
+
+def _picked(world: Any, actor: int, options: list[Any], what: Any) -> Any:
+    """The creature it does most good to pick, for `Cast.whom`. #2340.
+
+    `max` keeps the first of two as good, and a decline goes last.
+    """
+    def missing(eid: int) -> int:
+        health = world.get(eid, Health)
+        return health.max_hp - health.hp if health is not None else 0
+
+    def worth(eid: int) -> Any:
+        if what.to == "harm":
+            return T.risked(world, eid, what.hp or 1)
+        if what.to == "swing":
+            return max((T.risked(world, eid, T.takes_off(world, what.by, ref, eid))
+                        for ref in what.ways.get(eid, ())), default=0.0)
+        if what.to == "aid":
+            return T.output(world, eid)
+        if what.to == "guard":
+            return T.risked(world, eid, 1)
+        if what.to == "heal":
+            return (_is_down(world, eid), missing(eid))
+        return max((T.takes_off(world, actor, ref, eid)
+                    for ref in T.swings(world, actor)), default=0.0)
+
+    who = [o for o in options if isinstance(o, int)]
+    if what.to in ("aid", "guard"):
+        who = [e for e in who if not _is_down(world, e)] or who
+    elif what.to != "heal":
+        # "One creature" may be a friend, and is not while a foe will do.
+        who = [e for e in who if e in enemies(world, actor)] or who
+    elif len(who) < len(options) and not any(map(missing, who)):
+        return options[-1]
+    return max(who, key=worth) if who else options[0]
 
 
 def aimed_at_the_best(policy: Any, world: Any, encounter: Any, actor: int,
@@ -1019,49 +1056,30 @@ def _square_of(world: Any, eid: int) -> Any:
 #: -0.25 where the flat penalty alone is -9.
 
 
-def provokers(world: Any, actor: int, dest: Any, path: Any = ()) -> list[int]:
-    """Which enemies would get a free swing if `actor` walked to `dest`.
+def provoked(world: Any, actor: int, action: Action) -> list[int]:
+    """Everybody who gets an opening from this move, by `movement.step`'s own test."""
+    from combat_engine.engine.movement import provoked_along, threats_to
 
-    `policy._would_provoke` answers the same question as a boolean; this needs the
-    creatures themselves, because the *cost* of provoking is what each of them
+    store = T.memo(world, OPENERS)
+    key = (_round(world), actor)
+    threats = store.get(key)
+    if threats is None:
+        threats = store[key] = threats_to(world, actor)
+    path = action.path or ([action.dest] if action.dest is not None else [])
+    return provoked_along(world, actor, path, threats)
+
+
+def provokers(world: Any, actor: int, action: Action) -> list[int]:
+    """Which enemies would get a free swing if `actor` made this move.
+
+    The creatures and not a yes or no, because the *cost* of provoking is what each of them
     would do with the swing and they do not all hit equally hard.
 
-    **Walks the path, because `movement.step` does.** #330. This compared only the
-    square being left and the square being arrived at, so a route that stepped into
-    an enemy's reach and straight back out provoked in play and was invisible here --
-    and `_would_provoke` had the identical test, so the flat `-5.0` it used to price
-    was charged on the same partial reading. Measured before the fix:
-    `threat_conceded` was non-zero on 57 chosen actions while the party conceded
-    about 93 opportunity attacks.
-
-    The kernel's rule is per step: whoever is in reach before a step provokes if they
-    are out of reach after it (`movement.py:144-158`). So the test is the same, once
-    per pair of squares along the route, and a foe is collected once however many
-    times the route crosses it.
-
-    `path` is `Action.path`, which `legal` fills for `move`, `run` and `charge`.
-    Without it the route is just the two ends, which is the old behaviour and is
-    right for a `shift` -- whose path *is* its destination, and which provokes
-    nothing anyway.
+    A foe is there once however many of its squares the route leaves, because it has
+    one opportunity action a turn. #330, #2390.
     """
-    from combat_engine.engine.grid import distance
-
-    from . import _reach_of
-
-    here = _square_of(world, actor)
-    if here is None or dest is None:
-        return []
-    route = [here, *path] if path else [here, dest]
-    out = []
-    for foe in foes(world, actor):
-        reach = _reach_of(world, foe)
-        there = _square_of(world, foe)
-        if there is None:
-            continue
-        near = [distance(sq, there) <= reach for sq in route]
-        if any(was and not now for was, now in pairwise(near)):
-            out.append(foe)
-    return out
+    who = foes(world, actor)
+    return [foe for foe in provoked(world, actor, action) if foe in who]
 
 
 def _basic_of(world: Any, eid: int) -> str:
@@ -2084,7 +2102,7 @@ def doctrine_features(
             # **What the move costs and what it buys, in one currency.** Both are
             # shares of a side's health, so they are directly comparable and the
             # trade is arithmetic rather than a pair of hand-set constants.
-            giving = provokers(world, actor, dest, action.path)
+            giving = provokers(world, actor, action)
             if giving:
                 f["threat_conceded"] = conceded(world, actor, giving)
             # Only while the attack is still to come. A charge is the attack, and a
@@ -3109,6 +3127,8 @@ class DoctrinePolicy:
                 world, actor, prompt, (ref, half)))
         if kind == "choose":
             options = _the_standing(world, actor, options)
+            if world.picking is not None and not mindless(world, actor):
+                return _picked(world, actor, options, world.picking)
         return options[0]
 
     def react(

@@ -858,7 +858,7 @@ def i1552p1(c: Cast) -> None:
             forgo()
 
     c.watch(EffectApplied, landed, until=When.EOT, on=c.me)
-    mate = next(iter(c.within(5, side="ally")), None)
+    mate = c.whom(c.within(5, side="ally"), "who uses their second wind", to="heal")
     if mate is not None:
         c.second_wind(on=mate)
 
@@ -3006,7 +3006,7 @@ def i2124p1(c: Cast) -> None:
 def i2445p1(c: Cast) -> None:
     if c.spend_points(1):
         c.conceal(on=c.me, until=When.EONT, total=True)
-        mate = next(iter(c.within(3, side="team")), None)
+        mate = c.whom(c.within(3, side="ally"), "who else is hidden", to="guard")
         if mate is not None:
             c.conceal(on=mate, until=When.EONT, total=True)
         return
@@ -4290,7 +4290,8 @@ def i661p1(c: Cast) -> None:
        on=Trigger(PowerUsed, _my_power_with(Keyword.HEALING, other_than="i661p2"),
                   "you use a healing power"))
 def i661p2(c: Cast) -> None:
-    mate = next(iter(c.within(1, side="ally")), None)
+    mate = c.whom(c.within(1, side="ally"), "who may spend a healing surge", to="heal",
+                  optional=True)
     if mate is not None:
         c.surge(on=mate, bonus=c.cha_mod)
 

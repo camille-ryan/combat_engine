@@ -276,6 +276,7 @@ def p12949(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PSIONIC_WEAPON,
     attack=Attack(CHA, vs=AC),
+    instead_of_basic="charge",
 )
 def p12950(c: Cast) -> None:
     """The Special -- standing in for a charge's basic attack, for +1 -- is the

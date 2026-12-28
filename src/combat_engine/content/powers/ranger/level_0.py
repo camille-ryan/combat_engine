@@ -56,7 +56,9 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import EACH_OTHER, REGISTRY, swung
+from combat_engine.engine.grid import spread
 from combat_engine.engine.query import line_of_effect
+from combat_engine.engine.query import squares as squares_of
 
 
 def _a_bloodied_enemy(world: World, eid: int) -> bool:
@@ -514,10 +516,11 @@ def p13595(c: Cast) -> None:
 )
 def p13596(c: Cast) -> None:
     """A modifier's value is a fixed number, so "the bonus equals the number
-    of your allies adjacent to it" is one gated modifier per count. Leaving
-    a square next to an ally is not written: allies do not take opportunity
-    attacks against you in the first place."""
+    of your allies adjacent to it" is one gated modifier per count."""
     held = c.stance()
+    # Whoever would swing: the line is about the square being left. #2390.
+    c.no_provoke(until=When.STANCE, when=lambda ctx: bool(
+        any(spread(squares_of(c.world, a), 1) & ctx["left"] for a in c.allies())))
 
     def helped(ctx: dict[str, Any]) -> bool:
         return _is_basic(ctx) and _helpers(c, ctx) >= 2
