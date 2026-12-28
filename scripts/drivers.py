@@ -171302,6 +171302,76 @@ def a_printed_challenge_is_a_scene(out: Result) -> None:
              str(said[-2:]))
 
 
+def a_printed_check_is_rolled(out: Result) -> None:
+    """**What a page prints under "Perception Check" is there to be rolled for.** #2500."""
+    from collections import Counter
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import printed_checks as pc
+    from combat_engine.story import run
+
+    page = (
+        "THE OLD MILL\nPerception Check\nDC 12: You hear a wheel turn in the\n dark.\n"
+        "DC 2\n7: The characters hear wings. They also hear a bell.\n"
+        "Nothing of this is read out.\n"
+        "Insight Check\nDC 14: The miller is afraid of the dark.\n"
+        "DC 19: The characters gain a bonus.\n"
+        "Perception Check (character speaks bell)\nDC 9: It is a wheel.\n"
+        "Heal or Nature Check\nDC 8: It is a bell.\n"
+        "Perception Check\nDC 16: A zzorble turns.\n"
+        "He needs a DC 25 Perception check.\n")
+    words = ("you hear a wheel turn in the dark characters they also wings bell miller is "
+             "afraid of it turns gain bonus")
+    known = Counter({w: 9 for w in words.split()})
+    sure, unsure = pc.notices(page, known)
+    out.that([(n["dc"], n["says"]) for n in sure] == [
+        (12, "You hear a wheel turn in the dark."),
+        (27, "You hear wings. You also hear a bell.")],
+        "every number under the heading, with what it tells, told to the player", str(sure))
+    out.that(len(unsure) == 5 and any("zzorble" in x for x in unsure)
+             and sum("already met" in x for x in unsure) == 3,
+             "what isn't clear is named and left out", str(unsure))
+    told, _ = pc.facts(page, known)
+    out.that(told == [{"skill": "insight", "dc": 14, "fact": "The miller is afraid of the dark."}],
+             "in a talk it's what they read in him, and no note to the DM", str(told))
+
+    def book(*scenes: tuple[str, str, str]) -> dict:
+        return {"id": "probeC", "party_level": 1, "party_size": 5, "start": scenes[0][0],
+                "scenes": [{"id": i, "kind": kind, "name": i, "_pages": pages, "sets": "A mill.",
+                            "exits": [], **({"foes": [{"count": 2, "name": "zz miller",
+                                                       "role": "brute", "level": 1}]}
+                                            if kind == "combat" else {})}
+                           for i, kind, pages in scenes]}
+    pages = {1: page, 2: "", 3: page}
+    said: list[str] = []
+    raw = book(("a", "roleplay", "1-1"), ("b", "combat", "1-1"), ("b-if", "combat", "1-1"))
+    raw["scenes"][0]["exits"] = ["b", "b-if"]
+    raw = pc.put_in(raw, lambda n: pages.get(n, ""), known, said.append)
+    talk, fight, provoked = raw["scenes"]
+    out.that(talk.get("lore") == told and fight.get("notices") == sure
+             and not provoked.get("notices"),
+             "the talk has the one kind, the fight the other, and one they start none", str(raw))
+    out.that(any("zzorble" in x for x in said) and not any("already met" in x for x in said),
+             "and what is left out is said, unless the other scene has it", str(said))
+    built = mod.parse(raw, Path("<driver>"))
+    heard = 0
+    for seed in range(1, 9):
+        campaign = run.begin(built, seed=seed)
+        campaign.scene = "b"
+        heard += any("a wheel turn" in str(x) for x in run.step(
+            campaign, built, record=False, god=True).lines)
+    out.that(heard >= 6, "and a party of five mostly hears a DC 12 before the fight", str(heard))
+    raw = pc.put_in(book(("a", "combat", "1-1"), ("b", "combat", "1-3")), lambda n: pages.get(
+        n, ""), known, said.append)
+    out.that("notices" not in raw["scenes"][0] and [n["dc"] for n in raw["scenes"][1].get(
+        "notices", ())] == [12, 27], "a page two fights share is nobody's", str(raw)[:400])
+    raw = book(("a", "combat", "1-1"))
+    raw["scenes"][0]["notices"] = [{"skill": "perception", "dc": 3, "says": "Mine."}]
+    raw = pc.put_in(raw, lambda n: pages.get(n, ""), known, said.append)
+    out.that(len(raw["scenes"][0]["notices"]) == 1, "a scene that has some keeps its own")
+
+
 def a_trap_stands_where_the_map_has_it(out: Result) -> None:
     """A trap's letter, its plates, a rider with none, and where water ends. #2297."""
     import json
@@ -208050,7 +208120,8 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
             few = unscan.pages(Path(tmp), "b", 3, 3)[0]
             kept = unscan.scenes({"id": "b", "scenes": [{"id": "s", "sets": "One finaer.", "npcs": [
                 {"name": "Finaer", "knows": ["a finaer"], "hides": [], "wants": "a finaer"}]},
-                {"id": "t", "primary": [{"skill": "heal", "what": "a finaer", "dc": 9}]}]},
+                {"id": "t", "notices": [{"says": "a finaer"}], "lore": [{"fact": "a finaer"}],
+                 "primary": [{"skill": "heal", "what": "a finaer", "dc": 9}]}]},
                 Path(tmp))["scenes"]
             left = unscan.odd(got, Path(tmp), badly=unscan.badly(Path(tmp), "b"))
             calm = unscan.odd(got, Path(tmp), badly=unscan.badly(Path(tmp), "c"))
@@ -208062,7 +208133,9 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
                  "one slip from one word the books often use, and that is a word at all", few)
         out.that(kept[0]["sets"] == "One finger." and kept[0]["npcs"][0] == {
             "name": "Finaer", "knows": ["a finger"], "hides": [], "wants": "a finger"}
-            and kept[1] == {"id": "t", "primary": [
+            and kept[1] == {
+                "id": "t", "notices": [{"says": "a finger"}], "lore": [{"fact": "a finger"}],
+                "primary": [
                 {"skill": "heal", "what": "a finger", "dc": 9}]},
             "an answer kept from before is mended as it is read",
             str(kept))
@@ -217631,6 +217704,10 @@ DRIVERS = {
     "battle_map": (
         a_fight_on_the_pages_own_map,
         "a fight is fought on the map its page draws, letter for letter (#2297)",
+    ),
+    "checks_printed": (
+        a_printed_check_is_rolled,
+        "what a page prints under a skill check's heading can be rolled for (#2500)",
     ),
     "challenge_printed": (
         a_printed_challenge_is_a_scene,
