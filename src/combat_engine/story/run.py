@@ -1951,15 +1951,16 @@ def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
     return out
 
 
-def who_is_asked(campaign: Campaign, scene: Scene, line: str) -> list[str]:
-    """The companions a typed line asks to do something, by name. #2373.
+def who_is_asked(campaign: Campaign, scene: Scene, line: str) -> list[list[str]]:
+    """The companions a typed line asks to do something: names, a list to a request. #2373.
 
-    For a page to show before the line is sent. Which of them rolls is settled once the
-    skill is known: whoever is best at it.
+    More than one in a list is one thing put to any of them. For a page to show before
+    the line is sent. Which of them rolls is settled once the skill is known: whoever is
+    best at it.
     """
     people = actors_for(campaign)
     got = heard.requests(line, beat_mod.askable(scene, people), crowd=bool(scene.npcs))
-    return [a.name for a in people if any(a.slot in asked.who for asked in got)]
+    return [[a.name for a in people if a.slot in asked.who] for asked in got]
 
 
 def race_word(ref: str) -> str:

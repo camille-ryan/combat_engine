@@ -145655,10 +145655,11 @@ def whoever_is_asked_rolls(out: Result) -> None:
     camp.personas = [save_mod.Persona(name=n) for n in ("Sten", "Orsa", "Mira")]
     shown = [run_mod.who_is_asked(camp, talk.scene("a"), x)
              for x in ("mira, climb the wall", "orsa, climb the wall", "help me climb")]
-    out.that(run_mod.who_is_asked(camp, challenge().scene("c"),
-                                  "Mira, climb the wall. Orsa, look for tracks.")
-             == ["Orsa", "Mira"], "both of two who are asked")
-    out.that(shown == [["Mira"], [], []], "and a page can show who it is before it is sent",
+    both = [run_mod.who_is_asked(camp, challenge().scene("c"), x) for x in (
+        "Mira, climb the wall. Orsa, look for tracks.", "Mira or Orsa, climb the wall")]
+    out.that(both == [[["Mira"], ["Orsa"]], [["Orsa", "Mira"]]],
+             "a list to each request, and one list where any of them would do", f"{both}")
+    out.that(shown == [[["Mira"]], [], []], "and a page can show who it is before it is sent",
              f"{shown}")
     # #2433: "one of my friends", and nothing to roll for. It was answered by nobody.
     step, prompts, _ = play(yard(3), ["Tolly, keep an eye on her",
