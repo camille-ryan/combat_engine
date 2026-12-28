@@ -1117,13 +1117,14 @@ def _my_worse_reroll(world: World, me: int, ev: Any) -> bool:
     The printed trigger is "you use a power that gives you a reroll, and
     the reroll is lower than the original roll" -- so it narrows on neither
     a ref nor a kind of roll, which is why it reads `Rerolled` bare where
-    the racial-power feats use `rerolled_by`. The faces are compared, not
+    the racial-power feats use `rerolled_by`. `die` and not `new`: a power that
+    keeps the better of two never counts the lower one. The faces are compared, not
     the totals: a total carries modifiers the card does not mention, and
     `f217`'s +2 would make a worse die look like a better roll. #496.
     """
     return (
         getattr(ev, "actor", None) == me
-        and getattr(ev, "new", 0) < getattr(ev, "old", 0)
+        and getattr(ev, "die", 0) < getattr(ev, "old", 0)
     )
 
 

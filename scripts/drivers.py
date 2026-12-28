@@ -107485,6 +107485,72 @@ def feats_ask(out: Result) -> None:
         out.that(first == again, f"{feat}: the same answers make the same hero")
 
 
+def a_reroll_shows_both_dice(out: Result) -> None:
+    """A reroll says what the second die showed, as well as the one that counts. #2451.
+
+    A power that keeps the better of two said "20, then 20" whatever the second was.
+    """
+    from types import SimpleNamespace
+
+    from combat_engine.content.feats.general_i import _my_worse_reroll
+    from combat_engine.engine import resolve
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import AttackRolled, Rerolled, SavingThrow, SkillCheck
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Defense
+
+    world, me, _ = _board()
+    foe = sorted(enemies(world, me))[0]
+    said: list[Rerolled] = []
+    world.bus.on(Rerolled, lambda ev: said.append(ev))
+    keep = ["best"]
+    shown: list[list[int]] = []
+
+    def again(ev: AttackRolled) -> None:
+        if ev.result.rerolled_by:
+            return
+        Cast(world=world, me=me, ref="drivers:again", trigger=ev).reroll_attack(keep=keep[0])
+        shown.append(list(ev.result.rolls))
+
+    world.bus.on(AttackRolled, again)
+    for keep[0], best in (("best", max), ("worst", min), ("new", lambda a, b: b)):
+        said.clear()
+        shown.clear()
+        for _ in range(40):
+            resolve.attack(world, me, foe, 5, Defense.AC, power="drivers:plain")
+        out.that(len(said) == 40 and all(ev.die == dice[-1] for ev, dice in
+                                         zip(said, shown, strict=True)),
+                 f"keeping the {keep[0]}, an attack says the die that was rolled")
+        out.that(all(ev.new == best(ev.old, ev.die) for ev in said)
+                 and any(ev.die != ev.new for ev in said) == (keep[0] != "new"),
+                 f"keeping the {keep[0]}, the one that counts is said beside it")
+    out.that("die" in said[0].wire(), "the log and the page are sent it")
+
+    def redone(make: Any, verb: str) -> list[Rerolled]:
+        said.clear()
+        for _ in range(40):
+            getattr(Cast(world=world, me=me, ref="drivers:again", trigger=make()), verb)(
+                keep="best")
+        return list(said)
+
+    for verb, make in (
+        ("reroll_save", lambda: SavingThrow(actor=me, natural=11, bonus=0, saved=True,
+                                            against="drivers")),
+        ("reroll_check", lambda: SkillCheck(actor=me, skill="stealth", natural=11, bonus=0,
+                                            total=11, dc=10, success=True)),
+    ):
+        got = redone(make, verb)
+        out.that(len(got) == 40 and any(ev.die < 11 for ev in got)
+                 and all(ev.new == max(11, ev.die) for ev in got),
+                 f"{verb} says it too")
+
+    lower = SimpleNamespace(actor=me, old=15, new=15, die=4)
+    out.that(_my_worse_reroll(world, me, lower),
+             "f1450b hears a lower second die when the first is kept")
+    lower.die = 18
+    out.that(not _my_worse_reroll(world, me, lower), "and not a higher one")
+
+
 def every_feat_that_chooses_asks(out: Result) -> None:
     """Every feat whose card lets its taker choose asks once, when it is taken. #2448.
 
@@ -110269,7 +110335,8 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     lines = told(opening, spent, used(hero, answer), over(hero, answer))
     out.that(lines == [f"{she} uses {wire.power(answer)} as an opportunity action"],
              "and what is no attack is not called one", str(lines))
-    lines = told(used(hero, answer), Rerolled(actor=foe, roll="attack", by=answer, old=15, new=4),
+    lines = told(used(hero, answer), Rerolled(
+        actor=foe, roll="attack", by=answer, old=15, new=4, die=4),
                  TempHP(source=hero, target=hero, amount=2, swallowed=True),
                  TempHP(source=hero, target=hero, amount=3), over(hero, answer))
     out.that(lines == [f"{she} uses {wire.power(answer)}, {he} rolls again: 4,"
@@ -208174,6 +208241,10 @@ DRIVERS = {
     "feats_ask": (
         feats_ask,
         "a feat that says choose asks its taker once, and pays on that alone (#2443)",
+    ),
+    "both_dice": (
+        a_reroll_shows_both_dice,
+        "a reroll says what the second die showed (#2451)",
     ),
     "feats_ask_all": (
         every_feat_that_chooses_asks,

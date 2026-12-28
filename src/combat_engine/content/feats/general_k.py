@@ -513,7 +513,7 @@ def f1697(c: Cast) -> None:
     ref nor a power, which is what the card prints -- so it reads
     `Rerolled` bare where the racial-power feats use `rerolled_by`.
 
-    "If the second result is less than the first" is `ev.new < ev.old`.
+    "If the second result is less than the first" is `ev.die < ev.old`.
     Those are the **faces** and not the totals, which is what the card
     compares: a total carries modifiers the sentence does not mention.
 
@@ -538,7 +538,7 @@ def f1697(c: Cast) -> None:
     the clause out errs against the whole card. #496, #667.
     """
     c.boost_roll(2)
-    if c.trigger.new < c.trigger.old:
+    if c.trigger.die < c.trigger.old:
         c.grants_advantage(on=c.me, to="enemies", until=When.EONT)
 
 

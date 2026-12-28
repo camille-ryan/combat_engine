@@ -2586,7 +2586,7 @@ class Cast:
         ev = ev if ev is not None else self.trigger
         if ev is None or not hasattr(ev, "saved"):
             return False
-        again = self.world.rng.roll("1d20").total
+        die = again = self.world.rng.roll("1d20").total
         if keep == "best":
             again = max(again, ev.natural)
         elif keep == "worst":
@@ -2595,7 +2595,8 @@ class Cast:
         ev.natural = again
         ev.bonus += bonus
         ev.saved = again + ev.bonus >= 10
-        self._announce_reroll("save", was, again, actor=getattr(ev, "actor", self.me))
+        self._announce_reroll(
+            "save", was, again, die, actor=getattr(ev, "actor", self.me))
         return ev.saved
 
     def surge_value(self, of: int | None = None) -> int:
@@ -9664,11 +9665,15 @@ class Cast:
         # ("a damage bonus when the reroll lands") and read the list; the
         # rest want the moment. #496.
         result.rerolled_by.append(self.ref)
-        self._announce_reroll("attack", old, face, actor=who)
+        self._announce_reroll("attack", old, face, fresh, actor=who)
         return True
 
-    def _announce_reroll(self, roll: str, old: int, new: int, *, actor: int) -> None:
+    def _announce_reroll(
+        self, roll: str, old: int, new: int, die: int, *, actor: int
+    ) -> None:
         """One place that says a d20 was rolled again.
+
+        `die` is what the second d20 showed; `new` is the one that counts. #2451.
 
         Four paths roll a d20 again -- `reroll_attack`, `reroll_save`,
         `reroll_check` and `reroll_initiative` -- and a path that forgets to
@@ -9683,7 +9688,8 @@ class Cast:
         """
         from .events import Rerolled
 
-        said = Rerolled(actor=actor, roll=roll, by=self.ref, old=old, new=new)
+        said = Rerolled(
+            actor=actor, roll=roll, by=self.ref, old=old, new=new, die=die)
         # The live result rides along as a plain attribute rather than a
         # field, so it never reaches the wire or a replay fixture -- the same
         # arrangement `resolve` uses for `rolled.result`, and for the same
@@ -9972,7 +9978,8 @@ class Cast:
         """
         from .events import Rerolled
 
-        said = Rerolled(actor=actor, roll=roll, by=self.ref, old=old, new=new)
+        said = Rerolled(
+            actor=actor, roll=roll, by=self.ref, old=old, new=new, die=new)
         said.result = getattr(self.trigger, "result", None)
         said.replaced = True
         self.world.bus.emit(said)
@@ -18023,7 +18030,7 @@ class Cast:
         # log half of this verb has never once said what the creature had.
         before = getattr(self.world.get(who, Initiative), "rolled", 0) or 0
         rolled = enc.reroll_initiative(who)
-        self._announce_reroll("initiative", before, rolled, actor=who)
+        self._announce_reroll("initiative", before, rolled, rolled, actor=who)
         return rolled
 
     def autohit(self, ev: Any = None) -> bool:
@@ -27894,7 +27901,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         """
         from .events import CheckSubstituted
 
-        self._announce_reroll("check", old, ev.natural, actor=actor)
+        self._announce_reroll("check", old, ev.natural, fresh, actor=actor)
         if ev.skill != was:
             self.world.bus.emit(CheckSubstituted(
                 actor=actor, skill=ev.skill, was=was, by=self.ref))
