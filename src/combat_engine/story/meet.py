@@ -393,8 +393,21 @@ _FOUGHT = re.compile(
     r"\b(?:initiative|encounter level|hit points|HP|hp|AC|THAC0|#AT|stat(?:istic)?s? block)\b")
 
 
+#: How a book says that play starts on this page.
+_BEGINS = re.compile(
+    r"\b(?:the|this) (?:adventure|story) (?:properly )?(?:begins|starts|opens)\b"
+    r"|\b(?:begin|start|open)s? (?:the|this) (?:adventure|story)\b"
+    r"|\bat the (?:beginning|start) of [^.]{3,40}, the (?:player )?"
+    r"(?:characters|pcs|heroes|party)\b", re.IGNORECASE)
+
+
 def _comes_after(met: Meeting, page: str) -> bool:
-    """Is what's read out further down the page than what these people tell?"""
+    """Is what's read out further down the page than what these people tell?
+
+    Not when it brings in one of them: then it is how the party comes to them.
+    """
+    if any(_stems(p["name"]) & _stems(met.aloud) for p in met.people):
+        return False
     flat = " ".join(sentences(page))
 
     def at(text: str) -> int:
@@ -473,6 +486,9 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
     #: Who waits past a fight, by the id of that fight: the page before said so.
     past: dict[str, list[set[str]]] = {}
     errand = ""
+    #: By page, who has been seated from it: two scenes may share one.
+    seated: dict[int, set[str]] = {}
+    opening, fought = "", False
     for scene in list(scenes):
         if scene["kind"] == "rest" or scene["id"].endswith("-if"):
             continue
@@ -487,6 +503,9 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
             if met is None:
                 continue
             opens = page == _pages(scene)[0]
+            fought = fought or scene["kind"] == "combat"
+            if not fought and (met.aloud or met.errand) and _BEGINS.search(" ".join(body.split())):
+                opening = scene["id"]
             if (met.tale and opens and scene["kind"] == "roleplay"
                     and f"{scene['id']}-if" not in chain):
                 spare.add(scene["id"])
@@ -518,6 +537,11 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
                 _stems(p["name"]) & d for d in dumb)])
             if not met.people:
                 continue
+            again = seated.setdefault(page, set())
+            met = replace(met, people=[p for p in met.people if p["name"] not in again])
+            if not met.people:
+                continue
+            again |= {p["name"] for p in met.people}
             names = ", ".join(p["name"] for p in met.people)
             fights = scene["kind"] == "combat"
             if met.after:
@@ -579,6 +603,9 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
     order = [s["id"] for s in scenes if s["id"] not in spare and not s["id"].endswith("-if")]
     first = next((n for n, i in enumerate(order)
                   if i in alive or chain[i]["kind"] == "combat"), 0)
+    # Where the book says it begins, over a summary or a list of who is who.
+    if opening in order:
+        first = max(first, order.index(opening))
     left = [*order[:first], *sorted(spare)]
     gone = {x for i in left for x in (i, f"{i}-if")}
     if first:

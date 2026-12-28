@@ -200045,6 +200045,80 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
         "nobody is met twice on one page, and the way on is whole",
         str([(s["id"], s["exits"]) for s in raw["scenes"]]))
 
+    def bare(sid: str, on: str, kind: str = "roleplay", **more: Any) -> dict:
+        return {"id": sid, "kind": kind, "name": sid, "_pages": f"{ord(sid[0])}-{ord(sid[0])}",
+                "exits": [on] if on else [], "sets": "Light: Dim.",
+                "brief": "HP 40; AC 17.", **more}
+    foes = [{"name": "Rat"}, {"name": "Crow"}, {"name": "Rat"}]
+    raw = {"start": "a", "scenes": [
+        bare("a", "b"), bare("b", "c", "combat", foes=foes), bare("c", "d", npcs=[person("Tam")]),
+        bare("d", "e", affordances=[{"id": "look", "leads_to": "a"}]), bare("d-if", "e", "combat",
+                                                                            foes=foes[:1]),
+        bare("e", "f"), bare("f", "g", "rest"),
+        bare("g", "", affordances=[{"id": "dig"}])]}
+    plain.scrub(raw, lambda _x: None)
+    left = {s["id"]: s for s in raw["scenes"]}
+    out.that([left[i]["sets"] for i in "bcd"]
+             == ["Rat and Crow are here.", "Tam is here.", "Rat is here."],
+             "with only rules on its page a scene says who is there, never the page itself",
+             str({k: s["sets"] for k, s in left.items()}))
+    out.that([*left] == ["b", "c", "d", "d-if", "f", "g"] and raw["start"] == "b"
+             and left["d"]["exits"] == ["f"] and left["d"]["affordances"][0]["leads_to"] == "b",
+             "and one with nobody there is no scene, the first one neither",
+             f"{raw['start']} {[(k, s['exits']) for k, s in left.items()]}")
+
+
+def an_adventure_opens_where_its_book_says(out: Result) -> None:
+    """`meet.fill`: the first scene, one talk a page, and what is read out first. #2353."""
+    import itertools
+
+    from combat_engine.story import meet
+
+    def person(name: str) -> dict[str, str]:
+        return {"name": name, "comes": "", "wants": "peace", "looks": ""}
+    hall = "A hall with a long table. Orla sits at its end and waves you in."
+    gate = "A gate stands open in the rain."
+    pages = {1: f"Summary. {gate}", 2: "The guilds. The weavers are angry.",
+             3: f"The Pcs come. The\nadventure begins when they arrive. The well is dry. {hall}",
+             6: "Here the adventure begins to slow down.",
+             4: f"The wolves come. {gate}", 5: f"The adventure begins again. {gate}"}
+    met = {1: meet.Meeting(aloud=gate),
+           2: meet.Meeting(people=[person("Weavers")], tells=[("Weavers", "They are angry.")]),
+           3: meet.Meeting(people=[person("Orla")], aloud=hall,
+                           tells=[("Orla", "The well is dry.")]),
+           4: meet.Meeting(people=[person("Tam")], aloud=gate, after="the wolves",
+                           tells=[("Tam", "The wolves come.")]),
+           5: meet.Meeting(aloud=gate), 6: meet.Meeting()}
+
+    def scene(sid: str, page: int, kind: str = "roleplay", **more: Any) -> dict:
+        return {"id": sid, "kind": kind, "name": sid.title(), "_pages": f"{page}-{page}",
+                "sets": "", "exits": [], **more}
+
+    def book(**swap: str) -> dict:
+        foes = [{"name": "wolf", "words": []}]
+        scenes = [scene("sum", 1), scene("guilds", 2), scene("hall", 3), scene("slow", 6),
+                  scene("woods", 4),
+                  scene("fight", 4, "combat", foes=foes), scene("again", 4, "combat", foes=foes),
+                  scene("late", 5)]
+        for one, two in itertools.pairwise(scenes):
+            one["exits"] = [two["id"]]
+        text = {n: swap.get(f"p{n}", t) for n, t in pages.items()}
+        return meet.fill({"scenes": scenes}, lambda n: text[n], lambda n, _t, _b: met[n],
+                         lambda _s: None)
+    made = book()
+    out.that(made["start"] == "hall" and {b["id"] for b in made["_before"]} >= {"sum", "guilds"},
+             "play starts at the page that says so, and not at the summary before it",
+             f"{made['start']} {[b['id'] for b in made['_before']]}")
+    plainly = book(p3=f"The well is dry. {hall}")
+    out.that(plainly["start"] == "sum", "CONTROL: a book that never says so starts where it did",
+             plainly["start"])
+    ids = [s["id"] for s in made["scenes"]]
+    out.that(ids[0] == "hall" and [n["name"] for n in made["scenes"][0]["npcs"]] == ["Orla"],
+             "whoever the opening words bring in is met there, and not before them", str(ids))
+    tams = [s["id"] for s in made["scenes"] for n in s.get("npcs", ()) if n["name"] == "Tam"]
+    out.that(len(tams) == 1 and ids.index(tams[0]) == ids.index("fight") + 1,
+             "two scenes off one page have its talk once, after the first fight", f"{tams} {ids}")
+
 
 def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     """Who the party meets, how a scene opens, and what the scanner misread. #2353.
@@ -205310,6 +205384,10 @@ DRIVERS = {
     "quote_in_pieces": (
         a_quote_is_looked_for_piece_by_piece,
         "a quote with gaps is looked for piece by piece, and never for ever (#2353)",
+    ),
+    "opens_where_told": (
+        an_adventure_opens_where_its_book_says,
+        "an imported adventure opens where its book says it begins (#2353)",
     ),
     "no_rules_read_out": (
         an_imported_scene_reads_out_no_rules,

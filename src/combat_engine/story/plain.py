@@ -111,6 +111,20 @@ def scrub(raw: dict[str, Any], say: Any = print) -> dict[str, Any]:
                     <= {n["name"] for n in scene.get("npcs", ())}):
                 say(f"{nxt['name']}: met already")
                 _take_out(raw, nxt)
+    for scene in list(scenes):
+        # With nothing in `sets` a player is read the page itself, stat blocks and all.
+        if scene.get("sets") or scene["kind"] == "rest":
+            continue
+        there = [n["name"] for n in scene.get("npcs", ())] or list(dict.fromkeys(
+            f["name"] for s in (scene, at.get(f"{scene['id']}-if", {}))
+            for f in s.get("foes", ())))
+        if there:
+            *most, last = there
+            scene["sets"] = (f"{', '.join(most)} and {last} are here." if most
+                             else f"{last} is here.")
+        elif scene["kind"] == "roleplay" and not scene.get("affordances") and len(scenes) > 1:
+            say(f"{scene['name']}: nothing to see and nobody there")
+            _take_out(raw, scene)
     return raw
 
 
@@ -121,4 +135,6 @@ def _take_out(raw: dict[str, Any], gone: dict[str, Any]) -> None:
         for a in s.get("affordances", ()):
             if a.get("leads_to") == gone["id"]:
                 a["leads_to"] = on[0] if on else ""
+    if raw.get("start") == gone["id"] and on:
+        raw["start"] = on[0]
     raw["scenes"].remove(gone)
