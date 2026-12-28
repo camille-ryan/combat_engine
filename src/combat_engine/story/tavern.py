@@ -107,8 +107,9 @@ def clash(name: str, taken: set[str]) -> str:
 
     By the first name, which is how a typed line asks somebody.
     """
-    first = (name.split() or [""])[0].casefold()
-    return next((n for n in sorted(taken) if first and n.split()[0].casefold() == first), "")
+    first = name.split()[:1]
+    return next((n for n in sorted(taken) if first and [
+        w.casefold() for w in n.split()[:1]] == [first[0].casefold()]), "")
 
 
 def looking(sheets: list[Sheet], names: set[str], *, count: int, level: int,

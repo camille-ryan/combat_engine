@@ -91,6 +91,9 @@ class Plan:
     under: tuple[tuple[str, str], ...] = ()
     #: The letters a danger of the scene is at.
     harms: tuple[str, ...] = ()
+    #: Made up by `floors.py`, and none of it the page's. What the scene places by our
+    #: words for a room, "the middle", is still placed by those.
+    made: bool = False
 
     @property
     def ways(self) -> set[Square]:

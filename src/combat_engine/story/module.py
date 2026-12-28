@@ -5058,4 +5058,6 @@ def load(path: str | Path) -> Module:
         raise ModuleError(path, [f"not valid JSON: {exc}"]) from exc
     if not isinstance(raw, dict):
         raise ModuleError(path, ["the top level must be an object"])
-    return parse(raw, path)
+    from .floors import laid  # it reads scenes, and this makes them
+
+    return laid(parse(raw, path))
