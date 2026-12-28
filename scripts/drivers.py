@@ -9496,7 +9496,7 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
         fight.start()
         while w.turn != me:
             fight.advance()
-        get(lender).body(Cast(world=w, me=me, ref=lender, target=foe, targets=[foe]))
+        must(get(lender), lender).body(Cast(world=w, me=me, ref=lender, target=foe, targets=[foe]))
         place(w, me, (2, 5))
         place(w, foe, at)
         w.need(foe, Health).hp = w.need(foe, Health).max_hp
@@ -9517,7 +9517,7 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
     out.that((told, held, dice) == (len(w.bus.log), len(w.effects.live), len(w.rng.rolls))
              and w.need(me, Position).square == (2, 5),
              "asking where a power could take its user changes nothing in the fight")
-    out.that(step is not None and distance(step.dest, (11, 5)) == 1,
+    out.that(step is not None and distance(must(step.dest, "a square"), (11, 5)) == 1,
              "a teleport that must end beside a foe is weighed as a step to there",
              f"{step}")
     out.that(mind.weighed(w, fight, me, jump).get("reach_gained", 0) > 0
@@ -9552,7 +9552,8 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
     w.need(foe, Health).hp = w.need(foe, Health).max_hp // 2 - 1
     D.forget()
     near = mind.landing(w, fight, me, row(w, fight, me, "p10059:shift"))
-    out.that(near is not None and near.kind == "shift" and distance(near.dest, (5, 5)) == 1,
+    out.that(near is not None and near.kind == "shift"
+             and distance(must(near.dest, "a square"), (5, 5)) == 1,
              "and is weighed as one", f"{near}")
 
     # What does something before it moves is not run on the real board.
@@ -9573,7 +9574,8 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
              f"{how} {far}")
     told, held = len(w.bus.log), len(w.effects.live)
     step = mind.landing(w, fight, me, row(w, fight, me, bonus))
-    out.that(step is not None and bool(step.path) and distance(step.dest, (2, 5)) <= far,
+    out.that(step is not None and bool(step.path)
+             and distance(must(step.dest, "a square"), (2, 5)) <= far,
              "and is weighed as the best step within that", f"{step}")
     out.that((told, held) == (len(w.bus.log), len(w.effects.live)),
              "THE CONTROL: and the bonus isn't given by asking")
@@ -9782,8 +9784,8 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
         return D.DoctrinePolicy().score(w, enc, me, act)
 
     w, enc, me, foe = fight("avenger", [oath, blow], (6, 5))
-    row = get(blow)
-    once = row.hit_chance(w, me, foe)
+    row = must(get(blow), blow)
+    once = must(row.hit_chance(w, me, foe), "a chance to hit")
     plain = T.expected_vs(w, me, blow, foe)
     first = pick(w, enc, me)
     out.that(first.ref == oath and first.targets == (foe,),
@@ -9791,7 +9793,7 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
              f"{first}")
     A.perform(w, enc, me, first)
     T.keep_up(w)
-    twice = row.hit_chance(w, me, foe)
+    twice = must(row.hit_chance(w, me, foe), "a chance to hit")
     out.that(abs(twice - (1 - (1 - once) ** 2)) < 1e-9 and twice > once,
              "and then its chance to hit is that of two rolls", f"{once:.2f}, {twice:.2f}")
     sworn = T.expected_vs(w, me, blow, foe)
@@ -9803,7 +9805,7 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
     # Another enemy beside it, and the oath rolls nothing twice.
     loader.spawn(w, "m75", (5, 6), team=Team.ENEMY)
     D.forget()
-    out.that(abs(row.hit_chance(w, me, foe) - once) < 1e-9
+    out.that(abs(must(row.hit_chance(w, me, foe), "a chance to hit") - once) < 1e-9
              and abs(T.expected_vs(w, me, blow, foe) - plain) < 0.02,
              "with a second enemy beside the avenger it is one roll again",
              f"{row.hit_chance(w, me, foe):.2f}, {T.expected_vs(w, me, blow, foe):.2f}")
@@ -163875,7 +163877,7 @@ def the_hunters_shots(out: Result) -> None:
              "three shots of one use leave one opening", f"{gaps}")
     for ref, at in ((past, (rest[0],)), (volley, (18, 7))):
         w, enc, me, (near, *rest), _ = board((5, 7), (18, 7), (19, 7))
-        get(free).body(Cast(world=w, me=me, ref=free))
+        must(get(free), free).body(Cast(world=w, me=me, ref=free))
         log = shoot(w, enc, me, ref, (rest[0],) if ref == past else at)
         gaps = [e for e in of(log, OpportunityWindow) if e.provoker == me and not e.cancelled]
         hits = [e for e in of(log, AttackDeclared) if e.attacker == near]
@@ -163905,7 +163907,7 @@ def the_hunters_shots(out: Result) -> None:
     def said_and_rolled(ref: str, lay: Any = None, inside: str = "") -> tuple[float, float]:
         w, enc, me, (foe,), _ = board((12, 7))
         if inside:
-            get(inside).body(Cast(world=w, me=me, ref=inside))
+            must(get(inside), inside).body(Cast(world=w, me=me, ref=inside))
         if lay is not None:
             lay(Cast(world=w, me=me, ref="drivers-shot"), foe)
         said = must(must(get(ref), ref).hit_chance(w, me, foe), "a chance")
@@ -163947,7 +163949,7 @@ def the_hunters_shots(out: Result) -> None:
     for inside in ("", stance):
         w, enc, me, (foe,), _ = board((12, 7))
         if inside:
-            get(inside).body(Cast(world=w, me=me, ref=inside))
+            must(get(inside), inside).body(Cast(world=w, me=me, ref=inside))
         worth[inside] = [round(expected_vs(w, me, ref, foe), 3) for ref in ("rba", past)]
     # Within 5 in 100: trying out a row that swings a basic attack counts the extra die
     # of a critical hit twice, which is `expect.py`'s and not these rows'.
@@ -164450,7 +164452,7 @@ def a_price_does_not_depend_on_what_was_priced_before(out: Result) -> None:
              f"{first} then {again}")
     out.that(after == clean, "**and leaves the next row's price alone**",
              f"{clean} then {after}")
-    b, me, foe = D.T._bench(w, hero)
+    b, me, foe = must(D.T._bench(w, hero), "a measuring board")
     D.T._expect(b, me, row, foe)
     D.T.scrub(b, me, foe)
     out.that(not b.need(foe, Conditions).counts, "nobody is left lying on the practice board",
@@ -164777,7 +164779,7 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
 
     def struck(w: Any, me: int, ref: str, edge: bool, n: int = 600) -> float:
         """What it deals on average, really rolled, before any later turn."""
-        b, m, foe = T.board(w, me)
+        b, m, foe = must(T.board(w, me), "a measuring board")
         dealt = 0
         for i in range(n):
             T.scrub(b, m, foe)
@@ -164788,7 +164790,7 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
             h = b.need(foe, Health)
             h.hp = h.max_hp = 10**6
             at = len(b.bus.log)
-            get(ref).body(Cast(world=b, me=m, ref=ref, target=foe, targets=[foe]))
+            must(get(ref), ref).body(Cast(world=b, me=m, ref=ref, target=foe, targets=[foe]))
             dealt += sum(ev.amount for ev in b.bus.log[at:]
                          if isinstance(ev, DamageApplied) and ev.target == foe)
         return dealt / n
@@ -164827,19 +164829,19 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     rogue = next(e for e, k in w.each(Powers) if "cf:rogue-scoundrel-f4" in k.known)
     foe = next(iter(D.foes(w, rogue)))
     shut = T.expected_vs(w, rogue, "mba", foe)
-    chance = get("mba").hit_chance(w, rogue, foe)
+    chance = must(must(get("mba"), "mba").hit_chance(w, rogue, foe), "a chance to hit")
     w.effects.apply(foe, rogue, When.ENCOUNTER, relations=[(Relation.GRANTS_CA_TO, foe, rogue)])
     D.forget()
     wide = T.expected_vs(w, rogue, "mba", foe)
-    now = get("mba").hit_chance(w, rogue, foe)
+    now = must(must(get("mba"), "mba").hit_chance(w, rogue, foe), "a chance to hit")
     out.that(wide > 1.2 * shut * now / chance,
              "**a rogue sees more in an enemy it has the edge on** than the better odds",
              f"{shut:.1f} then {wide:.1f}, odds {chance:.2f} then {now:.2f}")
-    b, m, them = T.board(w, rogue)
+    b, m, them = must(T.board(w, rogue), "a measuring board")
     T.scrub(b, m, them)
     T._pose_the_sort(b, m, them, frozenset({T.OPEN}))
     fair = T.row_damage(w, rogue, "mba", sort=frozenset({T.OPEN})) * now / (
-        get("mba").hit_chance(b, m, them) or 1.0)
+        must(get("mba"), "mba").hit_chance(b, m, them) or 1.0)
     out.that(abs(wide - fair) < 0.01, "and the better odds are counted once, not twice",
              f"{wide:.2f}, should be {fair:.2f}")
 
@@ -164851,7 +164853,7 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
         known.append("f1677")
     Encounter(w).start()
     D.forget()
-    b, m, them = T.board(w, cleric)
+    b, m, them = must(T.board(w, cleric), "a measuring board")
     T.scrub(b, m, them)
     ears = lambda: {e.label for e in b.effects.of(m) if T._listens(e)}  # noqa: E731
     had = ears()
@@ -164876,7 +164878,7 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     for e in [e for e in w.effects.of(cleric) if T._listens(e)]:
         w.effects.end(e, "used")
     D.forget()
-    b, m, them = T.board(w, cleric)
+    b, m, them = must(T.board(w, cleric), "a measuring board")
     T.scrub(b, m, them)
     out.that(not ears(), "**but not one already used up in the fight itself**", f"{ears()}")
 
@@ -170744,7 +170746,7 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     known.known = [ref for ref in known.known if ref != "p13213"]
 
     def odds(ref: str) -> float:
-        return get(ref).hit_chance(world, me, foe)
+        return must(must(get(ref), ref).hit_chance(world, me, foe), "a chance to hit")
 
     def off(ref: str, left: int) -> float:
         world.need(foe, Health).hp = left
@@ -170777,7 +170779,7 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     out.that(all(off(ref, full) == min(T.expected_vs(world, me, ref, foe), full)
                  for ref in (one, two, half)) and full > 40,
              "THE CONTROL: on an enemy at full health nothing changes", f"{full}")
-    made = T._bench(world, me)
+    made = must(T._bench(world, me), "a measuring board")
     missed: list[Any] = []
     T._afresh(*made)
     expected(made[0], made[1], half, made[2], paths=missed)
@@ -170848,7 +170850,7 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
         enc.advance()
 
     def shots(ref: str) -> list[Any]:
-        p = get(ref)
+        p = must(get(ref), ref)
         world.need(me, Budget).standard = 1
         return [a for a in legal(world, enc, me) if a.kind == "power" and a.ref == ref
                 and foe in a.targets and p.reach_of(a.branch).kind == "ranged"]
@@ -170866,8 +170868,9 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
         world.need(me, Budget).standard = 1
         world.rng = Rng(3)
         perform(world, enc, me, a)
-    p = get("rba")
-    odds = [p.hit_chance(world, me, foe, weapon=w) for w in (bow.ref, knife.ref)]
+    p = must(get("rba"), "rba")
+    odds = [must(p.hit_chance(world, me, foe, weapon=w), "a chance to hit")
+            for w in (bow.ref, knife.ref)]
     # Two of enhancement and one of proficiency. Whatever the class adds to a dagger is
     # on top, so at least three.
     out.that(len(rolled) == 2 and rolled[1].bonus - rolled[0].bonus >= 3,
@@ -170931,7 +170934,7 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     sword = replace(chargen.SHORTSWORD, damage="1d10")
     gear.weapons.append(sword)
     gear.stowed = {knife.ref}
-    blast = get("p1481")
+    blast = must(get("p1481"), "p1481")
     out.that(arms_for(world, me, blast) == (bow.ref,),
              "**a blast that asks for a crossbow is not made with the sword beside it**",
              f"{arms_for(world, me, blast)}")
@@ -170978,7 +170981,7 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     world.need(me, Budget).standard = 1
     lone = slot(1, "")
     out.that(mind.weighed(world, enc, me, lone).get("hit_chance")
-             == get("p971").hit_chance(world, me, foe, 1),
+             == must(get("p971"), "p971").hit_chance(world, me, foe, 1),
              "**one that can only be thrown is still a throw to the AI** (#2162)")
     place(world, foe, (6, 5))
     out.that([bool(mind.weighed(world, enc, me, slot(half, "")).get("provokes_now"))
