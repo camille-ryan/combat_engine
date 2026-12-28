@@ -187704,6 +187704,86 @@ def a_foe_starts_on_its_mount(out: Result) -> None:
              f"{[refused(b)[:50] for b in bad]}")
 
 
+def a_scene_says_which_foe_opens_doors(out: Result) -> None:
+    """`opens_doors` on a line of foes, for one there from the start and one who comes later,
+    asked of the menu each is given beside a shut door. #2309."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Position
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+    from combat_engine.story.quits import Part
+
+    ROWS = ["############", "#pp...+B...#", "#pp...#..C.#", "#pp...#....#", "############"]
+
+    def raw(beast: dict, man: dict, at: int = 1) -> dict:
+        return {"id": "probeD", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.", "xp": 2000,
+            "foes": [{"count": 1, "name": "zz hound", "role": "brute", "level": 3,
+                      "words": ["beast"], "at": at, **beast},
+                     {"count": 1, "name": "zz guard", "role": "soldier", "level": 3,
+                      "words": ["humanoid"], **man}],
+            "map": {"rows": ROWS, "key": {"B": "zz hound", "C": "zz guard"}}}]}
+
+    def refused(said: dict) -> bool:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return "opens_doors is" in str(exc)
+        return False
+
+    class Stop(Exception):
+        pass
+
+    def opens(said: dict) -> dict[str, bool]:
+        """Whether each foe's menu has the door on it, by name, on its first turn there."""
+        got: dict[str, bool] = {}
+        was = Encounter.advance
+
+        def turn(self: Any, *a: Any, **k: Any) -> Any:
+            back = was(self, *a, **k)
+            w, who = self.world, self.world.turn
+            side = w.get(who, Side) if who is not None else None
+            if side is None or side.team is not Team.ENEMY or w.get(who, Position) is None:
+                return back
+            name = w.need(who, Part).name
+            if name not in got:
+                w.grid.lift(who)
+                w.need(who, Position).square = (7, 1)
+                got[name] = any(one.kind == "door" for one in legal(w, self, who))
+            if len(got) == 2:
+                raise Stop
+            return back
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        Encounter.advance = turn
+        try:
+            run.step(run.begin(book, seed=1), book, record=False)
+        except Stop:
+            pass
+        finally:
+            Encounter.advance = was
+        return got
+
+    kind = opens(raw({}, {}))
+    out.that(kind == {"zz hound": False, "zz guard": True},
+             "where the page says nothing an animal can't, and a person can", str(kind))
+    turned = opens(raw({"opens_doors": True}, {"opens_doors": False}))
+    out.that(turned == {"zz hound": True, "zz guard": False},
+             "and where it does, the page wins, both ways", str(turned))
+    late = opens(raw({"opens_doors": True}, {}, at=2))
+    out.that(late == {"zz hound": True, "zz guard": True},
+             "for one who comes in later too", str(late))
+    helper = raw({}, {})
+    helper["scenes"][0]["allies"] = [{"count": 1, "name": "zz friend", "level": 3,
+                                      "role": "soldier", "opens_doors": True}]
+    out.that(refused(raw({"opens_doors": "yes"}, {})) and refused(helper)
+             and not refused(raw({"opens_doors": True}, {})),
+             "it is true or false, and for a foe")
+
+
 def a_foe_can_be_on_nobodys_side(out: Result) -> None:
     """`apart`: it fights the party's other foes too, and the fight waits for it. #2393."""
     import copy
@@ -229133,6 +229213,10 @@ DRIVERS = {
     "foe_apart": (
         a_foe_can_be_on_nobodys_side,
         "a foe can be on nobody's side, and the fight waits for it (#2393)",
+    ),
+    "foe_and_doors": (
+        a_scene_says_which_foe_opens_doors,
+        "a scene can say that an animal opens doors, or that somebody doesn't (#2309)",
     ),
     "floor_opens": (
         floor_that_opens_in_a_fight,
