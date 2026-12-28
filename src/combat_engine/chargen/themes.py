@@ -192,7 +192,7 @@ LEANS: dict[str, tuple[str, ...]] = {
 IDLE: dict[str, str] = {
     "x7_850": "needs an animal minion, which the theme does not hand over here",
     "x7_854": "waits on a monster knowledge check, which a story never asks for",
-    "x7_866": "reads a language, which no fight and no check asks for",
+    "x7_866": "reads a language, which few scenes ask for",
     "x7_920": "helps while riding, and with a weapon the hero is not dealt",
     "x7_940": "helps while riding, and with a weapon the hero is not dealt",
     "x7_986": "rerolls one skill, and adventures seldom ask for it",

@@ -5,6 +5,8 @@
  * on what the player says, and loads itself again once a new server answers.
  */
 
+import "./feedback.js";
+
 const PAGE = crypto.randomUUID();
 const HEADERS = { "x-combat-engine": "page", "x-page": PAGE };
 const KEPT = "dnd4e.kept";

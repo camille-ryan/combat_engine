@@ -10,6 +10,7 @@
 //   POST /api/story/{id}/rest      stop between two scenes, for a while or a night
 //   POST /api/story/{id}/raise     ask again about one of the dead
 //   POST /api/story/{id}/cure      have a hero cured of a disease
+//   POST /api/story/{id}/read      have a ritual read what nobody can
 //   POST /api/story/{id}/say       the line the person typed
 //   POST /api/story/{id}/hero      a hero the story waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
@@ -22,6 +23,7 @@
 
 import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { paintMini, recipeFor } from "./minis.js";
+import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
 
 const POLL_MS = 700;
@@ -44,6 +46,12 @@ const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted", fights: "dnd4e.
 
 /** What each choice at the inn is called on its button. A person's says who they are. */
 const INN = {
+  yes: "Yes, that is who I mean",
+  again: "Describe them again",
+  name: "Another name",
+  people: "Another ancestry",
+  class: "Another class",
+  nobody: "Nobody after all",
   friend: "Bring a friend you describe",
   make: "Make another hero",
   "set out": "Set out",
@@ -98,8 +106,10 @@ function heroSays(hero) {
   ].join(", ");
 }
 
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
 /** One hero: a name, a bar, the numbers in words, and between scenes what they wear. */
-function heroChip(hero, gear) {
+function heroChip(hero, gear, leave) {
   const whole = unhurt(hero);
   const chip = document.createElement("div");
   chip.className = `hero${hero.dead ? " hero-dead" : ""}`;
@@ -113,8 +123,21 @@ function heroChip(hero, gear) {
   bar.append(full);
   const says = document.createElement("span");
   says.className = "hero-says";
-  says.textContent = heroSays(hero);
+  // At the inn who they are matters, and nobody is hurt yet.
+  says.textContent = leave ? capital(leave.who) : heroSays(hero);
   chip.append(name, bar, says);
+  if (leave) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "hero-gear hero-leave";
+    b.textContent = "Send away";
+    b.setAttribute("aria-label", `Send away: ${hero.name}`);
+    b.addEventListener("click", () => {
+      for (const each of document.querySelectorAll(".hero-leave, .choice-button")) each.disabled = true;
+      leave.act();
+    });
+    chip.append(b);
+  }
   if (gear) {
     const b = document.createElement("button");
     b.type = "button";
@@ -224,13 +247,20 @@ function drawChoices(asked) {
   $("choices").replaceChildren(...(hero
     ? [button("Make a hero", `Level ${asked.options[0].level}.`, page)]
     : asked.options.map((o, i) => {
+      // Those already coming are sent away from beside their own name. #2344.
+      if (o.ref.startsWith("leave ")) return null;
+      // One of a long list says itself, and its ref means nothing to a player.
+      if (o.key === "people" || o.key === "class") {
+        return button(o.ref === "none" ? "None of these" : capital(o.text), "", () => answer({ pick: i }));
+      }
+      if (o.key === "friend") return button(INN[o.ref], "", () => answer({ pick: i }), o.mini);
       const person = o.ref.startsWith("ask ") && o.ref.slice(4);
       // "NAME, a such-and-such: what they do". The name is on the button already.
       const about = o.text.replace(`${person}, `, "");
       return button(person ? `Ask ${person} to join you` : INN[o.ref] || o.ref,
         person ? about[0].toUpperCase() + about.slice(1) : o.ref === "set out" ? o.text[0].toUpperCase() + o.text.slice(1) : "",
         () => answer({ pick: i }), o.mini);
-    })));
+    }).filter(Boolean)));
 }
 
 function tryName(o, several) {
@@ -312,6 +342,16 @@ function cureSays(o) {
   return `${pays} It ${risk}.${o.hurt ? " Rest first: the less hurt, the safer." : ""}`;
 }
 
+/** "the bowl, the lid and the axe" */
+const all = (words) => [words.slice(0, -1).join(", "), words.at(-1)].filter(Boolean).join(" and ");
+
+/** Who reads what nobody can, and what it costs. #1761. */
+function readSays(o) {
+  if (o.missing) return o.missing;
+  const how = `${o.by} works a ritual${o.scroll ? " from a scroll, which is used up" : ""}, and can read it until the next night.`;
+  return o.price ? `${how} It costs ${o.price} gold of the party's ${o.purse.toLocaleString("en")}.` : `${how} It costs nothing today.`;
+}
+
 /** The ways to pay whoever sells answers: gold, or a healing surge of one of the heroes. #2029. */
 function answerWays({ who, gp, purse, left, missing, heroes }) {
   const more = `${who[0].toUpperCase()}${who.slice(1)} has ${left} more ${left === 1 ? "answer" : "answers"} to sell, until you move on.`;
@@ -326,11 +366,11 @@ function answerWays({ who, gp, purse, left, missing, heroes }) {
 }
 
 /** The two rests, between scenes. What one gives, or what stops it, is beside it. After them, any
- * of the dead who were left and can still be brought back, what the living can be cured of, and
- * whoever sells answers. */
-function drawRests(rests, raisable, ill, selling) {
+ * of the dead who were left and can still be brought back, what the living can be cured of, what
+ * nobody could read, and whoever sells answers. */
+function drawRests(rests, raisable, ill, unread, selling) {
   $("rests").hidden = !rests;
-  const now = JSON.stringify([rests, raisable, ill, selling]);
+  const now = JSON.stringify([rests, raisable, ill, unread, selling]);
   if (now === state.rests) return;
   state.rests = now;
   $("rests").replaceChildren(...(rests || []).flatMap(({ night, why }) => {
@@ -372,6 +412,20 @@ function drawRests(rests, raisable, ill, selling) {
     const says = document.createElement("span");
     says.className = o.missing ? "rest-why" : o.kills ? "rest-risk" : "rest-gives";
     says.textContent = cureSays(o);
+    return [b, says];
+  }), ...unread.flatMap((o) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `Read the ${o.language.replace(/\b[a-z]/g, (c) => c.toUpperCase())} on ${all(o.about)}`;
+    b.disabled = Boolean(o.missing);
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      state.rests = "";
+      await go("read", { language: o.language });
+    });
+    const says = document.createElement("span");
+    says.className = o.missing ? "rest-why" : "rest-gives";
+    says.textContent = readSays(o);
     return [b, says];
   }), ...(selling ? answerWays(selling) : []).flatMap(({ label, slot, missing, says }) => {
     const b = document.createElement("button");
@@ -421,11 +475,14 @@ function draw(st) {
   $("scene-line").textContent = st.dressing ? ""
     : (st.scene_name || "").replace(/^(encounter|session)\s[\w-]+:\s*/i, "");
   // Drawn only when it changes: a poll must not swap a button under a click.
-  const party = JSON.stringify([st.id, st.dressing, st.heroes]);
+  // Who can still be sent away: "send away NAME, a such-and-such". #2344.
+  const leaves = new Map((st.asking?.options || []).flatMap((o, i) => (o.ref?.startsWith("leave ")
+    ? [[Number(o.ref.slice(6)), { who: o.text.slice(o.text.lastIndexOf(", ") + 2), act: () => answer({ pick: i }) }]] : [])));
+  const party = JSON.stringify([st.id, st.dressing, st.heroes, [...leaves].map(([slot, l]) => [slot, l.who])]);
   if (party !== state.party) {
     state.party = party;
     $("party-line").replaceChildren(...(st.heroes || []).map((hero, slot) =>
-      heroChip(hero, st.dressing && !hero.dead && (() => openGear(st.id, slot)))));
+      heroChip(hero, st.dressing && !hero.dead && (() => openGear(st.id, slot)), leaves.get(slot))));
   }
   addLines(st.lines || []);
 
@@ -437,7 +494,7 @@ function draw(st) {
   state.few = st.heroes.filter((h) => h.yours && !h.dead).length === 1;
   drawChoices(st.asking);
   drawFinds(st.finds || []);
-  drawRests(st.rests, st.raisable || [], st.ill || [], st.selling);
+  drawRests(st.rests, st.raisable || [], st.ill || [], st.unread || [], st.selling);
   drawShop(st.shop || "", st.shopper || 0, st.for_sale || 0);
   const held = st.held || [];
   $("held").hidden = !held.length;
@@ -453,6 +510,9 @@ function draw(st) {
   // A puzzle is kept in sight: guesses and hints push it up the page. #2207.
   const puzzle = typing && st.asking.kind === "puzzle";
   const fresh = puzzle && (st.lines || []).at(-1)?.text.trim() === st.asking.prompt.trim();
+  // A riddle and the inn want the words. Only in a scene is there anything to do.
+  $("how").hidden = !typing || st.asking.kind !== "say";
+  if ($("how").hidden) showHeard({ speech: "", doing: "" });
   $("speech").placeholder = puzzle ? "say it in your own words" : "say something, or describe what you do";
   $("asking-prompt").textContent = puzzle ? (fresh ? "What is your answer?" : st.asking.prompt)
     : asking && st.asking.kind === "tell" ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
@@ -493,7 +553,8 @@ function draw(st) {
   const busy = st.working;
   $("waiting").hidden = !(st.phase ? thinking : busy);
   $("waiting").textContent = thinking ? "thinking\u2026" : "working\u2026";
-  if (typing) $("speech").focus();
+  // Whoever is on a button beside the box stays there.
+  if (typing && !$("asking").contains(document.activeElement)) $("speech").focus();
 }
 
 // -- talking to the server -------------------------------------------------
@@ -662,12 +723,52 @@ async function rest(night) {
   await go("rest", { night });
 }
 
+/** What the player says their line is, `say` or `do`. Empty is for the server to read. #2352. */
+let how = "";
+let reading = 0;
+
+/** How the line in the box would be taken: both halves, where it is some of each. */
+function showHeard({ speech, doing }) {
+  $("how-say").setAttribute("aria-pressed", String(Boolean(speech)));
+  $("how-do").setAttribute("aria-pressed", String(Boolean(doing)));
+  $("heard").hidden = !speech && !doing;
+  $("heard").textContent = [speech && `You say: \u201c${speech}\u201d`, doing && `You do: ${doing}`].filter(Boolean).join("   ");
+}
+
+async function hear() {
+  const line = $("speech").value;
+  const mine = ++reading;
+  if (!line.trim()) how = "";
+  if (!line.trim() || $("how").hidden) return showHeard({ speech: "", doing: "" });
+  const got = await call("/api/heard", { line, how }).catch(() => null);
+  // Typed on since, or sent. If the game did not answer, it reads the line when it is sent.
+  if (got && mine === reading) showHeard(got);
+}
+
+let pause = null;
+function typed() {
+  clearTimeout(pause);
+  pause = setTimeout(hear, $("speech").value.trim() ? 150 : 0);
+}
+
+/** Say or Do, by hand. The same one again leaves it to the server. */
+function take(as) {
+  how = how === as ? "" : as;
+  $("speech").focus();
+  hear();
+}
+
 async function send() {
-  const said = $("speech").value.trim();
-  if (!said || !state.id) return;
+  const [line, as] = [$("speech").value.trim(), how];
+  if (!line || !state.id) return;
   $("speech").value = "";
   $("asking").hidden = true;
-  if (!await answer({ speech: said, doing: "" })) $("speech").value ||= said;
+  typed();
+  if (!await answer({ line, how: as }) && !$("speech").value) {
+    $("speech").value = line;
+    how = as;
+    typed();
+  }
 }
 
 /** Answer with a button. What is in the box stays there, for the next turn. */
@@ -693,6 +794,9 @@ $("listen").addEventListener("click", () => { press({ speech: "", doing: "" }); 
 $("give-up").addEventListener("click", () => { press({ speech: "we give up", doing: "" }); });
 $("advance").addEventListener("click", () => { advance(); });
 $("play-on").addEventListener("click", () => { playOn(); });
+$("how-say").addEventListener("click", () => take("say"));
+$("how-do").addEventListener("click", () => take("do"));
+$("speech").addEventListener("input", typed);
 $("speech").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter") send();
 });
@@ -700,6 +804,7 @@ $("speech").addEventListener("keydown", (ev) => {
 loadSettings();
 // Nothing is playing until somebody starts one: a module is the user's own
 // file and the server should not open one on a page load.
+onFeedback(() => ({ story: state.id, lines: state.shown, asked: state.choices, playing: state.playing, fight: state.fight }));
 onRestart({
   loses: () => (state.playing
     ? `You are in the middle of a ${state.fight ? "fight" : "scene"}. It would start over; everything before it is kept.` : ""),

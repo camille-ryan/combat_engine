@@ -61,6 +61,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     DAILY,
@@ -967,25 +968,15 @@ def i473p1(c: Cast) -> None:
        reach=AreaBurst(1, 10), target=EACH_CREATURE,
        attack=Attack(vs=FORT, printed=6))
 def i687p1(c: Cast) -> None:
-    """"The target treats all nonadjacent creatures as having concealment"
-    is concealment pointed the wrong way, and what concealment *does* is a
-    -2 on whoever is swinging at it. Aimed back at the target and gated on
-    the reach, that is the printed sentence and not an approximation of
-    it: the attack context carries `target`, so "nonadjacent" is asked of
-    the board at the moment of the swing.
-
-    "Creatures that do not rely on sight are immune" is written now:
-    `c.has_sense` asks the target whether it sees without eyes, and such a
-    creature takes nothing from a cloud of dust."""
+    """"Creatures that do not rely on sight are immune" is `c.has_sense`, asked of the
+    target: one that sees without eyes takes nothing from a cloud of dust."""
     if not c.strike():
         return
     victim = c.target
     if c.has_sense("blindsight", on=victim) or c.has_sense("tremorsense", on=victim):
         return
-    c.penalty(
-        "attack", 2, on=victim, until=When.EONT,
-        when=lambda ctx: not c.adjacent_to(victim, ctx["target"]),
-    )
+    if victim is not None:
+        sees_badly(c, victim, beyond=1)
 
 
 @power("i715p1", level=3, cls=ITEM, usage=DAILY, action=STANDARD,

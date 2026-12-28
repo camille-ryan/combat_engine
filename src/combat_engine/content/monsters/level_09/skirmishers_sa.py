@@ -128,6 +128,7 @@ from combat_engine.engine.events import (
     MoveStart,
     SavingThrow,
     SkillCheck,
+    SurgeSpent,
     TurnEnd,
     TurnStart,
 )
@@ -2452,14 +2453,20 @@ def m5819a3(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
 )
 def m5869a0(c: Cast) -> None:
-    """"Can't spend healing surges in the aura" reads as `c.no_healing`,
-    which refuses healing outright rather than only surge-spending -- wider
-    than the card, and the closest thing that exists. Reapplied each time
-    the toll catches somebody standing in the aura at the end of their
-    turn, rather than laid once for the whole fight, since membership
-    changes every time somebody moves."""
+    """The refusal is asked when a surge is spent, of whoever stands in the aura then,
+    as `m5870a0` and `m5877a0` print it. It was `c.no_healing` laid as a turn ended, which
+    refused all healing, wherever its victim went, and only once the first turn was over."""
     me = c.me
     c.aura(1, until=When.ENCOUNTER, label=c.ref)
+
+    def barred(ev: SurgeSpent) -> None:
+        if ev.actor in c.enemies() and c.in_my_aura(ev.actor, label=c.ref):
+            ev.cancel("inside the aura")
+
+    c.watch(
+        SurgeSpent, barred, until=When.ENCOUNTER, on=me,
+        window=Window.BEFORE, label=f"{c.ref} no surges",
+    )
 
     def toll(ev: TurnEnd) -> None:
         if ev.actor == me or not c.in_my_aura(ev.actor, label=c.ref):
@@ -2468,7 +2475,6 @@ def m5869a0(c: Cast) -> None:
             return
         c.flat(5, dtype=DamageType.NECROTIC, on=ev.actor)
         c.temp_hp(5, on=me)
-        c.no_healing(on=ev.actor, until=When.EOT)
 
     c.watch(TurnEnd, toll, until=When.ENCOUNTER, on=me, label=f"{c.ref} toll")
 

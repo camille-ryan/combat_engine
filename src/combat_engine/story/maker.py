@@ -58,7 +58,7 @@ from random import Random
 
 from combat_engine import chargen
 from combat_engine.chargen import choices as ranking
-from combat_engine.chargen import themes
+from combat_engine.chargen import languages, themes
 from combat_engine.engine.query import conjurable_weapons
 from combat_engine.engine.skills import SKILLS
 
@@ -264,6 +264,41 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
             if own:
                 records.add(f"option:{leg}:{own}")
     return up, records, leg
+
+
+def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
+                  theme: str, level: int, have: Iterable[str] | None = None) -> list[str]:
+    """The languages a page leaves to the player. The usual ones are the dealer's. #2176.
+
+    At a new level `have` is what was picked before, and only what is new is asked: a
+    hero from before there were languages keeps their ancestry's usual ones.
+    """
+    dealt = languages.deal(key, race, feats, theme, level) if have is None else []
+    known, slots = languages.given(race, feats, theme, level)
+    out, left = [], list(have or ())
+    for slot in slots:
+        offer = languages.offers(slot, known)
+        # With every language known there is nothing to ask, and an old pick stays.
+        if mine := next((p for p in left if p.partition(":")[0] == slot[0]
+                         and (not offer or p.partition(":")[2] in offer)), ""):
+            left.remove(mine)
+            known.append(mine.partition(":")[2])
+            out.append(mine)
+            continue
+        if not offer:
+            continue
+        if have is not None and slot[0] == "born":
+            known.append(offer[0])
+            continue
+        options = [Option(ref=w) for w in offer]
+        usual = next((d.partition(":")[2] for d in dealt
+                      if d.startswith(f"{slot[0]}:") and d.partition(":")[2] in offer), "")
+        took = options[answer(Question(
+            key="language", kind=slot[0], prompt="Which other language do you speak?",
+            options=options, default=_index_of(options, usual)))].ref
+        known.append(took)
+        out.append(f"{slot[0]}:{took}")
+    return out
 
 
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
@@ -846,6 +881,7 @@ def interview(
         background=history, theme=theme, worships=god,
         race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
         scores=chose, arms=arms, race_up=race_up, xp=xp.at(level),
+        languages=ask_languages(answer, f"{seed}:{cls}", race, taken, theme, level),
     )
 
 
@@ -999,4 +1035,6 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
         records.add(f"option:{ref}:{took}")
     records |= drawn(records)
     up = train(chargen.replace(up, choices_pinned=tuple(records)), answer, seed=seed)
-    return chargen.replace(up, choices_pinned=tuple(sorted(up.choices_pinned)))
+    return chargen.replace(
+        up, choices_pinned=tuple(sorted(up.choices_pinned)), languages=tuple(ask_languages(
+            answer, "", up.race, up.feats, up.theme, up.level, sheet.languages)))

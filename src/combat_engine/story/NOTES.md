@@ -3686,3 +3686,85 @@ The dead used to be dropped with their sheet. They wait now, for as long as the
 card allows, because Camille ruled on #2198 that a story goes on if somebody
 living has the ritual and the money. What the dead carried counts: the party has
 the body.
+
+## People answer on a form (#2354, #2364, #2363)
+
+The DM used to write one paragraph about everybody. A 7B gave lines to the wrong
+people, let a man arrive three times and had him deny what he wants. Asking it not
+to had been tried for months. Now it fills in who, what they do and what they say;
+only somebody who is there can be named, and code reads each line before the player
+does. `whosays.py` holds the form and the checks.
+
+**One job a call.** Handed their notes with the rest, people told none of them. With
+a box of its own for the news, the same model wrote about something else. A call that
+does nothing but say one note aloud works, so the answer and the news are two calls.
+
+**No example in the prompt.** "Pours a cup of water" was there as one, and everybody
+poured water.
+
+**The place is told every time.** It went once, so that an offer in the text was not
+made again (#936), and then a party outside a town wall spent three replies in a room
+with a staircase. What stops an offer being repeated now is the check on the line.
+
+**Parts of a place are a list of words** (`_PARTS`), one line for each kind. A reply
+may have a door only if the scene, its ways through or the talk has one. What is said
+of other things too ("steps forward") is left out, because each refusal costs a call.
+
+**A companion in a challenge is given a skill, not asked for one.** Their words were
+matched to a skill by the model, which put them all on stealth, used up or not. Now
+`challenge.way` picks what still counts, first what nobody has tried, and they are
+told it before they speak. The best at a skill tries it at any odds: held to even
+odds, nobody touched a hard one and a talk ran sixty exchanges.
+
+**A line is looked at before it costs a turn (#2365).** A player spent three of six
+exchanges on a skill that had nothing left to give. Now a typed line is matched the
+moment it comes. If its skill is used up, they are told and asked again, and nobody
+rolls. A skill the page does not list is let once for each hero, at the hard number,
+which is the printed rule. Only by name: a skill described in other words is still talk,
+because a small model asked "which skill is this?" always finds one, and a miss costs.
+
+## You see a place, and then somebody says who they are (#2353)
+
+An import had put both into one text: a light in a tower, and in the next paragraph all
+that its owner had to say. Nobody arrived and nobody gave a name. The loader now cuts
+`sets` where somebody there starts to tell, so it holds for any import and nothing is
+mended by hand. Two of the 23 scenes with people in them, in six adventures, had it.
+
+**What is cut is owed.** It becomes that person's to tell, one thing an exchange, and
+what never came up is said as they part. Later scenes count on the party having heard it.
+
+**A name is given by code.** The model was told who had never met whom, and did not say
+so. Left out: whoever the scene's own text names, "the guard", and anybody whose `hides`
+is about who they are. A story saved before `Campaign.met` counts everybody as known.
+
+## Whoever is asked is who rolls (#2373)
+
+The check went to the one who typed, so "can one of you work out the pattern?" was the
+player's own roll with the others helping. `heard.asked_of` reads who a line asks, by name,
+class or ancestry; with several asked or nobody named it is whoever is best at it.
+
+**By rule, because the small model was worse.** On three lists it was asked who should
+roll: 41 of 70, 37 of 60, 52 of 80, against 70, 54 and 60 for the rule as it then was. Its
+mistakes took the player's own tries away from them, and asking it only where the rule
+found nobody was no better than the rule alone.
+
+**A line it can't read stays the player's.** On 100 lines nobody had looked at, 84 were
+right and 13 of the 16 misses were that. Known gaps: two orders to two people in one line
+(the first one counts), "up you go", a nickname, "while I keep him busy".
+
+## A reply shows the deed (#2377)
+
+A line that matched a way reached the DM as that way's words: swimming a canal and lifting
+the party into the rafters were both "sprint away, get over the wall, across the gap". The
+prompt also forbade writing what the party does. Of 40 typed deeds about 7 were shown and 6
+got no reply at all.
+
+**The player's own words are handed over**, without the skill they are put down to, and
+the first sentence shows the deed. All 40 got a reply and 38 showed the deed, read by eye.
+With companions acting in the same exchange it was 27 of 31, with 2 empty.
+
+**What had made replies empty was mostly our own prompt.** How the tally stands was handed
+over with "never to print" and was read out ("the way through is closer"), which then
+refused the reply. It is not handed over any more. The check for the player's words said
+back now allows a deed shown in some of them, and of a reply refused twice the sentences
+with nothing wrong in them are kept.

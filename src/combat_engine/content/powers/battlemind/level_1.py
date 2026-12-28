@@ -510,7 +510,7 @@ def p13030(c: Cast) -> None:
 
         def aspect(use: Cast) -> None:
             def slow(ev: TurnStart) -> None:
-                if ev.actor in use.enemies and use.adjacent_to(
+                if ev.actor in use.enemies() and use.adjacent_to(
                     use.me, ev.actor,
                 ):
                     use.slowed(on=ev.actor, until=When.EOT)

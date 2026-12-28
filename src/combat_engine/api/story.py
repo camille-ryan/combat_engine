@@ -58,6 +58,8 @@ from combat_engine.story import (
     _one_use,
     away,
     fielded,
+    gloss,
+    heard,
     llm,
     maker,
     raising,
@@ -77,6 +79,7 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
+from . import hero_names
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
@@ -326,7 +329,10 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
     campaign, sheets = story.campaign, story.campaign.party.sheets
 
     def answer(question: maker.Question) -> int:
-        shown = [{"ref": o.ref, "text": _unnamed(o.why),
+        # A list of peoples with their names off would be fifty of the same line.
+        bare = question.key == "people" and not names_enabled()
+        shown = [{"ref": o.ref, "text": o.ref if bare else _unnamed(o.why),
+                  "key": question.key,
                   "mini": face(o.sheet).model_dump() if o.sheet is not None else None}
                  for o in question.options]
         keep(story)
@@ -358,7 +364,8 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         campaign, story.module.party_size, answer=answer, tell=tell, make=make,
         say=say,
         ask=personality if roles else None,
-        role=roles["match"] if roles else None)
+        role=roles["match"] if roles else None,
+        names_for=lambda race, taken: hero_names.names_for(race, taken, campaign.seed))
     # Nobody at all is a player who backed out of making the first hero.
     story.gathering, story.told = not sheets, 0
     keep(story)
@@ -380,6 +387,29 @@ def _playing(campaign: Campaign) -> bool:
     """Whether a player still has a living hero in it."""
     return any(who == "human" and not sheet.down for who, sheet in
                zip(campaign.control, campaign.party.sheets, strict=False))
+
+
+def unread(story: Story) -> list[dict[str, Any]]:
+    """Each language something the party found is in and nobody reads: what is written in
+    it, who can work the ritual that reads it, for how much, or why not. #1761."""
+    if rests(story) is None:
+        return []
+    return [{k: o[k] for k in ("language", "about", "by", "scroll", "price", "purse", "missing")}
+            for o in gloss.offers(story.campaign, story.module)]
+
+
+def read(story: Story, language: str) -> None:
+    """The player has the ritual worked. Where it can't be done `gloss.cast` says why, and
+    changes nothing."""
+    if not any(o["language"] == language for o in unread(story)):
+        raise ValueError("There is nothing to read in that language now.")
+
+    def body() -> None:
+        _off_the_road(story, lambda: gloss.cast(story.campaign, story.module, language),
+                      _playing(story.campaign))
+        _between(story)
+
+    story.gate.run(body)
 
 
 def _off_the_road(story: Story, happens: Callable[[], list[Any]], mine: bool) -> None:
@@ -882,7 +912,19 @@ _FOUND = "A fight can't use it."
 #: What a ritual's scroll is for. It is no item, so it has no lines of its own.
 _SCROLLS = {raising.RITUAL: "It brings one dead hero back to life, between scenes.",
             cure_mod.RITUAL: "It cures one hero of one disease, between scenes. "
-                             "The cure can kill whoever is badly hurt."}
+                             "The cure can kill whoever is badly hurt.",
+            gloss.RITUAL: "It lets one hero read any one language until the next night, "
+                          "between scenes."}
+#: The same ritual in a book, for who can learn it. It is never in the pack. #1761.
+_BOOK = ("A book with a ritual. {} After that they can read any one language for a day, "
+         "between scenes, as often as they like.")
+
+
+def _ritual_book(sheet: Any, nights: int) -> str:
+    """What this hero gets for the price of the scroll that reads, or `""` for the scroll."""
+    if not gloss.masters(sheet) or gloss.knows(sheet, nights) or gloss.RITUAL in sheet.rituals:
+        return ""
+    return _BOOK.format("This hero can learn it, which takes a night.")
 
 
 def _plain_gear(sheet: Any) -> dict[str, str]:
@@ -924,6 +966,11 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
                    ref, "" if ref in once or ref in sheet.consumables else _FOUND)}
               for ref in sorted({*sheet.consumables, *sheet.carried} - worn)
               if (count := sheet.consumables.get(ref, 0) + sheet.carried.get(ref, 0)) > 0]
+    if gloss.RITUAL in sheet.rituals:
+        others.append({"ref": gloss.RITUAL, "count": 1, **_told(gloss.RITUAL, 0), "does": [],
+                       "why_not": _BOOK.format(
+                           "Learned." if gloss.knows(sheet, story.campaign.rests)
+                           else "It takes a night to learn.")})
     who = story.campaign.persona(slot).name
     plain = _plain_gear(story.campaign.party.sheets[slot])
     return {
@@ -1003,6 +1050,10 @@ def shop_page(story: Story, slot: int) -> dict[str, Any]:
             "helps": "" if gain < 1 else "Better than what is worn now" if place in worn
                      else "Nothing magic is worn there now",
             **_told(ref, plus, level)})
+        if ref == gloss.RITUAL and (book := _ritual_book(sheet, campaign.rests)):
+            stock[-1]["does"] = [book]
+        elif ref == gloss.RITUAL and gloss.masters(sheet):
+            stock[-1]["helps"] = "This hero has the ritual already"
     # What beats something worn goes before what fills an empty place.
     stock.sort(key=lambda i: (bool(i["why_not"]), not i["better"],
                               i["helps"].startswith("Nothing"), i["level"], i["name"]))
@@ -1274,6 +1325,18 @@ def play_on(story: Story, module_path: str) -> None:
     keep(story)
 
 
+def heard_as(line: str, how: str) -> tuple[str, str]:
+    """A typed line as what is said and what is done. The player's word on which it is
+    settles it. #2352."""
+    if how:
+        whole = line.strip()
+        if how == "say":
+            return whole.strip("\"\u201c\u201d").strip(), ""
+        return "", whole.strip("*").strip()
+    got = heard.read_line(line)
+    return got.speech, got.doing
+
+
 def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
     """Hand the worker the line the person typed, or which choice they made."""
     question = story.gate.question
@@ -1362,6 +1425,7 @@ def state(story: Story) -> dict[str, Any]:
         "dressing": dressing(story),
         "raisable": raisable(story),
         "ill": ill(story),
+        "unread": unread(story),
         "selling": selling(story),
         "shop": shopping(story),
         "for_sale": len(story.campaign.consigned) if dressing(story) else 0,

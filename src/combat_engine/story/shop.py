@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from combat_engine.db import game
 
-from . import cure, market, raising
+from . import cure, gloss, market, raising
 from .line import Line, Thing
 from .sale import SIZES, Dealer
 from .sale import read as read_dealers
@@ -83,7 +83,7 @@ def read(raw: Any, where: str, problems: list[str]) -> Shop | None:
         problems.append(f"{where}: a shop has common items only, and not {bad}")
         return None
     scrolls = tuple(raw.get("scrolls", ()))
-    if bad := [ref for ref in scrolls if ref not in (cure.RITUAL, raising.RITUAL)]:
+    if bad := [ref for ref in scrolls if ref not in (cure.RITUAL, raising.RITUAL, gloss.RITUAL)]:
         problems.append(f"{where}: nobody can use a scroll of {bad} yet")
         return None
     return Shop(str(raw["says"]).strip(), raw.get("top", 30), also, scrolls,
@@ -164,7 +164,11 @@ def buy(campaign: Campaign, module: Module, slot: int, ref: str, level: int) -> 
         return "This shop does not have that."
     if why := why_not(sheet, ref, level):
         return why
-    return "" if market.buy(sheet, ref, level) else "This can't be bought."
+    if not market.buy(sheet, ref, level):
+        return "This can't be bought."
+    if ref == gloss.RITUAL:
+        gloss.study(sheet, campaign.rests)
+    return ""
 
 
 def sell(campaign: Campaign, module: Module, slot: int, ref: str) -> str:
@@ -206,6 +210,25 @@ def _wish(sheet: Sheet, stock: tuple[tuple[str, int, int], ...],
                  if ref == POTION and cost <= most), None)
 
 
+def _to_read(campaign: Campaign, module: Module, shop: Shop,
+             say: Callable[[Line], None]) -> None:
+    """Somebody buys the ritual that reads what the party found and can't. #1761."""
+    slot = gloss.wanted(campaign, module) if gloss.RITUAL in shop.scrolls else -1
+    if slot < 0:
+        return
+    sheet, cost = campaign.party.sheets[slot], market.price(gloss.RITUAL)
+    purse = sum(s.coins for s in raising._packs(campaign))
+    if purse < cost + gloss.price():
+        return
+    raising.pay(campaign, cost)
+    sheet.carried[gloss.RITUAL] = sheet.carried.get(gloss.RITUAL, 0) + 1
+    book = gloss.study(sheet, campaign.rests)
+    say(Line(f"Bought: {gloss.RITUAL} for {cost}.", "note",
+             f"{campaign.persona(slot).name} buys a {'book' if book else 'scroll'} with a "
+             f"ritual that reads any language, for {cost} gold"
+             f"{', and will study it tonight' if book else ''}."))
+
+
 def by_themselves(campaign: Campaign, module: Module, say: Callable[[Line], None]) -> None:
     """The heroes nobody plays spend their own gold, one thing each. #2261.
 
@@ -217,6 +240,7 @@ def by_themselves(campaign: Campaign, module: Module, say: Callable[[Line], None
     if shop is None:
         return
     stock = shop.stock
+    _to_read(campaign, module, shop, say)
     for slot, sheet in enumerate(campaign.party.sheets):
         if campaign.controls(slot) == "human" or sheet.down:
             continue

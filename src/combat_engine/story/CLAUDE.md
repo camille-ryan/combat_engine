@@ -12,7 +12,7 @@ between all of them. The combat engine is a thing this drives.
 | | |
 |---|---|
 | `__init__.py` | fields **one** encounter: `field_encounter`, `opposition`, the XP budget, `Party`/`Sheet`/`harvest`. Predates everything else here. |
-| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle costs an action, and the computer tries only one that gives something. **A letter, map or confession found once it is over goes in `finds`.** **What hurts whoever goes near it goes in `dangers`** (`danger.py`, `thrown.py`): the page's numbers, squares of our own. **An earthquake is a `quake`** (`quake.py`). **A gate or bars that shut one side out are `bars`** in a `gated` room (`bars.py`). **A page's "you have 8 hours" is a `deadlines`** (`deadline.py`), counted in nights. **A map's rooms list their `doors`** (`doors.py`), and `exits` stays the book's own order: a party nobody asks walks that. |
+| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle costs an action, and the computer tries only one that gives something. **A letter, map or confession found once it is over goes in `finds`.** **Words in another language go in the `tongue` of either**, never in `says`: only a hero who has it is told. **What hurts whoever goes near it goes in `dangers`** (`danger.py`, `thrown.py`): the page's numbers, squares of our own. **An earthquake is a `quake`** (`quake.py`). **A gate or bars that shut one side out are `bars`** in a `gated` room (`bars.py`). **A page's "you have 8 hours" is a `deadlines`** (`deadline.py`), counted in nights. **A map's rooms list their `doors`** (`doors.py`), and `exits` stays the book's own order: a party nobody asks walks that. |
 | `importer.py` | an adventure you own, out of a PDF and into a draft worth filling in. |
 | `cast_list.py` | *four of something goblin-ish* → refs. Name, then theme, then shape. |
 | `reflavour.py` | wearing a stat block as something else. |
@@ -25,7 +25,7 @@ between all of them. The combat engine is a thing this drives.
 | `formation.py` | where the party is standing when a fight starts. |
 | `tension.py`, `unquiet.py` | the party's recent record, read back into the next scene's numbers; what may break a rest, by the page's table. |
 | `dc.py` | what a check has to beat, by level and band. |
-| `beat.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they already know, what it changes. |
+| `beat.py`, `heard.py`, `whosays.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they know, what it changes; a typed line split into said and done, and **whoever it asks is who rolls** (`heard.asked_of`: a rule, never the model); the form a reply is written on, and what is wrong with one. **A new fault in a reply gets a check in `whosays`**, not a sentence in the prompt. |
 | `graph.py` | what a campaign knows: entities, facts, and where each fact came from. `docs/STORY_GRAPH.md` is the design. |
 | `shelf.py` | which pages of a book are an adventure and which only describe the world. By page, never by book. |
 | `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |
@@ -39,7 +39,7 @@ between all of them. The combat engine is a thing this drives.
 | `dm.py` | the Anthropic DM. Predates `llm.py` and is **unexercised live** (#794). |
 | `maker.py` | a character built by answering questions instead of being dealt. |
 | `clues.py` | what the players must work out, and the lines that point to it, each proved. A person writes the list. **Play does not read it yet** (#1949). |
-| `tavern.py` | who comes along, asked before the first scene. **A name, race or tie must be the player's own word**; only a class may be the model's. |
+| `tavern.py` | who comes along, asked before the first scene. **A name, race or tie must be the player's own word**, in any form; only a class may be the model's. **Whoever is described is shown to the player before they join**, and what `join` writes, `leave` takes back. |
 | `save.py`, `run.py` | the campaign, written down and played one scene at a time. |
 | `scripts/play.py` | the way in. `check.py` runs it. |
 
@@ -242,10 +242,10 @@ design.
 * **A scene with nothing written is untouched**, byte for byte, so every
   converted module prints what it printed before. That is the first
   assertion, not an afterthought.
-* **`sets` is read once and `details` are spent**, one per beat, each once.
-  A spent detail leaves the prompt — the offer stops being re-made because
-  it is not there to read. `details` belongs only to the kinds that **run
-  beats**; a pool written and never read is worse than no pool.
+* **`sets` is where they are, and goes to the DM every time**; `details` are
+  spent, one per beat, each once. What somebody tells goes in their `knows`.
+  `details` belongs only to the kinds that **run beats**; a pool written and
+  never read is worse than no pool.
 * **Losing a scene costs something and the plot goes on.** Camille's
   standing ruling — *"Skill challenes should never prevent the plot from
   progressing"* — so a stuck puzzle, a lost challenge and an impasse all
@@ -261,10 +261,10 @@ design.
   so a prevented event is retired rather than pending for ever, a
   cancellation is **announced**, and `says` is told to the players — a
   deadline is useless as pacing if it is a secret.
-* **The party rests by itself after a fight, and sleeps when a player asks**
-  (`run.rest`). A page that forbids either tells the players why in `no_rest` or
-  `no_night` (`night_after`: the fights that end it; `night_costs`: they may, for
-  that many surges, **warned once first**). **Only the page refuses a night**; in a rest scene that leaves a short rest.
+* **The party rests by itself after a fight, and sleeps when a player asks, or worn out
+  if no hero is a player's** (`run.rest`; unset `control` is a player's). `no_rest` and `no_night` tell the
+  players why not (`night_after`: the fights that end it; `night_costs`: they may, for that many surges,
+  **warned once first**). **Only the page refuses a night**; a rest scene is then a short rest.
 * **Beats run BEFORE the rest, and the ordering is load-bearing.**
   `Table.strike` harvests the board's counts back over every sheet, so beats
   after the restoration write a board's resource state on top of it.

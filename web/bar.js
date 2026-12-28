@@ -160,6 +160,30 @@ function tray(id, title, inside, host, options) {
   return hold;
 }
 
+/** The biggest of four sizes that keeps the bar on one row. Where none does, two rows of
+ * the second, so that nobody has to hit a tiny icon for nothing. #2306. */
+function fit(host) {
+  const strip = host.querySelector(".bar-strip");
+  if (!strip) return;
+  const foot = (e) => e.offsetTop + e.offsetHeight;
+  const oneRow = (step) => {
+    host.dataset.fit = step;
+    const feet = [...strip.children].map(foot);
+    return Math.max(...feet) - Math.min(...feet) < 9;
+  };
+  if (![0, 1, 2, 3].some(oneRow)) host.dataset.fit = 1;
+}
+
+/** The hosts watched already, and how wide each was: a change of height is `fit`'s own. */
+const wide = new WeakMap();
+const watch = new ResizeObserver((seen) => {
+  for (const { target, contentRect } of seen) {
+    if (wide.get(target) === contentRect.width) continue;
+    wide.set(target, contentRect.width);
+    fit(target);
+  }
+});
+
 /**
  * Draw the bar. `choices` is `{ prompt, answers: [{ label, onPick, squares }] }` when there
  * is something to answer first, shown in a row above the icons.
@@ -171,7 +195,7 @@ export function drawBar(host, options) {
   host.classList.toggle("busy", Boolean(busy));
   if (choices) {
     const row = div("bar-choices");
-    row.appendChild(div("bar-prompt", choices.prompt));
+    if (choices.prompt) row.appendChild(div("bar-prompt", choices.prompt));
     for (const a of choices.answers) {
       const b = document.createElement("button");
       b.type = "button";
@@ -223,4 +247,9 @@ export function drawBar(host, options) {
   }
   // Under a question there is nothing to press, and an empty box looks broken.
   if (strip.childElementCount) host.appendChild(strip);
+  fit(host);
+  if (!wide.has(host)) {
+    wide.set(host, 0);
+    watch.observe(host);
+  }
 }

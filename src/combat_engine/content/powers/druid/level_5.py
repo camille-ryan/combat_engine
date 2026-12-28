@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     DAILY,
@@ -453,7 +454,7 @@ def _p9655_instinct(c: Cast, who: int) -> None:
     """The tail, with the attack line's concealment rider on the swing."""
 
     def veil(foe: int) -> None:
-        c.penalty("attack", 2, on=foe, until=When.EONT)
+        sees_badly(c, foe)
 
     hunt(c, who, then=veil)
 
@@ -474,11 +475,7 @@ def _p9655_instinct(c: Cast, who: int) -> None:
     ),
 )
 def p9655(c: Cast) -> None:
-    """"All creatures have concealment from the target" is written as what
-    concealment is -- a -2 to that creature's own attack rolls, of the
-    concealment kind so two sources do not add. `c.conceal` grants it to a
-    creature against everybody, which is the other direction.
-    """
+    """Its hit leaves everybody concealed from the one it struck."""
     made = c.summon_inline(get(c.ref).summon)
-    if made and c.command(made, on=c.target):
-        c.penalty("attack", 2, on=c.target, until=When.EONT)
+    if made and c.command(made, on=c.target) and c.target is not None:
+        sees_badly(c, c.target)

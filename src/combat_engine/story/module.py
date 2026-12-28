@@ -56,6 +56,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from combat_engine.chargen.languages import SPOKEN
 from combat_engine.dc import BANDS
 from combat_engine.engine.cast import DIFFICULT_LABELS, TERRAIN_WORDS
 from combat_engine.engine.skills import SKILLS
@@ -63,6 +64,7 @@ from combat_engine.engine.types import Ability
 from combat_engine.story.journey import GOING
 
 from . import doors as doors_mod
+from . import sight
 from .aid import Aid
 from .aid import read as read_aid
 from .away import Leaving
@@ -365,6 +367,9 @@ WHENS = {
     "bloodied_heroes": int,
     #: A d20 at the top of each round after the first comes up this or higher.
     "roll": int,
+    #: Everybody of this name has had a turn, or is dead. They come in right
+    #: behind the last of those and stay there in the order. #2297.
+    "acted": str,
 }
 
 
@@ -1110,6 +1115,17 @@ class Vignette:
 
 
 @dataclass(frozen=True)
+class Tongue:
+    """Words in a language, and what they mean to a hero who has it. #2176.
+
+    Without one, the player is told only that nobody knows the language.
+    """
+
+    language: str
+    means: str
+
+
+@dataclass(frozen=True)
 class Notice:
     """What a sharp-eyed character sees or hears just before a fight. #1928.
 
@@ -1127,6 +1143,9 @@ class Notice:
     #: What it is about, by the word a player would ask with, as
     #: `Learned.about` is. Empty is shown once and not kept. #1935.
     about: str = ""
+    #: What only a hero with the language makes out, of those who beat `dc`. With
+    #: one, `dc` may be 0, for words nobody can miss, and `says` may be empty.
+    tongue: Tongue | None = None
 
 
 @dataclass(frozen=True)
@@ -1145,6 +1164,8 @@ class Found:
     #: The room this lets the party into: a secret door. Until it is found the
     #: door there is not a way on, not even as the book's next step. #2167.
     opens: str = ""
+    #: What is written on it, where that is not in Common.
+    tongue: Tongue | None = None
 
 
 @dataclass(frozen=True)
@@ -1517,6 +1538,8 @@ class Affordance:
     #: On offer only if this quest is done, or only if it is not. #2069.
     if_done: str = ""
     unless_done: str = ""
+    #: On offer only while this person of the scene's is there: see `Npc.lived`. #2304.
+    who: str = ""
 
     def offered(self, quests: dict[str, str]) -> bool:
         """Whether the quests, as they went, leave this open to try."""
@@ -1706,6 +1729,21 @@ class Npc:
     #: that was supposed to make him matter never fired, and he had been
     #: chatting pleasantly for four beats before it would have.
     unseen: str = ""
+    #: How they come in, for somebody who joins a talk after it has begun: "comes down
+    #: the stairs". Said once, by the code, after the first exchange. In `looks` it was
+    #: read out every beat, and one man came down the stairs three times. #2354.
+    comes: str = ""
+    #: Here only if they fought beside the party in this fight and lived; and what is
+    #: read out then. The same name as on that fight's line of allies. #2304.
+    lived: str = ""
+    arrives: str = ""
+
+
+#: A way of coming in, as one part of how somebody looks: "; comes down the stairs".
+_COMES_IN = re.compile(
+    r"(?:^|(?<=[;,.])\s*)((?:comes|walks|steps|strides|climbs|hurries|bursts|rides|arrives|"
+    r"enters|appears|descends|emerges)\b(?=[^;.]*\b(?:in|into|inside|down|up|out|through|from|"
+    r"join\w*|later|after)\b)[^;.]*)[;.]?", re.I)
 
 
 @dataclass(frozen=True)
@@ -1836,6 +1874,9 @@ class Scene:
     #: one-time stops being re-offered because it is no longer there to
     #: read, rather than because the DM was told not to repeat it. #936.
     details: tuple[str, ...] = ()
+    #: Lines of the scene's text that somebody here tells, as `(who, line)`. They are in
+    #: that person's `knows`, and what never came up is said as the talk ends. #2353.
+    to_tell: tuple[tuple[str, str], ...] = ()
     #: What a character may already know, rolled for when the scene opens.
     lore: tuple[Lore, ...] = ()
     max_beats: int = MAX_BEATS
@@ -2509,6 +2550,11 @@ def _as_when(
         problems.append(
             f"{where}: when and {', '.join(both)} both say when this line "
             "comes; keep one")
+    if word == "acted":
+        if not isinstance(value, str) or not value.strip():
+            problems.append(f"{where}: when acted takes a foe's name, got {value!r}")
+            return None
+        return word, value.strip()
     if WHENS[word] is str:
         if not isinstance(value, str) or not _REF_SHAPED.match(value):
             problems.append(
@@ -2939,6 +2985,24 @@ def _as_timed(raw: Any, where: str, problems: list[str]) -> Timed | None:
     )
 
 
+def _as_tongue(raw: Any, where: str, problems: list[str]) -> Tongue | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) != {"language", "means"}:
+        problems.append(f"{where}: tongue is an object with 'language' and 'means'")
+        return None
+    language = str(raw["language"]).strip().lower()
+    means = str(raw["means"]).strip()
+    if language not in SPOKEN or language == "common":
+        problems.append(f"{where}: {raw['language']!r} is not a language somebody may "
+                        f"lack. Known: {', '.join(w for w in SPOKEN if w != 'common')}")
+        return None
+    if not means:
+        problems.append(f"{where}: tongue needs what the words mean")
+        return None
+    return Tongue(language, means)
+
+
 def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: must be an object with 'skill', 'dc' and "
@@ -2948,19 +3012,21 @@ def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
     says = str(raw.get("says", "")).strip()
     before = len(problems)
     dc = _stated_dc(raw, where, "it", problems)
-    if skill not in SKILLS:
+    tongue = _as_tongue(raw.get("tongue"), where, problems)
+    plain = tongue is not None and not dc and not skill
+    if skill not in SKILLS and not plain:
         problems.append(f"{where}: {skill!r} is not a skill. Known: "
                         f"{', '.join(sorted(SKILLS))}")
-    if not says:
+    if not says and tongue is None:
         problems.append(f"{where}: says nothing, so passing it is worth "
                         "nothing")
-    if not dc and len(problems) == before:
+    if not dc and not plain and len(problems) == before:
         problems.append(f"{where}: needs the page's 'dc'. Without a number "
                         "everybody sees it, and it belongs in 'sets'")
     if len(problems) > before:
         return None
     return Notice(skill=skill, dc=dc, says=says,
-                  about=str(raw.get("about", "")).strip())
+                  about=str(raw.get("about", "")).strip(), tongue=tongue)
 
 
 def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
@@ -2971,6 +3037,7 @@ def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
             for k in ("says", "about", "skill", "opens")}
     before = len(problems)
     dc = _stated_dc(raw, where, "it", problems)
+    tongue = _as_tongue(raw.get("tongue"), where, problems)
     for name in ("says", "about"):
         if not said[name]:
             problems.append(f"{where}: needs {name!r}")
@@ -2983,7 +3050,8 @@ def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
     if len(problems) > before:
         return None
     return Found(says=said["says"], about=said["about"],
-                 skill=said["skill"].lower(), dc=dc, opens=said["opens"])
+                 skill=said["skill"].lower(), dc=dc, opens=said["opens"],
+                 tongue=tongue)
 
 
 _AMBUSH = ("passive", "warns", "turns", "safe", "told")
@@ -3180,12 +3248,17 @@ def _as_npc(raw: Any, where: str, problems: list[str]) -> Npc | None:
         if isinstance(got, str):
             got = [got]
         return tuple(str(x).strip() for x in got if str(x).strip())
+    looks, comes = str(raw.get("looks", "")).strip(), str(raw.get("comes", "")).strip()
+    if way := _COMES_IN.search(looks):
+        comes = comes or way[1].strip(" ,")
+        looks = (looks[:way.start()] + looks[way.end():]).strip(" ;,")
     return Npc(
         name=name, wants=str(raw.get("wants", "")).strip(),
         knows=lines("knows"), hides=lines("hides"),
-        voice=str(raw.get("voice", "")).strip(),
-        looks=str(raw.get("looks", "")).strip(),
+        voice=str(raw.get("voice", "")).strip(), looks=looks, comes=comes,
         unseen=str(raw.get("unseen", "")).strip(),
+        lived=str(raw.get("lived", "")).strip(),
+        arrives=str(raw.get("arrives", "")).strip(),
     )
 
 
@@ -3303,6 +3376,7 @@ def _as_affordance(raw: Any, where: str, problems: list[str]) -> Affordance | No
         flag=str(raw.get("flag", "")).strip(),
         if_done=str(raw.get("if_done", "")).strip(),
         unless_done=str(raw.get("unless_done", "")).strip(),
+        who=str(raw.get("who", "")).strip(),
     )
 
 
@@ -3839,6 +3913,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(
                 f"{where}: {f.name} goes after {f.goes_after!r}. Both are foes who are "
                 "here from the start, and nobody waits for one who waits")
+    here = {f.name.lower() for f in foes if not f.arrives}
+    for f in foes:
+        if f.when and f.when[0] == "acted" and str(f.when[1]).lower() not in here:
+            problems.append(f"{where}: {f.name} comes when {f.when[1]!r} have acted, "
+                            "and no foe of that name is here from the start")
     if any(f.lived for f in foes):
         problems.append(f"{where}: lived is for allies, not foes")
     if any(f.comes_if or f.unless or f.surges for f in foes):
@@ -3888,6 +3967,13 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         n for n in (_as_npc(x, where, problems) for x in raw.get("npcs", ()))
         if n is not None
     )
+    sets, to_tell = str(raw.get("sets", "")), ()
+    if npcs and kind in ("roleplay", "rest"):
+        sets, later = sight.told_later(sets, [n.name for n in npcs])
+        notes = {who: [sight.as_note(x, who) for x in lines]
+                 for who, lines in later.items()}
+        npcs = tuple(replace(n, knows=(*notes.get(n.name, ()), *n.knows)) for n in npcs)
+        to_tell = tuple((who, x) for who, lines in later.items() for x in lines)
     affordances = tuple(
         a for a in
         (_as_affordance(x, where, problems) for x in raw.get("affordances", ()))
@@ -4012,6 +4098,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 f"{where}: npc {person.name!r} is unseen until "
                 f"{person.unseen!r}, which is not an affordance here"
             )
+        if person.arrives and not person.lived:
+            problems.append(f"{where}: npc {person.name!r} has 'arrives' and no 'lived', "
+                            "so it is always read and belongs in 'sets'")
     details = tuple(
         str(d).strip() for d in raw.get("details", ()) or () if str(d).strip()
     )
@@ -4456,7 +4545,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         id=scene_id, kind=kind,
         name=str(raw.get("name", "")).strip(),
         brief=str(raw.get("brief", "")),
-        sets=str(raw.get("sets", "")),
+        sets=sets, to_tell=to_tell,
         chapter=str(raw.get("chapter", "")).strip(),
         pages=str(raw.get("_pages", "") or ""),
         exits=tuple(str(e).strip() for e in raw.get("exits", ()) if str(e).strip()),
@@ -4614,6 +4703,16 @@ def parse(raw: dict, path: Path) -> Module:
                 problems.append(
                     f"scene {scene.id!r}: {a.id!r} puts up flag {a.flag!r}, "
                     "which 'flags' does not declare")
+        for who in scene.npcs:
+            fight = scenes.get(who.lived)
+            if who.lived and (fight is None or all(
+                    a.name != who.name for a in fight.allies)):
+                problems.append(f"scene {scene.id!r}: npc {who.name!r} lived through "
+                                f"{who.lived!r}, which is not a fight with an ally of "
+                                "that name")
+        problems += [f"scene {scene.id!r}: {a.id!r} is about {a.who!r}, who is not an npc here"
+                     for a in scene.affordances
+                     if a.who and all(n.name != a.who for n in scene.npcs)]
         off = scene.ambush.unless if scene.ambush else ""
         problems += [f"scene {scene.id!r}: {f.name!r} puts up flag {f.spared!r}, which "
                      "'flags' does not declare"

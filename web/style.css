@@ -1101,6 +1101,12 @@ main {
   color: var(--warn);
   font-size: 0.78rem;
 }
+.card-does {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
 .card-kind {
   color: var(--ink-dim);
   font-size: 0.75rem;
@@ -1288,6 +1294,7 @@ main {
 }
 
 .raw-toggle {
+  margin-left: 0.9rem;
   float: right;
   display: inline-flex;
   align-items: center;
@@ -1704,6 +1711,12 @@ body.tabletop:not(.replay-page) main {
 .next-adventure button:hover { border-color: var(--pc); }
 #send, .advance, #start, #play-on { background: #2f5d3f; border-color: #4f8f63; }
 .moment { flex: 1 0 100%; margin: 0; font-style: italic; }
+.how { display: flex; }
+.how button { padding: .4rem .7rem; opacity: 0.65; }
+.how button:first-child { border-radius: 4px 0 0 4px; }
+.how button:last-child { border-left: 0; border-radius: 0 4px 4px 0; }
+.how button[aria-pressed="true"] { opacity: 1; font-weight: 700; color: #14161b; background: var(--gold, #e8c46a); }
+.asking .heard { flex: 1 0 100%; margin: 0; font-size: 0.9rem; opacity: 0.85; white-space: pre-wrap; }
 .asking input { flex: 1; min-width: 12rem; padding: .4rem; }
 .waiting { opacity: .6; font-style: italic; margin: .5rem 0; }
 .over { font-weight: bold; margin: .5rem 0; }
@@ -1989,13 +2002,25 @@ body.tabletop:not(.replay-page):not(.with-list) main {
 body.tabletop:not(.replay-page) .table-stage {
   height: calc(100vh - 23.5rem);
 }
-/* One row still, when the wide buttons have only their words. */
-@media (max-width: 1420px) {
-  .bar .bar-open svg { display: none; }
+/* One row still: the wide buttons have only their words, then all of it is small.
+   `fit` in bar.js picks the step by what the bar holds. #2283, #2306. */
+.bar:is([data-fit="1"], [data-fit="2"], [data-fit="3"]) {
+  .bar-open svg { display: none; }
   .bar-strip .bar-icon { width: 2.75rem; height: 2.75rem; }
-  .bar .bar-open { height: 2.75rem; }
-  .bar .bar-open { padding: 0 0.5rem; }
+  .bar-open { height: 2.75rem; padding: 0 0.5rem; }
   .bar-strip { column-gap: 0.6rem; }
+}
+.bar:is([data-fit="2"], [data-fit="3"]) {
+  .bar-strip { column-gap: 0.4rem; padding-inline: 0.4rem; }
+  .bar-icons { gap: 0.25rem; }
+  .bar-end svg { display: none; }
+  .bar-end { height: 2.75rem; padding: 0 0.7rem; }
+}
+.bar[data-fit="3"] {
+  .bar-end { height: 2.2rem; padding: 0 0.6rem; }
+  .bar-strip .bar-icon { width: 2.2rem; height: 2.2rem; border-width: 2px; }
+  .bar-open { height: 2.2rem; padding: 0 0.35rem; }
+  .bar-icons { gap: 0.2rem; }
 }
 /* Here the bar needs a second row. */
 @media (max-width: 1270px) {
@@ -2344,3 +2369,18 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .gear-bar input, .gear-bar select { padding: 0.3rem 0.5rem; font: inherit; }
 .finds { margin: 0.8rem 0; display: flex; flex-wrap: wrap; gap: 0.7rem; }
 @media (max-width: 700px) { .gear-both { grid-template-columns: 1fr; } }
+
+/* The feedback button, on every page, and its box. #2348. */
+/* On the left edge, where no page keeps anything to press. */
+#feedback { position: fixed; left: 0; top: 62%; z-index: 40; padding: 0.7rem 0.1rem; writing-mode: vertical-rl; rotate: 180deg; font: 12px/1.2 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #2b3140e6; border: 1px solid var(--line); border-radius: 6px 0 0 6px; cursor: pointer; }
+/* The steps of making a hero run down that edge. Below the last of them is free. */
+.hero-page #feedback { top: auto; bottom: 5rem; }
+#feedback:hover { background: #3a4256; }
+#feedback-box { width: min(46rem, 92vw); padding: 1rem; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#feedback-box::backdrop { background: #000a; }
+#feedback-box textarea { width: 100%; padding: 0.5rem; font: inherit; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+#feedback-box img { display: block; max-width: 100%; max-height: 34vh; margin: 0.7rem auto; border: 1px solid var(--line); }
+#feedback-box img[hidden] { display: none; }
+#feedback-box .feedback-row { display: flex; gap: 0.6rem; align-items: center; }
+#feedback-box .feedback-row > div { flex: 1; color: var(--ink-dim); }
+#feedback-box button { padding: 0.35rem 1rem; font: inherit; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }

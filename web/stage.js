@@ -5,16 +5,18 @@
  * copies its two overlay layers onto the table, and hands back the square the pointer is
  * on. So a rule about what a click means is written once, for both boards.
  *
- * The page needs `#table`, `.board-wrap`, `#order`, `#tabletop` (the checkbox) and the
+ * The page needs `#table`, `.board-wrap`, `#order`, `#tabletop` and `#dice` (checkboxes) and the
  * three `.table-tools` buttons.
  */
 
 import * as anim from "./anim.js";
 import { actorsById, showReach, withNames } from "./board.js";
 import { openLooks } from "./looks.js";
-import { creatureCard, hideCard, moveCard, showCard, thingCard, zoneCard } from "./card.js";
+import { creatureCard, groundCard, hideCard, moveCard, showCard, thingCard, zoneCard } from "./card.js";
 
 const STORE_KEY = "dnd4e.tabletop";
+//: Off unless somebody ticked it. #2329.
+const DICE_KEY = "dnd4e.dice";
 const at = (id) => document.getElementById(id);
 
 function wanted() {
@@ -25,9 +27,10 @@ function wanted() {
   }
 }
 
-function hoverCard({ actor, zone, thing }) {
+function hoverCard({ actor, zone, thing, ground }) {
   if (actor) return creatureCard(actor, withNames);
   if (thing) return thingCard(thing);
+  if (ground) return groundCard(ground);
   return zoneCard(zone, (actorsById().get(zone.owner) || {}).label || zone.owner);
 }
 
@@ -46,6 +49,7 @@ function lit() {
 export function createStage({ onSwitch, onPoint, onPick, onLook = () => {}, onFail = () => {} }) {
   const host = at("table");
   const box = at("tabletop");
+  const rolls = at("dice");
   let table = null;
   let built = null;
 
@@ -56,8 +60,9 @@ export function createStage({ onSwitch, onPoint, onPick, onLook = () => {}, onFa
     built = createTable(host, {
       onPoint,
       onPick,
+      showsDice: () => rolls.checked,
       onHover(found, ev) {
-        const now = found && (found.actor || found.zone || found.thing);
+        const now = found && (found.actor || found.zone || found.thing || found.ground);
         if (now && now === over) moveCard(ev);
         else if (now) showCard(hoverCard(found), ev);
         else hideCard();
@@ -119,6 +124,18 @@ export function createStage({ onSwitch, onPoint, onPick, onLook = () => {}, onFa
       /* storage off; the switch still works for this visit */
     }
     use(box.checked);
+  });
+  try {
+    rolls.checked = localStorage.getItem(DICE_KEY) === "on";
+  } catch {
+    /* storage off: no dice, as for anybody new */
+  }
+  rolls.addEventListener("change", () => {
+    try {
+      localStorage.setItem(DICE_KEY, rolls.checked ? "on" : "off");
+    } catch {
+      /* the switch still works for this visit */
+    }
   });
   box.checked = wanted();
   if (box.checked) use(true);

@@ -1,8 +1,8 @@
 {
-  "sha": "8e5c228350eac32e50bcdf27f24167c1c818b264",
+  "sha": "5a9051531615715022f0f808c2e7d090da60f58b",
   "refs": 22923,
-  "fired": 21791,
-  "silent": 439,
+  "fired": 21792,
+  "silent": 440,
   "never": 469,
   "never_refs": [
     "cf:barbarian-f2c0",
@@ -475,7 +475,7 @@
     "x7_915f0b",
     "x7_999f0b"
   ],
-  "known_quiet": 224,
+  "known_quiet": 222,
   "known_quiet_refs": [
     "cf:assassin-executioner-f13",
     "cf:assassin-executioner-f3",
@@ -681,8 +681,6 @@
     "m953a2",
     "p10044",
     "p10278c0",
-    "p13585",
-    "p13586",
     "p13696",
     "p13970",
     "p13984",
@@ -928,6 +926,7 @@
     "i1536p1",
     "i1545p1",
     "i1564p1",
+    "i1583p1",
     "i1600p1",
     "i1663p2",
     "i1697p1",

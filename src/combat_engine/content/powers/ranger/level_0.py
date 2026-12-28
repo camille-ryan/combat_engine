@@ -33,6 +33,7 @@ from combat_engine.engine import (
     SELF,
     STANDARD,
     WILL,
+    AreaBurst,
     Attack,
     Cast,
     DamageRolled,
@@ -46,15 +47,16 @@ from combat_engine.engine import (
     Miss,
     Mod,
     Mods,
+    Pick,
     Ranged,
     Trigger,
     TurnEnd,
     When,
     World,
     power,
-    spread,
 )
-from combat_engine.engine.query import squares
+from combat_engine.engine.dsl import EACH_OTHER, REGISTRY, swung
+from combat_engine.engine.query import line_of_effect
 
 
 def _a_bloodied_enemy(world: World, eid: int) -> bool:
@@ -112,26 +114,11 @@ def _alone(c: Cast, ctx: dict[str, Any]) -> bool:
     ]
 
 
-def _foe(c: Cast) -> int | None:
-    """Who a Personal row's "make a ranged basic attack" shoots at."""
-    seen = [f for f in c.enemies() if c.can_see(f)]
-    return min(seen, key=lambda f: c.distance(f)) if seen else None
-
-
-def _shot_hit(c: Cast, foe: int) -> bool:
-    """Did the ranged basic land? `c.basic` reports that the row went off."""
-    landed: list[int] = []
-
-    def tally(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.target == foe:
-            landed.append(ev.target)
-
-    sub = c.world.bus.on(Hit, tally, owner=c.me)
-    try:
-        c.basic(on=foe, ranged=True)
-    finally:
-        c.world.bus.off(sub)
-    return bool(landed)
+def _a_shot_to_make(world: World, eid: int) -> bool:
+    """"A ranged basic attack **with a weapon**": something to shoot or throw, ready."""
+    gear = world.get(eid, Gear)
+    return (gear is not None and (gear.ranged or gear.thrown) is not None
+            and swung(world, eid, REGISTRY["p13585"]).can_branch(world, eid))
 
 
 def _two_weapons(world: World, eid: int) -> bool:
@@ -146,23 +133,28 @@ def _own_melee_basic(world: World, me: int, ev: Hit) -> bool:
 # -- the shots ---------------------------------------------------------------
 
 
+# Personal on the card, since what they do is "you make a ranged basic attack". Declared
+# with that attack's aim, so that its target is picked as any other shot's is; `swings`
+# keeps the roll, and the opening it leaves, the basic attack's own. #2335.
+
+
 @power(
     "p13585",
     level=0,
     cls="ranger",
     usage=AT_WILL,
     action=STANDARD,
-    reach=PERSONAL,
-    target=SELF,
+    reach=Ranged(20, by_weapon=True),
+    target=ONE_CREATURE,
     keywords=MARTIAL,
+    attack=Attack(Pick.BY_WEAPON, vs=AC, past=2),
+    swings="ranged",
+    requires=_a_shot_to_make,
+    requires_text="needs a ranged weapon ready to use",
 )
 def p13585(c: Cast) -> None:
-    """Only the shot is written. `c.basic` takes no `ignore_cover`, so the
-    two cover and concealment clauses -- which are the whole row -- are
-    dropped rather than approximated."""
-    foe = _foe(c)
-    if foe is not None:
-        c.basic(on=foe, ranged=True)
+    """Both clauses about cover and concealment are the header's `past`."""
+    c.basic(on=c.target, ranged=True)
 
 
 @power(
@@ -171,21 +163,24 @@ def p13585(c: Cast) -> None:
     cls="ranger",
     usage=AT_WILL,
     action=STANDARD,
-    reach=PERSONAL,
-    target=SELF,
+    reach=Ranged(20, by_weapon=True),
+    target=ONE_CREATURE,
     keywords=MARTIAL,
+    attack=Attack(Pick.BY_WEAPON, vs=AC),
+    swings="ranged",
+    requires=_a_shot_to_make,
+    requires_text="needs a ranged weapon ready to use",
 )
 def p13586(c: Cast) -> None:
-    foe = _foe(c)
-    if foe is None or not _shot_hit(c, foe):
+    if not c.basic(on=c.target, ranged=True) or not c.landed:
         return
     pick = c.choose(["slide", "prone", "slow"], "the rider on the shot")
     if pick == "slide":
-        c.slide(2, on=foe)
+        c.slide(2)
     elif pick == "prone":
-        c.prone(on=foe)
+        c.prone()
     else:
-        c.slowed(on=foe, until=When.SAVE_ENDS)
+        c.slowed(until=When.SAVE_ENDS)
 
 
 @power(
@@ -194,27 +189,26 @@ def p13586(c: Cast) -> None:
     cls="ranger",
     usage=AT_WILL,
     action=STANDARD,
-    reach=PERSONAL,
-    target=SELF,
+    reach=AreaBurst(1, 20, by_weapon=True),
+    target=EACH_OTHER,
     keywords=MARTIAL,
+    attack=Attack(Pick.BY_WEAPON, vs=AC, plus=-2),
+    swings="ranged",
+    requires=_a_shot_to_make,
+    requires_text="needs a ranged weapon ready to use",
 )
 def p13587(c: Cast) -> None:
-    """The penalty is a modifier held for the volley and taken off again:
-    it belongs to these shots and not to the rest of the turn. A chosen
-    enemy's square stands in for "a square within the attack's range", and
-    the printed line does say each *creature* around it."""
-    foe = _foe(c)
-    if foe is None:
+    """Several ranged attacks, and not an area one: the square is only where they are
+    aimed. "Each creature" is friends too. The penalty is held for each shot and taken
+    off again; the header's `plus` says it for the chance shown beforehand."""
+    if c.target is None or not line_of_effect(c.world, c.me, c.target):
         return
-    area = spread(squares(c.world, foe), 1)
     hurt = c.penalty("attack", 2, on=c.me, until=When.EOT)
     try:
-        for who in c.in_squares(area):
-            if who != c.me:
-                c.basic(on=who, ranged=True)
+        c.basic(on=c.target, ranged=True)
     finally:
         if hurt is not None:
-            c.world.effects.end(hurt, "volley over")
+            c.world.effects.end(hurt, "shot over")
 
 
 @power(

@@ -259,6 +259,12 @@ class Sheet:
     #: Which ability the player put the race's own +2 on. Empty is the
     #: dealer's pick. #1950.
     race_up: str = ""
+    #: The languages picked where a page leaves a choice, each as
+    #: `<where it is from>:<language>`. `speaks` is all of them. #2176.
+    languages: list[str] = field(default_factory=list)
+    #: Rituals bought as a book, by ref, and `Campaign.rests` on that day: a night of
+    #: study comes first. Only `gloss.RITUAL` so far. #1761.
+    rituals: dict[str, int] = field(default_factory=dict)
     #: The abilities the player raised at levels 4 and 8, two for each. Empty is
     #: the dealer's pick. #1951.
     rises: list[str] = field(default_factory=list)
@@ -633,6 +639,14 @@ class Sheet:
         self.hp = 1
 
     @property
+    def speaks(self) -> tuple[str, ...]:
+        """Every language this hero speaks and reads. #2176."""
+        from combat_engine.chargen import languages
+
+        return languages.spoken(self.race, self.feats, self.theme, self.level,
+                                self.languages)
+
+    @property
     def before(self) -> Sheet:
         """This hero without the levels still to be chosen for, worn as they are now."""
         return replace(self, owed={}, **self.owed)
@@ -641,7 +655,7 @@ class Sheet:
         """What `grow` writes, as it stands."""
         return {"level": self.level, "feats": list(self.feats), "powers": list(self.powers),
                 "skills": list(self.skills), "rises": list(self.rises),
-                "choices": list(self.choices)}
+                "choices": list(self.choices), "languages": list(self.languages)}
 
     def grow(self, up: chargen.Character) -> None:
         """Write down a new level: everything one can change. #1951.
@@ -654,6 +668,7 @@ class Sheet:
         self.feats, self.powers = list(up.feats), list(up.powers)
         self.skills, self.rises = list(up.skills), list(up.rises)
         self.choices = list(up.choices_pinned)
+        self.languages = list(up.languages)
         if was is None:
             return
         from combat_engine.engine.components import Health
@@ -696,6 +711,7 @@ class Sheet:
             arms=tuple(self.arms),
             race_up=self.race_up,
             rises=tuple(self.rises),
+            languages=tuple(self.languages),
             # **Handed back, or `spawn` deals a fresh one.** This is the
             # read half of #1156: the field exists so the board stops
             # dealing its own off the fight's seed, and it only stops if
@@ -815,6 +831,7 @@ class Party:
             deal_theme,
             dealt_hand,
             feats_for,
+            languages,
             power_swap,
             scores_for,
             superiors_for,
@@ -1021,6 +1038,7 @@ class Party:
                 background=history, theme=theme, worships=god,
                 race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
+                languages=languages.deal(f"{seed}:{key}", race, taken, theme, level),
             ))
             if due := themes.lessons(theme, kept):
                 from combat_engine.story import maker

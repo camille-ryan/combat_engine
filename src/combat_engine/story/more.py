@@ -107,6 +107,13 @@ EXTRAS = (
     Extra("any", "Somebody here can cure a disease, or raise the dead (`raises`), for what "
           "the ritual costs. `heal` is what they add to a Heal check, and only for a cure.",
           {"healer": {"who": "Mother Ash", "heal": 9, "raises": True}}),
+    Extra("any", "Somebody is here only if they fought beside the party in an earlier "
+          "fight and lived. `arrives` is read out then, and a choice with their name as "
+          "`who` is there only then.",
+          {"npcs": [{"name": "Tam", "wants": "to go home", "lived": "guard-room",
+                     "arrives": "Tam limps in after you."}],
+           "affordances": [{"id": "thank", "what": "thank him", "win": "He nods.",
+                            "who": "Tam"}]}),
     Extra("any", "What is read depends on how the quests went. Use `done`, `undone`, or "
           "`among` with `least` or `most`.",
           {"read_if": [{"done": ["hold-the-gate"], "says": "The gate still stands."},
@@ -218,6 +225,13 @@ EXTRAS = (
                "throws": {"name": "the ballista", "says": "A bolt lands.", "burst": 1,
                           "attack": 7, "against": "reflex", "damage": "2d6",
                           "puts_out": "fire"}}]}),
+    Extra("combat", "Words that are not in Common. `says` is what everybody sees or hears, "
+          "and `means` only a hero who has the language is told. On a notice or a find. A "
+          "notice nobody can miss has no `skill` and no `dc`.",
+          {"notices": [{"says": "They hiss at each other.",
+                        "tongue": {"language": "draconic", "means": "Is it them?"}}],
+           "finds": [{"says": "Runes run round the bowl.", "about": "the runes",
+                      "tongue": {"language": "dwarven", "means": "Drink last."}}]}),
     Extra("combat", "A terrain power the page gives the room, by its ref.",
           {"features": [{"ref": "x2_10", "position": "north", "uses": 1}]}),
     Extra("combat", "Somebody fights on the party's side. `worth` says whether they take a "
@@ -279,7 +293,8 @@ EXTRAS = (
           "last round. `worth` false pays no XP.",
           {"at": 2, "every": 1, "until": 5, "worth": False, "says": "More climb the wall."}),
     Extra("foe", "Something other than a round brings it: `hit_by` (a ref), `fallen`, "
-          "`bloodied_heroes`, or `roll` (a d20, this or higher).",
+          "`bloodied_heroes`, `roll` (a d20, this or higher), or `acted`: these others have "
+          "all had a turn, and it goes right after them from then on.",
           {"when": {"bloodied_heroes": 2}}),
     Extra("foe", "It only comes if somebody else is up to let it in.",
           {"at": 3, "needs": {"the miller": 1}}),
@@ -338,6 +353,7 @@ OWN = {
     "pages": "written as `_pages`", "tries": "read off `primary` and `secondary`",
     "more": "a buyer who was found by asking around",
     "does": "written straight into `throws`",
+    "to_tell": "cut out of `sets`",
 }
 
 

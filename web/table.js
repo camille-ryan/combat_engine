@@ -43,6 +43,10 @@ import { makeProp } from "./props.js";
 
 const TILT = 0.66;
 const LENS = 20;
+//: A square narrower than this many dots is too small to tell two minis apart, and the view
+//: a fight opens on makes it this wide if everybody still fits.
+const SMALL = 32;
+const NEAR = 52;
 const SIDE = { pc: "#4b9bff", npc: "#ff6a4d" };
 const ZONES = ["#8f6bff", "#39c0a5", "#ffb02e", "#ff5f9e"];
 /** What a danger of the room is made of, where its page's numbers say. */
@@ -255,7 +259,7 @@ function throwAway(object) {
 
 // ------------------------------------------------------------------- table
 
-export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) {
+export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDice = () => false } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -331,11 +335,16 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   const stands = new Map();
   const prints = new Map();
   const view = { yaw: Math.PI / 4, zoom: 1, panX: 0, panZ: 0 };
+  //: Which fight the view was set for, and whether it is still as it was set.
+  let opened = null;
+  let untouched = true;
   let size = { width: 0, height: 0 };
   let walls = [];
   let doorways = 0;
   /** Each square of what grows or lies on a map. */
   let grown = [];
+  // What a wall, rough ground or shadow does, by its square. #2326.
+  let does = new Map();
   let groundKey = "";
   let turn = 0;
   let current = null;
@@ -363,6 +372,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       if (moving.size) draw();
     });
   }
+
+  /** The canvas is only full until the browser has shown it. #2348. */
+  const forPicture = () => host.isConnected && renderer.render(scene, camera);
+  addEventListener("picture", forPicture);
 
   function tween(ms, step, floats = false) {
     if (ms <= 0) {
@@ -431,6 +444,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       s.yaw.rotation.y = yawOf(s);
       s.tray.rotation.y = view.yaw;
     }
+    host.dataset.dots = dots().toFixed(1);
     seeThrough();
     draw();
   }
@@ -485,6 +499,52 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
   let sliding = 0;
 
+  /** How wide a square is in the picture, in dots, where the view is centred. */
+  function dots() {
+    const far = camera.position.distanceTo(new THREE.Vector3(view.panX, 0, view.panZ).add(view.middle));
+    return host.clientHeight / (2 * far * Math.tan((LENS * Math.PI) / 360));
+  }
+
+  /**
+   * The view a fight opens on. The whole board, unless its squares would be too small to
+   * tell the minis apart: then as near as leaves everybody in sight, and no nearer than
+   * `NEAR`. #2334.
+   */
+  function open() {
+    sliding += 1;
+    Object.assign(view, { zoom: 1, panX: 0, panZ: 0 });
+    aim();
+    const all = [...stands.values()].filter((s) => !s.still && !s.down).map((s) => s.root.position);
+    if (!all.length || dots() >= SMALL) return;
+    // The middle of them as the viewer sees it: left to right, and near to far.
+    const [sin, cos] = [Math.sin(view.yaw), Math.cos(view.yaw)];
+    const half = (put) => (Math.min(...all.map(put)) + Math.max(...all.map(put))) / 2;
+    const across = half((p) => p.x * cos - p.z * sin);
+    const back = half((p) => p.x * sin + p.z * cos);
+    const put = (zoom) => {
+      view.zoom = zoom;
+      view.panX = across * cos + back * sin - view.middle.x;
+      view.panZ = back * cos - across * sin - view.middle.z;
+      aim();
+    };
+    const seen = () => all.every((p) => [0, TALL.medium].every((y) => {
+      const at = new THREE.Vector3(p.x, y, p.z).project(camera);
+      return Math.abs(at.x) < 0.88 && Math.abs(at.y) < 0.82;
+    }));
+    let least = 1;
+    let most = Math.min(4, NEAR / dots());
+    for (let i = 0; i < 7; i++) {
+      const zoom = i ? (least + most) / 2 : most;
+      put(zoom);
+      if (seen()) least = zoom;
+      else most = zoom;
+      if (least === most) break;
+    }
+    if (least > 1) return put(least);
+    Object.assign(view, { zoom: 1, panX: 0, panZ: 0 });
+    aim();
+  }
+
   /** Slide the view to these places, but only if one of them is out of sight. */
   function follow(places) {
     if (drag || !places.length) return;
@@ -513,7 +573,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    aim();
+    if (untouched && opened !== null) open();
+    else aim();
   }
   new ResizeObserver(resize).observe(host);
 
@@ -528,7 +589,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     });
   }
 
+  /** The whole board, or from there back to whoever is on it. */
   function recentre() {
+    untouched = false;
+    if (view.zoom === 1 && !view.panX && !view.panZ) return open();
+    sliding += 1;
     Object.assign(view, { zoom: 1, panX: 0, panZ: 0 });
     aim();
   }
@@ -711,6 +776,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     const print = printOf(actor);
     if (s.print === print.key) return;
     s.print = print.key;
+    s.holds = (actor.mini?.held || []).map((w) => w.slug).join("+");
     for (const sheet of s.card.children) {
       const map = sheet.userData.printed ? print.face : print.blank;
       sheet.material.map = map;
@@ -891,6 +957,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   }
 
   function buildGround(board) {
+    does = new Map((board.ground || []).flatMap((g) => g.squares.map((sq) => [String(sq), g])));
     // Water is slow ground too, and has no stones lying on it.
     const wet = new Set((board.zones || []).filter((z) => z.made_of === "water").flatMap((z) => z.squares.map(String)));
     // What grows or lies on a map is drawn as itself, not as a wall or as loose stones.
@@ -1154,6 +1221,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     host.dataset.where = [...stands.values()]
       .map((s) => `${s.id}:${s.root.position.x},${s.root.position.z}`)
       .join(" ");
+    host.dataset.held = [...stands.values()].filter((s) => s.holds).map((s) => `${s.id}:${s.holds}`).join(" ");
     host.dataset.counters = [...stands.values()]
       .filter((s) => s.counters.length)
       .map((s) => `${s.id}:${s.counters.join(",").replace(/ /g, "_")}`)
@@ -1201,7 +1269,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       s.glow.visible = Boolean(actor.is_current) && !out;
     }
     report();
-    if (fresh) aim();
+    const fight = snapshot.id || "";
+    if (fight !== opened) {
+      opened = fight;
+      untouched = true;
+      open();
+    } else if (fresh) aim();
     const now = (snapshot.actors || []).find((a) => a.is_current)?.id;
     if (now !== current && stands.has(now)) follow([stands.get(now).root.position]);
     current = now;
@@ -1272,10 +1345,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   /**
    * Roll dice from one mini to land beside another, then lift them and turn their numbers
    * to the viewer: seen from up here, a die lying flat shows its side better than its top.
-   * Resolves once they can be read. They stay a little longer, then go.
+   * Resolves once they can be read. They stay a little longer, then go. With dice switched
+   * off it resolves at once, and nothing waits. #2329.
    */
   async function rollDice(from, beside, seq, sides, numbers, text, colour, ms) {
-    if (!hasDie(sides) || !numbers.length || numbers.some((n) => !(n >= 1 && n <= sides))) return;
+    if (!showsDice() || !hasDie(sides) || !numbers.length || numbers.some((n) => !(n >= 1 && n <= sides))) return;
     const die = dieKind(sides, actors.get(from.id)?.side === "pc" ? "pc" : "npc");
     const right = new THREE.Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw));
     const away = new THREE.Vector3(-Math.sin(view.yaw), 0, -Math.cos(view.yaw));
@@ -1421,6 +1495,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         const data = ev.data || {};
         // Whatever came before this one has been shown.
         reached(ev.seq - 1);
+        // Somebody drew, dropped or put away what they hold. #2330.
+        for (const [id, mini] of Object.entries(data.minis || {})) {
+          if (!actors.has(id)) continue;
+          actors.set(id, { ...actors.get(id), mini });
+          if (stands.has(id)) dress(stands.get(id), actors.get(id));
+          report();
+        }
         switch (ev.kind) {
           case "turn_start":
             spot(ev.actor);
@@ -1564,7 +1645,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     // So does the edge round a trap, whose tile is smaller than its square.
     const thing = [...overlay.children, ...doorLeaves(), ...grown.map((l) => l.model)].map((o) => o.userData.thing)
       .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
-    return thing ? { thing } : null;
+    if (thing) return { thing };
+    // A wall stands up in front of the floor behind it.
+    const wall = ray.intersectObjects(ground.children, true).find((hit) => hit.object.userData.wall);
+    const here = does.get(wall ? wall.object.userData.wall : key);
+    return here ? { ground: here } : null;
   }
 
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -1616,6 +1701,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     }
     if (!drag.moved && Math.hypot(ev.clientX - drag.from[0], ev.clientY - drag.from[1]) < DRAG) return;
     drag.moved = true;
+    untouched = false;
     onHover(null, ev);
     pointAt(null);
     const far = camera.position.distanceTo(new THREE.Vector3(view.panX, 0, view.panZ).add(view.middle));
@@ -1644,6 +1730,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     (ev) => {
       ev.preventDefault();
       sliding += 1;
+      untouched = false;
       const was = floorUnder(ev);
       view.zoom = Math.max(0.7, Math.min(4, view.zoom * Math.exp(-ev.deltaY * 0.0012)));
       if (view.zoom <= 1) Object.assign(view, { panX: 0, panZ: 0 });

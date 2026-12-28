@@ -71,6 +71,7 @@ from combat_engine.content.monsters.level_04.skirmishers import _struck
 from combat_engine.content.monsters.level_04.skirmishers_sa import _hit_me_since_my_turn
 from combat_engine.content.monsters.level_05.skirmishers import _airborne
 from combat_engine.content.monsters.level_06.skirmishers import _mobbed
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2028,22 +2029,10 @@ def m4260a5(c: Cast) -> None:
     no_provoke=True,
 )
 def m4260a6(c: Cast) -> None:
-    """ "Lightly obscured" reads as a penalty on the target's own attacks
-    against anything not adjacent to it -- the only direction the card
-    says is affected."""
-    obscured = c.target
-    if not c.strike():
-        return
-
-    def when(ctx: dict[str, Any]) -> bool:
-        victim = ctx.get("target")
-        return (
-            ctx.get("attacker") == obscured
-            and victim is not None
-            and distance_between(c.world, obscured, victim) > 1
-        )
-
-    c.penalty("attack", 2, on=obscured, until=When.EONT, when=when)
+    """The squares are "lightly obscured" for the target alone, which is concealment for
+    whoever stands there, against the target's attacks."""
+    if c.strike() and c.target is not None:
+        sees_badly(c, c.target, beyond=1)
 
 
 @power("m4260a7", level=6, usage=ENCOUNTER, action=MOVE, reach=PERSONAL, target=NO_TARGET)

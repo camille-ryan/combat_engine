@@ -10,6 +10,7 @@
 import { clear, div } from "./dom.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { dressed, openLooks, wholeLook } from "./looks.js";
+import { onFeedback } from "./feedback.js";
 import { kept, onRestart } from "./restart.js";
 
 /** How many choices to show before asking for the rest. */
@@ -597,9 +598,14 @@ function drawHero() {
   $("hero-belt").textContent = hero.belt ? `On the belt: ${hero.belt}` : "";
   const warn = emptied($("warnings"));
   for (const line of state.draft.warnings) warn.append(div("warning", line));
-  const more = hero.unpicked ? `${hero.unpicked} ${hero.skills.length ? "more " : ""}to pick` : "";
-  $("hero-skills").textContent = hero.skills.length || more
-    ? `Trained in: ${[hero.skills.join(", "), more].filter(Boolean).join(", and ")}` : "";
+  $("hero-skills").textContent = certain("Trained in", hero.skills, hero.unpicked);
+  $("hero-speaks").textContent = certain("Speaks", hero.speaks, hero.unspoken);
+}
+
+/** What a hero has for certain, and how much more of it there is to pick. */
+function certain(what, has, open) {
+  const more = open ? `${open} ${has.length ? "more " : ""}to pick` : "";
+  return has.length || more ? `${what}: ${[has.join(", "), more].filter(Boolean).join(", and ")}` : "";
 }
 
 /** How many picks a step asks for, and how many of them are still a guess. */
@@ -719,6 +725,7 @@ $("level").addEventListener("change", () => {
   refresh();
 });
 
+onFeedback(() => ({ ...picks(), hero: state.name, looks: state.looks, step: state.at, open: state.look }));
 onRestart({ keeps: () => ({ ...picks(), looks: state.looks, name: state.name, at: state.at, scored: state.scored }) });
 if (kept?.page) {
   Object.assign(state, kept.page);

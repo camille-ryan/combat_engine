@@ -634,7 +634,22 @@ function person(p, m, lower) {
     const upright = main && /staff|spear|polearm|bow$/.test(`${main.group} ${main.slug}`);
     const long = twoHands || (main && /two/.test(main.hands || ""));
     const turn = upright ? (m.pose ? Math.min(pose.turn, LONGEST_TIP) * 0.6 : 0.08) : long ? Math.min(pose.turn, 0.5) - (pose.sink ? 0.4 : 0) : pose.turn;
-    const grip = [hand[0] - 26 * Math.sin(turn), hand[1] + 26 * Math.cos(turn)];
+    // Everybody faces right and shows their right side. So of two hands on a weapon, the near
+    // one comes across the chest to the lower grip, over the weapon, and the far one is behind
+    // it. #2339. On a bow the near one has the string, and on a crossbow the trigger.
+    const on = (x, y, by = turn) => [hand[0] + x * Math.cos(by) - y * Math.sin(by), hand[1] + x * Math.sin(by) + y * Math.cos(by)];
+    const kind = twoHands ? main.group : "";
+    const front = kind === "bow" ? on(14, 0) : kind === "crossbow" ? on(0, -26, turn + 1.1) : hand;
+    const frontArm = () => {
+      p.limb(sleeve, [[R - 6, 132], [pose.elbow[0] + spread * 2, pose.elbow[1]], front], thin);
+      p.oval(m.skin, ...front, blocky ? 17 : 11);
+    };
+    // The shoulder plate is that arm's, so it goes behind as well.
+    const plate = () => metal && !blocky && p.oval(metal, R - 2, 126, 17, 14);
+    if (twoHands) {
+      frontArm();
+      plate();
+    }
     if (mainArt) {
       c.save();
       c.translate(...hand);
@@ -642,13 +657,14 @@ function person(p, m, lower) {
       mainArt(p);
       c.restore();
     }
-    if (twoHands) p.limb(sleeve, [[L + 10, 134], [(L + grip[0]) / 2 - 4, Math.max(grip[1], 150) + 14], grip], thin);
-    p.limb(sleeve, [[R - 6, 132], [pose.elbow[0] + spread * 2, pose.elbow[1]], hand], thin);
-    p.oval(m.skin, ...hand, blocky ? 17 : 11);
+    if (twoHands) {
+      const near = kind === "bow" ? on(-10, 4) : kind === "crossbow" ? hand : on(0, 26);
+      p.limb(sleeve, [[L + 10, 134], [(L + near[0]) / 2 - 4, Math.max(near[1], 150) + 14], near], thin);
+      p.oval(m.skin, ...near, 11);
+    } else frontArm();
     // `plain` may be a bow its card forgot to list, so only the walking dead are given a lump for it.
     if (m.throws && !m.held?.length && THROWN[m.role] && (m.throws !== "plain" || m.pose === "shamble")) THROWN[m.role](p, ELEMENT[m.throws] || ELEMENT.plain, m, hand);
-    if (twoHands) p.oval(m.skin, ...grip, 11);
-    if (metal && !blocky) p.oval(metal, R - 2, 126, 17, 14);
+    if (!twoHands) plate();
   });
   c.restore();
 }

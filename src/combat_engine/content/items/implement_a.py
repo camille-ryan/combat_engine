@@ -1643,7 +1643,7 @@ def i2780p1(c: Cast) -> None:
         ):
             c.heal("1d6", on=ev.target)
 
-    c.watch(Healed, extra, until=When.EOT)
+    c.watch(Healed, extra, until=When.EOYT)
 
 
 @power(
@@ -3260,7 +3260,7 @@ def i1960p1(c: Cast) -> None:
         (
             eff
             for eff in c.world.effects.clocked_on(c.me)
-            if eff.when is When.EOT and eff.source == c.me
+            if eff.when in (When.EOT, When.EOYT) and eff.source == c.me
         ),
         key=lambda eff: eff.id,
     )
