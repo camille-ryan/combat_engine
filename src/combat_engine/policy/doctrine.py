@@ -239,7 +239,6 @@ from combat_engine.engine.dsl import (
 )
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
-from combat_engine.engine.movement import _SAFE
 from combat_engine.engine.query import (
     alive,
     can_answer,
@@ -252,6 +251,7 @@ from combat_engine.engine.query import (
     notices,
     speed,
     squares,
+    surge_value,
 )
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType, Condition, Keyword, Team, Usage
@@ -595,6 +595,32 @@ def hurts(ref: str) -> bool:
     return out
 
 
+def splashed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
+    """Who stands beside a target of this row and gets hurt with it, and by how much. #2430.
+
+    Not for one that takes in everybody in an area: they are targets, and counted so.
+    """
+    p = get(action.ref) if action.ref else None
+    mine = world.get(actor, Side)
+    if p is None or mine is None or not action.targets or p.target.everyone:
+        return []
+    arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+    shot = p.reach_of(action.branch).kind in ("ranged", "area_burst")
+    found: dict[int, float] = {}
+    for t in action.targets:
+        for who in creatures(world):
+            theirs = world.get(who, Side)
+            # What a blow does to the one who strikes it is not counted yet. #2406.
+            if (who in action.targets or theirs is None or (who == actor and not shot)
+                    or world.get(who, Position) is None or distance_between(world, who, t) > 1):
+                continue
+            hurt = T.spreads(world, actor, action.ref,
+                             Team.PC if theirs.team is mine.team else Team.ENEMY, arm)
+            if hurt > 0:
+                found[who] = max(found.get(who, 0.0), hurt)
+    return sorted(found.items())
+
+
 def _hits_a_downed_ally(world: Any, encounter: Any, actor: int,
                         action: Action) -> bool:
     """Would this action catch an ally who is already at or below 0 hp? #328.
@@ -629,8 +655,12 @@ def _hits_a_downed_ally(world: Any, encounter: Any, actor: int,
     # kinds, so `replay`, `fight` and `winrate` all died on an
     # `AttributeError` within seconds. The probe had not hit that
     # branch, which is why it ran green on the same code.
-    return features(world, encounter, actor, action).get(
-        "allies_down_caught", 0.0) > 0.0
+    if features(world, encounter, actor, action).get("allies_down_caught", 0.0) > 0.0:
+        return True
+    # The ruling says bursts. Some of these cards print one round the target, and others say
+    # "each creature adjacent to it". Taking those for the same is a reading of it. #2430.
+    return any(_is_down(world, who) and alive(world, who) and who not in foes(world, actor)
+               for who, _ in splashed(world, actor, action))
 
 
 def benefits(ref: str) -> bool:
@@ -736,13 +766,6 @@ BEST = "best"
 #: Cover from the nearest enemy, per (round, creature, square). 29,798 calls
 #: for 3.6 seconds, and `Grid.cover` traces corner to corner each time.
 COVER = "cover"
-#: The actions with a square that give no opening. **It lists the safe ones**, so a new way
-#: of going is dangerous until somebody adds it here. First `movement`'s own, then those
-#: where somebody or something else goes, and last those where nobody does. #2390.
-NO_OPENING = _SAFE | {
-    "move_companion", "move_conjuration", "send", "pull_grabbed", "slide_grabbed",
-    "slide_subject", "door", "force_door", "open_lock",
-}
 #: Who may swing at a creature as it moves, and from where, per (round, creature).
 OPENERS = "openers"
 T.PLACED |= {FOES, BEST, COVER, OPENERS}
@@ -755,16 +778,16 @@ def foes(world: Any, actor: int) -> tuple[int, ...]:
     """Enemies of `actor` still standing, memoised for the round.
 
     Somebody down is nobody to walk to or to aim at (#2205), unless it gets up by
-    itself. With nobody standing at all, the fallen count again, or a side that has
-    won would stand about until the round limit.
+    itself. Not even with nobody standing: the engine ends that fight, or somebody
+    is about to get up (#2394).
     """
     store = T.memo(world, FOES)
     key = (_round(world), actor)
     got = store.get(key)
     if got is None:
-        living = tuple(e for e in enemies(world, actor) if alive(world, e))
-        up = tuple(e for e in living if not _is_down(world, e) or _undying(world, e))
-        got = store[key] = up or living
+        got = store[key] = tuple(
+            e for e in enemies(world, actor)
+            if alive(world, e) and (not _is_down(world, e) or _undying(world, e)))
     return got
 
 
@@ -778,6 +801,11 @@ def only_the_fallen(world: Any, actor: int, action: Action) -> bool:
     # Some rows swing inside their body and declare no attack, so the damage is asked.
     return (action.kind != "power" or _is_attack(action.ref)
             or T.row_damage(world, actor, action.ref) > 0)
+
+
+def hides_from_nobody(world: Any, actor: int, action: Action) -> bool:
+    """Is this hiding from nobody but the fallen? They aren't looking. #2394."""
+    return action.kind == "hide" and set(action.targets).isdisjoint(foes(world, actor))
 
 
 def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
@@ -1086,13 +1114,7 @@ def _square_of(world: Any, eid: int) -> Any:
 
 
 def provoked(world: Any, actor: int, action: Action) -> list[int]:
-    """Everybody who gets an opening from this move, by `movement.step`'s own test.
-
-    Nobody, for a shift or a teleport. It priced those as a walk, so stepping back with
-    care cost as much as turning one's back. #2390.
-    """
-    if action.kind in NO_OPENING:
-        return []
+    """Everybody who gets an opening from this move, by `movement.step`'s own test."""
     from combat_engine.engine.movement import provoked_along, threats_to
     from combat_engine.engine.query import can_answer
 
@@ -1567,7 +1589,7 @@ def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
     return False
 
 
-def _lets_it_act(world: Any, actor: int, action: Action) -> bool:
+def _lets_it_act(world: Any, encounter: Encounter, actor: int, action: Action) -> bool:
     """Does ending this hold give back an attack this turn?
 
     True only when the hold bars everything but itself and a few named things, and
@@ -1579,8 +1601,7 @@ def _lets_it_act(world: Any, actor: int, action: Action) -> bool:
     known = world.get(actor, Powers)
     budget = world.get(actor, Budget)
     if (action.kind != "drop" or known is None or budget is None
-            or action.ref not in known.only_actions
-            or is_(world, actor, Condition.DAZED)):
+            or action.ref not in known.only_actions or encounter.one_action(actor)):
         return False
     # A minor or a move pays for the ending. With neither, a standard has to.
     if budget.minor + budget.move > 0:
@@ -1588,9 +1609,11 @@ def _lets_it_act(world: Any, actor: int, action: Action) -> bool:
     return budget.standard >= 2
 
 
-def _uses_the_attack(world: Any, actor: int, action: Action) -> bool:
+def _uses_the_attack(world: Any, encounter: Encounter, actor: int, action: Action) -> bool:
     """Is the standard action gone once this is done? A move costs it too, when the
-    move action is already spent."""
+    move action is already spent, and so does anything for who has one action. #2432."""
+    if encounter.one_action(actor):
+        return action.cost is not ActionType.FREE
     if action.cost is not ActionType.MOVE:
         return action.cost is ActionType.STANDARD
     budget = world.get(actor, Budget)
@@ -1923,6 +1946,49 @@ def _finishes(world: Any, target: int, ref: str) -> float:
     return float(health.max_hp) if health is not None else 0.0
 
 
+def _finishers(world: Any, actor: int, foe: int) -> list[tuple[int, Any]]:
+    """The attacks our side still has that can end this foe for good, and whose. #2292."""
+    from combat_engine.engine.components import Powers
+
+    team = world.need(actor, Side).team
+    return [(who, p) for who, side in world.each(Side)
+            if side.team is team and alive(world, who) and not _is_down(world, who)
+            and (known := world.get(who, Powers)) is not None
+            for ref in known.known
+            if (p := get(ref)) is not None and p.action is not ActionType.NONE
+            and _is_attack(ref) and known.available(ref) and _finishes(world, foe, ref)]
+
+
+def kept_to_finish(world: Any, actor: int, action: Action) -> float:
+    """What using this attack now takes from the chance to end a foe that gets up. #2292.
+
+    Such a foe only stays down for a few kinds of damage. With several attacks of those
+    kinds left, the chance that one of them lands is one minus all of them missing. An
+    attack used early lowers that, and is charged the difference, in what the foe is
+    worth. With an at-will of the right kind there is always another try, so no charge.
+    """
+    row = get(action.ref) if action.ref else None
+    if row is None or row.usage is Usage.AT_WILL or world.get(actor, Side) is None:
+        return 0.0
+    cost = 0.0
+    for foe in foes(world, actor):
+        if not _undying(world, foe) or not _finishes(world, foe, action.ref):
+            continue
+        if foe in action.targets and (T.expected_vs(world, actor, action.ref, foe)
+                                      >= float(T.effective_hp(world, foe))):
+            continue  # this is what it was kept for
+        left = _finishers(world, actor, foe)
+        if any(p.usage is Usage.AT_WILL for _, p in left):
+            continue
+        miss = 1.0
+        for who, p in left:
+            if (who, p.ref) != (actor, action.ref):
+                miss *= 1.0 - (p.hit_chance(world, who, foe) or 0.0)
+        mine = row.hit_chance(world, actor, foe) or 0.0
+        cost += T.output(world, foe) * miss * mine
+    return cost
+
+
 def _aimed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
     """Who this would hit, and how much of its worth it does from here.
 
@@ -2045,24 +2111,29 @@ def doctrine_features(
             # `enabled` sums the output of everyone *not* on the target's team. Same
             # call, correct sign on both sides, which is why handing an ally combat
             # advantage against itself now costs something.
-            if not blind:
+            # A foe who is down already isn't worth holding or shoving. Camille, #328:
+            # *"Enemies using attacks should not take downed PCs into their calculations
+            # at all."*
+            fallen = not ours and _is_down(world, t) and not _undying(world, t)
+            if not blind and not fallen:
                 got += T.enabled(world, t, laid)
             # **A shove is the one thing here that is signed by geometry, not side.**
             # See `shove_value`: the same push is good or bad depending on where the
             # creature it wants is standing, and `denial` scores both at zero.
             shoved = T.row_push(world, actor, action.ref, arm, sort)
-            if shoved:
+            if shoved and not fallen:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
             removed += -got if ours else got
-        # What it pays out of its own hit points, as if a foe had taken them. #2406.
-        if not blind and (own := T.own_price(world, actor, action.ref, arm)):
-            removed -= T.risked(world, actor, own)
+        for who, hurt in () if blind else splashed(world, actor, action):
+            if alive(world, who) and not _is_down(world, who):
+                got = T.risked(world, who, hurt)
+                removed += got if who in foes(world, actor) else -got
     if removed:
         f["hp_swing"] = removed
     if worse_off:
         f["shoved_from_prey"] = worse_off
-    if _lets_it_act(world, actor, action):
+    if _lets_it_act(world, encounter, actor, action):
         f["reach_gained"] = T.potential(world, actor)
     # **What spending a daily costs on top of what it does.** Scaled by the row's own
     # worth, so a daily that would swing 40 hit points is held back harder than one
@@ -2078,6 +2149,8 @@ def doctrine_features(
             held = reserved(world, actor, removed + stance)
             if held:
                 f["reserve_cost"] = held
+        if kept := kept_to_finish(world, actor, action):
+            f["reserve_cost"] = f.get("reserve_cost", 0.0) + kept
 
     # -- position, at the square this action would leave us in ---------------
     dest = action.dest if action.dest is not None else here
@@ -2159,7 +2232,7 @@ def doctrine_features(
             # Only while the attack is still to come. A charge is the attack, and a
             # second move is paid for with it. #2084.
             gained = best_from(world, actor, dest) - best_from(world, actor, here)
-            if gained and not _uses_the_attack(world, actor, action):
+            if gained and not _uses_the_attack(world, encounter, actor, action):
                 f["reach_gained"] = gained
 
     # **Running hands every enemy combat advantage, and -3.0 could not say how
@@ -2246,9 +2319,10 @@ def doctrine_features(
         # wanted, and for the right reason: it is the output behind the hit points
         # that differs, not the pool they belong to.
         #
-        # `h` is what the row gives when it is tried. Capped by the room available, so a
-        # top-up on a healthy creature is worth what it actually restores and not what
-        # the row could do.
+        # `h` is a surge's worth, which is what nearly every such row grants and the
+        # only figure available without running the row -- `heals()` is a body grep,
+        # not a damage line. Capped by the room available, so a top-up on a healthy
+        # creature is worth what it actually restores and not what the row could do.
         for t in action.targets:
             health = world.get(t, Health)
             if health is None:
@@ -2257,13 +2331,10 @@ def doctrine_features(
             if mine is not None and theirs is not None and theirs.team is not mine.team:
                 continue
             missing = max(0, health.max_hp - health.hp)
-            mends, soaks = T.gives_back(world, actor, action.ref, t, arm)
-            # Temporary ones need nobody hurt, and don't add up. #2424.
-            more = min(missing, mends) + max(0.0, soaks - health.temp)
-            if more <= 0:
+            if missing == 0:
                 wasted += 1.0
                 continue
-            given += T.risked(world, t, more)
+            given += T.risked(world, t, float(min(missing, surge_value(world, t))))
             if health.hp <= 0 or health.bloodied:
                 dying += 1.0
         if given:
@@ -2388,8 +2459,6 @@ HALVES = frozenset({"sheathe", "let_go", "shield_off", "shield_on"})
 #: How many destinations survive pruning. 16 against the ~210 `legal` offers, which
 #: is where the cost of a turn actually is.
 KEEP = 16
-#: And how many that give nobody a swing are weighed beside them. #2390.
-SAFE = 3
 
 #: More squares than any reach, for an enemy behind a wall.
 FAR = 1000
@@ -2667,35 +2736,18 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     # one `legal` offers. Otherwise the same squares in reverse chose differently. #2127.
     # Which squares are best to keep is #2060.
     keep = sorted(first or second, key=lambda a: (_STEPS.index(a.kind), a.dest, str(a))) or third
-    # A shift gives nobody a swing, and it came last here, so the cut took it first.
-    shifts = [a for a in keep[KEEP:] if a.kind == "shift"]
     if not keep:
         # No tier matched, so close the distance instead. For a ranged creature with
         # nothing in range this is the same thing: get in range.
         ranked.sort(key=lambda t: (t[0], t[1]))
         keep = [a for _, _, a in ranked[:KEEP]]
-    # Where getting there gives somebody a swing, the nearest squares that cost nothing
-    # are weighed too: with the attack spent, standing beside a foe may not be worth one.
-    kept = set(map(id, keep[:KEEP]))
-    safe = []
-    if any(provoked(world, actor, a) for a in keep[:KEEP]):
-        ranked.sort(key=lambda t: (t[0], t[1]))
-        free = (a for _, _, a in ranked
-                if id(a) not in kept and not provoked(world, actor, a))
-        safe = [a for a, _ in zip(free, range(SAFE), strict=False)]
     health = world.get(actor, Health)
     if health is not None and health.hp < health.max_hp * 0.35:
         ranked.sort(key=lambda t: (-t[0], t[1]))
         for _, _, a in ranked[:3]:
             if a not in keep:
                 keep.append(a)
-    chosen = keep[:KEEP + 3]
-    had = set(map(id, chosen))
-    for a in (*shifts, *safe):
-        if id(a) not in had:
-            had.add(id(a))
-            chosen.append(a)
-    return chosen
+    return keep[:KEEP + 3]
 
 
 @dataclass
@@ -2964,7 +3016,8 @@ class DoctrinePolicy:
         spared = [a for a in usable
                   if not _hits_a_downed_ally(world, encounter, actor, a)]
         usable = spared or usable
-        usable = [a for a in usable if not wasted_on_a_gate(world, actor, a)] or usable
+        usable = [a for a in usable if not wasted_on_a_gate(world, actor, a)
+                  and not hides_from_nobody(world, actor, a)] or usable
         if mindless(world, actor):
             usable = nearest_only(world, actor, usable)
         # **An exact tie goes to the option that advances the turn.** #796.
@@ -3039,7 +3092,7 @@ class DoctrinePolicy:
         if boost.cost is ActionType.FREE:
             return True
         left = world.need(actor, Budget)
-        return left.minor + left.move > 0 and not encounter._one_action(actor)
+        return left.minor + left.move > 0 and not encounter.one_action(actor)
 
     def weigh(self, f: dict[str, float], action: Action,
               table: dict[str, float] | None = None) -> float:

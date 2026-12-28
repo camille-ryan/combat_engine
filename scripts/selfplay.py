@@ -5,6 +5,7 @@
     uv run scripts/selfplay.py --seeds 20 --day 0.75 1 1.25    whole days, by the
                                                            size of each fight
     uv run scripts/selfplay.py --seeds 100 --fair          the days an AI is judged on
+    uv run scripts/selfplay.py --seeds 100 --fair --dealt  the same, with drawn classes
     uv run scripts/selfplay.py --party new.json            a changed party AI
     uv run scripts/selfplay.py --monsters new.json         a changed monster AI
     uv run scripts/selfplay.py --monsters-ai a25d69ba      an older AI, as
@@ -114,12 +115,15 @@ Job = tuple[int, int, tuple[float, ...], dict[str, float], dict[str, float]]
 Key = tuple[tuple[float, ...], int, int]
 
 
-def play(job: Job, ais: tuple[str, str] = ("", ""), before: Any = None) -> dict:
+def play(job: Job, ais: tuple[str, str] = ("", ""), before: Any = None,
+         dealt: bool = False) -> dict:
     """One day. A plain dict, so it can cross a process and be saved.
 
     `ais` is a commit for the party's AI and for the monsters', today's if empty.
     An older one brings its own weights.
     `before` is called with the board and which fight it is, before anybody acts.
+    `dealt` draws the four classes by the seed, as the game does, and not always
+    `story.PARTY`. #2449.
     """
     from combat_engine import story
     from combat_engine.engine.components import Health, Ident, Powers, Side
@@ -131,10 +135,11 @@ def play(job: Job, ais: tuple[str, str] = ("", ""), before: Any = None) -> dict:
     level, seed, sizes, party_w, monster_w = job
     fights = len(sizes)
     began = time.perf_counter()
-    party = story.Party.of(story.PARTY, level, seed=seed)
+    classes = story.role_balanced(seed) if dealt else list(story.PARTY)
+    party = story.Party.of(classes, level, seed=seed)
     everybody = list(party.sheets)
     out: dict[str, Any] = {
-        "level": level, "seed": seed, "sizes": sizes, "won": 0,
+        "level": level, "seed": seed, "sizes": sizes, "classes": classes, "won": 0,
         "rounds": [], "drops": 0, "stalled": False, "lost": False,
     }
     minds: dict[Team, Any] = {
@@ -224,10 +229,10 @@ def play(job: Job, ais: tuple[str, str] = ("", ""), before: Any = None) -> dict:
     return out
 
 
-def tried(job: Job, ais: tuple[str, str] = ("", "")) -> dict:
+def tried(job: Job, ais: tuple[str, str] = ("", ""), dealt: bool = False) -> dict:
     """`play`, but one broken game does not end a night's run."""
     try:
-        return play(job, ais)
+        return play(job, ais, dealt=dealt)
     except Exception:
         return {"level": job[0], "seed": job[1], "sizes": job[2],
                 "broke": traceback.format_exc()}
@@ -252,6 +257,13 @@ def _day(sizes: tuple[float, ...]) -> str:
     return f"{len(sizes)} fight(s) of {' '.join(f'{s:g}' for s in sizes)}"
 
 
+def _party(r: dict) -> list[str]:
+    """Its classes. A day saved before #2449 doesn't say, and had always the same."""
+    from combat_engine import story
+
+    return r.get("classes") or list(story.PARTY)
+
+
 def show(games: dict[Key, dict]) -> None:
     for sizes, level in sorted({k[:2] for k in games}):
         rows = [r for k, r in sorted(games.items()) if k[:2] == (sizes, level)]
@@ -259,6 +271,9 @@ def show(games: dict[Key, dict]) -> None:
         won = [r for r in rows if not r["lost"]]
         fights = len(sizes)
         print(f"\nlevel {level}, {_day(sizes)}, {len(rows)} day(s)")
+        lines = {tuple(_party(r)) for r in rows}
+        print("  party     " + (", ".join(*lines) if len(lines) == 1 else
+                                f"dealt, {len(lines)} different ones"))
         print(f"  cost      {mean:6.2f} +/- {off:.2f}   spread {sd:.2f}")
         if won:
             wm, ws, wo = _mean([r["cost"] for r in won])
@@ -278,6 +293,8 @@ def show(games: dict[Key, dict]) -> None:
 
 def compare(was: dict, now: dict) -> None:
     both = sorted(set(was) & set(now))
+    if any(_party(was[k]) != _party(now[k]) for k in both):
+        raise SystemExit("not the same parties: one of these runs was dealt its classes")
     print(f"\n{len(both)} day(s) in both runs; {len(set(was) ^ set(now))} in only one")
     for sizes, level in sorted({k[:2] for k in both}):
         keys = [k for k in both if k[:2] == (sizes, level)]
@@ -309,6 +326,9 @@ def main() -> int:
     ap.add_argument("--monsters", default="", help="weights file for the monsters")
     ap.add_argument("--party-ai", default="", metavar="COMMIT", help="an older party AI")
     ap.add_argument("--monsters-ai", default="", metavar="COMMIT", help="an older monster AI")
+    ap.add_argument("--dealt", action="store_true",
+                    help="draw the party's classes, as the game does, and not always"
+                         " fighter, cleric, rogue and wizard")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--out", default="", help="where to save; default logs/selfplay/")
     ap.add_argument("--read", nargs="+", metavar="FILE", help="print saved runs")
@@ -350,7 +370,8 @@ def main() -> int:
     with path.open("w") as f, multiprocessing.get_context("spawn").Pool(args.jobs) as pool:
         f.write(json.dumps({"party": party_w, "monsters": monster_w, "ais": ais,
                             "args": sys.argv[1:]}) + "\n")
-        for row in pool.imap_unordered(functools.partial(tried, ais=ais), jobs):
+        for row in pool.imap_unordered(functools.partial(tried, ais=ais, dealt=args.dealt),
+                                       jobs):
             f.write(json.dumps(row) + "\n")
             f.flush()
             if "broke" in row:

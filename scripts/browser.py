@@ -1194,7 +1194,7 @@ def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
         night = page.locator("#rests button", has_text="Sleep")
         moved = _became(page, lambda: night.count() == 1 and night.is_enabled())
         wrong = page.locator(".line", has_text="is not it").count()
-        full = page.locator("#party-line .hero-says").all_inner_texts()
+        full = page.locator("#party-line .hero-says:not(.hero-purse)").all_inner_texts()
         check.that(moved and wrong == 1 and tries.is_hidden(), "giving up ends it there",
                    f"{moved} {wrong}")
         check.that(full == ["unhurt, all healing surges"] * 4,
@@ -2143,7 +2143,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     want = ["5 of 30 hit points, 1 of 9 healing surges, 2 items, "
             "still weak from being dead: -1 to attack, to save and to use a skill", "dead",
             "unhurt, all healing surges"]
-    says = page.locator("#party-line .hero-says")
+    says = page.locator("#party-line .hero-says:not(.hero-purse)")
     check.that(_became(page, lambda: says.all_inner_texts()[:3] == want),
                "each hero's line says how they are in words", str(says.all_inner_texts()))
     page.unroute(where)
@@ -2554,7 +2554,7 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "the friend described and the one asked both come along", str(who))
     listed = buttons()
     away = page.locator(".hero-leave")
-    beside = page.locator(".hero .hero-says").all_inner_texts()
+    beside = page.locator(".hero .hero-says:not(.hero-purse)").all_inner_texts()
     check.that(away.count() == 2 and page.locator(".hero").first.locator(".hero-leave").count() == 0
                and not any("leave" in b or "end away" in b for b in listed)
                and beside[1].endswith("wizard") and len(beside[1].split()) > 2,
@@ -5668,6 +5668,8 @@ AURA_SEED = 7
 #: any change to chargen or the dealer deals them a different fight. Pick another then;
 #: do not leave the skip standing.
 START_SEED = 4
+#: A fight that opens on the player's own move, with no question. #2454.
+CROWD_SEED = 4
 #: Here some creatures go before the first hero.
 OTHERS_FIRST_SEED = 3
 
@@ -7546,16 +7548,18 @@ Session.create = classmethod(create)
 
 def _check_crowd(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     """In a brawl the pointer finds the creature whose square it is on, and not the mini in
-    front of it. #2454. Where a square is drawn comes from the page's own camera."""
+    front of it. #2454. Where a square is drawn comes from the page's own camera, and who
+    stands where and what is lit from what it drew: a later answer may not be drawn yet."""
     page = browser.new_page(viewport={"width": 1400, "height": 1000})
     crowd: dict[str, list[tuple[int, int]]] = {}
-    free_moves: set[tuple[int, int]] = set()
     at = "  const floor = new THREE.Plane("
 
     def table(route) -> None:  # noqa: ANN001
         got = route.fetch()
         assert got.text().count(at) == 1
         route.fulfill(response=got, body=got.text().replace(at, """
+  host.standing = () => [...actors.values()].map((a) => [a.id, a.squares]);
+  host.mayGo = () => [...clickable].map((sq) => sq.split(",").map(Number));
   host.drawn = ([x, y]) => {
     const m = squaresToWorld([[x, y]]);
     const r = renderer.domElement.getBoundingClientRect();
@@ -7577,15 +7581,12 @@ def _check_crowd(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         except (ValueError, KeyError, TypeError):
             return route.fulfill(response=got)
         x0, y0 = wide // 2 - 2, high // 2 - 2
-        rest = [(x0 + x, y0 + y) for y in range(4) for x in range(4) if x > 1 or y > 1]
+        rest = [(x0 + x, y0 + y) for y in range(6) for x in range(4) if x > 1 or y > 1]
         crowd.clear()
         for n, one in enumerate(now["actors"]):
             mine = [rest.pop(0)] if n else [(x0 + x, y0 + y) for y in (0, 1) for x in (0, 1)]
             one["squares"] = [list(sq) for sq in mine]
             crowd[one["id"]] = mine
-        free_moves.clear()
-        free_moves.update(tuple(o["dest"]) for o in now["options"]
-                          if o["kind"] == "move" and o["dest"])
         return route.fulfill(response=got, json=now)
 
     page.route("**/table.js*", table)
@@ -7594,8 +7595,14 @@ def _check_crowd(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.evaluate("localStorage.setItem('dnd4e.tabletop', 'on')")
     page.reload()
     _set_speed(page, "instant")
+    _restart(page, CROWD_SEED)
     _became(page, lambda: crowd and page.locator("#table canvas").count()
             and _table(page).get("stands") == str(len(crowd)), 60000)
+    # A lit creature takes the pointer from a square that isn't, and that is as it should be.
+    check.that(not _table(page).get("lit"), "the crowd's fight opens with nothing lit",
+               _table(page).get("lit", ""))
+    stood = {who: [(x, y) for x, y in squares] for who, squares in page.evaluate(
+        "() => document.getElementById('table').standing()")}
 
     def points(sq: tuple[int, int], shares: tuple[float, ...]) -> list[str]:
         """What the pointer finds that far down a square's height, where the board shows."""
@@ -7618,12 +7625,12 @@ def _check_crowd(base: str, browser, check: Checks) -> None:  # noqa: ANN001
             page.keyboard.press("e")
         if "nearer" in view:
             drawn = page.evaluate("sq => document.getElementById('table').drawn(sq)",
-                                  list(next(iter(crowd.values()))[0]))
+                                  list(next(iter(stood.values()))[0]))
             page.mouse.move(*drawn[0])
             for _ in range(3):
                 page.mouse.wheel(0, -240)
         page.wait_for_timeout(1500)
-        for who, squares in crowd.items():
+        for who, squares in stood.items():
             for sq in squares:
                 got = points(sq, (-0.12, 0.05, 0.4, 0.7))
                 asked += len(got)
@@ -7635,16 +7642,17 @@ def _check_crowd(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.keyboard.press("q")
     page.locator("#recentre").click()
     page.wait_for_timeout(1000)
-    full = {sq for squares in crowd.values() for sq in squares}
-    back = min(crowd, key=lambda i: page.evaluate(
-        "sq => document.getElementById('table').drawn(sq)[0][1]", list(crowd[i][0])))
-    head = points(crowd[back][0], (-0.35,))
+    full = {sq for squares in stood.values() for sq in squares}
+    back = min(stood, key=lambda i: page.evaluate(
+        "sq => document.getElementById('table').drawn(sq)[0][1]", list(stood[i][0])))
+    head = points(stood[back][0], (-0.35,))
     check.that(bool(head) and head[0] in {f"{x},{y}" for x, y in full},
                "a head with nobody behind it still means somebody", str(head))
     page.locator('#bar .bar-icon[aria-label="Move"]').click()
     _became(page, lambda: bool(_table(page).get("lit")))
     asked, wrong = 0, []
-    for sq in sorted(free_moves - full):
+    may_go = {(x, y) for x, y in page.evaluate("() => document.getElementById('table').mayGo()")}
+    for sq in sorted(may_go - full):
         got = points(sq, (-0.12, 0.3, 0.7))
         asked += len(got)
         wrong += [(sq, over) for over in got if over != f"{sq[0]},{sq[1]}"]

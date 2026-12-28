@@ -6,7 +6,7 @@
     "background": "x6_320",
     "cls": "cleric",
     "feats": [
-     "f1363"
+     "f1367"
     ],
     "gear": [],
     "leg": "",
@@ -32,7 +32,7 @@
      "history",
      "religion"
     ],
-    "worships": "x1_21"
+    "worships": "x1_145"
    },
    "second": {
     "_known_after_arming": 20,
@@ -66,7 +66,7 @@
      "endurance",
      "heal"
     ],
-    "worships": "x1_42"
+    "worships": "x1_29"
    }
   },
   {
@@ -102,7 +102,7 @@
      "history",
      "religion"
     ],
-    "worships": "x1_18"
+    "worships": "x1_142"
    },
    "second": {
     "_known_after_arming": 19,
@@ -136,7 +136,7 @@
      "intimidate",
      "streetwise"
     ],
-    "worships": "x1_43"
+    "worships": "x1_29"
    }
   },
   {
@@ -171,7 +171,7 @@
      "insight",
      "religion"
     ],
-    "worships": "x1_86"
+    "worships": "x1_61"
    },
    "second": {
     "_known_after_arming": 20,
@@ -205,7 +205,7 @@
      "heal",
      "streetwise"
     ],
-    "worships": "x1_91"
+    "worships": "x1_64"
    }
   },
   {
@@ -215,7 +215,7 @@
     "cls": "cleric",
     "feats": [
      "f1393",
-     "f3178"
+     "f3157"
     ],
     "gear": [],
     "leg": "",
@@ -243,7 +243,7 @@
      "insight",
      "religion"
     ],
-    "worships": "x1_48"
+    "worships": "x1_32"
    },
    "second": {
     "_known_after_arming": 18,
@@ -277,7 +277,7 @@
      "heal",
      "intimidate"
     ],
-    "worships": "x1_136"
+    "worships": "x1_127"
    }
   },
   {
@@ -286,7 +286,7 @@
     "background": "x6_493",
     "cls": "cleric",
     "feats": [
-     "f521"
+     "f652"
     ],
     "gear": [],
     "leg": "",
@@ -312,7 +312,7 @@
      "history",
      "religion"
     ],
-    "worships": "x1_99"
+    "worships": "x1_70"
    },
    "second": {
     "_known_after_arming": 20,
@@ -346,7 +346,7 @@
      "endurance",
      "intimidate"
     ],
-    "worships": "x1_138"
+    "worships": "x1_128"
    }
   },
   {
@@ -355,8 +355,8 @@
     "background": "x6_143",
     "cls": "cleric",
     "feats": [
-     "f3108",
-     "f951"
+     "f140",
+     "f3119"
     ],
     "gear": [],
     "leg": "",
@@ -383,7 +383,7 @@
      "insight",
      "religion"
     ],
-    "worships": "x1_139"
+    "worships": "x1_128"
    },
    "second": {
     "_known_after_arming": 20,
@@ -417,7 +417,7 @@
      "heal",
      "intimidate"
     ],
-    "worships": "x1_94"
+    "worships": "x1_83"
    }
   },
   {
@@ -426,7 +426,7 @@
     "background": "x6_91",
     "cls": "cleric",
     "feats": [
-     "f3645"
+     "f3609"
     ],
     "gear": [],
     "leg": "",
@@ -451,10 +451,9 @@
      "diplomacy",
      "heal",
      "insight",
-     "nature",
      "religion"
     ],
-    "worships": "x1_56"
+    "worships": "x1_39"
    },
    "second": {
     "_known_after_arming": 19,
@@ -488,7 +487,7 @@
      "endurance",
      "heal"
     ],
-    "worships": "x1_16"
+    "worships": "x1_14"
    }
   },
   {
@@ -497,7 +496,7 @@
     "background": "x6_420",
     "cls": "cleric",
     "feats": [
-     "f2630"
+     "f2627"
     ],
     "gear": [],
     "leg": "",
@@ -524,14 +523,14 @@
      "insight",
      "religion"
     ],
-    "worships": "x1_13"
+    "worships": "x1_116"
    },
    "second": {
     "_known_after_arming": 21,
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
-     "f3522"
+     "f3517"
     ],
     "gear": [],
     "leg": "",
@@ -558,7 +557,7 @@
      "endurance",
      "heal"
     ],
-    "worships": "x1_114"
+    "worships": "x1_11"
    }
   }
  ]
