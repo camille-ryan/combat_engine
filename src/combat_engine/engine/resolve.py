@@ -46,6 +46,7 @@ from .events import (
 )
 from .grid import Square
 from .query import (
+    CONCEALED_FROM_AREA,
     alive,
     attack_penalty,
     can_act,
@@ -67,7 +68,7 @@ from .query import (
 from .query import squares as _squares
 from .query import team as _side_of
 from .rng import Roll
-from .types import Condition, DamageType, Defense, Keyword, Relation
+from .types import Condition, Cover, DamageType, Defense, Keyword, Relation
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -234,6 +235,10 @@ def forecast_ctx(world: World, attacker: int, target: int, row: Any, vs: Defense
     }
 
 
+#: `dsl.AREA_OR_CLOSE`, which this file cannot import at its top.
+_BY_AREA = frozenset({"close_burst", "close_blast", "area_burst", "wall"})
+
+
 def situational_attack(
     world: World,
     attacker: int,
@@ -279,7 +284,10 @@ def situational_attack(
         # argument to one `c.strike`.
         from_cover = int(cover_between(
             world, attacker, target,
-            ranged=_is_ranged(power, branch, world, attacker), ctx=ctx))
+            ranged=_is_ranged(power, branch, world, attacker), ctx=ctx,
+            melee=ctx.get("reach") == "melee",
+            centre=(ctx.get("origin") or frozenset())
+            if ctx.get("reach") == "area_burst" else frozenset()))
         # **Standing somewhere badly lit** is a fact about the square and
         # about who is looking, so it cannot be a modifier the target
         # carries the way `concealment_of` is. Reads `Grid.light`, which is
@@ -287,10 +295,17 @@ def situational_attack(
         # until then. `query.light_concealment` cancels it for darkvision,
         # low-light vision, blindsight and tremorsense. It is concealment,
         # so the concealment waiver answers for it.
-        from_concealment = max(
-            int(concealment_of(world, target, ctx)),
-            int(light_concealment(world, attacker, target)),
-        )
+        #
+        # Only a melee or a ranged attack pays for it. An area or a close one pays when
+        # the card that conceals says so. #2321.
+        if ctx.get("reach") in _BY_AREA:
+            from_concealment = int(concealment_of(
+                world, target, ctx, what=CONCEALED_FROM_AREA))
+        else:
+            from_concealment = max(
+                int(concealment_of(world, target, ctx)),
+                int(light_concealment(world, attacker, target)),
+            )
         if from_cover <= cover_waived(world, attacker, target, ctx):
             from_cover = 0
         if from_concealment <= concealment_waived(
@@ -316,6 +331,10 @@ def situational_attack(
         # left is capped rather than removed. Zero for every creature
         # nothing has given a cap, so this costs one read.
         cap = cover_capped(world, attacker, target, ctx)
+        # The same two sentences printed on the attack itself. #2336.
+        if (past := _shot_past(power, ctx)):
+            worst = 0 if worst <= Cover.PARTIAL else worst
+            cap = min(cap, past) if cap else past
         if cap and worst > cap:
             worst = cap
         situational -= worst
@@ -324,6 +343,18 @@ def situational_attack(
     situational += _underwater(world, attacker, target, power, ctx)
     situational -= _aimed_through(world, attacker, target)
     return situational
+
+
+def _shot_past(power: str, ctx: dict[str, Any]) -> int:
+    """`Attack.past` of the row being rolled, or of the row that is swinging it."""
+    from .dsl import get
+
+    for ref in (power, ctx.get("granted_via", "")):
+        row = get(ref) if ref else None
+        if row is not None and row.attack is not None and row.attack.past and (
+                ref == power or row.swings):
+            return row.attack.past
+    return 0
 
 
 def _aimed_through(world: World, attacker: int, target: int) -> int:

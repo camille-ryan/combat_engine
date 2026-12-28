@@ -43,8 +43,6 @@ Each stat block in ref order.
 
 from __future__ import annotations
 
-from typing import Any
-
 from combat_engine.content.monsters.level_02.skirmishers import _had_advantage
 from combat_engine.content.monsters.level_03.skirmishers import _grabbing
 from combat_engine.content.monsters.level_04.skirmishers import _until_the_grab_ends
@@ -331,34 +329,18 @@ def _douse(c: Cast, until: When) -> None:
     target=NO_TARGET,
 )
 def m2844a0(c: Cast) -> None:
-    """Bright light dimmed for five squares around it, which in a fight is
-    concealment and nothing else.
-
-    A -2 to attack rolls against whoever is standing in the gloom: it rides
-    on each enemy, because an attack modifier is read off the attacker, and
-    asks about the *target*, because that is who the concealment belongs to.
-    Not `blocks_sight`, which `cover_between` reads for every attack but
-    measures between the two parties' squares and not inside them -- a
-    sight-blocking zone shelters what is behind it and never what is in it.
+    """Bright light is dim within five squares, for both sides: `query.light_concealment`
+    turns that into concealment, and not for eyes that see in the dark.
 
     Radiant damage puts it out until the end of its next turn. That is a
     labelled hold rather than the aura being ended: the aura is what the
     board draws, and one remade a turn later would have lost its radius and
-    its occupants.
+    its occupants. So this is `c.dim` with a gate, which that verb has none of.
     """
     me = c.me
-    ring = c.aura(5, until=When.ENCOUNTER)
-
-    def gloomy(ctx: dict[str, Any]) -> bool:
-        victim = ctx.get("target")
-        return (
-            victim is not None
-            and not _holding(c, _M2844_DOUSED)
-            and victim in c.world.zones.occupants(ring)
-        )
-
-    for foe in c.enemies():
-        c.penalty("attack", 2, on=foe, until=When.ENCOUNTER, when=gloomy)
+    c.aura(5, until=When.ENCOUNTER)
+    c.bonus("dim_radius", 5, on=me, until=When.ENCOUNTER, kind=c.ref,
+            when=lambda _ctx: not _holding(c, _M2844_DOUSED))
 
     def scorched(ev: DamageApplied) -> None:
         if ev.target == me and ev.dtype is DamageType.RADIANT and ev.amount > 0:

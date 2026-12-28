@@ -15703,6 +15703,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import STEALTH_RESULT, Budget, Powers
     from combat_engine.engine.dsl import use as _use_spot
+    from combat_engine.engine.durations import When
     from combat_engine.engine.query import allies, enemies, hidden_from
     from combat_engine.engine.types import ActionType, Relation
 
@@ -15742,6 +15743,9 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     pair, who, _ = _board("p377", 3)
     quarry = sorted(enemies(pair, who))[0]
     mate = next(a for a in allies(pair, who) if a != who)
+    # Concealed, or it is seen the moment any action is over: nobody stays hidden in the
+    # open, and then neither arm would be about the spot. #2322.
+    Cast(world=pair, me=quarry, ref="drivers:hide").conceal(on=quarry, until=When.ENCOUNTER)
     Cast(world=pair, me=quarry, ref="drivers:hide").hide(from_=who, check=True)
     #: Laid directly for the second watcher rather than with a second
     #: `hide(check=True)`: that one rolls against the ally's passive
@@ -15783,6 +15787,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     # 4. Failure stands against that creature, budget or no budget.
     miss, who2, _ = _board("p377", 3)
     quarry2 = sorted(enemies(miss, who2))[0]
+    Cast(world=miss, me=quarry2, ref="drivers:hide").conceal(on=quarry2, until=When.ENCOUNTER)
     Cast(world=miss, me=quarry2, ref="drivers:hide").hide(from_=who2, check=True)
     quarry2_powers = miss.get(quarry2, Powers)
     assert quarry2_powers is not None, "the quarry has no Powers to record on"
@@ -67402,26 +67407,26 @@ def mage_school_riders(out: Result) -> None:
         victim = foes[0]
         world.bus.emit(Hit(attacker=caster, target=victim, power=NETHERMANCY,
                            critical=False))
-        mods = world.need(victim, Mods)
 
         # Two squares is the card's line, so the assertion is about the
         # boundary rather than about "far" in the abstract. Distances are
         # read off the board rather than assumed, because the harness places
         # the creatures and this rule must not depend on where.
-        from combat_engine.engine.query import distance_between
-        near = [e for e in world.entities
-                if e != victim and distance_between(world, victim, e) <= 2]
-        far = [e for e in world.entities
-               if e != victim and distance_between(world, victim, e) > 2]
+        from combat_engine.engine.query import concealment_of, distance_between
+        from combat_engine.engine.types import Cover
+        near = [e for e in enemies(world, victim)
+                if distance_between(world, victim, e) <= 2]
+        far = [e for e in enemies(world, victim)
+               if distance_between(world, victim, e) > 2]
         if not near or not far:
             out.skip(f"{ref}: the board puts nothing both inside and outside"
                      f" 2 squares of the victim")
         else:
-            at_far = mods.total("attack", {"target": far[0]})
-            at_near = mods.total("attack", {"target": near[0]})
-            out.that(at_far - at_near == -2,
-                     "the struck creature is -2 against a target more than 2"
-                     " squares off and unchanged against a closer one",
+            at_far, at_near = (concealment_of(world, who[0], {
+                "attacker": victim, "target": who[0]}) for who in (far, near))
+            out.that((at_far, at_near) == (Cover.PARTIAL, Cover.NONE),
+                     "the struck creature sees an enemy more than 2 squares off"
+                     " badly, and a closer one plainly",
                      f"far {at_far}, near {at_near}")
 
     # ---- the pyromancy tier: a damage rider and no fire resistance ------
@@ -116563,14 +116568,15 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     lives: list[list[bool]] = []
     reaped = run_mod.harvest
 
-    # Left to the dice, the ones who ran always died first. So on every other seed
-    # the room's own start the first visit on their last hit point.
-    frail = [False]
+    # Left to the dice, one kind can always die first. So of every three seeds one is
+    # left to them, one has the room's own on their last hit point and the others hard
+    # to kill, and one has it the other way round.
+    frail = [0]
 
     def who(world: World, foes: list[int], *rest: object) -> list[str]:
         stood.append(list(foes))
-        for eid in foes[:2] if frail[0] else ():
-            world.need(eid, Health).hp = 1
+        for i, eid in enumerate(foes) if frail[0] else ():
+            world.need(eid, Health).hp = 1 if (i < 2) == (frail[0] == 1) else 999
         return real(world, foes, *rest)
 
     def count(world: World, party: object) -> None:
@@ -116588,9 +116594,9 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
         for seed in range(1, 25):
             mine = run_mod.begin(twice, seed=seed)
             mine.scene, mine.fled = "b", {"a": {"zz one": [999, 999]}}
-            frail[0] = seed % 2 == 0
+            frail[0] = seed % 3
             first = run_mod.step(mine, twice, record=False)
-            frail[0] = False
+            frail[0] = 0
             if first.quit or len(mine.party.sheets) < 3:
                 continue
             up = lives[-1]
@@ -117657,19 +117663,24 @@ def a_question_gets_the_note_that_answers_it(out: Result) -> None:
                 scene=replace(scene, npcs=tuple(
                     replace(n, hides=(hides,) if hides else ())
                     for n in scene.npcs)),
-                canon=self.canon, told=gr.Graph(),
+                canon=self.canon, told=gr.Graph(), party={"Sten": "a human fighter"},
                 may_say=run_mod._may_say(self.camp, module))
             self.picks: list[str] = []
             self.dm: list[str] = []
 
         def ask(self, said: str, *, pick: str = "", reply: str = "",
-                own: bool = False,
+                own: bool = False, does: str = "",
                 verdict: str = "nothing in the record about it") -> bt.Beat:
             """Say it, have the note holding `pick` chosen, get `reply`."""
             def canned(role: Any, messages: list[dict], schema: dict, *,
                        tag: str = "") -> dict:
                 del role, tag
                 sent = messages[-1]["content"]
+                if "lines" in schema["properties"]:
+                    # Whoever is there answers on a form. #2354.
+                    self.dm.append("\n".join(m["content"] for m in messages))
+                    return {"lines": [{"who": "Halvard", "does": does,
+                                       "says": (reply or '"I could not say."').strip('"')}]}
                 if "note" in schema["properties"]:
                     self.picks.append(sent)
                     if pick:
@@ -117821,16 +117832,18 @@ def a_question_gets_the_note_that_answers_it(out: Result) -> None:
 
         # -- what the player reads
         said = Game().ask(
-            "Odrick sent us.",
-            reply='"By the north gate," Halvard says. See page 31 of '
-                  'Adventure Book One. Sten nods slowly. Halvard shrugs.'
-        ).reaction
+            "Odrick sent us.", does="shrugs",
+            reply='"By the north gate. See page 31 of Adventure Book One."').reaction
         out.that("page 31" not in said and "Book" not in said
-                 and "north gate" in said and "Halvard shrugs." in said,
+                 and "north gate" in said and "shrugs" in said,
                  "a reply that talks about the book loses that sentence and "
                  "no other", said)
-        out.that("Sten nods" not in said,
-                 "and so does one that acts for the player", said)
+        acts = Game()
+        said = acts.ask("Odrick sent us.", does="looks up, and Sten nods slowly",
+                        reply='"By the north gate."').reaction
+        out.that("Sten nods" not in said and len(acts.dm) == 2
+                 and "LAST TIME IT WENT WRONG" in acts.dm[1],
+                 "and one that acts for the player is asked for again, and never shown", said)
         out.that(tabletalk.told("The PCs may trust him. He hits for +5 bonus "
                                 "damage. A PC could follow.")
                  == "The party may trust him. One of the party could follow.",
@@ -121387,6 +121400,18 @@ def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
             on("content", "The friar refills his cup.")
         return "The friar refills his cup."
 
+    # A quarrel in the party is the one scene still written as free text, and streamed.
+    quarrel = mod.parse({
+        "id": "probe", "party_level": 2, "party_size": 4, "start": "v", "scenes": [{
+            "id": "v", "kind": "vignette", "name": "V", "exits": [], "sets": "A strongbox.",
+            "vignette": {"kind": "interaction", "conflict": "whether to open the strongbox",
+                         "sides": [{"name": "the impatient", "goal": "open it now",
+                                    "slots": [0, 1]},
+                                   {"name": "the cautious", "goal": "leave it shut",
+                                    "slots": [2, 3]}]}}]}, Path("<driver>")).scene("v")
+    free: list[list[dict]] = []
+    aloud: list[str] = []
+
     was_chat, was_stream = llm.chat, llm.stream
     heard: list[tuple[str, str]] = []
     llm.chat = tap_chat        # ty: ignore[invalid-assignment]
@@ -121396,19 +121421,29 @@ def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
         bt.Director(roles=llm.ROLES,
                     phases=lambda p, c: heard.append((p, c))).react(
             bt.Playing(scene=scene), [], [])
+        cut = len(asked)
+        bt.Director(roles=llm.ROLES).react(bt.Playing(scene=quarrel), [], [])
+        bt.Director(roles=llm.ROLES, phases=lambda p, _c: aloud.append(p)).react(
+            bt.Playing(scene=quarrel), [], [])
+        free, asked = asked[cut:], asked[:cut]
     finally:
         llm.chat = was_chat
         llm.stream = was_stream
 
-    out.that(len(asked) == 2 and asked[0] == asked[1],
+    out.that(len(free) == 2 and free[0] == free[1] and aloud == ["thinking", "content"],
+             "where the reply is free text it is streamed: the same prompt, and both phases"
+             " in order", f"{len(free)} prompts, heard {aloud}")
+    half = len(asked) // 2
+    out.that(half > 0 and asked[:half] == asked[half:],
              "the streamed and the unstreamed call are handed the **same**"
              " prompt, word for word and wrap for wrap -- a reflow of"
              " identical words flipped this model 5 of 5, so two copies"
              " would be two prompts",
-             f"{len(asked)} prompt(s) caught; identical:"
-             f" {asked[0] == asked[1] if len(asked) == 2 else 'n/a'}")
-    out.that([p for p, _ in heard] == ["thinking", "content"],
-             "and a Director with a sink is told both phases, in order",
+             f"{len(asked)} prompt(s) caught")
+    # Whoever is in the scene answers on a form, which comes whole and is not streamed.
+    # So the page is told that an answer is being written, and once. #2354.
+    out.that([p for p, _ in heard] == ["content"],
+             "and a Director with a sink is told that an answer is being written",
              f"heard {[p for p, _ in heard]}")
 
     # -- live, and OPT-IN rather than wired to one machine ---------------
@@ -142615,7 +142650,8 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                     del playing, intents
                     return {}
 
-                def declare(self, actor: Any, *_a: Any) -> Any:
+                def declare(self, actor: Any, playing: Any, situation: str) -> Any:
+                    del playing, situation
                     return bt.Intent(actor.slot, actor.name, played=True,
                                      speech=talk.declares[0], doing=talk.declares[1])
 
@@ -142743,6 +142779,35 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     got, talk = happens("A staircase leads up.", "A dark corridor opens.")
     out.that("staircase" not in got and "corridor" not in got,
              "and two wrong ones leave it out", got)
+
+    # -- and about what was done. #2377
+    tried = {"look": ("look at the wheel", True), "none": ("", False)}
+    for way, (what, works) in tried.items():
+        talk = Talk([{"happens": wet}], empty)
+        talk.playing.standing_now = "Write the way through as closer than it was."
+        talk.director.match = (  # ty: ignore[invalid-assignment]
+            lambda _p, i, way=way: {i[0].slot: way})
+        talk.says("Athletics: hang from the wheel by my knees (athletics)")
+        got = talk.asked[0].split("WHAT WAS TRIED:\n")[-1].split("\n")[0]
+        out.that(got == "Sten: hang from the wheel by my knees. "
+                 + ("It works." if works else "It changes nothing."),
+                 "what was done is told in the player's own words"
+                 + (", whatever way it was matched to" if works else ""), got)
+        out.that("way through" not in talk.asked[0] and (not what or what not in talk.asked[0]),
+                 "and neither the list's words nor the tally goes with it", talk.asked[0])
+    line = "hang from the wheel by my knees"
+    shown = f"You {line}, and the old boards creak and drip."
+    talk = Talk([{"happens": shown}], empty)
+    out.that(shown in talk.says(line) and len(talk.asked) == 1,
+             "a deed may be shown in some of the player's words")
+    talk = Talk([{"happens": f"You {line}."}, {"happens": shown}], empty)
+    out.that(shown in talk.says(line) and len(talk.asked) == 2,
+             "but not in those and nothing else")
+    talk = Talk([{"happens": "A staircase leads up."},
+                 {"happens": f"{shown} A dark corridor opens."}], empty)
+    got = talk.says(line)
+    out.that(shown in got and "corridor" not in got,
+             "of a reply that is wrong twice, what is right in it is kept", got)
     talk = Talk([{"happens": wet}, {"happens": f"{wet} A frog jumps into the pond."}],
                 empty)
     talk.says("I wait.")
@@ -142790,8 +142855,9 @@ def a_stranger_says_who_they_are(out: Result) -> None:
         def _retell(self, *_a: Any, **_k: Any) -> str:
             return self.news
 
-        def clash(self, *_a: Any, **_k: Any) -> str:
-            return ""
+        def clash(self, says: str, record: list[str]) -> bool:
+            del says, record
+            return False
 
     def play(module: Any, news: str = "", camp: Any = None,
              typed: str = "Good evening.") -> tuple[Any, Any, str]:
@@ -142949,6 +143015,170 @@ def companions_think_in_a_challenge(out: Result) -> None:
              and len(hard.played.beats) < 40 and min(good) < max(good[1:]),
              "a hard one is still tried, and only by whoever is best at it",
              f"{who} of {good} in {len(hard.played.beats)} exchanges")
+
+
+def whoever_is_asked_rolls(out: Result) -> None:
+    """**A companion the player asks is the one who rolls, with their own bonus.** #2373.
+
+    > *"I tried asking another party member ot use a skill, and the engine assigned the
+    > check to me"*
+    """
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import heard, llm
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+    from combat_engine.story import table as table_mod
+
+    party = {1: ("Mira", "wizard", "elf"), 2: ("Tolly", "rogue", "halfling"),
+             3: ("cleric", "dwarf")}
+    asks = {
+        "Mira, can you read this?": (1,), "pick the lock, Tolly": (2,),
+        "could the dwarf have a look at his wound": (3,),
+        "I turn to Mira. What do you see out there?": (1,),
+        "wizard, tolly.... can one of you work out the pattern?": (1, 2),
+        "Tolly, make him an offer": (2,), "can somebody scout ahead?": (1, 2, 3),
+        "who can climb that wall?": (1, 2, 3),
+        "Tolly, while I'm talking to him see if you can lift the key": (2,),
+    }
+    for line, want in asks.items():
+        got = heard.asked_of(line, party)
+        out.that(got is not None and got.who == want, f"asked: {line}", f"{got}")
+    for line in ("help me climb", "Tolly, help me climb", "cover me while I sneak past",
+                 "I climb up after Mira", "Mira told me about the stone", "Well done, Tolly.",
+                 "I want to search the desk before Tolly does", "Is Mira all right?",
+                 "the wizard in the tower lied to us", "Mira knows the way",
+                 "Tolly makes me laugh",
+                 "let us all sneak past", "I pick the lock"):
+        got = heard.asked_of(line, party)
+        out.that(got is None, f"the player's own, or only talk: {line}", f"{got}")
+    out.that(heard.asked_of("can anyone tell us who runs this?", party, crowd=True) is None
+             and heard.asked_of("can anyone climb that?", party, crowd=True) is not None,
+             "with people there, a question put to anybody is a question to them")
+
+    class Of(bt.Director):
+        """Matches by the word in the line. A companion left alone goes for stealth."""
+
+        def match(self, playing: Any, intents: list[Any]) -> dict[int, str]:
+            del playing
+            return {i.slot: next((w for k, w in (
+                ("climb", "athletics"), ("tracks", "nature"), ("leave", "door"))
+                if k in f"{i.speech} {i.doing}"), "none") for i in intents}
+
+    sent: list[str] = []
+
+    def play(module: Any, typed: str | list[str], names: tuple[str, ...] = ("Tolly", "Mira"),
+             own: bool | None = None) -> tuple[Any, list[str], Any]:
+        camp = run_mod.begin(module, seed=2)
+        camp.control = ["human"] + ["ai"] * (len(camp.party.sheets) - 1)
+        camp.personas = [save_mod.Persona(name=n) for n in ("Sten", *names)]
+        for name in ("Mira", "Old Mill"):
+            camp.told.add(gr.Entity(id=name.lower(), name=name))
+        prompts: list[str] = []
+        lines = [typed] if isinstance(typed, str) else list(typed)
+
+        def canned(role: Any, messages: list[dict], schema: dict, **_k: Any) -> dict:
+            del role
+            if "speech" not in schema["properties"]:
+                sent.append(messages[-1]["content"])
+                return {"happens": "Tolly goes up the wall like a cat."}
+            prompts.append(messages[-1]["content"])
+            return {"speech": "On my way.", "doing": ""}
+
+        with patch.object(llm, "structured", canned):
+            step = run_mod.step(
+                camp, module, record=False, director=Of(roles=llm.ROLES),
+                ask_human=lambda _a, _s: (
+                    "", lines.pop(0) if lines else "goes on",
+                    *(() if own is None else (own,))))
+        return step, prompts, table_mod.lay(camp.party, seed=1)
+
+    def challenge(caps: dict[str, int] | None = None) -> Any:
+        return mod.parse({
+            "id": "pC", "party_level": 1, "party_size": 5, "start": "c", "scenes": [
+                {"id": "c", "kind": "skill_challenge", "name": "C", "sets": "A wall.",
+                 "complexity": 1, "exits": [], "primary": [
+                     {"skill": s, "what": f"try {s}", "dc": 2}
+                     for s in ("athletics", "nature")], "caps": caps or {}}]},
+            Path("<driver>"))
+
+    step, prompts, floor = play(challenge(), "Tolly, climb the wall")
+    first = step.challenge_tries[0]
+    out.that(first.slot == 1 and first.skill == "athletics",
+             "in a challenge the one who was asked makes the check", f"{first}")
+    rolled = [r for r in step.played.beats[0].rulings if r.affordance != "none"]
+    out.that([r.slot for r in rolled] == [1],
+             "and nobody else does in that exchange", f"{rolled}")
+    out.that(any("has just asked Tolly" in p and "climb the wall" in p
+                 and "does now: " not in p for p in prompts),
+             "and is told what was asked of them", f"{prompts[-1:]}")
+    out.that(any("TRIED:\nTolly, a companion, does this because the player asked: Tolly, "
+                 "climb the wall. It works." in x and "shows Tolly doing it" in x for x in sent),
+             "and whoever tells what happens is told who did it",
+             sent[0][-400:] if sent else "")
+    for own, slot in ((True, 0), (False, 1)):
+        step, _, _ = play(challenge(), "Tolly, climb the wall", own=own)
+        out.that(("Tolly goes up" in str(step.played.beats[0].reaction)) != own,
+                 "and only the one who was asked may be named in it",
+                 f"{step.played.beats[0].reaction}")
+        out.that(step.challenge_tries[0].slot == slot,
+                 "unless the player says it is their own try" if own else
+                 "which a page may also leave unsaid", f"{step.challenge_tries[0]}")
+    for line, skill in (("can somebody climb up?", "athletics"),
+                        ("can one of you look for tracks?", "nature")):
+        step, _, floor = play(challenge(), line)
+        slot = step.challenge_tries[0].slot
+        mods = [floor.modifier(i, skill) for i in range(5)]
+        out.that(slot > 0 and mods[slot] == max(mods[1:]) > min(mods[1:]),
+                 f"with nobody named it is whoever is best: {line}", f"{slot} of {mods}")
+    step, _, _ = play(challenge(), "Tolly, help me climb")
+    out.that(step.challenge_tries[0].slot == 0, "a hand lent leaves the check with the player",
+             f"{step.challenge_tries[0]}")
+    step, _, _ = play(challenge(caps={"athletics": 1}),
+                      ["Tolly, climb the wall", "Mira, climb the wall", "Mira, look for tracks"])
+    ours = [(a.slot, a.skill) for a in step.challenge_tries[:2]]
+    out.that(ours == [(1, "athletics"), (2, "nature")],
+             "asked for what is used up, nobody spends a try on it", f"{ours}")
+    second = [r.slot for r in step.played.beats[1].rulings if r.affordance != "none"]
+    out.that(second == [2] and sum("Athletics has done all" in str(x)
+                                   for x in step.lines) == 1,
+             "the player is told, and asks again in the same exchange", f"{second}")
+    step, _, _ = play(challenge(), "Mira, make an endurance check")
+    first = step.challenge_tries[0]
+    out.that((first.slot, first.skill, first.rolled) == (2, "endurance", True),
+             "a skill the page does not list is theirs to try as well", f"{first}")
+
+    talk = mod.parse({
+        "id": "pT", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
+            {"id": "a", "kind": "roleplay", "name": "A", "sets": "A yard.", "max_beats": 1,
+             "npcs": [{"name": "Orsa Pell", "wants": "peace", "looks": "a woman"}],
+             "affordances": [
+                 {"id": "athletics", "what": "climb the wall", "skill": "athletics",
+                  "dc": 2, "win": "up", "lose": "down"}],
+             "exits": []}]}, Path("<driver>"))
+    step, _, _ = play(talk, "Mira, climb the wall of the Old Mill")
+    got = [r for r in step.played.beats[0].rulings if r.affordance != "none"]
+    out.that([r.slot for r in got] == [2], "in a talk too", f"{got}")
+    out.that(any('Sten asks Mira, of the party: "Mira, climb' in x and "answer Mira before" in x
+                 for x in sent), "and those they talk to answer who was asked",
+             sent[-1][-500:])
+    about = [s.about for s in step.played.beats[0].standing]
+    out.that(about == ["Old Mill"], "and their name in it is no question about them, "
+             "where any other name still is one", f"{about}")
+    camp = run_mod.begin(talk, seed=2)
+    camp.control = ["human"] + ["ai"] * (len(camp.party.sheets) - 1)
+    camp.personas = [save_mod.Persona(name=n) for n in ("Sten", "Orsa", "Mira")]
+    shown = [run_mod.who_is_asked(camp, talk.scene("a"), x)
+             for x in ("mira, climb the wall", "orsa, climb the wall", "help me climb")]
+    out.that(shown == [["Mira"], [], []], "and a page can show who it is before it is sent",
+             f"{shown}")
+    step, _, _ = play(talk, "Orsa, climb the wall", names=("Orsa", "Mira"))
+    got = [r.slot for r in step.played.beats[0].rulings if r.affordance != "none"]
+    out.that(got != [1], "a name somebody of the scene has is theirs", f"{got}")
 
 
 def a_typed_line_is_said_or_done(out: Result) -> None:
@@ -146365,9 +146595,12 @@ def a_friend_who_helps_and_does_not_fight(out: Result) -> None:
              "the players are told each time who came over")
     out.that(not any(w[2] == "free" for n in (1,) for w in play(n, aid=None)[2].winds),
              "and nobody gets one so where the page has no such friend")
-    said_no = [play(n, lambda _w: None) for n in (1, 2)]
-    said_yes = [play(n, lambda _w: 0) for n in (1, 2)]
-    out.that(all(s.asked and {a for *_x, a in s.asked} == {"free"} for *_m, s in said_yes)
+    # Only seeds in which somebody is hurt while he still has a round to come over in.
+    hurt_in = [n for n, f in enumerate(free, 1) if f][:2]
+    said_no = [play(n, lambda _w: None) for n in hurt_in]
+    said_yes = [play(n, lambda _w: 0) for n in hurt_in]
+    out.that(len(hurt_in) == 2
+             and all(s.asked and {a for *_x, a in s.asked} == {"free"} for *_m, s in said_yes)
              and not any(w[2] == "free" for *_m, s in said_no for w in s.winds)
              and all(len(s.asked) == len([w for w in s.winds if w[2] == "free"])
                      for *_m, s in said_yes),
@@ -147311,6 +147544,73 @@ def a_friend_keeps_their_wounds(out: Result) -> None:
     old = save.to_dict(campaign)
     del old["worn"]
     out.that(save.from_dict(old).worn == {}, "a save from before this still loads", "")
+
+
+def a_friend_who_lived_is_in_the_talk_after(out: Result) -> None:
+    """`Npc.lived`, `Npc.arrives` and `Affordance.who`. #2304.
+
+    One page's ending has a line for the dwarf who went along: if he survives, he asks to
+    join the heroes. Said to a party that buried him, it is nonsense.
+    """
+    import json
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, save
+
+    WHO = "the friend"
+    PAL = {"count": 1, "worth": False, "name": WHO, "level": 3, "rank": "standard",
+           "role": "soldier", "unless": "home"}
+    HE = {"name": WHO, "wants": "to go along", "lived": "f", "arrives": "He asks to come."}
+    TAKE = {"id": "take", "what": "take him along", "win": "He grins.", "who": WHO}
+
+    def book(he: Any = HE, take: Any = TAKE) -> Any:
+        return mod.parse({
+            "id": "p", "party_level": 3, "party_size": 4, "start": "f", "flags": {"home": 0},
+            "scenes": [
+                {"id": "f", "kind": "combat", "name": "F", "xp": 100, "exits": ["end"],
+                 "allies": [PAL], "foes": [{"count": 1, "role": "brute", "rank": "minion"}]},
+                {"id": "end", "kind": "roleplay", "name": "E", "sets": "It is over.",
+                 "npcs": [{"name": "the chief", "wants": "to pay"}, he], "exits": [],
+                 "affordances": [{"id": "pay", "what": "take the pay", "win": "Gold."},
+                                 take]}]}, Path("<driver>"))
+
+    def ended(beside: dict[str, int] | None, home: bool = False) -> tuple[Any, ...]:
+        """Who is at the end, what can be done, and is the line read. `None` fights it."""
+        built = book()
+        camp = run.begin(built, seed=3)
+        camp.flags["home"] = int(home)
+        if beside is None:
+            run.step(camp, built, record=False)
+        else:
+            camp.visited, camp.scene, camp.beside = ["f"], "end", {"f": beside}
+        camp = save.from_dict(json.loads(json.dumps(save.to_dict(camp))))
+        made = run.step(camp, built, record=False)
+        return ([n.name for n in made.scene.npcs], [a.id for a in made.scene.affordances],
+                [x.shown for x in made.lines].count("He asks to come."))
+
+    there = (["the chief", WHO], ["pay", "take"], 1)
+    gone = (["the chief"], ["pay"], 0)
+    got = [ended(None), ended({WHO: 1}), ended({WHO: 0}), ended({}), ended(None, home=True)]
+    out.that(got == [there, there, gone, gone, gone],
+             "who fought and lived is there, with his line and his choice; who died, or "
+             "never came, is not", f"{got}")
+
+    def refused(he: Any = HE, take: Any = TAKE) -> str:
+        try:
+            book(he, take)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    out.that(all("not a fight with an ally" in refused({**HE, "lived": x})
+                 for x in ("end", "nowhere"))
+             and "not a fight with an ally" in refused(
+                 {**HE, "name": "a stranger"}, {**TAKE, "who": "a stranger"})
+             and "belongs in 'sets'" in refused({k: v for k, v in HE.items() if k != "lived"})
+             and "not an npc here" in refused(take={**TAKE, "who": "nobody"})
+             and not refused(),
+             "it has to be a fight they were in, and a choice is about somebody there", "")
 
 
 def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
@@ -148785,7 +149085,7 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
                 schema: dict | None = None, **_: object) -> str:
         del role, schema
         seen.append(messages[-1]["content"])
-        return "The wheel groans and holds."
+        return '{"happens": "Water drips from the wheel."}'
 
     llm.chat = wiretap  # ty: ignore[invalid-assignment]
     try:
@@ -148796,25 +149096,12 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
     finally:
         llm.chat = real
 
+    # The small model read the note out ("the way through is closer"), so the page shows
+    # the tally and the writer is told only what each roll did. #2377.
     out.that(
-        len(seen) == 2 and "WHERE THIS LEAVES THEM" not in seen[0],
-        "a beat with no standing to report gets the prompt that was "
-        "measured, with no empty heading in it",
+        len(seen) == 2 and seen[0] == seen[1] and won_said[-1] not in seen[1],
+        "how the tally stands is on the page, and isn't handed to the writer to read out",
         f"{len(seen)} prompts caught",
-    )
-    out.that(
-        len(seen) == 2 and "WHERE THIS LEAVES THEM" in seen[1]
-        and won_said[-1] in seen[1],
-        "and a beat with one gets the note verbatim",
-        f"{seen[1][-200:]!r}" if len(seen) > 1 else "no second prompt",
-    )
-    out.that(
-        len(seen) == 2 and seen[1].replace(
-            "WHERE THIS LEAVES THEM -- notes for you, never a line to "
-            "print. Write the direction into the picture rather than "
-            f"stating it:\n{won_said[-1]}\n\n", "") == seen[0],
-        "the block is the WHOLE of the difference between the two prompts",
-        f"{len(seen[0])} vs {len(seen[1])} chars",
     )
 
 
@@ -149382,7 +149669,8 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
             return "He waits."
 
     def asked(wins: int, does: dict[int, str] | None = None,
-              strike: int = -1, own: int = 0, ahead: int = 0) -> tuple[Any, ...]:
+              strike: int = -1, own: tuple[int, ...] = (0,),
+              ahead: int = 0) -> tuple[Any, ...]:
         talk = mod.parse({
             "id": "probe", "party_level": 4, "party_size": 4, "start": "a", "scenes": [
                 {"id": "a", "kind": "skill_challenge", "complexity": 1, "failures": 4,
@@ -149398,7 +149686,8 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
         campaign = run_mod.begin(talk, seed=3)
         had = campaign.found
         campaign.control = ["ai"] * 4
-        campaign.control[own] = "human"
+        for slot in own:
+            campaign.control[slot] = "human"
         open_: list[Any] = []
 
         def choose(run: Any, table: Any) -> Any:
@@ -149439,14 +149728,13 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
     mate = asked(4, does={0: "arcana", 1: "attack"})
     out.that(mate[0][2] and mate[1] == "c",
              "a computer's hero never starts the fight", f"{mate}")
-    late_ = asked(4, does={0: "arcana", 1: "arcana", 2: "arcana", 3: "attack"}, own=3)
-    out.that(late_[0][0] and late_[1] == "b", "and a player's can after the others spoke",
+    late_ = asked(4, does={0: "arcana", 1: "arcana", 2: "arcana", 3: "attack"}, own=(3,))
+    out.that(late_[0] == (0, 0, False) and late_[1] == "b",
+             "a player's line counts first wherever they sit, so nobody else talks on (#2365)",
              f"{late_}")
-    done = asked(4, does={0: "arcana", 1: "arcana", 2: "arcana", 3: "attack"}, own=3,
-                 ahead=1)
-    out.that(done[0] == (4, 0, True) and done[1] == "c"
-             and not any("attacks" in ln for ln in warned),
-             "but not once he is talked round", f"{done} {warned}")
+    done = asked(4, does={0: "arcana", 3: "attack"}, own=(0, 3), ahead=3)
+    out.that(done[0][2] and done[1] == "c" and not any("attacks" in ln for ln in warned),
+             "but not once another player has talked him round", f"{done} {warned}")
 
     def attack(**more: Any) -> str:
         try:
@@ -149932,14 +150220,14 @@ def in_a_talked_challenge_only_the_free_help(out: Result) -> None:
     from combat_engine.story import run as run_mod
 
     class Two(bt.Director):
-        """Slots 1 and 2 speak up; slot 1 tries the lock, slot 2 the hinge."""
+        """Those in `trying` speak up, and are each given a skill to try. #2363."""
 
         def __init__(self, trying: dict[int, str]) -> None:
             super().__init__(roles={})
             self.mine = trying
 
         def joins(self, playing: Any, actors: list[Any]) -> list[int]:
-            return [1, 2]
+            return [*self.mine]
 
         def declare(self, actor: Any, playing: Any, situation: str) -> Any:
             return bt.Intent(slot=actor.slot, name=actor.name, played=True,
@@ -150149,7 +150437,18 @@ def a_typed_challenge_ends_by_its_tally(out: Result) -> None:
     lines = {"What could I try?": 1, "any ideas?": 1, "which skills would help": 1,
              "give me a hint": 1, "What can we do for you?": 0,
              "What do you want to do with it?": 0, "I have an idea": 0,
-             "What can you tell us?": 0, "I try to climb": 0}
+             "What can you tell us?": 0, "I try to climb": 0,
+             "(what are my options?)": 1, "What are our options here?": 1,
+             "what options do we have?": 1, "how do we do this?": 1, "any other options?": 1,
+             "do we have any other choices": 1, "how are we supposed to win this?": 1,
+             "is there anything else we can try?": 1, "I don't know what to do": 1,
+             "ok what now?": 1, "I\u2019m stuck": 1,
+             "What are your options, goblin?": 0, "What are our options, captain?": 0,
+             "How do we do this ritual?": 0, "how do we get past the guards": 0,
+             "What are the options for a room tonight?": 0, "You have no choice.": 0,
+             "Is there anything we can do for you?": 0, "How do you do this?": 0,
+             "I give him two options": 0, "What now, old man?": 0,
+             "The cart is stuck": 0, "Do you have any other choices?": 0}
     wrong = [x for x, yes in lines.items() if heard.asks_hint(x) != bool(yes)]
     out.that(not wrong, "a question to somebody in the story is not one to the table",
              f"{wrong}")
@@ -153877,11 +154176,13 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     The party used to rest only where the book had a page about resting, and
     three converted books have none.
     """
+    import dataclasses
     import json as js
     from pathlib import Path
+    from unittest.mock import patch
 
     from combat_engine.story import beat as beat_mod
-    from combat_engine.story import llm
+    from combat_engine.story import deadline, llm, raising
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -154046,6 +154347,67 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         wear(2, no_night="They will find you.")[0] == 0,
         "and not where the page would refuse the night",
     )
+    # -- nobody to tell ------------------------------------------------------
+    def nights(who: list[str], surges: int = 2, dead: str = "", due: bool = False,
+               **more: Any) -> tuple[int, int, int]:
+        """After one fight: nights slept, times it is said, and the hero's surges."""
+        m, c = start([fight(1, "f2", **more), fight(2, "")])
+        if due:
+            m = dataclasses.replace(m, deadlines=(deadline.Deadline(
+                ("f1",), "f2", 0, "Be quick.", "Hurry.", "Too late."),))
+        c.control = who
+        if dead:
+            c.dead.append(raising.Dead(
+                c.party.sheets[1], c.persona(1), "Oda", dead, 1))
+        real = run_mod.worn_out
+
+        def spent(campaign: Any) -> int:
+            if not campaign.rests:
+                for sheet in campaign.party.sheets:
+                    sheet.surges, sheet.max_surges = surges, 8
+                    sheet.hp = sheet.max_hp
+            return real(campaign)
+        with patch.object(run_mod, "worn_out", spent):
+            made = run_mod.step(c, m, record=False)
+        left = c.party.sheets[0].surges
+        return (c.rests, heard(made, "worn out") + heard(made, "Ask again"),
+                8 if left is None else left)
+
+    alone = ["ai"] * 4
+    out.that(
+        nights(alone) == (1, 0, 8) and nights(["human", *alone[1:]]) == (0, 1, 2)
+        and nights(alone, dead="human")[0] == 0,
+        "with no player to tell, a worn-out party sleeps; with one, it is said and left "
+        "to them, and a player whose hero is dead still counts",
+        f"{nights(alone)} {nights(['human', *alone[1:]])} {nights(alone, dead='human')}",
+    )
+    m, c = start([fight(1, "f2"), fight(2, "")])
+    c.control = alone
+    was = run_mod._sleep
+
+    def costly(campaign: Any, *args: Any, night: bool) -> None:
+        was(campaign, *args, night=night)
+        for sheet in campaign.party.sheets if not night else ():
+            sheet.surges, sheet.max_surges = 1, 8       # what healing left them
+    with patch.object(run_mod, "_sleep", costly):
+        made = run_mod.step(c, m, record=False)
+    out.that(c.rests == 1 and made.outcome == "won" and c.party.sheets[0].surges != 1,
+             "also when it is the healing after the fight that wore them out",
+             f"{c.rests} {made.outcome}")
+    m, c = start([fight(1, "f2"), fight(2, "")])
+    c.control = alone
+    with patch.object(run_mod, "_sleep", costly), patch.object(
+            run_mod, "_broken", lambda *_a, night, **_k: night):
+        made = run_mod.step(c, m, record=False)
+    out.that(c.rests == 0 and made.outcome == "won",
+             "a night something breaks into leaves the fight won", made.outcome)
+    got = [nights(alone, surges=3), nights(alone, no_night="They will find you."),
+           nights(alone, no_night="It is damp.", night_costs=1), nights(alone, due=True)]
+    out.that(
+        [(n, told) for n, told, _ in got] == [(0, 0)] * 4,
+        "not when nobody is worn out, nor where the page is against it, nor a bad "
+        "night, nor when there is no time; and nothing is said of it", f"{got}",
+    )
     back = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(tired))))
     run_mod.rest(tired, tired_m, night=True)
     out.that(
@@ -154074,7 +154436,7 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     held_place = {"no_night": "They will find you.",
                   "night_after": ["f1", "f2"]}
 
-    def nights(first: str, second: str) -> list[int]:
+    def allowed(first: str, second: str) -> list[int]:
         """Is a night allowed after each of two fights that went like this?"""
         m, c = start([fight(1, "f2", **held_place),
                       fight(2, "f3", **held_place), fight(3, "")])
@@ -154090,11 +154452,11 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
             got.append(int(not run_mod.why_not_rest(c, m, night=True)))
         return got
     out.that(
-        (nights("won", "won"), nights("won", "lost"), nights("lost", "won"))
+        (allowed("won", "won"), allowed("won", "lost"), allowed("lost", "won"))
         == ([0, 1], [0, 0], [0, 0]),
         "a place whose fights are all won is safe to sleep in, saved game or "
         "not; one still to win and it is not",
-        f"{nights('won', 'won')}, {nights('won', 'lost')}")
+        f"{allowed('won', 'won')}, {allowed('won', 'lost')}")
     m, c = start([fight(1, "f2", no_night="They will find you.",
                         night_after=["f1"]), fight(2, "")])
     real_won = run_mod.step(c, m, record=False)
@@ -154241,9 +154603,11 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         def tap(role: Any, messages: list[dict], schema: Any = None,
                 **_: object) -> str:
             del role
-            if schema is None:
+            form = (schema or {}).get("properties", {})
+            if "lines" in form or "happens" in form or schema is None:
                 sent.append(messages[-1]["content"])
-            return "{}" if schema else "Oda nods."
+            return ('{"lines": [{"who": "Oda", "does": "nods", "says": ""}]}'
+                    if "lines" in form else "{}" if schema else "Oda nods.")
 
         llm.chat = tap  # ty: ignore[invalid-assignment]
         try:
@@ -154272,7 +154636,7 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         f"nights {awake.rests}; {no_p[-160:]!r}",
     )
     out.that(
-        "ATTEMPTED ONLY" not in yes and "asked to rest" in yes,
+        "tries this" not in yes and 'says: "We make camp for the night."' in yes,
         "and is not told in the same breath that asking came to nothing",
         f"{[x for x in yes.splitlines() if 'Fighter' in x]}",
     )
@@ -154324,11 +154688,10 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "and a question beside it is answered as well",
         f"{[str(x) for x in both_m.lines][:6]}; {both_p[-200:]!r}",
     )
-    # Its own words never reach the DM, so what is looked for is the page.
     plain_p, _made, _c = handed("Share out the rest of the gold.")
     out.that(
-        "ASKED TO" not in plain_p and "asked to rest" not in plain_p
-        and "ATTEMPTED ONLY" in plain_p and "Oda: wants company." in plain_p,
+        "ASKED TO" not in plain_p and "Share out the rest" in plain_p
+        and "wants: company" in plain_p,
         "and nobody asking leaves the DM's page as it was",
         f"{plain_p[:200]!r}",
     )
@@ -162043,6 +162406,875 @@ def a_door_opens_and_shuts(out: Result) -> None:
     got = turns(solid={(7, y) for y in range(12)} - {(7, 5), (7, 6), (7, 4)}, at=(5, 4))
     out.that(got[0] > 0 and not got[1], "with an open way beside it, it leaves the door alone",
              f"{got}")
+
+
+def the_hunters_shots(out: Result) -> None:
+    """Three rows whose whole effect is "you make a ranged basic attack". #2335.
+
+    The player picks who is shot, or the square. The roll is the hero's own basic
+    attack, so what the page says beforehand is what the die is held against. One of
+    them looks past cover and concealment (#2336), and all need a weapon (#2337).
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health, Position, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        AttackDeclared,
+        AttackRolled,
+        Hit,
+        OpportunityWindow,
+    )
+    from combat_engine.engine.types import Condition, Cover, Team
+    from combat_engine.policy.threat import expected_vs
+
+    past, rider, volley = "p13585", "p13586", "p13587"
+    free, stance = "cf:ranger-hunter-f10", "p13590"
+
+    def board(*foes: tuple[int, int], pals: tuple[tuple[int, int], ...] = (),
+              seed: int = 1) -> tuple[Any, Any, int, list[int], list[int]]:
+        w = World(bus=Bus(), grid=Grid(40, 14), rng=Rng(seed))
+        me = chargen.spawn(w, chargen.Character("ranger", 6, [], chassis="hunter"), (4, 7))
+        w.need(me, Powers).known[:] = [past, rider, volley]
+        there = [loader.spawn(w, "m1007", at, team=Team.ENEMY) for at in foes]
+        here = [chargen.spawn(w, chargen.Character("fighter", 1, []), at) for at in pals]
+        for foe in there:
+            w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(12):
+            if w.turn == me:
+                break
+            enc.advance()
+        return w, enc, me, there, here
+
+    def pick(w: Any, enc: Any, me: int, ref: str, at: Any) -> Any:
+        return next((a for a in legal(w, enc, me) if a.ref == ref
+                     and at in (a.targets, a.origin)), None)
+
+    def shoot(w: Any, enc: Any, me: int, ref: str, at: Any) -> list[Any]:
+        mark, act = len(w.bus.log), pick(w, enc, me, ref, at)
+        if act is None:
+            return []
+        perform(w, enc, me, act)
+        return list(w.bus.log[mark:])
+
+    def of(log: list[Any], kind: type) -> list[Any]:
+        return [e for e in log if isinstance(e, kind)]
+
+    # -- who is shot ----------------------------------------------------
+    w, enc, me, (near, far), _ = board((5, 7), (18, 7))
+    out.that(w.turn == me and w.need(me, Gear).ranged is not None,
+             "a dealt hunter with a bow, on its own turn")
+    for ref in (past, rider):
+        out.that({a.targets for a in legal(w, enc, me) if a.ref == ref} == {(near,), (far,)},
+                 f"`{ref}` is offered at each enemy in range")
+    log = shoot(w, enc, me, past, (far,))
+    shots = of(log, AttackDeclared)
+    mine = [e for e in shots if e.attacker == me]
+    out.that([(e.target, e.power) for e in mine] == [(far, "rba")],
+             "**the far one is shot because it was picked, by a basic attack**", f"{mine}")
+    gaps = [e for e in of(log, OpportunityWindow) if e.provoker == me]
+    out.that([(e.actor, e.by) for e in gaps] == [(near, "rba")],
+             "**one opening for one shot**, and it is the basic attack's", f"{gaps}")
+
+    w, enc, me, (near, *rest), (pal,) = board((5, 7), (18, 7), (19, 7), pals=((18, 6),))
+    log = shoot(w, enc, me, volley, (18, 7))
+    mine = [e for e in of(log, AttackDeclared) if e.attacker == me]
+    out.that({e.target for e in mine} == {*rest, pal} and all(e.power == "rba" for e in mine),
+             "**the volley goes at the square picked, friends too**", f"{mine}")
+    gaps = [e for e in of(log, OpportunityWindow) if e.provoker == me]
+    out.that([(e.actor, e.by) for e in gaps] == [(near, "rba")],
+             "three shots of one use leave one opening", f"{gaps}")
+    for ref, at in ((past, (rest[0],)), (volley, (18, 7))):
+        w, enc, me, (near, *rest), _ = board((5, 7), (18, 7), (19, 7))
+        get(free).body(Cast(world=w, me=me, ref=free))
+        log = shoot(w, enc, me, ref, (rest[0],) if ref == past else at)
+        gaps = [e for e in of(log, OpportunityWindow) if e.provoker == me and not e.cancelled]
+        hits = [e for e in of(log, AttackDeclared) if e.attacker == near]
+        out.that(any(e.attacker == me for e in of(log, AttackDeclared)) and not hits,
+                 f"`{free}` frees `{ref}`: all of these are ranged attacks", f"{gaps} {hits}")
+
+    w, enc, me, (near, far), _ = board((5, 7), (18, 7))
+    w.bus.on(OpportunityWindow, lambda ev: Cast(world=w, me=near, ref="m1007").condition(
+        Condition.STUNNED, on=me, until=When.EONT), owner=near)
+    log = shoot(w, enc, me, past, (far,))
+    out.that(bool(of(log, OpportunityWindow))
+             and not [e for e in of(log, AttackDeclared) if e.attacker == me],
+             "stunned by the opportunity attack, the hunter doesn't shoot")
+
+    # -- the bow's own range ----------------------------------------------
+    w, enc, me, (foe,), _ = board((38, 7))
+    bow = w.need(me, Gear).ranged
+    bow.ranged = (10, 20)
+    short = [pick(w, enc, me, past, (foe,)), pick(w, enc, me, volley, (38, 7))]
+    bow.ranged = (20, 40)
+    long = [pick(w, enc, me, past, (foe,)), pick(w, enc, me, volley, (38, 7))]
+    out.that(short == [None, None] and None not in long,
+             "the target, and the square, may be as far off as this bow shoots",
+             f"{short} {long}")
+
+    # -- what is said beforehand is what is rolled ------------------------
+    def said_and_rolled(ref: str, lay: Any = None, inside: str = "") -> tuple[float, float]:
+        w, enc, me, (foe,), _ = board((12, 7))
+        if inside:
+            get(inside).body(Cast(world=w, me=me, ref=inside))
+        if lay is not None:
+            lay(Cast(world=w, me=me, ref="drivers-shot"), foe)
+        said = must(must(get(ref), ref).hit_chance(w, me, foe), "a chance")
+        log = shoot(w, enc, me, ref, (12, 7) if ref == volley else (foe,))
+        roll = next((e for e in of(log, AttackRolled) if e.attacker == me), None)
+        need = roll.defence - roll.bonus if roll is not None else 99
+        return round(said, 2), round(min(0.95, max(0.05, (21 - need) / 20)), 2)
+
+    ways = {
+        "in the open": None,
+        "partial cover": lambda c, foe: c.cover(on=foe),
+        "superior cover": lambda c, foe: c.cover(on=foe, superior=True),
+        "partial concealment": lambda c, foe: c.conceal(on=foe),
+        "total concealment": lambda c, foe: c.conceal(on=foe, total=True),
+    }
+    got = {(ref, way): said_and_rolled(ref, lay) for ref in (past, rider, volley)
+           for way, lay in ways.items()}
+    plain = got[rider, "in the open"][0]
+    out.that(all(a == b for a, b in got.values()),
+             "**the chance shown is the chance rolled, for all three in every way**", f"{got}")
+    lost = {(ref, way): round(20 * (plain - v[0])) for (ref, way), v in got.items()}
+    out.that([lost[rider, w_] for w_ in ways] == [0, 2, 5, 2, 5],
+             "a plain shot loses 2 for partial of either and 5 for the worse", f"{lost}")
+    out.that([lost[past, w_] for w_ in ways] == [0, 0, 2, 0, 2],
+             "**`p13585` loses nothing for partial, and 2 for the worse**", f"{lost}")
+    out.that([lost[volley, w_] for w_ in ways] == [2, 4, 7, 4, 7],
+             "the volley loses 2 more than a plain shot does", f"{lost}")
+    out.that(int(Cover.SUPERIOR) == 5, "which is what superior cover costs")
+    both = said_and_rolled(past, lambda c, foe: (c.cover(on=foe, superior=True),
+                                                 c.conceal(on=foe)))
+    out.that(both[0] == both[1] and round(20 * (plain - both[0])) == 2,
+             "superior cover and concealment together still cost it 2", f"{both}")
+    alone = {ref: said_and_rolled(ref, inside=stance) for ref in (past, rider, volley)}
+    out.that(all(a == b for a, b in alone.values())
+             and round(20 * (alone[rider][0] - plain)) == 1,
+             "**a stance that adds to basic attacks is in the chance shown**", f"{alone}")
+
+    worth = {}
+    for inside in ("", stance):
+        w, enc, me, (foe,), _ = board((12, 7))
+        if inside:
+            get(inside).body(Cast(world=w, me=me, ref=inside))
+        worth[inside] = [round(expected_vs(w, me, ref, foe), 3) for ref in ("rba", past)]
+    # Within 5 in 100: trying out a row that swings a basic attack counts the extra die
+    # of a critical hit twice, which is `expect.py`'s and not these rows'.
+    out.that(all(one > 0 and abs(two / one - 1) < 0.05 for one, two in worth.values())
+             and worth[stance][1] > 1.1 * worth[""][1],
+             "**and so is its damage**: worth what a basic attack is, in the stance and out",
+             f"{worth}")
+
+    # -- the effect lands on whoever was shot ------------------------------
+    for wanted in ("slide", "prone", "slow"):
+        landed = asked = hit = 0
+        for seed in range(1, 9):
+            w, enc, me, (near, far), _ = board((9, 7), (18, 7), seed=seed)
+            questions: list[Any] = []
+
+            def answer(who: int, kind: str, options: list[Any], prompt: str,
+                       questions: list[Any] = questions, wanted: str = wanted) -> Any:
+                if wanted in options:
+                    questions.append(options)
+                    return wanted
+                return options[0]
+
+            w.decider = answer
+            log = shoot(w, enc, me, rider, (far,))
+            struck = any(e.attacker == me and e.target == far for e in of(log, Hit))
+            hit += struck
+            asked += bool(questions)
+            c = Cast(world=w, me=me, ref="drivers-shot")
+            landed += {"prone": c.is_(Condition.PRONE, on=far),
+                       "slow": c.is_(Condition.SLOWED, on=far),
+                       "slide": (18, 7) not in w.need(far, Position).squares}[wanted]
+        out.that(0 < hit < 8 and asked == landed == hit,
+                 f"a hit asks for the effect, and `{wanted}` lands on the far one",
+                 f"{hit} hits, {asked} asked, {landed} landed of 8")
+
+    # -- no weapon, no shot --------------------------------------------------
+    w, enc, me, (foe,), _ = board((12, 7))
+    gear = w.need(me, Gear)
+    gear.weapons[:] = [x for x in gear.weapons if x.ranged is None and x.thrown is None]
+    shut = {a.ref: a for a in legal(w, enc, me, include_blocked=True)
+            if a.ref in (past, rider, volley)}
+    out.that(not [a for a in legal(w, enc, me) if a.ref in shut] and len(shut) == 3
+             and all("ranged weapon" in str(a) for a in shut.values()),
+             "**with no bow the three are greyed out, and say why**", f"{shut}")
+
+
+def a_blast_may_be_centred_on_empty_ground(out: Result) -> None:
+    """An area burst is centred on any square in range with line of effect. #2313.
+
+    Only squares somebody stood in were offered, so with friends round a foe every
+    choice caught them too. Empty ground is offered where it catches foes and no friend.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import _aimings, legal, perform
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import aim_points, candidates, get
+    from combat_engine.engine.types import Team
+
+    wide, choosy, theirs = "p1553", "p11281", "m1049a2"
+
+    def board(foes: list[tuple[int, int]], pals: list[tuple[int, int]], *,
+              ref: str = wide, wall: tuple[tuple[int, int], ...] = (),
+              ) -> tuple[Any, int, list[int], list[int]]:
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        w.grid.blocking.update(wall)
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), (1, 7))
+        w.need(me, Powers).known[:] = [ref]
+        there = [loader.spawn(w, "m1007", at, team=Team.ENEMY) for at in foes]
+        here = [chargen.spawn(w, chargen.Character("fighter", 6, []), at) for at in pals]
+        return w, me, there, here
+
+    def menu(w: Any, who: int, ref: str = wide) -> list[Any]:
+        return [a for a in _aimings(w, who, ref) if a.origin is not None]
+
+    foe_at, beside = (12, 7), [(11, 6), (11, 7)]
+    w, me, (foe,), pals = board([foe_at], beside)
+    offers = menu(w, me)
+    clear = [a for a in offers if a.targets == (foe,)]
+    out.that(len(clear) == 1, "**one empty square is offered that catches the foe alone**",
+             f"{[(a.origin, a.targets) for a in offers]}")
+    out.that(any(set(pals) & set(a.targets) for a in offers),
+             "and the choices that catch friends are still there")
+    out.that(bool(clear) and clear[0].origin in aim_points(w, me, get(wide))
+             and candidates(w, me, get(wide), clear[0].origin) == [foe],
+             "it is a square the power may be centred on, and it catches who it says")
+
+    # Down is not gone. #328: never a burst on a friend who is down.
+    w, me, (foe,), pals = board([foe_at], [(11, 6), (10, 12)])
+    w.need(pals[1], Health).hp = -3
+    w2, me2, (foe2,), _ = board([foe_at], [(11, 6)])
+    spots = [a.origin for a in menu(w, me) if a.targets == (foe,)]
+    free = [a.origin for a in menu(w2, me2) if a.targets == (foe2,)]
+    out.that(len(spots) == 1 and len(free) == 1 and free != spots
+             and pals[1] in candidates(w, me, get(wide), free[0]),
+             "**a friend who is down is kept clear of too**", f"{free} then {spots}")
+
+    # Two foes too far apart for one blast, and a third one beside the first.
+    w, me, there, _ = board([(12, 3), (13, 3), (12, 12)], [(11, 3), (11, 12)])
+    sets = [frozenset(a.targets) for a in menu(w, me) if not set(a.targets) - set(there)]
+    out.that(sorted(map(len, sets)) == [1, 2] and len(set(sets)) == 2,
+             "one square for each set of foes, and none for a part of a set", f"{sets}")
+
+    # A wall between the empty squares and the foe.
+    shut = tuple((x, 5) for x in range(6, 21))
+    out_there, near_it = (12, 3), [(10, 1), (14, 1)]
+    w, me, (foe,), _ = board([out_there], near_it)
+    far = [a.origin for a in menu(w, me) if a.targets == (foe,)]
+    w, me, (foe,), _ = board([out_there], near_it, wall=shut)
+    past = [a.origin for a in menu(w, me) if foe in a.targets and a.origin[1] > 4]
+    below = [sq for sq in aim_points(w, me, get(wide)) if sq[1] == 6 and sq[0] == 12]
+    out.that(len(far) == 1 and bool(below) and not past,
+             "nobody is caught through a wall", f"{far} then {past}, {below}")
+
+    # A row that hits foes only has no friends to spare, and gains the ground between two.
+    w, me, there, _ = board([(12, 6), (12, 8)], [(10, 6), (13, 6)], ref=choosy)
+    best = max((a.targets for a in menu(w, me, choosy)), key=len)
+    w3, me3, there3, _ = board([(12, 6), (12, 8)], [], ref=choosy)
+    best3 = max((a.targets for a in menu(w3, me3, choosy)), key=len)
+    out.that(set(best) == set(there) and set(best3) == set(there3),
+             "**empty ground between two foes catches both**", f"{best} {best3}")
+
+    # Monsters are offered it as well.
+    w, me, (foe,), _ = board([(12, 7)], [])
+    beast = loader.spawn(w, "m1007", (9, 7), team=Team.ENEMY)
+    pal = loader.spawn(w, "m1007", (2, 7), team=Team.ENEMY)
+    w.need(beast, Powers).known[:] = [theirs]
+    got = [a for a in menu(w, beast, theirs) if a.targets == (me,)]
+    out.that(len(got) == 1 and pal not in got[0].targets,
+             "a monster is offered the square that spares its own friend",
+             f"{[(a.origin, a.targets) for a in menu(w, beast, theirs)]}")
+
+    # And it can be used: through the list a player and the AI choose from.
+    w, me, (foe,), pals = board([foe_at], beside)
+    enc = Encounter(w)
+    enc.start()
+    for _ in range(9):
+        if w.turn == me:
+            break
+        enc.advance()
+    pick = next((a for a in legal(w, enc, me) if a.ref == wide and a.targets == (foe,)), None)
+    was = {e: w.need(e, Health).hp for e in (foe, *pals)}
+    if pick is not None:
+        perform(w, enc, me, pick)
+    out.that(pick is not None and w.need(foe, Health).hp < was[foe]
+             and all(w.need(e, Health).hp == was[e] for e in pals),
+             "used, it hurts the foe and nobody beside it", f"{pick}")
+
+
+def hiding_is_lost_in_the_open(out: Result) -> None:
+    """Staying hidden takes some cover or concealment, and a new roll to go far. #2322.
+
+    Skill, Stealth. Only an attack ended it, so a creature hid at a corner, walked into
+    the open and was still unseen.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import SkillCheck
+    from combat_engine.engine.query import unseen_by
+    from combat_engine.engine.types import ActionType, Team
+
+    long_wall = [(x, 6) for x in range(4, 13)]
+
+    def after(path: list[tuple[int, int]], *, at: tuple[int, int] = (6, 7),
+              foe_walks: bool = False, card: bool = False, hid: bool = True,
+              mist: bool = False, seed: int = 1) -> tuple[bool, int] | None:
+        """Unseen still, and how often it rolled, once somebody has walked that way."""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(seed))
+        w.grid.blocking.update(long_wall)
+        me = chargen.spawn(w, chargen.Character("rogue", 6, []), at)
+        foe = loader.spawn(w, "m1007", (6, 3), team=Team.ENEMY)
+        enc = Encounter(w)
+        c = Cast(world=w, me=me, ref="p1")
+        if card:
+            c.invisible(until=When.ENCOUNTER)
+        if hid:
+            c.hide(check=True)
+        if mist:
+            c.conceal(on=me, until=When.ENCOUNTER)
+        if not unseen_by(w, foe, me):
+            return None
+        rolls: list[int] = []
+        w.bus.on(SkillCheck, lambda ev: rolls.append(1) if ev.actor == me else None)
+        who = foe if foe_walks else me
+        w.add(who, Budget())
+        w.turn = who
+        actions.perform(w, enc, who, actions.Action(
+            kind="move", cost=ActionType.MOVE, dest=path[-1], path=tuple(path)))
+        return unseen_by(w, foe, me), len(rolls)
+
+    out_, along = [(3, 6), (3, 5)], [(7, 7), (8, 7)]
+    seeds = range(1, 41)
+
+    def each(*a: Any, **k: Any) -> list[tuple[bool, int]]:
+        return [got for s in seeds if (got := after(*a, seed=s, **k)) is not None]
+
+    gone = each(out_, at=(4, 7))
+    out.that(len(gone) > 5 and not any(still for still, _ in gone),
+             "**who walks out from behind the wall is seen**", f"{gone[:4]}")
+    kept = each(along)
+    out.that(len(kept) > 5 and all(got == (True, 0) for got in kept),
+             "two squares along behind it, and it stays hidden without a roll",
+             f"{kept[:4]}")
+    found = each([(5, 3), (4, 4), (3, 5), (3, 6), (3, 7)], foe_walks=True)
+    out.that(len(found) > 5 and not any(still for still, _ in found),
+             "**and so does who stands still while the watcher walks round**",
+             f"{found[:4]}")
+    fog = each(out_, at=(4, 7), mist=True)
+    out.that(len(fog) > 5 and all(still for still, _ in fog),
+             "plain concealment is enough to stay hidden in the open", f"{fog[:4]}")
+    for hid in (False, True):
+        card = each(out_, at=(4, 7), card=True, hid=hid)
+        out.that(len(card) == len(seeds) and all(still for still, _ in card),
+                 "a card's invisibility needs no cover"
+                 + (", though its owner hid as well" if hid else ""), f"{card[:4]}")
+    far = each([(7, 7), (8, 7), (9, 7), (10, 7)])
+    out.that(all(n == 1 for _, n in far) and {still for still, _ in far} == {True, False},
+             "**four squares along takes one new roll, and it can fail**",
+             f"{sorted(set(far))} of {len(far)}")
+
+
+def concealment_does_not_stop_a_blast(out: Result) -> None:
+    """Concealment costs melee and ranged attacks, and no others. #2321.
+
+    Glossary 169. All of them paid. One creature's card says its own counts against
+    area attacks as well, so that has to be sayable: `c.conceal(area=True)`.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers, Stats
+    from combat_engine.engine.dsl import get, reach_of, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.resolve import situational_attack
+    from combat_engine.engine.types import Light, Relation, Team
+
+    def lost(ref: str, hide: Any) -> int | None:
+        """What being hard to see takes off the roll."""
+        got: list[int] = []
+        for hidden in (False, True):
+            w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+            me = chargen.spawn(w, chargen.Character("wizard", 6, []), (5, 5))
+            w.need(me, Powers).known[:] = [ref]
+            foe = loader.spawn(w, "m1007", (6, 5), team=Team.ENEMY)
+            if hidden:
+                hide(w, foe)
+            said: list[int] = []
+            w.bus.on(AttackRolled, lambda ev, said=said, foe=foe:
+                     said.append(ev.bonus) if ev.target == foe else None)
+            if reach_of(w, me, get(ref)).kind == "area_burst":
+                use(w, me, ref, origin=(6, 5), spend=False)
+            else:
+                use(w, me, ref, targets=[foe], spend=False)
+            if not said:
+                return None
+            got.append(said[0])
+        return got[0] - got[1]
+
+    def by(**k: Any) -> Any:
+        return lambda w, foe: Cast(world=w, me=foe, ref="m1007").conceal(
+            on=foe, until=When.ENCOUNTER, **k)
+
+    def dark(w: Any, foe: int) -> None:
+        w.grid.light[(6, 5)] = Light.DARK
+
+    # melee, ranged, close burst, close blast, area burst
+    five = ("p13041", "p1167", "p12949", "p9414", "p1553")
+    for what, how, want in (
+        ("**partial concealment", by(), [2, 2, 0, 0, 0]),
+        ("**total concealment", by(total=True), [5, 5, 0, 0, 0]),
+        ("**darkness", dark, [5, 5, 0, 0, 0]),
+    ):
+        got = [lost(ref, how) for ref in five]
+        out.that(got == want, f"{what} costs melee and ranged attacks, and no others**",
+                 f"{got}")
+    said = by(area=True, when=lambda ctx: ctx.get("reach") in ("ranged", "area_burst"))
+    got = [lost(ref, said) for ref in five]
+    out.that(got == [0, 2, 0, 0, 2], "a card that says ranged and area gets both", f"{got}")
+
+    # The one creature whose card says so, in the two forms it comes in.
+    for beast in ("m4258", "m1933c0"):
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), (5, 5))
+        mount = loader.spawn(w, beast, (8, 5), team=Team.ENEMY)
+        rider = loader.spawn(w, "m4709", (8, 6), team=Team.ENEMY)
+        w.need(rider, Stats).level = 6
+
+        def rolls(w: Any = w, me: int = me, both: Any = (mount, rider)) -> list[int]:
+            return [situational_attack(
+                w, me, who, ref, {"attacker": me, "target": who, "power": ref,
+                                  "ranged": ref == "p1167",
+                                  "reach": reach_of(w, me, get(ref)).kind})
+                for who in both for ref in five]
+
+        was = rolls()
+        use(w, mount, f"{beast}a1", spend=False)
+        w.relations.set(Relation.RIDDEN_BY, mount, rider)
+        got = [a - b for a, b in zip(was, rolls(), strict=True)]
+        out.that(got == [0, 2, 0, 0, 2] * 2,
+                 f"{beast} and its rider keep theirs against a blast", f"{got}")
+
+
+def a_creature_sees_somebody_badly(out: Result) -> None:
+    """"All creatures have concealment against it" costs melee and ranged attacks. #2323.
+
+    Written as -2 to every roll, it cost blasts too and was added to cover. Each row below
+    is played on a board, and then its victim is asked what it loses with each shape of
+    attack, against somebody far off and somebody beside it.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.dsl import get, reach_of, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.resolve import situational_attack
+    from combat_engine.engine.types import Condition, Cover, DamageType, Defense, Team
+
+    # melee, ranged, close burst, close blast, area burst
+    five = ("p13041", "p1167", "p12949", "p9414", "p1553")
+    clear, two, total = [0] * 5, [2, 2, 0, 0, 0], [5, 5, 0, 0, 0]
+
+    class Room:
+        """The one who uses `ref`, its victim, and three to be attacked by the victim."""
+
+        def __init__(self, ref: str, hero: str = "", shadow: bool = False) -> None:
+            self.w = w = World(bus=Bus(), grid=Grid(30, 16), rng=Rng(1, loaded=19))
+            foe = Team.ENEMY if not hero else Team.PC
+            other = Team.PC if not hero else Team.ENEMY
+            if hero:
+                self.me = chargen.spawn(w, chargen.Character(hero, 6, []), (8, 5))
+                w.need(self.me, Powers).known.append(ref)
+                self.victim = loader.spawn(w, "m1007", (7, 5), team=other)
+            else:
+                self.me = loader.spawn(w, ref.split("a")[0], (8, 5), team=foe)
+                self.victim = chargen.spawn(
+                    w, chargen.Character("wizard", 6, []), (7, 5))
+            w.need(self.victim, Powers).known[:] = list(five)
+            kind = "m406" if shadow else "m1007"
+            self.far = loader.spawn(w, kind, (13, 2), team=foe)
+            self.near = loader.spawn(w, "m1007", (6, 6), team=foe)
+            self.friend = loader.spawn(w, "m1007", (13, 9), team=other)
+            self.ref = ref
+            self.was: dict[int, list[int]] = {}
+            self.note()
+
+        def lost(self, who: int) -> list[int]:
+            return [situational_attack(
+                self.w, self.victim, who, ref,
+                {"attacker": self.victim, "target": who, "power": ref,
+                 "ranged": ref == "p1167", "reach": reach_of(
+                     self.w, self.victim, get(ref)).kind}) for ref in five]
+
+        def note(self) -> None:
+            for who in (self.me, self.far, self.near, self.friend):
+                self.was[who] = self.lost(who)
+
+        def now(self, who: int) -> list[int]:
+            return [a - b for a, b in zip(self.was[who], self.lost(who), strict=True)]
+
+        def play(self, **k: Any) -> Room:
+            use(self.w, self.me, self.ref, spend=False, **k)
+            return self
+
+        def aimed(self) -> Room:
+            if get(self.ref).reach.kind == "area_burst":
+                return self.play(origin=(7, 4), targets=[self.victim])
+            return self.play(targets=[self.victim])
+
+    # What the card says of everybody, and then of those who stand further off than so many.
+    for ref, hero, near in (
+        ("m1505a1", "", two), ("m1565a1", "", two), ("m4460a2", "", two),
+        ("m3469a4", "", two), ("m3476a4", "", two),
+        ("m4229a1", "", clear), ("m4260a6", "", clear), ("m5301a3", "", clear),
+        ("i687p1", "rogue", clear),
+    ):
+        room = Room(ref, hero).aimed()
+        got = [room.now(w) for w in (room.far, room.friend, room.near)]
+        room.victim = room.friend
+        mate = room.lost(room.near)
+        was = Room(ref, hero)
+        was.victim = was.friend
+        out.that(got == [two, two, near] and mate == was.lost(was.near),
+                 f"{ref}: far off, its friends too, melee and ranged attacks lose 2"
+                 f" and no blast does; beside it, {near[0]}; and nobody else sees badly",
+                 f"{got} {mate} {was.lost(was.near)}")
+
+    # Whose saving throw ends it: the victim's, and nobody else's. One ends it all.
+    for ref in ("m1505a1", "m1565a1", "m4460a2", "m3469a4", "m5301a3"):
+        room = Room(ref).aimed()
+        held = [e for e in room.w.effects.live.values()
+                if e.when is When.SAVE_ENDS]
+        whose = {e.owner for e in held}
+        for one in held:
+            room.w.effects.end(one, "saved")
+        out.that(whose == {room.victim} and len(held) == 1 and room.now(room.far) == clear,
+                 f"{ref}: one save, the victim's, clears it from everybody",
+                 f"{len(held)} {whose == {room.victim}} {room.now(room.far)}")
+
+    # Behind something as well: the larger of the two, not both.
+    room = Room("m1505a1")
+    room.w.grid.blocking.add((10, 4))
+    room.note()
+    hidden = cover_between(room.w, room.victim, room.far, ranged=True)
+    room.aimed()
+    out.that(hidden is Cover.PARTIAL and room.now(room.far)[1] == 0
+             and room.now(room.friend)[1] == 2,
+             "it is not added to cover", f"{hidden} {room.now(room.far)}")
+
+    # Somebody who comes in after.
+    said: list[int] = []
+    for blind in (False, True):
+        room = Room("m1505a1")
+        if blind:
+            room.aimed()
+        late = loader.spawn(room.w, "m1007", (12, 3), team=Team.ENEMY)
+        room.w.bus.on(AttackRolled, lambda ev, late=late:
+                      said.append(ev.bonus) if ev.target == late else None)
+        use(room.w, room.victim, "p1167", targets=[late], spend=False)
+    out.that(len(said) == 2 and said[0] - said[1] == 2,
+             "somebody who arrives later has it as well", f"{said}")
+
+    # One creature alone.
+    room = Room("p10743", "rogue").aimed()
+    got = [room.now(w) for w in (room.me, room.far)]
+    held = {e.owner for e in room.w.effects.live.values()
+            if e.when is When.SAVE_ENDS}
+    out.that(got == [two, clear] and held == {room.victim},
+             "p10743: only the rogue, and the target saves", f"{got}")
+    room = Room("m1114a6")
+    room.play(trigger=SimpleNamespace(attacker=room.victim, target=room.me))
+    got = [room.now(w) for w in (room.me, room.far)]
+    out.that(got == [total, clear], "m1114a6: total, for itself alone", f"{got}")
+    room = Room("m4797a3").play()
+    got = [room.now(w) for w in (room.me, room.far)]
+    out.that(got == [two, clear], "m4797a3: itself alone", f"{got}")
+
+    # Everybody of its kind near the one who is held, until that one is free.
+    room = Room("m4806a4", shadow=True)
+    c = Cast(world=room.w, me=room.me, ref="m4806a4", target=room.victim)
+    from combat_engine.content.monsters.level_12.lurkers import _shadowbond
+    _shadowbond(c, room.victim)
+    got = [room.now(w) for w in (room.me, room.far, room.near)]
+    room.w.need(room.far, Position).square = (12, 2)
+    got.append(room.now(room.far))
+    for one in list(room.w.effects.live.values()):
+        if one.when is When.SAVE_ENDS:
+            room.w.effects.end(one, "saved")
+    got.append(room.now(room.me))
+    out.that(got == [two, clear, clear, two, clear],
+             "m4806a4: itself and shadow creatures within 5 of the victim", f"{got}")
+
+    # Whoever stands inside, and only there. The first also costs those inside 2 to hit.
+    for ref in ("m406a2", "m2244a2"):
+        room = Room(ref, shadow=True).play()
+        got = [room.now(w) for w in (room.me, room.far, room.near)]
+        room.w.need(room.far, Position).square = (10, 3)
+        room.w.zones.refresh()
+        got.append(room.now(room.far))
+        out.that(got == [two, clear, clear, two],
+                 f"{ref}: itself and shadow creatures, in the aura", f"{got}")
+    room = Room("m238a3").play(origin=(13, 2))
+    got = [room.now(w) for w in (room.far, room.near, room.friend)]
+    room.w.need(room.victim, Position).square = (12, 5)
+    room.w.zones.refresh()
+    got.append(room.now(room.far)[2:])
+    room.w.need(room.victim, Position).square = (7, 5)
+    room.w.need(room.friend, Position).square = (13, 4)
+    room.w.zones.refresh()
+    got.append(room.now(room.friend))
+    out.that(got == [two, clear, clear, [2, 2, 2], clear],
+             "m238a3: its allies in the fog; an enemy in there loses 2 to every attack",
+             f"{got}")
+
+    # Bright light made dim is for both sides, and not for eyes that see in the dark.
+    room = Room("m2844a0").play()
+    got = [room.now(w) for w in (room.me, room.far)]
+    c = Cast(world=room.w, me=room.me, ref="m2844a0", target=room.me)
+    room.w.need(room.far, Position).square = (15, 2)
+    got.append(room.now(room.far))
+    c.flat(1, dtype=DamageType.RADIANT, on=room.me)
+    got.append(room.now(room.me))
+    out.that(got == [two, two, clear, clear],
+             "m2844a0: whoever stands within 5, until radiant damage puts it out", f"{got}")
+    room = Room("m2844a0").play()
+    Cast(world=room.w, me=room.victim, ref="drivers").darkvision(until=When.ENCOUNTER)
+    out.that(room.now(room.me) == clear, "and not for one who sees in the dark",
+             f"{room.now(room.me)}")
+
+    # The victim's enemies, more than 2 squares from it.
+    room = Room("cf:wizard-mage-f0s4", "wizard")
+    get(room.ref).body(Cast(world=room.w, me=room.me, ref=room.ref,
+                            trigger=SimpleNamespace(target=room.victim)))
+    got = [room.now(w) for w in (room.far, room.friend, room.me)]
+    room.w.need(room.far, Position).square = (9, 3)
+    got.append(room.now(room.far))
+    out.that(got == [two, clear, clear, clear],
+             "the nethermancy school: enemies of the one it hit, past 2 squares", f"{got}")
+
+    room = Room("p9655", "druid").aimed()
+    got = [room.now(w) for w in (room.far, room.friend, room.near)]
+    out.that(got == [two] * 3, "p9655: everybody, once its beast has hit", f"{got}")
+
+    # The target saves, once, and not each hero for themselves. #2324. The first two wait
+    # for the blindness to end; the last three count from the target's own square.
+    for ref, hero, want in (("p11100", "ardent", [two, two, two]),
+                            ("p3033", "sorcerer", [two, two, clear]),
+                            ("p4278", "warlock", [two, clear, two])):
+        room = Room(ref, hero).aimed()
+        blind = [e for e in room.w.effects.live.values() if Condition.BLINDED in e.conditions]
+        for one in blind:
+            room.w.effects.end(one, "saved")
+        got = [room.now(w) for w in (room.far, room.friend, room.near)]
+        held = [e for e in room.w.effects.live.values() if e.when is When.SAVE_ENDS]
+        whose = [e.owner for e in held]
+        for one in held:
+            room.w.effects.end(one, "saved")
+        after = room.now(room.far)
+        out.that(got == want and whose == [room.victim] and after == clear,
+                 f"{ref}: one save, the target's, and it clears everybody",
+                 f"{got} {whose} {room.victim} {after}")
+    for face in (19, 1):
+        room = Room("p1831", "rogue")
+        room.w.rng.loaded = face
+        clause: list[Any] = []
+        with patch.object(Cast, "lend_augment",
+                          lambda _c, _ref, _cost, run, clause=clause, **_k: clause.append(run)):
+            get("f3158").body(Cast(world=room.w, me=room.me, ref="f3158"))
+        use_ = Cast(world=room.w, me=room.me, ref="p1831", target=room.victim)
+        clause[0](use_)
+        use_.attack(5, Defense.WILL, on=room.victim)
+        got = [room.now(w) for w in (room.far, room.near)]
+        out.that(got == [total if face == 19 else clear, clear],
+                 f"f3158: past 5 squares, total, on a {'hit' if face == 19 else 'miss'}"
+                 f"{'' if face == 19 else ' nothing'}", f"{got}")
+
+
+def three_lines_blocked_is_superior_cover(out: Result) -> None:
+    """One or two lines blocked is cover; three or four is superior cover. #2320.
+
+    Glossary 165. All four had to be blocked, and then nobody can attack at all, so a
+    wall never gave it and nobody could hide behind one. Melee gets it from no wall:
+    Glossary 374 keeps that for a grate or an arrow slit.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.dsl import get, reach_of, use
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.types import Team
+
+    # Corner to corner past a pillar, one line of four is clear. Straight past it, two.
+    foe_at = (10, 5)
+    nook, plain = ((8, 3), (9, 4)), ((8, 5), (9, 5))
+
+    def board(near: tuple[int, int], wall: tuple[int, int] | None,
+              ref: str) -> tuple[Any, int, int]:
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        if wall:
+            w.grid.blocking.add(wall)
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), near)
+        w.need(me, Powers).known[:] = [ref]
+        return w, me, loader.spawn(w, "m1007", foe_at, team=Team.ENEMY)
+
+    def lost(ref: str, near: tuple[int, int], wall: tuple[int, int]) -> int | None:
+        """What the wall takes off the roll."""
+        got: list[int] = []
+        for there in (None, wall):
+            burst = reach_of(*board(near, None, ref)[:2], get(ref)).kind == "area_burst"
+            w, me, foe = board((1, 12) if burst else near, there, ref)
+            said: list[int] = []
+            w.bus.on(AttackRolled, lambda ev, said=said, foe=foe:
+                     said.append(ev.bonus) if ev.target == foe else None)
+            if burst:
+                use(w, me, ref, origin=near, spend=False)
+            else:
+                use(w, me, ref, targets=[foe], spend=False)
+            if not said:
+                return None
+            got.append(said[0])
+        return got[0] - got[1]
+
+    for what, ref in (("shot", "p1167"), ("blast", "p1553")):
+        out.that(lost(ref, *nook) == 5, f"**three lines of four blocked cost a {what} 5**",
+                 f"{lost(ref, *nook)}")
+        out.that(lost(ref, *plain) == 2, f"two of four cost a {what} 2",
+                 f"{lost(ref, *plain)}")
+    out.that(lost("p13041", *nook) == 2, "and a wall never costs a melee attack more than 2",
+             f"{lost('p13041', *nook)}")
+
+    def hides(near: tuple[int, int], wall: tuple[int, int] | None) -> bool:
+        """Whether a hero on the foe's square may try to hide from it."""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        if wall:
+            w.grid.blocking.add(wall)
+        me = chargen.spawn(w, chargen.Character("rogue", 6, []), foe_at)
+        w.add(me, Budget())
+        w.turn = me
+        loader.spawn(w, "m1007", near, team=Team.ENEMY)
+        return bool(actions._hiding(w, Encounter(w), me))
+
+    out.that(hides(*nook) and not hides(*plain) and not hides(nook[0], None),
+             "**so one may hide behind it, and not behind plain cover or in the open**",
+             f"{hides(*nook)}, {hides(*plain)}, {hides(nook[0], None)}")
+
+
+def a_blast_counts_cover_from_its_centre(out: Result) -> None:
+    """Cover against an area attack is worked out from its centre square. #2314.
+
+    Glossary 376. It was worked out from whoever threw it, so a wall beside the
+    thrower sheltered a foe in the open, and one beside the foe did nothing.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get, reach_of, use
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.types import Team
+
+    def bonus(ref: str, wall: tuple[int, int] | None, at: tuple[int, int]) -> int | None:
+        """What the roll at the foe on (10, 5) adds up to."""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        if wall:
+            w.grid.blocking.add(wall)
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), (1, 5))
+        w.need(me, Powers).known[:] = [ref]
+        foe = loader.spawn(w, "m1007", (10, 5), team=Team.ENEMY)
+        said: list[int] = []
+        w.bus.on(AttackRolled, lambda ev: said.append(ev.bonus)
+                 if ev.target == foe else None)
+        if reach_of(w, me, get(ref)).kind == "area_burst":
+            use(w, me, ref, origin=at, spend=False)
+        else:
+            use(w, me, ref, targets=[foe], spend=False)
+        return said[0] if said else None
+
+    burst, shot, centre = "p1553", "p1167", (10, 7)
+    # One wall is between the thrower and the foe, the other between centre and foe.
+    first, second = (3, 5), (10, 6)
+    clear = bonus(burst, None, centre)
+    out.that(clear is not None and bonus(burst, first, centre) == clear,
+             "**a wall before the thrower gives no cover from the blast**",
+             f"{clear}, {bonus(burst, first, centre)}")
+    out.that(clear is not None and bonus(burst, second, centre) == clear - 2,
+             "**one between the centre and the foe does, though the thrower sees past it**",
+             f"{clear}, {bonus(burst, second, centre)}")
+    out.that(clear is not None and bonus(burst, second, (10, 4)) == clear,
+             "centred on the foe's own side of that wall, it gives none")
+    plain = bonus(shot, None, centre)
+    out.that(plain is not None and bonus(shot, first, centre) == plain - 2
+             and bonus(shot, second, centre) == plain,
+             "a shot counts it from the shooter, both ways round",
+             f"{plain}, {bonus(shot, first, centre)}, {bonus(shot, second, centre)}")
+
+
+def a_blast_is_not_centred_inside_a_wall(out: Result) -> None:
+    """The centre needs line of effect, and blocking terrain stops it. #2319.
+
+    The near face of a wall counted as reached. From inside the wall the blast then
+    caught whoever stood behind it. A shut door is a wall, and an open one is floor.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import aim_points, candidates, get, use
+    from combat_engine.engine.types import Team
+
+    ref, face, front = "p1553", (12, 5), (12, 6)
+
+    def board(*, door: bool | None = None) -> tuple[Any, int, int]:
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(1))
+        w.grid.blocking.update((x, 5) for x in range(24) if door is None or (x, 5) != face)
+        if door is not None:
+            w.grid.hang([face], shut=door)
+        me = chargen.spawn(w, chargen.Character("wizard", 6, []), (1, 7))
+        w.need(me, Powers).known[:] = [ref]
+        return w, me, loader.spawn(w, "m1007", (12, 3), team=Team.ENEMY)
+
+    p = get(ref)
+    w, me, foe = board()
+    spots = aim_points(w, me, p)
+    out.that(front in spots and not set(spots) & w.grid.blocking,
+             "**no square of a wall may be the centre, and the floor before it may**",
+             f"{sorted(set(spots) & w.grid.blocking)[:4]}")
+    out.that(not candidates(w, me, p, face) and not candidates(w, me, p, front),
+             "so nobody behind it is caught, from the wall or from before it")
+    was = w.need(foe, Health).hp
+    use(w, me, ref, origin=face, spend=False)
+    out.that(w.need(foe, Health).hp == was, "and naming that square hurts nobody behind it")
+    w, me, foe = board(door=True)
+    out.that(face not in aim_points(w, me, p), "a shut door is no centre either")
+    w, me, foe = board(door=False)
+    out.that(face in aim_points(w, me, p) and candidates(w, me, p, face) == [foe],
+             "an open one is, and the blast goes through it")
 
 
 def a_price_does_not_depend_on_what_was_priced_before(out: Result) -> None:
@@ -172358,6 +173590,105 @@ def some_foes_wait_for_others(out: Result) -> None:
     out.that(all("goes after" in refused(b) for b in bad) and not refused(raw()),
              "nobody waits for one who isn't here, or who waits as well",
              f"{[refused(b)[:60] for b in bad]}")
+
+    # Not on the board at all until then: "don't place any other monster on the map until
+    # it takes an action".
+    ROWS = ["##########", "#p..S.S..#", "#p......B#", "#p..S....#", "#p......B#", "##########"]
+    UNSEEN = {**{k: v for k, v in LAST.items() if k != "goes_after"},
+              "when": {"acted": "ZZ Small"}, "says": "zz two more stand up"}
+
+    def hidden(seed: int, kill: str = "") -> dict[str, Any]:
+        """What the board held as each turn began, and where the late ones came in."""
+        from combat_engine.engine import Health
+        from combat_engine.engine.components import Position
+        from combat_engine.engine.events import TurnEnd
+        said = raw(FIRST, UNSEEN)
+        said["scenes"][0]["map"] = {"rows": ROWS, "key": {"S": "zz small", "B": "zz big"}}
+        got: dict[str, Any] = {}
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if got:
+                return was(self, *a, **k)
+            w = self.world
+
+            def foes() -> list[int]:
+                return sorted(e for e, s in w.each(Side) if s.team is Team.ENEMY)
+            small = foes()
+            got.update(small=small, turns=[], w=w, seen=None)
+
+            def turn(ev: Any) -> None:
+                if not ev.ghost:
+                    got["turns"].append((ev.round, ev.actor))
+                late = [e for e in foes() if e not in small]
+                if late and got["seen"] is None:
+                    got["seen"] = (len(got["turns"]) - 1, late,
+                                   [w.need(e, Position).square for e in late])
+                if ev.round == 2:       # that is all we want to know
+                    for e in foes():
+                        w.need(e, Health).hp = 0
+
+            def fell(ev: Any) -> None:
+                if len(got["turns"]) == 1:
+                    for e in small if kill == "all" else [min(
+                            small, key=lambda e: w.need(e, Initiative).rolled)]:
+                        w.need(e, Health).hp = 0
+            w.bus.on(TurnStart, turn)
+            if kill:
+                w.bus.on(TurnEnd, fell)
+            for e in small:     # nobody else falls before their turn
+                w.need(e, Health).hp = w.need(e, Health).max_hp = 500
+            return was(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        with patch.object(Encounter, "start", begun):
+            got["made"] = run.step(run.begin(book, seed=seed), book, record=False)
+        return got
+
+    good, where, order, told, first = [], [], [], [], []
+    for seed in range(1, 9):
+        one = hidden(seed)
+        if one["seen"] is None:
+            continue
+        n, late_, at = one["seen"]
+        before = {a for _, a in one["turns"][:n]}
+        lived = {a for _, a in one["turns"]} & set(one["small"])
+        good.append(lived <= before)
+        where.append(sorted(at) == [(8, 2), (8, 4)])
+        rolls = [one["w"].need(e, Initiative).rolled for e in one["small"]]
+        # A hero on the very same count as the last of them is before them too.
+        first.append(next(a for _, a in one["turns"][n:] if a in late_ or one["w"].need(
+            a, Initiative).rolled != min(rolls)) in late_)
+        order.append([min(rolls) - one["w"].need(e, Initiative).rolled for e in late_])
+        told.append(sum("zz two more" in line.shown for line in one["made"].lines))
+    out.that(len(good) > 3 and all(good) and all(where),
+             "`acted`: they are not on the board until every one they wait for has had a "
+             "turn, and then stand on their own letters", f"{good} {where}")
+    out.that(bool(first) and all(first) and all(o == [1, 1] for o in order),
+             "they act right then, and 1 lower from then on", f"{first} {order}")
+    out.that(bool(told) and all(t == 1 for t in told), "and the page's words say so, once",
+             f"{told}")
+    one = hidden(3, kill="all")
+    out.that(one["seen"] is not None and one["seen"][0] == 1
+             and len(one["made"].arrived_worth) == 2,
+             "with the others dead before they could act, they come at once",
+             f"{one['seen']} {one['made'].arrived_worth}")
+    after = []
+    for seed in range(1, 7):
+        one = hidden(seed, kill="the slowest")
+        if one["seen"] is None:
+            continue
+        n, late_, _ = one["seen"]
+        need = one["w"].need
+        last = min(need(a, Initiative).rolled for r, a in one["turns"]
+                   if r == 1 and a in one["small"])
+        after.append(next(a for _, a in one["turns"][n:] if a in late_ or need(
+            a, Initiative).rolled != last) in late_)
+    out.that(len(after) > 3 and all(after),
+             "with the slowest dead, they go right after the slowest who isn't", f"{after}")
+    bad = [raw(FIRST, {**UNSEEN, "when": {"acted": w}}) for w in ("zz nobody", "", 3, "zz big")]
+    out.that(all("acted" in refused(b) for b in bad) and not refused(raw(FIRST, UNSEEN)),
+             "and it has to name foes who are here from the start",
+             f"{[refused(b)[-70:] for b in bad]}")
 
 
 def a_fight_on_the_pages_own_map(out: Result) -> None:
@@ -189366,7 +190697,7 @@ def a_restricted_extra_action_pays_only_for_its_purpose(out: Result) -> None:
     # line contains the same words. A source check satisfied by its own
     # documentation is worse than no check.
     spends = "encounter.spend(actor, action.cost, purpose=action.kind)"
-    out.that(spends in inspect.getsource(actions.perform),
+    out.that(spends in inspect.getsource(actions._perform),
              "and `actions.perform` spends with the kind as the purpose,"
              " which is the one line that gives every action kind a"
              " purpose -- the thing `#1569` priced as threading",
@@ -203459,14 +204790,14 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
 
     # -- `needs` is consecutive, not cumulative
     # **Across several seeds, not one.** One seed can miss every hatch roll,
-    # and then a plant removing the reset could not bite. 2, 24, 27 and 55
-    # land three or four that are never consecutive and must not open it; 4, 6
-    # and 13 land two in a row and must.
-    # Which seeds do what moves with the heroes and how the fight is played,
-    # so pick new ones when an arm goes red.
-    SEEDS = (2, 4, 6, 13, 24, 27, 55)
+    # and then a plant removing the reset could not bite. Which seeds do what
+    # moves with the heroes and how the fight is played, so they are looked
+    # for: two that land two apart, and two that land them in a row.
     runs_at: dict[int, tuple[list[bool], bool, bool]] = {}
-    for seed in SEEDS:
+    for seed in range(1, 61):
+        if sum(b for _r, b, _o in runs_at.values()) >= 2 and sum(
+                sum(r) >= 2 and not b for r, b, _o in runs_at.values()) >= 2:
+            break
         c = run_mod.begin(module, seed=seed)
         s = run_mod.step(c, module, record=False, seat=_Willing())
         rolls = [ok for _who, what, _s, ok in s.obstacle_rolls
@@ -206946,6 +208277,10 @@ DRIVERS = {
         a_friend_keeps_their_wounds,
         "a friend who goes along keeps their wounds between fights (#2304)",
     ),
+    "friend_after": (
+        a_friend_who_lived_is_in_the_talk_after,
+        "a friend who lived through the fight is in the talk after it (#2304)",
+    ),
     "comes_along": (
         a_friend_comes_along_if_the_party_took_them,
         "somebody the party took along is there from fight to fight (#2017)",
@@ -207075,6 +208410,10 @@ DRIVERS = {
     "campaign_ending": (
         a_dead_party_is_not_a_finished_adventure,
         "a dead party is not a finished adventure (#1230)",
+    ),
+    "asked_rolls": (
+        whoever_is_asked_rolls,
+        "a companion the player asks is the one who rolls (#2373)",
     ),
     "typed_challenge": (
         a_typed_challenge_ends_by_its_tally,
@@ -207436,6 +208775,39 @@ DRIVERS = {
         a_power_that_hurts_one_sort_is_priced_by_who_it_hits,
         "a power that only hurts undead is worth its damage to them and nothing to others"
         " (#2089)",
+    ),
+    "hunter_shots": (
+        the_hunters_shots,
+        "the hunter's shots go where they are aimed, at the chance shown (#2335, #2336,"
+        " #2337)",
+    ),
+    "aim_at_empty_ground": (
+        a_blast_may_be_centred_on_empty_ground,
+        "a blast is offered on empty ground where it catches foes and no friend (#2313)",
+    ),
+    "hidden_until_in_the_open": (
+        hiding_is_lost_in_the_open,
+        "hiding is lost without any cover, and a long walk takes a new roll (#2322)",
+    ),
+    "concealment_by_shape": (
+        concealment_does_not_stop_a_blast,
+        "concealment costs melee and ranged attacks only, unless a card says so (#2321)",
+    ),
+    "sees_somebody_badly": (
+        a_creature_sees_somebody_badly,
+        "\"everybody has concealment against it\" is concealment, not -2 to hit (#2323)",
+    ),
+    "superior_cover_by_lines": (
+        three_lines_blocked_is_superior_cover,
+        "three of four lines blocked is superior cover, but not from melee (#2320)",
+    ),
+    "blast_cover_from_the_centre": (
+        a_blast_counts_cover_from_its_centre,
+        "cover against an area burst counts from its centre (#2314)",
+    ),
+    "no_blast_inside_a_wall": (
+        a_blast_is_not_centred_inside_a_wall,
+        "a blast is never centred on a square that is solid (#2319)",
     ),
     "steady_prices": (
         a_price_does_not_depend_on_what_was_priced_before,

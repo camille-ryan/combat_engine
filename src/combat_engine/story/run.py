@@ -1174,6 +1174,10 @@ def _fight(
 
     #: The waves a `when` has already brought in, and their own dice.
     called: set[int] = set()
+    #: Who has had a turn, and what the page calls each foe here at the start.
+    acted: set[int] = set()
+    opened = [(eid, flavour.name.lower()) for eid, flavour in zip(
+        _enemy_eids(world), dressed.flavours, strict=False)]
     #: The waves that will never come: whoever was to bring them in is gone.
     off: set[int] = set()
     chance = Random(seed_for(campaign, scene, "late arrivals"))
@@ -1209,7 +1213,7 @@ def _fight(
             if dressed.waves[i].worth and not dressed.waves[i].every:
                 step.prevented.extend(dressed.waves[i].refs)
 
-    def call(which: list[int], why: str) -> None:
+    def call(which: list[int], why: str, behind: int | None = None) -> None:
         """Bring in waves whose moment has come. #2015."""
         called.update(which)
         which = [i for i in which if coming(i)]
@@ -1217,7 +1221,7 @@ def _fight(
             return
         step.say(f"Called in by {why}.", "note")
         walk_on([replace(dressed.waves[i], when=None, at=world.round,
-                         every=0, until=0) for i in which], world.round)
+                         every=0, until=0) for i in which], world.round, behind)
 
     def waiting(word: str) -> list[tuple[int, Any]]:
         return [(i, w.when[1]) for i, w in enumerate(dressed.waves)
@@ -1230,8 +1234,15 @@ def _fight(
         if due := [i for i, ref in waiting("hit_by") if ref == ev.power]:
             call(due, f"{ev.power} hitting")
 
-    def turned(_ev: TurnEnd) -> None:
-        """The two that are a state of the board, asked as each turn ends."""
+    def turned(ev: TurnEnd) -> None:
+        """Those that are a state of the board, asked as each turn ends."""
+        acted.add(ev.actor)
+        for i, name in waiting("acted"):
+            them = [eid for eid, called in opened if called == str(name).lower()]
+            if all(eid in acted or not alive(world, eid) for eid in them):
+                call([i], f"the last {name} having acted", behind=min(
+                    [eid for eid in them if alive(world, eid)] or them,
+                    key=lambda eid: world.need(eid, Initiative).rolled))
         down: dict[str, int] = {}
         for eid in _enemy_eids(world):
             who = world.get(eid, Ident)
@@ -1279,7 +1290,7 @@ def _fight(
             w.due(r) for r in range(1, max(w.at, w.until) + 1)))
         for w in dressed.waves)
 
-    def walk_on(waves: list[Wave], round_now: int) -> None:
+    def walk_on(waves: list[Wave], round_now: int, behind: int | None = None) -> None:
         owed = sum(len(wave.refs) for wave in waves if wave.due(round_now))
         # **Stopped here, since `MAX_ROUNDS` cannot**: a group that comes back
         # every turn keeps the round from ending. #2015.
@@ -1288,7 +1299,7 @@ def _fight(
                 f"{scene.id}: {len(step.arrived) + owed} would have walked "
                 f"on, and only {listed} are listed")
         came = reinforce(world, encounter, waves, round_now,
-                         seat.called if seat is not None else None, plan)
+                         seat.called if seat is not None else None, plan, behind)
         guests.update((eid, (g.one, g.name, g.hp)) for eid, g in world.each(Guest))
         if came:
             said = [w.says for w in waves if w.says and w.due(round_now)]
@@ -1820,8 +1831,24 @@ def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
             # with the skills a scene's open affordances ask for, to decide
             # whose moment a beat is.
             skills=tuple(s for s in sheet.skills if s),
+            calls=tuple(w for w in (
+                *(p for p in who.name.split()
+                  if p[:1].isupper() and p.lower() not in ("the", "of")),
+                sheet.cls,
+                race_word(sheet.race)) if w),
         ))
     return out
+
+
+def who_is_asked(campaign: Campaign, scene: Scene, line: str) -> list[str]:
+    """The companions a typed line asks to do something, by name. #2373.
+
+    For a page to show before the line is sent. Which of them rolls is settled once the
+    skill is known: whoever is best at it.
+    """
+    people = actors_for(campaign)
+    got = heard.asked_of(line, beat_mod.askable(scene, people), crowd=bool(scene.npcs))
+    return [a.name for a in people if got is not None and a.slot in got.who]
 
 
 def race_word(ref: str) -> str:
@@ -2353,7 +2380,7 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
         for _ in range(got.tries * 4):
             if attempt == got.tries:
                 break
-            typed, _why = ask_human(
+            typed, *_ = ask_human(
                 beat_mod.Actor(asked, "", campaign.party.sheets[asked].cls, "human"),
                 got.prompt,
             )
@@ -2615,7 +2642,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         mine = {n for n, a in enumerate(people) if not a.played}
         helping = {i for a in run.attempts[beat_from:] for i, _ in a.helped}
         made = ch.resolve(run, tbl, intent.slot, chosen.skill,
-                          mine | helping | playing.trying, allow=not intent.played)
+                          mine | helping | playing.trying,
+                          allow=not intent.played or intent.slot in playing.asked_to)
         step.watch(run)
         # **The fact comes off the challenge, once.** `scene.means` is the
         # printed sentence for that result, and a fact does not become true
@@ -3883,7 +3911,7 @@ def turned_up(
 def reinforce(
     world: World, encounter: Encounter, waves: list, round_now: int,
     called: Callable[[int, str], None] | None = None,
-    plan: Plan | None = None,
+    plan: Plan | None = None, behind: int | None = None,
 ) -> list[tuple[str, bool]]:
     """Walk every wave due this round onto the board. #962.
 
@@ -3902,7 +3930,8 @@ def reinforce(
 
     `beside` is the **first** enemy still in the order rather than any of
     them, so the whole wave lands on one count and two creatures of the
-    same kind do not act half a round apart.
+    same kind do not act half a round apart. `behind` names another, and the
+    wave is 1 lower than that one for good.
     """
     from combat_engine.content import loader
     from combat_engine.engine.movement import make_room
@@ -3927,7 +3956,10 @@ def reinforce(
                 still_hurt(world, eid, wave.whence[2])
             if called and (name := wave.name or wave.flavour.name):
                 called(eid, name)
-            encounter.join(eid, beside=beside)
+            encounter.join(eid, beside=beside if behind is None else behind)
+            if behind is not None:
+                # The place is behind them already. This is for who joins later.
+                world.need(eid, Initiative).rolled -= 1
             arrived.append((ref, wave.worth))
     return arrived
 
@@ -5932,6 +5964,15 @@ def _come_out(module: Module, at: str, scene: Scene) -> Scene:
         obstacles=(), notices=(), ambush=None, sneak=False, readiness="ready")
 
 
+def _should_sleep(campaign: Campaign, module: Module, made: Step) -> bool:
+    """Is somebody worn out by a fight, where nothing on the page is against a night?"""
+    return bool(
+        worn_out(campaign) and made.scene.kind == "combat"
+        and not why_not_rest(campaign, module, night=True)
+        and not _too_late(campaign, module, more=1)
+        and not poor_night(campaign, made.scene))
+
+
 def _breather(campaign: Campaign, module: Module, made: Step, *,
               before: bool = False) -> None:
     """Whatever rest is owed between two scenes. #1981.
@@ -5951,9 +5992,10 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
         return
     outcome = made.outcome
     # With no player to ask, the party does it as soon as it can. #2201.
-    if not before and "human" not in {
-            *(campaign.controls(i) for i in range(len(campaign.party.sheets))),
-            *(d.control for d in campaign.dead)}:
+    alone = "human" not in {
+        *(campaign.controls(i) for i in range(len(campaign.party.sheets))),
+        *(d.control for d in campaign.dead)}
+    if not before and alone:
         while (at := next((o["at"] for o in raising.offers(campaign, module) if o["ask"]),
                           None)) is not None and not campaign.ended:
             made.lines += bring_back(campaign, module, at).lines
@@ -5971,11 +6013,15 @@ def _breather(campaign: Campaign, module: Module, made: Step, *,
     # **Said once a day, after a fight**, or nobody thinks to ask. Not where
     # the page would refuse it. #2028.
     worn = worn_out(campaign)
-    if worn and not before and made.scene.kind == "combat" \
-            and not campaign.told_worn \
-            and not why_not_rest(campaign, module, night=True) \
-            and not _too_late(campaign, module, more=1) \
-            and not poor_night(campaign, made.scene):
+    if before or not _should_sleep(campaign, module, made):
+        return
+    if alone:
+        # Nobody to tell, so they do it. After the short rest, which is what wears a
+        # hero out: healing takes the surges. #2310.
+        if not (campaign.put_off or campaign.called):
+            rest(campaign, module, night=True, made=made)
+            made.outcome = outcome
+    elif not campaign.told_worn:
         campaign.told_worn = True
         made.say(f"{worn} at {WORN_AT} surges or fewer.", "note",
                  ("One of you is" if worn == 1 else "Some of you are")
@@ -6206,6 +6252,7 @@ def step(
         scene = away_mod.ready(scene)
     if campaign.called:
         scene = _come_out(module, campaign.called, scene)
+    scene = friends.who_came(campaign, scene)
     if any(a.if_done or a.unless_done for a in scene.affordances):
         scene = replace(scene, affordances=tuple(
             a for a in scene.affordances if a.offered(campaign.quests)))

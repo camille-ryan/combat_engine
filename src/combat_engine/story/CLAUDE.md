@@ -25,7 +25,7 @@ between all of them. The combat engine is a thing this drives.
 | `formation.py` | where the party is standing when a fight starts. |
 | `tension.py`, `unquiet.py` | the party's recent record, read back into the next scene's numbers; what may break a rest, by the page's table. |
 | `dc.py` | what a check has to beat, by level and band. |
-| `beat.py`, `heard.py`, `whosays.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they know, what it changes; a typed line split into said and done; the form a reply is written on, and what is wrong with one. **A new fault in a reply gets a check in `whosays`**, not a sentence in the prompt. |
+| `beat.py`, `heard.py`, `whosays.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they know, what it changes; a typed line split into said and done, and **whoever it asks is who rolls** (`heard.asked_of`: a rule, never the model); the form a reply is written on, and what is wrong with one. **A new fault in a reply gets a check in `whosays`**, not a sentence in the prompt. |
 | `graph.py` | what a campaign knows: entities, facts, and where each fact came from. `docs/STORY_GRAPH.md` is the design. |
 | `shelf.py` | which pages of a book are an adventure and which only describe the world. By page, never by book. |
 | `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |
@@ -261,10 +261,10 @@ design.
   so a prevented event is retired rather than pending for ever, a
   cancellation is **announced**, and `says` is told to the players — a
   deadline is useless as pacing if it is a secret.
-* **The party rests by itself after a fight, and sleeps when a player asks**
-  (`run.rest`). A page that forbids either tells the players why in `no_rest` or
-  `no_night` (`night_after`: the fights that end it; `night_costs`: they may, for
-  that many surges, **warned once first**). **Only the page refuses a night**; in a rest scene that leaves a short rest.
+* **The party rests by itself after a fight, and sleeps when a player asks, or worn out
+  if no hero is a player's** (`run.rest`; unset `control` is a player's). `no_rest` and `no_night` tell the
+  players why not (`night_after`: the fights that end it; `night_costs`: they may, for that many surges,
+  **warned once first**). **Only the page refuses a night**; a rest scene is then a short rest.
 * **Beats run BEFORE the rest, and the ordering is load-bearing.**
   `Table.strike` harvests the board's counts back over every sheet, so beats
   after the restoration write a board's resource state on top of it.

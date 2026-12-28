@@ -676,8 +676,8 @@ def m1933c0a1(c: Cast) -> None:
                 c.shift(1)
 
         return [
-            c.conceal(on=me, until=When.ENCOUNTER, when=_ranged_or_area),
-            c.conceal(on=who, until=When.ENCOUNTER, when=_ranged_or_area),
+            c.conceal(on=me, until=When.ENCOUNTER, when=_ranged_or_area, area=True),
+            c.conceal(on=who, until=When.ENCOUNTER, when=_ranged_or_area, area=True),
             c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref),
         ]
 

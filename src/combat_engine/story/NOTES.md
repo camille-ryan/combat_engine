@@ -3736,3 +3736,35 @@ what never came up is said as they part. Later scenes count on the party having 
 **A name is given by code.** The model was told who had never met whom, and did not say
 so. Left out: whoever the scene's own text names, "the guard", and anybody whose `hides`
 is about who they are. A story saved before `Campaign.met` counts everybody as known.
+
+## Whoever is asked is who rolls (#2373)
+
+The check went to the one who typed, so "can one of you work out the pattern?" was the
+player's own roll with the others helping. `heard.asked_of` reads who a line asks, by name,
+class or ancestry; with several asked or nobody named it is whoever is best at it.
+
+**By rule, because the small model was worse.** On three lists it was asked who should
+roll: 41 of 70, 37 of 60, 52 of 80, against 70, 54 and 60 for the rule as it then was. Its
+mistakes took the player's own tries away from them, and asking it only where the rule
+found nobody was no better than the rule alone.
+
+**A line it can't read stays the player's.** On 100 lines nobody had looked at, 84 were
+right and 13 of the 16 misses were that. Known gaps: two orders to two people in one line
+(the first one counts), "up you go", a nickname, "while I keep him busy".
+
+## A reply shows the deed (#2377)
+
+A line that matched a way reached the DM as that way's words: swimming a canal and lifting
+the party into the rafters were both "sprint away, get over the wall, across the gap". The
+prompt also forbade writing what the party does. Of 40 typed deeds about 7 were shown and 6
+got no reply at all.
+
+**The player's own words are handed over**, without the skill they are put down to, and
+the first sentence shows the deed. All 40 got a reply and 38 showed the deed, read by eye.
+With companions acting in the same exchange it was 27 of 31, with 2 empty.
+
+**What had made replies empty was mostly our own prompt.** How the tally stands was handed
+over with "never to print" and was read out ("the way through is closer"), which then
+refused the reply. It is not handed over any more. The check for the player's words said
+back now allows a deed shown in some of them, and of a reply refused twice the sentences
+with nothing wrong in them are kept.

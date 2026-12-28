@@ -8,6 +8,7 @@ the page shows the reading before the DM answers, and one press turns it round.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from combat_engine.engine.skills import SKILLS
@@ -155,9 +156,9 @@ _ALSO = {"survival": "nature", "hide": "stealth", "sneak": "stealth",
          "sleight of hand": "thievery", "investigation": "perception"}
 _SKILL = "|".join(sorted((*SKILLS, *_ALSO), key=len, reverse=True))
 _NAMED = re.compile(
-    rf"^(?:i )?(?:(?:use|try|roll|with|make an?|do an?) )?(?:my |his |her |their )?"
+    rf"^(?:i )?(?:(?:use|try|roll|with|make an?|do an?) )?(?:my |your |his |her |their )?"
     rf"(?P<a>{_SKILL})(?: check| roll)?[.!?]*$"
-    rf"|\b(?:use|using|try|roll|rolling) (?:my |his |her |their )(?P<b>{_SKILL})\b"
+    rf"|\b(?:use|using|try|roll|rolling) (?:my |your |his |her |their )(?P<b>{_SKILL})\b"
     rf"|\b(?P<c>{_SKILL}) (?:check|roll)\b", re.I)
 
 
@@ -172,14 +173,202 @@ def skill_named(line: str) -> str:
     return _ALSO.get(said, said)
 
 
+def deed(line: str) -> str:
+    """What a line says is done, without the skill it is put down to. #2377.
+
+    "Athletics: run the walls (athletics)" is running the walls.
+    """
+    line = re.sub(rf"\(\s*(?:{_SKILL})(?: check| roll)?\s*\)", "", " ".join(line.split()),
+                  flags=re.I)
+    line = re.sub(rf"^\W*(?:{_SKILL})(?: check| roll)?\s*(?:[:-]+\s*|$)", "", line, flags=re.I)
+    return line.strip(" ()")
+
+
+#: What may still follow. A name may not: "what are our options, captain?" is to them.
+_END = (r"(?:,? (?:here|now|next|then|again|exactly|please|dm|gm|at this point|right now|"
+        r"in here|for this|with this|in this (?:challenge|scene)))*\s*[.!?]*$")
 _HINT = re.compile(
     r"^(?:(?:can|could|may) (?:i|we) (?:have|get) )?(?:a |any |some )?(?:hint|clue|tip|"
     r"idea|suggestion)s?\b(?: please)?[.!?]*$"
     r"|\bwhat (?:else )?(?:can|could|should|might|do) (?:i|we)\b (?:\w+ )?(?:try|do|use)\b"
     r"(?! (?:for|to|with|about) )|\b(?:what|which) skills?\b"
-    r"|\b(?:give|need|want) (?:me |us )?(?:a |some )?(?:hint|tip)s?\b", re.I)
+    r"|\b(?:give|need|want) (?:me |us )?(?:a |some )?(?:hint|tip)s?\b"
+    r"|\bwhat(?:'s| is| are|'re)? (?:all )?(?:my|our|the) (?:other |possible |best )?"
+    rf"(?:options?|choices?){_END}"
+    r"|^(?:so |ok |and )?(?:what|which|any) (?:other |else )?(?:options|choices)"
+    rf"(?: (?:do|have|are|can) (?:i|we|there)(?: (?:have|got|try|left))?)?{_END}"
+    rf"|\bdo (?:i|we) have (?:any )?(?:other |more )?(?:options|choices)(?: left)?{_END}"
+    r"|\bhow (?:do|can|could|should|would|are) (?:i|we) (?:supposed to |meant to |even )?"
+    r"(?:do|solve|beat|win|approach|tackle|handle|start|go about|get past|get through)"
+    rf"(?: (?:this|it|that))?{_END}"
+    rf"|\bis there (?:anything|something) (?:else )?(?:i|we) (?:can|could) (?:do|try){_END}"
+    r"|\b(?:don't|dont|do not|not sure|no idea|unsure) (?:know )?what (?:else )?"
+    rf"(?:to (?:do|try)|(?:i|we) (?:can|could|should) (?:do|try)){_END}"
+    rf"|^(?:so |ok |okay |and )?(?:now what|what now|what next|i'?m stuck|we'?re stuck){_END}",
+    re.I)
 
 
 def asks_hint(line: str) -> bool:
     """Is the player asking the table what they could try, not somebody in the story?"""
-    return bool(_HINT.search(" ".join(line.split())))
+    line = " ".join(re.sub(r"[()\[\]*]", " ", line.replace("\u2019", "'")).split())
+    return bool(_HINT.search(line))
+
+
+@dataclass(frozen=True)
+class Asked:
+    """Companions a line is put to, by slot, and what they are asked to do. #2373."""
+
+    who: tuple[int, ...]
+    deed: str
+
+
+_ANYBODY = (r"(?:(?:any|some)(?:one|body)(?: else)?(?: here)?|(?:any|some|either|one|both|all)"
+            r"(?: two| three)? of (?:you|us|them)(?: two| three| all| lot| guys)?|"
+            r"(?:the |you )(?:others|rest(?: of you)?)|you (?:two|three|guys|lot)|"
+            r"(?:(?:one|any|some) of )?my (?:friends|companions)|the party)(?! and I\b)")
+_PLEASE = (r"(?:(?:please|maybe|perhaps|try|tries|trying|attempt|go|goes|and|to|quickly|quietly|"
+           r"just|also|ahead and|a go at|be so kind as to|be able to)\s+)*")
+_MODAL = r"(?:can|could|would|will|might|may|should)"
+_PUT_TO = (r"(?:ask|asks|tell|tells|have|has|get|gets|let|lets|send|want|need|order|urge|beg|"
+           r"signals?|nudges?|pokes?|'d like|would like|(?:nod|turn|gesture|motion|signal|whisper|"
+           r"call|look|point|say)s? (?:to|at|over to))")
+#: Said to a companion, and still not a thing they are asked to try.
+_NO_DEED = re.compile(
+    r"(?:be|is|are|(?:have|has)(?! a (?:look|listen|peek|go|try))|had|"
+    r"thinks?|mean|wants?|(?:show|talk) (?:me|us)|say|agree|come|if you|"
+    r"tell (?:me|us)(?! (?:what|how|if|whether|where|who|which|when))|.*\btoo much|"
+    r"(?:hold|take|carry|watch|mind) my|follow(?: (?:me|us|on|along|close)|$)|wait|"
+    r"stay|stop|thanks?|sorry|look out|watch out|stand|rest|hold on|hurry|keep up|leave|"
+    r"calm down|knows?(?! (?:how|what|any|some|about|where|who|if|the|this|that)))\b", re.I)
+#: The player's own try, with somebody lending a hand.
+_FOR_ME = re.compile(
+    r"^(?:help|give) (?:me|us)\b"
+    r"|^(?:cover|guard|follow|back|catch|boost|lift|carry|hold|pass|hand|watch|steady|support|"
+    r"join|come with|protect) (?:me|us|my|your|this|that|it|the \w+)\b"
+    r"(?=.*\b(?:me|my|I|I'?m|I'?ll|us)\b)"
+    r"|^(?!keep).*\b(?:while|as|so|when|and) (?:I'?m|I'?ll|I|we)\b"
+    r"|\b(?:behind|beside|with) (?:me|us)\b",
+    re.I)
+#: "while I'm talking to him, see if you can ...": theirs is what comes after.
+_MEANWHILE = re.compile(
+    r"^(?:while|when|as) (?:I'?m|I|we)\b.*?(?:,\s*|\s(?=(?:see if )?you\b|see if\b))", re.I)
+_KNOWS = re.compile(r"(?:knows?|remembers?|recogni[sz]es?) (?:\w+thing|about|how|what|if)\b", re.I)
+#: "the wizard in the tower" is some other wizard.
+_WHICH_ONE = re.compile(r"(?:in|on|at|from|of|by|near|under|who|that|we|you met)\b", re.I)
+#: Asked about themselves, which is talk.
+_CHAT = re.compile(r"(?:\w+ )?(?:do|did|are|were|have|is) (?:you|he|she|they)\b"
+                   r"(?! (?:see|hear|smell|spot|notice|know|recogni[sz]e|make (?:of|out)))", re.I)
+_ON_THIS = re.compile(r"(?:is|are) (?:this|that|it|these|those|there)\b", re.I)
+_ASKS_THEM = re.compile(r"(?:what|what's|whats|which|where)\b", re.I)
+#: Spoken to by name, and then something put to them.
+_TO_YOU = re.compile(r"(?:you|your|you're|what|what's|whats|how|where|who|which|do|does|did|is|"
+                     r"are|any|got|think|know|remember|recogni[sz]e)\b", re.I)
+#: Put to a room with people in it, these are for the people and not the party.
+_FOR_THE_ROOM = re.compile(
+    r"(?:tell|know|say|explain|help|show|point|direct|give|sell|let)\b", re.I)
+_ORDERS = _DEEDS | frozenset((  # noqa: SIM905
+    "see talk speak ask tell find figure work convince persuade calm handle deal translate "
+    "decipher identify pick sneak spy sweep patrol bluff charm threaten scare jump break "
+    "bash free rescue mend fix repair disarm trip decode recall analyse analyze "
+    "eavesdrop have sweet loot recite perform patch stitch recognize recognise").split())
+_LIKE_THEM = {"elf": "elven", "dwarf": "dwarven"}
+
+
+def asked_of(line: str, party: Mapping[int, Collection[str]], *,
+             crowd: bool = False) -> Asked | None:
+    """Which companions a line asks to do something, or `None`. By rule, no model. #2373.
+
+    `party` is what each companion may be called: a name, a class, an ancestry. With
+    nobody named ("can somebody scout ahead?") it is all of them. `crowd`: people who are
+    not the party can hear it too, so a question put to anybody is a question to them.
+    """
+    line = re.sub(r"[)\]]\s*(?=\S)", ". ", line.replace("\u2019", "'"))
+    line = " ".join(re.sub(r"[()\[\]*\"\u201c\u201d]", " ", line).split())
+    party = {s: {w for x in words for w in (x, _LIKE_THEM.get(x.lower(), x))}
+             for s, words in party.items()}
+    called = {w.lower(): {s for s, words in party.items()
+                          if w.lower() in {x.lower() for x in words}}
+              for words in party.values() for w in words if len(w) > 2}
+    if not line or not called:
+        return None
+    names = "|".join(re.escape(w) for w in sorted(called, key=len, reverse=True))
+    one = rf"(?:(?:the|our|my) )?(?:{names})\b(?: friend| lad| lass)?(?!')"
+    group = rf"(?P<who>{one}(?:\s*(?:,|and|or|&|, and|, or)\s*{one})*|{_ANYBODY}\b)"
+    lead = (r"^(?:(?:ok|okay|so|and|now|well|first|then|hey|maybe|perhaps|alright|please|"
+            r"psst|oi|hmm|guys|folks|team|party)\b[,\s]*)*")
+    asks = (
+        rf"{lead}{group}[\s,.:!?-]+(?:{_MODAL} (?:you|{_ANYBODY})|you {_MODAL}|please|"
+        rf"try(?: to)?|why don't you)\s+{_PLEASE}(?P<deed>.+)",
+        rf"{lead}{_MODAL} (?:you|{_ANYBODY})\s+{_PLEASE}(?P<deed>.+?)(?:,\s*|\s+(?!the ))"
+        rf"{group}[.!?]*$",
+        rf"{lead}{_MODAL} you,\s*{group},?\s+{_PLEASE}(?P<deed>.+)",
+        rf"\b{_MODAL} {group}\s+{_PLEASE}(?P<deed>.+)",
+        rf"\b(?:is|are) {group} able to\s+{_PLEASE}(?P<deed>.+)",
+        rf"\b(?:do|does) {group} (?:(?:know how|want|feel able) to\s+)?{_PLEASE}(?P<deed>.+)",
+        rf"{lead}(?:which of )?{group} (?=.*\?)(?P<deed>knows? (?!how to).+)",
+        rf"{lead}{group} (?:know how|able|willing) to\s+{_PLEASE}(?P<deed>.+)",
+        rf"{lead}{group} (?:is |are |any )?(?:good|better) (?P<deed>(?:at|with) .+)",
+        rf"\b(?:I|we)\s?(?:\w+ly )?{_PUT_TO} {group}(?: if (?:he|she|they) {_MODAL})?\s+"
+        rf"{_PLEASE}(?P<deed>.+)",
+        rf"\b(?:ask|wonder|see) (?:if|whether) {group} {_MODAL}\s+{_PLEASE}(?P<deed>.+)",
+        rf"{lead}{_PUT_TO} {group}\s+{_PLEASE}(?P<deed>.+)",
+        rf"{lead}(?:how about|what about|what if|why (?:doesn't|don't)|suppose)?\s*{group}\s+"
+        rf"(?:{_MODAL}\s+)?(?:be the one to\s+)?{_PLEASE}(?P<deed>.+)",
+        rf"{lead}{group}[\s,.:!?-]+(?:{_ANYBODY}\s+)?{_PLEASE}(?P<deed>.+)",
+        rf"{lead}(?P<deed>[^,]+(?:,[^,]+)*),\s*{group}[.!?]*$",
+        rf"{lead}(?P<who>who|which) (?:here |of you |of us |else )*{_MODAL}\s+{_PLEASE}"
+        r"(?P<deed>.+)",
+        rf"{lead}(?P<who>who)(?:'s| is|s) (?:the )?(?:best|good|better)(?: at| with)? "
+        r"(?P<deed>.+)",
+    )
+    parts = re.findall(r"[^.!?\n]+[.!?]*", line)
+    turned = ""
+    for n, part in enumerate(parts):
+        said = part.strip()
+        # "I turn to Asel." and then "Can you make sense of it?", or a name by itself.
+        if len(parts) > n + 1 and (to := re.fullmatch(
+                rf"(?:{lead}|(?:I )?{_PUT_TO} |to ){group}[\s.,!?]*", said, re.I)):
+            turned = to["who"]
+            continue
+        if turned:
+            said = f"{turned}, {said}"
+        # Spoken to first, and asked in the sentence after.
+        spoken = re.match(rf"{lead}{group}(?=[\s,.:!?-])", said, re.I)
+        after = parts[n + 1].strip() if len(parts) > n + 1 else ""
+        on = re.match(r"[\w']+", after)
+        turned = spoken["who"] if spoken and on and (
+            re.match(rf"{_MODAL} you\b", after, re.I) or on[0].lower() in _ORDERS
+            or (_ASKS_THEM.match(after) and not _CHAT.match(after))) else ""
+        for kind, ask in enumerate(asks):
+            found = re.search(ask, said, re.I)
+            if not found:
+                continue
+            deed, who = found["deed"].strip(" ,.!?"), found["who"].lower()
+            deed = re.sub(r"^you(?:'re| are)? (?=\w)", "", _MEANWHILE.sub("", deed))
+            named = re.findall(rf"\b(?:{names})\b", who)
+            verb = re.match(r"[\w']+", deed)
+            first = verb[0].lower() if verb else ""
+            # "Asel picks the lock" is an order. "Asel told me" is only talk.
+            loose, raw = kind >= 12, found["deed"]
+            by_name = loose and bool(named)
+            about = by_name and bool(_ON_THIS.match(raw)) and said.endswith("?")
+            called_on = said[:found.start("deed")].strip()[-1:] in ",.:-"
+            to_them = about or (by_name and not _CHAT.match(raw) and bool(
+                _KNOWS.match(deed) or _ASKS_THEM.match(deed)
+                or (_TO_YOU.match(raw) and (said.endswith("?") or called_on))))
+            bare = {first, first.removesuffix("s"), first.removesuffix("es"),
+                    first.removesuffix("ing"), first.removesuffix("er"),
+                    # "Asel, make an offer", and not "Asel makes me laugh".
+                    "break" if first in ("get", "make", "take", "bring", "put", "set",
+                                         "offer", "keep", "use") else "",
+                    first.removesuffix("ies") + "y"}
+            if (not first or (kind != 9 and _WHICH_ONE.match(deed))
+                    or (_NO_DEED.match(deed) and not about) or _FOR_ME.search(deed)
+                    or (loose and not to_them and not bare & _ORDERS
+                        and not skill_named(deed) and not re.search(
+                        r"\btr(?:y|ies|ying)(?: to)?\s+$", said[:found.start("deed")], re.I))
+                    or (not named and crowd and _FOR_THE_ROOM.match(deed))):
+                continue
+            slots = {s for w in named for s in called[w]} if named else set(party)
+            return Asked(tuple(sorted(slots)), deed)
+    return None
