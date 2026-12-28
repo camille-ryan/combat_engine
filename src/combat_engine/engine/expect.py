@@ -673,7 +673,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     damaged by the act of measuring it. `engine/threat.py` is the caller that
     gets this right, on a scratch board.
     """
-    from combat_engine.engine.components import Budget, Health, Position, Powers
+    from combat_engine.engine.components import Budget, Health, Position, Powers, Shrouds
     from combat_engine.engine.dsl import get, many_at_once
     from combat_engine.engine.events import DamageApplied
     from combat_engine.engine.movement import place
@@ -739,7 +739,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 hurt.hp = before
     stood = {e: at.square for e in (me, target) if (at := world.get(e, Position))}
     live = set(world.effects.live)
-    uses = [deepcopy(had) for kind in (Powers, Budget)
+    uses = [deepcopy(had) for kind in (Powers, Budget, Shrouds)
             if (had := world.get(me, kind)) is not None]
 
     def walk(prefix: list[tuple[bool, bool, int]],

@@ -9274,6 +9274,100 @@ def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
              "a walk past a foe goes wide of it when that is no longer", f"{route}")
 
 
+def shrouds_are_hung_and_paid(out: Result) -> None:
+    """The assassin never hung a shroud: a forecast used them up on the miss it tried
+    first, and the cash-in was armed once on a measuring board that is used again. And a
+    shroud hung by another row could not be cashed in before `p9400` was used. #2504."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import actions as A
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers, Shrouds
+    from combat_engine.engine.events import Hit, Miss
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    hang, blow = "p9400", "p9406"
+
+    def fight(*at: tuple[int, int]) -> tuple[Any, ...]:
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("assassin", 5, [], race="r7"), (5, 5))
+        w.need(me, Powers).known = ["cf:assassin-f0", hang, blow]
+        foes = [loader.spawn(w, "m75", sq, team=Team.ENEMY) for sq in at]
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        for foe, sq in zip(foes, at, strict=True):
+            place(w, foe, sq)
+        return (w, enc, me, *foes)
+
+    def pick(w: World, enc: Encounter, me: int) -> Any:
+        return D.DoctrinePolicy().act(w, enc, me, A.legal(w, enc, me))
+
+    def told(w: World, me: int, foe: int, landed: bool) -> int:
+        """What the cash-in takes off a foe when a blow by `me` is told to have landed so."""
+        health = w.need(foe, Health)
+        had = health.hp
+        w.bus.emit(Hit(attacker=me, target=foe, power=blow, critical=False) if landed
+                   else Miss(attacker=me, target=foe, power=blow))
+        return had - health.hp
+
+    w, enc, me, foe = fight((6, 5))
+    out.that(told(w, me, foe, True) == 0, "THE CONTROL: with no shroud a hit pays nothing extra")
+    c = Cast(world=w, me=me, ref="p9409")
+    c.shroud(on=foe)
+    c.shroud(on=foe)
+    got = told(w, me, foe, True)
+    out.that(2 <= got <= 12 and c.shrouds(foe) == 0,
+             "**two shrouds hung by another row are cashed in, and are gone**", f"{got}")
+    for _ in range(3):
+        c.shroud(on=foe)
+    got = told(w, me, foe, False)
+    out.that(2 <= got <= 12 and c.shrouds(foe) == 0, "a miss pays one fewer", f"{got}")
+    c.shroud(on=foe)
+    out.that(told(w, me, foe, False) == 0, "so one shroud and a miss is nothing")
+
+    w, enc, me, foe = fight((6, 5))
+    bare = T.expected_vs(w, me, blow, foe)
+    first = pick(w, enc, me)
+    out.that(first.ref == hang and first.targets == (foe,),
+             "**the shroud is hung before the blow, on the foe about to be hit**", f"{first}")
+    A.perform(w, enc, me, first)
+    T.keep_up(w)
+    one = T.expected_vs(w, me, blow, foe)
+    second = pick(w, enc, me)
+    out.that(second.ref == blow, "and once: the blow is next", f"{second}")
+    w.need(me, Shrouds).count = 3
+    D.forget()
+    three = T.expected_vs(w, me, blow, foe)
+    out.that(bare < one < three, "the more shrouds on a foe, the more a blow at it is worth",
+             f"{bare:.2f}, {one:.2f}, {three:.2f}")
+    D.forget()
+    out.that(abs(T.expected_vs(w, me, blow, foe) - three) < 1e-9
+             and abs(T.row_damage(w, me, blow)
+                     - T.row_damage(w, me, blow, sort=frozenset())) < 1e-9,
+             "asked again, the answer is the same")
+    bench, mine, dummy = T.memo(w, T.BOARDS)[me]
+    T._pose_the_sort(bench, mine, dummy, frozenset({f"{T.SHROUDED}3"}))
+    hung = T.shrouds(bench, mine, dummy)
+    T.scrub(bench, mine, dummy)
+    out.that(hung == 3 and T.shrouds(bench, mine, dummy) == 0,
+             "and the measuring board is wiped of them", f"{hung}")
+
+    # Three hang on one foe. On another they would all be lost for one.
+    w, enc, me, foe, other = fight((6, 5), (4, 5))
+    w.add(me, Shrouds(on=other, count=3))
+    D.forget()
+    away, more = (T.mark_gain(w, me, hang, blow, who) for who in (foe, other))
+    out.that(away < 0 < more, "a shroud that takes three off somebody else is worth less than none",
+             f"{away:.2f}, {more:.2f}")
+    first = pick(w, enc, me)
+    out.that(first.targets == (other,), "so it stays on the foe that carries them", f"{first}")
+
+
 def a_mark_comes_before_the_blow(out: Result) -> None:
     """An avenger named its oath target after attacking it, and a ranger's quarry was
     renewed each turn on the same foe. Marks had a flat worth, and blows didn't count
@@ -226093,6 +226187,10 @@ DRIVERS = {
         leaving_a_square_beside_a_foe_provokes,
         "leaving any square beside a foe provokes, wherever the step goes, and the"
         " page, the AI and f2417 go by the same test",
+    ),
+    "shrouds_are_hung_and_paid": (
+        shrouds_are_hung_and_paid,
+        "the assassin hangs its shrouds before the blow, and every one of them can be paid",
     ),
     "a_mark_comes_before_the_blow": (
         a_mark_comes_before_the_blow,

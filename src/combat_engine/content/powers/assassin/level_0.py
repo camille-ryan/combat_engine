@@ -70,6 +70,7 @@ from combat_engine.engine.query import adjacent, creatures, distance_between, hi
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 
 SHROUD_MAX = 4
+SHROUD_ROW = "p9400"
 
 
 def _wielding(name: str):  # noqa: ANN202
@@ -149,6 +150,49 @@ def _killed_beside_me(world: World, me: int, ev: Event) -> bool:
 # -- the features ----------------------------------------------------------
 
 
+def invokes_shrouds(c: Cast) -> None:
+    """Arm the cash-in, once a fight: for the feature as it starts, so that shrouds hung
+    by another row count too, and for `p9400` by whoever came by it otherwise. #2504."""
+    label = f"{SHROUD_ROW} shrouds"
+    if any(eff.label == label for eff in c.world.effects.of(c.me)):
+        return
+    # Paid as the card's own damage, whoever armed it.
+    card = Cast(world=c.world, me=c.me, ref=SHROUD_ROW)
+    per = 0 if c.level < 11 else (3 if c.level < 21 else 6)
+
+    def invoke(ev: Any) -> None:
+        if ev.attacker != c.me or c.shrouds(ev.target) <= 0:
+            return
+        # **The printed choice, all or none.** `p9405` rewards declining,
+        # so this cannot be hard-wired -- see the docstring.
+        if not card.may("invoke your shrouds"):
+            return
+        count = c.shrouds(ev.target) - (1 if isinstance(ev, Miss) else 0)
+        if count > 0:
+            # **Per shroud**, which is why the face is read and the count is
+            # not. f3638 raises the die each shroud is worth; how many there
+            # are is the board's business and no feat's.
+            face = card.dice_for(card.ref, "1d6").split("d")[-1]
+            card.flat(card.roll(f"{count}d{face}") + count * per, on=ev.target)
+        # **`f3636`'s clause, written here per #550.** It keeps the count
+        # on the target when the blow that invoked them was a critical hit
+        # with a shadow power. The event answers both halves -- `Miss`
+        # carries no `critical` at all, so a miss never reaches it -- and
+        # the keyword is the attacking row's, not this feature's.
+        aimed = get(ev.power)
+        if (
+            getattr(ev, "critical", False)
+            and aimed is not None
+            and Keyword.SHADOW in aimed.keywords
+            and c.feat("f3636")
+        ):
+            return
+        c.spend_shrouds()
+
+    c.watch(Hit, invoke, until=When.ENCOUNTER, on=c.me, label=label)
+    c.watch(Miss, invoke, until=When.ENCOUNTER, on=c.me, label=label)
+
+
 @power(
     "p9400",
     level=0,
@@ -161,7 +205,7 @@ def _killed_beside_me(world: World, me: int, ev: Event) -> bool:
     once_per_turn=True,
 )
 def p9400(c: Cast) -> None:
-    """Invoking is armed once as a watch on my own attacks against whoever
+    """Invoking is `invokes_shrouds`, a watch on my own attacks against whoever
     currently carries the shrouds: hit or miss the dice land, one die fewer
     on a miss, and the count clears.
 
@@ -189,45 +233,8 @@ def p9400(c: Cast) -> None:
     if victim is None:
         return
     c.shroud(on=victim, cap=SHROUD_MAX)
-    # The count lives on the creature as a `Shrouds` component; this is only
-    # the once-per-fight arming flag, so that a second encounter arms its own
-    # watch. It was a module dict keyed on `id(c.world)`, which is the bug
-    # `World.latches` is about -- and this row is where it was found.
-    if not c.once_per_board(c.me):
-        return
-    per = 0 if c.level < 11 else (3 if c.level < 21 else 6)
-
-    def invoke(ev: Any) -> None:
-        if ev.attacker != c.me or c.shrouds(ev.target) <= 0:
-            return
-        # **The printed choice, all or none.** `p9405` rewards declining,
-        # so this cannot be hard-wired -- see the docstring.
-        if not c.may("invoke your shrouds"):
-            return
-        count = c.shrouds(ev.target) - (1 if isinstance(ev, Miss) else 0)
-        if count > 0:
-            # **Per shroud**, which is why the face is read and the count is
-            # not. f3638 raises the die each shroud is worth; how many there
-            # are is the board's business and no feat's.
-            face = c.dice_for(c.ref, "1d6").split("d")[-1]
-            c.flat(c.roll(f"{count}d{face}") + count * per, on=ev.target)
-        # **`f3636`'s clause, written here per #550.** It keeps the count
-        # on the target when the blow that invoked them was a critical hit
-        # with a shadow power. The event answers both halves -- `Miss`
-        # carries no `critical` at all, so a miss never reaches it -- and
-        # the keyword is the attacking row's, not this feature's.
-        aimed = get(ev.power)
-        if (
-            getattr(ev, "critical", False)
-            and aimed is not None
-            and Keyword.SHADOW in aimed.keywords
-            and c.feat("f3636")
-        ):
-            return
-        c.spend_shrouds()
-
-    c.watch(Hit, invoke, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} shrouds")
-    c.watch(Miss, invoke, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} shrouds")
+    if c.once_per_board(c.me):
+        invokes_shrouds(c)
 
 
 @power(
