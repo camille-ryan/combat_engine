@@ -56,6 +56,7 @@ from combat_engine.engine.grid import Square, distance, spread
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(WIS, vs=AC),
+    basic="ranged",
 )
 def p11463(c: Cast) -> None:
     """"Can't shift" is `c.cannot_shift`, which still walks -- `c.immobilized` would
@@ -78,6 +79,7 @@ def p11463(c: Cast) -> None:
     attack=Attack(WIS, vs=AC),
     requires=has_thrown,
     requires_text="a light or heavy thrown weapon, to make the melee attack",
+    basic="ranged",
 )
 def p11464(c: Cast) -> None:
     """"Its starting position" is where it stands when its next turn begins,
@@ -115,6 +117,7 @@ def p11464(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(WIS, vs=AC),
+    basic="ranged",
 )
 def p11465(c: Cast) -> None:
     """The fall is at the end of the turn, so the move is only latched during
@@ -458,6 +461,7 @@ def p9502(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(WIS, vs=AC),
+    basic="ranged",
 )
 def p9503(c: Cast) -> None:
     if not c.strike():

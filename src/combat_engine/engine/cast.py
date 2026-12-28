@@ -6658,7 +6658,7 @@ class Cast:
         """
         from .basic import MELEE, RANGED
         from .components import Powers
-        from .dsl import basic_options, use
+        from .dsl import basic_options, candidates, get, use
 
         self._lent = AttackResult()
         attacker = self.me if who is None else who
@@ -6702,6 +6702,12 @@ class Cast:
         offered = basic_options(
             self.world, attacker, "ranged" if ranged else window, ref
         )
+        # A card that stands in must be able to take this target: "one creature marked
+        # by you" is no answer to the others. #2428.
+        offered = [
+            r for r in offered
+            if r == ref or ((row := get(r)) and target in candidates(self.world, attacker, row))
+        ]
         if len(offered) > 1:
             ref = self.choose(offered, "which attack to make") or ref
         # Marked as granted even when the swinger is the caster: the

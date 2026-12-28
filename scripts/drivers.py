@@ -73309,6 +73309,152 @@ def a_row_that_stands_in_for_a_basic_on_its_own_card(out: Result) -> None:
              f"{plain}")
 
 
+def a_card_that_stands_in_for_a_basic_attack_says_so(out: Result) -> None:
+    """"You can use this power as", or "in place of", "a basic attack." #2428.
+
+    The line is read off every page and every written row is held to it, both ways: the
+    window its card names and no other. Then the ones that hinge on something are played.
+    """
+    import re
+    import sqlite3
+
+    from combat_engine.db import GAME
+    from combat_engine.engine import Cast, dsl
+    from combat_engine.engine.components import Build, Health, Position, Powers
+    from combat_engine.engine.dsl import basic_options, basics_of
+    from combat_engine.engine.events import AttackDeclared
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies, on_build
+    from combat_engine.engine.types import Relation
+
+    as_one = re.compile(
+        r"(?:this power|you) can (?:be used|use this power)(?P<at>[^.]*?) as a "
+        r"(?P<kind>melee|ranged) basic attack|this power counts as a (?P<too>melee|ranged) basic"
+        r" attack", re.I)
+    stead = re.compile(
+        r"(?:(?P<build>cf:[\w-]+|p\d+) ?: )?(?P<when>[^.:]*)can use th(?:is|e) (?:power|attack)"
+        r"(?: unaugmented)? in place of (?:a|the) (?:melee )?basic attack(?P<then>[^.]*)", re.I)
+    #: The attack is the second half of its card, which is filed under the first.
+    halves = {"p10842", "p16525", "p16530", "p16535"}
+    legs = {"cf:fighter-weaponmaster-f3s2": "brawling", "cf:ranger-f0s2": "hunter",
+            "p3322": "assault"}
+    book = sqlite3.connect(GAME)
+    want: dict[str, tuple[str, frozenset[str], frozenset[tuple[str, str]]]] = {}
+    for table in ("power", "monster_power"):
+        for ref, spec in book.execute(f"SELECT ref, spec FROM {table}"):
+            text = " ".join((spec or "").split())
+            row = ref + "b" if ref in halves else ref
+            if "basic attack" not in text or dsl.get(row) is None:
+                continue
+            found = as_one.search(text)
+            half = (found["kind"] or found["too"]).lower() if found else ""
+            windows, ours = set(), set()
+            for m in stead.finditer(text):
+                # The swing its aegis gives is named by that row's own ref.
+                around = re.sub(r"us(?:e|es|ing) (?:your|her|his|its) [pm]\w+", "aegis",
+                                (m["when"] + m["then"]).lower())
+                named = [w for w, word in (("charge", "charg"), ("opportunity", "opportunity"),
+                                           ("aegis", "aegis")) if word in around] or ["*"]
+                leg = legs.get(m["build"] or "")
+                if leg and named != ["aegis"]:
+                    ours |= {(w, leg) for w in named}
+                else:
+                    windows |= set(named)
+            if half or windows or ours:
+                want[row] = (half, frozenset(windows), frozenset(ours))
+    out.that(len(want) >= 85 and sum(bool(w[0]) for w in want.values()) >= 30,
+             "THE CONTROL: the words are found on the cards",
+             f"{len(want)} rows, {sum(bool(w[0]) for w in want.values())} of them 'as'")
+
+    def told(ref: str) -> tuple[str, frozenset[str], frozenset[tuple[str, str]]]:
+        p = must(dsl.get(ref), ref)
+        says = p.instead_of_basic
+        return (p.basic, frozenset(w for w in ((says,) if isinstance(says, str) else says) if w),
+                frozenset(p.instead_on_leg.items()))
+
+    wrong = {ref: (w, told(ref)) for ref, w in want.items() if told(ref) != w}
+    out.that(not wrong, "**every written row declares what its card says, and no other window**",
+             str(wrong))
+    paged = {ref for table in ("power", "monster_power")
+             for (ref,) in book.execute(f"SELECT ref FROM {table}")}
+    extra = sorted(r for r in dsl.REGISTRY if r not in want and (r in paged or r[:-1] in paged)
+                   and told(r) != ("", frozenset(), frozenset()))
+    out.that(not extra, "and no row declares it whose card doesn't say it", str(extra))
+
+    def stood(ref: str) -> tuple[World, int, int]:
+        """The auditor's board for a row, with one foe beside it."""
+        world, me, _ = _board(ref, 1, pose=True)
+        foe, (x, y) = sorted(enemies(world, me))[0], world.need(me, Position).square
+        for at in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if world.grid.inside(at) and not world.grid.bodies(at):
+                place(world, foe, at)
+                break
+        return world, me, foe
+
+    # -- one build's line ---------------------------------------------------
+    for ref, leg in (("p3910", "assault"), ("p10470", "brawling"), ("p10591", "hunter")):
+        world, me, _ = stood(ref)
+        held = world.get(me, Build) or world.add(me, Build())
+        offered = {}
+        for on in (False, True):
+            held.choices.discard(leg)
+            if on:
+                held.choices.add(leg)
+            assert on_build(world, me, leg) is on, (ref, leg, on)
+            offered[on] = {w for w in ("", "opportunity", "charge", "aegis", "ranged")
+                           if ref in basic_options(world, me, w)}
+        always = {"charge"} if ref == "p3910" else set()
+        out.that(offered == {False: always, True: always | {"opportunity"}},
+                 f"**{ref} answers an opening for the {leg} build and for no other**",
+                 str(offered))
+
+    # -- a shape's own attack -----------------------------------------------
+    for ref in ("p16525", "p16530", "p16535"):
+        claw = ref + "b"
+        world, me, _ = stood(ref)
+        known = world.need(me, Powers)
+        known.known = list(dict.fromkeys((*known.known, ref, claw)))
+        ready = [dsl.usable(world, me, must(dsl.get(claw), claw))[0]]
+        dsl.use(world, me, ref, targets=[me], spend=False)
+        ready.append(dsl.usable(world, me, must(dsl.get(claw), claw))[0])
+        out.that(ready == [False, True] and claw in basic_options(world, me, "opportunity"),
+                 f"**{claw} is there while the shape lasts, and not before**", str(ready))
+        for held_ in [e for e in world.effects.of(me) if e.is_form]:
+            world.effects.end(held_, "drivers")
+        out.that(claw not in basic_options(world, me, ""), f"and {claw} goes with it")
+
+    # -- a card that names its target ---------------------------------------
+    world, me, foe = stood("p9993")
+    swung: list[str] = []
+    world.bus.on(AttackDeclared, lambda ev: swung.append(ev.power) if ev.attacker == me else None)
+    c = Cast(world=world, me=me, ref="drivers:stands-in")
+    world.need(foe, Health).hp = world.need(foe, Health).max_hp = 500
+    world.relations.clear(Relation.MARKED_BY, me, foe)
+    # The marked one stands beside it too, so the card itself is good to use.
+    other, (x, y) = sorted(enemies(world, me))[1], world.need(me, Position).square
+    place(world, other, next(at for at in ((x, y + 1), (x, y - 1), (x - 1, y), (x + 1, y))
+                             if world.grid.inside(at) and not world.grid.bodies(at)))
+    world.need(other, Health).hp = world.need(other, Health).max_hp = 500
+    c.mark(on=other)
+    out.that("p9993" in basic_options(world, me, ""), "THE CONTROL: p9993 is ready to swing")
+    c.basic(on=foe)
+    c.basic(on=other)
+    out.that(len(swung) == 2 and swung[0] != "p9993" and swung[1] == "p9993",
+             "**a lent swing at an unmarked foe is the plain one, not p9993 at nobody**",
+             str(swung))
+
+    # -- as, and not in place of --------------------------------------------
+    for ref, half in (("p13680", "melee"), ("p13634", "ranged"), ("p13425", "")):
+        world, me, _ = stood(ref)
+        out.that([ref in basics_of(world, me, h) for h in ("melee", "ranged")]
+                 == [half == "melee", half == "ranged"],
+                 f"{ref} {'is a ' + half if half else 'stands in for a melee'} basic attack"
+                 f"{'' if half else ', and is not one'}")
+        out.that((ref in basic_options(world, me, "opportunity")) == (half != "ranged")
+                 and (ref in basic_options(world, me, "ranged")) == (half == "ranged"),
+                 "and is offered in its own windows alone")
+
+
 def a_charge_offers_what_its_cards_allow(out: Result) -> None:
     """"When charging, you can use this power in place of a melee basic attack." #2382.
 
@@ -208765,6 +208911,10 @@ DRIVERS = {
     "swings_on_a_charge": (
         a_charge_offers_what_its_cards_allow,
         "every card usable in place of a basic attack on a charge is offered on one (#2382)",
+    ),
+    "stands_in_on_the_page": (
+        a_card_that_stands_in_for_a_basic_attack_says_so,
+        "every card used as, or in place of, a basic attack declares just that (#2428)",
     ),
     "reroll_dice": (
         dice_rerolled_where_the_card_prints_no_threshold,

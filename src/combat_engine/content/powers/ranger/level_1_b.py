@@ -141,6 +141,7 @@ def _unexpend(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
+    instead_on_leg={"opportunity": "hunter"},
 )
 def p10591(c: Cast) -> None:
     """Both branches roll Dexterity, so there is no second attack line to

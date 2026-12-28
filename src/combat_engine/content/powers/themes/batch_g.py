@@ -31,6 +31,7 @@ from typing import Any
 from combat_engine.engine import (
     AC,
     ANY_CREATURE,
+    AT_WILL,
     DAILY,
     EACH_ENEMY,
     EACH_OTHER,
@@ -100,6 +101,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import ItemDestroyed
+from combat_engine.engine.query import in_the_shape_of
 from combat_engine.engine.types import Light
 
 DEFENCES = (AC, FORT, REF, WILL)
@@ -1887,11 +1889,14 @@ def p16525(c: Cast) -> None:
     keywords=[Keyword.BEAST_FORM],
     level=0,
     cls="x7_992",
-    usage=ENCOUNTER,
+    usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
     attack=Attack(Pick.HIGHEST, plus=3, vs=AC),
+    instead_of_basic="*",
+    requires=in_the_shape_of("p16525"),
+    requires_text="needs the shape p16525 gives",
 )
 def p16525b(c: Cast) -> None:
     """The attack the form unlocks, which is a **second card filed under

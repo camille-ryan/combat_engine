@@ -172,10 +172,10 @@ def _hostile(c: Cast, who: int) -> bool:
     target=ONE_CREATURE,
     keywords=[*DIVINE_IMPLEMENT, Keyword.RADIANT],
     attack=Attack(WIS, vs=WILL),
+    basic="ranged",
 )
 def p10401(c: Cast) -> None:
-    """The errata'd text, which adds the Level 21 line and the ranged basic
-    attack; the second of those has no header field."""
+    """The errata'd text, which adds the Level 21 line and the ranged basic attack."""
     if c.strike():
         c.damage(
             "2d8" if c.level >= 21 else "1d8", c.wis_mod, dtype=DamageType.RADIANT
