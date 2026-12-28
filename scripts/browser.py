@@ -4898,7 +4898,7 @@ BLAST_SEED = 5
 #: burst with nothing to point at. Pinned for the same
 #: reason every other seed here is: whether such a row is in the kit is
 #: otherwise a coin toss, and a check that skips itself is not a check.
-AIMLESS_SEED = 7
+AIMLESS_SEED = 12
 
 #: A fight whose board carries a trap the party's passive Perception is good
 #: enough to spot, and which has not gone off. Pinned because whether a trap
