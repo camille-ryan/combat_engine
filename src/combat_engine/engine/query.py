@@ -3104,6 +3104,17 @@ def can_answer(world: World, eid: int) -> bool:
     return fight.can_spend(eid, ActionType.OPPORTUNITY)
 
 
+def attack_rolls_twice(world: World, eid: int, ctx: dict[str, Any]) -> bool:
+    """Does something standing let this attack be rolled twice, the better one kept? #2401.
+
+    For a forecast. What rolls the second die in a fight is the row that said so.
+    """
+    from .components import Mods
+
+    mods = world.get(eid, Mods)
+    return mods is not None and mods.total("attack_rolls_twice", ctx) > 0
+
+
 def free_swings(world: World, mover: int, foes: list[int], kind: str = "walk",
                 mode: str = "walk", step: tuple | None = None,
                 able: bool = False) -> list[int]:

@@ -2902,6 +2902,15 @@ class DoctrinePolicy:
             # this one predicate rather than a second copy of the approach rules.
             f["is_total_defence"] = 0.0
         f.update(doctrine_features(world, encounter, actor, action))
+        if (action.ref and len(action.targets) == 1 and not f.get("hp_swing")
+                and T.is_mark(action.ref) and not mindless(world, actor)
+                and T.for_blows(world, actor, action.ref)):
+            # A quarry, a curse, an oath: worth what it adds to the blows that follow, and
+            # not a flat for being a power. One that adds nothing wastes the action. #2401.
+            worth = T.mark_worth(world, actor, action.ref, action.targets[0],
+                                 world.need(actor, Budget).standard > 0)
+            f["is_power"], f["stance_gain"] = 0.0, worth
+            f["inert_wastes_action"] = float(worth < WORTH_A_BOOST)
         if mindless(world, actor):
             # Last, so that nothing added above can slip past it. Flanking counts
             # for a blow struck now and never for a step.
@@ -2993,11 +3002,14 @@ class DoctrinePolicy:
             if (p is None or a.kind != "power" or p.usage is Usage.DAILY or p.attack is not None
                     or a.cost not in (ActionType.MINOR, ActionType.FREE)
                     or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
-                    or tuple(a.targets) not in ((), (actor,))
+                    or not ((T.is_mark(a.ref) and tuple(a.targets) == tuple(blow.targets))
+                            or tuple(a.targets) in ((), (actor,)))
                     or is_stance(world, actor, a.ref)
                     or not self.leaves_the_blow(world, encounter, actor, a)):
                 continue
-            if is_shape(world, actor, a.ref):
+            if T.is_mark(a.ref):
+                gain = T.mark_gain(world, actor, a.ref, blow.ref, blow.targets[0])
+            elif is_shape(world, actor, a.ref):
                 gain = shape_gain(world, actor, a.ref, blow)
             elif running(world, actor, a.ref):
                 continue
@@ -3011,7 +3023,7 @@ class DoctrinePolicy:
         # There is one minor action, and somebody may need it more.
         if boost.cost is ActionType.MINOR and any(
                 self.score(world, encounter, actor, a) > gain for a in usable
-                if a.cost is ActionType.MINOR and a is not boost):
+                if a.cost is ActionType.MINOR and a.ref != boost.ref):
             return blow
         return boost
 

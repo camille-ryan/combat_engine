@@ -106,7 +106,7 @@ from fractions import Fraction
 from typing import Any
 
 from .cast import Cast
-from .query import defence
+from .query import attack_rolls_twice, defence
 from .resolve import AttackResult, _mods, damage_ctx, situational_attack
 from .types import DamageType
 
@@ -171,8 +171,8 @@ def halved(dice: str | int, bonus: int) -> Fraction:
                Fraction(0))
 
 
-def faces(need: int, crit_range: int = 0,
-          crits: bool = True) -> list[tuple[Fraction, bool, bool, int]]:
+def faces(need: int, crit_range: int = 0, crits: bool = True,
+          twice: bool = False) -> list[tuple[Fraction, bool, bool, int]]:
     """(probability, hit, crit, a face) for one d20, by distinct outcome.
 
     `need` is the face the die must show for the total to reach the defence.
@@ -191,6 +191,9 @@ def faces(need: int, crit_range: int = 0,
 
     **A miss gives its highest face instead**, the one a bonus added afterwards can
     still save. `expected` tries that one first, and the rest apart if it was. #2101.
+
+    `twice` is two dice and the better one kept, for something standing that says so. Its
+    miss is a 1, so that no bonus is thought to save it. #2401.
     """
     floor = 20 - crit_range
     tally: dict[tuple[bool, bool], int] = {}
@@ -198,21 +201,21 @@ def faces(need: int, crit_range: int = 0,
     for nat in range(1, 21):
         crit = crits and nat >= floor and nat >= need
         hit = nat >= floor or (nat != 1 and nat >= need)
-        tally[(hit, crit)] = tally.get((hit, crit), 0) + 1
+        tally[(hit, crit)] = tally.get((hit, crit), 0) + (2 * nat - 1 if twice else 1)
         if hit:
             lowest.setdefault((hit, crit), nat)
         else:
-            lowest[(hit, crit)] = nat
-    return [(Fraction(n, 20), hit, crit, lowest[(hit, crit)])
+            lowest[(hit, crit)] = 1 if twice else nat
+    return [(Fraction(n, 400 if twice else 20), hit, crit, lowest[(hit, crit)])
             for (hit, crit), n in tally.items()]
 
 
 class _Rolled(Exception):
     """The body asked for an attack roll the dictated prefix does not cover."""
 
-    def __init__(self, need: int, crit_range: int) -> None:
+    def __init__(self, need: int, crit_range: int, twice: bool = False) -> None:
         super().__init__(need)
-        self.need, self.crit_range = need, crit_range
+        self.need, self.crit_range, self.twice = need, crit_range, twice
 
 
 def _standing(world: Any, me: int, what: str, ctx: dict[str, Any]) -> Fraction:
@@ -253,7 +256,7 @@ class Ledger(Cast):
     """
 
     def _setup(self, prefix: list[tuple[bool, bool, int]],
-               sums: dict[tuple, tuple[int, int]] | None = None) -> None:
+               sums: dict[tuple, tuple[int, int, bool]] | None = None) -> None:
         self._prefix = prefix
         self._sums = {} if sums is None else sums
         #: The lowest face a bonus still saves, when it made a hit of the last miss tried.
@@ -301,7 +304,7 @@ class Ledger(Cast):
         # The same outcomes so far mean the same sum, so it is done once and kept.
         so_far = tuple(self._prefix[:self._at])
 
-        def sums() -> tuple[int, int]:
+        def sums() -> tuple[int, int, bool]:
             if so_far in self._sums:
                 return self._sums[so_far]
             ctx = self._ctx(who, vs)
@@ -317,12 +320,14 @@ class Ledger(Cast):
                 ca=bool(ctx["advantage"]), charge=self.charge,
                 branch=self.branch, among=tuple(self.targets) or (who,),
             )
-            self._sums[so_far] = against, total
-            return against, total
+            # A row that rolls twice by its own card gets nothing more from another's word.
+            twice = not keep and attack_rolls_twice(self.world, self.me, ctx)
+            self._sums[so_far] = against, total, twice
+            return self._sums[so_far]
 
-        def need() -> tuple[int, int]:
-            against, total = sums()
-            return against - total, self._crit_range()
+        def need() -> tuple[int, int, bool]:
+            against, total, twice = sums()
+            return against - total, self._crit_range(), twice
 
         # Rolled twice, it is two rolls to try, and the better or worse one counts. #2085.
         rolls = [self.dictated(need) for _ in range(2 if keep else 1)]
@@ -343,7 +348,7 @@ class Ledger(Cast):
             advantage=has_combat_advantage(self.world, self.me, who, self.ref),
         )
         # For a row that asks by how much, or rolls again and needs to know what hits.
-        against, total = sums()
+        against, total, _ = sums()
         self.result.target_defence, self.result.total = against, natural + total
         rolled = self._at
         for _ in range(3):
@@ -682,7 +687,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     body = row.body_of(branch) or row.body
     hurt = world.get(target, Health)
 
-    summed: dict[tuple, tuple[int, int]] = {}
+    summed: dict[tuple, tuple[int, int, bool]] = {}
 
     def once(prefix: list[tuple[bool, bool, int]]) -> tuple[Fraction | None, Any, int]:
         """One run of the body. Either a value, or the roll it asked for; and `_saved`.
@@ -787,7 +792,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         return rest + share * sum(
             (p * walk([*prefix, (hit, crit, nat)], odds * p, saved)
              for p, hit, crit, nat in faces(
-                 rolled.need, rolled.crit_range, crits)),
+                 rolled.need, rolled.crit_range, crits, rolled.twice)),
             Fraction(0),
         )
 

@@ -9486,6 +9486,128 @@ def a_heal_is_worth_what_it_gives(out: Result) -> None:
              f"{T.gives_back(w, me, two_surges, pal)}")
 
 
+def a_mark_comes_before_the_blow(out: Result) -> None:
+    """An avenger named its oath target after attacking it, and a ranger's quarry was
+    renewed each turn on the same foe. Marks had a flat worth, and blows didn't count
+    them. #2401."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import actions as A
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    oath, quarry, blow, swing = "p3069", "cf:ranger-f1", "p3423", "p7390"
+    curse, ray = "cf:warlock-f4", "p1456"
+
+    def fight(cls: str, known: list[str], *at: tuple[int, int]) -> tuple[Any, ...]:
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character(cls, 5, [], race="r7"), (5, 5))
+        has = w.need(me, Powers)
+        has.known = known
+        foes = [loader.spawn(w, "m75", sq, team=Team.ENEMY) for sq in at]
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        for foe, sq in zip(foes, at, strict=True):
+            place(w, foe, sq)
+        return (w, enc, me, *foes)
+
+    def pick(w: World, enc: Encounter, me: int) -> Any:
+        return D.DoctrinePolicy().act(w, enc, me, A.legal(w, enc, me))
+
+    def worth(w: World, enc: Encounter, me: int, ref: str, foe: int) -> float:
+        act = next(a for a in A.legal(w, enc, me) if a.ref == ref and foe in a.targets)
+        return D.DoctrinePolicy().score(w, enc, me, act)
+
+    w, enc, me, foe = fight("avenger", [oath, blow], (6, 5))
+    row = get(blow)
+    once = row.hit_chance(w, me, foe)
+    plain = T.expected_vs(w, me, blow, foe)
+    first = pick(w, enc, me)
+    out.that(first.ref == oath and first.targets == (foe,),
+             "**the oath is sworn before the first blow, on the foe about to be hit**",
+             f"{first}")
+    A.perform(w, enc, me, first)
+    T.keep_up(w)
+    twice = row.hit_chance(w, me, foe)
+    out.that(abs(twice - (1 - (1 - once) ** 2)) < 1e-9 and twice > once,
+             "and then its chance to hit is that of two rolls", f"{once:.2f}, {twice:.2f}")
+    sworn = T.expected_vs(w, me, blow, foe)
+    out.that(sworn > plain * 1.2, "so the sworn foe is worth more to hit",
+             f"{plain:.2f}, {sworn:.2f}")
+    second = pick(w, enc, me)
+    out.that(second.ref == blow and second.targets == (foe,), "and the blow is next", f"{second}")
+
+    # Another enemy beside it, and the oath rolls nothing twice.
+    loader.spawn(w, "m75", (5, 6), team=Team.ENEMY)
+    D.forget()
+    out.that(abs(row.hit_chance(w, me, foe) - once) < 1e-9
+             and abs(T.expected_vs(w, me, blow, foe) - plain) < 0.02,
+             "with a second enemy beside the avenger it is one roll again",
+             f"{row.hit_chance(w, me, foe):.2f}, {T.expected_vs(w, me, blow, foe):.2f}")
+
+    w, enc, me, *_ = fight("avenger", [oath, blow], (6, 5), (5, 6))
+    first = pick(w, enc, me)
+    out.that(first.ref != oath, "between two enemies it keeps the oath", f"{first}")
+
+    bench, mine, _ = T.memo(w, T.BOARDS)[me]
+    T.row_damage(w, me, blow, sort=frozenset({T.CROWDED}))
+    T.scrub(*T.memo(w, T.BOARDS)[me])
+    out.that(len(list(enemies(bench, mine))) == 1,
+             "and the second enemy it was tried with is off the measuring board again")
+
+    # A dying foe is no use to swear on once this turn's attack is gone.
+    from combat_engine.engine.components import Health
+    w, enc, me, foe = fight("avenger", [oath, blow], (6, 5))
+    w.need(me, Budget).standard = 0
+    lasts = worth(w, enc, me, oath, foe)
+    w.need(foe, Health).hp = 1
+    D.forget()
+    dying = worth(w, enc, me, oath, foe)
+    out.that(lasts > 1 > 0 > dying, "after the attack, a foe that lasts is worth naming and"
+             " one that is about to fall isn't", f"{lasts:.2f}, {dying:.2f}")
+
+    w, enc, me, foe = fight("warlock", [curse, oath, ray], (9, 5))
+    out.that(T.mark_pays(w, me, curse) and not T.mark_pays(w, me, oath)
+             and worth(w, enc, me, oath, foe) < 0,
+             "an oath for blows in melee is worth nothing to somebody who shoots",
+             f"{worth(w, enc, me, oath, foe):.2f}")
+    first = pick(w, enc, me)
+    out.that(first.ref == curse, "so the curse gets the minor action, before the shot",
+             f"{first}")
+
+    # Cursing the other one is worth more over the fight, and is no reason not to curse
+    # the one about to be hit.
+    w, enc, me, foe, other = fight("warlock", [curse, ray], (9, 5), (9, 8))
+    w.need(foe, Health).hp = 9
+    D.forget()
+    out.that(T.mark_worth(w, me, curse, other, True) > T.mark_gain(w, me, curse, ray, foe) > 0
+             and worth(w, enc, me, ray, foe) > worth(w, enc, me, ray, other),
+             "THE CONTROL: the curse on another foe scores more than it adds to this one blow")
+    first = pick(w, enc, me)
+    out.that(first.ref == curse and first.targets == (foe,),
+             "and still it goes on the one about to be hit", f"{first}")
+
+    # The hunter holds the quarry, and it only points at the foe.
+    w, enc, me, foe = fight("ranger", [quarry, swing], (6, 5))
+    before = T.expected_vs(w, me, swing, foe)
+    first = pick(w, enc, me)
+    out.that(first.ref == quarry, "the quarry is named before the swing", f"{first}")
+    A.perform(w, enc, me, first)
+    T.keep_up(w)
+    after = T.expected_vs(w, me, swing, foe)
+    out.that(after > before + 1 and T.mark_gain(w, me, quarry, swing, foe) == 0
+             and T.mark_worth(w, me, quarry, foe, True) == 0,
+             "a foe that is the quarry already is worth more to hit, and naming it again nothing",
+             f"{before:.2f}, {after:.2f}")
+
+
 def a_teleport_asks_nothing_about_sight(out: Result) -> None:
     """`i3469x1` is an empty body, and these are the two clauses it prints.
 
@@ -210550,6 +210672,10 @@ DRIVERS = {
     "a_heal_is_worth_what_it_gives": (
         a_heal_is_worth_what_it_gives,
         "the AI counts the hit points a heal gives when tried, not a surge every time",
+    ),
+    "a_mark_comes_before_the_blow": (
+        a_mark_comes_before_the_blow,
+        "a quarry, a curse or an oath is laid before the blow, where it helps, and counted",
     ),
     "a_teleport_asks_nothing_about_sight": (
         a_teleport_asks_nothing_about_sight,

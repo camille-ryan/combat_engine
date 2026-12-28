@@ -78,6 +78,7 @@ from combat_engine.engine.types import (
     Keyword,
     Relation,
     Team,
+    Usage,
 )
 
 #: Chance to shrug a save-ends effect at the end of a turn. The save is
@@ -205,6 +206,8 @@ EFFECTS = "effects"
 STANCES = "stances"
 #: Above any id a fight reaches.
 STRANGER = 1_000_000
+#: The second enemy that `_crowd` stands on a measuring board.
+BYSTANDER = STRANGER + 500_000
 PUSH = "push"
 #: What a creature was worth in each state it has left.
 STATES = "states"
@@ -732,6 +735,8 @@ def scrub(w: Any, me: int, foe: int) -> None:
             break
         for eff in left:
             w.effects.end(eff, "measured")
+    if w.get(BYSTANDER, Health) is not None:
+        w.despawn(BYSTANDER)
     _switch_on(w, me, foe)
     for who in (me, foe):
         health = w.get(who, Health)
@@ -818,6 +823,10 @@ def _is_terrain_power(ref: str) -> bool:
 POSED = "measured origin:"
 #: In a `sort`: the attacker has combat advantage on the target. Not a type word.
 OPEN = "open to the attacker"
+#: In a `sort`: the attacker has laid this row on the target, a quarry or a curse or an
+#: oath. And that another enemy stands beside the attacker, which some of them mind. #2401.
+MARKED = "marked by the attacker:"
+CROWDED = "another beside the attacker"
 
 
 def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool:
@@ -879,6 +888,42 @@ def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
     return store[eid, "edge"]
 
 
+@cache
+def is_mark(ref: str) -> bool:
+    """Does this row single out one enemy, for no attack? What it is worth is what it does
+    for the blows that follow. #2401."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref) if ref else None
+    return (p is not None and p.body is not None and p.attack is None and not p.triggers
+            and p.action in (ActionType.MINOR, ActionType.FREE)
+            and p.target.side == "enemy" and p.target.count == 1 and not p.target.everyone)
+
+
+def _marks(world: Any, eid: int, target: int) -> frozenset[str]:
+    """The marks of its own that stand on this target, and whether it is alone with it."""
+    store = memo(world, ROWS)
+    if (eid, "marks") not in store:
+        known = world.get(eid, Powers)
+        store[eid, "marks"] = known is not None and any(
+            is_mark(r) and mark_pays(world, eid, r) for r in known.known)
+    if not store[eid, "marks"]:
+        return frozenset()
+    # On the target, or on itself with the target named: a quarry is held by the hunter.
+    laid = [*world.effects.of(target), *(
+        e for e in world.effects.of(eid) if any(target in rel[1:] for rel in e.relations))]
+    on = frozenset(MARKED + e.by for e in laid
+                   if e.source == eid and is_mark(e.by) and mark_pays(world, eid, e.by))
+    return on | {CROWDED} if on and crowded(world, eid, target) else on
+
+
+def crowded(world: Any, eid: int, target: int) -> bool:
+    """Is an enemy other than `target` beside this creature?"""
+    from combat_engine.engine.query import adjacent, enemies
+
+    return any(foe != target and adjacent(world, eid, foe) for foe in enemies(world, eid))
+
+
 def sort_of(world: Any, ref: str, target: int) -> frozenset[str]:
     """The target's type words, if this row asks for them. Empty for any other row,
     so that it is measured once and not once for each sort of creature. #2089."""
@@ -890,7 +935,7 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
     creature does more for it than land more often. #2033."""
     from combat_engine.engine.dsl import get
 
-    sort = sort_of(world, ref, target)
+    sort = sort_of(world, ref, target) | _marks(world, eid, target)
     if not _minds_the_edge(world, eid, ref):
         return sort
     store = memo(world, CHANCE)
@@ -912,12 +957,36 @@ def spares(world: Any, eid: int, ref: str, target: int) -> bool:
 
 def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
     """Make the baseline opponent count as this sort. `scrub` takes it off again."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+
     for word in sorted(sort):
+        if word == CROWDED:
+            _crowd(w, me)
+            continue
+        if word.startswith(MARKED):
+            # By a real `Cast`: what a mark pays on a later hit is noted by whoever laid it,
+            # and the one that measures would note it in a sum already read. #2401.
+            row = get(ref := word.removeprefix(MARKED))
+            if row is not None and row.body is not None:
+                with contextlib.suppress(Exception):
+                    row.body(Cast(world=w, me=me, ref=ref, target=foe, targets=[foe]))
+            continue
         if word == OPEN:
             w.effects.apply(foe, me, When.ENCOUNTER, by="measured",
                             relations=[(Relation.GRANTS_CA_TO, foe, me)])
             continue
         w.effects.apply(foe, me, When.ENCOUNTER, label=f"{POSED}{word}", by="measured")
+
+
+def _crowd(w: Any, me: int) -> None:
+    """Stand a second enemy beside the creature. `scrub` takes it away."""
+    from combat_engine.content import dummy
+
+    x, y = HOME[0]
+    had, w._next = w._next, BYSTANDER - 1
+    dummy.spawn(w, 1, (x, y + 1), team=Team.ENEMY)
+    w._next = had
 
 
 def _pose_the_feature(w: Any, me: int, ref: str) -> None:
@@ -1148,6 +1217,67 @@ def boost_gain(world: Any, eid: int, ref: str, blow: str, targets: tuple[int, ..
         has_combat_advantage(world, eid, t, blow, mode=p.reach.kind if p.reach else "")
         for t in targets)
     return stance_gain(world, eid, ref, blow, frozenset({OPEN} if has else ()))
+
+
+def _plain_blow(world: Any, eid: int) -> str:
+    """The hardest blow at one enemy that this creature can strike again and again."""
+    from combat_engine.engine.dsl import get
+
+    return max((r for r in swings(world, eid) if (p := get(r)) is not None
+                and p.attack is not None and not p.target.everyone and p.usage is Usage.AT_WILL
+                and row_damage(world, eid, r) > 0),
+               key=lambda r: (row_damage(world, eid, r), r), default="")
+
+
+def mark_pays(world: Any, eid: int, ref: str) -> bool:
+    """Do this creature's blows do more to an enemy it has laid this on? #2401."""
+    store, key = memo(world, ROWS), (eid, "pays", ref)
+    if key not in store:
+        blow = _plain_blow(world, eid)
+        store[key] = bool(blow) and (
+            row_damage(world, eid, blow, sort=frozenset({MARKED + ref}))
+            > row_damage(world, eid, blow))
+    return store[key]
+
+
+def for_blows(world: Any, eid: int, ref: str) -> bool:
+    """Does this mark do its work through the blows of whoever lays it? Then one that adds
+    nothing to them does nothing: an oath of the sword, held by somebody who shoots. #2401."""
+    from combat_engine.engine.events import AttackDeclared, AttackRolled, Hit
+
+    store, key = memo(world, ROWS), (eid, "for blows", ref)
+    if key not in store:
+        made = _bench(world, eid)
+        store[key] = False
+        if made is not None:
+            w, me, foe = made
+            _afresh(w, me, foe)
+            _pose_the_sort(w, me, foe, frozenset({MARKED + ref}))
+            store[key] = any(
+                e.by == ref and (
+                    any(sub.etype in (AttackDeclared, AttackRolled, Hit) for sub in e.subs)
+                    or any(who == me and m.what in ("attack", "damage", "attack_rolls_twice")
+                           for who, m in e.mods))
+                for e in w.effects.of(me))
+            _afresh(w, me, foe)
+    return store[key]
+
+
+def mark_worth(world: Any, eid: int, ref: str, target: int, now: bool) -> float:
+    """What laying this mark on `target` adds to this creature's plain blows, in hit points,
+    for as long as both last. `now` is whether it still has this turn's attack to make."""
+    rounds = min(rounds_left(world, eid), rounds_left(world, target)) - (not now)
+    return max(0.0, rounds) * max(0.0, mark_gain(
+        world, eid, ref, _plain_blow(world, eid), target))
+
+
+def mark_gain(world: Any, eid: int, ref: str, blow: str, target: int) -> float:
+    """What laying this mark on `target` first adds to one use of `blow`, in hit points."""
+    sort = _sort_for(world, eid, blow, target)
+    if MARKED + ref in sort:
+        return 0.0
+    more = sort | {MARKED + ref} | ({CROWDED} if crowded(world, eid, target) else frozenset())
+    return row_damage(world, eid, blow, sort=more) - row_damage(world, eid, blow, sort=sort)
 
 
 def stance_gain(world: Any, eid: int, ref: str, blow: str = "",
@@ -1573,7 +1703,8 @@ def _baseline_hit(world: Any, eid: int, ref: str, arm: Arm = None,
     from combat_engine.engine.dsl import get
 
     store = memo(world, ROWS)
-    sort &= {OPEN}
+    # A type word changes no chance to hit; a mark can.
+    sort = frozenset(w for w in sort if w in (OPEN, CROWDED) or w.startswith(MARKED))
     key = _key(eid, ref, arm, sort, "to hit")
     if key in store:
         return store[key]

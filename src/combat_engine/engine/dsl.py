@@ -29,6 +29,7 @@ from .query import action_barred as _barred
 from .query import (
     alive,
     allies,
+    attack_rolls_twice,
     can_act,
     # **Added to the existing module-level import, not a local one.**
     # `query` is already imported here at module scope, so this costs no
@@ -3006,7 +3007,8 @@ class Power:
         bonus = flat + line.bonus_for(world, actor, row.ref, branch) + situational_attack(
             world, actor, target, row.ref, ctx, ca=ctx["advantage"], branch=branch)
         need = defence(world, target, line.vs, ctx) - bonus
-        return min(0.95, max(0.05, (21 - need) / 20))
+        got = min(0.95, max(0.05, (21 - need) / 20))
+        return 1 - (1 - got) ** 2 if attack_rolls_twice(world, actor, ctx) else got
 
     def __str__(self) -> str:
         return f"{self.ref} ({self.usage.value}, {self.action.value}, {self.reach})"
