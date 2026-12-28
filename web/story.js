@@ -442,7 +442,7 @@ function drawWho(st) {
   });
 }
 
-/** The map the party was given. It opens by itself when they're asked where to go. #1795. */
+/** The map the party was given. It opens by itself when the story asks where to go. #1795. */
 function drawTown(map, asked) {
   $("map").hidden = !map;
   if (!map) return;
