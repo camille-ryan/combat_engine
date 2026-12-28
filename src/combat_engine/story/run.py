@@ -6011,7 +6011,8 @@ def _broken(campaign: Campaign, module: Module, here: Scene, made: Step, *,
         kept = campaign.unquiet.setdefault(str(i), {})
         while True:
             event, got = unquiet_mod.throw(
-                table, kept, here.id, night=night, been=campaign.visited,
+                table, kept, here.id, night=night,
+                been=[*campaign.visited, campaign.scene],
                 seed=seed_for(campaign, here, "unquiet"))
             if event is None:
                 break

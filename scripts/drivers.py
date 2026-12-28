@@ -172911,6 +172911,23 @@ def a_town_is_explored_in_any_order(out: Result) -> None:
                      for f in FIGHTS) and not busy.bound,
              "a fight on the way comes once, and then they get where they were going",
              str(busy.visited))
+    # A night there, broken by one that roams. It then doesn't find them on the way too.
+    night = raw(roaming=["dog"])
+    night["town"]["places"][0]["scenes"] = ["hut", "cat", "yard"]
+    night["unquiet"] = [{"where": ["gate", "hut", "cat", "yard"], "night": True, "events": [
+        {"least": 2, "says": "Something growls.", "scene": "dog"}]}]
+    broken = mod.parse(night, Path("<driver>"))
+    ends = []
+    for n in range(12):
+        campaign = run.begin(broken, seed=n)
+        with patch.object(town_mod, "MEETS", n % 2):
+            while not campaign.finished:
+                run.step(campaign, broken, record=False, god=True)
+                if not campaign.finished:
+                    run.rest(campaign, broken, night=True)
+        ends.append((campaign.visited.count("dog"), campaign.visited[-1], len(campaign.visited)))
+    out.that({*ends} == {(1, "road", 9)},
+             "met at night or met on the way: once, and the party gets to the end", str(ends))
     out.that(sum("don't get there yet" in x for x in said) == 2 and not any(
         "cat" in x or "dog" in x for x in said if "get there yet" in x),
         "and the player is told so, and not by what", str([x for x in said if "yet" in x]))
@@ -172953,6 +172970,11 @@ def a_town_is_explored_in_any_order(out: Result) -> None:
              "with nothing in it", told)
 
     out.that(not refused(raw()), "CONTROL: this town is taken", refused(raw()))
+    loose = raw()
+    for one in loose["scenes"][2:-1]:
+        one["exits"] = []
+    out.that(not refused(loose), "and its places need no road from one to the next",
+             refused(loose))
     places = TOWN["places"]
     bad = {"a place nobody hears of": raw(places=[
                *places[:2], {**places[2], "told_by": ["bell"]}]),

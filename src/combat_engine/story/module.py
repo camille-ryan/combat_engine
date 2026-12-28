@@ -4804,13 +4804,15 @@ def parse(raw: dict, path: Path) -> Module:
     deadlines = tuple(
         d for i, r in enumerate(raw.get("deadlines", ()) or ())
         if (d := read_deadline(r, f"deadline {i + 1}", scenes, problems)))
+    town = read_town(raw.get("town"), scenes, problems)
     broken = [e.scene for t in unquiet for e in t.events if e.scene]
     for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after)),
                   *(a.before for t in unquiet for e in t.events if e.sells
                     for a in e.sells.answers if a.before)}:
         if named not in scenes:
             problems.append(f"unquiet: {named!r} is not a scene")
-        elif named in broken and scenes[named].exits:
+        elif named in broken and scenes[named].exits and not (
+                town and named in town.roaming):
             problems.append(f"scene {named!r}: breaks a rest, so it has no "
                             "exits: the party goes on as it was")
     for named in {to for t in unquiet for e in t.events if e.calls
@@ -4868,6 +4870,8 @@ def parse(raw: dict, path: Path) -> Module:
     if start in scenes:
         roots = [start, *(t.scene for t in timeline if t.scene in scenes),
                  *(s for s in broken if s in scenes)]
+        if town:
+            roots += [*town.roaming, town.out, *(s for p in town.places for s in p.scenes)]
         seen, stack = set(roots), list(roots)
         while stack:
             here = scenes[stack.pop()]
@@ -5008,8 +5012,6 @@ def parse(raw: dict, path: Path) -> Module:
                 f"than one above the party's number, so {size + 1} is the "
                 "most this module should ask for"
             )
-
-    town = read_town(raw.get("town"), scenes, problems)
 
     level = raw.get("party_level", 1)
     if not isinstance(level, int) or not 1 <= level <= 30:
