@@ -204918,6 +204918,21 @@ def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
                       if asdict(made)[k] != v]
     out.that(not apart and len(many) >= 100,
              "both dealers give every class the same one", f"{apart[:3]}")
+
+    # A theme's power takes a slot the class has. It never makes one. #2468.
+    asked: dict[str, list[Any]] = {"psion": [], "wizard": []}
+    themes_ = [t for t in chargen.themes.themes() if chargen.later(t)]
+    for cls, slots in asked.items():
+        for theme in themes_:
+            leg = chargen.BUILDS[cls][0]
+            chargen.dealt_hand(1, cls, 5, leg, theme=theme,
+                               choose=lambda slot, seen=slots: seen.append(slot) or slot.dealt)
+    kinds = {cls: {s.kind for s in slots} for cls, slots in asked.items()}
+    out.that("encounter" not in kinds["psion"] and "encounter" in kinds["wizard"],
+             "a class that gains no encounter powers is asked for none, whatever its theme",
+             str(kinds))
+    out.that(any(set(s.offers) & set(chargen.later(t)) for s in asked["wizard"] for t in themes_),
+             "and a class that does is still offered its theme's")
     every = [*folk, *inn, pal, *many]
     out.that(all(themes.starts_with(s.theme)
                  and set(themes.starts_with(s.theme)) <= set(s.powers)
