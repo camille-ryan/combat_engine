@@ -4041,11 +4041,9 @@ def _check_names(page, check: Checks) -> None:  # noqa: ANN001
     text = "Osk Pellam waits -- by the Bell. Osk Pellam (the elder) nods to Wrenna."
     cards = {
         "osk pellam": {"kind": "person", "says": ["He keeps the ferry."], "first": "The Yard",
-                       "rolls": [{"slot": 1, "skill": "history", "result": "hard",
-                                  "says": ["He was a soldier once."]},
-                                 {"slot": 0, "skill": "history", "result": "nothing"}]},
-        "bell": {"kind": "", "says": [], "first": "",
-                 "rolls": [{"slot": 0, "skill": "arcana", "result": "nothing"}]},
+                       "rolls": [{"who": "wrenna", "skill": "nature",
+                                  "says": ["He was a soldier once."]}]},
+        "bell": {"kind": "", "says": ["It is cracked."], "first": "", "rolls": []},
         "wrenna": {"kind": "hero", "says": ["Rogue, level 2."], "rolls": [], "first": ""}}
     names = [{"word": "Osk Pellam", "key": "osk pellam"}, {"word": "Bell", "key": "bell"},
              {"word": "Wrenna", "key": "wrenna"}]
@@ -4072,9 +4070,8 @@ def _check_names(page, check: Checks) -> None:  # noqa: ANN001
     card = page.locator("#card")
     marks.first.hover()
     said = card.inner_text().split("\n") if card.is_visible() else []
-    who = page.locator("#party-line .hero").nth(1).inner_text().splitlines()[0].split(",")[0]
     check.that(said == ["Osk Pellam", "A person", "He keeps the ferry.",
-                        f"{who} knew this, with a hard history roll:", "He was a soldier once.",
+                        "Wrenna knew this, by a roll of Nature:", "He was a soldier once.",
                         "First named in: The Yard"],
                "pointing at one says who it is, and who knew more by which roll", str(said))
     page.mouse.move(5, 5)
@@ -4082,8 +4079,8 @@ def _check_names(page, check: Checks) -> None:  # noqa: ANN001
     marks.nth(1).focus()
     said = card.inner_text().split("\n") if card.is_visible() else []
     page.keyboard.press("Escape")
-    check.that(gone and said == ["Bell", "Nobody knew more."] and card.is_hidden(),
-               "the keyboard does it too, and it says when nobody knew more", f"{gone} {said}")
+    check.that(gone and said == ["Bell", "It is cracked."] and card.is_hidden(),
+               "the keyboard does it too", f"{gone} {said}")
     box = page.locator("#transcript")
     box.evaluate("(e) => { e.scrollTop = 10; }")
     polls = len(asked)

@@ -175121,9 +175121,11 @@ def names_are_marked(out: Result) -> None:
     """The DM's text comes with the names in it, and gives nothing away. #2357."""
     import json
     from dataclasses import replace
+    from unittest.mock import patch
 
     from combat_engine.api import story as wire
     from combat_engine.story import graph as graph_mod
+    from combat_engine.story import lore
     from combat_engine.story import run as run_mod
     from combat_engine.story.save import Persona
 
@@ -175158,6 +175160,22 @@ def names_are_marked(out: Result) -> None:
         _, seen = tell("Old Tamsin and Quillon Marsh are both spoken of.")
         out.that(set(seen["cards"]) == {"old tamsin", "quillon marsh"},
                  "two names for one person are two cards", str(list(seen["cards"])))
+        # What the street says of somebody goes under their own name, whole or in part.
+        book.entities["q"].facts.append(graph_mod.Fact(
+            text="Marsh pays well for eels.", source="page", where="9", common=True))
+        with patch.object(lore, "_of_creature", lambda *_: (
+                lore.Roll("Ann", "nature", 31, 12, ("A kind of beast.",)),
+                lore.Roll("Ben", "nature", 2, 12, ()))):
+            _, seen = tell("Old Tamsin and Quillon Marsh are both spoken of.")
+        cards = seen["cards"]
+        rolls = [{"who": "Ann", "skill": "nature", "says": ["A kind of beast."]}]
+        out.that([cards[k]["says"] for k in ("old tamsin", "quillon marsh")]
+                 == [[], ["Marsh pays well for eels."]],
+                 "what the street says of somebody is not told of a stranger", str(cards))
+        out.that(cards["quillon marsh"]["rolls"] == rolls,
+                 "a roll says who knew it and what, not its total or its target, and a lost one is "
+                 "not told",
+                 str(cards))
         got = [tell(t)[0] for t in ("Bell towers stand here.", "They ring the bell.",
                                     'He says "Bell work is hard."', "They call it the Bell.")]
         out.that(got == [[], [], [], ["Bell"]],

@@ -92,7 +92,6 @@ function loadSettings() {
 // -- drawing ---------------------------------------------------------------
 
 const KINDS = { hero: "One of your party", person: "A person", place: "A place", group: "A group", creature: "A creature", thing: "A thing", idea: "A belief" };
-const RESULTS = { easy: "an easy", moderate: "a moderate", hard: "a hard" };
 
 /** Put a line on the page with the first of each name in it marked. #2357. */
 function markNames(el, text, names = []) {
@@ -141,12 +140,10 @@ function nameCard(word, { kind, says = [], rolls = [], first }) {
   card.append(div("card-name", word));
   if (KINDS[kind]) card.append(div("card-lead", KINDS[kind]));
   for (const line of says) card.append(div("card-does", line));
-  for (const roll of rolls.filter((r) => r.says?.length)) {
-    const who = state.heroes[roll.slot]?.name || "Somebody";
-    card.append(div("card-kind", `${who[0].toUpperCase()}${who.slice(1)} knew this, with ${RESULTS[roll.result] || "a"} ${roll.skill} roll:`));
+  for (const roll of rolls) {
+    card.append(div("card-kind", `${roll.who[0].toUpperCase()}${roll.who.slice(1)} knew this, by a roll of ${roll.skill[0].toUpperCase()}${roll.skill.slice(1)}:`));
     for (const line of roll.says) card.append(div("card-does", line));
   }
-  if (rolls.length && !rolls.some((r) => r.says?.length)) card.append(div("card-kind", "Nobody knew more."));
   if (first) card.append(div("card-kind", `First named in: ${first}`));
   return card;
 }
