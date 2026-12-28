@@ -1388,7 +1388,8 @@ def conceded(world: Any, actor: int, foes: list[int]) -> float:
     # `expected_vs` scales by the real chance of the swing landing against my real
     # defences; `row_damage` is the baseline figure and charged a soldier and a
     # wizard the same for standing next to the same brute.
-    incoming = sum(T.expected_vs(world, f, _basic_of(world, f), actor) for f in foes)
+    incoming = sum(T.expected_vs(world, f, _basic_of(world, f), actor, how="opportunity")
+                   for f in foes)
     return T.risked(world, actor, incoming)
 
 
@@ -2048,6 +2049,7 @@ def doctrine_features(
     blind = mindless(world, actor)
     if action.ref:
         arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+        how = "charge" if action.kind == "charge" else ""
         for t, share in _aimed(world, actor, action):
             sort = T.sort_of(world, action.ref, t)
             laid = T.row_effects(world, actor, action.ref, arm, sort)
@@ -2072,7 +2074,7 @@ def doctrine_features(
             # that tickled its worst.
             ours = theirs.team is mine.team
             budget = T.output(world, t)
-            got = T.taken_from(world, actor, action.ref, t, arm) if health.hp > 0 else 0.0
+            got = T.taken_from(world, actor, action.ref, t, arm, how) if health.hp > 0 else 0.0
             # A mindless creature sees the wound and not the rounds after it, so
             # it is given the same plain figure: hit points knocked off now.
             if budget <= 0 or blind:
@@ -2088,7 +2090,7 @@ def doctrine_features(
                 # floor under any target: killing something is worth at least the
                 # something. Still small, so a familiar does not outrank an enemy -- it
                 # just stops being worth nothing.
-                got = (T.takes_off(world, actor, action.ref, t, arm)
+                got = (T.takes_off(world, actor, action.ref, t, arm, how)
                        if health.hp > 0 else 0.0)
             # **An undying creature, and the blow that would drop it.** #318.
             # Damage above 0 sticks normally, so an ordinary swing at a healthy
@@ -2102,7 +2104,7 @@ def doctrine_features(
             # Read off a declared `Undying`, not guessed: the row implementing the
             # clause now says so, and a policy cannot read a body.
             if _undying(world, t) and not blind:
-                dealt = T.expected_vs(world, actor, action.ref, t, arm=arm)
+                dealt = T.expected_vs(world, actor, action.ref, t, arm=arm, how=how)
                 if dealt >= float(T.effective_hp(world, t)):
                     got = budget if _finishes(world, t, action.ref) else 0.0
             # An effect that makes a creature easier to hit does not reduce its own

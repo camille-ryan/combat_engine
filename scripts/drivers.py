@@ -175558,7 +175558,7 @@ def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.types import Team
 
-    def both(pose: Any, ref: str = "mba") -> tuple[int, int]:
+    def both(pose: Any, ref: str = "mba", how: str = "") -> tuple[int, int]:
         """The face the forecast says is needed, and the one the roll asks for."""
         world = World(Grid(40, 12), Rng(3), Bus())
         me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
@@ -175569,9 +175569,10 @@ def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
         roll = world.rng.to_hit
         world.rng.to_hit = lambda need: (asked.append(need()[0]), roll(need))[1]
         p = get(ref)
-        said = p.hit_chance(world, me, foe)
+        said = p.hit_chance(world, me, foe, how=how)
         R.attack(world, me, foe, p.attack.bonus_for(world, me, ref), p.attack.vs, ref,
-                 weapon=Cast(world=world, me=me, ref=ref)._swung_weapon())
+                 weapon=Cast(world=world, me=me, ref=ref)._swung_weapon(),
+                 charge=how == "charge", opportunity=how == "opportunity")
         return round(21 - 20 * said), asked[0]
 
     plain = both(lambda c, w, foe, other: None)
@@ -175602,6 +175603,35 @@ def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
 
     out.that(both(one_for_charges) == plain,
              "THE CONTROL: a bonus for charging is not in an ordinary swing")
+
+    # What only a charge or a free attack gets. #2219.
+    said, asked = both(lambda c, w, foe, other: None, how="charge")
+    out.that(said == asked == plain[1] - 1, "**a charge's +1 is in the forecast of a charge**",
+             f"said {said}, asked {asked}, plain {plain[1]}")
+    said, asked = both(one_for_charges, how="charge")
+    out.that(said == asked == plain[1] - 2, "**and so is a bonus for charging**",
+             f"said {said}, asked {asked}, plain {plain[1]}")
+
+    def three_for_free_attacks(c: Any, w: Any, foe: int, other: int) -> None:
+        c.bonus("attack", 3, on=c.me, until=When.ENCOUNTER,
+                when=lambda ctx: ctx["opportunity"])
+
+    out.that(both(three_for_free_attacks) == plain,
+             "THE CONTROL: a bonus for free attacks is not in an ordinary swing")
+    said, asked = both(three_for_free_attacks, how="opportunity")
+    out.that(said == asked == plain[1] - 3,
+             "**a bonus for free attacks is in the forecast of one**",
+             f"said {said}, asked {asked}, plain {plain[1]}")
+
+    # And the AI asks for it: the same blow is worth more as a charge.
+    from combat_engine.policy import threat as T
+
+    world = World(Grid(40, 12), Rng(3), Bus())
+    me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+    foe = loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+    worth = [T.takes_off(world, me, "mba", foe, how=how) for how in ("", "charge", "")]
+    out.that(worth[0] == worth[2] < worth[1], "**and the AI counts it, for a charge only**",
+             str([round(x, 2) for x in worth]))
 
 
 def the_ai_halves_what_the_target_halves(out: Result) -> None:

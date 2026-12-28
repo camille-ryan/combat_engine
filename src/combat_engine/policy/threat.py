@@ -1653,21 +1653,23 @@ def row_push(world: Any, eid: int, ref: str, arm: Arm = None,
     return store.get(key, 0)
 
 
-def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm) -> float | None:
+def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm,
+            how: str = "") -> float | None:
     if p is None:
         return None
     weapon, branch = arm or ("", 0)
-    return p.hit_chance(world, eid, target, branch, weapon=weapon)
+    return p.hit_chance(world, eid, target, branch, weapon=weapon, how=how)
 
 
-def chance(world: Any, eid: int, target: int, p: Any, arm: Arm = None) -> float | None:
+def chance(world: Any, eid: int, target: int, p: Any, arm: Arm = None,
+           how: str = "") -> float | None:
     """`_chance` in the fight itself, asked once until something changes. #2173."""
     if p is None:
         return None
     store = memo(world, CHANCE)
-    key = (getattr(world, "round", 0), eid, target, _with(p.ref, arm))
+    key = (getattr(world, "round", 0), eid, target, _with(p.ref, arm), how)
     if key not in store:
-        store[key] = _chance(world, eid, target, p, arm)
+        store[key] = _chance(world, eid, target, p, arm, how)
     return store[key]
 
 
@@ -1862,7 +1864,7 @@ def capacity(world: Any, of: Team) -> float:
 
 
 def expected_vs(world: Any, eid: int, ref: str, target: int,
-                *, attack: int = 0, arm: Arm = None) -> float:
+                *, attack: int = 0, arm: Arm = None, how: str = "") -> float:
     """What one row would deal to a **real** target, in hit points.
 
     `row_damage` prices a row against the baseline, which is what makes two rows
@@ -1877,21 +1879,24 @@ def expected_vs(world: Any, eid: int, ref: str, target: int,
     hits, so the reachable range is 1/20 to 19/20 and a linear shift outside it
     would invent damage or forgive it.
 
+    `how` is "charge" or "opportunity" for a blow struck as one, whose chance to land
+    is its own. #2219.
+
     A row with no attack line at all is damage that does not need to land, so it
     is returned unscaled rather than being scaled by a hit chance of `None`.
     """
     store = memo(world, VS)
-    key = (getattr(world, "round", 0), eid, _with(ref, arm), target, attack)
+    key = (getattr(world, "round", 0), eid, _with(ref, arm), target, attack, how)
     seen = store.get(key)
     if seen is not None:
         return seen
-    got = _expected_vs(world, eid, ref, target, attack=attack, arm=arm)
+    got = _expected_vs(world, eid, ref, target, attack=attack, arm=arm, how=how)
     store[key] = got
     return got
 
 
 def _expected_vs(world: Any, eid: int, ref: str, target: int,
-                 *, attack: int = 0, arm: Arm = None) -> float:
+                 *, attack: int = 0, arm: Arm = None, how: str = "") -> float:
     """`expected_vs` without the memo. Split so the cache has one entry point."""
     from combat_engine.engine.dsl import get
 
@@ -1899,7 +1904,7 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     if dmg <= 0:
         return 0.0
     p = get(ref)
-    live = chance(world, eid, target, p, arm)
+    live = chance(world, eid, target, p, arm, how)
     base = _baseline_hit(world, eid, ref, arm, _sort_for(world, eid, ref, target))
     if live is None or base is None or base <= 0:
         return dmg
@@ -1932,7 +1937,8 @@ def _over_the_ways(world: Any, eid: int, ref: str, target: int, arm: Arm, dmg: f
         for odds, hits, misses, dealt in paths if hits or not (misses and spared))
 
 
-def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> float:
+def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None,
+              how: str = "") -> float:
     """The hit points `ref` is expected to take off `target`, which has only so many.
 
     `expected_vs`, until a hit does more than is left. The cap belongs on each way the
@@ -1942,7 +1948,7 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
     from combat_engine.engine.dsl import get
 
     left = float(effective_hp(world, target))
-    whole = expected_vs(world, eid, ref, target, arm=arm)
+    whole = expected_vs(world, eid, ref, target, arm=arm, how=how)
     sort = _sort_for(world, eid, ref, target)
     paths = memo(world, ROWS).get(_key(eid, ref, arm, sort, "paths"), ())
     if whole <= 0 or left <= 0 or not paths:
@@ -1951,7 +1957,7 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
     most = max(dealt for *_, dealt in paths) * dmg
     if most <= left * row_damage(world, eid, ref, arm, sort):
         return min(whole, left)
-    live = chance(world, eid, target, get(ref), arm)
+    live = chance(world, eid, target, get(ref), arm, how)
     base = _baseline_hit(world, eid, ref, arm, sort)
     if live is None or base is None:
         live = base = 0.5
@@ -2543,7 +2549,7 @@ def _for_friends(ref: str) -> bool:
 
 
 def taken_from(world: Any, eid: int, ref: str, target: int,
-               arm: Arm = None) -> float:
+               arm: Arm = None, how: str = "") -> float:
     """Hit points of `target`'s own future output that `ref` takes away.
 
     Damage and control in **one** number, because they come out of the same budget
@@ -2566,7 +2572,7 @@ def taken_from(world: Any, eid: int, ref: str, target: int,
     friend = mine is not None and theirs is not None and mine.team is theirs.team
     if budget <= 0 or (friend and _for_friends(ref)):
         return 0.0
-    hurt = risked(world, target, takes_off(world, eid, ref, target, arm))
+    hurt = risked(world, target, takes_off(world, eid, ref, target, arm, how))
     sort = sort_of(world, ref, target)
     rounds = denial(world, target, row_effects(world, eid, ref, arm, sort),
                    pushed=row_push(world, eid, ref, arm, sort))
