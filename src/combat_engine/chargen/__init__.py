@@ -4762,7 +4762,9 @@ def loadout(
             # Only the dealer leaves them out. #1950.
             offers += sorted(p.ref for p in printed if p.ref not in offers
                              and p.ref not in out and not p.unfinished)
-            offers += [r for r in later(theme) if REGISTRY[r].level <= at and r not in out
+            # Only in a slot the class has: a psion gains no encounter powers. #2468.
+            offers += [r for r in (later(theme) if printed else ())
+                       if REGISTRY[r].level <= at and r not in out
                        and r not in refused
                        and (REGISTRY[r].level in UTILITY_GAINS) == (usage is None)
                        and usage in (None, REGISTRY[r].usage)]

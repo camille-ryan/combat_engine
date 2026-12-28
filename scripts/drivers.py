@@ -108263,6 +108263,12 @@ def every_feat_that_chooses_asks(out: Result) -> None:
         ["f334"], Random(n), has=("athletics", "endurance")) - {"athletics", "endurance"}) != 1]
     out.that(not wasted, "a dealt hero's feat never trains what they have already")
 
+    # What a feat gives everybody is no choice. #2469.
+    from combat_engine.content.feats.general_c import _COMPANION_SPIRIT
+
+    out.that(len(_COMPANION_SPIRIT) == 10 and "p6515" not in _COMPANION_SPIRIT.values(),
+             "f668 offers the ten spirit powers, and not the spirit it gives anyway")
+
 
 def a_page_fixes_an_at_will(out: Result) -> None:
     """Three classes whose page sets how many at-wills are picked. #2442.
@@ -212533,6 +212539,21 @@ def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
                       if asdict(made)[k] != v]
     out.that(not apart and len(many) >= 100,
              "both dealers give every class the same one", f"{apart[:3]}")
+
+    # A theme's power takes a slot the class has. It never makes one. #2468.
+    asked: dict[str, list[Any]] = {"psion": [], "wizard": []}
+    themes_ = [t for t in chargen.themes.themes() if chargen.later(t)]
+    for cls, slots in asked.items():
+        for theme in themes_:
+            leg = chargen.BUILDS[cls][0]
+            chargen.dealt_hand(1, cls, 5, leg, theme=theme,
+                               choose=lambda slot, seen=slots: seen.append(slot) or slot.dealt)
+    kinds = {cls: {s.kind for s in slots} for cls, slots in asked.items()}
+    out.that("encounter" not in kinds["psion"] and "encounter" in kinds["wizard"],
+             "a class that gains no encounter powers is asked for none, whatever its theme",
+             str(kinds))
+    out.that(any(set(s.offers) & set(chargen.later(t)) for s in asked["wizard"] for t in themes_),
+             "and a class that does is still offered its theme's")
     every = [*folk, *inn, pal, *many]
     out.that(all(themes.starts_with(s.theme)
                  and set(themes.starts_with(s.theme)) <= set(s.powers)
