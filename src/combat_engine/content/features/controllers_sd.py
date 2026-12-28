@@ -26,12 +26,8 @@ option's own ref. So the druid asks `c.build("f1s0")` where it used to ask
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
-
 from combat_engine.chargen import LIGHT
 from combat_engine.content.features.builds import on_leg
-from combat_engine.content.powers.druid.forms import in_beast_form
 from combat_engine.engine import (
     AC,
     ENCOUNTER,
@@ -43,7 +39,6 @@ from combat_engine.engine import (
     Keyword,
     Usage,
     When,
-    get,
     power,
 )
 from combat_engine.engine.events import SurgeSpent
@@ -62,40 +57,6 @@ def out_of_heavy_armour(c: Cast, who: int | None = None) -> bool:
     return gear is not None and gear.armour in LIGHT
 
 
-#: "Melee attacks and ranged attacks", which is three of the reach kinds
-#: short of everything: a close burst is neither, and the card names only
-#: the two. The damage context carries `power` and no `attacker`, so the
-#: reach is read off the declared row, which is where `reach.kind` lives.
-_STRUCK = ("melee", "ranged")
-
-
-def _struck_in_form(c: Cast) -> Callable[[dict[str, Any]], bool]:
-    """The gate the beast-form aspect reduces damage behind."""
-    me, world = c.me, c.world
-
-    def gate(ctx: dict[str, Any]) -> bool:
-        if not in_beast_form(world, me):
-            return False
-        dealt = get(ctx.get("power") or "")
-        return dealt is not None and dealt.reach.kind in _STRUCK
-
-    return gate
-
-
-#: The four keywords the fourth aspect names.
-_ELEMENTS = (Keyword.COLD, Keyword.FIRE, Keyword.LIGHTNING, Keyword.THUNDER)
-
-
-def _elemental_druid_row(ctx: dict[str, Any]) -> bool:
-    """"Druid attack powers ... with the cold, fire, lightning or thunder
-    keywords." The class is asked off the row rather than assumed: a druid
-    holding a racial or a feat card gets no bonus from this aspect."""
-    rolling = get(ctx.get("power") or "")
-    if rolling is None or rolling.cls != "druid" or rolling.attack is None:
-        return False
-    return any(k in rolling.keywords for k in _ELEMENTS)
-
-
 @power(
     "cf:druid-f1",
     level=0,
@@ -110,8 +71,7 @@ def druid_aspect(c: Cast) -> None:
     """Which aspect of the beast this druid manifests.
 
     Four are printed and `chargen.BUILDS["druid"]` now carries four legs,
-    one per printed option and named for its ref, so all four are written
-    here and each refuses itself on the three it is not.
+    one per printed option and named for its ref.
 
     Every one of them is gated on staying out of heavy armour, which is the
     printed Requirement on all four. A druid wears hide, so the gate is true
@@ -122,11 +82,10 @@ def druid_aspect(c: Cast) -> None:
     reason `cf:warlord-marshal-f2` measures its ten squares once: nothing
     re-arms a trait when equipment changes.
 
-    **The fourth aspect asks beast form inside the gate, not outside it.**
-    A druid is in its humanoid shape when traits are armed, so measuring it
-    here would switch the reduction off for the whole fight; the damage
-    context is consulted at the moment damage lands, which is when the
-    printed "while you are in beast form" is asked.
+    **Two of the four are paid here and two are not.** The aspects that
+    soften blows and sharpen the elements have rows of their own,
+    `cf:druid-f1s2` and `-f1s3`. This row paid them as well, so the last one
+    came to +2 where the card says +1. #2450.
     """
     if not out_of_heavy_armour(c):
         return
@@ -134,17 +93,6 @@ def druid_aspect(c: Cast) -> None:
     if c.build("f1s1"):
         # "+1 bonus to your speed." No bonus type is printed, so untyped.
         c.bonus("speed", 1, until=When.ENCOUNTER, on=c.me, kind="untyped")
-        return
-
-    if c.build("f1s2"):
-        if c.con_mod > 0:
-            c.resist(c.con_mod, until=When.ENCOUNTER, on=c.me, when=_struck_in_form(c))
-        return
-
-    if c.build("f1s3"):
-        # "Druid attack powers ... that have the cold, fire, lightning, or
-        # thunder keywords." Untyped: the card prints no type word.
-        c.bonus("attack", 1, until=When.ENCOUNTER, on=c.me, when=_elemental_druid_row)
         return
 
     if not c.build("f1s0"):

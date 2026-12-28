@@ -947,18 +947,16 @@ def p16466(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     is_charge=True,
-    attack=Attack(STR, vs=AC, plus=4),
+    attack=Attack((STR, CON, DEX), vs=AC, plus=4),
 )
 def p2480(c: Cast) -> None:
     """`c.run_in` covers the ground without swinging, because this row's own
-    attack is what lands at the end of the run in place of the basic one.
-    The card offers Strength, Constitution or Dexterity; the header holds
-    one and the damage line follows whichever it is."""
+    attack is what lands at the end of the run in place of the basic one."""
     foe = c.target
     if foe is not None and c.run_in(foe) and c.strike():
         # Asked for rather than written in: f1061 raises this die, and a
         # literal here is a sentence that row cannot reach.
-        c.damage(c.dice_for(c.ref, "1d6"), c.str_mod)
+        c.damage(c.dice_for(c.ref, "1d6"), c.attack_mod)
         c.prone()
 
 

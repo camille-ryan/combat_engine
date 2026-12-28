@@ -2586,7 +2586,7 @@ class Cast:
         ev = ev if ev is not None else self.trigger
         if ev is None or not hasattr(ev, "saved"):
             return False
-        again = self.world.rng.roll("1d20").total
+        die = again = self.world.rng.roll("1d20").total
         if keep == "best":
             again = max(again, ev.natural)
         elif keep == "worst":
@@ -2595,7 +2595,8 @@ class Cast:
         ev.natural = again
         ev.bonus += bonus
         ev.saved = again + ev.bonus >= 10
-        self._announce_reroll("save", was, again, actor=getattr(ev, "actor", self.me))
+        self._announce_reroll(
+            "save", was, again, die, actor=getattr(ev, "actor", self.me))
         return ev.saved
 
     def surge_value(self, of: int | None = None) -> int:
@@ -9664,11 +9665,15 @@ class Cast:
         # ("a damage bonus when the reroll lands") and read the list; the
         # rest want the moment. #496.
         result.rerolled_by.append(self.ref)
-        self._announce_reroll("attack", old, face, actor=who)
+        self._announce_reroll("attack", old, face, fresh, actor=who)
         return True
 
-    def _announce_reroll(self, roll: str, old: int, new: int, *, actor: int) -> None:
+    def _announce_reroll(
+        self, roll: str, old: int, new: int, die: int, *, actor: int
+    ) -> None:
         """One place that says a d20 was rolled again.
+
+        `die` is what the second d20 showed; `new` is the one that counts. #2451.
 
         Four paths roll a d20 again -- `reroll_attack`, `reroll_save`,
         `reroll_check` and `reroll_initiative` -- and a path that forgets to
@@ -9683,7 +9688,8 @@ class Cast:
         """
         from .events import Rerolled
 
-        said = Rerolled(actor=actor, roll=roll, by=self.ref, old=old, new=new)
+        said = Rerolled(
+            actor=actor, roll=roll, by=self.ref, old=old, new=new, die=die)
         # The live result rides along as a plain attribute rather than a
         # field, so it never reaches the wire or a replay fixture -- the same
         # arrangement `resolve` uses for `rolled.result`, and for the same
@@ -9972,7 +9978,8 @@ class Cast:
         """
         from .events import Rerolled
 
-        said = Rerolled(actor=actor, roll=roll, by=self.ref, old=old, new=new)
+        said = Rerolled(
+            actor=actor, roll=roll, by=self.ref, old=old, new=new, die=new)
         said.result = getattr(self.trigger, "result", None)
         said.replaced = True
         self.world.bus.emit(said)
@@ -11959,12 +11966,8 @@ class Cast:
         membership is written down. Where the card names the candidates
         outright, pass them as `among` instead.
 
-        **Which one is a build choice with nowhere to live**, so it goes
-        to `world.decide` like any other -- the same arrangement `f1224`
-        makes for "choose a damage type", and inside one encounter a
-        choice made at arming and a choice made at character creation are
-        the same choice. A campaign that carried between fights would
-        want `chargen` to record it.
+        **Which one is `c.pick`'s**: the sheet's answer where the feat was asked
+        about, and `world.decide` for a hero nobody asked. #2448.
 
         `uses` is passed straight to `c.grant_row`, so the printed "once
         per encounter" survives the row being an at-will. Returns the ref
@@ -12008,7 +12011,9 @@ class Cast:
             # class *has* at a level; they arrive with the feature. Left
             # in, "choose a 1st-level at-will of that class" offered a
             # curse card off a feature the character cannot own.
-            and (bool(among) or not ref.startswith("cf:"))
+            # Nor is the second card of a power, which its first one hands over.
+            and (bool(among) or re.fullmatch(r"p\d+", ref) is not None)
+            and not (p.obsolete or p.declined or p.defect)
             and (bool(among) or p.cls == cls)
             and (bool(among) or p.level == level)
             and (bool(among) or p.usage is want)
@@ -12020,9 +12025,9 @@ class Cast:
         # One the borrower's own gear can make, if there is one. #1943.
         from .dsl import unmet_requirement
 
-        pool = [ref for ref in pool if not unmet_requirement(
+        fits = [ref for ref in pool if not unmet_requirement(
             self.world, self.me, REGISTRY[ref])] or pool
-        taken = self.choose(sorted(pool), self.ref)
+        taken = self.pick(sorted(fits), self.ref, also=sorted(set(pool) - set(fits)))
         if not taken:
             return ""
         # **The suppression goes on BEFORE the grant.** `grant_row`'s own
@@ -18029,7 +18034,7 @@ class Cast:
         # log half of this verb has never once said what the creature had.
         before = getattr(self.world.get(who, Initiative), "rolled", 0) or 0
         rolled = enc.reroll_initiative(who)
-        self._announce_reroll("initiative", before, rolled, actor=who)
+        self._announce_reroll("initiative", before, rolled, rolled, actor=who)
         return rolled
 
     def autohit(self, ev: Any = None) -> bool:
@@ -23850,6 +23855,23 @@ class Cast:
         )
         return None if isinstance(picked, _Decline) else picked
 
+    def pick[T](self, options: Sequence[T], prompt: str = "", *, nth: int = 1,
+                ask: bool = True, usual: T | None = None,
+                also: Sequence[T] = ()) -> T | None:
+        """A choice the card has its taker make once: *"Choose a damage type."*
+
+        What the sheet kept, and nothing is asked. With nothing kept, `c.choose`. The
+        row's `asks=` is the prompt for each of these, in order, and `nth` says which one
+        this is. `None` too when what was kept is not on the list any more. `ask=False`
+        is a row that never asked in a fight: `usual` stands in where nothing was kept.
+        `also` is what the card allows and nobody should be handed unasked. #2448.
+        """
+        kept = self.chosen_option(self.ref if nth == 1 else f"{self.ref}.{nth}")
+        if kept is None:
+            return self.choose(list(options), prompt) if ask else usual
+        return next((o for o in (*options, *also)
+                     if str(getattr(o, "value", o)) == kept), None)
+
     def whom(
         self, pool: Iterable[int], prompt: str = "", *, to: str, hp: int = 0,
         by: int | None = None, ways: Mapping[int, Sequence[str]] | None = None,
@@ -27883,7 +27905,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         """
         from .events import CheckSubstituted
 
-        self._announce_reroll("check", old, ev.natural, actor=actor)
+        self._announce_reroll("check", old, ev.natural, fresh, actor=actor)
         if ev.skill != was:
             self.world.bus.emit(CheckSubstituted(
                 actor=actor, skill=ev.skill, was=was, by=self.ref))

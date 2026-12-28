@@ -13,7 +13,7 @@ import json
 import re
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from random import Random
@@ -62,6 +62,7 @@ from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
 from .backgrounds import BENEFITS, Benefit
+from .picks import kinds_of, recast, taken_for, teachers
 from .themes import deal_theme, gives, later
 
 #: The printed armour table lives **below** chargen now, in
@@ -4269,7 +4270,18 @@ PAGE_GAINS: dict[tuple[str, str], tuple[tuple[int, ...], ...]] = {
     ("vampire", ""): ((), (), (), ()),
     # Its own rows hold the lists it picks from: `mage_ladder._printed_list`.
     ("wizard", "mage"): ((), (), (), ()),
+    # *"You gain this power as well as another at-will power as determined by
+    # your"* pact, so it picks none. #2442.
+    ("warlock", ""): ((), (1, 3, 7), (1, 5, 9), (2, 6, 10)),
+    # Its spirit gives one: *"you choose a second at-will attack power as normal."*
+    ("shaman", ""): ((1,), (1, 3, 7), (1, 5, 9), (2, 6, 10)),
+    # *"You begin with three at-will attack powers."* See `BEAST_SHARE`.
+    ("druid", ""): ((1, 1, 1), (1, 3, 7), (1, 5, 9), (2, 6, 10)),
 }
+
+#: How many of a hero's at-wills must work in beast form, fewest and most:
+#: *"at least one of those powers, and no more than two."*
+BEAST_SHARE: dict[tuple[str, str], tuple[int, int]] = {("druid", ""): (1, 2)}
 
 #: **Gains a class feature takes away**, keyed by the feature's ref.
 #:
@@ -4623,6 +4635,7 @@ def loadout(
         # Her coven hands one of these over beside her pick, never as it. #1923.
         mine = [p for p in mine if p.ref not in {"p14542", "p14543"}]
     belongs = _chassis_map()
+    handed = handed_over()
     # **And a named chassis REPLACES the class-wide ladder rather than
     # adding to it**, which `in ("", chassis)` above does not say.
     # Camille's ruling on `#1136`:
@@ -4717,12 +4730,24 @@ def loadout(
                 bought_extra.append(True)
         # `build` is guaranteed by the branch this sits in; spelled so
         # `ty` can see it rather than left for a reader to re-derive.
+        if usage is not None:
+            here = [p for p in here if p.ref not in handed]
         printed = here
         here = [p for p in here if makes(p.ref)]
         on_leg = [p for p in here if build is not None and _fits(p, build)]
         pool = sorted(p.ref for p in (on_leg or here) if p.ref not in out)
         spare = sorted(p.ref for p in here if p.ref not in out and p.ref not in pool)
         chosen = _best_of(pool, count, cls, build, pick)
+        few, most = BEAST_SHARE.get((cls, chassis), (0, 0)) if usage is Usage.AT_WILL else (0, 0)
+        beasts = {p.ref for p in here if _Kw.BEAST_FORM in (p.keywords or ())}
+        if most:
+            # The best that keep to the page's share of beast powers.
+            ranked = [r for r in _best_of(pool, len(pool), cls, build, pick)]
+            ranked = [*chosen, *(r for r in ranked if r not in chosen), *spare]
+            tame = [r for r in ranked if r not in beasts]
+            wild = [r for r in ranked if r in beasts]
+            n = min(most, max(few, sum(1 for r in chosen if r in beasts)))
+            chosen = [*wild[:n], *tame[:count - n]]
         # A row not finished yet is refused in play, so nobody is offered one.
         offers = [r for r in (*pool, *spare)
                   if r in chosen or not REGISTRY[r].unfinished]
@@ -4745,7 +4770,14 @@ def loadout(
             picked: list[str] = []
             for nth in range(slots):
                 left = tuple(r for r in offers if r not in picked)
-                dealt = next((r for r in chosen if r not in picked), "")
+                if most:
+                    held_wild = sum(1 for r in picked if r in beasts)
+                    if held_wild >= most:
+                        left = tuple(r for r in left if r not in beasts)
+                    elif few - held_wild >= slots - nth:
+                        left = tuple(r for r in left if r in beasts)
+                dealt = next((r for r in (*chosen, *left)
+                              if r not in picked and r in left), "")
                 said = choose(PowerSlot(
                     usage.value if usage is not None else "utility", at,
                     left, suits, dealt, tuple(chosen), nth, slots))
@@ -9052,15 +9084,25 @@ CHOICE_POWERS: dict[str, tuple[str, ...]] = {
     "cf:ranger-hunter-f1": ("p13585", "p13586", "p13587"),
     "cf:seeker-f1s0": ("p9500",),
     "cf:seeker-f1s1": ("p11462",),
-    "cf:shaman-f0s0": ("p12865",),
-    "cf:shaman-f0s1": ("p5389",),
-    "cf:shaman-f0s2": ("p5388",),
-    "cf:shaman-f0s3": ("p9732",),
-    "cf:shaman-f0s4": ("p9733",),
+    "cf:shaman-f0s0": ("p12865", "p12866"),
+    "cf:shaman-f0s1": ("p5389", "p6521"),
+    "cf:shaman-f0s2": ("p5388", "p5510"),
+    "cf:shaman-f0s3": ("p9732", "p9734"),
+    "cf:shaman-f0s4": ("p9733", "p9736"),
     "cf:sorcerer-elementalist-f2s0": ("p16224",),
     "cf:sorcerer-elementalist-f2s1": ("p16225",),
     "cf:sorcerer-elementalist-f2s2": ("p16226",),
     "cf:sorcerer-elementalist-f2s3": ("p16227",),
+    # The one every first-book warlock has, then each pact's own at-will and
+    # boon. #2442.
+    "cf:warlock-f0": ("p1333",),
+    "cf:warlock-f1s0": ("p3403", "p4311"),
+    "cf:warlock-f1s1": ("p16256", "p16254"),
+    "cf:warlock-f1s2": ("p1456", "p2094"),
+    "cf:warlock-f1s3": ("p1458", "p2095"),
+    "cf:warlock-f1s4": ("p12887",),
+    "cf:warlock-f1s5": ("p1457", "cf:warlock-f1c10"),
+    "cf:warlock-f1s6": ("cf:warlock-f1c11", "cf:warlock-f1c12"),
     "cf:warlock-binder-f2s0": ("p16348", "p16349"),
     "cf:warlock-binder-f2s1": ("p13903",),
     "cf:warlock-binder-f2s2": ("p13912", "p13913"),
@@ -9077,6 +9119,38 @@ CHOICE_POWERS: dict[str, tuple[str, ...]] = {
     "cf:warlock-hexblade-f3s4": ("p13680", "p13681"),
     "cf:warlock-hexblade-f3s5": ("p13722", "p13723"),
 }
+
+def handed_over() -> frozenset[str]:
+    """Every power some feature or choice gives, so nobody picks one. #2442."""
+    return frozenset(p for brought in CHOICE_POWERS.values() for p in brought)
+
+
+def spare_at_wills(cls: str, chassis: str, build: str) -> list[str]:
+    """The level 1 at-will attacks a hero may take as one extra, by its page.
+
+    *"You know one extra 1st level at-will attack power from your class"*: not one
+    it has already, nor one printed for another kind of the class, nor one that
+    needs a companion of another kind. Another pact's is a power of the class. #2442.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Usage
+
+    kind = chassis_of(cls, chassis)
+    kind = "" if kind == ORIGINAL else kind
+    has: set[str] = set()
+    for ref, brought in CHOICE_POWERS.items():
+        row = REGISTRY.get(ref)
+        if row is None or row.cls != cls:
+            continue
+        leg = leg_named_by(row)
+        if cls == "shaman" or (leg in ("", build) and _chassis_map().get(ref, "") == kind):
+            has |= set(brought)
+    return sorted(
+        r for r, p in REGISTRY.items()
+        if p.cls == cls and p.level == 1 and p.usage is Usage.AT_WILL
+        and p.attack is not None and not p.unfinished and r[1:].isdigit()
+        and r not in has and granted_to(r, cls, kind))
+
 
 #: What `loadout` never deals or draws. The third power of each blade is
 #: printed at 7th, and the six options that hand one over would all be dealt:
@@ -9392,7 +9466,7 @@ def proficiency(feats: list[str],
         # The no-collision argument above holds for the same reason: a
         # feat ref is `fNNNN` and a weapon ref `wNNNN`, so this branch is
         # still reached only by a pick.
-        chosen = SUPERIOR.get(ref) or PRINTED.get(ref)
+        chosen = SUPERIOR.get(ref) or PRINTED.get(ref) or IMPLEMENTS.get(ref)
         if chosen is not None:
             out.setdefault(chosen.ref, replace(chosen))
         # **"One weapon of your choice" is the MAIN HAND of the primary
@@ -10117,21 +10191,54 @@ def cannot_pay(feats: Iterable[str], powers: Iterable[str], taken: Iterable[str]
             and not tradable(REGISTRY[f].swap, left, cls)}
 
 
-def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "") -> set[str]:
+def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "",
+              also: str = "") -> set[str]:
     """Which of a race's "choose one" rows a character has, as `manifest:` records.
 
     Pinned when the character is made. Left to `spawn` it was drawn off each
     fight's seed, so a hero changed between fights. #1990. `chosen` is a
-    player's own answer, and comes first.
+    player's own answer, and comes first. `also` is the one a feat adds. #2448.
     """
     line = RACES.get(race)
     if line is None or not line.fork:
         return set()
     legs = list(line.fork)
     Random(f"{key}:{race}:racial").shuffle(legs)
-    legs.sort(key=lambda leg: leg != chosen)
+    legs.sort(key=lambda leg: (leg != chosen, leg != also))
     more = sum(1 for f in feats if f in MORE_MANIFESTATIONS)
     return {f"manifest:{race}:{leg}" for leg in legs[:1 + more]}
+
+
+def power_buys(powers: list[str], feats: Iterable[str], level: int, build: Build,
+               key: str, *, record: set[str] | None = None,
+               choose: Callable[[str, str, list[str], str], str] | None = None) -> list[str]:
+    """The hand with what its feats buy outright: "choose one attack power, you gain it".
+
+    `loadout` deals this for a hero with no hand yet. A sheet's hand is dealt before its
+    feats, so without this such a feat gave a party's hero nothing. #2448.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+
+    out = list(powers)
+    for ref in feats:
+        grant = getattr(REGISTRY.get(ref), "power_choice", None)
+        if grant is None or grant.extra <= 0 or level < grant.at:
+            continue
+        word = class_word(grant.cls)
+        offer = sorted(
+            p.ref for p in REGISTRY.values()
+            if p.cls == word and 0 < p.level <= level and p.attack is not None
+            and p.ref not in out and re.fullmatch(r"p\d+", p.ref)
+            and not (p.todo or p.obsolete or p.declined or p.defect))
+        if not offer:
+            continue
+        took = _best_of(offer, 1, word, build, Random(f"{key}:{ref}:buys"))[0]
+        if choose is not None:
+            took = choose(ref, "buy", [took, *(p for p in offer if p != took)], took)
+        out.append(took)
+        if record is not None:
+            record.add(f"bought:{ref}:{took}")
+    return out
 
 
 def power_swap(powers: list[str], feats: list[str], *,
@@ -10140,8 +10247,14 @@ def power_swap(powers: list[str], feats: list[str], *,
                record: set[str] | None = None,
                pinned: Iterable[str] = (),
                keep: frozenset[str] = frozenset(),
-               makes: Callable[[str], bool] = lambda _ref: True) -> list[str]:
+               makes: Callable[[str], bool] = lambda _ref: True,
+               choose: Callable[[str, str, list[str], str], str] | None = None,
+               ) -> list[str]:
     """The hand that is left after the feats that trade a card for one.
+
+    `choose(feat, "out" or "in", offer, usual)` asks a player which power goes, and
+    which one comes where the feat lets them pick. Nothing back for "in" means nobody
+    said, and that trade is left for the fight to draw, as it is with no `choose`. #2448.
 
     "You can swap one of your 3rd-level or higher encounter attack powers
     for this one" is an exchange made when the character is built. The
@@ -10276,8 +10389,6 @@ def power_swap(powers: list[str], feats: list[str], *,
         pool = tradable(trade, out, cls, keep)
         if not pool:
             continue
-        gone = min(pool, key=lambda p: (REGISTRY[p].level, p))
-        out.remove(gone)
         # **Which list the incoming power is drawn from.** `"class"` is
         # this character's own; `"multiclass"` is the class it
         # multiclassed into, which `Character.multiclass` records since
@@ -10286,6 +10397,66 @@ def power_swap(powers: list[str], feats: list[str], *,
         # into**". An unknown pool, or a character with no multiclass,
         # puts the outgoing card back exactly as an empty offer does.
         from_list = {"class": cls, "multiclass": multiclass}.get(trade.pool, "")
+
+        def comes(gone: str, trade: Any = trade, from_list: str = from_list) -> list[str]:
+            """What may come in for this one."""
+            # **The incoming half.** Same level as the one that went, same
+            # usage, this character's class, and not already in hand.
+            # **`want` is the level of the one that went for `#1114`'s four,
+            # and a CEILING for the ten class features.** Those print *"of
+            # your level or lower"*, so the incoming is drawn from
+            # everything up to the character's own level rather than matched
+            # to the card going back -- see `Swap.ceiling`. Without it a
+            # paragon blackguard trades its 1st-level daily for another
+            # 1st-level daily, which is not what the sentence says.
+            want = REGISTRY[gone].level
+            # **The incoming kind, which need not be the outgoing one.**
+            # Two cards trade across kinds -- an encounter power for an
+            # augmentable at-will, and the reverse -- and this filter
+            # matched `trade.usage` on both halves, so declaring either
+            # would have drawn the wrong sort of power in. Quietly, since
+            # both halves are individually legal.
+            incoming = trade.incoming_usage or trade.usage
+            top = (level or want) if trade.ceiling else want
+            return [
+                p
+                for p, row in REGISTRY.items()
+                if (p not in out or p == gone)
+                and re.fullmatch(r"p\d+", p)
+                and not (row.todo or row.obsolete or row.declined or row.defect)
+                and makes(p)
+                and getattr(row, "cls", "") == from_list
+                and (not trade.incoming_augmentable or augmentable(p))
+                # A floor on the ceiling branch: what comes in has a level, as what
+                # goes out does. On the other, `want` is that level. #1276, #2058.
+                # `0 < row.level <= top`, not `row.level <= top > 0`: the
+                # first draft of the fix chained the wrong operand and gated
+                # on the CEILING being positive, which lets a level-0 row
+                # through on any paragon trade.
+                and (0 < row.level <= top if trade.ceiling
+                     else row.level == want)
+                and row.level <= (level or want)
+                and (incoming is None or row.usage is incoming)
+                # **The INCOMING kind, which may differ from the outgoing
+                # one.** `#1614`: `f2580` takes an attack power out and brings
+                # a utility in, and this read `trade.utility` for both halves
+                # -- so no single value was right and declaring the row either
+                # way would have drawn the wrong kind of power in, quietly,
+                # since both halves are individually legal. Exactly the shape
+                # `incoming_usage` one line up already has, and `None` is
+                # every card but one.
+                and (row.attack is None) is (
+                    trade.utility if trade.incoming_utility is None
+                    else trade.incoming_utility)
+            ]
+
+        gone = min(pool, key=lambda p: (REGISTRY[p].level, p))
+        if choose is not None and (from_list or not trade.pool):
+            # One that nothing could come in for is not worth asking about.
+            may = [p for p in pool if not trade.pool or set(comes(p)) - {p}]
+            if may:
+                gone = choose(ref, "out", may, gone if gone in may else may[0])
+        out.remove(gone)
         if trade.pool and not from_list:
             # **Put it back, exactly as an empty offer does below.** A
             # pool that cannot resolve is the same situation as a pool
@@ -10309,53 +10480,7 @@ def power_swap(powers: list[str], feats: list[str], *,
             if record is not None:
                 record.add(f"traded:{ref}:{gone}")
             continue
-        # **The incoming half.** Same level as the one that went, same
-        # usage, this character's class, and not already in hand.
-        # **`want` is the level of the one that went for `#1114`'s four,
-        # and a CEILING for the ten class features.** Those print *"of
-        # your level or lower"*, so the incoming is drawn from
-        # everything up to the character's own level rather than matched
-        # to the card going back -- see `Swap.ceiling`. Without it a
-        # paragon blackguard trades its 1st-level daily for another
-        # 1st-level daily, which is not what the sentence says.
-        want = REGISTRY[gone].level
-        # **The incoming kind, which need not be the outgoing one.**
-        # Two cards trade across kinds -- an encounter power for an
-        # augmentable at-will, and the reverse -- and this filter
-        # matched `trade.usage` on both halves, so declaring either
-        # would have drawn the wrong sort of power in. Quietly, since
-        # both halves are individually legal.
-        incoming = trade.incoming_usage or trade.usage
-        top = (level or want) if trade.ceiling else want
-        offer = [
-            p
-            for p, row in REGISTRY.items()
-            if p not in out
-            and makes(p)
-            and getattr(row, "cls", "") == from_list
-            and (not trade.incoming_augmentable or augmentable(p))
-            # A floor on the ceiling branch: what comes in has a level, as what
-            # goes out does. On the other, `want` is that level. #1276, #2058.
-            # `0 < row.level <= top`, not `row.level <= top > 0`: the
-            # first draft of the fix chained the wrong operand and gated
-            # on the CEILING being positive, which lets a level-0 row
-            # through on any paragon trade.
-            and (0 < row.level <= top if trade.ceiling
-                 else row.level == want)
-            and row.level <= (level or want)
-            and (incoming is None or row.usage is incoming)
-            # **The INCOMING kind, which may differ from the outgoing
-            # one.** `#1614`: `f2580` takes an attack power out and brings
-            # a utility in, and this read `trade.utility` for both halves
-            # -- so no single value was right and declaring the row either
-            # way would have drawn the wrong kind of power in, quietly,
-            # since both halves are individually legal. Exactly the shape
-            # `incoming_usage` one line up already has, and `None` is
-            # every card but one.
-            and (row.attack is None) is (
-                trade.utility if trade.incoming_utility is None
-                else trade.incoming_utility)
-        ]
+        offer = comes(gone)
         if not offer:
             # Nothing to draw is not a reason to lose the power as well:
             # put it back, so a class with no alternative at that level is
@@ -10363,6 +10488,13 @@ def power_swap(powers: list[str], feats: list[str], *,
             out.append(gone)
             continue
         took = max(offer, key=lambda p: (ratings.score(p, cls), p))
+        if choose is not None:
+            offer = sorted((p for p in offer if p != gone),
+                           key=lambda p: (ratings.score(p, cls), p), reverse=True)
+            took = choose(ref, "in", offer, offer[0]) if offer else ""
+            if not took:
+                out.append(gone)
+                continue
         # **Recorded, not put in the hand, and that is what makes the row
         # writable.** The hand is the wrong place: a row whose whole
         # effect is a header field has an empty body, and **0 of the
@@ -10544,8 +10676,8 @@ def _cards_gained(who: Character, at: int, seed: int | str, feats: list[str],
     before = deal(who.level, who.feats, None)
     new: list[str] = []
     after = deal(at, feats, new)
-    # A feat that bought a power once does not buy a better one at every level.
-    bought = {class_word(buys.cls) for f in who.feats
+    # What a feat buys is `power_buys`' to add, once.
+    bought = {class_word(buys.cls) for f in feats
               if f in REGISTRY and (buys := REGISTRY[f].power_choice)}
     comes = sorted(r for r in after - before - held - set(new)
                    if not (REGISTRY[r].cls in bought and REGISTRY[r].level))
@@ -10554,7 +10686,8 @@ def _cards_gained(who: Character, at: int, seed: int | str, feats: list[str],
 
 def advance(who: Character, *, seed: int | str = 0,
             power: Callable[[PowerSlot], str] | None = None,
-            feat: Callable[[list[str], str], str] | None = None) -> Character:
+            feat: Callable[[list[str], str], str] | None = None,
+            trade: Callable[[str, str, list[str], str], str] | None = None) -> Character:
     """One level up: what the next level brings, ADDED to what is held. #1013.
 
     The printed rule is that you keep what you have, and a power is given up
@@ -10563,7 +10696,7 @@ def advance(who: Character, *, seed: int | str = 0,
 
     `power` and `feat` ask a player, for a new slot, out of what is offered.
     `feat` is handed the legal feats and the one that would be dealt. An answer
-    that was not offered takes the dealer's. #1951.
+    that was not offered takes the dealer's. #1951. `trade` is `power_swap`'s `choose`.
 
     A levelled character is not the same as one dealt at that level: it holds
     what it kept plus what the step added. It holds as many of each kind.
@@ -10572,6 +10705,8 @@ def advance(who: Character, *, seed: int | str = 0,
     sheet. Raises at `HEROIC_TOP`: a silent no-op would hand back a sheet that
     looks advanced and is not.
     """
+    from combat_engine.engine.dsl import REGISTRY
+
     from .choices import legal_feats
 
     at = who.level + 1
@@ -10610,11 +10745,23 @@ def advance(who: Character, *, seed: int | str = 0,
                          feats=who.feats, arms=who.arms))
     # A new feat that hands over a card takes one back now, once. #1991.
     paid: set[str] = set()
-    trades = [f for f in feats if f not in who.feats and hands_over(f)]
+    trades = [f for f in feats if f not in who.feats and (
+        hands_over(f) or (trade is not None and getattr(REGISTRY.get(f), "swap", None)))]
     if trades:
-        powers = power_swap(powers, trades, record=paid)
+        held = powers
+        if trade is None:
+            powers = power_swap(powers, trades, record=paid)
+        else:
+            powers = power_swap(
+                powers, trades, record=paid, cls=who.cls, level=at, choose=trade,
+                multiclass=who.multiclass or multiclass_from(feats))
+        powers = keep_swapped(held, powers, paid)
+    buys = [f for f in feats if f in REGISTRY and (grant := REGISTRY[f].power_choice)
+            and (f not in who.feats or grant.at == at)]
+    powers = power_buys(powers, buys, at, build,
+                        f"{seed}:{who.cls}", record=paid, choose=trade)
     return replace(who, level=at, feats=feats, powers=powers, choices_pinned=(
-        *who.choices_pinned, *sorted(c for c in paid if c.startswith("traded:"))))
+        *who.choices_pinned, *sorted(paid)))
 
 
 def manifest_on_rest(
@@ -10706,6 +10853,13 @@ def manifest_on_rest(
     )
     pins = [c for c in who.choices_pinned if not c.startswith(mine)]
     return replace(who, choices_pinned=(*pins, *now)), kept
+
+
+def keep_swapped(before: list[str], after: list[str], records: Iterable[str]) -> list[str]:
+    """A sheet still lists a power that a rest may bring back. The fight takes it out
+    by the `swapped:` record, as `retrain_on_rest` expects."""
+    back = {r.split(":", 2)[2].partition("+")[0] for r in records if r.startswith("swapped:")}
+    return [p for p in before if p in after or p in back]
 
 
 def retrain_on_rest(
@@ -11290,6 +11444,7 @@ def treasure(who: Character, rng: Random, *,
         if arm_for is not None:
             carried = [*(w for w in carried if w.group != "implement"),
                        replace(arm_for)]
+    carried = recast(who.line, who.chosen, who.race, carried, who.choices_pinned)[1]
     swung = next((w for w in carried if w.group != "implement"), None)
     held = next((w for w in carried if w.group == "implement"), None)
     # **Both, for a class that carries both.** A cleric attacks with a
@@ -12000,7 +12155,8 @@ def _too_big(arm: Weapon) -> bool:
 
 def cast_through(line: ClassLine, arms: Iterable[Weapon]) -> list[Weapon]:
     """These weapons, each marked if this class casts through its kind. #2045."""
-    return [replace(w, as_implement=w.as_implement or w.group in line.casts_through)
+    return [replace(w, as_implement=w.as_implement
+                    or not line.casts_through.isdisjoint(kinds_of(w)))
             for w in arms]
 
 
@@ -12486,45 +12642,28 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
     # pick in exchange, which is the printed rule and is why the union
     # happens here rather than the pool being sampled from
     # `pool - from_feats`.
-    return before | skills_taught(feats, rng, features)
+    return before | skills_taught(feats, rng, features, before)
 
 
 def skills_taught(feats: Iterable[str], rng: Random,
-                  features: Iterable[str] = ()) -> frozenset[str]:
+                  features: Iterable[str] = (),
+                  has: Collection[str] = ()) -> frozenset[str]:
     """What these feats and class features train.
 
     `rng` is the stream `class_training` drew from, carried on: a card may offer a
     choice.
     """
-    from combat_engine.db import game
-
-    db = game()
-    # **And the feats apply even to a class with no entry.** A multiclass
-    # feat's "you gain training in Nature" is training the character has
-    # however it was built, so this is not inside any class guard.
     from_feats: set[str] = set()
+    # **And the feats apply even to a class with no entry.** A multiclass feat's "you
+    # gain training in Nature" is training however the character was built. A list to
+    # choose from gives one, and never one the character has: that pick was lost. #2448.
     for ref in feats:
-        got = db.execute(
-            "SELECT trains, trains_choice, trains_from FROM feat WHERE ref = ?",
-            (ref,),
-        ).fetchone()
-        if got is None:
-            continue
-        # **Granted, chosen and chosen-from-a-list are three different
-        # sentences**, and reading them all as the first would train one
-        # character in every option a card offers a choice between --
-        # three skills off `f1222`. #574.
-        if got["trains"]:
-            from_feats |= {s for s in got["trains"].split(",") if s}
-        if got["trains_choice"]:
-            offered = [s for s in got["trains_choice"].split(",") if s]
-            if offered:
-                # Its own draw from the same stream as the class pool
-                # below, so a character's training stays settled by its
-                # seed rather than by how many dice the fight has rolled.
-                from_feats.add(rng.choice(sorted(offered)))
-        if got["trains_from"]:
-            from_feats |= _from_class_list(db, got["trains_from"], rng)
+        offered, choice = skills_offered(ref)
+        if choice and offered:
+            new = [s for s in offered if s not in from_feats and s not in has]
+            from_feats.add(rng.choice(sorted(new or offered)))
+        else:
+            from_feats |= set(offered)
     # **And what a class feature trains**, which no column carries -- see
     # `FEATURE_TRAINS`. Folded in here rather than beside the class pool
     # so it gets the same treatment a feat's does: one training and not
@@ -12543,6 +12682,10 @@ def skills_taught(feats: Iterable[str], rng: Random,
     return frozenset(from_feats)
 
 
+#: *"One skill, which doesn't need to be on your class skills list."* No column has it.
+TRAINS_ANY = ("f166",)
+
+
 def skills_offered(feat: str) -> tuple[tuple[str, ...], bool]:
     """The skills a feat trains, and whether it is a choice of one of them. #2130."""
     from combat_engine.db import game
@@ -12554,6 +12697,10 @@ def skills_offered(feat: str) -> tuple[tuple[str, ...], bool]:
         return (), False
     if got["trains"]:
         return tuple(sorted(s for s in got["trains"].split(",") if s)), False
+    if feat in TRAINS_ANY:
+        from combat_engine.engine.skills import SKILLS
+
+        return tuple(sorted(SKILLS)), True
     pool = {s for s in (got["trains_choice"] or "").split(",") if s}
     if got["trains_from"]:
         pool |= _class_skill_pool(db, got["trains_from"])
@@ -13151,7 +13298,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # choice"* -- pinning only one of them would reintroduce exactly
         # the split that comment prevents.
         pinned=pins,
-        usable=superiors_for(who.cls, build, who.race, who.arms, feats),
+        usable=superiors_for(who.cls, build, who.race, who.arms, teachers(feats, pins)),
     )
     # **Which beast category the draw settled on.** `#1541`, and it is
     # read off `took_options` rather than drawn again: the two
@@ -13168,6 +13315,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # before the draw, so this is the first moment the answer exists.
     # `#1718`.
     carried = specialised_arms(carried, took_options)
+    # The kind of implement a feat was taken for. #2443.
+    cast_line, carried, laid_by = recast(line, build, who.race, carried, pins)
     # **A bonus feat whose prerequisite the card waives**, read off the
     # option its row was dealt. Past `choices.legal_feats` deliberately:
     # that pass asks `chargen.meets`, and both of the feats this reaches
@@ -13266,7 +13415,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # an `option:` key carry their own colons, so `rsplit(":", 1)` yields
     # a tail that matches no ref and grants nothing.
     from_options = [v for v in map(option_value, sorted(took_options)) if v]
-    from_feats = proficiency([*feats, *waived], carried)
+    from_feats = proficiency([*teachers(feats, pins), *waived], carried)
     from_race = proficiency([*racial, *powers, *from_options])
     from_choice = [
         replace(PRINTED[w])
@@ -13275,14 +13424,16 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     if _is_small(who):
         from_choice = [replace(PRINTED.get(SMALL_FOR.get(w.ref, ""), w))
                        if _too_big(w) else w for w in from_choice]
-    fits = cast_through(line, (w for w in (*from_feats, *from_race, *from_choice)
+    fits = cast_through(cast_line, (w for w in (*laid_by, *from_feats, *from_race, *from_choice)
                                if not (_is_small(who) and _too_big(w))))
     belt = outfit(
         carried,
         fits,
         [*powers, *(HANDS_OVER[p] for p in powers if p in HANDS_OVER),
          *(f"{f}b" for f in feats if hands_over(f))],
-        spent={w.ref for w in from_feats},
+        # A kind learned later leaves the magic one in hand where it is. #2443.
+        spent={w.ref for w in from_feats if w.ref not in teachers(["f1115"], pins)
+               or f"hold:{w.ref}" in pins},
         shield=lambda arms: _shield_for(line, arms, build.free_hand,
                                         LIGHT_SHIELD in who.arms),
         counts_as=build.counts_as,
@@ -13435,7 +13586,9 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 *took_options,
                 # A power a racial trait borrows, picked by a player. #1950.
                 *(c for c in who.choices_pinned if c.startswith(
-                    ("option:rt:", *(f"option:{ref}:" for ref in OPEN_PICKS)))),
+                    ("option:rt:", *(f"option:{ref}:" for ref in OPEN_PICKS)))
+                  # What each feat was taken for. #2443, #2448.
+                  or taken_for(c, feats)),
                 # Which spell of two in the book a mage has ready. #2008.
                 *(c for c in who.choices_pinned if c.startswith("ready:")),
                 # The pool draw above, under the same `option:` key, so

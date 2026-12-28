@@ -36637,12 +36637,12 @@ def boon_offered_where_it_is_paid(out: Result) -> None:
     noticed: the registering rows were written, their markers said so in
     prose, and every row involved audited green.
 
-    **`cf:warlock-f1` is the one worth driving**, because it is three of
-    the seven pacts on its own and because its payout lives inside a
-    watcher it installed itself. That makes `Cast.variant` 0 for ever, so
-    `c.instead_of`'s fast path would return the printed payout **without
-    ever asking** -- a trade that silently never happens. `instead_of_now`
-    is the reader for that shape and the assertion below is what tells the
+    **`cf:warlock-f1` is the one worth driving**, because its payout, the dark
+    pact's, lives inside a watcher it installed itself. The infernal and fey
+    ones were beside it until #2442 made them rows: `page_at_wills` has those.
+    That makes `Cast.variant` 0 for ever, so `c.instead_of`'s fast path would return the
+    printed payout **without ever asking** -- a trade that silently never happens.
+    `instead_of_now` is the reader for that shape and the assertion below is what tells the
     two apart.
 
     Three things measured, and the second is the one that fails on a
@@ -36666,26 +36666,30 @@ def boon_offered_where_it_is_paid(out: Result) -> None:
     as `cf:warlock-f1c10`, which has shipped. Said out loud rather than
     counted as covered. #641.
     """
+    from combat_engine import chargen
     from combat_engine.content import loader  # noqa: F401
     from combat_engine.content.features.warlock import BOON, BOONS
+    from combat_engine.content.powers.warlock.pacts import TALLY
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Build, Health, Powers
+    from combat_engine.engine.components import Build, Powers
     from combat_engine.engine.events import Dropped
     from combat_engine.engine.query import enemies
     from combat_engine.engine.turns import arm_traits
     from combat_engine.engine.types import Relation
 
     REF = "cf:warlock-f1"
+    LEGS = chargen.CHASSIS_LEGS["warlock"]["original"]
+
+    def tally(world: Any, me: int) -> int:
+        return sum(TALLY in e.label for e in world.effects.of(me))
 
     def play(register: bool, take: bool) -> tuple[int, int]:
-        """(temp hp the printed payout gave, times the substitute ran)."""
+        """(how far the printed payout raised its tally, times the substitute ran)."""
         world, me, _ = _board(seed=1)
         known = world.get(me, Powers) or world.add(me, Powers())
         known.known = list((*tuple(known.known), REF))
         held = world.get(me, Build) or world.add(me, Build())
-        # The infernal leg, whose payout is temporary hit points -- the one
-        # of the three with a number to read rather than a position change.
-        held.choices = set((*tuple(held.choices), "infernal"))
+        held.choices = {*(c for c in held.choices if c not in LEGS), "dark"}
         arm_traits(world, me)
 
         ran: list[int] = []
@@ -36699,13 +36703,9 @@ def boon_offered_where_it_is_paid(out: Result) -> None:
 
         foe = sorted(enemies(world, me))[0]
         world.relations.set(Relation.CURSED_BY, me, foe)
-        # **Measured across the drop, not read afterwards.** The board
-        # hands out temporary hit points of its own before any body runs,
-        # so an absolute reading here would be a number the payout never
-        # produced.
-        before = world.need(me, Health).temp
+        before = tally(world, me)
         world.bus.emit(Dropped(actor=foe))
-        return world.need(me, Health).temp - before, len(ran)
+        return tally(world, me) - before, len(ran)
 
     out.that(REF in BOONS and "p16254" in BOONS,
              "`warlock.BOONS` lists both payouts that were opened -- the"
@@ -36714,20 +36714,20 @@ def boon_offered_where_it_is_paid(out: Result) -> None:
     printed_only, ran_only = play(register=False, take=False)
     out.that(printed_only > 0 and ran_only == 0,
              "with nothing registered the printed payout pays in full"
-             f" (+{printed_only} temporary hit points), so a green trade"
+             f" (+{printed_only} to the tally), so a green trade"
              " below is not the boon quietly failing")
 
     traded, ran_traded = play(register=True, take=True)
     out.that(ran_traded == 1 and traded == 0,
              "a registered clause is taken at the payout and the printed"
              f" benefit does not also arrive (clause ran {ran_traded}x,"
-             f" temporary hit points +{traded})")
+             f" tally +{traded})")
 
     declined, ran_declined = play(register=True, take=False)
     out.that(ran_declined == 0 and declined == printed_only,
              "and declining leaves the card as printed -- every one of"
-             f" these says 'you can' (clause ran {ran_declined}x, temporary"
-             f" hit points +{declined} against +{printed_only})")
+             f" these says 'you can' (clause ran {ran_declined}x, tally"
+             f" +{declined} against +{printed_only})")
 
 
 def lent_augments(out: Result) -> None:
@@ -94367,10 +94367,13 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
         ("psion", "original"): (3, 7, 9),
         # *"You do not gain a daily attack power at level 5, 9"*.
         ("druid", "protector"): (4, 8, 9),
+        # *"You begin with three at-will attack powers."*
+        ("druid", "original"): (5, 10, 12),
     }
     # Named powers, which a kind's own page hands it and nobody picks. A
     # first-book class counts the ones its option names among its picks.
-    # `p1455` is a heal and `p7240` stands in for a feature. #1923.
+    # `p1455` is a heal and `p7240` stands in for a feature. #1923. The last
+    # four are pact boons, which come beside a warlock's two at-wills. #2442.
     said = [(ref, set(re.findall(r"\bp\d+\b", " ".join(
                 re.findall(r"(?i)you gain the [^.]*", spec or "")))))
             for ref, spec in game().execute(
@@ -94379,7 +94382,7 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
 
     def given_to(cls: str, chassis: str) -> set[str]:
         page = "cf:vampire-" if cls == "vampire" else f"cf:{cls}-{chassis}-"
-        return {"p1455", "p7240"}.union(
+        return {"p1455", "p7240", "p2094", "p2095", "p4311", "p16254"}.union(
             *(ps for ref, ps in said if ref.startswith(page)))
 
     def numbered(ref: str, given: set[str]) -> bool:
@@ -97734,6 +97737,56 @@ def a_background_asks_who_may_have_it(out: Result) -> None:
         out.that(all(a == b for a, b in zip(free, fair, strict=True)
                      if not background_lacks(a, who)),
                  "and a seed that dealt a fitting one deals it still")
+
+        # A whole party, dealt as a story deals one.
+        from combat_engine.story import Party, maker
+
+        theirs = ("cleric", "warlord", "avenger", "wizard", "rogue", "paladin")
+        dealt = [(n, s) for n in range(12) for s in Party.of(theirs, level=1, seed=n).sheets]
+        amiss = [(n, s.cls, s.background) for n, s in dealt
+                 if background_lacks(s.background, s.character)]
+        out.that(not amiss, "nobody in a dealt party has a past they may not have",
+                 f"{len(amiss)} of {len(dealt)}: {amiss[:3]}")
+        # The dice that would deal a cleric a past of their own god's.
+        gods = []
+        for n in range(4000):
+            ref = chargen.deal_background(Random(f"{n}:cleric:background"))
+            want = needs.get(ref, {}).get("all", ())
+            if len(want) == 1 and want[0].get("deity") == chargen.deal_deity(
+                    Random(f"{n}:cleric:deity"), "cleric"):
+                gods.append((n, ref))
+        got = [(Party.of(("cleric",), level=1, seed=n).sheets[0].background, ref)
+               for n, ref in gods[:5]]
+        out.that(bool(got) and all(a == b for a, b in got),
+                 "and a god's follower still has that god's", f"{got}")
+        # And the dice that deal one that asks for an ancestry: some have it, some not.
+        kin = [(n, ref) for n in range(4000)
+               if (ref := chargen.deal_background(Random(f"{n}:cleric:background"))) in needs
+               and [next(iter(p.get("any", [p])[0])) for p in needs[ref]["all"]] == ["race"]]
+        born = [(ref, Party.of(("cleric",), level=1, seed=n).sheets[0]) for n, ref in kin[:60]]
+        fits = [(ref, s) for ref, s in born if not background_lacks(ref, s.character)]
+        out.that(0 < len(fits) < len(born) and all(s.background == ref for ref, s in fits),
+                 "and somebody of an ancestry has what is theirs alone",
+                 f"{len(fits)} of {len(born)}")
+        out.that(all(maker.dealt(s.cls, level=1, seed=n) == s for n, s in dealt[:12]),
+                 "and the hero page, with every answer the usual one, makes the same hero")
+        # None that is dealt teaches a skill today, so here every one of them does.
+        real = chargen.background_benefit
+        chargen.background_benefit = (  # ty: ignore[invalid-assignment]
+            lambda ref: chargen.replace(real(ref), learns=("stealth",)))
+        try:
+            clerics = [(n, Party.of(("cleric",), level=1, seed=n).sheets[0]) for n in range(24)]
+            # Two levels up, some of what they pick asks for a skill.
+            same = all(maker.dealt("cleric", level=3, seed=n)
+                       == Party.of(("cleric",), level=3, seed=n).sheets[0] for n in range(16))
+        finally:
+            chargen.background_benefit = real
+        plain = [Party.of(("cleric",), level=1, seed=n).sheets[0] for n in range(24)]
+        sly, usual = (sum("stealth" in s.skills for s in some)
+                      for some in ([s for _, s in clerics], plain))
+        out.that(sly > usual + 2 and same,
+                 "a skill the past puts on the class's list can be picked, and the hero page"
+                 " picks the same", f"{sly} and {usual} of 24, same {same}")
 
     finally:
         chargen._background_needs = was
@@ -107368,6 +107421,862 @@ def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
              "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
 
 
+def feats_ask(out: Result) -> None:
+    """A feat that says "choose" asks its taker, once, and the answer counts. #2443.
+
+    The four about a kind of implement. `f1115` taught the wand and nothing else, and
+    `f734`, `f2785` and `f3142` paid on every kind.
+    """
+    from combat_engine import chargen
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Gear, Mods
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.story import maker
+
+    def made(feat: str, cls: str, *said: str, level: int = 1,
+             seed: int = 3) -> tuple[Any, list[Any]]:
+        asked: list[Any] = []
+
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            if q.key == "race":
+                q.meant = True
+                return refs.index("r1")
+            if q.key == "feat" and feat in refs:
+                q.meant = True
+                return refs.index(feat)
+            if q.key == "opens" and q.kind == feat:
+                asked.append(q)
+                if len(said) >= len(asked):
+                    q.meant = True
+                    return refs.index(said[len(asked) - 1])
+            return q.default
+
+        return maker.interview(answer, cls=cls, level=level, seed=seed, show=None), asked
+
+    def gear(who: Any) -> Any:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        return world.need(chargen.spawn(world, who, (3, 3)), Gear)
+
+    # `f1115` offers what the hero cannot use yet, and shuts what they can.
+    sheet, asked = made("f1115", "warlock", "w:staff")
+    q = asked[0] if asked else maker.Question(key="", prompt="")
+    offered = {o.ref for o in q.options}
+    out.that(offered == {"w:staff", "w:orb", "w:tome", "dagger", "light blade", "heavy blade"},
+             f"f1115 asks a warlock for any arcane kind they lack ({sorted(offered)})")
+    out.that(set(q.refused) == {"w:rod", "w:wand"} and bool(q.refused_why),
+             f"and shows what they can use already as shut, with why ({q.refused})")
+    hand = gear(sheet.character)
+    out.that(hand.implement.ref == "w:staff" and "w:rod" in hand.stowed,
+             f"the kind picked is in hand and the old one on the belt ({hand.implement.ref})")
+    out.that("w:wand" not in {w.ref for w in gear(sheet.character).weapons},
+             "and no wand comes with a staff")
+    rich = made("f1115", "warlock", "w:staff", level=4)[0]
+    worn = gear(rich.character)
+    out.that(worn.implement.ref == "w:staff" and worn.implement.enhancement > 0,
+             "a hero with magic things has a magic one of the kind picked")
+    sworn = [game().execute("SELECT base FROM item WHERE ref = ?", (one["ref"],)).fetchone()[0]
+             for n in range(8)
+             for one in made("f1115", "warlock", "w:staff", level=4, seed=n)[0].kit
+             if one["slot"] == "implement"]
+    out.that(len(sworn) >= 6 and all(
+        chargen._fits_base(b, chargen.STAFF, "") for b in sworn),
+        f"and each of {len(sworn)} is a thing a staff can be ({sorted(set(sworn))})")
+    blade = gear(made("f1115", "warlock", "dagger")[0].character)
+    out.that(blade.implement.ref == "w3594" and blade.implement.as_implement,
+             "a warlock who learnt the dagger casts through one")
+    orb = {o.ref for o in made("f1115", "swordmage")[1][0].options}
+    out.that("light blade" not in orb and "w:wand" in orb,
+             "a swordmage is offered no blade")
+
+    # Nobody asked: as it was.
+    old = chargen.Character(cls="swordmage", level=1, race="r1", feats=["f1115"])
+    out.that("w:wand" in {w.ref for w in gear(old).weapons},
+             "a hero saved before this still has the wand")
+    later = chargen.replace(old, cls="warlock", choices_pinned=("option:f1115:w:staff",))
+    out.that(gear(later).implement.ref == "w:rod",
+             "a kind learnt at a later level leaves the hand alone")
+
+    def pays(cls: str, power: str, feat: str, *records: str) -> tuple[int, int]:
+        """The bonus to hit, and what the damage line adds."""
+        world, me, foe = _pair_for(cls, feat, records)
+        rolls: list[int] = []
+        world.bus.on(AttackRolled, lambda ev: rolls.append(ev.bonus))
+        c = Cast(world=world, me=me, target=foe, ref="drivers:feats-ask")
+        c.grant_row(power, on=me)
+        use(world, me, power, targets=[foe])
+        ctx = {"power": power, "attacker": me, "target": foe}
+        return rolls[0], world.need(me, Mods).total("damage", ctx)
+
+    def _pair_for(cls: str, feat: str, records: tuple[str, ...]) -> tuple[Any, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(
+            cls=cls, level=1, race="r1", feats=[feat], choices_pinned=records), (6, 5))
+        foe = chargen.spawn(world, chargen.Character(
+            cls="fighter", level=1, race="r1", team=Team.ENEMY), (7, 5))
+        Encounter(world).start()
+        return world, me, foe
+
+    BLAST = "p1333"
+    for feat, at in (("f734", 0), ("f2785", 0), ("f3142", 1)):
+        rod, wand, none = (pays("warlock", BLAST, feat, *said)[at] for said in (
+            (f"option:{feat}:w:rod",), (f"option:{feat}:w:wand",), ()))
+        out.that(rod == wand + 1, f"{feat} pays through the kind chosen and no other"
+                                  f" (+{rod} rod, +{wand} wand)")
+        out.that(none == rod, f"and a hero nobody asked keeps {feat} as it was (+{none})")
+    asked = made("f2785", "swordmage", "light blade", "heavy blade")[1]
+    out.that(len(asked) == 2, f"f2785 asks twice, once for each half ({len(asked)})")
+    group = gear(chargen.Character(cls="fighter", level=1, race="r1")).main.group
+    mine, other = (pays("fighter", "mba", "f2785", f"option:f2785.2:{g}")[0]
+                   for g in (group, "sling"))
+    out.that(mine == other + 1, f"f2785 pays with the weapon group chosen (+{mine}, +{other})")
+
+    sheet, _ = made("f734", "sorcerer", "dagger")
+    out.that(gear(sheet.character).implement.ref == "w3594",
+             "a sorcerer who is better with daggers casts through one")
+    for feat, cls in (("f1115", "warlock"), ("f734", "wizard"), ("f2785", "cleric")):
+        first, again = made(feat, cls)[0], made(feat, cls)[0]
+        out.that(first == again, f"{feat}: the same answers make the same hero")
+
+
+def a_trade_asks_which_powers(out: Result) -> None:
+    """A feat that takes a power, or brings one of your choice, asks which. #2448."""
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.story import Party, maker
+
+    def made(cls: str, feat: str, *, last: bool, race: str = "", kind: str = "",
+             level: int = 4) -> tuple[Any, list[Any]]:
+        """A hero with this feat, and what the feat asked."""
+        asked: list[Any] = []
+        took = [False]
+
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            if q.key == "feat" and feat in refs and not took[0]:
+                took[0] = q.meant = True
+                return refs.index(feat)
+            if q.key == "chassis" and kind in refs:
+                q.meant = True
+                return refs.index(kind)
+            if q.key == "opens" and q.kind == feat:
+                asked.append(q)
+                if last:
+                    q.meant = True
+                    return len(refs) - 1
+            return q.default
+
+        return maker.interview(answer, cls=cls, level=level, seed=3, race=race,
+                               show=None), asked
+
+    def holds(who: Any) -> set[str]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, who, (6, 5))
+        Encounter(world).start()
+        return set(world.need(me, Powers).all)
+
+    def said(sheet: Any, word: str) -> list[str]:
+        return [r.split(":", 2)[2] for r in sheet.choices if r.startswith(word)]
+
+    sheet, asked = made("fighter", "f2446", last=True, kind="weaponmaster")
+    out.that([len({o.ref for o in q.options}) > 1 for q in asked] == [True, True],
+             "f2446 asks which power goes, and which comes")
+    gone, _, came = "".join(said(sheet, "swapped:f2446:")).partition("+")
+    out.that(bool(came) and [gone, came] == [q.options[-1].ref for q in asked],
+             f"the sheet keeps both answers ({gone} and {came})")
+    has = holds(sheet.character)
+    out.that(came in has and gone not in has, "the fight has the one and not the other")
+    out.that(gone in sheet.powers, "a rest can bring the first one back")
+    who, records = chargen.retrain_on_rest(sheet.character, "f2446", choices=sheet.choices)
+    has = holds(chargen.replace(who, choices_pinned=tuple(records)))
+    out.that(gone in has and came not in has, "and it does")
+    wrong = [o.ref for o in asked[1].options
+             if (row := REGISTRY[o.ref]).cls != "fighter" or row.attack is None
+             or row.level != REGISTRY[gone].level or row.usage is not REGISTRY[gone].usage
+             or row.todo or row.defect or row.declined or row.obsolete or o.ref == gone]
+    out.that(not wrong, "only a like power of the class is offered", str(wrong))
+    sheet, asked = made("fighter", "f2446", last=False, kind="weaponmaster")
+    out.that(len(asked) == 2 and not said(sheet, "swapped:"),
+             "with nobody to say, nothing is written and the fight picks as before")
+
+    sheet, asked = made("assassin", "f3616", last=True, kind="executioner")
+    bought = said(sheet, "bought:f3616:")
+    out.that(len(asked) == 1 and bought == [asked[0].options[-1].ref]
+             and set(bought) <= holds(sheet.character),
+             f"f3616 asks which power it teaches, and the hero has it ({bought})")
+    sheet, _ = made("assassin", "f3616", last=False, kind="executioner")
+    out.that(set(said(sheet, "bought:")) <= set(sheet.powers) and bool(said(sheet, "bought:")),
+             "and one nobody asked is taught one too")
+
+    sheet, asked = made("cleric", "f604", last=True, race="r33")
+    shown = said(sheet, "manifest:r33:")
+    out.that(len(asked) == 1 and len(shown) == 2 and asked[0].options[-1].ref in shown
+             and set(shown) <= holds(sheet.character),
+             f"f604 asks which more it shows ({shown})")
+
+    # No row of today's is both unfinished and on offer, so one is made so.
+    for cls, feat, kind, part in (("fighter", "f2446", "weaponmaster", 1),
+                                  ("assassin", "f3616", "executioner", 0)):
+        _, asked = made(cls, feat, last=True, kind=kind)
+        ref = asked[part].options[-1].ref
+        whole = REGISTRY[ref]
+        REGISTRY[ref] = chargen.replace(whole, defect="the page is garbled")
+        try:
+            _, again = made(cls, feat, last=True, kind=kind)
+        finally:
+            REGISTRY[ref] = whole
+        out.that(bool(again[part:]) and ref not in {o.ref for o in again[part].options},
+                 f"{feat}: a power that is not finished is not offered ({ref})")
+
+    class_hand = Party.of(["fighter"], level=4, seed=3).sheets[0]
+    said_out: list[str] = []
+    novice = [f for f, row in REGISTRY.items()
+              if f.startswith("f") and row.swap and not row.swap.pool and row.swap.level <= 3
+              and not row.swap.utility]
+    paid: set[str] = set()
+
+    def last_one(feat: str, part: str, offer: list[str], usual: str) -> str:
+        said_out.append(part)
+        return offer[-1]
+
+    left = chargen.power_swap([*class_hand.powers, "p200", "p2131"], ["f960"],
+                              record=paid, choose=last_one)
+    out.that(said_out == ["out"] and len(paid) == 1
+             and next(iter(paid)).split(":", 2)[2] not in left and len(novice) > 20,
+             f"a feat that brings its own card asks only what goes, as {len(novice)} do", str(paid))
+
+    # A level later: the same questions, and what is given up comes back.
+    parts: list[Any] = []
+    base, _ = made("fighter", "f1", last=False, kind="weaponmaster", level=3)
+
+    def climb(q: Any) -> int:
+        refs = [o.ref for o in q.options]
+        if q.key == "feat" and "f2446" in refs:
+            return refs.index("f2446")
+        if q.key == "opens" and q.kind == "f2446":
+            parts.append(q)
+            q.meant = True
+            return len(refs) - 1
+        return q.default
+
+    up = maker.level_up(base, climb)
+    pair = [r for r in up.choices_pinned if r.startswith("swapped:f2446:")]
+    out.that(len(parts) == 2 and len(pair) == 1
+             and pair[0].endswith(f"+{parts[1].options[-1].ref}")
+             and parts[1].options[-1].ref in holds(up),
+             "a hero who gains a level is asked the same", str(pair))
+
+
+def the_curse_goes_on_the_nearest_you_can_see(out: Result) -> None:
+    """A row that names only sight reaches any distance and leaves no opening. #2457."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, When, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, candidates, provokes_for, use
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.types import Relation
+
+    def board(ref: str, *far: int) -> tuple[Any, int, list[int], Any]:
+        """A hero at one end of a long hall, and foes that many squares off."""
+        world = World(bus=Bus(), grid=Grid(40, 9), rng=Rng(5))
+        cls = REGISTRY[ref].cls or "fighter"
+        me = chargen.spawn(world, chargen.Character(cls, 3, []), (1, 4))
+        foes = [dummy.spawn(world, level=3, square=(1 + d, 4)) for d in far]
+        Encounter(world).start()
+        known = world.need(me, Powers).known
+        if ref not in known:
+            known.append(ref)
+        return world, me, foes, REGISTRY[ref]
+
+    for ref in ("cf:warlock-f4", "cf:ranger-f1", "f1068", "f1225"):
+        world, me, foes, row = board(ref, 25, 30)
+        out.that(candidates(world, me, row) == [foes[0]],
+                 f"{ref}: the nearest at any distance, and nobody else")
+        windows: list[Any] = []
+        world, me, foes, row = board(ref, 1, 4)
+        world.bus.on(OpportunityWindow, windows.append)
+        out.that(use(world, me, ref, targets=[foes[0]]) is not False and not windows
+                 and not provokes_for(world, me, row),
+                 f"{ref}: using it beside a foe leaves no opening", str(windows))
+        world, me, foes, row = board(ref, 3, 9)
+        world.relations.set(Relation.HIDDEN_FROM, foes[0], me)
+        out.that(candidates(world, me, row) == [foes[1]],
+                 f"{ref}: one it cannot see does not hide the next")
+    for ref in ("cf:warlock-f4", "f1225"):
+        world, me, foes, row = board(ref, 3, 9)
+        Cast(world=world, me=me, ref="cf:warlock-f4").curse(on=foes[0], until=When.ENCOUNTER)
+        out.that(candidates(world, me, row) == [],
+                 f"{ref}: nobody is cursed twice, and the next is not the nearest")
+    world, me, foes, row = board("cf:warlock-f4", 3, 9)
+    Cast(world=world, me=me, ref="drivers:near").counts_as_nearest(
+        foes[1], on=me, until=When.ENCOUNTER)
+    out.that(set(candidates(world, me, row)) == set(foes),
+             "a card that changes who counts as nearest is heard")
+    world, me, foes, row = board("f1280", 25, 30)
+    out.that(set(candidates(world, me, row)) == set(foes) and not provokes_for(world, me, row),
+             "f1280: any one of them it can see")
+    out.that(not provokes_for(world, me, REGISTRY["f3665"]),
+             "f3665: rough ground made by a feat is no area power")
+    out.that(provokes_for(world, me, REGISTRY["rba"]),
+             "and a shot still leaves an opening")
+
+
+def a_card_with_a_choice_of_ability_uses_the_best(out: Result) -> None:
+    """"Strength, Constitution, or Dexterity vs. AC", and the same for damage. #2458."""
+    import re
+    import sqlite3
+
+    from combat_engine import chargen, db
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers, Stats
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import DamageRolled
+    from combat_engine.engine.types import Ability
+
+    words = {a.name: a for a in Ability}
+    held = sqlite3.connect(f"file:{db.GAME}?mode=ro", uri=True)
+    cards: dict[str, tuple[set[Any], str]] = {}
+    for ref, spec in held.execute("select ref, spec from power where class glob 'r[0-9]*'"):
+        line = re.search(r"^Attack: (.*)$", spec or "", re.M)
+        said = {words[w[:3].upper()] for w in re.findall(
+            r"Strength|Constitution|Dexterity|Intelligence|Wisdom|Charisma",
+            line[1] if line else "")}
+        row = REGISTRY.get(ref)
+        if len(said) > 1 and row is not None and row.attack is not None and not row.unfinished:
+            hit = re.search(r"^Hit: (.*)$", spec, re.M)
+            cards[ref] = said, hit[1] if hit else ""
+
+    def dealt(ref: str, strong: Any, seed: int) -> list[int]:
+        """The damage of this power from a hero good at one thing only."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(seed))
+        me = chargen.spawn(world, chargen.Character("fighter", 1, []), (4, 6))
+        foe = dummy.spawn(world, level=1, square=(8 if REGISTRY[ref].is_charge else 5, 6))
+        Encounter(world).start()
+        world.need(me, Stats).scores = {
+            a: 24 if a is strong else 10 for a in Ability}
+        world.need(me, Powers).known.append(ref)
+        rolled: list[int] = []
+        world.bus.on(DamageRolled, lambda ev: rolled.append(ev.amount))
+        use(world, me, ref, targets=[foe])
+        return rolled
+
+    narrow, uneven, played, unseen = [], [], [], []
+    for ref, (said, hit) in sorted(cards.items()):
+        ability = must(REGISTRY[ref].attack, f"{ref}'s attack").ability
+        if set(ability if isinstance(ability, tuple) else (ability,)) != said:
+            narrow.append(ref)
+        if all(a.name[:3].lower() in hit.lower() for a in said):
+            for seed in range(12):
+                got = [dealt(ref, a, seed) for a in sorted(said, key=lambda a: a.name)]
+                if all(got):
+                    break
+            (played if all(got) else unseen).append(ref)
+            if any(g != got[0] for g in got):
+                uneven.append(f"{ref} {got}")
+    out.that(len(cards) >= 9, f"{len(cards)} racial cards print a choice of ability")
+    out.that(not narrow, "each attacks with whichever the hero is best at", str(narrow))
+    out.that(not uneven and "p2480" in played,
+             f"and the damage is from the same one (seen for {played}, never landed for {unseen})",
+             str(uneven))
+
+
+def one_action_point_pays_once(out: Result) -> None:
+    """A chosen option pays for itself, and the heading over it does not pay too. #2450.
+
+    A warlord's heading paid what two of its six options pay, so an ally got both.
+    """
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Mods, Powers
+    from combat_engine.engine.events import ActionPointSpent
+    from combat_engine.engine.types import ActionType
+
+    def fielded(*who: tuple[str, str, int]) -> tuple[World, list[int]]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        them = [
+            chargen.spawn(world, chargen.Character(cls=cls, level=8, race="r1", build=build),
+                          (x, 5)) for cls, build, x in who]
+        Encounter(world).start()
+        return world, them
+
+    def point(*who: tuple[str, str, int], pick: int = 0) -> tuple[int, int, int, World, list[int]]:
+        """What the last one gets for a point: to hit, hit points back, and times asked."""
+        world, them = fielded(*who)
+        ally = them[-1]
+        asked: list[list[Any]] = []
+
+        def decide(actor: int, kind: str, options: list[Any], prompt: str = "") -> Any:
+            asked.append(options)
+            return options[pick] if actor == ally else options[0]
+
+        world.decider = decide
+        hp = world.need(ally, Health)
+        hp.hp = 5
+        before = world.need(ally, Mods).total("attack", {})
+        world.bus.emit(ActionPointSpent(actor=ally, cost=ActionType.STANDARD))
+        return (world.need(ally, Mods).total("attack", {}) - before, hp.hp - 5, len(asked),
+                world, them)
+
+    friend = ("cleric", "", 7)
+    aimed, healed, _, world, them = point(("warlord", "tactical", 6), friend)
+    aim = Cast(world=world, me=them[0], ref="cf:warlord-marshal-f4s5").int_mod // 2
+    out.that(aim > 0 and (aimed, healed) == (aim, 0),
+             f"the aiming presence gives half of Intelligence, once ({aimed} and {aim})")
+    aimed, healed, _, world, them = point(("warlord", "inspiring", 6), friend)
+    heal = 4 + Cast(world=world, me=them[0], ref="cf:warlord-marshal-f4s2").cha_mod
+    out.that((aimed, healed) == (0, heal),
+             f"the inspiring one heals half the level and Charisma, once ({healed} and {heal})")
+
+    one = point(("warlord", "tactical", 6), friend)[0]
+    for pick in (0, 1):
+        two = point(("warlord", "tactical", 6), ("warlord", "tactical", 8), friend, pick=pick)
+        out.that(two[0] == one and two[2] == 1,
+                 f"two warlords with one presence: the ally picks, and one pays ({two[:3]})")
+    both = point(("warlord", "tactical", 6), ("warlord", "inspiring", 8), friend)
+    out.that(both[0] == one and both[1] == heal and both[2] == 0,
+             f"two different ones both pay, and nobody is asked ({both[:3]})")
+
+    def listens(world: World, ref: str) -> set[str]:
+        """What a row waits for, by the ref its watch was written with."""
+        def words(fn: Any, deep: int = 0) -> set[str]:
+            got: set[str] = set()
+            for cell in getattr(fn, "__closure__", None) or ():
+                held = cell.cell_contents
+                if isinstance(held, str):
+                    got.add(held)
+                elif isinstance(held, Cast):
+                    got.add(held.ref)
+                elif callable(held) and deep < 4:
+                    got |= words(held, deep + 1)
+            return got
+        return {sub.etype.__name__ for sub in world.bus._subs if ref in words(sub.fn)}
+
+    # The heading and its option wait for one thing, and the card has each say its own part.
+    RIGHTLY: dict[tuple[str, str], str] = {}
+    pairs: set[tuple[str, str]] = set()
+    waiting: set[str] = set()
+    twice: list[str] = []
+    for cls, builds in chargen.BUILDS.items():
+        for chassis in chargen.declared_chassis(cls) or ("",):
+            for build in builds:
+                world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+                me = chargen.spawn(world, chargen.Character(
+                    cls=cls, level=8, race="r1", build=build.name, chassis=chassis), (6, 5))
+                Encounter(world).start()
+                have = world.need(me, Powers).all
+                laid = [(m.label, (str(m.what), m.value, m.kind))
+                        for m in world.need(me, Mods).items]
+                for up in have:
+                    for down in have:
+                        if not re.fullmatch(re.escape(up) + r"s\d+", down):
+                            continue
+                        if (up, down) in pairs:
+                            continue
+                        pairs.add((up, down))
+                        same = ({w for at, w in laid if at == up}
+                                & {w for at, w in laid if at == down})
+                        waits = listens(world, up) & listens(world, down)
+                        waiting |= listens(world, down)
+                        if (same or waits) and (up, down) not in RIGHTLY:
+                            twice.append(f"{down}: {sorted(map(str, same))} {sorted(waits)}")
+    out.that(len(pairs) >= 100 and len(waiting) >= 5,
+             f"{len(pairs)} headings and options are read, and what they wait for is seen",
+             str(sorted(waiting)))
+    out.that(not twice, "no heading does what its chosen option does", "; ".join(twice))
+
+
+def a_reroll_shows_both_dice(out: Result) -> None:
+    """A reroll says what the second die showed, as well as the one that counts. #2451.
+
+    A power that keeps the better of two said "20, then 20" whatever the second was.
+    """
+    from types import SimpleNamespace
+
+    from combat_engine.content.feats.general_i import _my_worse_reroll
+    from combat_engine.engine import resolve
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import AttackRolled, Rerolled, SavingThrow, SkillCheck
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Defense
+
+    world, me, _ = _board()
+    foe = sorted(enemies(world, me))[0]
+    said: list[Rerolled] = []
+    world.bus.on(Rerolled, lambda ev: said.append(ev))
+    keep = ["best"]
+    shown: list[list[int]] = []
+
+    def again(ev: AttackRolled) -> None:
+        if ev.result.rerolled_by:
+            return
+        Cast(world=world, me=me, ref="drivers:again", trigger=ev).reroll_attack(keep=keep[0])
+        shown.append(list(ev.result.rolls))
+
+    world.bus.on(AttackRolled, again)
+    for keep[0], best in (("best", max), ("worst", min), ("new", lambda a, b: b)):
+        said.clear()
+        shown.clear()
+        for _ in range(40):
+            resolve.attack(world, me, foe, 5, Defense.AC, power="drivers:plain")
+        out.that(len(said) == 40 and all(ev.die == dice[-1] for ev, dice in
+                                         zip(said, shown, strict=True)),
+                 f"keeping the {keep[0]}, an attack says the die that was rolled")
+        out.that(all(ev.new == best(ev.old, ev.die) for ev in said)
+                 and any(ev.die != ev.new for ev in said) == (keep[0] != "new"),
+                 f"keeping the {keep[0]}, the one that counts is said beside it")
+    out.that("die" in said[0].wire(), "the log and the page are sent it")
+
+    def redone(make: Any, verb: str) -> list[Rerolled]:
+        said.clear()
+        for _ in range(40):
+            getattr(Cast(world=world, me=me, ref="drivers:again", trigger=make()), verb)(
+                keep="best")
+        return list(said)
+
+    for verb, make in (
+        ("reroll_save", lambda: SavingThrow(actor=me, natural=11, bonus=0, saved=True,
+                                            against="drivers")),
+        ("reroll_check", lambda: SkillCheck(actor=me, skill="stealth", natural=11, bonus=0,
+                                            total=11, dc=10, success=True)),
+    ):
+        got = redone(make, verb)
+        out.that(len(got) == 40 and any(ev.die < 11 for ev in got)
+                 and all(ev.new == max(11, ev.die) for ev in got),
+                 f"{verb} says it too")
+
+    lower = SimpleNamespace(actor=me, old=15, new=15, die=4)
+    out.that(_my_worse_reroll(world, me, lower),
+             "f1450b hears a lower second die when the first is kept")
+    lower.die = 18
+    out.that(not _my_worse_reroll(world, me, lower), "and not a higher one")
+
+
+def every_feat_that_chooses_asks(out: Result) -> None:
+    """Every feat whose card lets its taker choose asks once, when it is taken. #2448.
+
+    Each row says its own list with `c.pick`, and its question with `asks=`. A feat that
+    asked in the fight asked again in every one, though the card says it once.
+    """
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.chargen import picks
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Build, Defences, Mods, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import ActionType
+    from combat_engine.story import maker
+
+    # Asked as each fight starts, and rightly so: the card says when.
+    EACH_FIGHT = {"f1664": "before you roll initiative", "f3310": "when you roll initiative",
+                  "f3404": "when you use the power", "f3530": "whenever you choose an aspect",
+                  "f2989": "after each extended rest"}
+    TAKER = {"f3582": "rogue", "f2865": "wizard", "f3398": "psion"}
+
+    def hero(feat: str, cls: str = "fighter", *records: str) -> Any:
+        return chargen.Character(cls=cls, level=4, race="r1", feats=[feat],
+                                 choices_pinned=tuple(records))
+
+    def fight(who: Any, feat: str) -> tuple[int, str]:
+        """How often its row asks as the fight starts, and what the hero then has."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, who, (6, 5))
+        asked: list[int] = []
+
+        def decide(actor: int, kind: str, options: list[Any], prompt: str = "") -> Any:
+            asked.append(actor)
+            return options[0]
+
+        Encounter(world).start()
+        world.decider = decide
+        before = len(asked)
+        REGISTRY[feat].body(Cast(world=world, me=me, ref=feat))
+        def about(fn: Any) -> list[str]:
+            """The plain words a clause was written with."""
+            cells = [c.cell_contents for c in getattr(fn, "__closure__", None) or ()]
+            return sorted(str(x) for x in cells if isinstance(x, str)) + [
+                w for x in cells if callable(x) and x is not fn for w in about(x)]
+
+        subs = [w for sub in world.bus._subs for w in about(sub.fn)]
+        return len(asked) - before, repr((
+            sorted(world.need(me, Powers).known),
+            sorted(c for c in world.need(me, Build).choices if not c.startswith("option:")),
+            [(m.what, m.value, about(m.when)) for m in world.need(me, Mods).items],
+            [e.label for e in world.effects.of(me)], world.get(me, Defences), subs))
+
+    asking = sorted(ref for ref, row in REGISTRY.items() if row.asks)
+    out.that(len(asking) >= 32, f"{len(asking)} feats state what they ask")
+    still: list[str] = []
+    boards = []
+    for cls in ("fighter", "wizard", "cleric"):
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(cls=cls, level=6, race="r1"), (6, 5))
+        Encounter(world).start()
+        boards.append((world, me))
+    for ref, row in sorted(REGISTRY.items()):
+        if (not re.fullmatch(r"f\d+", ref) or row.on is not None or row.todo or row.asks
+                or row.action is not ActionType.NONE or ref in EACH_FIGHT):
+            continue
+        for world, me in boards:
+            heard: list[str] = []
+            world.decider = lambda actor, kind, options, prompt="", heard=heard: (
+                heard.append(prompt), options[0])[1]
+            REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+            if heard:
+                still.append(ref)
+                break
+    out.that(not still, f"no other feat asks as a fight starts ({still})")
+
+    short, again, same, second = [], [], [], []
+    for ref in asking:
+        cls, first, last = TAKER.get(ref, "fighter"), [], []
+        for records, end in ((first, 0), (last, -1)):
+            while (got := picks.row_asks(hero(ref, cls, *records), ref,
+                                         [r.split(":")[1] for r in records])) is not None:
+                key, _, offer = got
+                records.append(f"option:{key}:{offer[end]}")
+                second += [o for o in offer if re.fullmatch(r"(p\d+[a-z]\w*|m\d+a\d+)", o)]
+        if len(first) != len(REGISTRY[ref].asks):
+            short.append(ref)
+        told, one = fight(hero(ref, cls, *first), ref)
+        told2, other = fight(hero(ref, cls, *last), ref)
+        if told or told2:
+            again.append(ref)
+        if one == other:
+            same.append(ref)
+    out.that(not short, f"each asks as many times as it says ({short})")
+    out.that(not again, f"and none asks in the fight once it is answered ({again})")
+    out.that(not same, f"and the answer changes what the hero has ({same})")
+    out.that(not second, f"no list has a power's second card or a monster's row ({second[:4]})")
+    out.that(fight(hero("f277"), "f277")[0] == 1,
+             "a hero nobody asked is asked in the fight, as before")
+    out.that(fight(hero("f2865", "wizard"), "f2865")[0] == 0,
+             "and one whose row never asked is still not")
+
+    def made(cls: str, feat: str, said: str = "", key: str = "opens") -> tuple[Any, list[Any]]:
+        asked: list[Any] = []
+
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            if q.key == "race":
+                q.meant = True
+                return refs.index("r1")
+            if q.key == "feat" and feat in refs:
+                q.meant = True
+                return refs.index(feat)
+            if q.key == key and q.kind == feat:
+                asked.append(q)
+                if said in refs:
+                    q.meant = True
+                    return refs.index(said)
+            return q.default
+
+        return maker.interview(answer, cls=cls, level=1, seed=3, show=None), asked
+
+    sheet, asked = made("psion", "f3312", "stealth")
+    out.that([q.key for q in asked] == ["opens"] and "option:f3312:stealth" in sheet.choices,
+             "the maker asks, and the sheet keeps the answer")
+    sheet, asked = made("fighter", "f3645", "nature", key="skill")
+    plain = made("fighter", "")[0]
+    offered = {o.ref for q in asked for o in q.options}
+    out.that(len(asked) == 1 and "nature" in sheet.skills
+             and "trained:f3645:nature" in sheet.choices,
+             f"a new hero is asked which skill a feat trains ({sheet.skills})")
+    out.that(offered and not offered & set(plain.skills),
+             "and is offered none they have")
+    sheet, asked = made("fighter", "f166", "arcana", key="skill")
+    out.that("arcana" in sheet.skills and len(asked[0].options) == 17 - len(plain.skills),
+             f"f166 trains any skill at all ({len(asked[0].options) if asked else 0} offered)")
+    wasted = [n for n in range(12) if len(chargen.skills_taught(
+        ["f334"], Random(n), has=("athletics", "endurance")) - {"athletics", "endurance"}) != 1]
+    out.that(not wasted, "a dealt hero's feat never trains what they have already")
+
+
+def a_page_fixes_an_at_will(out: Result) -> None:
+    """Three classes whose page sets how many at-wills are picked. #2442.
+
+    A first-book warlock picks none: *"You gain this power as well as another at-will
+    power as determined by your"* pact. A shaman's spirit gives one and it picks one. A
+    druid has three, *"at least one of those powers, and no more than two"* for beasts.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.content.features.warlock import BOON
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import PowerUsed, TempHP
+    from combat_engine.engine.types import Keyword, Usage
+    from combat_engine.story import Party, maker
+
+    pacts = {"infernal": ("p1458", "p2095"), "fey": ("p1456", "p2094"),
+             "dark": ("p3403", "p4311"), "elemental": ("p16256", "p16254"),
+             "sorcerer-king": ("p12887",), "star": ("p1457", "cf:warlock-f1c10"),
+             "vestige": ("cf:warlock-f1c11", "cf:warlock-f1c12")}
+    spirits = {"elemental": "p12866", "protector": "p6521", "stalker": "p5510",
+               "watcher": "p9734", "world speaker": "p9736"}
+
+    def made(cls: str, build: str, race: str = "r1", first: Any = None, borrow: int = 0,
+             ) -> tuple[Any, list[maker.Question]]:
+        asked: list[maker.Question] = []
+
+        def answer(q: maker.Question) -> int:
+            asked.append(q)
+            refs = [o.ref for o in q.options]
+            want = {"chassis": "original", "build": build, "race": race,
+                    "trait": "rt:r7-t4"}.get(q.key, "")
+            if want in refs:
+                q.meant = True
+                return refs.index(want)
+            if q.key == "borrow":
+                q.meant = True
+                return borrow
+            if q.kind == "at-will" and first is not None:
+                return next((n for n, r in enumerate(refs) if first(r)), q.default)
+            return q.default
+
+        return maker.interview(answer, cls=cls, level=1, seed=3, show=None).character, asked
+
+    def at_wills(refs: Any) -> set[str]:
+        return {r for r in refs if (p := get(r)) is not None and p.level == 1
+                and p.usage is Usage.AT_WILL and r[0] != "f" and not r.endswith("b")}
+
+    def fight(who: Any) -> tuple[Any, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, who, (6, 5))
+        foe = loader.spawn(world, "m75", (9, 5), team=Team.ENEMY)
+        Encounter(world).start()
+        world.turn = me
+        return world, me, foe
+
+    def slots(asked: list[maker.Question]) -> list[maker.Question]:
+        return [q for q in asked if q.key == "power" and q.kind == "at-will"]
+
+    wrong = {}
+    for pact, own in pacts.items():
+        who, asked = made("warlock", pact)
+        world, me, _ = fight(who)
+        held = at_wills(world.need(me, Powers).known)
+        want = {"p1333", *own}
+        if slots(asked) or at_wills(who.powers) != want or held != want:
+            wrong[pact] = (len(slots(asked)), at_wills(who.powers), held)
+    out.that(not wrong, "**a warlock picks no at-will and has p1333, its pact's and its boon**",
+             f"{wrong}")
+    wrong = {}
+    for spirit, own in spirits.items():
+        who, asked = made("shaman", spirit)
+        world, me, _ = fight(who)
+        held = at_wills(world.need(me, Powers).known)
+        offered = {o.ref for q in slots(asked) for o in q.options}
+        if (len(slots(asked)) != 1 or own not in who.powers or len(held) != 2
+                or offered & set(spirits.values())):
+            wrong[spirit] = (len(slots(asked)), held, offered)
+    out.that(not wrong, "**a shaman has its spirit's at-will and picks one that is no spirit's**",
+             f"{wrong}")
+
+    def beast(ref: str) -> bool:
+        return Keyword.BEAST_FORM in must(get(ref), ref).keywords
+
+    got = {}
+    for how, first in (("as dealt", None), ("all beasts", beast),
+                       ("no beasts", lambda r: not beast(r))):
+        who, asked = made("druid", "f1s0", first=first)
+        mine = at_wills(who.powers)
+        got[how] = (len(slots(asked)), len(mine), sum(map(beast, mine)))
+    out.that(all(n == 3 and k == 3 for n, k, _ in got.values()),
+             "**a first-book druid picks three at-wills**", f"{got}")
+    out.that((got["all beasts"][2], got["no beasts"][2]) == (2, 1) and 1 <= got["as dealt"][2] <= 2,
+             "**one or two of them for beast form, whatever is picked**", f"{got}")
+
+    for cls, build, never in (
+            ("warlock", "fey", {"p1333", "p1456", "p13634", "p13877", "p13902"}),
+            ("shaman", "watcher", set(spirits.values()))):
+        who, asked = made(cls, build, race="r7")
+        offer = {o.ref for q in asked if q.key == "borrow" for o in q.options}
+        world, me, _ = fight(who)
+        extra = next(r for r in who.choices_pinned if r.startswith("option:rt:r7-t4:"))
+        held = at_wills(world.need(me, Powers).known)
+        out.that(len(offer) > 3 and not offer & never and extra.rpartition(":")[2] in held,
+                 f"**a human {cls}'s extra at-will is a real pick, and none it has already**",
+                 f"{sorted(offer)} {held}")
+    who, asked = made("shaman", "watcher", race="r7", first=lambda r: r == "p3778")
+    out.that(len(at_wills(who.powers)) == 2 and "p3778" not in who.powers,
+             "and the same power is not learned twice", f"{who.powers}")
+
+    party = Party.of(["warlock"], 1, seed=4).sheets[0].character
+    kind = chargen.chassis_of("warlock", party.chassis)
+    dealt = chargen.dealt_hand(4, "warlock", 1, chargen.build_of("warlock", "fey"),
+                               who_chassis="original")
+    out.that(at_wills(dealt) == {"p1333", "p1456", "p2094"},
+             "the dealer gives the same", f"{kind} {at_wills(dealt)}")
+
+    def felled(who: Any) -> tuple[Any, int, list[Any]]:
+        world, me, foe = fight(who)
+        c = Cast(world=world, me=me, ref="drivers:g")
+        c.curse(on=foe)
+        since = len(world.bus.log)
+        c.flat(world.need(foe, Health).hp + 1, on=foe)
+        return world, me, world.bus.log[since:]
+
+    who, _ = made("warlock", "infernal")
+    who = replace(who, feats=[])
+    world, me, log = felled(who)
+    used = [e.power for e in log if isinstance(e, PowerUsed) and e.actor == me]
+    out.that(used.count("p2095") == 1 and world.need(me, Health).temp == who.level,
+             "**the infernal boon pays once, as a power that is used**",
+             f"{used} {world.need(me, Health).temp}")
+    world, me, log = felled(replace(who, feats=["f291"]))
+    out.that(world.need(me, Health).temp == who.level + 3,
+             "**so f291, which waits for it, pays too**", f"{world.need(me, Health).temp}")
+    world, me, foe = fight(replace(who, feats=[]))
+    ran: list[int] = []
+    c = Cast(world=world, me=me, ref="drivers:g")
+    c.pre_empt("p2095", BOON, lambda using: ran.append(1))
+    world.decider = lambda actor, kind, options, prompt="": (
+        "p2095#1" if "p2095#1" in options else options[0])
+    c.curse(on=foe)
+    c.flat(world.need(foe, Health).hp + 1, on=foe)
+    out.that(len(ran) == 1 and not world.need(me, Health).temp,
+             "and a card that trades a pact boon away can trade it",
+             f"{ran} {world.need(me, Health).temp}")
+    who, _ = made("warlock", "fey")
+    world, me, log = felled(replace(who, feats=[]))
+    hops = [e for e in log if isinstance(e, PowerUsed) and e.power == "p2094"]
+    out.that(len(hops) == 1, "the fey boon is used once", f"{hops}")
+
+    # A hero saved before this picked two, and one could be another pact's boon.
+    who, _ = made("warlock", "infernal")
+    old = replace(who, feats=[], powers=[
+        *(p for p in who.powers if p not in ("p1333", "p1458", "p2095")), "p2094"])
+    world, me, log = felled(old)
+    held = at_wills(world.need(me, Powers).known)
+    grants = [e for e in log if isinstance(e, TempHP)]
+    out.that(held == {"p1333", "p1458", "p2095"} and len(grants) == 1,
+             "**a saved warlock keeps its own pact's and is paid once**", f"{held} {grants}")
+    up, _ = made("warlock", "fey")
+    kinds: list[str] = []
+
+    def pick(slot: chargen.PowerSlot) -> str:
+        kinds.append(slot.kind)
+        return slot.dealt
+
+    up = chargen.advance(replace(up, level=2), seed=3, power=pick)
+    out.that(up.level == 3 and "at-will" not in kinds
+             and at_wills(up.powers) == {"p1333", "p1456", "p2094"},
+             "and a new level brings no at-will", f"{kinds} {at_wills(up.powers)}")
+
+
 def a_beast_is_asked_for_and_kept(out: Result) -> None:
     """Which beast goes with a ranger is a pick, and one hero has one beast. #2440.
 
@@ -109887,7 +110796,8 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     lines = told(opening, spent, used(hero, answer), over(hero, answer))
     out.that(lines == [f"{she} uses {wire.power(answer)} as an opportunity action"],
              "and what is no attack is not called one", str(lines))
-    lines = told(used(hero, answer), Rerolled(actor=foe, roll="attack", by=answer, old=15, new=4),
+    lines = told(used(hero, answer), Rerolled(
+        actor=foe, roll="attack", by=answer, old=15, new=4, die=4),
                  TempHP(source=hero, target=hero, amount=2, swallowed=True),
                  TempHP(source=hero, target=hero, amount=3), over(hero, answer))
     out.that(lines == [f"{she} uses {wire.power(answer)}, {he} rolls again: 4,"
@@ -214690,6 +215600,39 @@ DRIVERS = {
     "feat_skills": (
         a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
         "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
+    ),
+    "feats_ask": (
+        feats_ask,
+        "a feat that says choose asks its taker once, and pays on that alone (#2443)",
+    ),
+    "pays_once": (
+        one_action_point_pays_once,
+        "a chosen option pays, and the heading over it does not pay as well (#2450)",
+    ),
+    "both_dice": (
+        a_reroll_shows_both_dice,
+        "a reroll says what the second die showed (#2451)",
+    ),
+    "feats_trade": (
+        a_trade_asks_which_powers,
+        "a feat that takes a power, or brings one of your choice, asks which (#2448)",
+    ),
+    "curse_nearest": (
+        the_curse_goes_on_the_nearest_you_can_see,
+        "a row that names only sight reaches the nearest anywhere, and draws no attack (#2457)",
+    ),
+    "ability_choice": (
+        a_card_with_a_choice_of_ability_uses_the_best,
+        "a racial attack that names two or three abilities uses the best of them (#2458)",
+    ),
+    "feats_ask_all": (
+        every_feat_that_chooses_asks,
+        "every feat that lets its taker choose asks once, when it is taken (#2448)",
+    ),
+    "page_at_wills": (
+        a_page_fixes_an_at_will,
+        "a warlock picks no at-will, a shaman one, a druid three, and the boon pays once"
+        " (#2442)",
     ),
     "which_beast": (
         a_beast_is_asked_for_and_kept,

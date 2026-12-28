@@ -1443,7 +1443,8 @@ def f3213c(c: Cast) -> None:
 
 
 @power("f3214", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which defence gets better?", "Which skill gets better?"))
 def f3214(c: Cast) -> None:
     """Both printed choices, made at arm time.
 
@@ -1455,10 +1456,10 @@ def f3214(c: Cast) -> None:
     carry the same one rather than one of them being absent."""
     from combat_engine.engine.skills import SKILLS
 
-    pick = c.choose([FORT, REF, WILL], "which defence")
+    pick = c.pick([FORT, REF, WILL], "which defence")
     if pick is not None:
         c.bonus(pick, 1, on=c.me, until=When.ENCOUNTER, kind="racial")
-    skill = c.choose(sorted(SKILLS), "which skill")
+    skill = c.pick(sorted(SKILLS), "which skill", nth=2)
     if skill is not None:
         c.bonus(f"skill:{skill}", 2, on=c.me, until=When.ENCOUNTER,
                 kind="racial")
@@ -2160,7 +2161,9 @@ def f3246(c: Cast) -> None:
 
 
 @power("f3247", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which wild talent do you learn first?",
+             "Which one do you learn second?", "And which one third?"))
 def f3247(c: Cast) -> None:
     """Three powers named by their category and not by ref.
 
@@ -2173,8 +2176,8 @@ def f3247(c: Cast) -> None:
     Picked one at a time and taken out of the pool, so three choices are
     three different rows rather than one row three times."""
     pool = _wild_talents()
-    for _ in range(3):
-        pick = c.choose(pool, "which wild talent")
+    for nth in (1, 2, 3):
+        pick = c.pick(pool, "which wild talent", nth=nth)
         if pick is None:
             break
         pool.remove(pick)
@@ -2622,7 +2625,8 @@ def f3311(c: Cast) -> None:
 
 
 @power("f3312", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which skill do you get better at?",))
 def f3312(c: Cast) -> None:
     """**Re-aimed off `c.bonus('skill:any')`, which was never the hold.**
     `c.bonus` wants a named skill and there is a list of them --
@@ -2655,7 +2659,7 @@ def f3312(c: Cast) -> None:
     `boost_check` row in the tree carries."""
     from combat_engine.engine.skills import SKILLS
 
-    pick = c.choose(sorted(SKILLS), "which skill")
+    pick = c.pick(sorted(SKILLS), "which skill")
     if pick is None:
         return
     c.bonus(f"skill:{pick}", 2, on=c.me, until=When.ENCOUNTER, kind="feat")
@@ -2819,7 +2823,7 @@ def f3329(c: Cast) -> None:
 
 @power("f3389", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       )
+       asks=("Which class lends you its power point?",))
 def f3389(c: Cast) -> None:
     """The feature is a row, so "you gain it" is `c.grant_row`.
 
@@ -2858,7 +2862,9 @@ def f3389(c: Cast) -> None:
     transferred one does, so the existing write is the right one and
     swapping it for the new verb would hand the character nothing at all.
     """
-    c.grant_row("cf:psion-f1", on=c.me, until=When.ENCOUNTER)
+    taken = c.pick(("cf:psion-f1", "cf:ardent-f2", "cf:battlemind-f0"),
+                   ask=False, usual="cf:psion-f1") or "cf:psion-f1"
+    c.grant_row(taken, on=c.me, until=When.ENCOUNTER)
     # `"point"` in the key because the surge latch above is per `(ref, me)`
     # too, and a row reaching both clauses must latch them separately.
     if not c.once_per_board("point", c.me):
@@ -2882,7 +2888,8 @@ def f3389(c: Cast) -> None:
 
 
 @power("f3390", level=1, cls="", usage=DAILY, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which mantle lends you its power?",))
 def f3390(c: Cast) -> None:
     """"Choose a power granted by <a feature>. You can use that power once
     per day."
@@ -2901,7 +2908,8 @@ def f3390(c: Cast) -> None:
 
 
 @power("f3391", level=1, cls="", usage=DAILY, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which focus do you learn?",))
 def f3391(c: Cast) -> None:
     """"Choose a psion `cf:psion-f0`. You can use each power granted by
     it once per day."
@@ -2918,7 +2926,7 @@ def f3391(c: Cast) -> None:
 
 @power("f3392", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       )
+       asks=("Which at-will power do you learn?",))
 def f3392(c: Cast) -> None:
     """One of another class's at-wills, chosen by level rather than by
     ref, which is exactly the set `c.borrow_row` reads off the registry.
@@ -2943,7 +2951,8 @@ def f3393(c: Cast) -> None:
 
 
 @power("f3394", level=1, cls="", usage=DAILY, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which study lends you its power?",))
 def f3394(c: Cast) -> None:
     """"Choose a power granted by a battlemind `cf:battlemind-f2`. You can use
     that power once per day."

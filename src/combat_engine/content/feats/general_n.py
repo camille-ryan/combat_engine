@@ -2592,7 +2592,8 @@ def f2203(c: Cast) -> None:
 
 
 @power("f1217", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which of these powers do you learn?",))
 def f1217(c: Cast) -> None:
     """"Choose a `cf:swordmage-f1` power. You can use that power once per
     encounter."
@@ -3179,7 +3180,8 @@ def f2898(c: Cast) -> None:
 
 
 @power("f2900", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, narrative=("skill:bluff",))
+       reach=PERSONAL, target=SELF, narrative=("skill:bluff",),
+       asks=("Which race can you pass for?", "Which skill of theirs do you get better at?"))
 def f2900(c: Cast) -> None:
     """A language, +2 to one skill the chosen race is good at, and +5 to
     avoid detection while imitating it.
@@ -3230,7 +3232,7 @@ def f2900(c: Cast) -> None:
 
     The language third has no combat meaning either and needs no marker --
     nothing in the engine models a language, and nothing should."""
-    chosen = c.choose(list(races_sized("medium")),
+    chosen = c.pick(list(races_sized("medium")),
                       f"{c.ref}: the race to imitate")
     if chosen is None:
         return
@@ -3240,7 +3242,7 @@ def f2900(c: Cast) -> None:
         if chosen != "r7":
             return
         pool = sorted(SKILLS)
-    skill = c.choose(pool, f"{c.ref}: the skill to gain the bonus in")
+    skill = c.pick(pool, f"{c.ref}: the skill to gain the bonus in", nth=2)
     if skill is None:
         return
     c.bonus(f"skill:{skill}", 2, kind="racial", on=c.me, until=When.ENCOUNTER)

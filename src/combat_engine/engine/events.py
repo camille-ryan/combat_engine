@@ -1883,7 +1883,7 @@ class Rerolled(Event):
     fixture reads. A field of that name shadows it, which breaks the wire
     format rather than only this event.
 
-    `old` and `new` are the faces, not the totals -- the parity clauses read
+    `old`, `new` and `die` are the faces, not the totals -- the parity clauses read
     the die, and a total carries modifiers the card does not mention.
 
     **Damage rerolls are deliberately not this.** `c.reroll_damage` and
@@ -1899,6 +1899,9 @@ class Rerolled(Event):
     by: str
     old: int
     new: int
+    #: What the second die showed. `new` is the one that counts, and where a
+    #: card keeps the better of the two that may be the first again. #2451.
+    die: int
     #: The `AttackResult` the reroll settled on, for a rider that pays on
     #: the outcome rather than on the face. `cast.py` stamps both of
     #: these with `setattr` and declared neither, so `ty` reported them
@@ -3147,6 +3150,10 @@ class ActionPointSpent(Event):
     actor: int
     cost: ActionType
     free: bool = False
+    #: Which creature pays for each row that answers this point, when the card
+    #: says "from only one of them" and two creatures have the row. #2450.
+    answered_by: dict[str, Any] = field(
+        default_factory=dict, repr=False, kw_only=True)
 
 
 @dataclass

@@ -189,9 +189,11 @@ def stand_on_another_leg(
     spare = [leg for leg in legs.values() if leg not in mine]
     if not spare:
         return ""
-    taken = c.choose(sorted(spare), f"{c.ref}: which one")
-    if not taken:
+    refs = {leg: ref for ref, leg in legs.items()}
+    chosen = c.pick([refs[leg] for leg in sorted(spare)], f"{c.ref}: which one")
+    if not chosen:
         return ""
+    taken = legs[chosen]
     c.set_build(
         taken, until=When.ENCOUNTER,
         instead_of=(mine[0] if instead and mine else ""),
