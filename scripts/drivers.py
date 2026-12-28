@@ -154572,7 +154572,7 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     held_place = {"no_night": "They will find you.",
                   "night_after": ["f1", "f2"]}
 
-    def nights(first: str, second: str) -> list[int]:
+    def after_two(first: str, second: str) -> list[int]:
         """Is a night allowed after each of two fights that went like this?"""
         m, c = start([fight(1, "f2", **held_place),
                       fight(2, "f3", **held_place), fight(3, "")])
@@ -154588,11 +154588,11 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
             got.append(int(not run_mod.why_not_rest(c, m, night=True)))
         return got
     out.that(
-        (nights("won", "won"), nights("won", "lost"), nights("lost", "won"))
+        (after_two("won", "won"), after_two("won", "lost"), after_two("lost", "won"))
         == ([0, 1], [0, 0], [0, 0]),
         "a place whose fights are all won is safe to sleep in, saved game or "
         "not; one still to win and it is not",
-        f"{nights('won', 'won')}, {nights('won', 'lost')}")
+        f"{after_two('won', 'won')}, {after_two('won', 'lost')}")
     m, c = start([fight(1, "f2", no_night="They will find you.",
                         night_after=["f1"]), fight(2, "")])
     real_won = run_mod.step(c, m, record=False)
