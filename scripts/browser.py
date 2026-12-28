@@ -4096,6 +4096,17 @@ def _check_town_map(page, check: Checks) -> None:  # noqa: ANN001
                and "The upper level" in box.locator(".map-sheet").inner_text(),
                "a way not taken is a mark on the map, and listed first in its own words",
                f"{rows} {marks.all_inner_texts()}")
+    ways = page.locator("#choices button")
+    sent.clear()
+    beside = ways.all_inner_texts()
+    if beside:
+        ways.first.click()
+        _became(page, lambda: bool(sent), 5000)
+    check.that(beside == ["By the green door", "Down the well"]
+               and [s.get("pick") for s in sent] == [0],
+               "and each has its button beside the map, for one press", f"{beside} {sent}")
+    page.reload()
+    _became(page, lambda: box.locator(".map-pin").count() == 2, 20000)
     card = look("Down the well")
     sent.clear()
     if go.count():

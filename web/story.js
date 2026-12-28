@@ -704,7 +704,8 @@ function draw(st) {
   drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
   drawWho(st);
-  state.mapped = new Set((st.map?.places || []).map((p) => p.option).filter((o) => o !== null));
+  // A door keeps its button beside the map: one press, as in a house with no map.
+  state.mapped = new Set((st.map?.places || []).filter((p) => p.kind !== "door").map((p) => p.option).filter((o) => o !== null));
   drawTown(st.map, st.asking?.kind === "door");
   drawChoices(st.asking);
   drawFinds(st.finds || []);
