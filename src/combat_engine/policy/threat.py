@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import inspect
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -661,6 +662,8 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
             ours.items = [m for m, was in zip(ours.items, theirs.items, strict=True)
                           if id(was) not in passing]
         foe = dummy.spawn(w, level, HOME[1], team=Team.ENEMY)
+        # Somebody called in may be measured too, and the next to come here had its number.
+        w._next = max(w._next, eid)
         # An encounter has to be running or nothing a class feature arms is
         # armed -- which is exactly where a rogue's extra damage lives, and the
         # whole of what #249 was about.
@@ -1028,6 +1031,57 @@ def _heeds(world: Any, eid: int, what: str, row_asks: Callable[[str], bool],
         ) or any(_condition_asks(m.when, words)
                  for m in (mods.items if mods is not None else ()))
     return store[eid, what]
+
+
+@cache
+def may_call(ref: str) -> bool:
+    """Could using this row bring another creature onto the board? Read off its text."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref) if ref else None
+    if p is None or p.body is None or p.action is ActionType.NONE or p.triggers:
+        return False
+    try:
+        return ".summon(" in inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+
+
+def called(world: Any, eid: int, ref: str) -> tuple[tuple[float, float], ...]:
+    """Whoever this row brings in, each as its best round, in hit points of damage, and its
+    hit points. #2031.
+
+    Tried on a board of its own and thrown away: who comes joins the order of turns.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import Summoned, TurnEnd
+
+    if not may_call(ref):
+        return ()
+    store, key = memo(world, ROWS), (eid, ref, "called")
+    if key in store:
+        return store[key]
+    store[key] = ()
+    made = board(world, eid)
+    if made is None:
+        return ()
+    w, me, foe = made
+    came: list[int] = []
+    w.bus.on(Summoned, lambda ev: came.append(ev.summon) if ev.actor == me else None)
+    row = get(ref)
+    aim = foe if row.target.side == "enemy" else me
+    try:
+        row.body(Cast(world=w, me=me, ref=ref, target=aim, targets=[aim]))
+    except Exception:
+        return ()       # like `raw`: a row that can't be tried is worth nothing
+    # Some are gone again when the turn is over.
+    w.bus.emit(TurnEnd(actor=me, round=1))
+    ours = w.need(me, Side).team
+    store[key] = tuple((potential(w, e), float(effective_hp(w, e))) for e in came
+                       if (its := w.get(e, Side)) is not None and its.team is ours
+                       and w.get(e, Position) is not None)
+    return store[key]
 
 
 @cache
@@ -2654,15 +2708,18 @@ def _survives(world: Any, eid: int) -> float:
     if left <= 0:
         return 0.0
     mine = world.get(eid, Side)
-    if mine is None:
-        return float(ROUNDS)
+    return float(ROUNDS) if mine is None else lasts(world, mine.team, left)
+
+
+def lasts(world: Any, team: Any, left: float) -> float:
+    """`_survives`, for anybody on side `team` with `left` hit points."""
     store = memo(world, INCOMING)
-    key = (getattr(world, "round", 0), mine.team)
+    key = (getattr(world, "round", 0), team)
     if key not in store:
         store[key] = sum(
             per_round(world, a) for a in creatures(world)
             if alive(world, a) and (s := world.get(a, Side)) is not None
-            and s.team is not mine.team)
+            and s.team is not team)
     incoming = store[key]
     if incoming <= 0:
         return float(ROUNDS)

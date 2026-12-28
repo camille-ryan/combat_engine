@@ -9616,6 +9616,83 @@ def a_bonus_against_one_sort_is_priced(out: Result) -> None:
              f"{land[0]:.2f}, {land[1]:.2f}, without {same:.2f}")
 
 
+def calling_help_is_worth_the_help(out: Result) -> None:
+    """A power that brings a creature onto the board read as a wasted action, and a boss
+    never called its helpers. #2031."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Position, Side
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+    from combat_engine.policy import threat as T
+
+    def scene(who: str) -> tuple[Any, ...]:
+        T.clear()
+        D.forget()
+        pol = D.DoctrinePolicy()
+        w = World(Grid(24, 16), Rng(3), Bus())
+        me = loader.spawn(w, who, (10, 8), team=Team.ENEMY)
+        for i, c in enumerate(("fighter", "cleric", "rogue", "wizard")):
+            chargen.spawn(w, chargen.Character(c, 4, [], race="r7"), (4, 5 + i * 2))
+        enc = Encounter(w)
+        install(w, enc, {}, default=pol)
+        enc.start()
+        while w.turn != me:
+            enc.advance()
+        return w, enc, pol, me
+
+    def read(w: Any, enc: Any, pol: Any, me: int, ref: str) -> dict[str, float]:
+        D.forget()
+        return pol.weighed(w, enc, me, next(a for a in legal(w, enc, me) if a.ref == ref))
+
+    calls = "m4611a2"
+    w, enc, pol, me = scene("m4611")
+    before = {e for e, _ in w.each(Side)}
+    got = read(w, enc, pol, me, calls)
+    out.that(got.get("hp_swing", 0) > 0 and not got.get("inert_wastes_action"),
+             "**calling a helper is worth something**", f"{got.get('hp_swing', 0):.1f}")
+    out.that({e for e, _ in w.each(Side)} == before,
+             "and pricing it brings nobody into the real fight")
+
+    # Its own creature, asked the same way: what the helper would do is what it is paid.
+    best, left = T.called(w, me, calls)[0]
+    twin = loader.spawn(w, "m3054", (11, 9), team=Team.ENEMY)
+    D.forget()
+    out.that(abs(best - T.potential(w, twin)) < 0.35 * best and left == T.effective_hp(w, twin),
+             "the helper counts as the creature it is", f"{best:.1f} {T.potential(w, twin):.1f}, "
+             f"{left:.0f} {T.effective_hp(w, twin):.0f}")
+    w.despawn(twin)
+
+    came = []
+    for _ in range(4):
+        came.append(read(w, enc, pol, me, calls).get("hp_swing", 0) > 0)
+        use(w, me, calls, spend=False)
+    helpers = sum(1 for e, _ in w.each(Position) if e not in before)
+    out.that(helpers == 3 and came == [True] * 4
+             and not read(w, enc, pol, me, calls).get("hp_swing"),
+             "**after a call that brought nobody it is worth nothing again**",
+             f"{helpers} came, {came}")
+
+    # In play, by its own choice.
+    w, enc, pol, me = scene("m4611")
+    took: list[str] = []
+    while w.turn == me and calls not in took and len(took) < 12:
+        a = pol.act(w, enc, me, legal(w, enc, me))
+        took.append(a.ref or a.kind)
+        if a.kind == "end":
+            break
+        perform(w, enc, me, a)
+    out.that(calls in took, "**and the boss calls one on its own turn**", f"{took}")
+
+    w, _enc, _pol, me = scene("m1794")
+    out.that(T.may_call("m1794a1") and not T.called(w, me, "m1794a1"),
+             "THE CONTROL: copies that are gone when the turn ends count for nothing")
+
+
 def a_shift_is_priced_as_safe(out: Result) -> None:
     """A shift provokes nothing, and the AI charged it for the swings a walk to the same
     square would give. The cut to a few squares then dropped it unseen. #2390."""
@@ -221766,6 +221843,10 @@ DRIVERS = {
     "one_sort_priced": (
         a_bonus_against_one_sort_is_priced,
         "a feat, item or answer that helps against one sort of creature is priced so (#2295)",
+    ),
+    "calls_helpers": (
+        calling_help_is_worth_the_help,
+        "a power that brings a creature in is worth what that one would do (#2031)",
     ),
     "a_shift_is_priced_as_safe": (
         a_shift_is_priced_as_safe,

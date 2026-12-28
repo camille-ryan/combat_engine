@@ -2003,6 +2003,31 @@ def kept_to_finish(world: Any, actor: int, action: Action) -> float:
     return cost
 
 
+def called_in(world: Any, actor: int, action: Action) -> float:
+    """What the creatures this brings in would take from the enemy. #2031.
+
+    Their blows are counted against the enemies who stand, one as likely as another.
+    Nothing if the last use brought nobody: "no more than three" is known to the row alone.
+    """
+    from combat_engine.engine.events import PowerUsed, Summoned
+
+    if not action.ref or not T.may_call(action.ref):
+        return 0.0
+    came = False
+    for ev in reversed(world.bus.log):
+        if isinstance(ev, Summoned) and ev.actor == actor:
+            came = True
+        elif isinstance(ev, PowerUsed) and ev.actor == actor and ev.power == action.ref:
+            if not came:
+                return 0.0
+            break
+    up = [f for f in foes(world, actor) if alive(world, f) and not _is_down(world, f)]
+    team = world.need(actor, Side).team
+    harm = sum(best * T.lasts(world, team, left)
+               for best, left in T.called(world, actor, action.ref)) if up else 0.0
+    return sum(T.risked(world, f, harm) for f in up) / len(up) if harm else 0.0
+
+
 def _aimed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
     """Who this would hit, and how much of its worth it does from here.
 
@@ -2143,6 +2168,8 @@ def doctrine_features(
             if alive(world, who) and not _is_down(world, who):
                 got = T.risked(world, who, hurt)
                 removed += got if who in foes(world, actor) else -got
+    came = called_in(world, actor, action)
+    removed += came
     if removed:
         f["hp_swing"] = removed
     if worse_off:
@@ -2906,7 +2933,8 @@ class DoctrinePolicy:
             T.spares(world, actor, action.ref, t) for t in action.targets)
         # `inert` looks at the target, and a stance changes the one who takes it.
         # One that shows no gain stays idle, so it can never outbid an attack.
-        idle = bool(action.ref) and inert(world, actor, action.ref) and not (
+        idle = bool(action.ref) and inert(world, actor, action.ref) and not called_in(
+            world, actor, action) and not (
             not mindless(world, actor) and is_stance(world, actor, action.ref)
             and T.stance_gain(world, actor, action.ref) > 0)
         if action.ref and (idle or on_already or nobody):
