@@ -3651,8 +3651,13 @@ def _handed(playing: Playing, table: Table, actors: list[Actor], director: Direc
         if way is not None and playing.affordance(way.id) is None:
             playing.allowed_too[way.id] = way
     if way is None:
-        # Nothing to roll for. Somebody spoken to by name still answers.
-        return None, "", best if len(asked.who) < len(party) else None
+        # Nothing to roll for. Somebody spoken to by name still answers, and so does
+        # one of them asked as "one of my friends": who has been quiet longest. #2433.
+        if asked.one:
+            spoke = [i.slot for b in playing.beats for i in b.intents]
+            best = min(asked.who, key=lambda i: (
+                max((n for n, s in enumerate(spoke) if s == i), default=-1), i))
+        return None, "", best if asked.one or len(asked.who) < len(party) else None
     return (way, "", best) if way.skill and not way.leads_to else (None, "", None)
 
 

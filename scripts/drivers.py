@@ -145283,6 +145283,16 @@ def whoever_is_asked_rolls(out: Result) -> None:
     out.that(heard.asked_of("can anyone tell us who runs this?", party, crowd=True) is None
              and heard.asked_of("can anyone climb that?", party, crowd=True) is not None,
              "with people there, a question put to anybody is a question to them")
+    for line, crowd, want in (("I ask one of my friends to keep an eye on him", True, True),
+                              ("can one of us watch the door?", True, True),
+                              ("can one of you watch the door?", False, True),
+                              ("can one of you watch the door?", True, False),
+                              ("Tolly, watch the door", True, False),
+                              ("I ask my friends to keep an eye on him", True, False)):
+        got = heard.asked_of(line, party, crowd=crowd)
+        out.that(got is not None and got.one == want,
+                 f"{'one of the party, no matter who' if want else 'not just any one'}: "
+                 f"{line}{', with people there' if crowd else ''}", f"{got}")
 
     class Of(bt.Director):
         """Matches by the word in the line. A companion left alone goes for stealth."""
@@ -145386,14 +145396,18 @@ def whoever_is_asked_rolls(out: Result) -> None:
     out.that((first.slot, first.skill, first.rolled) == (2, "endurance", True),
              "a skill the page does not list is theirs to try as well", f"{first}")
 
-    talk = mod.parse({
-        "id": "pT", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
-            {"id": "a", "kind": "roleplay", "name": "A", "sets": "A yard.", "max_beats": 1,
-             "npcs": [{"name": "Orsa Pell", "wants": "peace", "looks": "a woman"}],
-             "affordances": [
-                 {"id": "athletics", "what": "climb the wall", "skill": "athletics",
-                  "dc": 2, "win": "up", "lose": "down"}],
-             "exits": []}]}, Path("<driver>"))
+    def yard(beats: int) -> Any:
+        return mod.parse({
+            "id": "pT", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "sets": "A yard.",
+                 "max_beats": beats,
+                 "npcs": [{"name": "Orsa Pell", "wants": "peace", "looks": "a woman"}],
+                 "affordances": [
+                     {"id": "athletics", "what": "climb the wall", "skill": "athletics",
+                      "dc": 2, "win": "up", "lose": "down"}],
+                 "exits": []}]}, Path("<driver>"))
+
+    talk = yard(1)
     step, _, _ = play(talk, "Mira, climb the wall of the Old Mill")
     got = [r for r in step.played.beats[0].rulings if r.affordance != "none"]
     out.that([r.slot for r in got] == [2], "in a talk too", f"{got}")
@@ -145410,6 +145424,18 @@ def whoever_is_asked_rolls(out: Result) -> None:
              for x in ("mira, climb the wall", "orsa, climb the wall", "help me climb")]
     out.that(shown == [["Mira"], [], []], "and a page can show who it is before it is sent",
              f"{shown}")
+    # #2433: "one of my friends", and nothing to roll for. It was answered by nobody.
+    step, prompts, _ = play(yard(3), ["Tolly, keep an eye on her",
+                                      "I ask one of my friends to keep an eye on her",
+                                      "I ask one of my friends to keep an eye on her"])
+    who = [[i.slot for i in b.intents if i.played] for b in step.played.beats]
+    out.that(len(who) == 3 and who[0] == [1] and all(len(x) == 1 for x in who),
+             "a thing asked of one of the party is taken up by one of them", f"{who}")
+    out.that(len({x for b in who for x in b}) == 3,
+             "each time by somebody who hasn't been heard for longest", f"{who}")
+    told = {p.partition("has just asked ")[2].partition(":")[0] for p in prompts
+            if "has just asked " in p}
+    out.that(len(told) == 3, "and each of them is told what was asked", f"{told}")
     step, _, _ = play(talk, "Orsa, climb the wall", names=("Orsa", "Mira"))
     got = [r.slot for r in step.played.beats[0].rulings if r.affordance != "none"]
     out.that(got != [1], "a name somebody of the scene has is theirs", f"{got}")
@@ -176330,9 +176356,20 @@ def what_the_party_knows_of_a_name(out: Result) -> None:
         canon.remember("the mill", text, where="p1", kind="place", source="page")
         place.facts[-1] = replace(place.facts[-1], common=common, after=after)
 
+    canon.add(graph.Entity(id="hild", name="Lady Hild Varr", kind="person",
+                           aliases=("the old woman", "Hild")))
+    canon.remember("Lady Hild Varr", "She owns the river.", where="p1", kind="person",
+                   source="page")
+    hild = canon.find("hild")
+    if hild is not None:
+        hild.facts[-1] = replace(hild.facts[-1], common=True)
+
     def ask(name: str, seed: int = 1, die: int | None = None) -> lore.Known:
         campaign = run.begin(book, seed=1)
         campaign.seed = seed
+        campaign.told.add(graph.Entity(id="hild", name="Lady Hild Varr", kind="person",
+                                       aliases=("the old woman", "Hild")))
+        campaign.told.remember("Lady Hild Varr", "She paid them.", where="a", source="earned")
         campaign.told.remember("the mill", "The key fits.", where="a", source="earned",
                                told_by=("Ann",))
         campaign.told.remember("the mill", "Somebody said so.", where="a", source="invented")
@@ -176355,6 +176392,11 @@ def what_the_party_knows_of_a_name(out: Result) -> None:
              "what the street says of a place, and what they found out there and who; not what "
              "the book hides, what comes after it, or words for the DM", str(mill))
     out.that(ask("the inn") == lore.Known(), "CONTROL: nothing is known of what nobody told")
+
+    out.that([ask(n).says for n in ("Lady Hild Varr", "Hild", "the old woman")] == [
+        ("She owns the river.", "She paid them.")] * 2 + [()],
+             "a name that is only another name of somebody tells nothing about who that is, "
+             "and a part of their own name tells it all", str(ask("the old woman")))
 
     sure, never = ask("marsh wights", die=60), ask("marsh wights", die=-60)
     out.that(sure.rolls[0].says == ("A kind of natural animate undead.", "Resists: cold 5.",
