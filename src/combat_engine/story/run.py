@@ -110,6 +110,7 @@ from . import (
     sale,
     shop,
     sight,
+    small_magic,
     tension,
     treasure,
     ways_through,
@@ -177,7 +178,7 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .quits import Guest, Part, Quitting
+from .quits import Apart, Guest, Part, Quitting, take_sides
 from .reflavour import Dressed, Reflavour, Wave
 from .reflavour import apply as apply_flavour
 from .rite import Working
@@ -623,8 +624,9 @@ def _enemy_eids(world: World) -> list[int]:
     different flavours.
     """
     return sorted(
-        eid for eid, side in world.each(Side) if side.team is Team.ENEMY
-        and world.get(eid, Barrier) is None
+        eid for eid, side in world.each(Side)
+        if side.team is Team.ENEMY or (world.get(eid, Apart) is not None
+        and world.get(eid, Barrier) is None)
     )
 
 
@@ -958,6 +960,9 @@ def _fight(
 
     for eid, flavour in zip(_enemy_eids(world), dressed.flavours, strict=False):
         apply_flavour(world, eid, flavour)
+        if flavour.apart:
+            world.add(eid, Apart())
+    take_sides(world)
     guests: dict[int, tuple[str, str, int]] = {}
     if joined > own:
         guests |= zip(_enemy_eids(world)[own:joined], whence, strict=False)
@@ -1120,11 +1125,15 @@ def _fight(
             world.bus.on(Moved, dropped, late=True)
         else:
             bar(scene.bars)
+    after_quake: list[Callable[[], None]] = []
     if scene.dangers:
         for one in danger_mod.lay(world, scene.dangers, board_seed,
                                   danger_mod.ref_name(calls, world),
-                                  plan.at if plan and not plan.made else None):
-            step.dangers.append(world.need(one, Ident).ref.removeprefix("z:"))
+                                  plan.at if plan and not plan.made else None,
+                                  lambda d: step.say(f"Opens: {d.name}.", "scene", d.told),
+                                  after_quake):
+            step.dangers.append(world.need(one, Ident).ref.removeprefix("z:")
+                                .removesuffix(danger_mod.SHUT))
             quench += [one] * any(d.quenched and d.name == step.dangers[-1]
                                   for d in scene.dangers)
         for danger in scene.dangers:
@@ -1146,7 +1155,7 @@ def _fight(
     if scene.quake is not None:
         shakes = scene.quake
         quake_mod.lay(world, shakes, board_seed, lambda n: step.say(
-            f"The ground shakes, in round {n}.", "scene", shakes.says))
+            f"The ground shakes, in round {n}.", "scene", shakes.says), after_quake)
     watch = watcher(world, scene.objective, len(campaign.party.sheets),
                     named=named)
     # **How many milestones the party brings in.** A fact about the day, so
@@ -1466,6 +1475,8 @@ def _fight(
         coming=lambda: bool(unaware.foes) or any(
             w.worth and w.when is None and max(w.at, w.until) > world.round
             and coming(i) for i, w in enumerate(dressed.waves)))
+    # Before all that asks as a turn ends whether anybody is left to fight.
+    world.bus.on(TurnEnd, lambda _ev: take_sides(world), late=True)
     quitting.attach()
     working = Working(scene.rite, lambda line, shown: step.say(
         line, "scene", shown) if shown else step.notes.append(line)
@@ -2034,12 +2045,13 @@ def sheet_line(sheet: Sheet, who: Persona) -> str:
     nothing to say leaves the prompt byte-identical to the one that was
     measured. `Actor.sheet` says why that matters.
 
-    Three things go in and the choice of three is the whole design:
+    Four things go in, and the choice of them is the whole design:
 
     * **trained skills**, which say what a character is good at and are the
       one thing asked for that is genuinely on the sheet;
     * **race**, as its printed word -- the only sheet field that says who
       somebody is rather than what they can do;
+    * **what magic they have in a talk**, or a wizard makes some up (#1787);
     * **temperament**, from `Persona.personality`, because `chargen` models
       none of it and `Sheet.background` is a ref with no prose behind it.
 
@@ -2061,6 +2073,8 @@ def sheet_line(sheet: Sheet, who: Persona) -> str:
         bits.append(f"You are {race}.")
     elif trained:
         bits.append(f"You are trained in {_and_list(trained)}.")
+    if magic := small_magic.line(sheet.powers):
+        bits.append(magic)
     if who.personality:
         bits.append(who.personality)
     if who.tie:
@@ -4147,6 +4161,8 @@ def reinforce(
                 world.despawn(eid)      # too big for what is left. #1887
                 continue
             apply_flavour(world, eid, wave.flavour)
+            if wave.flavour.apart:
+                world.add(eid, Apart())
             if wave.whence:
                 world.add(eid, Guest(*wave.whence))
                 still_hurt(world, eid, wave.whence[2])
@@ -4159,6 +4175,7 @@ def reinforce(
                 # The place is behind them already. This is for who joins later.
                 world.need(eid, Initiative).rolled -= 1
             arrived.append((ref, wave.worth))
+    take_sides(world)
     return arrived
 
 

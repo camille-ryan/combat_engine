@@ -704,6 +704,8 @@ def _draw_for(
         flavour = replace(flavour, goes_after=spec.goes_after)
     if spec.rides:
         flavour = replace(flavour, rides=spec.rides)
+    if spec.apart:
+        flavour = replace(flavour, apart=True)
     if spec.joins:
         flavour = replace(flavour, joins=spec.joins)
     if spec.spot:

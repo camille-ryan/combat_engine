@@ -532,6 +532,8 @@ class FoeSpec:
     goes_after: str = ""
     #: The foes here it starts on the back of, by name: one each. #2392.
     rides: str = ""
+    #: It is on nobody's side, and fights the party's other foes as well. #2393.
+    apart: bool = False
     #: On a map, what puts it in the fight. A word of `JOINS`, or empty: it
     #: sees the party or hears the fight. #2297.
     joins: str = ""
@@ -2816,6 +2818,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         stands=_as_stands(raw.get("stands"), where, problems),
         goes_after=str(raw.get("goes_after", "")).strip(),
         rides=str(raw.get("rides", "")).strip(),
+        apart=bool(raw.get("apart", False)),
         joins=str(raw.get("joins", "")).strip(),
         spot=str(raw.get("spot", "")).strip(),
         says=str(raw.get("says", "")).strip(),
@@ -3973,6 +3976,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(
                 f"{where}: {f.name} rides {f.rides!r}. Both are foes who are here from the "
                 "start, with a mount for each rider, and neither waits for others")
+    if any(f.apart and (f in allies or f.quits or f.rides) for f in (*foes, *allies)) or (
+            foes and all(f.apart for f in foes)):
+        problems.append(f"{where}: apart is for a foe who fights some other foe here too, "
+                        "on foot and to the end")
     if any(f.joins and (f.joins not in JOINS or f.arrives or f in allies or not raw.get("map"))
            for f in (*foes, *allies)):
         problems.append(f"{where}: joins is {' or '.join(JOINS)}, for a foe who is on "
@@ -4525,6 +4532,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         if d.follows and d.follows not in {f.name.lower() for f in foes}:
             problems.append(f"{where}: {d.name} follows {d.follows!r}, and no "
                             "foe here is called that")
+        if d.opens == "quake" and quake is None:
+            problems.append(f"{where}: {d.name} opens after a 'quake', and there is none")
         if d.quenched and not in_combat:
             problems.append(f"{where}: {d.name} goes out when this fight's own "
                             "challenge is won, and it has none")

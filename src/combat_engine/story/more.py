@@ -196,6 +196,12 @@ EXTRAS = (
                        {"name": "the river", "says": "The river runs fast.",
                         "position": "middle", "slow": "water", "when": ["end"], "drift": 3,
                         "toward": "east", "falls": "2d10"}]}),
+    Extra("combat", "Floor that holds at first and then opens under whoever is on it: "
+          "`opens` in a later round, or on 'quake' as the scene's earthquake stops. `told` is "
+          "read as it does.",
+          {"dangers": [{"name": "the well", "says": "Old boards cover a well.",
+                        "when": ["enter"], "size": 2, "damage": "2d10", "prone": True,
+                        "opens": "round 3", "told": "The boards snap."}]}),
     Extra("combat", "A gate keeps the foes, or the party, out until it breaks. It needs a "
           "`gated` room. Give all four numbers as printed, or none: then only an obstacle that "
           "`opens` it does.",
@@ -328,6 +334,8 @@ EXTRAS = (
           "after them.", {"goes_after": "the miller"}),
     Extra("foe", "It starts on the back of one of these, who are larger and here from the "
           "start.", {"rides": "the miller"}),
+    Extra("foe", "It is nobody's friend, and fights the other foes here as well as the heroes.",
+          {"apart": True}),
     Extra("foe", "On a map, one in another room comes when it sees the party or hears the "
           "fight. `sees`: only if it sees them. `start`: it is in the fight at once.",
           {"joins": "sees"}),
