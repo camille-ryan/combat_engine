@@ -110151,7 +110151,7 @@ def a_kept_story_is_listed_to_go_back_to(out: Result) -> None:
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({
             "id": "two-rooms", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
-                {"id": "a", "kind": "rest", "name": "Area 1: The First Room",
+                {"id": "a", "kind": "rest", "name": "Area 941: The First Room",
                  "exits": ["b"]},
                 {"id": "b", "kind": "rest", "name": "The Second Room", "exits": []}]}))
         first, second = (wire.start(str(path), seed=n) for n in (1, 2))
@@ -112380,7 +112380,7 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
             """A fight that lasts, at the first moment the player is asked something."""
             path.write_text(json.dumps({
                 "id": "x", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
-                    {"id": "a", "kind": "combat", "name": "Area 3: The gate", "exits": ["b"],
+                    {"id": "a", "kind": "combat", "name": "Area 943: The gate", "exits": ["b"],
                      "foes": [{"count": 2, "name": "x", "rank": "elite", "role": "soldier"}],
                      **({"leaving": leaving} if leaving else {}),
                      **({"obstacles": [{"what": "a rusted lever", "action": "minor",
@@ -176501,7 +176501,7 @@ def names_are_marked(out: Result) -> None:
 
     try:
         here = story.campaign.scene
-        story.module.scenes[here] = replace(story.module.scenes[here], name="Area 7: The Yard")
+        story.module.scenes[here] = replace(story.module.scenes[here], name="Area 947: The Yard")
         got, seen = tell("Old Tamsin nods. She came by the Hollow of Reeds, and Old Tamsin smiles.")
         out.that(seen["cards"]["old tamsin"]["first"] == "The Yard",
                  "a card says where the name came up, without the book's number for it",
