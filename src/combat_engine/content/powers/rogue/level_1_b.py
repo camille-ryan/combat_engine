@@ -26,6 +26,7 @@ have, so those rows are the base line only.
 
 from __future__ import annotations
 
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -589,10 +590,7 @@ def p10742(c: Cast) -> None:
     requires_text="needs a light blade",
 )
 def p10743(c: Cast) -> None:
-    """Nothing in the model holds concealment as a state between two
-    creatures. What concealment buys against that one creature is the -2 on
-    its attack rolls, so that is what the hold is written as.
-    """
+    """The target sees the rogue badly, and it is the target who saves."""
     victim, me = c.target, c.me
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
@@ -601,10 +599,7 @@ def p10743(c: Cast) -> None:
         c.half_damage(c.w(2), c.dex_mod)
         until = When.EONT
     if victim is not None:
-        c.penalty(
-            "attack", 2, on=victim, until=until,
-            when=lambda ctx: ctx.get("target") == me,
-        )
+        sees_badly(c, victim, until=until, whom=lambda who: who == me)
 
 
 @power(

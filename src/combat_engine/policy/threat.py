@@ -133,6 +133,7 @@ def _turns(world: Any, eid: int, one: Laid, table: dict[When, float]) -> float:
 ROUNDS_OF: dict[When, float] = {
     When.INSTANT: 0.0,
     When.EOT: 0.0,
+    When.EOYT: 0.0,
     When.EONT: 1.0,
     When.SONT: 1.0,
     When.EOTNT: 1.0,
@@ -146,7 +147,7 @@ ROUNDS_OF: dict[When, float] = {
 #: The same durations, counted in *party* turns, for an effect that helps us
 #: rather than hindering them. `EOT` is half a round: the allies who have not yet
 #: acted this round get the benefit and the ones who already have do not.
-ENABLE_ROUNDS: dict[When, float] = {**ROUNDS_OF, When.EOT: 0.5}
+ENABLE_ROUNDS: dict[When, float] = {**ROUNDS_OF, When.EOT: 0.5, When.EOYT: 0.5}
 
 
 #: How many rows make up "best case over three rounds".
@@ -240,7 +241,7 @@ def _passing(world: Any, eid: int) -> set[int]:
         return set()
     return {
         id(m) for eff in world.effects.of(eid)
-        if eff.when is When.EOT
+        if eff.when in (When.EOT, When.EOYT)
         or (eff.when in (When.SONT, When.SOTNT) and eff.clock == eid)
         for who, m in eff.mods if who == eid}
 

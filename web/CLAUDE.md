@@ -2,7 +2,7 @@
 
 The page. Vanilla JS as ES modules, no build step, no framework, one
 dependency. `app.js` (state, rendering), `card.js` (hover cards), `hero.js` (making a
-hero), `gear.js` (what a hero wears), `restart.js` (the restart bar, everywhere). The 3D table: `table.js`,
+hero), `gear.js` (what a hero wears), `restart.js` (the restart bar, everywhere), `feedback.js` (the feedback button, everywhere), `hands.js` (who plays whom), `skills.js` (who is best at what). The 3D table: `table.js`,
 `minis.js` (paper minis), `dice.js`, `counters.js` (conditions), `looks.js`, `props.js` (braziers, statues), `land.js` (rocks, brush, grass), `bar.js`
 (action bar, trays), `icons.js`, `stage.js` (swaps it in for the flat board).
 

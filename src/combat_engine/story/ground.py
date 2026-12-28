@@ -94,6 +94,10 @@ ANCHORABLE = 4
 #: half the document.
 GAP = 300
 
+#: Seconds for one look at a page. A search that takes this long is a miss: an import
+#: runs with nobody watching, and one page must not stop it.
+SLOW = 5.0
+
 #: The old flat whole-quote climb, kept behind a knob and **off**.
 #:
 #: It is what made a miss cost 18 seconds. Left here rather than deleted
@@ -154,6 +158,29 @@ def _segment(segment: str, internal: int) -> str:
     return f"(?:{_spaced(regex.escape(segment))}){{e<={budget}}}"
 
 
+def _in_order(segments: list[str], budget: int, page: str) -> tuple[int, int] | None:
+    """Where the segments stand one after another, no more than about `GAP` apart.
+
+    **Each is looked for by itself.** As one pattern with a gap in it, a quote of three
+    pieces that isn't on the page ran for more than twenty minutes: every place the
+    first could be was tried with every place for the rest.
+    """
+    import regex
+
+    first, *rest = (regex.compile(_segment(s, budget), regex.IGNORECASE | regex.BESTMATCH)
+                    for s in segments)
+    for hit in first.finditer(page, timeout=SLOW):
+        end = hit.end()
+        for one, said in zip(rest, segments[1:], strict=True):
+            near = one.search(page, end, end + GAP + 2 * len(said), timeout=SLOW)
+            if near is None:
+                break
+            end = near.end()
+        else:
+            return hit.start(), end
+    return None
+
+
 def ground(quote: str, page: str, *,
            floor: int = FLOOR, internal: int = INTERNAL,
            flat_cap: int = FLAT_CAP) -> tuple[str, int] | None:
@@ -193,15 +220,12 @@ def ground(quote: str, page: str, *,
     # 3. Anchored, segment by segment, climbing the internal budget.
     segments = [s.strip() for s in _ELLIPSIS.split(want) if s.strip()]
     for budget in range(1, internal + 1):
-        pattern = rf"(?s).{{0,{GAP}}}?".join(
-            _segment(s, budget) for s in segments)
         try:
-            hit = regex.search(pattern, page,
-                               regex.IGNORECASE | regex.BESTMATCH)
-        except regex.error:
+            at = _in_order(segments, budget, page)
+        except (regex.error, TimeoutError):
             break
-        if hit:
-            return hit.group(0), budget
+        if at:
+            return page[at[0]:at[1]], budget
 
     # 4. The flat climb, off by default. See `FLAT_CAP`.
     for budget in range(1, flat_cap + 1):

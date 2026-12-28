@@ -8,15 +8,17 @@ different answers, and there is a whole hero to show from the first click.
 
 from __future__ import annotations
 
+import dis
 import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import replace
 from functools import cache
+from itertools import pairwise
 from typing import Any
 
 from combat_engine import chargen
-from combat_engine.chargen import languages, themes
+from combat_engine.chargen import choices, languages, themes
 from combat_engine.chargen.languages import SPOKEN
 from combat_engine.db import game, localisation
 from combat_engine.engine.components import Gear, Health, Skills
@@ -28,9 +30,10 @@ from combat_engine.ratings import UNRATED, rating
 from combat_engine.story import Party, Sheet, fielded, maker
 from combat_engine.story import save as saves
 
-from . import dto, hero_gear, hero_names
+from . import dto, hero_gear, hero_names, starting
 from . import looks as looks_mode
 from .mini import HEAD_OF, mini
+from .skilled import Skilled, beside
 from .wire import Wire, names_enabled
 
 #: The steps in the order a player takes them, with the questions each one holds.
@@ -39,8 +42,9 @@ STEPS = (
     ("build", "Build", ("chassis", "build", "fork")),
     ("race", "Ancestry", ("race", "boost", "trait")),
     ("background", "Background", ("background", "knack")),
+    ("god", "God", ("god",)),
     ("theme", "Theme", ("theme",)),
-    ("ability", "Ability scores", ("ability",)),
+    ("ability", "Ability scores", ("way", "ability", "buy")),
     ("skill", "Skills", ("skill",)),
     ("arms", "Weapons", ("arms",)),
     ("power", "Powers", ("borrow", "known", "power")),
@@ -53,7 +57,8 @@ STEPS = (
 NEEDS_FEAT = "Requires feat"
 #: A hero trained with this many weapons or fewer sees all of those first.
 FEW = 12
-BROWSED = ("race", "background", "theme", "fork", "power", "known", "borrow", "feat")
+BROWSED = ("class", "race", "background", "god", "theme", "fork", "power", "known", "borrow",
+           "feat")
 
 #: Which jobs a group wants filled first.
 ROLES = ("defender", "leader", "striker", "controller")
@@ -116,6 +121,16 @@ def ordinary_kind(cls: str) -> str:
     if chargen.ORIGINAL in kinds and picks(chargen.ORIGINAL):
         return chargen.ORIGINAL
     return max(kinds, key=picks)
+
+
+#: How many gods to offer beside a feat that needs one of them.
+FEW_GODS = 4
+
+
+def _kindest(gods: tuple[str, ...]) -> list[str]:
+    """A few of these gods: those that aren't evil first, then in the book's order."""
+    return sorted(gods, key=lambda g: (
+        "evil" in chargen.alignment_of(g), int(g.rpartition("_")[2])))[:FEW_GODS]
 
 
 def _group(name: str) -> tuple[Party, list[saves.Persona]]:
@@ -195,6 +210,8 @@ class _Asked:
         refs = [o.ref for o in q.options]
         if refs[q.default] == maker.NONE:
             return q.default
+        if q.key == "god" and maker.NONE in refs:
+            return refs.index(maker.NONE)
         if q.key == "chassis":
             return refs.index(ordinary_kind(self.of))
         if q.key == "build":
@@ -374,6 +391,10 @@ def _does(ref: str, text: str) -> str:
     return " ".join(parts)
 
 
+#: A feat whose own words say that you get a power, and nothing else.
+_ONLY = re.compile(r"You (?:can (?:use|invoke)|gain|have)\b[^.]*\.", re.I)
+
+
 #: What a trait that borrows a power gives, in our words.
 _BORROWED = {"rt:r7-t4": "One more power you can use every turn, from your own class.",
              "rt:r6-t3": "A power from another class, once each fight."}
@@ -444,10 +465,51 @@ def _comes_with(item: str) -> list[str]:
     return [f"{item}p{n}" for n in range(1, 6)]
 
 
-def _usage(ref: str) -> str:
-    """How often, for a power. A theme's feature is always there."""
+#: `f3247` hands over three of these, picked when a fight starts.
+_WILD = "wild talent"
+
+#: A feature, a trait or a feat, and not the card of a power one of them hands over.
+_ALWAYS = re.compile(r"cf:[\w-]+?-f\d+(?:s\d+)?|rt:r\d+-t\d+|f\d+|x7_\w+")
+
+
+@cache
+def _cards() -> dict[str, tuple[str, ...]]:
+    """A feat and the cards printed under it: `f943` and `f943b`."""
+    found: dict[str, list[str]] = {}
+    for ref in REGISTRY:
+        if own := re.fullmatch(r"(f\d+)[b-z]\w*", ref):
+            found.setdefault(own[1], []).append(ref)
+    return {feat: tuple(sorted(own)) for feat, own in found.items()}
+
+
+def _hands_over(ref: str) -> Iterable[str]:
+    """The rows this one gives by name. Read off its own code, the only place that says
+    which of the powers a card mentions it gives, and which it changes or takes."""
     row = get(ref)
-    if row is None or (ref.startswith("x7_") and row.action is ActionType.NONE):
+    steps = list(dis.get_instructions(row.body)) if row is not None else []
+    each: tuple[str, ...] = ()
+    for step, after in pairwise(steps):
+        if after.opname == "GET_ITER":
+            # `for ref in ("p1", "p2"):`, and the name of the loop is what is given.
+            each = step.argval if isinstance(step.argval, tuple) else ()
+        elif step.argval == "grant_row":
+            named = after.argval if after.opname == "LOAD_CONST" else None
+            yield from (r for r in ([named] if named else each) if r in REGISTRY)
+
+
+@cache
+def feat_powers(feat: str) -> tuple[str, ...]:
+    """What a feat gives, without what it leaves the player to pick: that is asked. #2346."""
+    if feat == "f3247":
+        return tuple(sorted(r for r, row in REGISTRY.items() if row.cls == _WILD))
+    own = _cards().get(feat, ())
+    return tuple(dict.fromkeys([*own, *(p for r in (feat, *own) for p in _hands_over(r))]))
+
+
+def _usage(ref: str) -> str:
+    """How often, for a power. A feature or a feat is always there."""
+    row = get(ref)
+    if row is None or (row.action is ActionType.NONE and _ALWAYS.fullmatch(ref)):
         return ""
     return str(row.usage)
 
@@ -488,6 +550,8 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     more: dict[str, Any] = {}
     if q.key == "theme":
         return _theme(ref, wire, sheet)
+    if q.key == "god":
+        return _god(ref, wire, cls)
     if q.key in ("out", "in") and ref == maker.NONE:
         return dto.HeroOptionDTO(ref=ref, label="Keep what you have")
     if q.key in ("out", "in"):
@@ -511,14 +575,20 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     elif q.key == "class":
         role = chargen.CLASSES[ref].role
         label, facts, face = _title(ref), f"{role.capitalize()}. {JOBS[role]}", _class_mini(ref)
+        more["powers"] = _powers(starting.of_class(ref), wire)
+        if any(starting.of_kind(ref, kind) for kind in starting.kinds(ref)):
+            more["brief"] = facts
+            facts += " Each kind of it starts with powers of its own. You pick the kind next."
     elif q.key == "chassis":
         label = _title(wire.build(cls, ref)) if wire.show_names else ref
+        more["powers"] = _powers(starting.of_kind(cls, ref), wire)
     elif q.key == "build":
         leg = chargen.build_of(cls, ref)
         label = _title(wire.build(cls, ref)) if wire.show_names else ref
         facts = (f"Fights with {ABILITIES[leg.primary.value]}, "
                  f"then {ABILITIES[leg.secondary.value]}.")
         text = _printed(f"cf:{cls}-{ref}")
+        more["powers"] = _powers(starting.of_build(cls, ref, sheet.chassis), wire)
     elif q.key == "race":
         label, (facts, text) = wire.power(ref), _race(ref)
         line = chargen.RACES[ref]
@@ -529,6 +599,11 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         more["heading"], more["both"] = _raised(line, leg), raises(line, leg) == 0
         # The class's own gear, on somebody of this ancestry.
         face = _class_mini(cls).model_copy(update={"head": HEAD_OF.get(ref, "human")})
+    elif q.key == "way":
+        label = ("Use these six numbers" if ref == maker.DEALT
+                 else f"Buy your own with {chargen.BUY_POINTS} points")
+    elif q.key == "buy":
+        label = ref
     elif q.key in ("ability", "boost"):
         label = ABILITIES[ref]
     elif q.key == "rise":
@@ -597,6 +672,10 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         label, text, suits = wire.power(ref), _printed(ref), ref in q.suits
         facts = hero_gear.teaches(ref)
         more["brief"] = facts or text.partition("Benefit")[2].lstrip(" :\n") or text
+        gives = feat_powers(ref)
+        more["powers"] = _powers(gives, wire)
+        if len(gives) == 1 and _ONLY.fullmatch(more["brief"].strip()):
+            more["brief"] = _does(gives[0], more["powers"][0].text) or more["brief"]
         more["leads"] = hero_gear.leads(ref, locked, fixer)
         on = hero_gear.after(ref, sheet.feats)
         more["follows"] = wire.power(on) if on else ""
@@ -689,6 +768,37 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
                   "so it is up to you." if unseen else "")
 
 
+def _domains(ref: str) -> str:
+    said = sorted(_title(word) for word in chargen.domains_of(ref))
+    return ", ".join(said) or "No domains listed"
+
+
+def _god(ref: str, wire: Wire, cls: str) -> dto.HeroOptionDTO:
+    """A god: what they stand for, and what they are the god of. #2345."""
+    if ref == maker.NONE:
+        return dto.HeroOptionDTO(ref=ref, label="No god", facts=(
+            f"A {cls} does not need one. Some feats do."))
+    way = chargen.alignment_of(ref)
+    facts = f"{_title(way)}. {_domains(ref)}."
+    # A paladin's and an invoker's page ask for the same alignment as the god's.
+    same = cls in ("paladin", "invoker")
+    return dto.HeroOptionDTO(
+        ref=ref, label=wire.power(ref), facts=facts, brief=facts, text=_printed(ref).lstrip(" ,"),
+        shelf="Evil" if "evil" in way else _title(way),
+        unchecked=f"{_title(hero_gear.a(cls))} is as their god is, so your hero would be {way}."
+        if same and way else "")
+
+
+def _needs_god(ref: str, gods: tuple[str, ...], wire: Wire) -> str:
+    """What a feat shut for want of a god asks for."""
+    asked = choices._asks_a_god(hero_gear.feat_gates()[ref])
+    words = [wire.power(r) for key, r in asked if key == "deity"]
+    of = [w for key, w in asked if key == "deity_domain"]
+    if of:
+        words.append(f"a god of the {_either(of)} domain")
+    return f"Needs to follow {_either(words)}."
+
+
 def _wants(ref: str) -> str:
     """What the page itself asks for, or `""` with names off or none on this machine."""
     row = localisation().get(ref) if names_enabled() else None
@@ -700,6 +810,35 @@ def _either(words: list[str]) -> str:
 
 
 # ---------------------------------------------------------------- the hero
+
+
+def _buying(sheet: Sheet, chosen: bool) -> dto.HeroBuyDTO:
+    """The six scores being bought, and what each could do next. #2347."""
+    has = {a: sheet.scores[a.value] for a in Ability}
+    left = chargen.BUY_POINTS - chargen.points_spent(has.values())
+    who = sheet.character if chosen else replace(sheet, race=chargen.NO_RACE).character
+    total = chargen.scores_at(who, who.line, who.chosen)
+    dealt = chargen.scores_for(who.line, who.chosen)
+    weak = min(Ability, key=lambda a: dealt[a])
+    out = []
+    for a, value in has.items():
+        most, least = max(chargen.SCORE_COST), min(chargen.SCORE_COST)
+        cost = chargen.SCORE_COST[value + 1] - chargen.SCORE_COST[value] if value < most else 0
+        lower = [v - (b is a) for b, v in has.items()]
+        out.append(dto.HeroScoreDTO(
+            slot=f"buy:{a.value}:0", label=ABILITIES[a.value], value=value,
+            total=total[a], modifier=(total[a] - 10) // 2, cost=cost,
+            no_up=f"{most} is the most you can buy." if value == most else
+            f"That costs {cost}, and you have {left} left." if cost > left else "",
+            no_down=f"{least} is the least." if value == least else
+            "" if chargen.can_buy(lower) else "Only one score can be under 10."))
+    return dto.HeroBuyDTO(
+        points=chargen.BUY_POINTS, left=left, scores=out,
+        fresh={f"buy:{a.value}:0": str(8 if a is weak else 10) for a in Ability})
+
+
+def _points(many: int) -> str:
+    return f"{many} point{'' if many == 1 else 's'}"
 
 
 def _hero(sheet: Sheet, wire: Wire) -> tuple[dto.HeroSheetDTO, Gear]:
@@ -809,7 +948,7 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Quest
             title = "Skills you are trained in"
         out.append(dto.HeroGroupDTO(
             title=title, note=note, slots=[slot], browse=q.key in BROWSED,
-            ranked=q.key != "theme",
+            ranked=q.key not in ("theme", "god"),
             # A trait nobody picked is drawn later, so nothing here stands for it.
             suggested=[] if q.key in ("trait", "borrow")
             else list(q.usual) or [slot.suggested]))
@@ -906,6 +1045,8 @@ def _note(key: str, party: Party, sheet: Sheet, hero: dto.HeroSheetDTO, empty: b
         return suggested_class(party)[1]
     if key == "background":
         return "What your hero did before. It adds 2 to one skill."
+    if key == "god":
+        return "Some feats ask for a certain god, or for one of a certain domain."
     if key == "theme":
         return "A calling on top of your class. You can go without."
     if key == "ability":
@@ -969,7 +1110,11 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     # Only what is picked or given: a suggestion is not a training yet.
     unpicked = {q.options[took].ref for slot, q, took, _ in asked.slots
                 if q.key == "skill" and slot not in settled}
-    hero.skills = [_title(s) for s in sorted(sheet.skills) if s not in unpicked]
+    trained_in = [s for s in sheet.skills if s not in unpicked]
+    hero.skills = [_title(s) for s in sorted(trained_in)]
+    skills = beside(party, taken, replace(
+        sheet, skills=trained_in, race=sheet.race if chosen else chargen.NO_RACE)) if any(
+            not s.down for s in party.sheets) else []
     hero.unpicked = len(unpicked)
     if chosen:
         # A feat or theme only suggested gives nothing yet.
@@ -981,6 +1126,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         spoken += [settled[slot] for slot in asks if slot in settled]
         hero.speaks = [_tongue(word, wire) for word in dict.fromkeys(spoken)]
         hero.unspoken = sum(slot not in settled for slot in asks)
+    hero.god = wire.power(sheet.worships) if "god:0" in settled and sheet.worships else ""
     trained = {s.lower() for s in sheet.skills}
 
     questions = {slot: q for slot, q, _, _ in asked.slots}
@@ -1002,7 +1148,14 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
                 _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet,
                         fixer, locked).model_copy(update={
                             "closed": True, "why": "You have no power to trade for this."})
-                for ref in q.refused],
+                for ref in q.refused] + [
+                _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet,
+                        fixer, locked).model_copy(update={
+                            "closed": True, "why": _needs_god(ref, gods, wire),
+                            "fixes": [dto.HeroFixDTO(
+                                label=f"Follow {wire.power(god)}",
+                                answers={"god:0": god}) for god in _kindest(gods)]})
+                for ref, gods in q.godless.items()],
         ))
     _feat_arms(made, fixer, sheet, gear, wire, questions, settled)
     own = _of_theme(made, questions)
@@ -1026,6 +1179,10 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             for kind, more in own.items():
                 steps[-1].groups += _groups(kind, more, questions, wire)
 
+    buying = None
+    if picked.get("way:0") == maker.BOUGHT:
+        buying = _buying(sheet, chosen)
+        next(s for s in steps if s.key == "ability").buying = buying
     standing = settled
     odd = next((o.why for s in made.get("theme", ()) for o in s.options
                 if o.ref == sheet.theme and o.why), "")
@@ -1038,10 +1195,14 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         for slot, ref in picked.items()
         if slot.startswith("power:") and ref != maker.NONE and ref not in sheet.powers
     ]
+    if buying and buying.left:
+        warnings.append(f"You have {_points(buying.left)} left to spend on ability scores.")
     return dto.HeroDraftDTO(
         steps=steps, hero=hero, level=level,
         names=hero_names.names_for(sheet.race if chosen else "", set(taken), seed),
-        answers=standing, warnings=warnings,
+        answers=standing, warnings=warnings, skills=skills,
+        lacks=Skilled(replace(party, sheets=[*party.sheets, *(
+            [sheet] if "class:0" in settled else [])]), []).lacks() if skills else [],
         undone=[_said(slot, ref, wire) for slot, ref in answers.items()
                 if slot not in standing],
     )
@@ -1067,12 +1228,26 @@ def grown(sheet: Sheet, seed: int, answers: dict[str, str]) -> tuple[Sheet, _Ask
     return after, asked
 
 
-def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> dto.HeroDraftDTO:
-    """What a new level gives this hero, and what is left to the player. #1951."""
+def _sure_of(after: Sheet, open_: dict[str, str], questions: dict[str, maker.Question]) -> Sheet:
+    """Without the skills and feats that are only suggested so far."""
+    unsure = {key: {ref for slot, ref in open_.items() if questions[slot].key == key}
+              for key in ("skill", "feat")}
+    return replace(after, skills=[s for s in after.skills if s not in unsure["skill"]],
+                   feats=[f for f in after.feats if f not in unsure["feat"]])
+
+
+def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str],
+                party: Party | None = None, names: tuple[str, ...] = (),
+                place: int = 0) -> dto.HeroDraftDTO:
+    """What a new level gives this hero, and what is left to the player. #1951.
+
+    `party` is who they are in, at `place`, for the list of skills. #2403.
+    """
     after, asked = grown(sheet, seed, answers)
     wire = Wire(show_names=names_enabled())
     was, (hero, gear) = _hero(sheet, wire)[0], _hero(after, wire)
     hero.title = f"{name}, level {after.level}"
+    hero.god = wire.power(sheet.worships) if sheet.worships else ""
     standing = asked.standing
     questions = {slot: q for slot, q, _, _ in asked.slots}
     picked = {slot: q.options[took].ref for slot, q, took, _ in asked.slots}
@@ -1097,6 +1272,11 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
     for slot, q, took, first in asked.slots:
         options = [_option(q, o, sheet.cls, wire, trained, sheet, fixer, locked)
                    for o in q.options]
+        options += [
+            _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet, fixer,
+                    locked).model_copy(update={"closed": True,
+                                               "why": _needs_god(ref, gods, wire)})
+            for ref, gods in q.godless.items()]
         if q.key in ("out", "in"):
             for option in options:
                 option.fixes = []
@@ -1144,6 +1324,9 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
     return dto.HeroDraftDTO(
         steps=steps, hero=hero, level=after.level, rising=True, before=was.numbers,
         gains=gains, answers=standing, warnings=warnings,
+        skills=beside(replace(party, sheets=[
+            *party.sheets[:place], sheet, *party.sheets[place + 1:]]), names,
+            _sure_of(after, open_, questions), place) if party else [],
         undone=[_said(slot, ref, wire) for slot, ref in answers.items()
                 if slot not in standing])
 
@@ -1153,8 +1336,14 @@ def _said(slot: str, ref: str, wire: Wire) -> str:
     key = slot.split(":", 1)[0]
     if key == "fork":
         return _fork(ref, wire)[0]
+    if key == "buy":
+        return f"{ABILITIES[slot.split(':')[1]]} {ref}"
+    if key == "way":
+        return "buying your scores" if ref == maker.BOUGHT else "the six numbers"
+    if key == "god" and ref == maker.NONE:
+        return "No god"
     if key in ("power", "known", "ready", "feat", "race", "trait", "borrow", "background",
-               "theme") or (key in ("out", "in", "opens") and get(ref) is not None):
+               "god", "theme") or (key in ("out", "in", "opens") and get(ref) is not None):
         return _trait_name(ref) or wire.power(ref)
     if key == "item" or ref in chargen.SUPERIOR:
         return wire.item(ref)

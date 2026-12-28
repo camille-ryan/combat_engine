@@ -1455,7 +1455,7 @@ def i2614p1(c: Cast) -> None:
 
     **`PowerUsed` is the wrong window for it, and looks like the right
     one.** `add_target` appends to whatever `dsl.running_below` finds,
-    and `dsl.use` calls `cast.used()` *above* `_RUNNING.append(cast)` --
+    and `dsl.use` calls `cast.used()` *above* `world.running.append(cast)` --
     so during the announcement the row is not on the stack and there is
     nothing to append to. `PowerUsed.targets` is a `list(...)` copy, so
     reaching for it instead changes nothing either. The same reasoning
@@ -1644,7 +1644,7 @@ def i2780p1(c: Cast) -> None:
         ):
             c.heal("1d6", on=ev.target)
 
-    c.watch(Healed, extra, until=When.EOT)
+    c.watch(Healed, extra, until=When.EOYT)
 
 
 @power(
@@ -3261,7 +3261,7 @@ def i1960p1(c: Cast) -> None:
         (
             eff
             for eff in c.world.effects.clocked_on(c.me)
-            if eff.when is When.EOT and eff.source == c.me
+            if eff.when in (When.EOT, When.EOYT) and eff.source == c.me
         ),
         key=lambda eff: eff.id,
     )

@@ -24,8 +24,8 @@ class ZoneDTO(BaseModel):
     owner: str | None
     squares: list[Square]
     label: str
-    #: What it does to whoever is in it, in words. `""` when nothing says.
-    does: str = ""
+    #: What it does to whoever is in it, a game term to a line. #2326.
+    does: list[str] = Field(default_factory=list)
     #: "water", "hole" or a sort of damage, for its colour. "task" is a place where
     #: there is something to do. `""` is any colour.
     made_of: str = ""
@@ -51,7 +51,8 @@ class ThingDTO(BaseModel):
     """
 
     id: str
-    #: `trap`, `scenery` or `conjuration`.
+    #: `trap`, `scenery` or `conjuration`, or `gate` for bars nobody can attack: any other
+    #: gate has hit points, and comes as an actor.
     kind: str
     squares: list[Square]
     label: str
@@ -61,7 +62,7 @@ class ThingDTO(BaseModel):
     #: the flag never clears and a landmark is worth seeing.
     sprung: bool = False
     #: What sets a trap off and what it does, or whether scenery is in the way.
-    does: str = ""
+    does: list[str] = Field(default_factory=list)
     #: Trap only: the squares it is not safe to stand on. #2075.
     covers: list[Square] = Field(default_factory=list)
 
@@ -75,7 +76,15 @@ class DoorDTO(BaseModel):
     stuck: bool = False
     barred: bool = False
     #: How it stands and what can be done about it, for its card.
-    does: str = ""
+    does: list[str] = Field(default_factory=list)
+
+
+class GroundDTO(BaseModel):
+    """Squares of the room itself that do something, for their card. #2326."""
+
+    label: str
+    does: list[str]
+    squares: list[Square]
 
 
 class FloorDTO(BaseModel):
@@ -93,6 +102,8 @@ class BoardDTO(BaseModel):
     doors: list[DoorDTO] = Field(default_factory=list)
     #: What is underfoot on a scene's own map, square by square. Only for the picture. #2297.
     floors: list[FloorDTO] = Field(default_factory=list)
+    #: What a wall, rough ground or shadow does, where nothing else lies on it. #2326.
+    ground: list[GroundDTO] = Field(default_factory=list)
     difficult: list[Square]
     obscuring: list[Square] = Field(default_factory=list)
     zones: list[ZoneDTO]
@@ -162,6 +173,12 @@ class PowerDTO(BaseModel):
     #: What the action bar sorts by: a plain weapon swing, or a power out of an item.
     basic: bool = False
     item: bool = False
+    #: Another power gives it for as long as that one lasts. #2387.
+    given: bool = False
+    #: It has a Requirement that the hero's own turn can meet, #2378, and `unready` while
+    #: that isn't met.
+    own_doing: bool = False
+    unready: bool = False
     #: True when it is stuck on more than where anybody stands: other gear, or its trigger.
     waits: bool = False
     squares: list[Square] = Field(default_factory=list)
@@ -178,6 +195,8 @@ class PowerDTO(BaseModel):
     shows: list[Square] = Field(default_factory=list)
     footprints: dict[str, list[Square]] = Field(default_factory=dict)
     aimed: list[int] = Field(default_factory=list)
+    #: True when it is made up close or from afar, whichever its user likes. #2338.
+    two_ways: bool = False
     option_index: int | None = None
     option_indices: list[int] = Field(default_factory=list)
     option_label: str | None = None
@@ -211,6 +230,11 @@ class MiniDTO(BaseModel):
     #: The damage type of what a monster does from afar: `fire`, or `plain` for one with
     #: no type. Empty for one that does nothing from afar.
     throws: str = ""
+    #: What a power has made of its skin for now: `ice`, `bark`. Empty is its own.
+    coat: str = ""
+    #: The animals its player may choose between, for a hero who can turn into one the card
+    #: leaves open. The shape is `beast` while they are it. #2331.
+    beasts: list[str] = Field(default_factory=list)
 
 
 class ActorDTO(BaseModel):
@@ -221,7 +245,7 @@ class ActorDTO(BaseModel):
     #: What a hero the player named is: their class. Empty where `label` says it.
     calling: str = ""
     #: A gate or bars: whom it holds back, and how to be rid of it. Empty for a creature.
-    does: str = ""
+    does: list[str] = Field(default_factory=list)
     side: str
     square: Square
     squares: list[Square]
@@ -299,6 +323,10 @@ class OptionDTO(BaseModel):
     origin: Square | None = None
     #: The weapon it is shot or thrown with, where the hero holds two that could.
     weapon: str = ""
+    #: How an attack on somebody is made: `melee`, `throw`, `shoot`, or `ranged` for one
+    #: with no weapon. `doing` is the same in words: "throw the dagger". #2338.
+    way: str = ""
+    doing: str = ""
     affected: list[Square] = Field(default_factory=list)
     path: list[Square] = Field(default_factory=list)
     forecast: ForecastDTO | None = None
@@ -405,6 +433,22 @@ class RunDTO(BaseModel):
     left: bool = False
 
 
+class HandDTO(BaseModel):
+    id: str
+    name: str
+    #: The player plays them, and not the computer.
+    plays: bool
+    #: Here for this fight, and none of the party.
+    ally: bool = False
+
+
+class HandsDTO(BaseModel):
+    """Who plays whom in a story's fight. #2399."""
+
+    who: str
+    each: list[HandDTO]
+
+
 class EncounterStateDTO(BaseModel):
     id: str
     round: int
@@ -423,6 +467,7 @@ class EncounterStateDTO(BaseModel):
     movement: MovementDTO | None = None
     pending: PendingDTO | None = None
     run: RunDTO | None = None
+    hands: HandsDTO | None = None
     seq: int = 0
     #: How much a level is worth in this fight. Not in the first attempt's
     #: contract; the page ignores what it does not know, and it belongs on
@@ -729,11 +774,38 @@ class HeroLinkDTO(BaseModel):
     step: str
 
 
+class HeroScoreDTO(BaseModel):
+    """One ability score being bought. #2347."""
+
+    slot: str
+    label: str
+    value: int
+    #: What it comes to on the sheet, with the ancestry in, and what that adds to a roll.
+    total: int
+    modifier: int
+    #: What one more costs. 0 at the top.
+    cost: int = 0
+    #: Why it cannot go up, or down. Empty where it can.
+    no_up: str = ""
+    no_down: str = ""
+
+
+class HeroBuyDTO(BaseModel):
+    """Buying ability scores: the points, and the six."""
+
+    points: int
+    left: int
+    scores: list[HeroScoreDTO] = Field(default_factory=list)
+    #: The answers that hand every point back.
+    fresh: dict[str, str] = Field(default_factory=dict)
+
+
 class HeroStepDTO(BaseModel):
     key: str
     title: str
     note: str = ""
     link: HeroLinkDTO | None = None
+    buying: HeroBuyDTO | None = None
     groups: list[HeroGroupDTO] = Field(default_factory=list)
 
 
@@ -752,6 +824,8 @@ class HeroSheetDTO(BaseModel):
     #: Every language for certain. `unspoken` more are the player's to choose. #2176.
     speaks: list[str] = Field(default_factory=list)
     unspoken: int = 0
+    #: The god they follow, once it is picked. #2345.
+    god: str = ""
     holds: str = ""
     belt: str = ""
 
@@ -778,6 +852,11 @@ class HeroDraftDTO(BaseModel):
     gains: list[GainDTO] = Field(default_factory=list)
     #: Picks an earlier answer made impossible, as the page should say them.
     undone: list[str] = Field(default_factory=list)
+    #: Every skill, this hero's number beside the best of the party they join, as
+    #: `skilled.beside` tells it. Empty with no party. #2403.
+    skills: list[dict[str, Any]] = Field(default_factory=list)
+    #: What the party still has nobody for, with this hero in it once the class is picked.
+    lacks: list[str] = Field(default_factory=list)
     #: What the player should know before saving: a picked power that will not work.
     warnings: list[str] = Field(default_factory=list)
     #: Names that would suit, for a player who wants one.

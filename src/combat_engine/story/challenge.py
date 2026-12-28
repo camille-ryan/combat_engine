@@ -349,6 +349,8 @@ class Running:
     rerolls: int = 0
     #: The player stopped talking and drew a weapon. #2237.
     attacked: bool = False
+    #: Skills the page does not list that somebody was let try, by slot. #2365.
+    unlisted: set[tuple[int, str]] = field(default_factory=set)
 
     @property
     def over(self) -> bool:
@@ -441,6 +443,11 @@ def _capped(run: Running, skill: str) -> bool:
         and run.won_with.get(skill, 0) >= cap + run.cap_bonus.get(skill, 0))
 
 
+def no_way_left(run: Running) -> bool:
+    """Has every skill that counts given all it can? Then nobody can win it."""
+    return all(_capped(run, s) for s in (*run.scene.primary, *run.opened))
+
+
 def faced(run: Running, skill: str) -> tuple[str, int]:
     """The band and the number a check with `skill` rolls against now.
 
@@ -464,9 +471,18 @@ def faced(run: Running, skill: str) -> tuple[str, int]:
     return band, dc_for(run.level, band)
 
 
+def listed(run: Running, skill: str) -> bool:
+    """Is this one of the challenge's own skills, by now?"""
+    return (skill in run.scene.primary or skill in run.opened
+            or skill in run.scene.secondary)
+
+
 def attempt(run: Running, table: Table, slot: int, skill: str,
-            helpers: Collection[int] = ()) -> Attempt:
+            helpers: Collection[int] = (), *, allow: bool = False) -> Attempt:
     """One character tries one skill. Rolls only if the attempt can count.
+
+    With `allow`, a skill the page does not list counts too, by the book: against the
+    hard number, and once for each hero. Nobody but a player is let. #2365.
 
     **An attempt that cannot count does not roll.** A refused skill returning a
     rolled d20 would spend a draw from the scene's stream and move every roll
@@ -489,7 +505,10 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
 
     if run.over:
         return refuse("over")
-    if not (is_primary or is_secondary):
+    own_idea = allow and not (is_primary or is_secondary)
+    if own_idea and (slot, skill) in run.unlisted:
+        return refuse("tried once already")
+    if not (is_primary or is_secondary or own_idea):
         return refuse("not a listed skill")
     if is_secondary and skill in run.spent and not run.scene.trying(skill).rises:
         return refuse("secondary already used")
@@ -505,7 +524,8 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
     if is_primary and _capped(run, skill):
         return refuse("skill capped")
 
-    band, target = faced(run, skill)
+    band, target = (("hard", dc_for(run.level, "hard")) if own_idea
+                    else faced(run, skill))
     carried = run.pending_bonus if is_primary else 0
     helped = tuple(
         (i, table.check(i, skill, _aid_odds(table, i, skill)[1]).success)
@@ -548,6 +568,11 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
             run.won_with[skill] = run.won_with.get(skill, 0) + 1
         else:
             run.failures += 1
+    elif own_idea:
+        run.unlisted.add((slot, skill))
+        counted = "success" if success else "failure"
+        run.successes += success
+        run.failures += not success
     elif success:
         # **A secondary assists and never scores.** The `success` reading
         # was retired on Camille's call -- see `module.SECONDARY_GRANTS`
@@ -746,6 +771,63 @@ def leading(run: Running, table: Table,
     if helping and (best is None or max(helping)[0] > best[0]):
         best = max(helping)
     return (-best[1], best[3]) if best else (-1, "")
+
+
+def shut(run: Running, skill: str) -> bool:
+    """Can a check with `skill` give nothing more?"""
+    if skill in run.scene.primary or skill in run.opened:
+        return _capped(run, skill)
+    return skill in run.spent and not run.scene.trying(skill).rises
+
+
+def way(run: Running, table: Table, slot: int, led: str = "",
+        among: Collection[int] = ()) -> str:
+    """Which skill a companion tries when the talk turns to them, or `""`. #2363.
+
+    Only what still counts and comes off at least as often as not: a miss costs the
+    party. Whoever is best at it of `among`, the companions, tries it at any odds, or a
+    hard one would never be tried. First what nobody has tried, so that they spread
+    out; then `led`, the way the player took up last. With nothing worth a roll they
+    talk, and help.
+    """
+    if run.over or table.party.sheets[slot].down:
+        return ""
+    tried = {a.skill for a in run.attempts if a.rolled}
+    good = []
+    for n, (skill, band) in enumerate(_options(run, table, slot) or ()):
+        main = skill in run.scene.primary or skill in run.opened
+        edge = table.modifier(slot, skill) - target_of(run, skill, band)
+        best = main and table.modifier(slot, skill) >= max(
+            (table.modifier(i, skill) for i in among
+             if not table.party.sheets[i].down), default=99)
+        if best or edge >= (-10 if main else max(-10, _safe_enough(run, skill))):
+            good.append((skill not in tried, skill == led, main, edge, -n, skill))
+    return max(good, default=("",))[-1]
+
+
+def hints(run: Running, table: Table, most: int = 3) -> list[tuple[str, str, list[int]]]:
+    """Ways that still count, best first: `(skill, what it is, who is good at it)`. #2363.
+
+    Only what the page lists, in the page's terms, and never one that is used up. Good
+    at it is even odds or better; with nobody that good it is whoever is best. One that
+    only helps comes after those that count.
+    """
+    found = []
+    for n, tried in enumerate(run.scene.tries):
+        skill = tried.skill
+        if shut(run, skill) or run.scene.group_of(skill):
+            continue
+        band = band_of(run, skill)
+        odds = {i: table.modifier(i, skill) - target_of(run, skill, band)
+                for i in range(len(table.eids)) if not table.party.sheets[i].down}
+        if not odds:
+            continue
+        top = max(odds.values())
+        good = sorted((i for i, x in odds.items() if x >= min(top, -10)),
+                      key=lambda i: (-odds[i], i))
+        main = skill in run.scene.primary or skill in run.opened
+        found.append((not main, -top, n, (skill, tried.what, good[:2])))
+    return [x[-1] for x in sorted(found, key=lambda x: x[:3])[:most]]
 
 
 def _safe_enough(run: Running, skill: str) -> int:
@@ -1010,10 +1092,19 @@ def play(
     """
     run = open_challenge(scene, party_level=party_level,
                          record=record, behind=behind, extra=extra)
-    picker = choose or leading
     after(run)
+    return play_out(run, table, choose=choose, limit=limit, after=after)
+
+
+def play_out(
+    run: Running, table: Table, *, choose: Chooser | None = None, limit: int = 40,
+    after: Callable[[Running], None] = lambda _run: None,
+) -> Running:
+    """Go on with a challenge from where it stands until its tally ends it."""
+    picker = choose or leading
+    scene = run.scene
     for _ in range(limit):
-        if run.over:
+        if run.over or no_way_left(run):
             break
         pick = Pick(*picker(run, table))
         if pick.skill == ATTACK and scene.attack:
@@ -1027,7 +1118,8 @@ def play(
 
 
 def resolve(run: Running, table: Table, slot: int, skill: str,
-            busy: Collection[int] = (), asked: Collection[int] = ()) -> Attempt:
+            busy: Collection[int] = (), asked: Collection[int] = (),
+            *, allow: bool = False) -> Attempt:
     """Score one named skill, routing a group check to the group door.
 
     **The router, so there is one of it.** `play` did this inline and
@@ -1046,4 +1138,4 @@ def resolve(run: Running, table: Table, slot: int, skill: str,
     if run.scene.group_of(skill):
         return group_attempt(run, table, skill)
     return attempt(run, table, slot, skill,
-                   helpers_for(run, table, slot, skill, busy, asked))
+                   helpers_for(run, table, slot, skill, busy, asked), allow=allow)

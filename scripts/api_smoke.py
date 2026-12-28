@@ -43,6 +43,8 @@ ROOT = Path(__file__).resolve().parents[1]
 #: The stories played here, away from the ones somebody is playing.
 STORIES = tempfile.mkdtemp(prefix="smoke-stories-")
 atexit.register(shutil.rmtree, STORIES, ignore_errors=True)
+#: What the feedback button keeps here, away from what a player said. #2348.
+NOTES = STORIES + "/notes"
 
 
 def _printed_feature_names() -> set[str]:
@@ -86,7 +88,8 @@ class Server:
         self.proc: subprocess.Popen | None = None
 
     def __enter__(self) -> Server:
-        env = {**os.environ, "CE_NAMES": "on" if self.names else "off", "CE_OPEN": STORIES}
+        env = {**os.environ, "CE_NAMES": "on" if self.names else "off",
+               "CE_OPEN": STORIES, "CE_FEEDBACK": NOTES}
         self.proc = subprocess.Popen(
             [
                 "uv", "run", "uvicorn", "combat_engine.api.app:app",
@@ -1424,9 +1427,9 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     got = ask(**base)
     steps = {s["key"]: s for s in got["steps"]}
     check.that(
-        list(steps) == ["class", "build", "race", "background", "theme", "ability",
-                        "skill", "arms", "power", "feat", "item"],
-        "a hero is made in eleven steps, weapons before powers", str(list(steps)))
+        list(steps) == ["class", "build", "race", "background", "god", "theme",
+                        "ability", "skill", "arms", "power", "feat", "item"],
+        "a hero is made in twelve steps, weapons before powers", str(list(steps)))
 
     def options(key: str) -> list[dict]:
         return [o for g in steps[key]["groups"] for s in g["slots"] for o in s["options"]]
@@ -1751,6 +1754,69 @@ def check_inn(server: Server, check: Checks, *, names: bool) -> None:
                f"{st['heroes']} {st['asking']['prompt']}")
 
 
+def check_heard(server: Server, check: Checks) -> None:
+    """A typed line as said or done, and whose word settles it. #2352."""
+    def read(line: str, how: str = "") -> tuple[str, str]:
+        got = server.post("/api/heard", {"line": line, "how": how})
+        return got["speech"], got["doing"]
+
+    follow = "Follow him and let him speak"
+    both = read('I draw my sword. "Stay back!"')
+    check.that(read(follow) == ("", follow) and read("Where is it?") == ("Where is it?", "")
+               and both[0] == "Stay back!" and "sword" in both[1],
+               "a typed line is read as said, done or both", f"{read(follow)} {both}")
+    check.that(read(follow, "say") == (follow, "") and read("Where is it?", "do")
+               == ("", "Where is it?") and read("  ") == ("", ""),
+               "and the player's own word on it wins")
+
+    # At the inn the words are wanted whole, even where they read as a deed.
+    story = server.post("/api/story", {"seed": 4, "scripted": True, "god": True, "heroes": "own"})
+    where = f"/api/story/{story['id']}"
+    server.post(f"{where}/advance")
+    st = server.post(f"{where}/hero", {"level": 2, "seed": 3, "name": "Wren",
+                                       "answers": {"class:0": "fighter"}})
+    refs = [o["ref"] for o in st["asking"]["options"]]
+    server.post(f"{where}/say", {"pick": refs.index("friend")})
+    st = server.post(f"{where}/say", {"line": "take my friend Bezabel, an old wizard"})
+    check.that(st["asking"]["kind"] == "choose" and "Bezabel" in st["asking"]["prompt"],
+               "a friend described in the box is heard, whatever the line starts with",
+               str(st["asking"])[:300])
+
+
+def check_feedback(server: Server, check: Checks) -> None:
+    """A note is kept for the game's own page and for nobody else, and the list shows it
+    until it has an issue. #2348."""
+    def send(**more: str) -> int:
+        asked = urllib.request.Request(
+            f"{server.base}/api/feedback", method="POST",
+            data=json.dumps({"words": "too dark", "about": {"story": "../../x"}}).encode(),
+            headers={"content-type": "application/json", **more})
+        try:
+            with urllib.request.urlopen(asked, timeout=30) as got:
+                return got.status
+        except urllib.error.HTTPError as no:
+            return no.code
+
+    def listed(*args: str) -> str:
+        return subprocess.run(["uv", "run", "scripts/feedback.py", *args], cwd=ROOT,
+                              capture_output=True, text=True, check=False,
+                              env={**os.environ, "CE_FEEDBACK": NOTES}).stdout
+
+    mine = {"x-combat-engine": "page"}
+    refused = [send(), send(**mine, origin="http://elsewhere.example")]
+    kept = send(**mine)
+    notes = list(Path(NOTES).glob("*"))
+    check.that(refused == [403, 403] and kept == 200 and len(notes) == 1,
+               "a note is kept for this machine's own page only", f"{refused} {kept} {notes}")
+    name = notes[0].stem if notes else ""
+    before = listed()
+    listed("--filed", name, "7")
+    after, every = listed(), listed("--all")
+    check.that(name in before and "too dark" in before and name not in after
+               and f"{name}  #7" in every,
+               "the list shows a note until it has an issue", f"{before}{after}{every}")
+
+
 def check_hosted(check: Checks) -> None:
     """The same game with names off. Nothing printed may come through."""
     with Server(names=False) as server:
@@ -1904,6 +1970,9 @@ def main() -> int:
         check_inn(server, check, names=True)
         print("\nplaying a campaign over HTTP")
         check_story(server, check, show=args.show)
+        print("\nkeeping what a player says")
+        check_feedback(server, check)
+        check_heard(server, check)
     print("\nthe same game with CE_NAMES=off")
     check_hosted(check)
 

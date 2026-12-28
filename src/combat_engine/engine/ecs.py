@@ -219,11 +219,28 @@ class World:
         #: precisely because its caches are not here.
         #:
         #: A **balanced** guard -- added and discarded in a `finally`, as
-        #: `falling._FALLING` and `monsters/level_13/misc_sa._ECHOING` are
-        #: -- is sound on `id(world)` and deliberately left alone: its
-        #: entry exists only while that world is live, and a live object's
-        #: address is not reused.
+        #: `monsters/level_13/misc_sa._ECHOING` is -- is sound on
+        #: `id(world)` and deliberately left alone: its entry exists only
+        #: while that world is live, and a live object's address is not
+        #: reused.
         self.latches: set[Any] = set()
+        #: Four guards, each here and not in its module: creature numbers start
+        #: over in every world, and a fight can stop half way to ask a player.
+        #: Kept for the whole program, one waiting fight held them against every
+        #: other fight. #2470.
+        #:
+        #: Rows running now, as (creature, ref). A row that grants an attack can
+        #: reach itself: two creatures whose basic attack is "on a miss, an ally
+        #: attacks" handed it back and forth 131 times before the stack died.
+        self.in_flight: set[tuple[int, str]] = set()
+        #: The uses running now, innermost last. Read by `dsl.running_below`: "the
+        #: ally also becomes a target of the power" reaches the use around it.
+        self.running: list[Any] = []
+        #: (attacker, target) whose combat advantage is being worked out. See
+        #: `query.has_combat_advantage`.
+        self.weighing_advantage: set[tuple[int, int]] = set()
+        #: Who is in the middle of a fall. See `falling.fall`.
+        self.falling: set[int] = set()
         self._stores: dict[type, dict[int, Any]] = {}
         self._alive: list[int] = []
         self._next = 0

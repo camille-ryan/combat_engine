@@ -99,6 +99,7 @@ if TYPE_CHECKING:
     # is this component's idiom for keeping the import graph narrow.
     from . import llm
 
+from . import unscan
 from .importer import (
     _CHAPTER,
     _GROUPED,
@@ -561,14 +562,8 @@ NEEDS = {
 
 
 def page_text(module_id: str, lo: int, hi: int) -> str:
-    """The raw text of a page range, as the importer split it."""
-    folder = MODULES / Path(module_id).name / "pages"
-    out = []
-    for n in range(lo, hi + 1):
-        page = folder / f"{n:04d}.txt"
-        if page.exists():
-            out.append(page.read_text(errors="replace"))
-    return "\n".join(out)
+    """The text of a page range, with what the scanner misread put right."""
+    return "\n".join(unscan.pages(MODULES, Path(module_id).name, lo, hi))
 
 
 def _span(scene: dict) -> tuple[int, int]:

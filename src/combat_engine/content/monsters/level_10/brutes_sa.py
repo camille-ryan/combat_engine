@@ -1904,7 +1904,7 @@ def m4448a5(c: Cast) -> None:
         if ev.target != me:
             return
         for held in list(c.world.effects.of(me)):
-            if held.ended or held.when not in (When.EOT, When.EONT):
+            if held.ended or held.when not in (When.EOT, When.EOYT, When.EONT):
                 continue
             if held.when is When.EONT and held.clock == me:
                 continue

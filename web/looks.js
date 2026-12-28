@@ -33,8 +33,8 @@ function write() {
 
 /** A creature's recipe with the player's picks laid over it. */
 export function dressed(actor) {
-  const recipe = recipeFor(actor);
   const picked = actor.looks || (actor.side === "pc" && looks[actor.label]);
+  const recipe = recipeFor(actor, picked?.beast);
   if (!picked || recipe.letters) return recipe;
   const can = choicesFor(actor.mini);
   for (const [part, value] of Object.entries(picked)) {
@@ -125,6 +125,19 @@ export function openLooks(dialog, heroes, onChange) {
       styles.appendChild(b);
     }
     box.appendChild(styles);
+
+    if (can.beast.length) {
+      const row = div("look-row");
+      row.appendChild(div("look-part", "Beast"));
+      for (const beast of can.beast) {
+        const b = button("look-style", `Turns into a ${beast}`, now.beast === beast, () => set(actor, { beast }));
+        b.dataset.part = "beast";
+        b.dataset.value = beast;
+        b.appendChild(picture(recipeFor({ ...actor, mini: { ...actor.mini, shape: "beast" } }, beast), beast));
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    }
 
     for (const [part, name] of ROWS) {
       if (can[part].length < 2) continue;

@@ -66,6 +66,7 @@ from combat_engine.content.monsters.level_07.controllers_sa import (
 from combat_engine.content.monsters.level_07.minions_sa import _has_bell
 from combat_engine.content.monsters.level_07.skirmishers_sa import _grabbed_tries_to_escape
 from combat_engine.content.monsters.level_07.soldiers import _aura, _tolls
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -415,21 +416,14 @@ def m5301a2(c: Cast) -> None:
     damage=Damage("4d8", 6, kind=LIMITED),
 )
 def m5301a3(c: Cast) -> None:
-    """"Treats nonadjacent creatures as having concealment" is a penalty to
-    the target's own attack rolls against anything not next to it, gated on
-    the attack context's `target` -- not a blanket -2, and not `c.conceal`,
-    which grants concealment *to* somebody rather than narrowing who they
-    can see clearly."""
+    """A failed save ends this and blinds instead."""
     if not c.strike():
         return
     c.hit()
     victim = c.target
     if victim is None:
         return
-    hold = c.penalty(
-        "attack", 2, on=victim, until=When.SAVE_ENDS,
-        when=lambda ctx, v=victim: distance_between(c.world, v, ctx.get("target")) > 1,
-    )
+    hold = sees_badly(c, victim, until=When.SAVE_ENDS, beyond=1)
     if hold is not None:
         def worsen(eff: Effect, v: int = victim) -> None:
             c.world.effects.end(eff, "worsened")

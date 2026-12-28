@@ -40,8 +40,8 @@
       <option value="companion">I go on as a companion or a new hero</option>
     </select>
   </label>
-  <label><input type="checkbox" id="opt-fights">
-    I play my own heroes in a fight, on the board
+  <label>In a fight
+    <select id="opt-fights"></select>
   </label>
   <details id="more">
     <summary>For trying things out</summary>
@@ -63,10 +63,22 @@
   <p id="start-why" class="settings-note" role="status"></p>
 </div>
 
+<div id="card" class="card" role="tooltip" hidden></div>
+
 <main>
   <div id="transcript" class="transcript" aria-live="polite"></div>
 
   <div id="tally" class="tally" hidden></div>
+  <details id="skills" class="skills" hidden>
+    <summary id="skills-sum">Skills: who is best at what</summary>
+    <p class="skills-rule">The number is added to the d20.</p>
+    <p id="lacks" class="skills-rule lacks" hidden></p>
+    <div id="skills-list"></div>
+  </details>
+  <details id="who-plays" class="skills" hidden>
+    <summary id="who-plays-sum"></summary>
+    <div id="who-plays-list" class="hands"></div>
+  </details>
   <div id="refused" class="warning" role="alert" hidden></div>
 
   <div id="asking" class="asking" hidden>
@@ -74,10 +86,18 @@
     <label for="speech" id="asking-prompt">What would you like to do?</label>
     <input type="text" id="speech" autocomplete="off"
            placeholder="say something, or describe what you do">
+    <span id="how" class="how" role="group" aria-label="How your line is taken" hidden>
+      <button id="how-say" type="button" aria-pressed="false" title="Your hero says this out loud">Say</button>
+      <button id="how-do" type="button" aria-pressed="false" title="Your hero does this">Do</button>
+    </span>
     <button id="send" type="button">Send</button>
     <button id="listen" type="button" title="Your hero says nothing, and the others go on." hidden>Just listen</button>
+    <button id="hint" type="button" title="Ask what might help here. It takes no turn." hidden>What could I try?</button>
     <button id="give-up" type="button" hidden>Give up</button>
     <button id="end-scene" type="button" hidden>End the scene</button>
+    <p id="heard" class="choices-hint heard" aria-live="polite" hidden></p>
+    <p id="who-tries" class="choices-hint heard" hidden><span id="who-tries-says" aria-live="polite"></span>
+      <button id="try-myself" type="button" aria-pressed="false">I'll try it myself</button></p>
     <p id="tries" class="choices-hint" hidden></p>
   </div>
 

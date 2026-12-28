@@ -59,6 +59,7 @@ from combat_engine.story import (
     away,
     fielded,
     gloss,
+    heard,
     llm,
     maker,
     raising,
@@ -78,9 +79,11 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
+from . import hero_names, naming, warming, whose
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
+from .skilled import Skilled, beside, spent
 from .wire import names_enabled, printed_name, printed_rules
 
 
@@ -127,6 +130,8 @@ class Story:
     #: not a line of the transcript -- it is what is happening to the
     #: transcript -- so it is a field of its own.
     phase: str = ""
+    #: What answers in this story, once a page has asked for it to be loaded. #2369.
+    voices: tuple[llm.Role, ...] = ()
     #: The companions about to speak, by name, while a player is asked. Empty when
     #: that is all of them, or when nobody knows yet. #1776.
     moment: list[str] = field(default_factory=list)
@@ -152,8 +157,16 @@ class Story:
     by_hand: bool = False
     #: How the skill challenge being played stands, for the page's counter. #1957.
     challenge: dict[str, int] | None = None
-    #: The player plays their own hero in a fight. Off until the page can. #2161.
-    by_hand_fights: bool = False
+    #: Its skills, and which of them are still open to the party. #2376.
+    skills: list[dict[str, Any]] = field(default_factory=list)
+    #: At the inn, what the party has nobody for. #2403.
+    lacks: list[str] = field(default_factory=list)
+    #: Who the player plays in a fight, and each hero for whom it is otherwise, by name.
+    #: `whose.py` reads and changes them. #2161, #2399.
+    fights: whose.Who = ""
+    handed: dict[str, bool] = field(default_factory=dict)
+    #: The player's place in the scene being played.
+    seat: Seat | None = None
     #: What the death of the player's last hero does: `end` the story, or go on as a
     #: `companion`. A save from before the choice has none, and gets the first. #2198.
     on_death: str = "end"
@@ -184,15 +197,31 @@ def keep(story: Story, *, making: bool = False) -> None:
     the inn. Never in the middle of a scene: half of what it did would be done twice.
     """
     KEPT.mkdir(parents=True, exist_ok=True)
-    where = KEPT / f"{story.id}.json"
-    new = where.with_suffix(".new")
-    new.write_text(json.dumps({
-        "path": story.path, "campaign": saves.to_dict(story.campaign),
-        "making": making,
-        **{name: getattr(story, name) for name in _FIELDS}}))
-    new.replace(where)  # whole or not at all: the server may stop at any time
+    with _WRITING:
+        _write(story, {
+            "path": story.path, "campaign": saves.to_dict(story.campaign),
+            "making": making,
+            **{name: getattr(story, name) for name in _FIELDS}})
     for path in _files()[KEEP:]:
         path.unlink(missing_ok=True)
+
+
+_WRITING = threading.Lock()
+
+
+def _write(story: Story, raw: dict[str, Any]) -> None:
+    where = KEPT / f"{story.id}.json"
+    new = where.with_suffix(".new")
+    new.write_text(json.dumps(raw))
+    new.replace(where)  # whole or not at all: the server may stop at any time
+
+
+def note(story: Story, *names: str) -> None:
+    """Write down only these, at any time: a choice made in the middle of a scene lasts,
+    and the rest of the story stays as it was last kept."""
+    with _WRITING, contextlib.suppress(FileNotFoundError):
+        raw = json.loads((KEPT / f"{story.id}.json").read_text())
+        _write(story, raw | {name: getattr(story, name) for name in names})
 
 
 def _files() -> list[Path]:
@@ -205,7 +234,7 @@ def _files() -> list[Path]:
 
 
 _FIELDS = ("streaming", "lines", "notes", "god", "scripted", "over", "outcome",
-           "gathering", "by_hand", "by_hand_fights", "on_death", "bereft")
+           "gathering", "by_hand", "fights", "handed", "on_death", "bereft")
 
 
 def reopen(story_id: str, *,
@@ -220,6 +249,8 @@ def reopen(story_id: str, *,
         story = Story(id=story_id, path=raw["path"], module=load(Path(raw["path"])),
                       campaign=saves.from_dict(raw["campaign"]),
                       **{name: raw[name] for name in _FIELDS if name in raw})
+        if raw.get("by_hand_fights") and "fights" not in raw:  # from before #2399
+            story.fights = "own"
         if "on_death" not in raw and not story.over and not story.gathering:
             story.bereft = not _playing(story.campaign)
         if story.gathering and (raw["making"] or story.campaign.party.sheets):
@@ -278,7 +309,7 @@ def _shelved(path: str) -> Module:
 
 def start(module_path: str, *, seed: int = 0, god: bool = False,
           streaming: str = "", heroes: str = "ready", group: str = "",
-          scripted: bool = False, fights: bool = False,
+          scripted: bool = False, fights: whose.Who | bool = "",
           on_death: str = "end") -> Story:
     """Open a module and stand a party up at its first scene.
 
@@ -296,7 +327,8 @@ def start(module_path: str, *, seed: int = 0, god: bool = False,
         ["human"] + ["ai"] * (len(campaign.party.sheets) - 1))
     made = Story(id=uuid.uuid4().hex[:12], module=module,
                  campaign=campaign, god=god, streaming=streaming, path=str(path),
-                 gathering=own, by_hand=own, scripted=scripted, by_hand_fights=fights,
+                 gathering=own, by_hand=own, scripted=scripted,
+                 fights="own" if fights is True else fights or "",
                  on_death=on_death)
     if own:
         campaign.party, campaign.control = Party(), []
@@ -327,7 +359,16 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
     campaign, sheets = story.campaign, story.campaign.party.sheets
 
     def answer(question: maker.Question) -> int:
-        shown = [{"ref": o.ref, "text": _unnamed(o.why),
+        # A list of peoples with their names off would be fifty of the same line.
+        bare = question.key == "people" and not names_enabled()
+        names = [campaign.persona(i).name for i in range(len(sheets))]
+        now = Skilled(campaign.party, names)
+        story.skills, story.lacks = now.gaps(), now.lacks()
+        shown = [{"ref": o.ref, "text": o.ref if bare else _unnamed(o.why),
+                  "key": question.key,
+                  "skills": [] if o.sheet is None else
+                            [{"ref": row["ref"], "bonus": row["you"], "up": row["up"]}
+                             for row in beside(campaign.party, names, o.sheet) if row["up"]],
                   "mini": face(o.sheet).model_dump() if o.sheet is not None else None}
                  for o in question.options]
         keep(story)
@@ -359,9 +400,10 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         campaign, story.module.party_size, answer=answer, tell=tell, make=make,
         say=say,
         ask=personality if roles else None,
-        role=roles["match"] if roles else None)
+        role=roles["match"] if roles else None,
+        names_for=lambda race, taken: hero_names.names_for(race, taken, campaign.seed))
     # Nobody at all is a player who backed out of making the first hero.
-    story.gathering, story.told = not sheets, 0
+    story.gathering, story.told, story.skills, story.lacks = not sheets, 0, [], []
     keep(story)
 
 
@@ -676,13 +718,14 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
 
     going_on: list[Any] = []
 
-    def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
+    def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str, bool]:
         at = story.module.scenes.get(scene)
         said = going_on.pop() if going_on else story.gate.ask_free(
             actor.slot, "puzzle" if at and at.kind == "puzzle" else "say", situation)
         if isinstance(said, dict):
-            return str(said.get("speech", "")), str(said.get("doing", ""))
-        return str(said), ""
+            return (str(said.get("speech", "")), str(said.get("doing", "")),
+                    bool(said.get("mine")))
+        return str(said), "", False
 
     def may_end(playing: beat_mod.Playing) -> bool:
         """A talk that would stop here stops only if the player says so. A line
@@ -700,27 +743,32 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         going_on.append(said)
         return False
 
+    # The heroes' numbers are worked out once for each scene.
+    skills = Skilled(story.campaign.party,
+                     [story.campaign.persona(i).name
+                      for i in range(len(story.campaign.party.sheets))])
+
     def watch(run: challenge_mod.Running) -> None:
+        story.skills = skills.told(spent(run))
         story.challenge = {"done": run.successes, "needs": run.needs,
                            "failed": run.failures, "limit": run.limit}
 
-    seat = Seat(story) if story.by_hand_fights else None
+    # Always one: who plays whom may change before the scene comes to its fight.
+    seat = story.seat = Seat(story)
 
     def narrate(line: run_mod.Line) -> None:
         story.seen(line, scene)
-        if seat is not None:
-            seat.tell(story.lines[-1]["text"])
+        seat.tell(story.lines[-1]["text"])
 
     def body() -> None:
         try:
             played()
         finally:
-            if seat is not None:
-                seat.leave()
+            seat.leave()
 
     def played() -> None:
         held = None
-        story.challenge = None
+        story.challenge, story.skills = None, []
         mine = _playing(story.campaign)
         if story.streaming:
             # **Swapped on the worker thread, before the scene starts.**
@@ -740,7 +788,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         made = run_mod.step(
             story.campaign, story.module,
             record=True, god=story.god, seat=seat,
-            leave=seat.runs if seat is not None else None,
+            leave=seat.runs,
             director=director,
             ask_human=ask,
             choose=_chooser(story),
@@ -1319,7 +1367,29 @@ def play_on(story: Story, module_path: str) -> None:
     keep(story)
 
 
-def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
+def heard_as(line: str, how: str) -> tuple[str, str]:
+    """A typed line as what is said and what is done. The player's word on which it is
+    settles it. #2352."""
+    if how:
+        whole = line.strip()
+        if how == "say":
+            return whole.strip("\"\u201c\u201d").strip(), ""
+        return "", whole.strip("*").strip()
+    got = heard.read_line(line)
+    return got.speech, got.doing
+
+
+def who_tries(story: Story, line: str) -> list[str]:
+    """The companions who would try what a typed line asks. Empty when it is the player's
+    own, and where nobody can be asked: a riddle, or the inn. #2381."""
+    question, scene = story.gate.question, story.module.scenes.get(story.campaign.scene or "")
+    if question is None or question.kind != "say" or scene is None:
+        return []
+    return run_mod.who_is_asked(story.campaign, scene, line)
+
+
+def say(story: Story, speech: str, doing: str, pick: int | None = None, *,
+        mine: bool = False) -> None:
     """Hand the worker the line the person typed, or which choice they made."""
     question = story.gate.question
     if question is not None and question.kind == "fight":
@@ -1334,7 +1404,7 @@ def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
     if pick is not None:
         story.gate.answer_free(pick)
         return
-    story.gate.answer_free({"speech": speech, "doing": doing})
+    story.gate.answer_free({"speech": speech, "doing": doing, "mine": mine})
 
 
 def _fight_now(question: Any) -> dict[str, Any] | None:
@@ -1367,6 +1437,12 @@ def _held(story: Story) -> list[str]:
         else "the fight you ran from") for c in away.held(story.campaign)]
 
 
+def wake(story: Story, roles: dict[str, llm.Role]) -> None:
+    """Load what answers in this story while the player is reading. #2369."""
+    story.voices = () if story.scripted else tuple(roles.values())
+    warming.wake(story.voices)
+
+
 def state(story: Story) -> dict[str, Any]:
     """What the page needs to draw. The hand-maintained wire contract."""
     # **`.scenes.get` rather than `.scene()`**, which is a bare dict index
@@ -1376,6 +1452,7 @@ def state(story: Story) -> dict[str, Any]:
     scene = story.module.scenes.get(story.campaign.scene or "")
     question = story.gate.question
     better = _better_packed(story)
+    lines, cards = naming.marked(story.module, story.campaign, story.lines)
     return {
         "id": story.id,
         "module": story.module.id,
@@ -1385,7 +1462,9 @@ def state(story: Story) -> dict[str, Any]:
         "scene_kind": scene.kind if scene else "",
         # How many wrong answers its puzzle takes before the party moves on.
         "tries": scene.puzzle.tries if scene and scene.puzzle else 0,
-        "lines": story.lines,
+        "lines": lines,
+        # One for each name the lines hold, as it is written there. #2357.
+        "cards": cards,
         "notes": story.notes,
         "outcome": story.outcome,
         "over": story.over,
@@ -1400,8 +1479,11 @@ def state(story: Story) -> dict[str, Any]:
         # the worker being busy. #931. Empty whenever no model is being
         # asked, and never `thinking` for a model with no reasoning phase.
         "phase": story.phase,
+        # Its model is still being loaded, so an answer has to wait for that first.
+        "waking": warming.loading(story.voices),
         "working": story.gate.working,
-        "heroes": [{**h, "better": i in better}
+        "fights": story.fights,
+        "heroes": [{**h, "better": i in better, "plays": whose.plays(story, i)}
                    for i, h in enumerate(_heroes(story.campaign))],
         "rests": rests(story),
         "dressing": dressing(story),
@@ -1414,6 +1496,8 @@ def state(story: Story) -> dict[str, Any]:
         "shopper": next(iter(_shoppers(story)), 0),
         "finds": finds(story),
         "challenge": story.challenge,
+        "skills": story.skills,
+        "lacks": story.lacks,
         "moment": story.moment,
         "fight": _fight_now(question),
         # Set when the worker is parked waiting for the person to speak.

@@ -2278,7 +2278,7 @@ def f3249(c: Cast) -> None:
         # enemy", and the enemy is the one this blow just landed on --
         # read off the event rather than off `c.target`, which is the
         # caster's own and is None on an `action=NONE` trait.
-        c.grant_action("shift", MINOR, on=c.me, until=When.EOT,
+        c.grant_action("shift", MINOR, on=c.me, until=When.EOYT,
                        beside=ev.target)
 
     _on_hit_with(c, _F3249, close)
@@ -2489,7 +2489,7 @@ def f3295(c: Cast) -> None:
        on=Trigger(Hit, _hit_with("p1448"), "you hit with p1448"))
 def f3297(c: Cast) -> None:
     """The row is named by ref, so the watcher is exact."""
-    c.vulnerable(5, DamageType.PSYCHIC, on=c.trigger.target, until=When.EOT)
+    c.vulnerable(5, DamageType.PSYCHIC, on=c.trigger.target, until=When.EOYT)
 
 
 @power("f3308", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -2559,7 +2559,7 @@ def f3309(c: Cast) -> None:
     if c.points() < 1 or not c.spend_points(1):
         return
     c.boost_roll(2, kind="save")
-    c.bonus("save", 3, on=c.me, until=When.EOT, kind="feat")
+    c.bonus("save", 3, on=c.me, until=When.EOYT, kind="feat")
 
 
 @power("f3310", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

@@ -110,7 +110,7 @@ def p13446(c: Cast) -> None:
     primary = c.target
     if primary is None:
         return
-    c.penalty("attack", 2, on=primary, until=When.EOT)
+    c.penalty("attack", 2, on=primary, until=When.EOYT)
     for foe in c.within(2, of=primary, side="enemy"):
         if c.strike(on=foe):
             c.grants_advantage(on=foe, to="team", until=When.EOTNT)

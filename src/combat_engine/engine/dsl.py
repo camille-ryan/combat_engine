@@ -6782,26 +6782,13 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
 # --------------------------------------------------------------------------
 
 
-#: Refs currently running, keyed by actor. A row that grants an attack can
-#: reach itself -- two creatures whose basic attack is "on a miss, an ally
-#: attacks" handed it back and forth 131 times before the stack died. The
-#: dispatcher kept a set like this for triggered rows; every other route in
-#: had none, so the guard lives here now and `triggers` shares it.
-_IN_FLIGHT: set[tuple[int, str]] = set()
-
-#: The uses that are running right now, innermost last. An immediate
-#: interrupt is a use nested inside the one it answers, and "the ally also
-#: becomes a target of the power" has to reach that outer one while its
-#: target list is still being walked. `Cast.add_target` is the only reader.
-_RUNNING: list[Any] = []
-
-
 def running_below(cast: Any) -> Any:
     """The use this one is nested inside, if any."""
-    for i in range(len(_RUNNING) - 1, -1, -1):
-        if _RUNNING[i] is cast:
-            return _RUNNING[i - 1] if i else None
-    return _RUNNING[-1] if _RUNNING else None
+    running = cast.world.running
+    for i in range(len(running) - 1, -1, -1):
+        if running[i] is cast:
+            return running[i - 1] if i else None
+    return running[-1] if running else None
 
 
 def use(
@@ -6998,7 +6985,7 @@ def use(
     # second time inside itself, which is the one case the guard below is
     # wrong about. It is never the default -- the guard exists because two
     # rows can otherwise hand a swing back and forth until the stack dies.
-    if not reentrant and (actor, ref) in _IN_FLIGHT:
+    if not reentrant and (actor, ref) in world.in_flight:
         return False
 
     # **The printed Effect that runs before the row aims.** See
@@ -7144,14 +7131,14 @@ def use(
     # encounter limit does not stop it either. Taken and released the way
     # the emit below does, and for the same reason: the release has to be
     # in a `finally` or a body that raises leaves the row refused.
-    guarded = (actor, ref) not in _IN_FLIGHT
+    guarded = (actor, ref) not in world.in_flight
     if guarded:
-        _IN_FLIGHT.add((actor, ref))
+        world.in_flight.add((actor, ref))
     try:
         cast.used()
     finally:
         if guarded:
-            _IN_FLIGHT.discard((actor, ref))
+            world.in_flight.discard((actor, ref))
 
     if not begun and provokes_for(world, actor, p, branch, augment) and not _survive_provoking(
         world, actor, swung(world, actor, p).ref if p.swings else ref
@@ -7272,9 +7259,9 @@ def use(
             world.bus.emit(_done)
             return True
 
-    fresh = (actor, ref) not in _IN_FLIGHT
-    _IN_FLIGHT.add((actor, ref))
-    _RUNNING.append(cast)
+    fresh = (actor, ref) not in world.in_flight
+    world.in_flight.add((actor, ref))
+    world.running.append(cast)
     rolls: list[Any] = []
     # **Every attack roll before any damage, for an area or a
     # several-targets line.** Camille's ruling on `#1394`:
@@ -7378,7 +7365,7 @@ def use(
             rolls.extend(made)
             landed = landed or any(r.hit for r in made)
     finally:
-        # **Paid before `_RUNNING` is popped and before `PowerResolved`.**
+        # **Paid before `world.running` is popped and before `PowerResolved`.**
         # A queued blow is still this use's damage, so everything reading
         # `dsl.running()` -- credit, the laying ref, a rider asking which
         # power dealt it -- has to see the same answer it would have seen
@@ -7393,9 +7380,9 @@ def use(
             owed, cast._deferred = list(cast._deferred), []
             for pay in owed:
                 pay()
-        _RUNNING.pop()
+        world.running.pop()
         if fresh:
-            _IN_FLIGHT.discard((actor, ref))
+            world.in_flight.discard((actor, ref))
 
     # **The use is over.** `PowerUsed` was announced before the body ran,
     # which is right for "when you use a power" and wrong for anything
@@ -7417,7 +7404,7 @@ def use(
     # must not leave the mark standing, or the row is refused for the
     # rest of the fight and looks merely unused.
     if fresh:
-        _IN_FLIGHT.add((actor, ref))
+        world.in_flight.add((actor, ref))
     try:
         # The same attribute as the early emit above, and for the reason
         # that note gives: both paths or neither.
@@ -7430,7 +7417,7 @@ def use(
         world.bus.emit(_done)
     finally:
         if fresh:
-            _IN_FLIGHT.discard((actor, ref))
+            world.in_flight.discard((actor, ref))
 
     # Reliable: a daily that misses everything is not spent. The keyword was
     # declared and nothing read it, so the two fighter dailies that carry it
