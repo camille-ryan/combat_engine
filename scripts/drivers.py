@@ -202739,7 +202739,7 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
     orla = person("Orla", "peace", "The bell fell last spring.", "1d8 + 2 damage.",
                   "(False; Tam took it.)",
                   "A brass bel1 hangs over the door.")
-    raw = {"start": "a", "scenes": [
+    raw: dict[str, Any] = {"start": "a", "scenes": [
         {"id": "a", "kind": "roleplay", "name": "A", "_pages": "3-3", "exits": ["b"],
          "sets": "A brass bell hangs over the door. Light: Dim.",
          "npcs": [orla, person("Dog", "to attack the heroes"),
@@ -202795,8 +202795,9 @@ def who_starts_on_a_mount_is_read_off_the_page(out: Result) -> None:
 
     from combat_engine.story import printed
 
-    foes = [{"name": "Hel-Vara, reaver", "count": 1}, {"name": "Marsh Elk", "count": 1},
-            {"name": "Marsh Archer", "count": 3}]
+    foes: list[dict[str, Any]] = [
+        {"name": "Hel-Vara, reaver", "count": 1}, {"name": "Marsh Elk", "count": 1},
+        {"name": "Marsh Archer", "count": 3}]
     ways = [
         ("TACTICS\nHel -Vara begins the fight mounted on the\nold elk and turns.",
          ("Hel-Vara, reaver", "Marsh Elk"), "one mounted on another is on its back"),
@@ -202831,8 +202832,9 @@ def who_starts_on_a_mount_is_read_off_the_page(out: Result) -> None:
     told = copy.deepcopy([{**foes[0]}, foes[1], {**foes[2], "count": 1, "rides": "Marsh Elk"}])
     out.that(not printed.mount_up(told, ways[0][0]), "what is there already stands")
 
-    raw = {"scenes": [{"_pages": "3-3", "id": s, "name": s, "kind": k, "foes": copy.deepcopy(foes)}
-                      for s, k in (("fight", "combat"), ("talk", "roleplay"))]}
+    raw: dict[str, Any] = {"scenes": [
+        {"_pages": "3-3", "id": s, "name": s, "kind": k, "foes": copy.deepcopy(foes)}
+        for s, k in (("fight", "combat"), ("talk", "roleplay"))]}
     pages = {4: ways[0][0]}
     printed.put_right(raw, lambda n: pages.get(n, ""), lambda _s: None)
     got = [[f.get("rides", "") for f in s["foes"]] for s in raw["scenes"]]
