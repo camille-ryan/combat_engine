@@ -2029,6 +2029,9 @@ class Power:
     #: The same line printed for one build only, as window -> build: "Brawler Style: when
     #: making an opportunity attack, ...". Beside the line above, not instead. #2428.
     instead_on_leg: Mapping[str, str] = field(default_factory=dict)
+    #: "As an opportunity attack against your <mark> target": the one foe the card may
+    #: stand in against, asked `(world, holder, foe)` where the swing is handed out.
+    instead_against: Callable[[World, int, int], bool] | None = None
     #: What the card adds to a charge made with this row, as `(world, who) -> number`:
     #: squares to the run, and AC against the opportunity attacks it draws. Both are asked
     #: before the row's body runs, which is why they are here. #2382.
@@ -2190,6 +2193,9 @@ class Power:
     #: How many times per encounter. Two for the cleric's heal; one for
     #: everything else that is not at-will.
     uses: int = 1
+    #: "A number of times per day equal to your X modifier (minimum 1)", in place of `uses`.
+    #: Kept in `Powers.per_day`, so it goes from fight to fight. #2484.
+    day_uses: Ability | None = None
     #: True when those uses may not be spent on the same round.
     once_per_round: bool = False
     #: True when they may not be spent on the same **turn**. `#1724`.
@@ -3181,6 +3187,7 @@ def power(
     basic: str = "",
     instead_of_basic: str | tuple[str, ...] = "",
     instead_on_leg: Mapping[str, str] | None = None,
+    instead_against: Callable[[World, int, int], bool] | None = None,
     charge_run: Callable[[World, int], int] | None = None,
     charge_ac: Callable[[World, int], int] | None = None,
     charge_safe: Callable[[World, int], bool] | None = None,
@@ -3203,6 +3210,7 @@ def power(
     recharge_when: Trigger | Sequence[Trigger] | None = None,
     recharge_while: Callable[[World, int], bool] | None = None,
     uses: int = 1,
+    day_uses: Ability | None = None,
     once_per_round: bool = False,
     once_per_turn: bool = False,
     group: str = "",
@@ -3501,6 +3509,7 @@ def power(
         basic=basic,
             instead_of_basic=instead_of_basic,
             instead_on_leg=dict(instead_on_leg or {}),
+            instead_against=instead_against,
             charge_run=charge_run,
             charge_ac=charge_ac,
             charge_safe=charge_safe,
@@ -3518,6 +3527,7 @@ def power(
             recharge_when=recharge_when,
             recharge_while=recharge_while,
             uses=uses,
+            day_uses=day_uses,
             once_per_round=once_per_round,
             once_per_turn=once_per_turn,
             group=group,
@@ -5038,6 +5048,16 @@ def basics_of(
     return tuple(dict.fromkeys(r for r in out if r))
 
 
+def _day_uses(world: World, actor: int, p: Power) -> int:
+    """How often a day this creature may use a `day_uses` row. One it was lent is "once
+    per day", which is all the feat that lends it says."""
+    stats, powers = world.get(actor, Stats), world.get(actor, Powers)
+    if p.day_uses is None or stats is None or (
+            powers is not None and p.ref in powers.granted_by):
+        return 1
+    return max(1, stats.mod(p.day_uses))
+
+
 def _stands_in(world: World, actor: int, p: Power, window: str) -> bool:
     """Does this row's own card let it stand in for a basic attack in this window?"""
     says = p.instead_of_basic
@@ -6055,7 +6075,11 @@ def usable(
             if ((p.once_per_turn or p.ref in powers.once_per_turn)
                     and powers.last_turn.get(p.ref) == turn_window(world)):
                 return False, "already used this turn"
-            if p.usage is not Usage.AT_WILL:
+            if p.day_uses is not None:
+                a_day = _day_uses(world, actor, p)
+                if powers.per_day.get(p.ref, 0) >= a_day:
+                    return False, f"used {a_day} of {a_day} today"
+            elif p.usage is not Usage.AT_WILL:
                 used = powers.times(p.ref)
                 # **`Powers.extra_uses` is read here and nowhere else**,
                 # which is the whole reason the field is safe: this is the
@@ -7244,7 +7268,10 @@ def use(
                 # which `cf:vampire-f13` is exactly -- two uses an
                 # encounter, one a turn.
                 powers.note_turn(ref, turn_window(world))
-            if p.usage is not Usage.AT_WILL:
+            if p.day_uses is not None:
+                powers.per_day[ref] = powers.per_day.get(ref, 0) + 1
+                powers.note_round(ref, world.round)
+            elif p.usage is not Usage.AT_WILL:
                 powers.note_use(ref, world.round)
             elif p.once_per_round or ref in powers.once_per_round:
                 # An at-will has no uses to count down, only a round to

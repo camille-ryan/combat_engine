@@ -265,10 +265,11 @@ def p10159(c: Cast) -> None:
     requires_text="needs a light blade",
 )
 def p10170(c: Cast) -> None:
-    """"At any point during this shift" is not expressible -- a shift is one
-    move -- so the whole of it is taken before the swing."""
-    if c.first and c.cha_mod > 0:
-        c.shift(c.cha_mod)
+    """The whole shift is taken before the swing, though the card allows the swing
+    at any point in it. #2280."""
+    far = c.cha_mod + (2 if (c.build("trickster") or c.build("aerialist")) else 0)
+    if c.first and far > 0:
+        c.shift(far)
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
 

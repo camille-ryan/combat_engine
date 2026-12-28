@@ -342,10 +342,8 @@ def p5274(c: Cast) -> None:
     attack=Attack(CHA, vs=REF),
 )
 def p554(c: Cast) -> None:
-    """"Ignores cover and concealment, but not superior cover or total
-    concealment" is `ignore_cover`, which drops the penalty the grid works
-    out; superior cover is not separately exempted here."""
-    if c.strike(ignore_cover=True):
+    c.ignore_cover(on=c.me, partial=True, until=When.EOT, once=True)
+    if c.strike():
         c.damage("3d10", c.cha_mod, dtype=DamageType.LIGHTNING)
     else:
         c.half_damage("3d10", c.cha_mod, dtype=DamageType.LIGHTNING)

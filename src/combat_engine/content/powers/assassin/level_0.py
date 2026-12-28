@@ -371,12 +371,12 @@ def p14399(c: Cast) -> None:
     the row; `dtypes` is the third option neither half considered, and it is
     the fourth time this class of claim has been wrong in this tree. #1341.
 
-    The free shroud that comes with the form is still dropped, and the
-    reason is unchanged and correct: it is a rule about another power's
-    usage limit -- "does not count against the limit on the number of times
-    per round" -- not an effect. Shrouds themselves **are** modelled
-    (`c.shroud`, `c.shrouds`, `c.spend_shrouds`); the per-round limit is
-    what has no door."""
+    The shroud that comes with the form costs p9400 no use.
+    """
+    foes = c.within(10, side="enemy")
+    foe = c.choose(foes, "who the shroud goes on", optional=True) if foes else None
+    if foe is not None:
+        c.use_power("p9400", on=foe, spend=False, again=True)
     amount = 5 if c.level < 11 else (10 if c.level < 21 else 15)
     armour = c.resist(amount, until=When.EONT, on=c.me)
 

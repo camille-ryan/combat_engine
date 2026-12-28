@@ -264,7 +264,7 @@ MANOEUVRE_GRANTED_ATTACK = "manoeuvre:granted-attack"
 #: spent by that attack. Reading it before the roll and spending it on the
 #: roll is one attack's worth of hold, which is what the card says.
 _SPENT_ON_ATTACK = frozenset({
-    "attack", "range", "reach", "ignore_cover", "no_cover",
+    "attack", "range", "reach", "ignore_cover", "no_cover", "ignore_cover_alone",
     "ignore_concealment", "no_concealment", "ignore_line_of_effect",
     "no_cover_from_bodies",  # `query.cover_between`, in the same gather
 })
@@ -6712,7 +6712,9 @@ class Cast:
         # by you" is no answer to the others. #2428.
         offered = [
             r for r in offered
-            if r == ref or ((row := get(r)) and target in candidates(self.world, attacker, row))
+            if r == ref or ((row := get(r)) and target in candidates(self.world, attacker, row)
+                            and (row.instead_against is None
+                                 or row.instead_against(self.world, attacker, target)))
         ]
         if len(offered) > 1:
             ref = self.choose(offered, "which attack to make") or ref
@@ -15047,6 +15049,7 @@ class Cast:
         partial: bool = False,
         once: bool = False,
         concealment_only: bool = False,
+        cover_only: bool = False,
         cap: int = 0,
         when: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Effect | None:
@@ -15106,8 +15109,10 @@ class Cast:
         if cap:
             self.bonus("cover_cap", cap, on=who, until=until,
                        kind="cover cap", once=once, when=when)
+        # `cover_only`: "ignores the target's cover", with no word about concealment. #2388.
         return self.bonus(
-            "ignore_concealment" if concealment_only else "ignore_cover",
+            "ignore_concealment" if concealment_only
+            else "ignore_cover_alone" if cover_only else "ignore_cover",
             2 if partial else 5,
             on=who,
             until=until,

@@ -211,16 +211,12 @@ def p4394(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
 )
 def p4395(c: Cast) -> None:
-    """"Ignores the target's cover but not superior cover": the engine's
-    cover penalty is the whole of what `ignore_cover` drops and superior
-    cover is not modelled apart from it, so the exception has nothing left
-    to exclude -- the reading `level_7.py`'s `p1419` settled.
-
-    Whether the target was *already* the quarry has to be asked before the
+    """Whether the target was *already* the quarry has to be asked before the
     new designation is made, or it is always true.
     """
     already = c.is_quarry()
-    if not c.strike(ignore_cover=True):
+    c.ignore_cover(on=c.me, partial=True, cover_only=True, until=When.EOT, once=True)
+    if not c.strike():
         c.half_damage(c.w(2), c.dex_mod)
         return
     c.damage(c.w(2), c.dex_mod)

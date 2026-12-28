@@ -74689,6 +74689,201 @@ def a_clause_said_impossible_is_there(out: Result) -> None:
     out.that(len(reachable(world, me, 1)) > 0, "and you can still walk")
 
 
+def a_card_keeps_its_own_limits(out: Result) -> None:
+    """Uses per day, superior cover, the nearest enemy: the limits on nine cards. #2388, #2484."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.content.powers.avenger.oath import swear
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl, skills
+    from combat_engine.engine.components import Health, Mods, Position, Powers, Stats
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        ActionPointSpent,
+        AttackRolled,
+        Hit,
+        Miss,
+        TurnStart,
+    )
+    from combat_engine.engine.movement import place, shift
+    from combat_engine.engine.query import hidden_from
+    from combat_engine.engine.types import Ability, ActionType, Size, Team
+
+    def scene(cls: str, *refs: str, foes: int = 1, build: str = "",
+              ) -> tuple[World, int, list[int], Encounter]:
+        world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(
+            cls=cls, level=10, powers=list(refs), build=build), (6, 6))
+        spots = [(7, 6), (6, 7), (5, 6)]
+        them = [loader.spawn(world, "m212", spots[n], team=Team.ENEMY) for n in range(foes)]
+        for n, eid in enumerate(them):
+            world.need(eid, Position).size = Size.MEDIUM
+            place(world, eid, spots[n])
+        for eid in (me, *them):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 500
+        enc = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.rng.loaded = 19
+        c = Cast(world=world, me=me, ref="drivers:g")
+        for ref in set(refs) - set(world.need(me, Powers).known):
+            c.grant_row(ref, on=me)
+        return world, me, them, enc
+
+    # -- "a number of times per day equal to your Wisdom modifier (minimum 1)"
+    def day(ref: str, wis: int, lent: bool = False) -> tuple[int, int]:
+        world, me, (foe,), _ = scene("fighter" if lent else "paladin", *(() if lent else (ref,)))
+        world.need(me, Stats).scores[Ability.WIS] = wis
+        if lent:
+            Cast(world=world, me=me, ref="drivers:g").grant_row(ref, on=me)
+        pal = loader.spawn(world, "m212", (6, 5), team=Team.PC)
+        aim = foe if ref == "p8097" else pal
+        row, used, twice = must(dsl.get(ref), ref), 0, 0
+        for turn in range(1, 9):
+            world.round = turn
+            if dsl.usable(world, me, row)[0]:
+                world.need(me, Health).surges = 9
+                used += bool(dsl.use(world, me, ref, targets=[aim]))
+                twice += dsl.usable(world, me, row)[0]
+        return used, twice
+
+    for ref in ("p1566", "p7240", "p8097"):
+        got = (day(ref, 18), day(ref, 8))
+        out.that(got == ((4, 0), (1, 0)),
+                 f"**{ref}: Wisdom modifier times a day, at least once, once a round**", f"{got}")
+    out.that(day("p7240", 18, lent=True) == (1, 0), "and one lent by a feat is once a day",
+             f"{day('p7240', 18, lent=True)}")
+    world, me, _, _ = scene("paladin", "p1566")
+    world.need(me, Stats).scores[Ability.WIS] = 14
+    world.need(me, Powers).per_day["p1566"] = 2
+    out.that(not dsl.usable(world, me, must(dsl.get("p1566"), "p1566"))[0],
+             "**what an earlier fight spent today is gone**")
+
+    # -- "as an opportunity attack against your ... target"
+    def answers(build: str, oath: bool) -> bool:
+        world, me, (foe,), _ = scene("avenger", "p6998", build=build)
+        c = Cast(world=world, me=me, ref="drivers:o")
+        if oath:
+            swear(c, foe)
+        world.decider = lambda _w, _k, opts, _p="": "p6998" if "p6998" in opts else opts[0]
+        c.basic(on=foe, window="opportunity")
+        return any(isinstance(e, AttackRolled) and e.power == "p6998" for e in world.bus.log)
+
+    got3 = (answers("pursuit", True), answers("pursuit", False), answers("retribution", True))
+    out.that(got3 == (True, False, False),
+             "**p6998 answers an opening from the sworn foe only, and for one build only**",
+             f"{got3}")
+
+    # -- "Low-light vision", "+2 to Wisdom-based skill checks"
+    world, me, _, _ = scene("druid", "p13521")
+    pal = loader.spawn(world, "m212", (6, 5), team=Team.PC)
+    was = [skills.modifier(world, pal, k) for k in ("nature", "stealth")]
+    mine = skills.modifier(world, me, "nature")
+    dsl.use(world, me, "p13521", targets=[pal], spend=False)
+    now = [skills.modifier(world, pal, k) for k in ("nature", "stealth")]
+    out.that(now == [was[0] + 2, was[1]] and skills.modifier(world, me, "nature") == mine,
+             "**p13521: +2 to its target's Wisdom checks and no others**", f"{was} {now}")
+    world, me, _, _ = scene("druid", "p13521")
+    dsl.use(world, me, "p13521", targets=[me], spend=False)
+    out.that(any(m.what == "low_light" and m.kind == "p13521" for m in world.need(me, Mods).items),
+             "and it sees in dim light")
+
+    # -- "but not superior cover or total concealment"
+    def paid(cls: str, ref: str, what: str) -> int:
+        """What the swing lost to that cover."""
+        bonus = []
+        for hidden in ("", what):
+            world, me, (foe,), _ = scene(cls, ref, build="archer" if ref == "p4395" else "")
+            veil = Cast(world=world, me=foe, ref="drivers:v")
+            if "cover" in hidden:
+                veil.cover(on=foe, superior=hidden == "superior cover", until=When.ENCOUNTER)
+            elif hidden:
+                veil.conceal(on=foe, total=hidden == "total concealment", until=When.ENCOUNTER)
+            dsl.use(world, me, ref, targets=[foe], spend=False)
+            bonus.append(next(e.bonus for e in world.bus.log
+                              if isinstance(e, AttackRolled) and e.power == ref))
+        return bonus[0] - bonus[1]
+
+    ways = ("cover", "superior cover", "concealment", "total concealment")
+    for cls, ref, cost in (("ranger", "p1419", [0, 5, 0, 5]), ("sorcerer", "p554", [0, 5, 0, 5]),
+                           ("ranger", "p4395", [0, 5, 2, 5]), ("assassin", "p9404", [0, 0, 2, 5])):
+        lost = [paid(cls, ref, way) for way in ways]
+        out.that(lost == cost, f"**{ref} ignores what it says and no more**", f"{lost}")
+
+    # -- "whenever you are hit", "use your ... power once as part of the same action"
+    world, me, (foe,), _ = scene("assassin", "p9400", "p9434", "p14399")
+    c = Cast(world=world, me=me, ref="drivers:a")
+    c.shroud(on=foe, cap=4)
+    world.rng.loaded = 19
+    dsl.use(world, me, "p9434", targets=[foe], spend=False)
+    left = c.shrouds(foe)
+    world.bus.emit(Hit(attacker=foe, target=me, power="m212a0", critical=False))
+    world.bus.emit(Hit(attacker=foe, target=foe, power="m212a0", critical=False))
+    out.that(c.shrouds(foe) == left + 1, "**p9434: a shroud each time you are hit**",
+             f"{left} {c.shrouds(foe)}")
+    row = must(dsl.get("p9400"), "p9400")
+    world, me, (foe,), _ = scene("assassin", "p9400", "p14399")
+    world.decider = lambda _w, _k, opts, _p="": foe if foe in opts else opts[0]
+    dsl.use(world, me, "p14399", targets=[me], spend=False)
+    out.that(Cast(world=world, me=me, ref="d").shrouds(foe) == 1
+             and dsl.usable(world, me, row)[0],
+             "**p14399 lays a shroud, and p9400 can still be used this turn**")
+
+    # -- "invisible to your enemies if you are not their nearest enemy"
+    world, me, (foe,), _ = scene("psion", "p8237")
+    pal = loader.spawn(world, "m212", (16, 6), team=Team.PC)
+    dsl.use(world, me, "p8237", targets=[me], spend=False)
+    near = foe in hidden_from(world, me)
+    shift(world, foe, (8, 6))
+    place(world, foe, (15, 6))
+    shift(world, foe, (15, 7))
+    far = foe in hidden_from(world, me)
+    place(world, foe, (7, 6))
+    shift(world, foe, (7, 7))
+    back = foe in hidden_from(world, me)
+    out.that((near, far, back) == (False, True, False),
+             "**p8237: hidden from whoever has somebody nearer, as they move**",
+             f"{near} {far} {back}")
+    place(world, foe, (15, 6))
+    shift(world, foe, (15, 7))
+    world.bus.emit(Hit(attacker=me, target=foe, power="m212a0", critical=False))
+    shift(world, foe, (15, 6))
+    out.that(foe not in hidden_from(world, me) and pal > 0, "and your first hit ends it")
+
+    # -- "using that creature's space as the attack's origin square"
+    world, me, them, _ = scene("seeker", "p9501", "p9502", foes=2)
+    place(world, them[0], (12, 6))
+    place(world, them[1], (16, 6))
+    row = must(dsl.get("p9501"), "p9501")
+    bow = must(dsl.get("rba"), "rba")
+    shot: list[tuple[int, list[int]]] = []
+    world.bus.on(AttackRolled, lambda e: shot.append(
+        (e.target, dsl.origins(world, me, bow.reach, bow))))
+    dsl.use(world, me, "p9501", trigger=Miss(attacker=me, target=them[0], power="rba"))
+    gone = dsl.usable(world, me, row)[0]
+    world.bus.emit(ActionPointSpent(actor=me, cost=ActionType.STANDARD))
+    out.that(shot == [(them[1], [them[0]])] and dsl.origins(world, me, bow.reach, bow) == [me],
+             "**p9501 shoots from where the missed foe stands**", f"{shot}")
+    out.that(not gone and dsl.usable(world, me, row)[0],
+             "and an action point gives the use back")
+
+    # -- "You instead shift 2 + your Charisma modifier squares"
+    def goes(build: str) -> int:
+        world, me, (foe,), _ = scene("rogue", "p10170", build=build)
+        world.need(me, Stats).scores[Ability.CHA] = 14
+        place(world, foe, (7, 7))
+        world.decider = lambda _w, k, opts, _p="": max(opts) if isinstance(
+            opts[0], tuple) else opts[0]
+        dsl.use(world, me, "p10170", targets=[foe], spend=False)
+        x, y = world.need(me, Position).square
+        return max(abs(x - 6), abs(y - 6))
+
+    went = [goes(b) for b in ("trickster", "aerialist", "brawny")]
+    out.that(went == [4, 4, 2], "**p10170: two squares more for both legs of that option**",
+             f"{went}")
+    world.bus.emit(TurnStart(actor=me, round=2))
+
+
 def out_cold_it_takes_no_free_action(out: Result) -> None:
     """*"You can mark each adjacent enemy as a free action"*, at -7 hit points. #2395.
 
@@ -220574,6 +220769,8 @@ DRIVERS = {
     ),
     "impossible_clauses": (a_clause_said_impossible_is_there,
                            "powers whose rows said the engine couldn't do a clause do it"),
+    "own_limits": (a_card_keeps_its_own_limits,
+                   "uses per day, superior cover and the nearest enemy, as the card says"),
     "missing_clauses": (
         a_clause_said_missing_is_there,
         "a clause its row said nobody had written is there",

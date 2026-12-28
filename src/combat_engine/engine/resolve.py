@@ -307,7 +307,8 @@ def situational_attack(
                 int(concealment_of(world, target, ctx)),
                 int(light_concealment(world, attacker, target)),
             )
-        if from_cover <= cover_waived(world, attacker, target, ctx):
+        if from_cover <= max(cover_waived(world, attacker, target, ctx),
+                             _mods(world, attacker, "ignore_cover_alone", ctx)):
             from_cover = 0
         if from_concealment <= concealment_waived(
                 world, attacker, target, ctx):

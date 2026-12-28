@@ -253,24 +253,31 @@ def p13330(c: Cast) -> None:
     keywords=PSIONIC,
 )
 def p8237(c: Cast) -> None:
-    """"If you are not their nearest enemy" is settled once, when the power is
-    used, and per watcher: nothing in `Cast` re-asks a condition like that as
-    the board moves. Hitting anything ends the whole thing, which is the other
-    half of the printed duration."""
-    ours = [c.me, *c.allies()]
-    held: list[Effect] = []
-    for foe in c.enemies():
-        nearest = min(ours, key=lambda a, f=foe: query.distance_between(c.world, f, a))
-        if nearest != c.me:
-            hidden = c.invisible(to=foe, on=c.me, until=When.ENCOUNTER)
-            if hidden is not None:
-                held.append(hidden)
+    """Asked of each enemy again whenever somebody moves or falls. A tie counts as
+    nearest."""
+    held: dict[int, Effect | None] = {}
+    over: list[bool] = []
+
+    def settle(_ev: Moved | Dropped | None = None) -> None:
+        if over:
+            return
+        ours = [c.me, *c.allies()]
+        for foe in c.enemies():
+            nearest = min(ours, key=lambda a, f=foe: query.distance_between(c.world, f, a))
+            if nearest == c.me and foe in held:
+                c.world.effects.end(held.pop(foe), "you are the nearest")
+            elif nearest != c.me and foe not in held:
+                held[foe] = c.invisible(to=foe, on=c.me, until=When.ENCOUNTER)
 
     def spend(ev: Hit) -> None:
         if ev.attacker == c.me:
-            for hidden in held:
-                c.world.effects.end(hidden, c.ref)
+            over.append(True)
+            while held:
+                c.world.effects.end(held.popitem()[1], c.ref)
 
+    settle()
+    c.watch(Moved, settle, until=When.ENCOUNTER, on=c.me, label=c.ref)
+    c.watch(Dropped, settle, until=When.ENCOUNTER, on=c.me, label=c.ref)
     c.watch(Hit, spend, until=When.ENCOUNTER, on=c.me, label=c.ref)
 
 
