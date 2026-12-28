@@ -531,7 +531,7 @@ def m115846a2(c: Cast) -> None:
     """Effect line fires its own javelin and reads the hit off the bus."""
     hit = _struck(c, "m115846a1", 1)
     if hit:
-        c.charge_at(hit[0])
+        c.charge_one()
 
 
 @power(

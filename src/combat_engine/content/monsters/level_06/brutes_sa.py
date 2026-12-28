@@ -140,7 +140,14 @@ from combat_engine.engine.query import (
     squares,
     team,
 )
-from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me
+from combat_engine.engine.triggers import (
+    Trigger,
+    about_me,
+    both,
+    by_melee,
+    can_be_charged,
+    targets_me,
+)
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -354,7 +361,7 @@ def _kin_charged(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M1012_KIN_CHARGE,
-    on=Trigger(Hit, _kin_charged, _M1012_KIN_CHARGE),
+    on=Trigger(Hit, both(_kin_charged, can_be_charged("target")), _M1012_KIN_CHARGE),
 )
 def m1012a3(c: Cast) -> None:
     """"One other m1012" is answered by `me` here: each copy's own row
@@ -1301,8 +1308,9 @@ def m3281a3(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    c.bonus("damage", 2, on=mate, until=When.EOT, once=True)
-    c.command(mate, charge=True)
+    c.bonus("damage", 2, on=mate, until=When.EOT, once=True,
+            when=lambda ctx: bool(ctx.get("charge")))
+    c.charge_one(mate)
 
 
 # ==========================================================================
@@ -3502,8 +3510,8 @@ def m6343a3(c: Cast) -> None:
         )
     if mate is None:
         return
-    choice = c.choose(["basic attack", "charge"], "m6343a3") or "basic attack"
-    c.command(mate, charge=choice == "charge")
+    if c.grant_basic(mate) is None:
+        c.charge_one(mate)
 
 
 _M6343_INTERRUPTED = "an adjacent enemy hits it with an attack"

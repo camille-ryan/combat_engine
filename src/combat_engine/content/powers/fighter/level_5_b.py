@@ -422,7 +422,7 @@ def p4323(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     requires_text="must charge with this in place of the basic attack",
-    charges=True,
+    is_charge=True,
 )
 def p4324(c: Cast) -> None:
     """A row whose printed Requirement is the charge: the flag goes up by
@@ -431,15 +431,12 @@ def p4324(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.charge = True
-    try:
-        c.run_at(victim)
-        if c.strike(on=victim):
-            c.damage(c.w(3), c.str_mod + c.con_mod, on=victim)
-        else:
-            c.half_damage(c.w(3), c.str_mod + c.con_mod, on=victim)
-    finally:
-        c.charge = False
+    if not c.run_in(victim):
+        return
+    if c.strike(on=victim):
+        c.damage(c.w(3), c.str_mod + c.con_mod, on=victim)
+    else:
+        c.half_damage(c.w(3), c.str_mod + c.con_mod, on=victim)
 
 
 @power(
@@ -619,7 +616,8 @@ def p9996(c: Cast) -> None:
 
     watching = c.world.bus.on(Hit, note, owner=me)
     try:
-        c.charge_at(victim)
+        if c.can_charge(victim) and c.may("charge after it"):
+            c.charge_at(victim)
     finally:
         c.world.bus.off(watching)
     if landed:

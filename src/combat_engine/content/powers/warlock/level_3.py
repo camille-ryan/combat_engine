@@ -461,8 +461,6 @@ def p15903(c: Cast) -> None:
     attack=Attack(CHA, vs=WILL),
 )
 def p16351(c: Cast) -> None:
-    """"Charge that enemy or make a basic attack against it" is one swing
-    either way here, so the charge is not offered separately."""
     victim = c.target
     if victim is None:
         return
@@ -476,7 +474,10 @@ def p16351(c: Cast) -> None:
             fetched[0] = True
             if c.build("fey"):
                 c.slide(3, on=victim)
-            c.grant_attack(victim, on=ev.attacker)
+            if c.can_charge(ev.attacker, victim):
+                c.charge_at(ev.attacker, who=victim)
+            else:
+                c.grant_attack(victim, on=ev.attacker)
 
         c.watch(AttackDeclared, sics, until=When.EONT)
     # The Effect line lands either way.

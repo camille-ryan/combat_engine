@@ -9,10 +9,14 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
 
 - `c.altitude_limit(self, squares_: 'int', *, when: 'Callable[[dict[str, Any]], bool] | None' = None, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "You gain a flight speed of 6 squares (**altitude limit 1**)."
+- `c.can_charge(self, victim: 'int', who: 'int | None' = None) -> 'bool'`
+  - Could that creature charge this one, who may be a friend of its own? #2389.
 - `c.charge: bool`
   - is this use a charge?
-- `c.charge_at(self, victim: 'int', ref: 'str' = '', *, who: 'int | None' = None, ignoring: 'Condition | None' = None) -> 'bool'`
-  - Run at somebody and swing, with the swing marked as a charge.
+- `c.charge_at(self, victim: 'int', ref: 'str' = '', *, who: 'int | None' = None, ignoring: 'Condition | None' = None, ran: 'bool' = False) -> 'bool'`
+  - Charge somebody: the run, and the swing, marked as a charge.
+- `c.charge_one(self, who: 'int | None' = None, *, among: 'Iterable[int] | None' = None, ref: 'str' = '', optional: 'bool' = False, ignoring: 'Condition | None' = None) -> 'int | None'`
+  - "You charge an enemy", "one ally can charge": pick one who can be charged, and
 - `c.charge_through(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - Let this creature's **charge** pass straight through one body.
 - `c.dismount(self, *, to: 'Square | None' = None, from_: 'int | None' = None) -> 'bool'`
@@ -37,6 +41,8 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Go up, and stay there. Yours, so it defaults to the caster.
 - `c.run_at(self, victim: 'int', *, who: 'int | None' = None, kind: 'str' = 'walk') -> 'bool'`
   - Walk into reach of a named creature, the way a charge's move does.
+- `c.run_in(self, victim: 'int', ref: 'str' = '') -> 'bool'`
+  - The run of your own charge, for a row that is itself the blow. #2389.
 - `c.running_start(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - Count as having run up to a jump without having run up.
 - `c.shift(self, squares_: 'int' = 1, *, who: 'int | None' = None, to: 'Square | None' = None, toward: 'int | None' = None, away_from: 'int | None' = None, share: 'bool' = False) -> 'bool'`

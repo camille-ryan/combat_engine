@@ -193,7 +193,8 @@ def p11104(c: Cast) -> None:
     spent = augment(c, 1, 2)
     if spent == 1 and c.first and c.target is not None:
         c.shift(1)
-        c.run_at(c.target)
+        if not c.run_in(c.target):
+            return
     victim = c.target
     if not c.strike():
         return
@@ -206,10 +207,9 @@ def p11104(c: Cast) -> None:
         return
     quarry = [f for f in c.enemies() if f != victim]
     for ally in _friends(c, 10)[:2]:
-        prey = _pick(c, quarry, "whom that ally charges")
-        if prey is not None:
-            c.bonus("damage", c.con_mod, on=ally, until=When.EOT, kind="power")
-            c.charge_at(prey, who=ally)
+        c.bonus("damage", c.con_mod, on=ally, until=When.EOT, kind="power",
+                when=lambda ctx: bool(ctx.get("charge")))
+        c.charge_one(ally, among=quarry, optional=True)
 
 
 @power(
@@ -392,9 +392,6 @@ def p12959(c: Cast) -> None:
     if ally is None:
         return
     if spent == 2:
-        prey = _pick(c, [f for f in c.enemies() if f != c.target], "whom it charges")
-        if prey is None:
-            return
         c.bonus("attack", c.con_mod, on=ally, until=When.EOT, kind="power", once=True)
 
         def rewarded(ev: Hit) -> None:
@@ -406,7 +403,7 @@ def p12959(c: Cast) -> None:
                 c.surge(on=ally)
 
         c.watch(Hit, rewarded, until=When.EOT, once=True, label=c.ref)
-        c.charge_at(prey, who=ally)
+        c.charge_one(ally)
         return
     c.bonus("speed", 2, on=ally, until=When.EONT, kind="power")
     if spent == 1:

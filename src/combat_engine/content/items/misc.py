@@ -3378,7 +3378,7 @@ def i2419p1(c: Cast) -> None:
 
 @power("i2967p1", level=7, cls=ITEM, usage=DAILY, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=[Keyword.BEAST],
-       charges=True)
+       is_charge=True)
 def i2967p1(c: Cast) -> None:
     """`charges=True` or the engine measures the reach before the run and
     refuses the row whenever the target is further off than a sword."""

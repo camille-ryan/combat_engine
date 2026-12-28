@@ -155,6 +155,7 @@ from combat_engine.engine.triggers import (
     by_me,
     by_melee,
     by_ranged,
+    can_be_charged,
     either,
     targets_me,
 )
@@ -372,7 +373,7 @@ def m1598a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
     attack=Attack(vs=FORT, printed=14),
     damage=Damage("4d10", 6, kind=LIMITED),
 )
@@ -386,14 +387,12 @@ def m1598a2(c: Cast) -> None:
     The rough ground is waived for this turn only, which is as long as the
     printed clause lasts.
     """
-    if c.first:
-        c.as_basic(c.ref, window="charge", until=When.ENCOUNTER)
     victim = c.target
     if victim is None:
         return
     c.ignores_difficult(on=c.me, until=When.EOT)
-    if not c.adjacent(victim):
-        c.run_at(victim)
+    if not c.run_in(victim):
+        return
     if c.strike():
         c.hit()
 
@@ -1061,7 +1060,7 @@ _M3621_HURT = "it is damaged by an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M3621_HURT,
-    on=Trigger(DamageApplied, targets_me, _M3621_HURT),
+    on=Trigger(DamageApplied, both(targets_me, can_be_charged("source")), _M3621_HURT),
 )
 def m3621a5(c: Cast) -> None:
     """"By an attack" is asked in the body rather than in the predicate.
@@ -1128,8 +1127,7 @@ def m3621a7(c: Cast) -> None:
         for foe in c.targets
         if alive(c.world, foe) and c.is_(Condition.PRONE, on=foe)
     ]
-    if down:
-        c.charge_at(down[0])
+    c.charge_one(among=down)
 
 
 # ==========================================================================

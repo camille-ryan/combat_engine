@@ -25,8 +25,8 @@ Readers. None of these change anything, so a row whose whole body is one of them
   - Line of effect **and** actually visible.
 - `c.carrying(self, ref: 'str' = '', *, on: 'int | None' = None) -> 'list[int]'`
   - The items that creature is holding, by entity id.
-- `c.chargeable(self, who: 'int | None' = None) -> 'list[int]'`
-  - The foes that creature could run at now, for `c.charge_at`. #2340.
+- `c.chargeable(self, who: 'int | None' = None, *, ignoring: 'Condition | None' = None) -> 'list[int]'`
+  - The foes that creature could charge now, for `c.whom`. #2340, #2389.
 - `c.companion(self, *, of: 'int | None' = None, which: 'int | None' = None) -> 'int | None'`
   - The companion this creature owns, if it has one on the board.
 - `c.companions(self, *, of: 'int | None' = None) -> 'list[int]'`

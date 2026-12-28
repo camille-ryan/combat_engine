@@ -237,7 +237,8 @@ def m1009a2(c: Cast) -> None:
     `PowerUsed.targets` would name nobody."""
     ev = c.trigger
     victim = getattr(ev, "target", None)
-    mates = _kin(c, 5, "m1009")
+    mates = [m for m in _kin(c, 5, "m1009")
+             if victim is not None and c.can_charge(victim, m)]
     if victim is not None and mates:
         c.charge_at(victim, who=mates[0])
 
@@ -620,7 +621,7 @@ def m115922a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
     attack=Attack(vs=FORT, printed=7),
     damage=Damage("2d12", 2),
 )
@@ -630,9 +631,8 @@ def m115922a2(c: Cast) -> None:
     names is this row's own attack line and handing the ref back to
     `charge_at` would re-enter this body."""
     foe = c.target
-    if foe is None:
+    if foe is None or not c.run_in(foe):
         return
-    c.run_at(foe)
     if c.strike():
         c.hit()
         c.push(1)
@@ -1874,9 +1874,7 @@ def m5952a3(c: Cast) -> None:
     taken once, after the shoves, which is the printed order."""
     c.push(2)
     if c.last:
-        far = [f for f in c.enemies() if c.distance(f) > 1]
-        if far:
-            c.charge_at(far[0])
+        c.charge_one()
 
 
 @power(

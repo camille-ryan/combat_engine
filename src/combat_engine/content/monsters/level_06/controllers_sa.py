@@ -412,7 +412,7 @@ def m1011a3(c: Cast) -> None:
         return
     mate = next(
         (a for a in c.allies() if a != c.me and _same_stock(c, a)
-         and distance_between(c.world, c.me, a) <= 5),
+         and distance_between(c.world, c.me, a) <= 5 and c.can_charge(victim, a)),
         None,
     )
     if mate is not None:

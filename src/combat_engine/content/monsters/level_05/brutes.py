@@ -90,7 +90,6 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.movement import walk
 from combat_engine.engine.query import (
     bloodied,
     distance_between,
@@ -883,33 +882,6 @@ def m381a1(c: Cast) -> None:
         c.hit()
 
 
-def _run_in(c: Cast) -> int | None:
-    """Pick somebody to charge and close on them. Returns who, or nobody.
-
-    An adjacent enemy costs no ground and is taken first; otherwise it is the
-    shortest walk that ends beside one, which is what a charge is. The move
-    is spent as well as the standard, because a charge takes both.
-    """
-    paths = c.world.reachable_paths(c.me, c.speed_of())
-    best: tuple[int, list[tuple[int, int]], int] | None = None
-    for foe in sorted(c.enemies()):
-        if c.adjacent(foe):
-            return foe
-        beside = spread(squares(c.world, foe), 1)
-        run = min(
-            ((len(p), p, foe) for dest, p in paths.items() if dest in beside and p),
-            default=None,
-        )
-        if run is not None and (best is None or run[0] < best[0]):
-            best = run
-    if best is None:
-        return None
-    walk(c.world, c.me, list(best[1]))
-    if c.world.encounter is not None:
-        c.world.encounter.spend(c.me, ActionType.MOVE)
-    return best[2]
-
-
 @power(
     "m381a2",
     level=5,
@@ -919,26 +891,13 @@ def _run_in(c: Cast) -> int | None:
     target=NO_TARGET,
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d6", 4),
+    is_charge=True,
 )
 def m381a2(c: Cast) -> None:
-    """The row is the charge, not a rider on one.
-
-    The engine's charge action swings whatever `Powers.basic` points at, and
-    this stat block's basic is m381a1 -- so a row that only replaced the
-    swing could never be reached at all. It therefore runs in itself, and
-    declares no target to do it: a melee row with one would be refused for
-    reach before the body ever got to close the distance, which is the whole
-    of what a charge is for.
-
-    `c.charge` is the flag `use(charge=True)` would have set, and setting it
-    is what puts the printed +1 on the roll, the `charge` on every attack
-    event, and the key in both modifier contexts where a rider can read it --
-    m381a0's is one of those.
-    """
-    victim = _run_in(c)
-    if victim is None:
+    """Both swings are the charge's own, at the creature it charged."""
+    victim = c.whom(c.chargeable(), "who to charge", to="swing")
+    if victim is None or not c.run_in(victim):
         return
-    c.charge = True
     hurt = c.bloodied(c.me)
     for _ in range(2):
         if c.strike(on=victim, plus=2 if hurt else 0):

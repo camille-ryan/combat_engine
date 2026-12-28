@@ -1155,16 +1155,13 @@ def m3249a5(c: Cast) -> None:
     Still dropped: `query.charged(world, eid)`, the "usable after it
     charges" gate.
     """
-    near = sorted((a for a in c.allies() if a != c.me and c.distance(a) <= 10), key=c.distance)
+    near = sorted((a for a in c.allies()
+                   if a != c.me and c.distance(a) <= 10 and c.chargeable(a)), key=c.distance)
     mate = c.choose(near, "m3249a5: which ally charges") if near else None
     if mate is None:
         return
-    marks = sorted(c.enemies(), key=lambda f: (distance_between(c.world, mate, f), f))
-    victim = c.choose(marks, "m3249a5: which enemy that ally charges") if marks else None
-    if victim is None:
-        return
     c.no_provoke(on=mate, until=When.EOT)
-    c.charge_at(victim, who=mate)
+    c.charge_one(mate)
 
 
 # ==========================================================================
@@ -1196,19 +1193,16 @@ def m3288a1(c: Cast) -> None:
 
 @power(
     "m3288a2", level=9, usage=AT_WILL, action=STANDARD, reach=Melee(1), target=NO_TARGET,
-    charges=True,
+    is_charge=True,
 )
 def m3288a2(c: Cast) -> None:
     """Both rapier swings are m3288a0's own line, so no attack or damage is
     declared here; the charge is what the printed line adds."""
-    near = sorted(c.enemies(), key=c.distance)
-    victim = c.choose(near, "m3288a2: which enemy it charges") if near else None
-    if victim is None:
+    victim = c.whom(c.chargeable(), "who to charge", to="swing")
+    if victim is None or not c.run_in(victim, "m3288a0"):
         return
-    if not c.adjacent(victim):
-        c.run_at(victim)
     for _ in range(2):
-        c.use_power("m3288a0", on=victim, spend=False)
+        c.use_power("m3288a0", on=victim, spend=False, charge=True)
 
 
 @power("m3288a3", level=9, usage=AT_WILL, action=STANDARD, reach=Melee(1), target=UpTo(2))

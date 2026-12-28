@@ -127,7 +127,15 @@ from combat_engine.engine.query import (
 from combat_engine.engine.query import (
     is_ as query_is,
 )
-from combat_engine.engine.triggers import Trigger, about_me, both, by_me, by_melee, targets_me
+from combat_engine.engine.triggers import (
+    Trigger,
+    about_me,
+    both,
+    by_me,
+    by_melee,
+    can_be_charged,
+    targets_me,
+)
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -607,12 +615,14 @@ def m1515a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
     keywords=[Keyword.LIGHTNING],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("3d10", 5, dtype=DamageType.LIGHTNING, kind=LIMITED),
 )
 def m1515a1(c: Cast) -> None:
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.prone()
@@ -696,7 +706,11 @@ _M1828_BLOODIED_NEARBY = "an enemy within 6 squares is bloodied"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M1828_BLOODIED_NEARBY,
-    on=Trigger(Bloodied, _enemy_bloodied_nearby(6), _M1828_BLOODIED_NEARBY),
+    on=Trigger(
+        Bloodied,
+        both(_enemy_bloodied_nearby(6), can_be_charged("actor")),
+        _M1828_BLOODIED_NEARBY,
+    ),
 )
 def m1828a2(c: Cast) -> None:
     foe = _triggering_enemy(c)
@@ -1432,7 +1446,7 @@ _M3786_GUARD = "an enemy targets its warded ally with an attack"
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
     trigger=_M3786_GUARD,
-    on=Trigger(AttackDeclared, _targets_my_ally("m3787"), _M3786_GUARD),
+    on=Trigger(AttackDeclared, both(_targets_my_ally("m3787"), can_be_charged()), _M3786_GUARD),
 )
 def m3786a1(c: Cast) -> None:
     foe = _triggering_enemy(c)
@@ -1625,15 +1639,15 @@ def m4205a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def m4205a2(c: Cast) -> None:
     victim = c.target
-    if victim is None:
+    if victim is None or not c.run_in(victim):
         return
     hits = 0
     for _ in range(2):
-        c.use_power("m4205a1", on=victim)
+        c.use_power("m4205a1", on=victim, charge=True)
         if c.landed:
             hits += 1
     if hits == 2:
@@ -1798,15 +1812,15 @@ def m4397a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def m4397a3(c: Cast) -> None:
     victim = c.target
-    if victim is None:
+    if victim is None or not c.run_in(victim):
         return
     hits = 0
     for _ in range(2):
-        c.use_power("m4397a1", on=victim)
+        c.use_power("m4397a1", on=victim, charge=True)
         if c.landed:
             hits += 1
     if hits == 2:
@@ -3136,8 +3150,8 @@ _M6281_RANGED_HIT = "an enemy within 5 squares hits it with a ranged or an area 
 def m6281a5(c: Cast) -> None:
     _recharge_when_bloodied(c)
     foe = _triggering_enemy(c)
-    if foe is not None:
-        c.charge_at(foe, "m6281a2")
+    if foe is not None and c.run_at(foe):
+        c.use_power("m6281a2", on=foe)
 
 
 # ==========================================================================

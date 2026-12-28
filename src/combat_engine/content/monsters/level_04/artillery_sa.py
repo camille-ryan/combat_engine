@@ -413,9 +413,7 @@ def _swing_or_charge(c: Cast, mate: int, ward: int) -> None:
     if beside:
         c.basic(who=mate, on=beside[0])
         return
-    victim = min(c.enemies(), key=lambda f: distance_between(c.world, mate, f), default=None)
-    if victim is not None:
-        c.charge_at(victim, who=mate)
+    c.charge_one(mate)
 
 
 # ==========================================================================

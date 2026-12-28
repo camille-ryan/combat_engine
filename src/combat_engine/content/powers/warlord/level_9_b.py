@@ -350,7 +350,7 @@ def p10948(c: Cast) -> None:
     else:
         c.push(2)
     for friend in beside:
-        if c.may("charge it", who=friend):
+        if c.can_charge(foe, friend) and c.may("charge it", who=friend):
             c.charge_at(foe, who=friend)
 
 

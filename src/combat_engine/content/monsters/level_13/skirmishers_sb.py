@@ -1898,7 +1898,8 @@ def m3258a6(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is None:
         return
-    near = sorted(mate for mate in c.allies() if c.distance(mate) <= 5)
+    near = sorted(mate for mate in c.allies()
+                  if c.distance(mate) <= 5 and c.can_charge(victim, mate))
     mate = c.choose(near, f"{c.ref}: which ally") if near else None
     if mate is not None:
         c.charge_at(victim, who=mate)

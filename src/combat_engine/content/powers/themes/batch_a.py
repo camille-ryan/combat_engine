@@ -1211,7 +1211,7 @@ def p16025(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.ELEMENTAL],
-    charges=True,
+    is_charge=True,
 )
 def p16085(c: Cast) -> None:
     """`charges=True` is not decoration: without it the engine measures the

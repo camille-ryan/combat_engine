@@ -3058,12 +3058,6 @@ def m4664a0(c: Cast) -> None:
         c.hit()
 
 
-def _m4664_charging(world: World, eid: int) -> bool:
-    from combat_engine.engine.query import moving_as
-
-    return moving_as(world, eid, "charge")
-
-
 @power(
     "m4664a1",
     level=10,
@@ -3075,11 +3069,11 @@ def _m4664_charging(world: World, eid: int) -> bool:
     keywords=[Keyword.FIRE],
     attack=Attack(vs=REF, printed=13),
     damage=Damage("1d6", 4, dtype=DamageType.FIRE, kind=LIMITED),
-    requires=_m4664_charging,
-    requires_text="the m4664 must be charging",
-    charges=True,
+    is_charge=True,
 )
 def m4664a1(c: Cast) -> None:
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.ongoing(10, DamageType.FIRE)

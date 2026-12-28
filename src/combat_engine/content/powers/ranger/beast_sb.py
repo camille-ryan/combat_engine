@@ -536,7 +536,4 @@ def p10630(c: Cast) -> None:
     pet = c.companion()
     if pet is None:
         return
-    others = [foe for foe in c.enemies() if foe != victim]
-    quarry = c.choose(others, f"{c.ref}: what the beast charges")
-    if quarry is not None:
-        c.charge_at(quarry, who=pet)
+    c.charge_one(pet, among=[foe for foe in c.enemies() if foe != victim])

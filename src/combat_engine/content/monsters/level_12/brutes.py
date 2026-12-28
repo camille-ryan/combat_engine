@@ -1277,8 +1277,9 @@ def m4949a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=18),
+    attack=Attack(vs=AC, printed=18, charge_in=True),
     damage=Damage("2d10", 10),
+    is_charge=True,
 )
 def m4949a2(c: Cast) -> None:
     """The row *is* the charge, so the flag goes up by hand and the header

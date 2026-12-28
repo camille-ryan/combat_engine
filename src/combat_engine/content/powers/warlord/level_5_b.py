@@ -444,7 +444,8 @@ def p11723(c: Cast) -> None:
     runner = c.choose(near, "who steps clear") if near else None
     if runner is not None:
         c.shift(c.speed_of(runner), who=runner)
-    pool = [a for a in _friends(c, 5) if a != runner and c.can_see(a)]
+    pool = [a for a in _friends(c, 5)
+            if a != runner and c.can_see(a) and c.can_charge(foe, a)]
     charger = c.choose(pool, "who charges it") if pool else None
     if charger is not None:
         c.charge_at(foe, who=charger)

@@ -19,7 +19,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     TurnEnd,
-    UpTo,
     When,
     by_melee,
     power,
@@ -28,10 +27,6 @@ from combat_engine.engine import (
 from combat_engine.engine.query import attacked_during_own_turn
 
 from . import PSIONIC_WEAPON
-
-#: "If either attack hits" spans two calls of the body, which is once per
-#: target, so the flag has to live outside it.
-_LANDED: set[int] = set()
 
 
 @power(
@@ -269,38 +264,41 @@ def p13055(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=Melee(1),
-    target=UpTo(2),
+    target=ONE_CREATURE,
     keywords=PSIONIC_WEAPON,
     attack=Attack(CON, vs=AC),
-    charges=True,
+    is_charge=True,
 )
 def p13056(c: Cast) -> None:
     """The printed damage is 1[W] + 1d6 + Constitution. The dice parser takes
     one term, so the 1d6 is rolled and added as a bonus -- which costs it the
-    maximising a critical would otherwise give it."""
+    maximising a critical would otherwise give it.
+
+    Whoever else it strikes stands beside where the charge ends, so they are picked
+    there and not in the header."""
     victim = c.target
-    if victim is None:
+    if victim is None or not c.run_in(victim):
         return
-    if c.first:
-        _LANDED.discard(c.me)
-        c.run_at(victim)
-        c.charge = True
-    if c.strike():
-        _LANDED.add(c.me)
-        c.damage(c.w(), c.con_mod + c.roll("1d6"))
-    else:
-        c.half_damage(c.w(), c.con_mod + c.roll("1d6"))
-    if not c.last:
-        return
-    if c.me in _LANDED:
-        spare = [e for e in c.enemies() if e not in c.targets and c.distance(e) <= 1]
-        third = c.choose(spare, "the third") if spare else None
+    struck: set[int] = set()
+
+    def swing(foe: int, plus: int = 0) -> bool:
+        struck.add(foe)
+        hit = bool(c.strike(on=foe, plus=plus))
+        pay = c.damage if hit else c.half_damage
+        pay(c.w(), c.con_mod + c.roll("1d6"), on=foe)
+        return hit
+
+    def another(prompt: str) -> int | None:
+        spare = [e for e in c.enemies() if e not in struck and c.distance(e) <= c.reach()]
+        return c.whom(spare, prompt, to="swing", optional=True)
+
+    landed = swing(victim)
+    second = another("a second creature")
+    if second is not None:
+        landed = swing(second) or landed
+        third = another("a third creature") if landed else None
         if third is not None:
-            if c.strike(on=third, plus=2):
-                c.damage(c.w(), c.con_mod + c.roll("1d6"), on=third)
-            else:
-                c.half_damage(c.w(), c.con_mod + c.roll("1d6"), on=third)
-    _LANDED.discard(c.me)
+            swing(third, plus=2)
 
 
 @power(

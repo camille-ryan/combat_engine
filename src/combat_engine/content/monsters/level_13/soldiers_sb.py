@@ -1738,7 +1738,8 @@ def m2640a5(c: Cast) -> None:
     near_start = {m for m in c.within(5, side="ally") if m != me}
     if not _put_beside(c, me, victim):
         return
-    runners = sorted(near_start | {m for m in c.within(5, side="ally") if m != me})
+    beside = {m for m in c.within(5, side="ally") if m != me}
+    runners = sorted(m for m in near_start | beside if c.can_charge(victim, m))
     mate = c.choose(runners, "m2640a5: which ally runs in") if runners else None
     if mate is not None:
         c.charge_at(victim, who=mate)
@@ -1978,7 +1979,8 @@ def m2654a5(c: Cast) -> None:
     near_start = {m for m in c.within(5, side="ally") if m != me}
     if not _put_beside(c, me, victim):
         return
-    runners = sorted(near_start | {m for m in c.within(5, side="ally") if m != me})
+    beside = {m for m in c.within(5, side="ally") if m != me}
+    runners = sorted(m for m in near_start | beside if c.can_charge(victim, m))
     mate = c.choose(runners, "m2654a5: which ally runs in") if runners else None
     if mate is not None:
         c.charge_at(victim, who=mate)
