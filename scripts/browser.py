@@ -6261,7 +6261,8 @@ def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
 
     def heard(route) -> None:  # noqa: ANN001
         sent.append(route.request.post_data_json)
-        route.abort()
+        # The board as it was: refused, the browser would log an error of its own.
+        route.fulfill(json=served[-1])
 
     makes, says = re.compile(r"/api/encounter$"), re.compile(r"/decide$")
     ways, lit = page.locator("#bar .bar-choice"), page.locator("#highlights .hl-affected")
