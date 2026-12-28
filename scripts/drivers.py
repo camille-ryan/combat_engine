@@ -32969,6 +32969,56 @@ def a_second_action_cost_carries_the_row_alone(out: Result) -> None:
                  f"{len(offered)} offer(s) of this row")
 
 
+def a_save_as_the_effect_lands_ends_it(out: Result) -> None:
+    """Whoever may save at once is rid of it, and one who charges as it falls does. #2490, #2491."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled, EffectApplied, Moved
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.types import Condition, Team
+
+    def lands(ref: str, cond: Condition, die: int) -> tuple[bool, bool]:
+        """Is it on the creature, and is there an effect that will take it off?"""
+        world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        me = dummy.spawn(world, 5, (6, 6), team=Team.PC)
+        foe = dummy.spawn(world, 5, (7, 6))
+        world.need(me, Powers).known.append(ref)
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn, world.rng.loaded = foe, die
+        Cast(world=world, me=foe, ref="drivers:x").condition(cond, on=me, until=When.SAVE_ENDS)
+        return is_(world, me, cond), any(cond in e.conditions for e in world.effects.of(me))
+
+    rows = sorted(ref for ref, p in REGISTRY.items()
+                  if any(EffectApplied in t.classes for t in p.triggers))
+    stuck, saved = [], 0
+    for ref in rows:
+        for cond in (Condition.SLOWED, Condition.STUNNED):
+            on, held = lands(ref, cond, 19)
+            saved += not on
+            if on and not held:
+                stuck.append((ref, cond.value))
+    out.that(saved >= 40, "most rows that answer an effect as it lands can shake it off",
+             f"{saved} of {2 * len(rows)}")
+    out.that(not stuck, "**and nobody who did is left slowed or stunned for good**", f"{stuck[:6]}")
+    out.that(lands("p1145", Condition.SLOWED, 2) == (True, True),
+             "a save that fails leaves it on, to be saved against later")
+
+    world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+    it = loader.spawn(world, "m5662", (4, 6), team=Team.ENEMY)
+    foe = dummy.spawn(world, 5, (12, 6), team=Team.PC)
+    world.encounter = enc = Encounter(world)
+    enc.start()
+    world.turn = foe
+    Cast(world=world, me=foe, ref="drivers:x").flat(999, on=it)
+    out.that(any(isinstance(e, Moved) and e.actor == it for e in world.bus.log)
+             and any(isinstance(e, AttackRolled) and e.power == "m5662a1" for e in world.bus.log),
+             "**m5662a3: it charges and strikes as it drops**")
+
+
 def a_condition_can_be_refused_by_an_interrupt(out: Result) -> None:
     """*"Instead of suffering the triggering effect, you lose a healing
     surge, and you are dazed (save ends)."* -- `p16408`.
@@ -222516,6 +222566,8 @@ DRIVERS = {
                          "a monster card printing 'standard or opportunity'"
                          " declares both, and the second carries the row"
                          " when the standard is spent"),
+    "saved_as_it_lands": (a_save_as_the_effect_lands_ends_it,
+                          "a save made as an effect lands takes the condition with it"),
     "refuse_condition": (a_condition_can_be_refused_by_an_interrupt,
                          "an immediate interrupt can refuse a condition"
                          " being applied, and the family could not fire"),
