@@ -58,6 +58,8 @@ class ThingDTO(BaseModel):
     label: str
     #: It is part of the land, off the scene's own map: rocks, brush, a grave. #2297.
     land: bool = False
+    #: Scenery only: a cage, a railing or a grate, seen and shot through. #2475.
+    fence: bool = False
     #: Trap only: it has fired and not reset. A sprung trap is still drawn --
     #: the flag never clears and a landmark is worth seeing.
     sprung: bool = False

@@ -680,6 +680,38 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   }
 
   /**
+   * One square of a cage or a railing: a post in the middle, and rails halfway to each
+   * square of the same fence beside it. It turns corners, where a gate runs straight.
+   */
+  function railing([x, y], squares) {
+    const has = (dx, dy) => squares.some(([a, b]) => a === x + dx && b === y + dy);
+    const ways = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => has(dx, dy));
+    for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      if (has(dx, dy) && !has(dx, 0) && !has(0, dy)) ways.push([dx, dy]);
+    }
+    if (!ways.length) ways.push([1, 0], [-1, 0]);
+    const iron = new THREE.MeshStandardMaterial({ color: "#6d737c", roughness: 0.5, metalness: 0.35 });
+    const post = new THREE.Group();
+    const put = (onto, shape, px, py) => {
+      const mesh = new THREE.Mesh(shape, iron);
+      mesh.position.set(px, py, 0);
+      mesh.castShadow = mesh.receiveShadow = true;
+      onto.add(mesh);
+    };
+    put(post, new THREE.CylinderGeometry(0.05, 0.05, 0.95, 8), 0, 0.475);
+    for (const [dx, dy] of ways) {
+      const side = new THREE.Group();
+      const long = Math.hypot(dx, dy) / 2;
+      // Built along x, then turned to its neighbour.
+      side.rotation.y = -Math.atan2(dy, dx);
+      for (const up of [0.2, 0.8]) put(side, new THREE.BoxGeometry(long, 0.05, 0.06), long / 2, up);
+      for (const along of [0.4, 0.8]) put(side, new THREE.CylinderGeometry(0.025, 0.025, 0.85, 6), long * along, 0.425);
+      post.add(side);
+    }
+    return { post, ways: ways.length };
+  }
+
+  /**
    * A gate, or a wall that can be hit: no figure and no base, only the thing itself across
    * its squares and a bar on top for its hit points. A wall's bricks are on the ground
    * already. It answers to all a mini does, but stands still, and sinks when it breaks.
@@ -1207,9 +1239,18 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       overlay.add(run);
     }
     host.dataset.gates = gates.map((t) => t.squares.join(";")).join(" ");
+    const rails = [];
     for (const thing of (board.things || []).filter((t) => !t.land && t.kind !== "gate")) {
       for (const sq of thing.squares || []) {
         const { x, z } = squaresToWorld([sq]);
+        if (thing.fence) {
+          const { post, ways } = railing(sq, thing.squares);
+          post.position.set(x, 0, z);
+          post.traverse((o) => { o.userData.thing = thing; });
+          overlay.add(post);
+          rails.push(`${sq}:${ways}`);
+          continue;
+        }
         const model = thing.kind === "scenery" && makeProp(THREE, thing.label, "");
         if (model) {
           model.position.set(x, 0, z);
@@ -1241,6 +1282,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         overlay.add(mesh);
       }
     }
+    host.dataset.fences = rails.join(" ");
   }
 
   // ----------------------------------------------------------------- showing

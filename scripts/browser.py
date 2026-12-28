@@ -1015,8 +1015,8 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
             "#bpbpb......A#",
             "#pbbbb...oo..#",
             "#bbbbb...oo..#",
-            "#......z.P.S.#",
-            "#........#####",
+            "#.f....z.P.S.#",
+            "#fff.....#####",
             "##############"]
     under = ["g" * 14] * 5 + ["r" * 14] * 3
 
@@ -1034,6 +1034,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                     "z": {"is": "solid", "what": "zz lump"},
                     "P": {"is": "solid", "what": "pillar"},
                     "S": {"is": "solid", "what": "statue"},
+                    "f": {"is": "fence", "what": "zz bars"},
                     "w": {"is": "open", "what": "low wall", "cover": "past"},
                     "c": {"is": "open", "what": "crates", "cover": "past"},
                     "b": {"is": "rough", "what": "underbrush", "cover": "both", "dim": True}},
@@ -1098,6 +1099,10 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
         check.that(set(now["bricks"].split()) == at("#") and now["rough"] == "",
                    "a rock is no brick wall, and brush no loose stones",
                    f"{now['bricks'][:80]} | {now['rough'][:80]}")
+        check.that(set(now["fences"].split()) == {"2,5:1", "1,6:1", "2,6:3", "3,6:1"}
+                   and now["gates"] == "",
+                   "a railing turns its corners, and is not a gate as well",
+                   f"{now['fences']} | {now['gates']}")
         page.locator("#recentre").click()
         found = _point_until(page, at("#"))
         listed = card.locator(".card-does li").all_inner_texts() if found else []
@@ -1111,6 +1116,12 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
         said = page.locator("#card").inner_text() if found else ""
         check.that("underbrush" in said and "Difficult terrain" in said, "and so does the brush's",
                    said[:120])
+
+        found = _point_until(page, at("f"))
+        said = page.locator("#card").inner_text() if found else ""
+        check.that("zz bars" in said and "Provides partial cover" in said
+                   and "Blocks line of effect" not in said,
+                   "and the railing's, which can be seen through", said[:120])
 
         def board() -> dict:
             return page.request.get(f"{base}/api/encounter/{fight}").json()

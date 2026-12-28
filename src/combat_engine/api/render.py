@@ -430,6 +430,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             id=wire.thing(eid), kind="scenery",
             squares=sorted(pos.squares) if pos else [],
             label=prop.kind or "object",
+            fence=world.get(eid, Barrier) is not None,
             does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
     for eid, conj in world.each(Conjuration):
@@ -441,8 +442,10 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
     for eid, bar in world.each(Barrier):
-        # A row's wall is a zone already. With hit points either is an actor.
-        if world.get(eid, Health) is None and world.need(eid, Ident).ref == "bars:":
+        # A row's wall is a zone already. With hit points either is an actor. A fence off
+        # the scene's map is scenery, above.
+        if (world.get(eid, Health) is None and world.need(eid, Ident).ref == "bars:"
+                and world.get(eid, Scenery) is None):
             out.append(dto.ThingDTO(
                 id=wire.thing(eid), kind="gate", squares=sorted(bar.squares),
                 label=wire.labels.get(wire.thing(eid), "gate"), does=session.bars))
