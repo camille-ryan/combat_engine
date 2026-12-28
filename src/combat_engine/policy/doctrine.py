@@ -1589,9 +1589,11 @@ def _lets_it_act(world: Any, actor: int, action: Action) -> bool:
     return budget.standard >= 2
 
 
-def _uses_the_attack(world: Any, actor: int, action: Action) -> bool:
+def _uses_the_attack(world: Any, encounter: Encounter, actor: int, action: Action) -> bool:
     """Is the standard action gone once this is done? A move costs it too, when the
-    move action is already spent."""
+    move action is already spent, and so does anything for who has one action. #2432."""
+    if encounter._one_action(actor):
+        return action.cost is not ActionType.FREE
     if action.cost is not ActionType.MOVE:
         return action.cost is ActionType.STANDARD
     budget = world.get(actor, Budget)
@@ -2160,7 +2162,7 @@ def doctrine_features(
             # Only while the attack is still to come. A charge is the attack, and a
             # second move is paid for with it. #2084.
             gained = best_from(world, actor, dest) - best_from(world, actor, here)
-            if gained and not _uses_the_attack(world, actor, action):
+            if gained and not _uses_the_attack(world, encounter, actor, action):
                 f["reach_gained"] = gained
 
     # **Running hands every enemy combat advantage, and -3.0 could not say how

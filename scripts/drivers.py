@@ -9356,6 +9356,45 @@ def a_shift_is_priced_as_safe(out: Result) -> None:
              " are, when some of them cost a swing", f"{away}")
 
 
+def one_action_left_is_no_time_to_walk(out: Result) -> None:
+    """A dazed creature stepped up to a better foe when its step was all it had. #2432."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.types import Condition, Team
+    from combat_engine.policy import doctrine as D
+
+    def step(dazed: bool) -> tuple[float, str]:
+        """What the best step's later blow is worth, and what is done, with a foe
+        four squares off."""
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("barbarian", 5, [], race="r7"), (2, 5))
+        loader.spawn(w, "m75", (6, 5), team=Team.ENEMY)
+        fight = Encounter(w)
+        fight.start()
+        while w.turn != me:
+            fight.advance()
+        if dazed:
+            w.effects.apply(me, me, When.ENCOUNTER, conditions=[Condition.DAZED])
+        D.forget()
+        mind = D.DoctrinePolicy()
+        menu = [a for a in legal(w, fight, me) if a.available]
+        later = max(mind.weighed(w, fight, me, a).get("reach_gained", 0.0)
+                    for a in menu if a.kind == "move")
+        return later, mind.act(w, fight, me, menu).kind
+
+    free, walks = step(dazed=False)
+    held, chosen = step(dazed=True)
+    out.that(free > 0 and walks == "move",
+             "THE CONTROL: with a whole turn it steps up first, for the blow that follows",
+             f"{free} {walks}")
+    out.that(held == 0, "with one action it doesn't, as no blow can follow", f"{held}")
+    out.that(chosen == "charge", "**so a dazed creature charges and doesn't walk up**", chosen)
+
+
 def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
     """The AI never used a power that does nothing but move its user. #2407."""
     from combat_engine import chargen
@@ -211573,6 +211612,10 @@ DRIVERS = {
     "a_power_that_hurts_its_user_costs_it": (
         a_power_that_hurts_its_user_costs_it,
         "the AI takes the hit points a power costs its user off that power's worth",
+    ),
+    "one_action_left_is_no_time_to_walk": (
+        one_action_left_is_no_time_to_walk,
+        "with one action left, the AI counts on no blow after a step",
     ),
     "a_power_that_moves_its_user_is_a_step": (
         a_power_that_moves_its_user_is_a_step,
