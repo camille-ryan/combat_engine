@@ -826,8 +826,9 @@ def scrub(w: Any, me: int, foe: int) -> None:
             break
         for eff in left:
             w.effects.end(eff, "measured")
-    if w.get(BYSTANDER, Health) is not None:
-        w.despawn(BYSTANDER)
+    # A bystander, and whoever a row brought in. #2137.
+    for who in [e for e, _ in w.each(Health) if e not in (me, foe)]:
+        w.despawn(who)
     _switch_on(w, me, foe)
     for who in (me, foe):
         health = w.get(who, Health)

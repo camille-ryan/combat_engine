@@ -9688,6 +9688,15 @@ def calling_help_is_worth_the_help(out: Result) -> None:
         perform(w, enc, me, a)
     out.that(calls in took, "**and the boss calls one on its own turn**", f"{took}")
 
+    # The helper left the practice board, or it was struck and flanked with from then on.
+    prices = []
+    for turned in (1, -1):
+        w, _enc, _pol, me = scene("m1794")
+        prices.append({r: round(T.row_damage(w, me, r), 3) for r in T.swings(w, me)[::turned]})
+    out.that(prices[0] == prices[1] and any(prices[0].values()),
+             "**its other powers cost the same, priced before the call or after** (#2137)",
+             f"{[(r, v, prices[1][r]) for r, v in prices[0].items() if v != prices[1][r]]}")
+
     # One pays 5 of its own for each call.
     w, enc, pol, me = scene("m3440")
     who, paid = T.called(w, me, "m3440a2")
