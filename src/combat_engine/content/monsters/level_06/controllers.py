@@ -94,9 +94,9 @@ from combat_engine.engine import (
     use,
 )
 from combat_engine.engine.events import (
-    ConditionApplied,
     DamageApplied,
     DamageRolled,
+    EffectApplied,
     Hit,
     OpportunityWindow,
     TurnEnd,
@@ -412,19 +412,11 @@ _M2981_SUBJECTED = "the m2981 becomes subject to an effect"
     reach=PERSONAL,
     target=SELF,
     trigger=_M2981_SUBJECTED,
-    on=Trigger(ConditionApplied, when=_save_ends_on_me, text=_SAVE_ENDS_ON_ME),
+    on=Trigger(EffectApplied, when=_save_ends_on_me, text=_SAVE_ENDS_ON_ME),
 )
 def m2981a4(c: Cast) -> None:
-    """Narrowed to a save-ends effect, which is the only kind a saving throw
-    can answer: an effect that ends on a turn boundary is not one a roll can
-    shorten, so offering the row for it would spend the reaction for
-    nothing.
-
-    `c.save` takes the first save-ends effect it finds -- the triggering one
-    in every case but a creature already carrying another, and the engine
-    offers no way to name which.
-    """
-    c.save()
+    """Against the effect that set this off, which may not be the only one on it."""
+    c.save(on=c.me, against=c.trigger.label)
 
 
 @power(
@@ -594,7 +586,7 @@ def _damaged_an_enemy(world: World, me: int, ev: DamageApplied) -> bool:
     target=NO_TARGET,
     damage=Damage("1d10", kind=LIMITED),
     trigger=_M2996_DAMAGED,
-    on=Trigger(DamageApplied, when=_damaged_an_enemy, text=_M2996_DAMAGED),
+    on=Trigger(DamageApplied, when=_damaged_an_enemy, text=_M2996_DAMAGED, at_once=True),
 )
 def m2996a4(c: Cast) -> None:
     """A rider on a blow already landed, so it is more damage to whoever

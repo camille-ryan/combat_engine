@@ -65,9 +65,7 @@ from combat_engine.content.monsters.level_05.skirmishers import (
 )
 from combat_engine.content.monsters.level_06.brutes import _same_row
 from combat_engine.content.monsters.level_06.skirmishers import (
-    _after_moving,
     _mobbed,
-    _renew,
 )
 from combat_engine.engine import (
     AC,
@@ -102,12 +100,11 @@ from combat_engine.engine import (
     Melee,
     Ranged,
     Relation,
-    Square,
     Stats,
+    Target,
     Usage,
     When,
     World,
-    distance,
     power,
     use,
 )
@@ -607,6 +604,7 @@ def m2973a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d10", 10),
+    moves_first=("shift", 2),
 )
 def m2973a2(c: Cast) -> None:
     """A step in, a blow, and a friend let off the leash.
@@ -624,7 +622,7 @@ def m2973a2(c: Cast) -> None:
             c.damage("1d10", 12)
         else:
             c.hit()
-        if c.may("push the target 1 square"):
+        if c.may("push the target 1 square", on=c.target):
             c.push(1)
     mate = c.choose(
         [a for a in c.within(5, side="ally") if a != c.me],
@@ -960,7 +958,7 @@ def m3083a4(c: Cast) -> None:
     usage=AT_WILL,
     action=MINOR,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one prone creature", conditions=frozenset({Condition.PRONE})),
     once_per_round=True,
     attack=Attack(vs=FORT, printed=12),
     damage=Damage("1d6", 3),
@@ -968,22 +966,8 @@ def m3083a4(c: Cast) -> None:
     requires_text="the target must be prone",
 )
 def m3083a5(c: Cast) -> None:
-    """A boot to somebody already on the floor.
-
-    "One prone creature" is a restriction on the target and the header's
-    `target` field cannot say so, so `requires` carries the half about the
-    board and the aim is narrowed here.
-    """
+    """A boot to somebody already on the floor."""
     victim = c.target
-    if victim is None or not c.is_(Condition.PRONE, on=victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in c.enemies()
-                if c.adjacent(foe) and c.is_(Condition.PRONE, on=foe)
-            ],
-            "m3083a5: which creature",
-        )
     if victim is None:
         return
     if c.strike(on=victim):
@@ -1088,29 +1072,7 @@ def m387a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m387a2(c: Cast) -> None:
-    """An extra die for having covered ground, measured as the printed line
-    measures it: where it ended against where the move began, not how many
-    squares it walked. "On its turn" is a real clause -- being shoved four
-    squares on somebody else's turn is not this -- so whose turn it is is
-    asked as the move ends. Dice rather than a flat number, so it is rolled
-    as the blow lands instead of riding along as a damage modifier."""
-    me = c.me
-    held: list[Effect] = []
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == me:
-            c.damage("1d6", on=ev.target, detail="m387a2")
-
-    def far_enough(_kind: str, start: Square | None, end: Square, _steps: int) -> None:
-        if start is None or c.turn_of() != me or distance(start, end) < 4:
-            return
-        _renew(
-            c,
-            held,
-            lambda: c.watch(Hit, rider, until=When.SONT, on=me, label="m387a2 range"),
-        )
-
-    _after_moving(c, far_enough)
+    c.after_moving(lambda: c.bonus("damage", 0, dice="1d6", until=When.SONT, on=c.me), far=4)
 
 
 @power(
@@ -1240,6 +1202,7 @@ def m401a2(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     attack=Attack(vs=REF, printed=10),
+    moves_first=("shift", 1),
 )
 def m401a3(c: Cast) -> None:
     """No damage at all: an opening is the whole of the hit line.
@@ -1253,13 +1216,9 @@ def m401a3(c: Cast) -> None:
     me = c.me
     basic = _basic_ref(c)
     _recharge_on(c, Hit, lambda ev: ev.attacker == me and ev.power == basic)
-    early = c.may("step before the attack")
-    if early:
-        c.shift(1)
-    if c.strike():
-        c.grants_advantage(until=When.EOT)
-    if not early:
-        c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.grants_advantage(until=When.EOT)
 
 
 # --------------------------------------------------------------------------
@@ -1650,7 +1609,8 @@ def m5009a4(c: Cast) -> None:
     `Bloodied`, which is exactly where this question has an answer. An
     attack that lands and deals nothing at all is the one case the two
     readings differ on."""
-    c.shift(4 if c.bloodied(on=c.me) else 1)
+    ev, half = c.trigger, c.world.need(c.me, Health).max_hp // 2
+    c.shift(4 if ev.hp <= half < ev.hp + ev.amount - ev.absorbed else 1)
 
 
 _M5009_LANDED = "the m5009 hits with m5009a0 or m5009a1"
@@ -1670,7 +1630,7 @@ def _with_either_weapon(world: World, me: int, ev: Hit) -> bool:
     target=SELF,
     keywords=[Keyword.PSYCHIC],
     trigger=_M5009_LANDED,
-    on=Trigger(Hit, when=_with_either_weapon, text=_M5009_LANDED),
+    on=Trigger(Hit, when=_with_either_weapon, text=_M5009_LANDED, at_once=True),
 )
 def m5009a5(c: Cast) -> None:
     """The printed trigger names two weapons, which are the two rows that are

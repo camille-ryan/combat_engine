@@ -66,7 +66,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from combat_engine.content.monsters.level_03.lurkers_sa import _restricted_to
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
 from combat_engine.content.monsters.level_04.skirmishers import _until_the_grab_ends
 from combat_engine.content.monsters.level_05.skirmishers import _reach_kind
@@ -560,17 +559,14 @@ def m1155a1(c: Cast) -> None:
     recharge=5,
     action=STANDARD,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one enemy affected by m1155a1", affected_by="m1155a1"),
     keywords=[Keyword.CHARM, Keyword.FEAR],
     attack=Attack(vs=WILL, printed=16),
 )
 def m1155a2(c: Cast) -> None:
-    """"Targets an enemy affected by m1155a1" is a restriction `Target`
-    cannot express, so the aim is moved to a creature that qualifies rather
-    than thrown away -- `Target.kind` is the gap. One at a time: the standing
+    """One at a time: the standing
     domination is let go as the new one is taken."""
-    marked = set(c.suffering("m1155a1"))
-    victim = _restricted_to(c, 10, lambda who: who in marked)
+    victim = c.target
     if victim is None:
         return
     if not c.strike(on=victim):
@@ -1471,7 +1467,7 @@ def m115876a2(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.grab(on=victim)
+    c.grab(on=victim, dc=20)
     _until_the_grab_ends(c, victim, c.weakened(until=When.ENCOUNTER, on=victim))
 
 
@@ -1497,15 +1493,12 @@ def m115876a3(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=AC, printed=17),
     damage=Damage("4d12", 12, half_on_miss=True),
 )
 def m115876a4(c: Cast) -> None:
-    """Only something it already holds, which `Target` cannot filter on, so
-    the aim is moved to a creature that qualifies rather than thrown away."""
-    held = set(_holding(c.world, c.me))
-    victim = _restricted_to(c, 1, lambda who: who in held)
+    victim = c.target
     if victim is None:
         return
     if c.strike(on=victim):
@@ -1918,15 +1911,16 @@ def m1573a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=16),
     damage=Damage("1d6", 5),
+    moves_first=("shift", 2),
 )
 def m1573a1(c: Cast) -> None:
     """"Before or after making this attack" is one shift either way, so it is
     taken before: a shift afterwards cannot bring the target into reach, and
     a row that shifts first can swing at somebody it could not have reached."""
-    c.shift(2)
-    if c.strike():
-        c.hit()
-        c.blinded(until=When.EONT)
+    with c.either_side("shift 2 squares", lambda: c.shift(2)):
+        if c.strike():
+            c.hit()
+            c.blinded(until=When.EONT)
 
 
 @power(
@@ -3131,18 +3125,20 @@ _M2347_HELD = (
     action=MINOR,
     once_per_round=True,
     reach=Melee(2),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one immobilized, restrained, stunned or unconscious creature",
+        conditions=frozenset({
+            Condition.IMMOBILIZED, Condition.RESTRAINED,
+            Condition.STUNNED, Condition.UNCONSCIOUS,
+        }),
+    ),
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d10", 6),
 )
 def m2347a1(c: Cast) -> None:
-    """`Target` filters on side, count and size and not on what a creature is
-    suffering, so the aim is moved to one the printed line allows rather than
-    thrown away -- `Target.kind` is the gap. The reach is the creature's own
+    """The reach is the creature's own
     2, which is what a "melee" line with no number means on this block."""
-    victim = _restricted_to(
-        c, 2, lambda who: any(c.is_(cond, on=who) for cond in _M2347_HELD)
-    )
+    victim = c.target
     if victim is None:
         return
     if c.strike(on=victim):
@@ -3230,15 +3226,12 @@ def m2348a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(3),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=FORT, printed=18),
     damage=Damage("1d10", 6),
 )
 def m2348a1(c: Cast) -> None:
-    """Only something it already holds, which `Target` cannot filter on, so
-    the aim is moved to a creature that qualifies."""
-    held = set(_holding(c.world, c.me))
-    victim = _restricted_to(c, 3, lambda who: who in held)
+    victim = c.target
     if victim is None:
         return
     if c.strike(on=victim):
@@ -4281,8 +4274,9 @@ def m3796a2(c: Cast) -> None:
         nearby = [
             a for a in c.allies() if distance_between(c.world, a, eff.owner) <= 5
         ]
-        if nearby:
-            c.heal(10, on=nearby[0])
+        mate = c.whom(nearby, "who is healed", to="heal")
+        if mate is not None:
+            c.heal(10, on=mate)
 
     c.condition(
         Condition.DAZED,
@@ -4617,13 +4611,12 @@ def m4153a2(c: Cast) -> None:
         return
     use(c.world, c.me, "m4153a0", targets=[bitten], spend=False)
     c.shift(2)
-    others = [
-        f for f in c.enemies() if f != bitten and c.distance(f) <= 2 and alive(c.world, f)
-    ]
-    if not others:
+    other = c.whom([f for f in c.in_reach_of("m4153a1") if f != bitten],
+                   "who to claw", to="swing")
+    if other is None:
         return
     for _ in range(2):
-        use(c.world, c.me, "m4153a1", targets=[others[0]], spend=False)
+        use(c.world, c.me, "m4153a1", targets=[other], spend=False)
 
 
 _M4153_MISSED = "an enemy misses the m4153 with a melee or close attack"
@@ -6238,16 +6231,15 @@ def m5815a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(6),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature it has not grabbed",
+        relation=Relation.GRABBED_BY, without=True,
+    ),
     attack=Attack(vs=AC, printed=17),
     damage=Damage("2d12", 7),
 )
 def m5815a1(c: Cast) -> None:
-    """"One creature not grabbed by it" is a restriction `Target` cannot
-    express, so the aim is moved to one that qualifies rather than thrown
-    away."""
-    held = set(_holding(c.world, c.me))
-    victim = _restricted_to(c, 6, lambda who: who not in held)
+    victim = c.target
     if victim is None:
         return
     if c.strike(on=victim):
@@ -6260,29 +6252,26 @@ def m5815a1(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(6),
-    target=Target(side="enemy", count=1, max_size=Size.HUGE),
+    target=Target(
+        "enemy", 1, label="one Huge or smaller creature it has not grabbed",
+        max_size=Size.HUGE, relation=Relation.GRABBED_BY, without=True,
+    ),
     attack=Attack(vs=REF, printed=15),
     damage=Damage("1d12", 4),
 )
 def m5815a2(c: Cast) -> None:
-    """The size limit is a thing `Target` *can* say, so it is said in the
-    header; "not grabbed by it" is not, so that half is enforced here.
-
-    The burn runs on the grab's clock rather than on a saving throw, which is
-    what `_until_the_grab_ends` hangs it on. Releasing as a free action and
-    the escape DC are both outside what the engine holds: a grab is escaped
-    with a check it sets itself, and letting go is not an action anybody
-    spends.
+    """The burn runs on the grab's clock rather than on a saving throw, which is
+    what `_until_the_grab_ends` hangs it on. Releasing as a
+    free action is not offered.
     """
-    held = set(_holding(c.world, c.me))
-    victim = _restricted_to(c, 6, lambda who: who not in held)
-    if victim is None or len(held) >= 2:
-        return
-    if not c.strike(on=victim):
+    victim = c.target
+    if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
     c.pull(5, on=victim)
-    c.grab(on=victim)
+    if len(_holding(c.world, c.me)) >= 2:
+        return
+    c.grab(on=victim, dc=20)
     _until_the_grab_ends(c, victim, c.ongoing(10, on=victim, until=When.ENCOUNTER))
 
 
@@ -6292,7 +6281,7 @@ def m5815a2(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=AC, printed=17),
     damage=Damage("2d10", 9),
 )
@@ -6304,8 +6293,7 @@ def m5815a3(c: Cast) -> None:
     and is what this card prints where its neighbours print the other.
     `c.no_surges` rather than `c.no_healing`, which stops healing outright
     and is wider than the card. #386."""
-    held = set(_holding(c.world, c.me))
-    victim = _restricted_to(c, 1, lambda who: who in held)
+    victim = c.target
     if victim is None:
         return
     if c.strike(on=victim):

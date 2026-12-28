@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from combat_engine.content.powers.assassin.level_0 import SHROUD_MAX
 from combat_engine.engine import (
     AC,
     DEX,
@@ -23,6 +24,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.events import Hit
 from combat_engine.engine.query import squares
 
 
@@ -206,20 +208,15 @@ _SHROUDED = Target("enemy", 1, label="The creature your shrouds are on")
     attack=Attack(DEX, vs=AC),
 )
 def p9434(c: Cast) -> None:
-    """**Shrouds ARE modelled and the old note said they were not.**
-    `c.shroud` lays one, `c.shrouds` counts them and `c.spend_shrouds`
-    cashes them in. #1341.
-
-    So the printed Target -- "your `p9400` target" -- is declared in the
-    target line, which is where a restriction the player aims by belongs.
-
-    The Hit rider is **not** written, and the corrected reason is
-    narrower than "shrouds are not modelled": the clause is *"you can use
-    your `p9400` against the target whenever you are hit"*, which grants
-    extra **uses** of another row on somebody else's trigger. That is a
-    usage-limit change, the same shape `p14399`'s free shroud waits on,
-    and not a shroud question at all."""
+    victim = c.target
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
+
+        def again(ev: Hit) -> None:
+            if (ev.target == c.me and victim in c.enemies()
+                    and c.may("lay another shroud on it", on=victim)):
+                c.shroud(on=victim, cap=SHROUD_MAX)
+
+        c.watch(Hit, again, until=When.EONT, on=c.me, label=c.ref)
         if c.build("f1s0") and c.con_mod > 0:
             c.temp_hp(c.con_mod, on=c.me)

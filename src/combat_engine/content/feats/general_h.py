@@ -415,7 +415,7 @@ def f1225(c: Cast) -> None:
         if paid or ev.attacker != me or ev.target != foe:
             return
         paid = True
-        c.damage("1d6", c.total(f"{CURSE} damage"), on=foe, detail=CURSE)
+        c.damage("1d6", c.total(f"{CURSE} damage"), on=foe, detail=CURSE, hit=ev)
         c.end_effect(hold)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label=CURSE)
@@ -552,8 +552,7 @@ def f1261(c: Cast) -> None:
 def f1346(c: Cast) -> None:
     """Two clauses and only one of them prints a type word. The swap is
     written as the arithmetic difference between the two modifiers,
-    added to the +2 the card names -- one adjustment rather than two,
-    because the order is moved rather than a modifier laid.
+    beside the +2 the card names.
 
     `c.initiative`, not `c.bonus("initiative", ...)`. `Initiative.bonus`
     is summed before the d20 and `Mods` is never consulted, so the
@@ -563,7 +562,8 @@ def f1346(c: Cast) -> None:
     thing a trait can do about a roll already made.
     """
     me = c.me
-    c.initiative(2 + (c.wis_mod - c.dex_mod), on=me)
+    c.initiative(c.wis_mod - c.dex_mod, on=me)
+    c.initiative(2, on=me, kind="feat")
 
 
 @_trait("f1256")
@@ -1537,7 +1537,7 @@ _swap("f1294", "f1294b", Swap(6, utility=True))
            ev.attacker == me
            and (p := get(ev.power)) is not None
            and Keyword.POISON in p.keywords
-       ), "you miss with a poison attack"))
+       ), "you miss with a poison attack", at_once=True))
 def f1294b(c: Cast) -> None:
     """`Miss` carries the live `AttackResult` as a plain attribute, which
     is what `c.reroll_attack` reads -- so the reroll lands on the roll
@@ -2568,7 +2568,7 @@ def f1308(c: Cast) -> None:
 
 @_trait("f1325")
 def f1325(c: Cast) -> None:
-    c.initiative(_fellowship(c, 2), on=c.me)
+    c.initiative(_fellowship(c, 2), on=c.me, kind="feat")
 
 
 @_trait("f1327")

@@ -15,6 +15,7 @@ from combat_engine.engine import (
     WILL,
     WIS,
     Attack,
+    AttackRolled,
     Cast,
     CloseBurst,
     Condition,
@@ -25,8 +26,10 @@ from combat_engine.engine import (
     Ranged,
     TurnEnd,
     When,
+    Window,
     power,
 )
+from combat_engine.engine.triggers import would_hit_me
 
 from ._spirit import beside, beside_spirit, friends, spirit_present, spirit_square
 
@@ -224,15 +227,16 @@ def p5400(c: Cast) -> None:
     spent = [False]
 
     def shield(ev: Any) -> None:
-        mate = getattr(ev, "target", None)
-        if spent[0] or mate not in friends(c) or not beside_spirit(c, mate):
+        mate = ev.target
+        if (spent[0] or ev.vs is not AC or not would_hit_me(c.world, mate, ev)
+                or mate not in friends(c) or not beside_spirit(c, mate)):
             return
         if not c.may("raise the ally's defence", who=mate):
             return
         spent[0] = True
-        c.bonus(AC, amount, on=mate, until=When.EOT, once=True)
+        c.bonus(AC, amount, on=mate, until=When.EOT, once=True, against=ev)
 
-    c.watch(Hit, shield, until=When.EONT, on=c.me)
+    c.watch(AttackRolled, shield, until=When.EONT, on=c.me, window=Window.BEFORE)
 
 
 @power(

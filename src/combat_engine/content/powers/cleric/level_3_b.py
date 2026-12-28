@@ -337,9 +337,8 @@ def p14237(c: Cast) -> None:
 def p14250(c: Cast) -> None:
     """A wider crit range belongs to whoever is rolling, so it sits on the
     ally and the gate keeps it to this one creature."""
-    if not c.strike():
-        return
-    c.damage(c.w(1), c.wis_mod)
+    if c.strike():
+        c.damage(c.w(1), c.wis_mod)
     foe = c.target
     friends = sorted(c.allies())
     friend = c.choose(friends, "p14250: whose blows tell") if friends else None
@@ -382,9 +381,8 @@ def p14263(c: Cast) -> None:
 def p14276(c: Cast) -> None:
     """"Whenever you or an ally attacks the target" pays for the attempt, so
     the watch is on the declaration rather than on the landing."""
-    if not c.strike():
-        return
-    c.damage(c.w(2), c.wis_mod)
+    if c.strike():
+        c.damage(c.w(2), c.wis_mod)
     foe = c.target
     ours = {c.me, *c.allies()}
 
@@ -407,10 +405,6 @@ def p14276(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p14300(c: Cast) -> None:
-    """The weapon clause asks for a category `Gear` does not record -- no
-    weapon carries it, so `c.wielding` answers no to every character there
-    is and the extra die is inert until it does. See the report.
-    """
     if c.strike():
         c.damage(c.w(1), c.str_mod)
         if c.wielding("simple"):
@@ -531,7 +525,7 @@ def p7086(c: Cast) -> None:
         if ev.target == foe and ev.attacker in friends:
             c.prone(on=foe)
 
-    c.watch(Hit, floored, until=When.EONT, on=c.me, label=f"{c.ref} {foe}")
+    c.watch(Hit, floored, until=When.EONT, on=c.me, label=f"{c.ref} {foe}", waits=True)
 
 
 @power(

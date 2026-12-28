@@ -37,6 +37,7 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.basic import RANGED
+from combat_engine.engine.events import ActionPointSpent
 
 from . import PRIMAL, PRIMAL_WEAPON, has_thrown
 
@@ -128,21 +129,7 @@ def _repeating(c: Cast) -> bool:
     on=Trigger(Miss, both(by_me, by_ranged), "you miss with a ranged attack"),
 )
 def p9501(c: Cast) -> None:
-    """The shot is fired from the caster, and the reason is narrower than
-    the old note said. `c.attack` and `c.strike` both take `from_=` --
-    `ranger`'s beast rows use it -- but **`c.basic` does not**, and a
-    basic attack is what this card grants. So the gap is one keyword on
-    one verb rather than anything missing from the surface. #1341.
-
-    Longhand through `c.attack(from_=)` is not the answer either: that
-    rolls a declared attack line, and "a ranged basic attack" is
-    whichever row the creature's basic actually is -- which is the whole
-    reason `c.basic` exists.
-
-    So:
-    "using that creature's space as the origin square" is dropped and only
-    the range it measures -- 5 squares from the creature missed -- is kept.
-    Regaining the power on an action point is not modelled.
+    """The shot leaves from the missed creature's square, lent for this one swing.
 
     The swing goes through `c.grant_attack` rather than `c.basic` for the
     one thing `c.basic` cannot pass: whether the guard against a row
@@ -176,4 +163,9 @@ def p9501(c: Cast) -> None:
     foe = c.whom(foes, "who to shoot instead", to="swing",
                  ways=dict.fromkeys(foes, (RANGED,)))
     if foe is not None:
+        lent = c.cast_from(missed, on=c.me, until=When.EOT)
         c.grant_attack(c.me, on=foe, ref=RANGED, reentrant=_repeating(c))
+        c.world.effects.end(lent, "the shot is away")
+    if c.once_per_board(c.me):
+        c.watch(ActionPointSpent, lambda ev: ev.actor == c.me and c.restore_use(c.ref),
+                until=When.ENCOUNTER, on=c.me, label=c.ref)

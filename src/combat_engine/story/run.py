@@ -125,6 +125,7 @@ from . import falls as falls_mod
 from . import floors as floors_mod
 from . import formation as formation_mod
 from . import grip as grip_mod
+from . import plan as plan_mod
 from . import quake as quake_mod
 from . import table as table_mod
 from . import thrown as thrown_mod
@@ -804,7 +805,8 @@ def _fight(
         Shape(*scene.room) if scene.room else FLOOR)
     everybody = [*dressed.refs, *dressed.allies,
                  *(ref for wave in dressed.waves for ref in wave.refs)]
-    if room.kind in WALLED and biggest(everybody) > WAY:
+    largest = biggest(everybody, [f.size for f in (*scene.foes, *scene.allies)])
+    if room.kind in WALLED and largest > WAY:
         room = Shape(room.width, room.height)
         step.notes.append(
             f"{scene.id}: somebody here is too big for a way through a wall, "
@@ -812,7 +814,7 @@ def _fight(
     pillars = None
     if scene.solid:
         asked = sum(many for _, many in scene.solid)
-        pillars = pillars_of(room, asked, board_seed, biggest(everybody))
+        pillars = pillars_of(room, asked, board_seed, largest)
         step.pillars = pillars
         step.notes.append(
             f"{scene.id}: {len(pillars)} of the page's {asked} solid things "
@@ -4013,9 +4015,9 @@ def field_allies(world: World, dressed: Dressed,
     if not dressed.allies:
         return stood
     many = len(dressed.allies)
-    spots = plan.beside_party(world, many) if plan else arrival_squares(
-        world, many, party=True)
     called = dressed.ally_names or [""] * len(dressed.allies)
+    spots = plan.for_allies(world, called) if plan else arrival_squares(
+        world, many, party=True)
     for ref, flavour, square, name in zip(
             dressed.allies, dressed.ally_flavours, spots, called, strict=False):
         eid = loader.spawn(world, ref, square, team=Team.PC)
@@ -6335,20 +6337,26 @@ def ways_on(campaign: Campaign, module: Module) -> tuple[doors_mod.Door, ...]:
 
 
 def town_map(campaign: Campaign, module: Module) -> dict[str, Any] | None:
-    """The party's own map of a town, or None while they have none. #1795.
+    """The party's own map of a town, or of the rooms it has been in where there are
+    doors to choose from. None while they have none. #1795.
 
     What they found out at a place is noted at it: the same words they were told.
     """
-    town = module.town
-    if town is None or (town.given_in or town.opens) not in campaign.visited:
-        return None
-    notes: dict[str, list[str]] = {}
-    for place in town.places:
-        for item in (f for s in place.scenes for f in module.scenes[s].finds):
+    found: dict[str, list[str]] = {}
+    for scene in module.scenes.values():
+        for item in scene.finds:
             held = campaign.told.find(item.about)
             if held and item.says in [f.text for f in held.facts]:
-                notes.setdefault(place.id, []).append(item.says)
-    here = campaign.visited[-1] if campaign.fork else campaign.scene
+                found.setdefault(scene.id, []).append(item.says)
+    here = campaign.visited[-1] if campaign.fork and campaign.visited else campaign.scene or ""
+    town = module.town
+    if town is None:
+        return plan_mod.shown(
+            module.plan, module.scenes, [*campaign.visited, here], ways_on(campaign, module),
+            here, _unfound(campaign, module), found)
+    if (town.given_in or town.opens) not in campaign.visited:
+        return None
+    notes = {p.id: [n for s in p.scenes for n in found.get(s, ())] for p in town.places}
     return town_mod.shown(town, campaign.visited, ways_on(campaign, module),
                           "" if campaign.bound else here, notes)
 

@@ -1703,7 +1703,7 @@ def m5517a3(c: Cast) -> None:
     def again(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != victim or hold.ended:
             return
-        if c.may("shove it again", who=c.me):
+        if c.may("shove it again", on=victim, who=c.me):
             c.push(3, on=victim)
 
     hold.subs.append(c.world.bus.on(TurnStart, again, owner=c.me))
@@ -1822,7 +1822,7 @@ def m5765a2(c: Cast) -> None:
     """"Can push" is optional, so it is asked rather than assumed."""
     if c.strike():
         c.hit()
-        if c.may("shove it back", who=c.me):
+        if c.may("shove it back", on=c.target, who=c.me):
             c.push(1)
 
 

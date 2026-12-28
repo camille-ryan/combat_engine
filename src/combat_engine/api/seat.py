@@ -28,7 +28,7 @@ from combat_engine.story.plain import listed
 from combat_engine.story.seat import Tally, Way
 from combat_engine.story.table import characters
 
-from . import dangers, picking, whose
+from . import asks, dangers, picking, whose
 from .render import _speed, _wet, one_thing
 from .session import SESSIONS, Question, Session
 from .wire import Wire
@@ -152,6 +152,23 @@ class StoryFight(Session):
         elif question.kind == "way":
             self.answer(len(question.options) - 1)  # there is no turn left to do it in
 
+    def _slot(self, actor: int) -> int | None:
+        return (self.seat.party.index(actor)
+                if self.seat is not None and actor in self.seat.party else None)
+
+    def habits(self, actor: int) -> asks.Habits:
+        """On the hero's own sheet, so they go along into the next fight and the next story."""
+        slot = self._slot(actor)
+        return (super().habits(actor) if slot is None or self.seat is None
+                else self.seat.story.campaign.party.sheets[slot].habits)
+
+    def keep_habits(self, actor: int) -> None:
+        from .story import note_habits
+
+        slot = self._slot(actor)
+        if slot is not None and self.seat is not None:
+            note_habits(self.seat.story, slot)
+
     def hands(self) -> dict[str, Any] | None:
         """Who plays whom, for the page. #2399."""
         if self.seat is None or self.over or not self.by_hand:
@@ -211,6 +228,9 @@ class Hands:
                prompt: str) -> Any:
         # A choice made while the fight is set out is no move, as in a single fight.
         if self._held(actor) and self.fight.encounter.started and len(options) > 1:
+            if kind == "trigger" and (
+                    said := asks.settled(self.fight, actor, options)) is not None:
+                return said
             said = self._ask(Question(kind, actor, prompt, list(options)))
             if said is not FOR_ME:
                 return said
@@ -219,6 +239,8 @@ class Hands:
     def trigger(self, world: World, encounter: Encounter, actor: int,
                 options: list[Any], prompt: str) -> Any:
         if self._held(actor) and encounter.started:
+            if (said := asks.settled(self.fight, actor, options)) is not None:
+                return said
             said = self._ask(Question("trigger", actor, prompt, list(options)))
             if said is not FOR_ME:
                 return said

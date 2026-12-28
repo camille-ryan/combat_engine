@@ -947,11 +947,9 @@ def m3056a2(c: Cast) -> None:
     caught, and `c.burns` is what gives it teeth -- entering it and starting
     a turn in it, once each per round, which is the printed pair.
 
-    "When the m3056's next turn would occur" is the creature's own next
-    `TurnStart` and is not asked to be a ghost's: a creature at 0 hit points
-    is dying rather than dead, keeps its slot, and its turn comes round in
-    the ordinary way -- and a slot ticked for the dead is ticked too. Either
-    is the moment the printed line names.
+    "When the m3056's next turn would occur" is its own next `TurnStart`. The
+    dead keep a slot only while something is clocked on it, so the fire holds
+    one. #2492.
 
     `once=True` is not what makes it happen once: the bus spends a one-shot
     subscription on the first event of that class whoever it is about, so
@@ -965,6 +963,7 @@ def m3056a2(c: Cast) -> None:
     blaze = c.zone(c.area(), until=When.ENCOUNTER)
     c.burns(blaze, 5, DamageType.FIRE)
     me, inside = c.me, sorted(c.area())
+    c.world.effects.apply(blaze, me, When.EONT, label=f"{c.ref} slot")
     hold: list[Effect] = []
 
     def relief(ev: TurnStart) -> None:

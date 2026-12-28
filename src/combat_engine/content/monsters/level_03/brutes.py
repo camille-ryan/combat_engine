@@ -52,6 +52,7 @@ from combat_engine.engine import (
     Relation,
     Size,
     Stats,
+    Target,
     UpTo,
     Usage,
     When,
@@ -69,6 +70,7 @@ from combat_engine.engine.events import (
     DamageApplied,
     DamageRolled,
     Dropped,
+    EffectApplied,
     Healed,
     Hit,
     Miss,
@@ -453,14 +455,9 @@ def m277a1(c: Cast) -> None:
 _M277_SAVEABLE = "the m277 suffers an effect that a save can end"
 
 
-def _save_ends_on_me(world: World, me: int, ev: ConditionApplied) -> bool:
-    """A save-ends effect landing on this creature.
-
-    `ConditionApplied` is the only announcement an effect makes, so this
-    catches the ones carrying a condition and misses a bare ongoing-damage
-    effect, which announces nothing at all. See the report.
-    """
-    return ev.target == me and ev.duration == When.SAVE_ENDS.value
+def _save_ends_on_me(world: World, me: int, ev: EffectApplied) -> bool:
+    """A save-ends effect landing on this creature, a bare burn included."""
+    return ev.target == me and ev.save_ends
 
 
 @power(
@@ -471,10 +468,11 @@ def _save_ends_on_me(world: World, me: int, ev: ConditionApplied) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M277_SAVEABLE,
-    on=Trigger(ConditionApplied, when=_save_ends_on_me, text=_M277_SAVEABLE),
+    on=Trigger(EffectApplied, when=_save_ends_on_me, text=_M277_SAVEABLE),
 )
 def m277a2(c: Cast) -> None:
-    c.save(on=c.me)
+    """Against the effect that set this off, which may not be the only one on it."""
+    c.save(on=c.me, against=c.trigger.label)
 
 
 @power(
@@ -536,7 +534,7 @@ def m2799a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     keywords=[Keyword.ACID],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d6", 3, dtype=DamageType.ACID),
@@ -544,11 +542,7 @@ def m2799a0(c: Cast) -> None:
     requires_text="the m2799 must have a creature grabbed",
 )
 def m2799a1(c: Cast) -> None:
-    """The printed target is "a creature grabbed by the m2799", which no
-    `Target` can say, so the header takes one enemy and the body aims at
-    whoever is actually being held."""
-    held = _holding(c.world, c.me)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
+    victim = c.target
     if victim is None:
         return
     if c.strike(on=victim):
@@ -1029,7 +1023,7 @@ def _hit_with_kin_near(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M3039_STRUCK,
-    on=Trigger(Hit, when=_hit_with_kin_near, text=_M3039_STRUCK),
+    on=Trigger(Hit, when=_hit_with_kin_near, text=_M3039_STRUCK, at_once=True),
 )
 def m3039a4(c: Cast) -> None:
     """Sharing the blow out between two of them.

@@ -154,7 +154,7 @@ def p15983(c: Cast) -> None:
         if ev.target == c.me and by_ranged(c.world, c.me, ev):
             c.shift(1)
 
-    c.watch(Miss, sidestep, until=When.SONT)
+    c.watch(Miss, sidestep, until=When.SONT, waits=True)
 
 
 @power(

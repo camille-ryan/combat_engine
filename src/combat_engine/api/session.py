@@ -43,7 +43,7 @@ from combat_engine.policy.doctrine import DoctrinePolicy
 from combat_engine.story.battlemap import Plan
 from combat_engine.transcript import Transcript
 
-from . import picking
+from . import asks, picking
 from .mini import Watch
 from .wire import Wire
 
@@ -379,7 +379,8 @@ class Session:
             # the HTTP call never came back. The first row in the tree to
             # be offered that way hung the app at round 3.
             if side and side.team is Team.PC and not (self._theirs or self._setting_up):
-                return self.gate.decide(actor, kind, options, prompt)
+                said = asks.settled(self, actor, options) if kind == "trigger" else None
+                return self.gate.decide(actor, kind, options, prompt) if said is None else said
             return self.policy.decide(self.world, actor, kind, options, prompt)
 
         self.world.decider = decide
@@ -606,7 +607,18 @@ class Session:
 
     #: What a story said during the fight: after how many events, and the words. A
     #: single fight has none.
-    told: list[tuple[int, str]] = field(default_factory=list)
+    told: list[tuple[Any, ...]] = field(default_factory=list)
+    #: What the heroes of a single fight have chosen, by hero. `asks.py`. #2447.
+    _habits: dict[int, asks.Habits] = field(default_factory=dict)
+    #: What has been said to stay quiet in this fight, by hero, power and line.
+    hushed: set[tuple[int, str, str]] = field(default_factory=set)
+
+    def habits(self, actor: int) -> asks.Habits:
+        """When this hero's powers ask first. It is theirs to change."""
+        return self._habits.setdefault(actor, {})
+
+    def keep_habits(self, actor: int) -> None:
+        """A single fight has nowhere to keep them longer than it lasts."""
 
     def settled(self) -> None:
         """A single fight only moves inside a request. A story's does not. #2161."""

@@ -68,9 +68,9 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _shift_up_to,
 )
 from combat_engine.content.monsters.level_04.skirmishers import _struck
-from combat_engine.content.monsters.level_04.skirmishers_sa import _hit_me_since_my_turn
 from combat_engine.content.monsters.level_05.skirmishers import _airborne
 from combat_engine.content.monsters.level_06.skirmishers import _mobbed
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
@@ -111,6 +111,7 @@ from combat_engine.engine import (
     Relation,
     Size,
     Stats,
+    Target,
     UpTo,
     Usage,
     When,
@@ -198,35 +199,6 @@ def _melee_ca_rider(c: Cast, *, dice: str = "", flat: int = 0) -> None:
         return bool(ctx.get("advantage")) and not ctx.get("ranged")
 
     c.bonus("damage", flat, dice=dice, on=c.me, until=When.ENCOUNTER, when=when)
-
-
-def _revenge_bonus(c: Cast, extra: int) -> None:
-    """+1 to the next attack roll, and `extra` more damage, against anyone
-    that struck this creature since its own last turn.
-
-    **Asked at the moment of the swing, not when the action is spent.** The
-    window the card names runs from this creature's last turn to its next
-    attack, so a set snapshotted here is already wrong if anybody hits it in
-    between -- and an early return on an empty set means the row does nothing
-    at all when it is used before being hit, which is when a monster most often
-    spends a minor action. `level_04/lurkers_sa.py`'s `m915a4` settled this
-    shape; this is the same reading.
-    """
-    c.bonus(
-        "attack",
-        1,
-        on=c.me,
-        kind="power",
-        once=True,
-        until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") in _hit_me_since_my_turn(c),
-    )
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.target in _hit_me_since_my_turn(c):
-            c.flat(extra, on=ev.target)
-
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, once=True, label=c.ref)
 
 
 def _attacked_me_since_my_turn(c: Cast) -> set[int]:
@@ -322,8 +294,7 @@ def m1030a2(c: Cast) -> None:
 
 @power("m1030a3", level=6, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)
 def m1030a3(c: Cast) -> None:
-    """Picks from whoever has hit it since its own last turn."""
-    _revenge_bonus(c, 2)
+    pay_back(c, 2)
 
 
 # --------------------------------------------------------------------------
@@ -597,11 +568,12 @@ def m1520a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=11),
     damage=Damage("2d6", 7),
+    moves_first=("shift", 1),
 )
 def m1520a1(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-    c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -668,11 +640,12 @@ def m1737a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d8", 6),
+    moves_first=("shift", 1),
 )
 def m1737a2(c: Cast) -> None:
-    c.shift(1)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -882,7 +855,7 @@ def m1807a1(c: Cast) -> None:
     foes = [f for f in c.enemies() if alive(c.world, f)]
     if foes:
         c.shift(1, toward=min(foes, key=lambda f: (c.distance(f), f)))
-    c.use_power("m1807a0")
+    c.use_on_a_foe("m1807a0")
     c.shift(1)
 
 
@@ -1023,7 +996,7 @@ def m1936a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.flat(5, dtype=DamageType.NECROTIC)
-        c.grab()
+        c.grab(dc=15)
         c.spend_surge(on=c.target)
         c.heal(5, on=c.me)
 
@@ -1296,14 +1269,14 @@ def m3465a0(c: Cast) -> None:
     usage=AT_WILL,
     action=MINOR,
     reach=CloseBurst(5),
-    target=NO_TARGET,
+    target=Target(
+        "enemy", 1, label="an enemy marking it",
+        fits=lambda world, eid, foe: world.relations.holds(Relation.MARKED_BY, foe, eid),
+    ),
     attack=Attack(vs=WILL, printed=9),
 )
 def m3465a1(c: Cast) -> None:
-    foe = next((e for e in c.enemies() if c.marked(on=c.me, by=e)), None)
-    if foe is None:
-        return
-    if c.strike(on=foe):
+    if c.strike():
         c.cure(Condition.MARKED, on=c.me)
 
 
@@ -1570,7 +1543,7 @@ def m3642a2(c: Cast) -> None:
 
 @power("m3642a3", level=6, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)
 def m3642a3(c: Cast) -> None:
-    _revenge_bonus(c, 3)
+    pay_back(c, 3)
 
 
 @power(
@@ -1708,7 +1681,7 @@ def m3994a2(c: Cast) -> None:
             c.push(1, on=ev.target)
 
     c.watch(Moved, teleported, until=When.ENCOUNTER, on=me, label=f"{c.ref} tp")
-    c.watch(Hit, pushed, until=When.ENCOUNTER, on=me, label=f"{c.ref} push")
+    c.watch(Hit, pushed, until=When.ENCOUNTER, on=me, label=f"{c.ref} push", waits=True)
 
 
 # --------------------------------------------------------------------------
@@ -1726,6 +1699,7 @@ def m3994a2(c: Cast) -> None:
     keywords=[Keyword.ACID],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d10", 4),
+    moves_first=("shift", 2),
 )
 def m4119a0(c: Cast) -> None:
     c.shift(2)
@@ -2109,9 +2083,8 @@ def m4306a1(c: Cast) -> None:
     and otherwise at whoever it is standing next to.
     """
     trampled = c.overrun()
-    foe = next((f for f in trampled if c.adjacent(f)), None)
-    if foe is None:
-        foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.whom([f for f in trampled if c.adjacent(f)] or _adjacent_foes(c),
+                 "who to attack", to="swing")
     if foe is not None and c.attack(9, REF, on=foe):
         c.damage("1d6", 6, on=foe)
         c.prone(on=foe)
@@ -2162,11 +2135,12 @@ def m5299a0(c: Cast) -> None:
 )
 def m5299a1(c: Cast) -> None:
     c.move(6, at="fly")
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is None:
-        return
-    c.basic(on=foe)
-    if has_combat_advantage(c.world, c.me, foe):
+    c.use_on_a_foe("m5299a0")
+    open_to_it = [f for f in c.in_reach_of("m5299a4")
+                  if has_combat_advantage(c.world, c.me, f)]
+    foe = c.whom(open_to_it, "who to bite", to="swing", optional=True,
+                 ways={f: ("m5299a4",) for f in open_to_it})
+    if foe is not None:
         c.use_power("m5299a4", on=foe)
 
 
@@ -2243,9 +2217,7 @@ def m5455a1(c: Cast) -> None:
 def m5455a2(c: Cast) -> None:
     for _ in range(2):
         c.shift(2)
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is not None:
-            c.basic(on=foe)
+        c.use_on_a_foe("m5455a1")
 
 
 @power(
@@ -2602,12 +2574,10 @@ def m5664a1(c: Cast) -> None:
 @power("m5664a2", level=6, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m5664a2(c: Cast) -> None:
     c.shift(c.speed_of())
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is None:
-        return
-    before = c.bloodied(on=foe)
-    if c.basic(on=foe) and not before and c.bloodied(on=foe):
-        c.basic(on=foe)
+    before = [f for f in c.enemies() if c.bloodied(on=f)]
+    foe = c.use_on_a_foe("m5664a0")
+    if foe is not None and c.landed and foe not in before and c.bloodied(on=foe):
+        c.use_power("m5664a0", on=foe)
 
 
 @power(
@@ -2686,13 +2656,14 @@ def m5756a1(c: Cast) -> None:
     keywords=[Keyword.COLD],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("3d6", 4, dtype=DamageType.COLD),
+    moves_first=("shift", 2),
 )
 def m5756a2(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        if c.crit:
-            c.immobilized(until=When.SAVE_ENDS)
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
+            if c.crit:
+                c.immobilized(until=When.SAVE_ENDS)
 
 
 # --------------------------------------------------------------------------
@@ -2707,7 +2678,7 @@ def m5837a0(c: Cast) -> None:
 
     def boost_init(ev: InitiativeRolled) -> None:
         if ev.actor != me and ev.actor in c.allies() and c.in_my_aura(ev.actor):
-            c.initiative(4, on=ev.actor)
+            c.initiative(4, on=ev.actor, kind="power")
 
     def boost_stealth(ev: SkillCheck) -> None:
         if ev.skill == "stealth" and ev.actor in c.allies() and c.in_my_aura(ev.actor):
@@ -2909,10 +2880,11 @@ def m5891a5(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("2d6", 8),
+    moves_first=("shift", 3),
 )
 def m6274a0(c: Cast) -> None:
-    c.shift(3)
-    _melee_ca_damage(c, "2d6", "3d6")
+    with c.either_side("shift 3 squares", lambda: c.shift(3)):
+        _melee_ca_damage(c, "2d6", "3d6")
 
 
 @power(

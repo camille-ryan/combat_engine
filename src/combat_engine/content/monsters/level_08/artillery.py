@@ -624,11 +624,7 @@ def m2884a3(c: Cast) -> None:
     if mate is None:
         return
     c.shift(2, who=mate)
-    reachable = sorted(
-        foe for foe in c.enemies() if distance_between(c.world, mate, foe) <= 1
-    )
-    if reachable:
-        c.grant_attack(mate, on=reachable[0])
+    c.grant_basic(mate)
 
 
 _M2884_BLED = "the m2884 is first bloodied"
@@ -1213,7 +1209,7 @@ def _my_implement_hit(world: World, me: int, ev: Event) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4716_IMPLEMENT_HIT,
-    on=Trigger(Hit, when=_my_implement_hit, text=_M4716_IMPLEMENT_HIT),
+    on=Trigger(Hit, when=_my_implement_hit, text=_M4716_IMPLEMENT_HIT, at_once=True),
 )
 def m4716a4(c: Cast) -> None:
     """The row that swung is named off the `Hit` rather than left to the

@@ -105,6 +105,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import in_the_shape_of
 from combat_engine.engine.skills import SKILLS
@@ -599,7 +600,7 @@ def p12323(c: Cast) -> None:
         picks.append("stand up")
     pick = c.choose(picks, "which benefit")
     if pick == "stand up":
-        c.cure(Condition.PRONE, on=who)
+        get_up(c.world, who)
     elif pick == "shrug it off":
         c.cure(Condition.DAZED, Condition.STUNNED, on=who)
     elif c.may("spend a healing surge", who=who):
@@ -1130,7 +1131,7 @@ def p14140(c: Cast) -> None:
     reach=Melee(1), target=ONE_CREATURE, keywords=[Keyword.MARTIAL],
     trigger="you hit an enemy adjacent to you with an attack",
     on=Trigger(
-        Hit, both(by_me, enemy_target_within(1)), "you hit an adjacent enemy"
+        Hit, both(by_me, enemy_target_within(1)), "you hit an adjacent enemy", at_once=True
     ),
 )
 def p14171(c: Cast) -> None:
@@ -1230,7 +1231,7 @@ def p14174(c: Cast) -> None:
     reach=Melee(1), target=ONE_CREATURE,
     keywords=[Keyword.ARCANE, Keyword.NECROTIC, Keyword.SHADOW],
     trigger="you hit a creature adjacent to you with an attack",
-    on=Trigger(Hit, by_me, "you hit a creature with an attack"),
+    on=Trigger(Hit, by_me, "you hit a creature with an attack", at_once=True),
 )
 def p14322(c: Cast) -> None:
     ev = c.trigger
@@ -1551,14 +1552,14 @@ def p16366(c: Cast) -> None:
                     defensive, 1, on=mate, until=When.SONT, kind="power"
                 )
 
-        c.watch(Hit, landed, until=When.SONT)
+        c.watch(Hit, landed, until=When.SONT, waits=True)
 
     def tactics() -> None:
         def landed(ev: Hit) -> None:
             if ev.attacker == c.me and _is_mba({"power": ev.power}):
                 c.shift(1)
 
-        c.watch(Hit, landed, until=When.SONT)
+        c.watch(Hit, landed, until=When.SONT, waits=True)
 
     def each_turn(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != c.me:
@@ -1652,7 +1653,7 @@ def p16369(c: Cast) -> None:
     trigger="you miss with an at-will attack power while you are bloodied",
     on=Trigger(
         Miss, both(by_me, _at_will_and_bloodied),
-        "you miss with an at-will power while bloodied",
+        "you miss with an at-will power while bloodied", at_once=True,
     ),
 )
 def p16429(c: Cast) -> None:

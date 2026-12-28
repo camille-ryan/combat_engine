@@ -10,6 +10,7 @@ from combat_engine.engine import (
     EACH_OTHER,
     FORT,
     MINOR,
+    MOVE,
     NO_TARGET,
     ONE_CREATURE,
     REF,
@@ -330,10 +331,10 @@ def p7187(c: Cast) -> None:
 def p7188(c: Cast) -> None:
     """Two different tolls of two different types, so neither is
     `c.hazard`: that one charges on entering and on starting a turn, and
-    this row charges on starting a turn and on leaving. Moving the zone
-    with a move action is not written -- a zone's squares are fixed."""
+    this row charges on starting a turn and on leaving."""
     if c.first:
         storm = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR)
+        c.grant_action("move_zone", MOVE, squares_=5, on=c.me, until=When.ENCOUNTER)
 
         def shock(ev: TurnStart, z: int = storm) -> None:
             if not ev.ghost and ev.actor in c.world.zones.occupants(z):
@@ -346,10 +347,10 @@ def p7188(c: Cast) -> None:
         c.watch(TurnStart, shock, until=When.ENCOUNTER)
         c.watch(ZoneExited, crack, until=When.ENCOUNTER)
     if c.strike():
-        c.damage("3d6", c.wis_mod, dtype=DamageType.LIGHTNING)
+        c.damage("3d6", c.wis_mod, dtypes=(DamageType.LIGHTNING, DamageType.THUNDER))
         c.slide(2)
     else:
-        c.half_damage("3d6", c.wis_mod, dtype=DamageType.LIGHTNING)
+        c.half_damage("3d6", c.wis_mod, dtypes=(DamageType.LIGHTNING, DamageType.THUNDER))
 
 
 @power(

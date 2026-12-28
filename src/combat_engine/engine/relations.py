@@ -55,6 +55,8 @@ class Relations:
     def __init__(self, world: World) -> None:
         self.world = world
         self._live: dict[tuple[Relation, int, int], str] = {}
+        #: `(marker, target)` for a mark that says *"no mark can supersede this one"*.
+        self.unbeaten: set[tuple[int, int]] = set()
 
     def holds(self, kind: Relation, source: int, target: int) -> bool:
         return (kind, source, target) in self._live
@@ -111,6 +113,10 @@ class Relations:
             return
         if kind is Relation.MARKED_BY:
             for other in self.sources(kind, target):
+                if other != source and (other, target) in self.unbeaten:
+                    # "No mark can supersede this one."
+                    self.world.bus.emit(Note(text=f"{target} stays marked by {other}"))
+                    return
                 if other != source:
                     self.clear(kind, other, target, "superseded")
         if self.holds(kind, source, target):
@@ -125,6 +131,8 @@ class Relations:
         if not self.holds(kind, source, target):
             return
         del self._live[(kind, source, target)]
+        if kind is Relation.MARKED_BY:
+            self.unbeaten.discard((source, target))
         self._apply_condition(kind, target, -1, source, why)
         self.world.bus.emit(
             RelationCleared(kind_=kind, source=source, target=target, why=why)

@@ -569,7 +569,7 @@ def m3330a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it hits an enemy",
-    on=Trigger(Hit, by_me, "it hits an enemy"),
+    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True),
 )
 def m3330a2(c: Cast) -> None:
     """The card names the two weapons rather than the two rows, and this block
@@ -1788,6 +1788,7 @@ def m6270a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("3d4", 8, kind=LIMITED),
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def m6270a3(c: Cast) -> None:
     """The printed Effect runs before the attack, in that order: the shift,

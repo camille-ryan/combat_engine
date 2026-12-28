@@ -77,6 +77,7 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _step_beside,
     _while_bloodied,
 )
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -127,7 +128,6 @@ from combat_engine.engine.events import (
     Moved,
     OpportunityWindow,
     PowerUsed,
-    TurnEnd,
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED
@@ -268,25 +268,6 @@ def _ally_beside_the_target(c: Cast) -> Callable[[dict[str, Any]], bool]:
         return victim is not None and _crowd_around(c, victim, least=1)
 
     return gate
-
-
-def _hit_me_since_my_turn(c: Cast) -> set[int]:
-    """Who has landed one on this creature since its last turn ended.
-
-    From the end of that turn and not from its latest `TurnStart`: asked on its
-    own turn, that one is this turn's, and nobody has hit it yet.
-
-    Nothing records it, and the log is the only place the swings are. Read
-    backwards and stopped at this creature's own turn, which is the window the
-    card names.
-    """
-    out: set[int] = set()
-    for ev in reversed(c.world.bus.log):
-        if isinstance(ev, TurnEnd) and ev.actor == c.me and not ev.ghost:
-            break
-        if isinstance(ev, Hit) and ev.target == c.me:
-            out.add(ev.attacker)
-    return out
 
 
 def _dying_in_reach(world: World, eid: int) -> bool:
@@ -447,9 +428,7 @@ def m115821a1(c: Cast) -> None:
     """The step comes first and the swing is the other row, used at this row's
     action cost -- which is what `c.use_power` is for."""
     c.shift(1)
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.use_power("m115821a0", on=foe)
+    c.use_on_a_foe("m115821a0")
 
 
 @power(
@@ -614,10 +593,7 @@ def m1434a2(c: Cast) -> None:
     """Two swings of the other row, which may land on the same creature --
     the card names no second target."""
     for _ in range(2):
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is None:
-            break
-        c.use_power("m1434a1", on=foe)
+        c.use_on_a_foe("m1434a1")
 
 
 @power(
@@ -1276,6 +1252,7 @@ def m3214a1(c: Cast) -> None:
 
     c.watch(
         Hit, bite, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} coated",
+        waits=True,
     )
 
 
@@ -1595,12 +1572,13 @@ def m3536a1(c: Cast) -> None:
     def bowl_over(ev: Hit) -> None:
         if ev.attacker != me or ev.power != "m3536a0":
             return
-        if not getattr(ev, "charge", False) or c.height(on=me) <= 0:
+        if not getattr(ev, "charge", False):
             return
         c.flat(c.roll("1d8"), on=ev.target)
         c.push(2, on=ev.target)
 
-    c.watch(Hit, bowl_over, until=When.ENCOUNTER, on=me, label=f"{c.ref} dive")
+    c.watch(Hit, bowl_over, until=When.ENCOUNTER, on=me, label=f"{c.ref} dive",
+            waits=lambda ev: c.height(on=me) > 0)
 
 
 @power(
@@ -2155,9 +2133,7 @@ def m4009a0(c: Cast) -> None:
     target=SELF,
 )
 def m4009a1(c: Cast) -> None:
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.use_power("m4009a0", on=foe)
+    c.use_on_a_foe("m4009a0")
     c.shift(c.speed_of())
 
 
@@ -2188,6 +2164,7 @@ def m4009a2(c: Cast) -> None:
     keywords=[Keyword.ACID],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d6", 4),
+    moves_first=("shift", 2),
 )
 def m4182a0(c: Cast) -> None:
     """The acid is a second expression and not a second type on the same roll,
@@ -2224,10 +2201,7 @@ def m4182a1(c: Cast) -> None:
 )
 def m4182a2(c: Cast) -> None:
     for _ in range(2):
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is None:
-            break
-        c.use_power("m4182a1", on=foe)
+        c.use_on_a_foe("m4182a1")
     c.shift(2)
 
 
@@ -2570,13 +2544,9 @@ def m5367a4(c: Cast) -> None:
     total = c.speed_of() + 2
     half = max(1, total // 2)
     c.move(half)
-    struck: set[int] = set()
+    struck: list[int | None] = []
     for ref in ("m5367a2", "m5367a3"):
-        foe = next((f for f in _adjacent_foes(c) if f not in struck), None)
-        if foe is None:
-            continue
-        struck.add(foe)
-        c.use_power(ref, on=foe)
+        struck.append(c.use_on_a_foe(ref, apart=struck))
     rest = total - half
     if rest > 0:
         c.move(rest)
@@ -2648,17 +2618,9 @@ def m5424a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5515a0(c: Cast) -> None:
-    """A shift *is* a move action, so `Moved.kind_` is the whole of the
-    printed condition and no action cost has to be read. `When.EOT` is "until
-    the end of her turn" exactly, and it expires on its own."""
-    me = c.me
-
-    def quickened(ev: Moved) -> None:
-        if ev.actor != me or getattr(ev, "kind_", "") != "shift":
-            return
-        c.bonus("damage", 0, dice="1d6", on=me, until=When.EOT)
-
-    c.watch(Moved, quickened, until=When.ENCOUNTER, on=me, label=f"{c.ref} momentum")
+    """*"As a move action"*: a shift that one of its powers grants doesn't count."""
+    c.after_moving(lambda: c.bonus("damage", 0, dice="1d6", on=c.me, until=When.EOT),
+                   kinds=("shift",), by_itself=True)
 
 
 @power(
@@ -3201,6 +3163,7 @@ def m5938a1(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=7),
     damage=Damage("1d6", 4, kind=LIMITED),
     recharge_while=_not_grabbing,
+    moves_first=("shift", 1),
 )
 def m5938a2(c: Cast) -> None:
     """"Until the grab ends" is measured by nothing in `When`: a grab ends
@@ -3274,6 +3237,7 @@ def m5991a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d10", 7),
+    moves_first=("shift", 1),
 )
 def m5991a1(c: Cast) -> None:
     """Both steps are printed, one either side of the swing; the first is
@@ -3551,21 +3515,7 @@ def m970a2(c: Cast) -> None:
     target=SELF,
 )
 def m970a3(c: Cast) -> None:
-    """"An enemy that hit it since its last turn" is a set nothing records, so
-    the log is read back to its own turn.
-
-    Asked **at the moment of the swing** rather than when the minor action is
-    spent: the window the card names runs from its last turn to its next
-    attack, and a set snapshotted now is already wrong if something hits it in
-    between. Both modifiers are `once=True` -- the card buys one attack roll,
-    and the extra damage rides that same swing.
-    """
-
-    def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
-    c.bonus("attack", 1, on=c.me, until=When.ENCOUNTER, kind="power", once=True, when=gate)
-    c.bonus("damage", 2, on=c.me, until=When.ENCOUNTER, once=True, when=gate)
+    pay_back(c, 2)
 
 
 # --------------------------------------------------------------------------

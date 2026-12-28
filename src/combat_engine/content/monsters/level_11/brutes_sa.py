@@ -1071,7 +1071,7 @@ def m2074a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2074_LANDED,
-    on=Trigger(Hit, when=by_me, text=_M2074_LANDED),
+    on=Trigger(Hit, when=by_me, text=_M2074_LANDED, at_once=True),
 )
 def m2074a3(c: Cast) -> None:
     """One extra die on a blow that has already landed.
@@ -1131,21 +1131,18 @@ def m2074a5(c: Cast) -> None:
             return
         if _reach_kind(ev) != "melee":
             return
-        others = sorted(
-            foe
-            for foe in c.enemies()
-            if foe != ev.target and c.adjacent(foe) and alive(c.world, foe)
-        )
-        if not others:
+        other = c.whom([foe for foe in c.enemies() if foe != ev.target and c.adjacent(foe)],
+                       "who to attack next", to="swing", optional=True)
+        if other is None:
             return
         swinging["now"] = True
         try:
             c.penalty("attack", 2, until=When.EOT, on=me)
-            c.basic(who=me, on=others[0])
+            c.basic(who=me, on=other)
         finally:
             swinging["now"] = False
 
-    c.watch(Hit, again, until=When.ENCOUNTER, on=me, label=ref)
+    c.watch(Hit, again, until=When.ENCOUNTER, on=me, label=ref, waits=True)
 
 
 # ==========================================================================
@@ -1518,13 +1515,10 @@ def m3242a1(c: Cast) -> None:
         c.push(2)
         c.prone()
         return
-    others = sorted(
-        foe
-        for foe in c.enemies()
-        if foe != victim and c.adjacent(foe) and alive(c.world, foe)
-    )
-    if others:
-        c.basic(who=c.me, on=others[0])
+    other = c.whom([foe for foe in c.enemies() if foe != victim and c.adjacent(foe)],
+                   "who to attack next", to="swing")
+    if other is not None:
+        c.basic(who=c.me, on=other)
 
 
 @power(
@@ -1543,11 +1537,7 @@ def m3242a2(c: Cast) -> None:
     """Declared with no target: "an adjacent enemy" is not necessarily the
     one that struck -- a reach weapon hits from two squares -- so the
     neighbour is picked here."""
-    near = sorted(
-        foe for foe in c.enemies() if c.adjacent(foe) and alive(c.world, foe)
-    )
-    if near:
-        c.basic(who=c.me, on=near[0])
+    c.grant_basic(c.me, melee=True)
 
 
 # ==========================================================================
@@ -1618,11 +1608,7 @@ def m3268a2(c: Cast) -> None:
         c.hit()
         c.prone()
     c.shift(2)
-    near = sorted(
-        foe for foe in c.enemies() if c.adjacent(foe) and alive(c.world, foe)
-    )
-    if near:
-        c.basic(who=c.me, on=near[0])
+    c.grant_basic(c.me, melee=True)
 
 
 @power(
@@ -1658,11 +1644,7 @@ def m3268a3(c: Cast) -> None:
 def m3268a4(c: Cast) -> None:
     """Two printed sentences, so two declared triggers. Declared with no
     target because by the second there may be nobody left in reach."""
-    near = sorted(
-        foe for foe in c.enemies() if c.adjacent(foe) and alive(c.world, foe)
-    )
-    if near:
-        c.basic(who=c.me, on=near[0])
+    c.grant_basic(c.me, melee=True)
 
 
 # ==========================================================================
@@ -3532,16 +3514,12 @@ def m6536a3(c: Cast) -> None:
     struck: set[int] = set()
     centre = victim if victim is not None else c.me
     while True:
-        near = sorted(
-            foe
-            for foe in c.enemies()
-            if foe not in struck
-            and alive(c.world, foe)
-            and distance_between(c.world, centre, foe) <= 10
-        )
-        if not near:
+        foe = c.whom(
+            [f for f in c.enemies()
+             if f not in struck and distance_between(c.world, centre, f) <= 10],
+            "who the bolt jumps to", to="harm", hp=9)
+        if foe is None:
             return
-        foe = near[0]
         if not c.attack(bonus, REF, on=foe):
             return
         c.damage("1d8", 5, dtype=DamageType.LIGHTNING, on=foe)

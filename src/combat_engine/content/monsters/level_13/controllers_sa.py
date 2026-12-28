@@ -534,7 +534,7 @@ def m1096a0(c: Cast) -> None:
     victim = c.target
     if victim is None or c.size_of(on=victim) not in _LARGE_OR_SMALLER:
         return
-    if len(c.grabbing()) >= 2 or not c.may("hold it instead of shoving it"):
+    if len(c.grabbing()) >= 2 or not c.may("hold it instead of shoving it", on=victim):
         c.slide(1, on=victim)
         return
     c.grab(on=victim)

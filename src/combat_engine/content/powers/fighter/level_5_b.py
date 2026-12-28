@@ -44,7 +44,9 @@ from combat_engine.engine import (
     leaves_me_out,
     power,
 )
-from combat_engine.engine.events import AttackDeclared, Hit, MoveEnd
+from combat_engine.engine.components import Gear
+from combat_engine.engine.dsl import basics_of
+from combat_engine.engine.events import ActionSpent, AttackDeclared, Hit, MoveEnd, TurnEnd
 from combat_engine.engine.query import adjacent, allies
 from combat_engine.engine.types import ActionType
 
@@ -100,18 +102,15 @@ def _basic_with_advantage(c: Cast, victim: int) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p10153(c: Cast) -> None:
-    """The errata'd text: Melee weapon, and no reliable keyword.
-
-    "Or until you end it as a free action" is a second ending nothing can
-    reach -- there is no action for ending an ordinary effect -- so the
-    trade runs to the end of the fight; see the report.
-    """
+    """The errata'd text: Melee weapon, and no reliable keyword."""
     if c.strike():
         c.damage(c.w(3), c.str_mod + c.con_mod)
         c.push(2)
     if c.first:
-        c.resist(5, on=c.me, until=When.ENCOUNTER)
-        _open_to_everyone(c, until=When.ENCOUNTER)
+        wide = _open_to_everyone(c, until=When.ENCOUNTER)
+        guard = c.endable(c.resist(5, on=c.me, until=When.ENCOUNTER), ActionType.FREE)
+        if guard is not None:
+            guard.on_end.append(lambda: c.end_effect(wide))
 
 
 @power(
@@ -183,34 +182,44 @@ def p10495(c: Cast) -> None:
     requires_text="needs two melee weapons",
 )
 def p10496(c: Cast) -> None:
-    """The printed range is Personal and the row still names a target and
-    rolls a weapon, so it is written at melee reach.
-
-    "As an immediate action or an opportunity action" -- only the second is
-    on the event, so the watcher reads `opportunity`; an immediate basic
-    attack cannot be told from an ordinary one. See the report.
+    """"The printed range is Personal and the row still names a target and rolls a weapon, so
+    it is written at melee reach. A swing made as an immediate action is told by the last
+    action spent this turn: nobody can take one on their own turn.
     """
-    victim = c.target
     if c.strike():
         c.damage(c.w(3), c.str_mod)
-    if victim is None:
+    if not c.first:
         return
     me = c.me
-    stance = c.stance(label=c.ref)
+    stance = c.stance(label=c.ref, on=me)
+    spent: list[ActionType] = []
+    quick = (ActionType.IMMEDIATE_INTERRUPT, ActionType.IMMEDIATE_REACTION)
+
+    def took(ev: ActionSpent) -> None:
+        if ev.actor == me:
+            spent[:] = [ev.cost]
 
     def follow_up(ev: AttackDeclared) -> None:
-        if ev.attacker != me or not getattr(ev, "opportunity", False):
+        gear = c.world.get(me, Gear)
+        if ev.attacker != me or gear is None or gear.off is None:
             return
-        if ev.target != victim or not c.wielding("two-weapon"):
+        if not (ev.opportunity or (c.world.turn != me and spent and spent[0] in quick)):
             return
+        if ev.power not in basics_of(c.world, me, "melee") or not c.wielding("two-weapon"):
+            return
+        spent.clear()
         if c.may("swing with the off-hand too", who=me):
-            c.basic(on=victim)
+            c.basic(on=ev.target, with_=gear.off.ref)
 
     held = c.watch(
         AttackDeclared, follow_up, until=When.ENCOUNTER, window=Window.AFTER, on=me,
         label=c.ref,
     )
-    stance.on_end.append(lambda: c.world.effects.end(held, "stance ended"))
+    also = c.watch(ActionSpent, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} spent")
+    ends = c.watch(TurnEnd, lambda _ev: spent.clear(), until=When.ENCOUNTER, on=me,
+                   label=f"{c.ref} turn")
+    for watch in (held, also, ends):
+        stance.on_end.append(lambda w=watch: c.world.effects.end(w, "stance ended"))
 
 
 @power(
@@ -327,6 +336,7 @@ def p12849(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=light_blade,
     requires_text="needs a light blade",
+    moves_first=("shift", 1),
 )
 def p2470(c: Cast) -> None:
     """"Save ends both" is one effect with the burn hung on it, or the
@@ -459,13 +469,12 @@ def p4325(c: Cast) -> None:
     include you" is judged over the whole attack with `leaves_me_out`, not
     off one announcement.
 
-    The eladrin rider is a race the engine does not have; see the report.
     """
     victim = c.target
     if victim is None:
         return
     if c.strike():
-        c.damage(c.w(2), c.str_mod)
+        c.damage(c.w(2), c.str_mod + (c.dex_mod if c.race_of(on=c.me) == "r3" else 0))
         c.push(1)
     me = c.me
 
@@ -540,18 +549,21 @@ def p9365(c: Cast) -> None:
     def payout(ev: Hit) -> None:
         if ev.attacker != me or last.get("round") == c.world.round:
             return
-        if not by_melee(c.world, me, ev):
+        gear = c.world.get(me, Gear)
+        off = gear.off if gear is not None else None
+        # "An attack using your main weapon": a blow with the other one buys nothing.
+        if off is None or not by_melee(c.world, me, ev) or ev.result.weapon == off.ref:
             return
         others = sorted(e for e in c.within(1, side="enemy") if e != ev.target)
         last["round"] = c.world.round
         if others and c.may("swing with the off-hand", who=me):
-            c.basic(on=c.choose(others, "who the off-hand catches"))
+            c.basic(on=c.choose(others, "who the off-hand catches"), with_=off.ref)
             return
         c.shift(1)
         c.bonus(AC, 2, on=me, until=When.SONT, kind="power")
         c.bonus(REF, 2, on=me, until=When.SONT, kind="power")
 
-    held = c.watch(Hit, payout, until=When.ENCOUNTER, on=me, label=c.ref)
+    held = c.watch(Hit, payout, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
     stance.on_end.append(lambda: c.world.effects.end(held, "stance ended"))
 
 
@@ -621,7 +633,7 @@ def p9996(c: Cast) -> None:
 
     watching = c.world.bus.on(Hit, note, owner=me)
     try:
-        if c.can_charge(victim) and c.may("charge after it"):
+        if c.can_charge(victim) and c.may("charge after it", on=victim):
             c.charge_at(victim)
     finally:
         c.world.bus.off(watching)

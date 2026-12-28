@@ -14,16 +14,26 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
+from . import settle
 from ._weapon_reach import BY_WEAPON, GIVES
-from .cast import Cast
+from .cast import Cast, OutOfReach
 from .components import Build, Gear, Mods, Position, Powers, Stats
-from .grid import Square, area_burst, blast, blast_placements, spread
+from .grid import (
+    Square,
+    area_burst,
+    blast,
+    blast_placements,
+    distance,
+    footprint,
+    spread,
+)
 from .monster_math import NORMAL
 from .query import action_barred as _barred
 from .query import (
@@ -464,6 +474,12 @@ def MeleePair(n: int = 1) -> Range:
     return Range("melee", n, alt=Range("melee", n))
 
 
+#: `Power.moves_first`: how it goes, and how far, which may ask the user's build.
+#: "charge" runs at whoever it is aimed at, and its distance is not read.
+type MovesFirst = tuple[Literal["shift", "move", "teleport", "charge"],
+                        int | Callable[[Any], int]]
+
+
 @dataclass(frozen=True)
 class Augment:
     """One printed "Augment N" clause, declared in the header.
@@ -504,6 +520,8 @@ class Augment:
     #: where the base is a standing swing. Read before the body, like the
     #: header field it shadows.
     charges: bool | None = None
+    #: `Power.moves_first`, for a form that moves where the base stands still.
+    moves_first: MovesFirst | None = None
 
     @property
     def rewrites_nothing(self) -> bool:
@@ -526,7 +544,7 @@ class Augment:
         """
         return all(
             getattr(self, f) is None
-            for f in ("reach", "target", "attack", "damage", "charges")
+            for f in ("reach", "target", "attack", "damage", "charges", "moves_first")
         )
 
 
@@ -1126,6 +1144,12 @@ class Target:
     #: Requirement in a target line's clothing, and OR-ing it with a real
     #: per-target test inside `any_of` would read as though both narrowed.
     sheltered_from: bool = False
+    #: "One creature **grabbing it**", "one creature **hit by its claw this
+    #: turn**": a limit one card prints and no field above says. Asked
+    #: `(world, actor, target)` for each creature, and `label=` has to say it
+    #: in words, since a function prints nothing. **Not for a limit a field
+    #: can say**: the page and `policy/` can read a field. #2225.
+    fits: Callable[[World, int, int], bool] | None = None
 
     def __str__(self) -> str:
         if self.label:
@@ -1158,6 +1182,9 @@ class Target:
         if self.objects:
             who = f"{who} or object"
         if self.everyone:
+            # A row that takes everybody chose between foes and all; one that takes
+            # one says "creature" for the foes it is offered. #2410.
+            who = who.replace("creature", "enemy") if self.side == "enemy" else who
             return f"Each {who} in the area"
         return f"One {who}" if self.count == 1 else f"Up to {self.count} {who}s"
 
@@ -1969,6 +1996,11 @@ class Power:
     #: be caught -- measuring the melee reach before the run refused every
     #: such row in exactly the situation it exists for.
     charges: bool = False
+    #: The user's own printed move before the attack: "Before the attack, you shift 2
+    #: squares" is `("shift", 2)`. So somebody it can reach after that is offered too,
+    #: and the body's own `c.shift` offers only squares that reach whoever was picked.
+    #: `reached_after` and `Cast.must_close` read it. #2280, #2431.
+    moves_first: MovesFirst | None = None
     #: The printed effect is a charge and nothing comes before it: "you charge an enemy".
     #: So it may be aimed only at somebody who can be charged now, and with nobody it is
     #: not offered. `charges` alone is "moves first, then swings". #2389.
@@ -2027,6 +2059,9 @@ class Power:
     #: The same line printed for one build only, as window -> build: "Brawler Style: when
     #: making an opportunity attack, ...". Beside the line above, not instead. #2428.
     instead_on_leg: Mapping[str, str] = field(default_factory=dict)
+    #: "As an opportunity attack against your <mark> target": the one foe the card may
+    #: stand in against, asked `(world, holder, foe)` where the swing is handed out.
+    instead_against: Callable[[World, int, int], bool] | None = None
     #: What the card adds to a charge made with this row, as `(world, who) -> number`:
     #: squares to the run, and AC against the opportunity attacks it draws. Both are asked
     #: before the row's body runs, which is why they are here. #2382.
@@ -2188,6 +2223,9 @@ class Power:
     #: How many times per encounter. Two for the cleric's heal; one for
     #: everything else that is not at-will.
     uses: int = 1
+    #: "A number of times per day equal to your X modifier (minimum 1)", in place of `uses`.
+    #: Kept in `Powers.per_day`, so it goes from fight to fight. #2484.
+    day_uses: Ability | None = None
     #: True when those uses may not be spent on the same round.
     once_per_round: bool = False
     #: True when they may not be spent on the same **turn**. `#1724`.
@@ -2790,6 +2828,12 @@ class Power:
             return bought.charges
         return self.charges
 
+    def moves_first_of(self, augment: int = 0) -> MovesFirst | None:
+        bought = self.augment_at(augment)
+        if bought is not None and bought.moves_first is not None:
+            return bought.moves_first
+        return self.moves_first
+
     def attack_of(self, branch: int = 0, augment: int = 0) -> Attack | None:
         bought = self.augment_at(augment)
         if bought is not None and bought.attack is not None:
@@ -3176,11 +3220,13 @@ def power(
     requires: Callable[[World, int], bool] | None = None,
     requires_text: str = "",
     charges: bool = False,
+    moves_first: MovesFirst | None = None,
     is_charge: bool = False,
     thrown_by_hand: bool = False,
     basic: str = "",
     instead_of_basic: str | tuple[str, ...] = "",
     instead_on_leg: Mapping[str, str] | None = None,
+    instead_against: Callable[[World, int, int], bool] | None = None,
     charge_run: Callable[[World, int], int] | None = None,
     charge_ac: Callable[[World, int], int] | None = None,
     charge_safe: Callable[[World, int], bool] | None = None,
@@ -3203,6 +3249,7 @@ def power(
     recharge_when: Trigger | Sequence[Trigger] | None = None,
     recharge_while: Callable[[World, int], bool] | None = None,
     uses: int = 1,
+    day_uses: Ability | None = None,
     once_per_round: bool = False,
     once_per_turn: bool = False,
     group: str = "",
@@ -3501,6 +3548,8 @@ def power(
         basic=basic,
             instead_of_basic=instead_of_basic,
             instead_on_leg=dict(instead_on_leg or {}),
+            instead_against=instead_against,
+            moves_first=moves_first,
             charge_run=charge_run,
             charge_ac=charge_ac,
             charge_safe=charge_safe,
@@ -3518,6 +3567,7 @@ def power(
             recharge_when=recharge_when,
             recharge_while=recharge_while,
             uses=uses,
+            day_uses=day_uses,
             once_per_round=once_per_round,
             once_per_turn=once_per_turn,
             group=group,
@@ -3848,6 +3898,9 @@ def _reach_of(
                 extra += modifier(stats.score(r.grows_by))
         stretch += max(0, extra)
     if r.kind == "melee":
+        if r.size >= SIGHT.size:
+            # "Even if the target is outside your melee reach." `p13024`, #2388.
+            return r.size
         # **A reach weapon reaches, which nothing here used to say.**
         # `Weapon.reach` was filled by the ETL, carried on the component and
         # read by no code in the engine, so a glaive was a reach-1 weapon in
@@ -4918,6 +4971,13 @@ def aim_points(world: World, actor: int, p: Power, augment: int = 0,
     # question after the interface offered it, which is #533's failure and
     # #738's. #712.
     reach = reach_of(world, actor, p, 0, augment)
+    if source is None:
+        # "You can use your space or the double's space as the origin": a burst or a blast
+        # may be laid from there too, and only ranged rows ever were. #2483.
+        lent = origins(world, actor, reach, p)
+        if lent != [actor]:
+            return sorted({sq for one in lent for sq in aim_points(
+                world, actor, p, augment, squares(world, one))})
     if reach.kind == "close_blast":
         return sorted(blast_placements(mine, reach.size))
     if reach.kind in ("area_burst", "wall"):
@@ -5026,6 +5086,16 @@ def basics_of(
             continue
         out.append(ref)
     return tuple(dict.fromkeys(r for r in out if r))
+
+
+def _day_uses(world: World, actor: int, p: Power) -> int:
+    """How often a day this creature may use a `day_uses` row. One it was lent is "once
+    per day", which is all the feat that lends it says."""
+    stats, powers = world.get(actor, Stats), world.get(actor, Powers)
+    if p.day_uses is None or stats is None or (
+            powers is not None and p.ref in powers.granted_by):
+        return 1
+    return max(1, stats.mod(p.day_uses))
 
 
 def _stands_in(world: World, actor: int, p: Power, window: str) -> bool:
@@ -5358,6 +5428,7 @@ def candidates(
         or aim.on_the_ground is not None
         or aim.surface
         or aim.sheltered_from
+        or aim.fits is not None
     ):
         pool = [c for c in pool if _stands_right(world, actor, aim, c, p.ref)]
 
@@ -5504,6 +5575,7 @@ def candidates(
             c for c in pool
             if c != actor and _apparent(world, actor, c) <= reach
         }
+    after = reached_after(world, actor, p, pool, branch, augment)
 
     return [
         c
@@ -5511,10 +5583,11 @@ def candidates(
         if can_aim(c)
         and uncompelled(c)
         and not refuses(c)
-        and (squares(world, c) & area or c in nearer)
-        and (shape.kind != "sight" or _within_reach(world, actor, p, c, branch))
-        and (unblocked(c)
-             or any(line_of_effect(world, eye, c) for eye in eyes))
+        and (c in after
+             or ((squares(world, c) & area or c in nearer)
+                 and (shape.kind != "sight" or _within_reach(world, actor, p, c, branch))
+                 and (unblocked(c)
+                      or any(line_of_effect(world, eye, c) for eye in eyes))))
     ]
 
 
@@ -6045,7 +6118,11 @@ def usable(
             if ((p.once_per_turn or p.ref in powers.once_per_turn)
                     and powers.last_turn.get(p.ref) == turn_window(world)):
                 return False, "already used this turn"
-            if p.usage is not Usage.AT_WILL:
+            if p.day_uses is not None:
+                a_day = _day_uses(world, actor, p)
+                if powers.per_day.get(p.ref, 0) >= a_day:
+                    return False, f"used {a_day} of {a_day} today"
+            elif p.usage is not Usage.AT_WILL:
                 used = powers.times(p.ref)
                 # **`Powers.extra_uses` is read here and nowhere else**,
                 # which is the whole reason the field is safe: this is the
@@ -6443,6 +6520,8 @@ def _stands_right(world: World, actor: int, aim: Target, target: int, ref: str =
 
                 if thing.weight > lift_limit(world, actor):
                     return False
+    if aim.fits is not None and not aim.fits(world, actor, target):
+        return False
     if aim.sheltered_from:
         from .query import sheltered_from
 
@@ -6722,7 +6801,64 @@ def _within_reach(
         (_apparent(world, actor, target) if eye == actor
          else distance_between(world, eye, target)) <= far
         for eye in origins(world, actor, r, p)
-    )
+    ) or target in reached_after(world, actor, p, [target], branch, augment)
+
+
+def _steps_first(world: World, actor: int, p: Power, augment: int) -> frozenset[Square]:
+    """Every square the row's own first move could end in."""
+    first, stood = p.moves_first_of(augment), world.get(actor, Position)
+    if first is None or stood is None:
+        return frozenset()
+    how, far = first
+    if not isinstance(far, int):
+        far = far(Cast(world=world, me=actor, ref=p.ref, augment=augment))
+    if far <= 0:
+        return frozenset()
+    if how == "teleport":
+        return frozenset(
+            sq for sq in spread(squares(world, actor), far)
+            if all(world.grid.passable(s) and world.grid.occupant(s) in (None, actor)
+                   for s in footprint(sq, stood.size)))
+    from .query import can_shift, can_walk
+
+    if not (can_shift if how == "shift" else can_walk)(world, actor):
+        return frozenset()
+    if how == "shift":
+        return frozenset(world.reachable_paths(
+            actor, far, kind="shift", by=p.ref, granted_by=actor))
+    return frozenset(world.reachable_paths(actor, far, by=p.ref, granted_by=actor))
+
+
+def reached_from(world: World, actor: int, p: Power, spots: Iterable[Square], foe: int,
+                 branch: int = 0, augment: int = 0) -> list[Square]:
+    """Of `spots`, those this row would reach `foe` from. It must be melee or ranged."""
+    stood, shape = world.get(actor, Position), reach_of(world, actor, p, branch, augment)
+    if stood is None or shape.from_ or shape.kind not in ("melee", "ranged"):
+        return []
+    far, theirs = _reach_of(world, actor, shape, p.ref), squares(world, foe)
+    return [
+        sq for sq in spots
+        if any(distance(a, b) <= far and world.grid.line_of_effect(a, b)
+               for a in footprint(sq, stood.size) for b in theirs)]
+
+
+def reached_after(world: World, actor: int, p: Power, foes: Iterable[int],
+                  branch: int = 0, augment: int = 0) -> set[int]:
+    """Whom of `foes` the row reaches once its own printed first move is made. #2280.
+
+    Nobody once the row has begun: the move is the body's then, and where it stands
+    is where it strikes from.
+    """
+    first = p.moves_first_of(augment)
+    if first is None or (actor, p.ref) in world.in_flight:
+        return set()
+    if first[0] == "charge":
+        from .charge import chargeable
+
+        return set(chargeable(world, actor, foes, [p.ref]))
+    spots = _steps_first(world, actor, p, augment)
+    return {foe for foe in foes
+            if foe != actor and reached_from(world, actor, p, spots, foe, branch, augment)}
 
 
 def _group_spent(world: World, actor: int, p: Power) -> bool:
@@ -6832,13 +6968,41 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
 # --------------------------------------------------------------------------
 
 
-def running_below(cast: Any) -> Any:
+@contextmanager
+def one_deeper(world: World, actor: int, ref: str) -> Generator[None]:
+    """A blow a card gives in the middle of the same blow: *"when you hit, make a melee
+    basic attack"*, and the hit was a basic attack.
+
+    `World.in_flight` refused it, and nothing said so. One deep and no more, which is
+    what keeps two cards from handing a blow back and forth for ever. #2388.
+    """
+    key = (actor, ref)
+    if key not in world.in_flight or key in world.deeper:
+        yield
+        return
+    world.in_flight.discard(key)
+    world.deeper.add(key)
+    try:
+        yield
+    finally:
+        world.deeper.discard(key)
+        world.in_flight.add(key)
+
+
+def running_below(cast: Cast) -> Cast | None:
     """The use this one is nested inside, if any."""
     running = cast.world.running
     for i in range(len(running) - 1, -1, -1):
         if running[i] is cast:
             return running[i - 1] if i else None
     return running[-1] if running else None
+
+
+def many_at_once(p: Power, branch: int = 0, augment: int = 0) -> bool:
+    """Is this one attack on several creatures: a burst, a blast, "N creatures"?"""
+    aim = p.target
+    return bool((aim is not None and (aim.everyone or aim.count > 1))
+                or p.reach_of(branch, augment).kind in AREA_OR_CLOSE)
 
 
 def use(
@@ -7206,7 +7370,10 @@ def use(
                 # which `cf:vampire-f13` is exactly -- two uses an
                 # encounter, one a turn.
                 powers.note_turn(ref, turn_window(world))
-            if p.usage is not Usage.AT_WILL:
+            if p.day_uses is not None:
+                powers.per_day[ref] = powers.per_day.get(ref, 0) + 1
+                powers.note_round(ref, world.round)
+            elif p.usage is not Usage.AT_WILL:
                 powers.note_use(ref, world.round)
             elif p.once_per_round or ref in powers.once_per_round:
                 # An at-will has no uses to count down, only a round to
@@ -7344,6 +7511,20 @@ def use(
                          and (p.target.everyone or p.target.count > 1))
     if deferred_here:
         cast.deferring = True
+
+    def pay_up() -> None:
+        # Cleared first, so the `c.damage` inside each thunk applies instead of
+        # queueing itself again. A body that raised must not leave the queue standing
+        # on the next use of the same row, so the `finally` asks as well.
+        if deferred_here:
+            cast.deferring = False
+            owed, cast._deferred = list(cast._deferred), []
+            for pay in owed:
+                pay()
+
+    # A row that finds its own targets in its body was aimed at nobody.
+    one = settle.begin(world, actor, chosen if p.target.count else (),
+                       many_at_once(p, branch, augment))
     try:
         if not chosen:
             p.body_of(branch)(cast)
@@ -7382,7 +7563,10 @@ def use(
             cast.target = t
             cast.result = None
             del cast.swings[:]
-            p.body_of(branch)(cast)
+            try:
+                p.body_of(branch)(cast)
+            except OutOfReach:
+                cast.note(f"{ref}: the move did not bring it into reach")
             # **Every swing the body made, not the last one it happened to
             # leave behind.** `cast.result` is written by `Cast.attack`, the
             # single funnel every attack roll goes through, so a body with
@@ -7414,22 +7598,19 @@ def use(
                 made = [cast.result]
             rolls.extend(made)
             landed = landed or any(r.hit for r in made)
+        pay_up()
+        # Whoever waited for the hit to be over answers now, before the use is. #2453.
+        settle.play(one)
     finally:
         # **Paid before `world.running` is popped and before `PowerResolved`.**
         # A queued blow is still this use's damage, so everything reading
         # `dsl.running()` -- credit, the laying ref, a rider asking which
         # power dealt it -- has to see the same answer it would have seen
         # had the blow been immediate.
-        #
-        # Cleared first, so the `c.damage` inside each thunk applies
-        # instead of queueing itself again. In its own `try` because a
-        # body that raised must not leave the queue standing on the next
-        # use of the same row.
-        if deferred_here:
-            cast.deferring = False
-            owed, cast._deferred = list(cast._deferred), []
-            for pay in owed:
-                pay()
+        try:
+            pay_up()
+        finally:
+            settle.end(world, one)
         world.running.pop()
         if fresh:
             world.in_flight.discard((actor, ref))

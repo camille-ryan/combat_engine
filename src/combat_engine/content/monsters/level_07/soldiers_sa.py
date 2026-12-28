@@ -552,7 +552,8 @@ def m1489a1(c: Cast) -> None:
     if c.strike(plus=_own_edge(c)):
         c.hit()
     c.shift(1)
-    second = next((f for f in c.enemies() if f != victim and c.distance(f) <= 1), None)
+    second = c.whom([f for f in c.enemies() if f != victim and c.distance(f) <= 1],
+                    "who to attack next", to="swing")
     if second is not None:
         c.basic(on=second)
 
@@ -911,12 +912,13 @@ def m1981a3(c: Cast) -> None:
     "m2014a0", level=7, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=ONE_CREATURE, keywords=[Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=12), damage=Damage("2d4", 6, dtype=DamageType.NECROTIC),
+    moves_first=("shift", 2),
 )
 def m2014a0(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        c.weakened(until=When.EONT)
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
+            c.weakened(until=When.EONT)
 
 
 @power(
@@ -1148,9 +1150,7 @@ def m2050a3(c: Cast) -> None:
             return
         if not (named & keywords_of(ev.against)):
             return
-        foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-        if foe is not None:
-            c.use_power("m2050a0", on=foe)
+        c.use_on_a_foe("m2050a0", optional=True)
 
     c.watch(SavingThrow, answered, until=When.ENCOUNTER, on=me, label="m2050a3")
 
@@ -2155,9 +2155,7 @@ def m5600a3(c: Cast) -> None:
 )
 def m5600a4(c: Cast) -> None:
     c.shift(c.speed_of())
-    victim = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if victim is not None:
-        c.use_power("m5600a1", on=victim)
+    c.use_on_a_foe("m5600a1")
 
 
 @power(
@@ -2190,10 +2188,10 @@ def m5600a5(c: Cast) -> None:
             return
         if team(c.world, ev.attacker) is not team(c.world, victim):
             return
-        if distance_between(c.world, victim, ev.attacker) <= 1:
-            c.use_power("m5600a1", on=ev.attacker, who=victim)
+        c.use_power("m5600a1", on=ev.attacker, who=victim)
 
-    watcher = c.watch(Hit, struck, until=When.SAVE_ENDS, on=me, label=f"{ref} beguile watch")
+    watcher = c.watch(Hit, struck, until=When.SAVE_ENDS, on=me, label=f"{ref} beguile watch",
+                      waits=lambda ev: distance_between(c.world, victim, ev.attacker) <= 1)
     hold.on_end.append(lambda: c.world.effects.end(watcher, "no longer beguiled"))
 
 
@@ -2540,7 +2538,7 @@ def m5889a1(c: Cast) -> None:
 def m5889a2(c: Cast) -> None:
     mate = c.target
     if mate is not None:
-        c.basic(who=mate)
+        c.grant_basic(mate)
 
 
 @power(
@@ -2730,13 +2728,15 @@ def _ally_dropped_visible(world: World, me: int, ev: Dropped) -> bool:
 )
 def m5990a3(c: Cast) -> None:
     me = c.me
-    mate = next((a for a in c.allies() if a != me and distance_between(c.world, me, a) <= 5), None)
+    pool = [a for a in c.allies() if a != me and distance_between(c.world, me, a) <= 5]
+    # One with an enemy it could get to, if there is one.
+    ready = [a for a in pool if any(
+        distance_between(c.world, a, f) <= 4 for f in c.enemies())]
+    mate = c.whom(ready or pool, "who attacks", to="aid")
     if mate is None:
         return
     c.shift(3, who=mate)
-    prey = next((f for f in c.enemies() if c.adjacent_to(mate, f)), None)
-    if prey is not None:
-        c.basic(who=mate, on=prey)
+    c.grant_basic(mate)
 
 
 # ==========================================================================
@@ -2854,8 +2854,8 @@ def _adjacent_foe_melees_my_ally(world: World, me: int, ev: AttackDeclared) -> b
 @power(
     "m6193a3", level=7, usage=AT_WILL, action=ActionType.IMMEDIATE_INTERRUPT,
     reach=PERSONAL, target=NO_TARGET,
-    trigger="an adjacent enemy makes a melee attack against its ally",
-    on=Trigger(AttackDeclared, _adjacent_foe_melees_my_ally, "an adjacent enemy melees its ally"),
+    trigger="an adjacent enemy hits its ally with a melee attack",
+    on=Trigger(Hit, _adjacent_foe_melees_my_ally, "an adjacent enemy hits its ally in melee"),
 )
 def m6193a3(c: Cast) -> None:
     foe = getattr(c.trigger, "attacker", None)

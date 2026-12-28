@@ -160,7 +160,7 @@ def x2_124(c: Cast) -> None:
 
 
 @power("x2_125", level=1, usage=Usage.AT_WILL, action=ActionType.STANDARD,
-       reach=Ranged(10), target=ONE_CREATURE,
+       reach=Ranged(10), no_provoke=True, target=ONE_CREATURE,
        check=Check("nature", "hard"),
        attack=Attack(level_plus=3, vs=Defense.REF))
 def x2_125(c: Cast) -> None:

@@ -480,7 +480,7 @@ def _hit_with_either(world: World, me: int, ev: Any) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.PSYCHIC],
     trigger="it hits with its staff or with m4681a1",
-    on=Trigger(Hit, _hit_with_either, "it hits with its staff or with m4681a1"),
+    on=Trigger(Hit, _hit_with_either, "it hits with its staff or with m4681a1", at_once=True),
     recharge_when=Trigger(Bloodied, about_me,
         "when first bloodied"),
 )

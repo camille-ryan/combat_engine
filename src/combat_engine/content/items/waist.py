@@ -110,7 +110,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Conjuration
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.grid import STEPS
-from combat_engine.engine.query import squares
+from combat_engine.engine.query import squares, struck_with
 
 ITEM = "item"
 
@@ -1969,7 +1969,7 @@ def i2208p1(c: Cast) -> None:
 
 
 @power("i2208p2", level=7, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(40), target=NO_TARGET, keywords=[Keyword.ILLUSION],
+       reach=Ranged(40), no_provoke=True, target=NO_TARGET, keywords=[Keyword.ILLUSION],
 )
 def i2208p2(c: Cast) -> None:
     """The illusion stands on the board as a conjuration, sustained by a
@@ -2203,7 +2203,7 @@ def i1931x1(c: Cast) -> None:
 @power("i1292x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True))
 def i1292x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2220,7 +2220,7 @@ def i1292x1(c: Cast) -> None:
 @power("i1357x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True))
 def i1357x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2231,7 +2231,7 @@ def i1357x1(c: Cast) -> None:
 @power("i1735x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True))
 def i1735x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2337,7 +2337,7 @@ def i3471x1(c: Cast) -> None:
     victim = c.target
     if not c.ammunition():
         return
-    if c.wielding("bow") or c.wielding("crossbow"):
+    if struck_with(c.world, c.me, c.trigger, "bow", "crossbow"):
         burn = c.ongoing(5, DamageType.POISON)
         c.aftereffect(
             burn, lambda: c.flat(5, dtype=DamageType.POISON, on=victim)

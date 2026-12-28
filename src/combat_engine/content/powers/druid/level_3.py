@@ -143,7 +143,7 @@ def p14507(c: Cast) -> None:
     for who in sorted(c.in_squares(line, side="enemy")):
         if c.strike(on=who):
             c.damage("2d6", c.wis_mod, on=who)
-            if c.may("slide the target", who=c.me):
+            if c.may("slide the target", on=who, who=c.me):
                 c.slide(1, on=who)
 
 
@@ -315,6 +315,7 @@ def p5048(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
     requires=in_beast_form,
     requires_text=BEAST_FORM,
+    moves_first=("shift", 3),
 )
 def p9649(c: Cast) -> None:
     """The shift is printed as an Effect *before* the attack, so it happens

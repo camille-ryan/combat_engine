@@ -60,7 +60,7 @@ def p11399(c: Cast) -> None:
             return
         if not c.adjacent_to(v, ev.actor):
             return
-        if c.may("swing at it for free", who=ev.actor):
+        if c.may("swing at it for free", on=v, who=ev.actor):
             c.basic(who=ev.actor, on=v)
 
     c.watch(TurnStart, rush, until=When.EONT)

@@ -299,7 +299,7 @@ def monk_tradition_tide(c: Cast) -> None:
             return
         c.shift(1)
 
-    c.watch(Moved, shoved, until=When.ENCOUNTER, on=me, label="cf:monk-f0s2")
+    c.watch(Moved, shoved, until=When.ENCOUNTER, on=me, label="cf:monk-f0s2", waits=True)
 
 
 @power(

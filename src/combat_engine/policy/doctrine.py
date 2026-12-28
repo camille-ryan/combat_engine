@@ -3187,7 +3187,9 @@ class DoctrinePolicy:
             p = get(a.ref) if a.ref else None
             if (p is None or a.kind != "power" or p.usage is Usage.DAILY or p.attack is not None
                     or a.cost not in (ActionType.MINOR, ActionType.FREE)
-                    or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
+                    # Free and never used up, it would be chosen for ever.
+                    or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL
+                        and not (p.once_per_turn or p.once_per_round))
                     or not ((T.is_mark(a.ref) and set(a.targets) <= set(blow.targets))
                             or tuple(a.targets) in ((), (actor,)))
                     or is_stance(world, actor, a.ref)
@@ -3374,6 +3376,9 @@ class DoctrinePolicy:
             if burns:
                 most = max(burns.get(sq, 0.0) for sq in options)
                 options = [sq for sq in options if burns.get(sq, 0.0) >= most - 1e-9]
+            if shoved is not None and shoved[0] not in enemies(world, actor):
+                # A friend goes where it would step itself, not away from everybody.
+                return self.decide(world, shoved[0], "shift", options, prompt)
             if not mates:
                 return options[0]
 

@@ -228,6 +228,17 @@ def note(story: Story, *names: str) -> None:
         _write(story, raw | {name: getattr(story, name) for name in names})
 
 
+def note_habits(story: Story, slot: int) -> None:
+    """When one hero's powers ask, and nothing else of the campaign: it may be the middle
+    of a fight, and the rest of the file is from before it. #2447."""
+    with _WRITING, contextlib.suppress(FileNotFoundError):
+        raw = json.loads((KEPT / f"{story.id}.json").read_text())
+        sheet, sheets = story.campaign.party.sheets[slot], raw["campaign"]["party"]
+        if slot < len(sheets) and sheets[slot]["cls"] == sheet.cls:
+            sheets[slot]["habits"] = sheet.habits
+            _write(story, raw)
+
+
 def _files() -> list[Path]:
     """The stories kept, the newest first. Another one may be tidied away meanwhile."""
     aged = []
@@ -301,7 +312,7 @@ def kept() -> list[dict[str, Any]]:
         if heroes:
             found.append({
                 "id": path.stem, "adventure": module.id, "heroes": heroes, "when": when,
-                "scene": scene.name if scene and not raw["gathering"] else "",
+                "scene": scene.title if scene and not raw["gathering"] else "",
                 "over": bool(raw["over"])})
     return found
 
@@ -1509,7 +1520,7 @@ def _held(story: Story) -> list[str]:
     got back. #2245."""
     if story.over:
         return []
-    rooms = {s.where: s.name for s in story.module.scenes.values()
+    rooms = {s.where: s.title for s in story.module.scenes.values()
              if s.kind == "combat" and s.name}
     return [_HELD[c["fate"]].format(
         who=c["name"][:1].upper() + c["name"][1:],
@@ -1544,7 +1555,7 @@ def state(story: Story) -> dict[str, Any]:
         "module": story.module.id,
         "gathering": story.gathering,
         "scene": scene.id if scene else "",
-        "scene_name": scene.name if scene else "",
+        "scene_name": scene.title if scene else "",
         "scene_kind": scene.kind if scene else "",
         # How many wrong answers its puzzle takes before the party moves on.
         "tries": scene.puzzle.tries if scene and scene.puzzle else 0,

@@ -28,6 +28,7 @@ from combat_engine.engine import (
     PERSONAL,
     SELF,
     STANDARD,
+    WIS,
     AttackDeclared,
     Cast,
     CloseBurst,
@@ -344,6 +345,7 @@ def p13819(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.DIVINE],
+    day_uses=WIS,
     once_per_round=True,
 )
 def p8097(c: Cast) -> None:

@@ -183,7 +183,7 @@ def p2629b(c: Cast) -> None:
     c.damage(c.w(), c.con_mod)
 
     def reel(ev: TurnEnd) -> None:
-        if ev.actor == victim and c.may("pull it back", who=c.me):
+        if ev.actor == victim and c.may("pull it back", on=victim, who=c.me):
             c.pull(c.speed_of(victim), on=victim)
 
     c.watch(TurnEnd, reel, until=When.EOTNT, on=c.me, action=ActionType.FREE)
@@ -276,7 +276,6 @@ def p13037b(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.PSIONIC, Keyword.WEAPON, Keyword.ZONE],
     attack=Attack(CON, vs=AC),
-    charges=True,
     requires=_in_my_zone("p13057"),
     requires_text="you must be inside the p13057 zone",
     trigger="an enemy in the zone attacks somebody other than you",
@@ -285,13 +284,10 @@ def p13037b(c: Cast) -> None:
         _swings_inside("p13057"),
         "an enemy in the zone attacks somebody other than you",
     ),
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def p13057b(c: Cast) -> None:
-    """`charges=True` is the only header field that says "measure the reach
-    *after* the movement". The printed Effect closes the distance before the
-    swing, so without it the row is refused whenever the enemy is anywhere in
-    the zone but not already adjacent -- which is every situation it is for.
-    """
+    """The shift is any distance; `moves_first=` counts the user's speed."""
     foe = c.target
     if foe is None:
         return

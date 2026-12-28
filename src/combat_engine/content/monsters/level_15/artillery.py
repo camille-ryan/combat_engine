@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -48,9 +49,6 @@ from combat_engine.engine import (
 from combat_engine.engine.events import (
     DamageApplied,
     Dropped,
-    Hit,
-    Miss,
-    PowerResolved,
     TurnEnd,
     TurnStart,
 )
@@ -70,21 +68,6 @@ def _a_helper_lives(world: World) -> bool:
         and who.ref == _HELPER and alive(world, eid)
         for eid in world.having(Ident)
     )
-
-
-def _hit_me_since_last_turn(c: Cast) -> set[int]:
-    """Who has hit it since its last turn ended.
-
-    From the end of that turn and not from its latest `TurnStart`: asked on its
-    own turn, that one is this turn's, and nobody has hit it yet.
-    """
-    found: set[int] = set()
-    for ev in reversed(c.world.bus.log):
-        if isinstance(ev, TurnEnd) and ev.actor == c.me:
-            break
-        if isinstance(ev, Hit) and ev.target == c.me:
-            found.add(ev.attacker)
-    return found
 
 
 def _middle_of_the_room(world: World) -> set[tuple[int, int]]:
@@ -263,23 +246,8 @@ def m9000001a6(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m9000001a7(c: Cast) -> None:
-    """Its own next attack, on the page. Who has hit it is asked as that attack
-    rolls. The +3 is for the same attack, so if that one misses it is lost."""
-    me, world = c.me, c.world
-
-    def paid_back(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_last_turn(c)
-
-    aim = c.bonus("attack", 1, on=me, until=When.ENCOUNTER, once=True, when=paid_back)
-    blow = c.bonus("damage", 3, on=me, until=When.ENCOUNTER, once=True, when=paid_back)
-
-    def over(ev: Miss | PowerResolved) -> None:
-        mine = ev.attacker if isinstance(ev, Miss) else ev.actor
-        if mine == me and aim is not None and aim.ended and blow is not None and not blow.ended:
-            world.effects.end(blow, "that attack is over")
-
-    c.watch(Miss, over, until=When.ENCOUNTER, on=me, label=f"{c.ref} missed")
-    c.watch(PowerResolved, over, until=When.ENCOUNTER, on=me, label=f"{c.ref} over")
+    """Its own next attack, on the page."""
+    pay_back(c, 3, kind="untyped")
 
 
 @power(

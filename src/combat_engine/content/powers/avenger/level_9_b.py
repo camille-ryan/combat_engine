@@ -50,7 +50,7 @@ from combat_engine.engine import (
     distance,
     power,
 )
-from combat_engine.engine.events import DamageApplied, EffectExpired, MoveStart
+from combat_engine.engine.events import DamageApplied, EffectExpired, MoveStart, ZoneExited
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.types import ActionType
 
@@ -86,7 +86,7 @@ def p10406(c: Cast) -> None:
             return
         if sworn(c.world, me, ev.actor):
             c.slowed(on=ev.actor, until=When.EOTNT)
-        elif c.able(ActionType.FREE) and c.may("push it 3 squares", who=me):
+        elif c.able(ActionType.FREE) and c.may("push it 3 squares", on=ev.actor, who=me):
             c.push(3, on=ev.actor)
 
     c.watch(TurnEnd, parting, until=When.ENCOUNTER, on=me, label=f"{c.ref} ward")
@@ -131,8 +131,8 @@ def p3601(c: Cast) -> None:
     does: it follows anything with a position, and the target has one. A
     fixed `c.zone` would sit where the creature used to be.
 
-    Concealment is not a state the engine holds, so the two sentences about
-    it have nothing to attach to. See the report.
+    The concealment is asked for at each attack, so it comes and goes with the
+    zone, and it is what lets you try to hide there.
     """
     victim = c.target
     if c.strike():
@@ -140,7 +140,15 @@ def p3601(c: Cast) -> None:
     else:
         c.half_damage(c.w(2), c.wis_mod)
     if victim is not None and c.first:
-        c.aura(1, on=victim, until=When.ENCOUNTER, label=f"{c.ref} shadows")
+        ring = c.aura(1, on=victim, until=When.ENCOUNTER, label=f"{c.ref} shadows")
+        c.conceal(until=When.ENCOUNTER,
+                  when=lambda _ctx: c.me in c.world.zones.occupants(ring))
+
+        def left(ev: ZoneExited) -> None:
+            if ev.zone == ring and ev.actor == c.me:
+                c.conceal(until=When.EOT)
+
+        c.watch(ZoneExited, left, until=When.ENCOUNTER)
 
 
 @power(
@@ -173,6 +181,7 @@ def p3602(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(WIS, vs=AC),
+    moves_first=("shift", 5),
 )
 def p3636(c: Cast) -> None:
     if c.first:
@@ -460,4 +469,4 @@ def p7018(c: Cast) -> None:
             here = nearest(c, room)
             c.slide(max(1, c.distance(victim)), on=victim, to=here)
 
-    c.watch(Hit, press, until=When.ENCOUNTER, on=me, label=f"{c.ref} press")
+    c.watch(Hit, press, until=When.ENCOUNTER, on=me, label=f"{c.ref} press", waits=True)

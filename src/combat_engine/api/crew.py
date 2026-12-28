@@ -101,6 +101,9 @@ def keep(story: Story, name: str, *, now: bool, who: Sequence[str], over: bool =
             personas.append(here[one][1])
         else:
             raise ValueError(f"Nobody called {one} is in this story.")
+        if one in here:
+            # When their powers ask is the player's taste, and nothing that befell them.
+            party.sheets[-1].habits = deepcopy(here[one][0].habits)
     if not personas:
         raise ValueError("Pick at least one hero.")
     with looks.WRITING:

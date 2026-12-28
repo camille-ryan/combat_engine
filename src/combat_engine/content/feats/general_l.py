@@ -107,6 +107,7 @@ from combat_engine.engine import (
     query,
 )
 from combat_engine.engine.components import Health
+from combat_engine.engine.durations import Effect
 from combat_engine.engine.events import (
     PowerResolved,
     PowerUsed,
@@ -137,73 +138,6 @@ PROFICIENCY = ("chargen.proficiency()",)
 #: Was `("c.total_defence()",)`. The action exists and announces itself as
 #: `TotalDefence` now, so the three rows that carried this say their sentence.
 _HUNKER = "you take the total defence action"
-#: Trading one power for another out of a named pool, which is settled when
-#: the character is built. `chargen.BUILDS` was the marker before this one
-#: and was wrong: that dict exists, and what it holds is the ability fork a
-#: class takes, not a swap.
-#:
-#: **One row keeps this now, where four did.** The swap itself is built:
-#: `chargen.power_swap` removes the lowest qualifying row deterministically
-#: and, for `Swap.pool == "class"`, draws the incoming card from the class
-#: list at the same level and usage, scores it with `ratings.score`, and puts
-#: the outgoing one back when nothing is drawable. Four rows elsewhere use it
-#: today. So `pool=` names the gap only for the row whose **pool** is the
-#: thing missing; the three multiclass rows below are blocked a layer under
-#: that and carry `MULTICLASS` instead.
-#: **Three symbols, because `f2580` has three needs and the old single
-#: `chargen.power_swap(pool=)` named one of them.** Its own note already
-#: enumerated all three; the marker did not, so `blocked.py` priced the row
-#: at a parameter and `todo.py` would have reported it ready the day a
-#: selector landed with two thirds of the work untouched.
-#:
-#: * `chargen.power_swap(select=)` -- the pool is a **per-character**
-#:   filter, not a fourth `pool` string: the printed gate is *"a skill
-#:   power for which you meet the prerequisites"*, which `chargen.meets`
-#:   answers per character against the trained set. A pool *name* cannot
-#:   express that, which is the note's own conclusion.
-#: * `chargen.Swap.asymmetric` -- `power_swap` filters both halves through
-#:   one `trade.utility`, the identical expression on the outgoing pool and
-#:   the incoming offer. This card takes an **attack** power out and brings
-#:   a **utility** in, and all 134 skill powers have `attack is None`, so
-#:   no single value is right for both ends.
-#: * `Powers.granted_by` -- *"your bonus at-will attack power"* is one
-#:   specific card, not the lowest qualifying one, and `Powers.known` keeps
-#:   no record of **which row granted** each power. Its own symbol so
-#:   `blocked.py --group` prices it, which reports it at **1 row**.
-#:
-#:   **Not shared with `f1120`, and the note above says it is.** That claim
-#:   was taken from this row's docstring -- *"the same fact
-#:   `feats/bard_b.f1120` waits on"* -- and checked against `blocked.py
-#:   --group`, which answers one row. `f1120`'s marker is
-#:   `chargen.paragon_multiclass`, and its own note records that
-#:   feat-granted provenance already **exists**: a multiclassed fighter
-#:   holding `f2698` carries `option:f2698:p13780` on `Build.choices`. So
-#:   the provenance question was answered on the routes that have an
-#:   option record, and what this row needs is the half with none -- a
-#:   bonus at-will arriving through the class's own loadout, which writes
-#:   no `option:` key.
-#: **TWO of the three arrived and the row is still blocked, which is why
-#: this is one symbol now and not three.** `#1614` step one landed:
-#:
-#: * `chargen.Swap.asymmetric` is `Swap.incoming_utility`, built and read
-#:   by `power_swap`'s incoming filter -- the asymmetric half is done;
-#: * `Powers.granted_by` exists, `Cast.grant_row` is its one writer, and
-#:   84 content files reach it. `todo.py` went RED on exactly that, which
-#:   is the gate working.
-#:
-#: **And neither helps this row**, which is the measurement that matters:
-#: a dealt psion, ardent and battlemind all carry an EMPTY `granted_by`.
-#: Their bonus at-will comes from the class's own `ATTACK_GAINS` table and
-#: is never *granted* at all -- so a `select=` reader would match nothing
-#: for exactly the three classes this card is about.
-#:
-#: So the one thing left is a selector **and** a provenance for it to
-#: read, and the second is where the work is: moving that gain onto the
-#: class feature moves every psionic hand and owes a `replay` re-record.
-#: One symbol, because `blocked.py --group` should price this at one piece
-#: of work rather than three, and `drivers.grant_provenance` pins the
-#: emptiness so nobody reads `granted_by` landing as this being ready.
-SWAP = ("chargen.power_swap(select=)",)
 #: Which class a character multiclassed into, which nothing records.
 #: `Character` has no field for it, so `power_swap`'s pool draw -- which
 #: resolves `"class"` as `getattr(row, "cls", "") == cls`, *this* character's
@@ -960,53 +894,14 @@ def f2732(c: Cast) -> None:
 
 
 @power("f2580", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, todo=SWAP)
+       reach=PERSONAL, target=SELF, skill_powers=SkillPowers(extra=1))
 def f2580(c: Cast) -> None:
-    """Swaps the bonus at-will for a skill power.
+    """"You swap out your bonus at-will attack power for a skill power for
+    which you meet the prerequisites."
 
-    **The marker carried `chargen.power_swap(pool=)` alone and this note
-    already listed three needs, which is the mismatch worth fixing.** The
-    sentence that stood here said *"this one keeps
-    `chargen.power_swap(pool=)`, and it is the only one of the four that
-    should"* -- true about which of the four rows owns a *pool* problem,
-    and wrong as a statement of what this row waits on. `SWAP` carries all
-    three symbols now; see its note.
-
-    The pool half is still real and is the first of the three: it is not a
-    class the character is not, it is the skill-power list, and
-    `Swap.pool` is a single string with no value for it.
-
-    **Half of the old reason has gone, which is why the docstring is
-    longer rather than shorter.** The pool used to be real and empty -- 134
-    imported rows, none declared, none drawable. All 134 are declared now
-    and the utility draw selects them against the trained set, so there is
-    something to draw. What is left is three things, and none of them is in
-    this file:
-
-    *The pool value itself.* **Not the prerequisite test, which this used
-    to name and which exists.** The printed gate is "a skill power for
-    which you meet the prerequisites", and `chargen.meets` answers a
-    `{"skill": ...}` atom against the trained set -- so the pool is
-    `power.prereq`: 76 powers gated on a skill, all 76 declared, and a
-    level-4 rogue trained in two of them meets 8 once the level floor is
-    applied. What is true of the old note is the narrower half: a pool
-    *name* cannot express a per-character filter, so this wants a
-    selector rather than a fourth `pool` string. #1558.
-
-    *An asymmetric trade.* `power_swap` filters both halves through one
-    `trade.utility`: `(row.attack is None) is trade.utility` on the
-    outgoing pool and the identical expression on the incoming offer. This
-    card takes an **attack** power out and brings a **utility** in -- all
-    134 skill powers have `attack is None`, measured -- so no single value
-    is right, exactly as `f2698`'s usage field is not.
-
-    *Which power goes.* "Your bonus at-will attack power" is one specific
-    card, not the lowest qualifying one, and how a row got into
-    `Powers.known` is a provenance that component does not keep -- the same
-    fact `feats/bard_b.f1120` waits on.
-
-    The retraining clause is not a gap: `chargen.retrain` exists and
-    changing one feat is what it does."""
+    The bonus at-will is a human's, which the prerequisite says: `rt:r7-t4`,
+    and that row hands over nothing to somebody who holds this. What comes in is
+    `f2618`'s one more skill power, dealt with the hand. Nothing psionic. #1614."""
 
 
 @power("f2618", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1173,10 +1068,10 @@ def f2576b(c: Cast) -> None:
     c.grants_in(ring, "attack", -2, side="enemy", kind="untyped")
 
     def missed(ev: Any) -> None:
-        if ev.attacker != me and c.distance(to=ev.attacker) <= 5:
-            c.slide(1, on=ev.attacker)
+        c.slide(1, on=ev.attacker)
 
-    c.watch(Miss, missed, on=me, until=When.EONT)
+    c.watch(Miss, missed, on=me, until=When.EONT,
+            waits=lambda ev: ev.attacker != me and c.distance(to=ev.attacker) <= 5)
 
 
 @power("f2577", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1707,7 +1602,7 @@ def f2846(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="an attack p1450 made you roll again hits",
        on=Trigger(Hit, after_reroll_by("p1450"),
-                  "the attack you rerolled hit"),
+                  "the attack you rerolled hit", at_once=True),
        )
 def f2849(c: Cast) -> None:
     """Two of the three clauses are written and the cover one is not.
@@ -1861,24 +1756,19 @@ def f2841(c: Cast) -> None:
     ends one early. The card's window and the rest of the fight are the
     same window, so `c.under_effect(ref)` is not what this row wanted.
 
-    The `f651` clause pays on each shift, which is `Moved` carrying
-    `kind_` -- not a field of the event, so it is read with `getattr`.
+    The `f651` clause is one bonus however far or often it shifts. #2513.
     """
     me = c.me
     c.shift_as(ActionType.MOVE, 2, on=me, until=When.ENCOUNTER)
     if not c.feat(PLAGUE_FEAT):
         return
 
-    def shifted(ev: Any) -> None:
-        # Inside the callback, not around `c.watch`: the stack is read when
-        # the effect is laid, which is when this fires rather than now.
-        if ev.actor == me and getattr(ev, "kind_", "") == "shift":
-            with c.credit("f651"):
-                c.bonus(
-                    "damage", 2, on=me, until=When.EOYT, dtype=DamageType.FIRE
-                )
+    def hotter() -> Effect | None:
+        # Credited here, where the bonus is laid, and not around the watch.
+        with c.credit("f651"):
+            return c.bonus("damage", 2, on=me, until=When.EOYT, dtype=DamageType.FIRE)
 
-    c.watch(Moved, shifted, on=me, until=When.ENCOUNTER)
+    c.after_moving(hotter, kinds=("shift",), any_turn=True)
 
 
 @power("f2843", level=1, cls="", usage=ENCOUNTER,
@@ -2193,7 +2083,7 @@ def f2564(c: Cast) -> None:
     # `c.initiative`, not `c.bonus("initiative", ...)`: `Initiative.bonus`
     # is summed before the d20 and `Mods` is never consulted, so the
     # modifier would be laid and no roll would read it.
-    c.initiative(2, on=me)
+    c.initiative(2, on=me, kind="feat")
 
 
 @power("f2565", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -2845,7 +2735,7 @@ def f2784(c: Cast) -> None:
            and (p := get(ev.power)) is not None
            and p.usage is Usage.DAILY
            and Keyword.ARCANE in p.keywords,
-           "you hit with an arcane daily",
+           "you hit with an arcane daily", at_once=True,
        ))
 def f2838(c: Cast) -> None:
     """"One creature you hit" -- a `Hit` is announced per target, so a
@@ -3429,7 +3319,7 @@ def f2585(c: Cast) -> None:
         also = c.choose(beside, "which enemy beside it to push") or beside[0]
         c.push(1, on=also)
 
-    c.watch(Hit, shoved, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, shoved, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power("f2592", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -3484,10 +3374,8 @@ def f2607(c: Cast) -> None:
     `#583` again -- carried, costing nothing, doing nothing, with this row
     auditing green for the whole life of the fight.
 
-    The combat-advantage half watches the bull rush land.
-    `cast.bull_rush` resolves as an attack labelled `bull_rush`, so the
-    watch reads `ev.power` rather than guessing from the shape, and
-    `When.SOTNT` is the printed *"until the start of your next turn"*.
+    The combat-advantage half is for that bull rush and no other. `ev.as_` is what
+    names one: `ev.power` is the manoeuvre's own ref.
     """
     from combat_engine.engine.types import ActionType as _AT
 
@@ -3496,7 +3384,7 @@ def f2607(c: Cast) -> None:
                    until=When.ENCOUNTER)
 
     def shoved(ev: Hit) -> None:
-        if ev.attacker == me and ev.power == "bull_rush":
+        if ev.attacker == me and ev.as_ == "bull_rush" and ev.opportunity:
             c.grants_advantage(on=ev.target, to=me, until=When.SOTNT)
 
     c.watch(Hit, shoved, until=When.ENCOUNTER, on=me, label=c.ref)

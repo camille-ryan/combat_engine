@@ -244,7 +244,7 @@ def p4834(c: Cast) -> None:
     # `on=c.me` explicitly: `c.initiative` follows `c.target` because
     # every other row printing it hands the bonus to a list, and this
     # card says "**you** gain a +5 power bonus to your initiative".
-    c.initiative(5, on=c.me)
+    c.initiative(5, on=c.me, kind="power")
     c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER, kind="power", once=True)
 
 
@@ -325,7 +325,7 @@ def p4912(c: Cast) -> None:
     requires=raging,
     requires_text="must be raging",
     trigger=_I_MISSED,
-    on=Trigger(Miss, when=by_me, text=_I_MISSED),
+    on=Trigger(Miss, when=by_me, text=_I_MISSED, at_once=True),
 )
 def p4945(c: Cast) -> None:
     """The engine looks at the outcome again after a free action answers a

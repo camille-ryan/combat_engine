@@ -39,7 +39,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.events import AttackDeclared
+from combat_engine.engine.events import AttackDeclared, Dropped
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.query import unseen_by
 from combat_engine.engine.types import ActionType
@@ -671,14 +671,12 @@ def p2124(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, flanked=True),
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
 )
 def p4314(c: Cast) -> None:
-    """"One creature you're flanking" is a narrowing of the Target line the
-    header cannot hold; see the report. The damage rider counts allies
-    beside the target, which is a different question and is asked here."""
+    """The extra damage counts the allies beside the target."""
     victim = c.target
     if victim is None:
         return
@@ -701,14 +699,16 @@ def p4314(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p4315(c: Cast) -> None:
-    """"No mark can supersede this one" has no expression -- `MARKED_BY`
-    allows a creature one marker and the newest wins -- and the clause about
-    being knocked unconscious is a second ending on a duration that already
-    runs to the end of the fight. Both are in the report.
-    """
+    """The mark also ends when the fighter drops."""
     if c.strike():
         c.damage(c.w(3), c.str_mod)
-        c.mark(until=When.ENCOUNTER)
+        held = c.mark(until=When.ENCOUNTER, unbeaten=True)
+
+        def fell(ev: Dropped) -> None:
+            if ev.actor == c.me and held is not None:
+                c.end_effect(held)
+
+        c.watch(Dropped, fell, until=When.ENCOUNTER, on=c.me, once=True)
 
 
 @power(

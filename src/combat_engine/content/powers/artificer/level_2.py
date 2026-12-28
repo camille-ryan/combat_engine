@@ -18,7 +18,7 @@ from combat_engine.engine import (
     PERSONAL,
     SELF,
     YOU_OR_ONE_ALLY,
-    AttackDeclared,
+    AttackRolled,
     Cast,
     CloseBurst,
     ForcedMove,
@@ -28,9 +28,11 @@ from combat_engine.engine import (
     Ranged,
     Trigger,
     When,
+    Window,
     power,
     targets_my_side,
 )
+from combat_engine.engine.triggers import would_hit_me
 
 from . import servant_struck
 
@@ -86,25 +88,24 @@ def p4202(c: Cast) -> None:
     keywords=[Keyword.ARCANE],
 )
 def p7642(c: Cast) -> None:
-    """The trade-in is offered on `AttackDeclared`, the last moment before
-    the defence is read, and asked of the ally rather than of the caster --
-    it is their bonus being spent. Declining is the default: giving up a
-    whole encounter's +1 for one attack's +4 is rarely worth it."""
+    """The trade-in is offered once the die is down and it hits, and asked of the
+    ally rather than of the caster: it is their bonus being spent. Yes is the
+    default only where the +4 turns the attack into a miss."""
     ally = c.target
     ward = c.bonus(AC, 1, on=ally, until=When.ENCOUNTER, kind="power")
     if ward is None or ally is None:
         return
 
-    def offer(ev: AttackDeclared) -> None:
-        if ev.target != ally or ward.ended:
+    def offer(ev: AttackRolled) -> None:
+        if ward.ended or ev.vs is not AC or not would_hit_me(c.world, ally, ev):
             return
         if not c.may("spend the ward for +4 against this attack", who=ally,
-                     default=False):
+                     default=ev.total < ev.defence + 3):
             return
         c.world.effects.end(ward, "spent")
-        c.bonus(AC, 4, on=ally, until=When.EONT, once=True, kind="untyped")
+        c.bonus(AC, 4, on=ally, until=When.EONT, once=True, kind="untyped", against=ev)
 
-    c.watch(AttackDeclared, offer, until=When.ENCOUNTER)
+    c.watch(AttackRolled, offer, until=When.ENCOUNTER, window=Window.BEFORE)
 
 
 @power(

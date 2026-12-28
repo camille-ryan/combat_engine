@@ -532,6 +532,7 @@ def p2905(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(WIS, vs=AC),
+    moves_first=("shift", lambda c: 1 + c.dex_mod if c.build("pursuit") else 2),
 )
 def p5334(c: Cast) -> None:
     """The step is an Effect line printed before the attack, so it is taken

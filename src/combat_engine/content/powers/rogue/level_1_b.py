@@ -26,6 +26,7 @@ have, so those rows are the base line only.
 
 from __future__ import annotations
 
+from combat_engine.content.features.strikers import pay_extra
 from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
@@ -49,6 +50,7 @@ from combat_engine.engine import (
     Condition,
     Event,
     Gear,
+    Hit,
     Keyword,
     Melee,
     MeleeOrRanged,
@@ -67,6 +69,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.query import (
+    alive,
     can_act,
     creatures,
     distance_between,
@@ -85,6 +88,9 @@ MISSILE_GROUPS = frozenset({"crossbow", "sling"})
 #: What holds a creature well enough that a row saying "you escape" has
 #: something to escape from.
 _HELD = (Condition.GRABBED, Condition.RESTRAINED)
+
+
+_SNEAK = "cf:rogue-scoundrel-f4"
 
 
 def _light_blade(world: World, eid: int) -> bool:
@@ -223,6 +229,15 @@ def _hits_this_use(c: Cast) -> int:
     )
 
 
+def _struck_this_use(c: Cast) -> set[int]:
+    """Who those hits landed on."""
+    log = c.world.bus.log
+    start = max((i for i, e in enumerate(log)
+                 if e.kind == "PowerUsed" and getattr(e, "power", "") == c.ref), default=0)
+    return {e.target for e in log[start:]
+            if isinstance(e, Hit) and e.attacker == c.me and e.power == c.ref}
+
+
 def _i_bloodied_it(world: World, me: int, ev: Event) -> bool:
     """"You bloody an enemy with a melee attack."
 
@@ -321,15 +336,13 @@ def p10167(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_light_blade,
     requires_text="needs a light blade",
+    moves_first=("shift", 1),
 )
 def p10732(c: Cast) -> None:
-    """"Before or after the attack": before is the half that can be taken
-    here, since the shift has to be decided before the swing is rolled."""
-    if c.first:
-        c.shift(1)
-    if c.strike():
-        c.damage(c.w(1), c.dex_mod)
-        _escape_grab(c)
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.damage(c.w(1), c.dex_mod)
+            _escape_grab(c)
 
 
 @power(
@@ -396,8 +409,6 @@ def p10734(c: Cast) -> None:
     requires_text="needs a light blade",
 )
 def p10735(c: Cast) -> None:
-    """Moving through the squares of the enemies hit is not expressible --
-    a shift is a shift -- so what is written is its distance."""
     if c.target is None or not c.can_see(c.target):
         return
     if c.strike():
@@ -405,7 +416,11 @@ def p10735(c: Cast) -> None:
     if c.last:
         hit = _hits_this_use(c)
         if hit and c.may("shift away", who=c.me):
+            struck = _struck_this_use(c)
+            way = c.may_enter(when=lambda ctx: ctx.get("occupant") in struck, until=When.EOT)
             c.shift(hit)
+            if way is not None:
+                c.world.effects.end(way)
 
 
 @power(
@@ -566,6 +581,7 @@ def p10741(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_light_blade,
     requires_text="needs a light blade",
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def p10742(c: Cast) -> None:
     c.shift(c.speed_of())
@@ -873,17 +889,26 @@ def p2515(c: Cast) -> None:
     """The Effect line is the *target* swinging, which is `c.grant_attack`
     rather than anything the rogue rolls."""
     victim = c.target
-    if not c.strike() or victim is None:
+    if victim is None:
         return
-    c.damage(c.w(2), c.dex_mod)
+    if c.strike():
+        c.damage(c.w(2), c.dex_mod)
     prey = sorted(
         x for x in creatures(c.world) if x != victim and c.adjacent_to(victim, x)
     )
     if not prey:
         return
     pick = c.choose(prey, "who the target is turned on")
-    if pick is not None:
-        c.grant_attack(victim, on=pick)
+    if pick is None:
+        return
+    open_to_us = any(has_combat_advantage(c.world, who, pick) for who in (c.me, victim))
+    c.grant_attack(victim, on=pick)
+    held = c.world.need(c.me, Powers).latched.get(_SNEAK)
+    paid = held[0] if isinstance(held, tuple) else held
+    if (_SNEAK in c.world.need(c.me, Powers).known and open_to_us
+            and paid != c.world.round and alive(c.world, pick)
+            and c.may("add your sneak attack")):
+        pay_extra(c, _SNEAK, c.sneak_damage(), on=pick, per_turn=True)
 
 
 @power(

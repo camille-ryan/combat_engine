@@ -71,6 +71,7 @@ from combat_engine.engine.query import (
     distance_between,
     enemies,
     flanked_by,
+    struck_with,
     swung_by,
 )
 
@@ -470,7 +471,7 @@ def f2346(c: Cast) -> None:
         if _i_crit(c.world, c.me, ev) and _holding(c, "flail", "mace"):
             c.push(1, on=ev.target)
 
-    c.watch(Hit, on_crit, on=c.me, until=When.ENCOUNTER)
+    c.watch(Hit, on_crit, on=c.me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2349", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -479,15 +480,15 @@ def f2346(c: Cast) -> None:
 def f2349(c: Cast) -> None:
     me = c.me
     gear = c.world.get(me, Gear)
-    if gear is None or not any(
+    if gear is not None and any(
         w.group in ("axe", "hammer", "mace") and "versatile" in w.properties
         for w in gear.melee
     ):
-        return
-    c.as_basic("p4404", "p855", window="charge")
+        c.as_basic("p4404", "p855", window="charge")
 
     def on_hit(ev: Any) -> None:
-        if not _my_martial_encounter_hit(c.world, me, ev):
+        if not _my_martial_encounter_hit(c.world, me, ev) or not struck_with(
+                c.world, me, ev, "axe", "hammer", "mace", prop="versatile"):
             return
         for friend in [a for a in allies(c.world, me) if a != me]:
             c.bonus(
@@ -505,11 +506,7 @@ def f2367(c: Cast) -> None:
     """A save penalty narrowed to two conditions. The saving throw's
     context carries the conditions the effect holds, which is what makes
     the narrowing sayable rather than a blanket penalty."""
-    gear = c.world.get(c.me, Gear)
-    if gear is None or not any(
-        w.group in ("hammer", "flail", "mace") and not w.two_handed
-        for w in gear.melee
-    ):
+    if not struck_with(c.world, c.me, c.trigger, "hammer", "flail", "mace", hands=1):
         return
     c.penalty(
         "save", 2, on=c.trigger.target, until=When.EONT,
@@ -946,7 +943,7 @@ def f804(c: Cast) -> None:
         if ev.target == pet:
             c.use_power("p1452")
 
-    c.watch(Hit, answer, until=When.ENCOUNTER, on=c.me)
+    c.watch(Hit, answer, until=When.ENCOUNTER, on=c.me, waits=True)
 
 
 @power("f824", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

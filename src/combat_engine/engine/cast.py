@@ -31,11 +31,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from . import settle as settle_
 from .components import Gear, Health, Mod, Mods, Position, Stats
 from .components import turn_window as _turn_window
 from .durations import Effect, When
 from .events import (
     Aided,
+    AttackDeclared,
+    AttackRolled,
     Boosted,
     CompanionDestroyed,
     Event,
@@ -264,8 +267,9 @@ MANOEUVRE_GRANTED_ATTACK = "manoeuvre:granted-attack"
 #: spent by that attack. Reading it before the roll and spending it on the
 #: roll is one attack's worth of hold, which is what the card says.
 _SPENT_ON_ATTACK = frozenset({
-    "attack", "range", "reach", "ignore_cover", "no_cover",
+    "attack", "range", "reach", "ignore_cover", "no_cover", "ignore_cover_alone",
     "ignore_concealment", "no_concealment", "ignore_line_of_effect",
+    "no_cover_from_bodies",  # `query.cover_between`, in the same gather
 })
 
 
@@ -507,6 +511,19 @@ def _opening_ctx(ev: OpportunityWindow) -> dict[str, Any]:
             "charge": ev.kind_ == "charge", "first": first, "left": left, "to": to}
 
 
+class OutOfReach(Exception):
+    """The printed first move ended too far from the target, so the attack is not made.
+    `dsl.use` catches it and goes on to the next one. #2280."""
+
+
+def _blow_of(ev: Any, who: int) -> AttackResult | None:
+    """The attack at `who` that this event is the start of, before it is settled."""
+    if not isinstance(ev, AttackDeclared | AttackRolled) or ev.target != who:
+        return None
+    # Not `or`: a result that hasn't hit is false.
+    return getattr(ev, "blow" if isinstance(ev, AttackDeclared) else "result", None)
+
+
 @dataclass
 class Cast:
     """One use of one power, aimed at one target."""
@@ -534,6 +551,10 @@ class Cast:
     #: Consumed, not read, so a body with two roll sites stages only its
     #: first and the second rolls normally. `#1314`.
     staged: AttackResult | None = None
+    #: Whether this use's printed step came before its attack: `either_side`. #2281.
+    _stepped: bool = False
+    #: Whom this use has already swung at, for a row that moves first. #2280.
+    _met: set[int] = field(default_factory=set, repr=False)
     #: This use's attack id, assigned lazily by `_this_attack` and shared
     #: by every target. `0` until the first swing.
     _attack_id: int = 0
@@ -849,6 +870,12 @@ class Cast:
         if self._refusing_an_attack() and not self._declared_as_interrupt():
             return False
         stop()
+        from .events import Hit
+
+        if isinstance(self.trigger, Hit):
+            # Refusing the news of a hit leaves the hit, and it was told again and
+            # landed. "The attack misses instead" is the result.
+            self.hit_becomes(False)
         # **And it says so**, which it did not until `#1338`. A row whose
         # whole printed Effect is a refusal was silent by construction:
         # `Decision.cancel` sets a flag, and a flag is not on the bus. Seven
@@ -2867,6 +2894,9 @@ class Cast:
             effect.drop_then = then
             if by is not None:
                 effect.drop_by = by
+            elif by_any is None and self.world.get(effect.owner, Health) is None:
+                # A zone or a conjuration owns its own hold, and never has a turn.
+                effect.drop_by = self.me
             if by_any is not None:
                 effect.drop_any = by_any
             if when is not None:
@@ -6077,7 +6107,9 @@ class Cast:
 
         self._lent = AttackResult()
         target = self._who(on)
-        if target is None or not alive(self.world, who):
+        # A last swing is made by somebody who is down: `use` looks at that. #2341.
+        last = self.trigger is not None and getattr(self.trigger, "actor", None) == who
+        if target is None or not (last or alive(self.world, who)):
             return False
         known = self.world.get(who, Powers)
         from .basic import MELEE
@@ -6660,7 +6692,7 @@ class Cast:
         """
         from .basic import MELEE, RANGED
         from .components import Powers
-        from .dsl import basic_options, candidates, get, use
+        from .dsl import basic_options, candidates, get, one_deeper, use
 
         self._lent = AttackResult()
         attacker = self.me if who is None else who
@@ -6708,7 +6740,9 @@ class Cast:
         # by you" is no answer to the others. #2428.
         offered = [
             r for r in offered
-            if r == ref or ((row := get(r)) and target in candidates(self.world, attacker, row))
+            if r == ref or ((row := get(r)) and target in candidates(self.world, attacker, row)
+                            and (row.instead_against is None
+                                 or row.instead_against(self.world, attacker, target)))
         ]
         if len(offered) > 1:
             ref = self.choose(offered, "which attack to make") or ref
@@ -6763,7 +6797,7 @@ class Cast:
         if arming is not None:
             arming.swinging = with_
         try:
-            with self._noting(attacker, ref, target):
+            with self._noting(attacker, ref, target), one_deeper(self.world, attacker, ref):
                 if origin is not None:
                     return use(
                         self.world, attacker, ref, origin=origin, spend=False,
@@ -6838,6 +6872,10 @@ class Cast:
         who = self._who(on)
         if who is None:
             return AttackResult()
+        if self.staged is None and from_ is None and who not in self._met:
+            if self.must_close(who):
+                raise OutOfReach
+            self._met.add(who)
         # `from_` moves only where the swing comes from -- reach, cover and
         # **Which arm swung, remembered for the damage that follows.** The
         # attack context carries `hand` and the damage context did not, so
@@ -7323,6 +7361,7 @@ class Cast:
         dtypes: Sequence[DamageType] = (),
         on: int | None = None,
         detail: str = "",
+        hit: Hit | None = None,
     ) -> int:
         """Roll and apply damage. A critical hit maxes the dice, as printed.
 
@@ -7337,6 +7376,10 @@ class Cast:
         A **rider** of a type the power itself is not -- "your attacks
         deal 2 extra fire damage" -- is `c.bonus("damage", ..., dtype=)`
         and not this.
+
+        `hit` is **extra damage added to that hit** by a row watching for it.
+        Its dice are maxed with the critical, and the bonuses, the resistance
+        and the vulnerability the blow itself meets are not met twice. #2515.
         """
         who = self._who(on)
         if who is None:
@@ -7381,26 +7424,27 @@ class Cast:
             frozen = (self.target, self.result, self.index)
 
             def pay(_args: tuple[Any, ...] = (dice, bonus, dtype,
-                                              tuple(dtypes), on, detail),
+                                              tuple(dtypes), on, detail, hit),
                     _at: tuple[Any, ...] = frozen) -> None:
                 self.target, self.result, self.index = _at
-                _dice, _bonus, _dtype, _dtypes, _on, _detail = _args
+                _dice, _bonus, _dtype, _dtypes, _on, _detail, _hit = _args
                 self.damage(_dice, _bonus, dtype=_dtype, dtypes=_dtypes,
-                            on=_on, detail=_detail)
+                            on=_on, detail=_detail, hit=_hit)
 
             self._deferred.append(pay)
             return 0
         roll: Roll | None = None
         own = self._own_price(who)
-        crit = self.crit and not own
+        landed = self.result if hit is None else getattr(hit, "result", None)
+        crit = bool(landed and landed.critical) and not own
         if crit:
-            amount = _max_of(dice) + bonus + self._high_crit()
+            amount = _max_of(dice) + bonus + (0 if hit else self._high_crit())
         elif dice:
-            amount, roll = self._roll_damage_dice(dice)
+            amount, roll = self._roll_damage_dice(dice, who)
             amount += bonus
         else:
             amount = bonus
-        enh = 0 if own else self._enhancement() + self._grip(dice)
+        enh = 0 if own or hit else self._enhancement() + self._grip(dice)
         amount += enh
 
         # **What the blow is worth if one of its dice shows a different
@@ -7457,7 +7501,7 @@ class Cast:
                 "damage",
                 lambda: self.damage(
                     dice, bonus, dtype=dtype, dtypes=dtypes, on=on,
-                    detail=detail),
+                    detail=detail, hit=hit),
                 on=on,
             )
         # A card naming two types has said what it deals, so the weapon's
@@ -7484,7 +7528,8 @@ class Cast:
             self.world, self.me, who, amount, dtype, detail or self.ref,
             dtypes=dtypes,
             roll=roll, reprice=_reprice if roll is not None else None,
-            by_attack=bool(self.result and self.result.hit),
+            by_attack=bool(landed and landed.hit),
+            result=landed, rider=hit is not None,
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
             crit=crit, from_attack=not own,
@@ -7563,7 +7608,7 @@ class Cast:
             return 0
         roll: Roll | None = None
         if dice:
-            full, roll = self._roll_damage_dice(dice)
+            full, roll = self._roll_damage_dice(dice, who)
             full += bonus
         else:
             full = bonus
@@ -8094,9 +8139,11 @@ class Cast:
         anchor: Square | None = None,
         to: Square | None = None,
         by: int | None = None,
+        avoid: Callable[[Any, Square], bool] | None = None,
     ) -> int:
         """`to` names the destination outright, for a row that does.
-        `by` names who is doing the moving, when it is not the caster."""
+        `by` names who is doing the moving, when it is not the caster.
+        `avoid` is a square the printed line forbids, as on `c.push`."""
         who = self._who(on)
         if who is None:
             return 0
@@ -8116,7 +8163,7 @@ class Cast:
             squares_ += self._extra_every(mover, "pull")
         return forced(
             self.world, mover, who,
-            Forced.PULL, squares_, anchor=anchor, to=to, power=self.ref,
+            Forced.PULL, squares_, anchor=anchor, to=to, power=self.ref, avoid=avoid,
         )
 
     def slide(
@@ -8192,6 +8239,37 @@ class Cast:
             Forced.SLIDE, squares_, anchor=anchor, to=to, power=self.ref,
             avoid=avoid,
         )
+
+    def must_close(self, on: int | None = None) -> bool:
+        """Is whoever this row is aimed at still too far to strike, before its printed
+        first move? For "you can shift 2 squares before the attack": there is nothing to
+        ask when only the shift makes the attack possible. #2280.
+        """
+        from .dsl import _within_reach
+
+        row, who = self._declared(), self._who(on)
+        if (row is None or row.moves_first_of(self.augment) is None
+                or who not in self.targets or (self.me, self.ref) not in self.world.in_flight):
+            return False
+        return not _within_reach(self.world, self.me, row, who, self.branch, self.augment,
+                                 trigger=self.trigger, charge=self.charge)
+
+    def _still_reaching(self, mover: int, spots: Iterable[Square]) -> set[Square]:
+        """Where a printed first move may end: in reach of everybody it was aimed at, or
+        of the first of them if no square does that. All of `spots` for any other move.
+        """
+        from .dsl import reached_from
+
+        spots, row = set(spots), self._declared()
+        first = row.moves_first_of(self.augment) if row is not None else None
+        if (row is None or mover != self.me or not self.targets or self._met
+                or first is None or first[0] == "charge"
+                or (self.me, self.ref) not in self.world.in_flight
+                or row.reach_of(self.branch, self.augment).kind not in ("melee", "ranged")):
+            return spots
+        near = [set(reached_from(self.world, self.me, row, spots, t, self.branch,
+                                 self.augment)) for t in self.targets]
+        return set.intersection(*near) or near[0]
 
     def _nearest_first(
         self,
@@ -8315,6 +8393,8 @@ class Cast:
         routes = self.world.reachable_paths(mover, squares_, kind="shift",
                                             share=share, by=self.ref,
                                             granted_by=self.me)
+        kept = self._still_reaching(mover, routes)
+        routes = {sq: way for sq, way in routes.items() if sq in kept}
         if not routes:
             return False
         # **The printed trade, offered before the destination is.**
@@ -8381,6 +8461,68 @@ class Cast:
         dest = self.world.decide(mover, "move", options,
                                  f"{self.ref}: move {far}")
         return walk(self.world, mover, routes[dest]) > 0
+
+    def after_moving(
+        self,
+        pay: Callable[[], Effect | Iterable[Effect | None] | None],
+        *,
+        far: int = 0,
+        steps: int = 0,
+        since_turn: bool = False,
+        kinds: Sequence[str] = (),
+        any_turn: bool = False,
+        by_itself: bool = False,
+    ) -> list[Effect]:
+        """"If it ends its move at least 4 squares from where it started, its attacks deal
+        1d6 extra damage until the start of its next turn."
+
+        `pay` lays what is earned, as the move ends, so the attack after it has it. Earned
+        again, it is laid afresh in place of the last one and never beside it. #2513.
+
+        `far` is measured from where the move began, or with `since_turn` from where the
+        turn did. `steps` counts the squares moved this turn, for "moves 5 or more
+        squares". `kinds` narrows it to a "shift". Only on its own turn unless `any_turn`;
+        a push is never its move. `by_itself` leaves out a move one of its powers grants.
+        Returns the holds in force, for a row that ends them early.
+        """
+        from .events import Moved, MoveEnd, MoveStart, TurnStart
+        from .grid import distance as apart
+
+        me, held = self.me, []
+        at: dict[str, Any] = {"move": None, "turn": None, "steps": 0}
+
+        def dawn(ev: TurnStart) -> None:
+            if ev.actor == me and not ev.ghost:
+                at.update(turn=self.here, steps=0)
+
+        def off(ev: MoveStart) -> None:
+            if ev.actor == me:
+                at["move"] = self.here
+
+        def stepped(ev: Moved) -> None:
+            if ev.actor == me and getattr(ev, "kind_", "") not in (
+                    "push", "pull", "slide"):
+                at["steps"] += 1
+
+        def ended(ev: MoveEnd) -> None:
+            # A flyer put down at the end of its turn has no word for how.
+            if (ev.actor != me or not ev.kind_ or (kinds and ev.kind_ not in kinds)
+                    or not (any_turn or self.turn_of() == me)
+                    or (by_itself and any(who == me for who, _ in self.world.in_flight))):
+                return
+            home = at["turn"] if since_turn and at["turn"] is not None else at["move"]
+            if at["steps"] < steps or (far and (home is None or apart(home, ev.at) < far)):
+                return
+            for old in held:
+                self.world.effects.end(old, "renewed")
+            got = pay()
+            held[:] = [e for e in (got if isinstance(got, Iterable) else (got,))
+                       if e is not None]
+
+        for event, fn in ((TurnStart, dawn), (MoveStart, off), (Moved, stepped),
+                          (MoveEnd, ended)):
+            self.watch(event, fn, until=When.ENCOUNTER, on=me, label=f"{self.ref} moving")
+        return held
 
     def shift_as(
         self,
@@ -9286,7 +9428,7 @@ class Cast:
             out.append(ref)
         return sorted(out)
 
-    def initiative(self, amount: int, *, on: int | None = None) -> int:
+    def initiative(self, amount: int, *, on: int | None = None, kind: str = "") -> int:
         """"Each target gains a +10 bonus to his or her initiative check."
 
         Returns the creature's new initiative count. Follows `c.target`,
@@ -9300,11 +9442,21 @@ class Cast:
         not the event. So this moves the creature in the order, and during
         the opening rolls `Encounter._roll_initiative` reads the component
         back after every announcement.
+
+        `kind` is the word the card prints before "bonus": of two alike only the
+        larger counts. A bonus with no word adds to everything. #2120.
         """
+        from .components import Initiative
+
         who = self._who(on)
         encounter = getattr(self.world, "encounter", None)
         if who is None or encounter is None:
             return 0
+        if kind and amount > 0:
+            init = self.world.get(who, Initiative) or self.world.add(who, Initiative())
+            had = init.kinds.get(kind, 0)
+            init.kinds[kind] = max(had, amount)
+            amount = max(0, amount - had)
         total = encounter.adjust_initiative(who, amount)
         # **Announced here and not in `adjust_initiative`, because `by` is
         # the point.** The encounter method knows the creature and the
@@ -9402,6 +9554,8 @@ class Cast:
                 )
         try:
             paths = self.world.reachable_paths(mover, squares_)
+            kept = self._still_reaching(mover, paths)
+            paths = {sq: way for sq, way in paths.items() if sq in kept}
             if not paths:
                 return 0
             dest = self.world.decide(
@@ -10348,6 +10502,8 @@ class Cast:
                          stretched=self._stretch(mover, printed, to))
                 if to in options else False
             )
+        kept = self._still_reaching(mover, options)
+        options = [sq for sq in options if sq in kept]
         if not options:
             return False
         dest = self.world.decide(
@@ -11045,25 +11201,14 @@ class Cast:
         Strength attack against Reflex with no weapon modifiers, and a hit
         grabs. #501, #510.
 
-        "You must have at least one hand free to make a grab attempt", which
-        is read off `Gear` -- a creature with both hands full cannot try,
-        unless something has laid `"grab_handless"` on it. `i2393x1`
-        prints exactly that waiver and this is its only reader.
+        It wants a free hand: `query.hand_for_a_grab`.
         """
+        from .query import hand_for_a_grab
+
         who = self._who(on)
         if who is None or not self._manoeuvrable(who):
             return False
-        # **"You do not need a free hand to make a grab attack"** --
-        # `i2393x1`, which is the one card that waives this. A modifier
-        # key rather than `c.waive`: that verb's vocabulary is four words
-        # and raises on anything else, deliberately, so widening it for
-        # one clause would spend the closed set a gate depends on.
-        # Read exactly here, which is the only place the hand is tested.
-        # #1491.
-        mods = self.world.get(self.me, Mods)
-        handless = mods is not None and mods.total("grab_handless", {}) > 0
-        gear = self.world.get(self.me, Gear)
-        if not handless and gear is not None and len(gear.in_hand) >= 2:
+        if not hand_for_a_grab(self.world, self.me):
             return False
         if not self.attack(self.str_, Defense.REF, on=who, as_="grab"):
             return False
@@ -11444,8 +11589,13 @@ class Cast:
         on: int | None = None,
         when: Callable[[dict[str, Any]], bool] | None = None,
         onto: Effect | None = None,
+        more: bool = False,
     ) -> Effect | None:
         """Shrugs off `amount` of every hit, or of one damage type.
+
+        Of several, only the highest counts, with a condition or without. #2455.
+        `more=True` adds instead, for the card that says so: "increase that
+        resistance by 5", "the damage is reduced by your modifier".
 
         The mirror of `c.vulnerable`, which existed on its own -- so a row
         printing "gains resist 10 to the triggering damage type" had to
@@ -11463,8 +11613,13 @@ class Cast:
         from .components import Defences
 
         who = on if on is not None else self.me
-        if when is not None:
-            what = "resist" if dtype is None else f"resist {dtype.value}"
+        if when is not None or more:
+            what = "resist more" if more else "resist"
+            if dtype is not None:
+                what = f"{what} {dtype.value}"
+            # One kind for all that count as resistance, so the highest wins. What
+            # adds is kept apart by the row it came from.
+            kind = f"{self.ref} resist" if more else "resist"
             # **The gated form is already a `Mod`, so `onto` is a pass-through
             # to the door `c.bonus` opened** -- and `until` must go with it,
             # because `c.bonus(onto=)` refuses a duration it would then be
@@ -11477,12 +11632,10 @@ class Cast:
             # is correct. Written out, there is nothing to infer.
             if onto is not None:
                 return self.bonus(
-                    what, amount, on=who, kind=f"{self.ref} resist",
-                    when=when, onto=onto,
+                    what, amount, on=who, kind=kind, when=when, onto=onto,
                 )
             return self.bonus(
-                what, amount, on=who, until=until,
-                kind=f"{self.ref} resist", when=when,
+                what, amount, on=who, until=until, kind=kind, when=when,
             )
         kinds = [dtype] if dtype is not None else list(DamageType)
         defences = self.world.get(who, Defences) or self.world.add(who, Defences())
@@ -14023,12 +14176,16 @@ class Cast:
         or_adjacent: bool = False,
         keeps: bool = False,
         via: str = "",
+        unbeaten: bool = False,
     ) -> Effect | None:
         """Mark the target -- for you, or for somebody else.
 
         `by=` is the bard's whole conceit: "the target is marked by an ally
         within 5 squares of you". `c.marked` has always been able to *ask*
         about a mark somebody else laid; until now nothing could lay one.
+
+        **`unbeaten=True` is "no mark can supersede this one".** A later mark by
+        anybody else is refused while it stands. #2388.
 
         **`lapses=True` is the printed "the mark ends if you do not attack
         it".** A mark laid for the encounter never ended early, which is
@@ -14153,6 +14310,8 @@ class Cast:
             # too, which is the shortcut `c.marked`'s own note refuses.
             via=via,
         )
+        if unbeaten and self.world.relations.holds(Relation.MARKED_BY, marker, who):
+            self.world.relations.unbeaten.add((marker, who))
         if held is not None and keeps:
             held.keeps_mark = True
         if held is not None and lapses:
@@ -15039,6 +15198,7 @@ class Cast:
         partial: bool = False,
         once: bool = False,
         concealment_only: bool = False,
+        cover_only: bool = False,
         cap: int = 0,
         when: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Effect | None:
@@ -15098,8 +15258,10 @@ class Cast:
         if cap:
             self.bonus("cover_cap", cap, on=who, until=until,
                        kind="cover cap", once=once, when=when)
+        # `cover_only`: "ignores the target's cover", with no word about concealment. #2388.
         return self.bonus(
-            "ignore_concealment" if concealment_only else "ignore_cover",
+            "ignore_concealment" if concealment_only
+            else "ignore_cover_alone" if cover_only else "ignore_cover",
             2 if partial else 5,
             on=who,
             until=until,
@@ -15215,6 +15377,7 @@ class Cast:
         on: int | None = None,
         until: When = When.EONT,
         partial: bool = False,
+        from_bodies: bool = False,
         when: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Effect | None:
         """"The target does not benefit from cover or concealment."
@@ -15228,7 +15391,13 @@ class Cast:
         `when` is the attack context, which carries `attacker` -- so "on
         attacks made by you or allies adjacent to you" is a gate rather
         than an approximation.
+
+        `from_bodies` is the narrower line, "enemies don't grant cover to the
+        target": walls still do. Creatures only ever cover against ranged attacks.
         """
+        if from_bodies:
+            return self.bonus("no_cover_from_bodies", 1, on=on, until=until,
+                              stacks=False, when=when)
         return self.bonus(
             "no_cover", 2 if partial else 5, on=on, until=until,
             kind="ignore cover", when=when,
@@ -16678,6 +16847,20 @@ class Cast:
         self.charge = True
         return True
 
+    def draws_charge(self, who: int) -> bool:
+        """*"If the target moved as part of a charge, it can attack you instead of the
+        original target of its charge."* False when it is not charging.
+
+        The charger is asked when it swings, and only if the caster is in its reach. #2388.
+        """
+        from .components import Movement
+
+        move = self.world.get(who, Movement)
+        if move is None or not move.charging:
+            return False
+        move.drawn.append(self.me)
+        return True
+
     def charge_at(self, victim: int, ref: str = "", *, who: int | None = None,
                   ignoring: Condition | None = None, ran: bool = False) -> bool:
         """Charge somebody: the run, and the swing, marked as a charge.
@@ -16728,12 +16911,27 @@ class Cast:
         far = row.reach_of(0).size if row is not None and row.reach else 1
         return distance_between(self.world, runner, victim) <= max(1, far)
 
-    def overrun(self, to: Square | None = None) -> list[int]:
+    def most_trampled(self, ends: Iterable[Square]) -> list[Square]:
+        """These places to end a trample, the line over the most enemies first."""
+        from .movement import _line
+        from .query import enemies as _foes
+        from .query import squares as _sq
+
+        theirs = {s: f for f in _foes(self.world, self.me) for s in _sq(self.world, f)}
+
+        def crossed(dest: Square) -> int:
+            return len({theirs[s] for s in _line(self.here, dest) if s in theirs})
+
+        return sorted(ends, key=lambda d: (-crossed(d), d))
+
+    def overrun(self, to: Square | None = None, *, kind: str = "walk",
+                each: Callable[[int], Any] | None = None) -> list[int]:
         """Trample: walk through whoever is in the way, and say who that was.
 
         The body attacks each one. `c.move` refuses an occupied square and
         reports nothing about what it passed, so a trample could not be
-        written at all.
+        written at all. `each` is the attack, for a row whose attack measures its
+        reach: it is made as that creature's space is entered.
         """
         from .movement import overrun as trample
         from .movement import reachable
@@ -16745,22 +16943,11 @@ class Cast:
             # the lowest-sorted square on the board. So a bare `c.overrun()`
             # reliably walked away from everybody and trampled nobody, which
             # is exactly what a wrong row looks like.
-            from .movement import _line
-            from .query import enemies as _foes
-            from .query import squares as _sq
-
             here = reachable(self.world, self.me, self.speed_of())
             if not here:
                 return []
-            theirs = {s: f for f in _foes(self.world, self.me) for s in _sq(self.world, f)}
-
-            def crossed(dest: Square) -> int:
-                path = _line(self.here, dest)
-                return len({theirs[s] for s in path if s in theirs})
-
-            ranked = sorted(here, key=lambda d: (-crossed(d), d))
-            to = self.world.decide(self.me, "overrun", ranked, "trample to")
-        return trample(self.world, self.me, to)
+            to = self.world.decide(self.me, "overrun", self.most_trampled(here), "trample to")
+        return trample(self.world, self.me, to, kind=kind, each=each)
 
     def charge_through(
         self, *, on: int | None = None, until: When = When.ENCOUNTER
@@ -16916,6 +17103,7 @@ class Cast:
         ]
         if not mine:
             return None
+        mine.sort(key=lambda eid: self.world.need(eid, Companion).apart)
         if which is not None and 0 <= which < len(mine):
             return mine[which]
         return mine[0]
@@ -16980,6 +17168,8 @@ class Cast:
         # again" into a dismiss-and-respawn.
         want = "beast" if ref.startswith("comp:") and kind == "spirit" else kind
         standing = None if second else self.companion()
+        if standing is not None and self.world.need(standing, Companion).apart:
+            standing = None
         if standing is not None:
             mine = self.world.get(standing, Companion)
             # **Both halves, and `ref` alone was not enough.** The comment
@@ -20978,6 +21168,7 @@ class Cast:
         clip: bool = False,
         roll: Callable[[], int] | None = None,
         hold_label: str = "",
+        against: Event | None = None,
     ) -> Effect | None:
         """A numeric modifier with a duration.
 
@@ -21051,6 +21242,11 @@ class Cast:
         bonus that evaporated on being thought about would be a hard thing to
         ever notice.
 
+        **A defence `once` is against one attack, the one being answered**, and
+        no other: an attack in between neither meets it nor uses it up. In a
+        row set off by an attack that is its trigger. A watcher says which with
+        `against=ev`, on `AttackDeclared` or `AttackRolled`. #2514.
+
         `dice` is a **rolled** modifier -- "roll a d6 and add it as a power
         bonus to the roll" -- and it is rolled afresh every time the modifier
         is read, which is once per roll, because that is what the sentence
@@ -21102,6 +21298,16 @@ class Cast:
                 return (not unused(self.world, self.me, self.ref,
                                    ctx.get("power") or "")
                         and (card is None or card(ctx)))
+        blow = None
+        if once and isinstance(what, Defense):
+            blow = _blow_of(against if against is not None else self.trigger, who)
+        elif against is not None:
+            raise ValueError(f"{self.ref}: c.bonus(against=) is for a defence, with once=True")
+        if blow is not None:
+            also = when
+
+            def when(ctx: dict[str, Any]) -> bool:
+                return ctx.get("blow") is blow and (also is None or also(ctx))
         if dtype is not None and key not in ("damage", "crit_damage"):
             raise ValueError(
                 f"{self.ref}: c.bonus(dtype=) is the type of the extra "
@@ -21260,7 +21466,8 @@ class Cast:
                 from .events import Miss
 
                 def spend_defence(ev: Hit | Miss) -> None:
-                    if ev.target == who:
+                    if ev.target == who and (
+                            blow is None or getattr(ev, "result", None) is blow):
                         self.world.effects.end(effect, "used")
 
                 # **`event` and not `kind`.** This loop target was
@@ -21316,7 +21523,7 @@ class Cast:
                     # Default `True` when the key is absent, which is the
                     # old behaviour for any `DamageRolled` carrying no
                     # context -- a hand-built event in a driver, say.
-                    if not ctx.get("from_attack", True):
+                    if not ctx.get("from_attack", True) or ctx.get("rider"):
                         return
                     if ev.source == who and mod.applies(ctx):
                         self.world.effects.end(effect, "used")
@@ -21972,12 +22179,18 @@ class Cast:
         label: str = "",
         late: bool = False,
         action: ActionType | None = None,
+        waits: bool | Callable[[Any], Any] = False,
     ) -> Effect:
         """Arm a trigger that expires with a duration.
 
         `action` is what the card makes the caster spend on it: "you can slide it 1
         square as a free action". Nothing happens while they can't, out cold or stunned
         say. #2395.
+
+        `waits` is for an act of its own set off by a hit: a step, a shove, an attack.
+        `fn` runs once the hit is over, `engine/settle.py`. Give it a question instead of
+        `True` and that is asked when it happens: who was adjacent, marked or cursed then.
+        A number that changes the hit itself must not wait. #2456.
 
         "Whenever an ally within 5 squares is hit, ..." is this plus an `if`
         in `fn`. The subscription is owned by the effect, so when the duration
@@ -21998,8 +22211,22 @@ class Cast:
         # hit, and only its own re-entry is the bug. One flag per `watch`,
         # which is what the four latches each were.
         running: list[int] = []
+        used: list[bool] = []
 
         def fire(ev: Any) -> None:
+            if waits is False:
+                return act(ev)
+            if running or (holder and holder[0].suspended):
+                return
+            if waits is not True and not waits(ev):
+                return
+            blow = settle_.waits(self.world, ev, self.me) if window is Window.AFTER else None
+            if blow is None:
+                return act(ev)
+            blow.waiting.append(
+                (ev, lambda: None if used or ev.cancelled else act(ev)))
+
+        def act(ev: Any) -> None:
             # **A suspended effect's watcher does nothing.** Suspension lifts
             # installed state by itself, but a verb built out of `watch` holds
             # no installed state at all -- its whole effect is this handler --
@@ -22058,6 +22285,7 @@ class Cast:
                 or (was is not None and dict(ev.__dict__) != was)
             )
             if once and holder and did:
+                used.append(True)
                 self.world.effects.end(holder[0], "used")
 
         # **`late` puts this handler after every ordinary one in its
@@ -22434,6 +22662,7 @@ class Cast:
         obscured: str = "",
         obscured_for: str = "",
         no_light: bool = False,
+        lit: bool = False,
         exempt: frozenset[int] | set[int] | None = None,
         sustain: ActionType | None = None,
         sustain_inside: bool = False,
@@ -22566,7 +22795,7 @@ class Cast:
             difficult=difficult, blocks_sight=blocks_sight,
             silences=silences,
             obscured=obscured, obscured_for=obscured_for,
-            no_light=no_light, exempt=exempt, sustain=sustain,
+            no_light=no_light, lit=lit, exempt=exempt, sustain=sustain,
             sustain_inside=sustain_inside,
             hindering=hindering, hindering_type=hindering_type.value,
             burn=burn if hindering else None,
@@ -23946,7 +24175,7 @@ class Cast:
             for foe in candidates(self.world, who, row) if row is not None else ():
                 if foe in foes:
                     ways.setdefault(foe, []).append(ref)
-        if not ways:
+        if not ways and foes:
             self.note(f"{self.ref}: nobody in reach to attack")
         foe = self.whom(ways, "who to attack", to="swing", by=who, ways=ways, who=who,
                         optional=True)
@@ -23991,13 +24220,15 @@ class Cast:
         in reach; `c.landed` says if it hit. `c.grant_basic` is the one for a basic
         attack. #2341.
         """
+        from .query import enemies
+
         actor = self.me if who is None else who
         ways: dict[int, list[str]] = {}
         for ref in refs:
             for foe in self.in_reach_of(ref, actor):
                 if foe not in apart:
                     ways.setdefault(foe, []).append(ref)
-        if not ways:
+        if not ways and enemies(self.world, actor):
             self.note(f"{self.ref}: nobody in reach to attack")
         foe = self.whom(ways, "who to attack", to="swing", by=actor, ways=ways,
                         who=actor, optional=optional)
@@ -24069,8 +24300,13 @@ class Cast:
         who: int | None = None,
         default: bool = True,
         worth_it: Callable[[], bool] | None = None,
+        on: int | None = None,
     ) -> bool:
         """Ask whether an optional clause happens. `c.may("spend a surge")`.
+
+        `on` is whom the words are about, for the page to name and light. Give it
+        wherever they say "it", "them" or "the target" of a creature: the target is
+        not guessed, since "it" may be a roll, a surge or somebody else. #2264.
 
         Asked of the creature it is about rather than the caster: a heal
         says the *target* can spend the surge, and whose surge it is decides
@@ -24110,7 +24346,31 @@ class Cast:
                 return default
         yes, no = f"yes, {what}", f"no, do not {what}"
         pool = [yes, no] if default else [no, yes]
-        return self.world.decide(asker, "may", pool, what) == yes
+        before, self.world.about = self.world.about, on if on != asker else None
+        try:
+            return self.world.decide(asker, "may", pool, what) == yes
+        finally:
+            self.world.about = before
+
+    @contextmanager
+    def either_side(self, what: str, step: Callable[[], Any], *,
+                    early: bool = True) -> Iterator[None]:
+        """"Before or after the attack, you shift 1 square." #2281.
+
+        `with c.either_side("shift 1 square", lambda: c.shift(1)):` round the attack.
+        Whoever plays `me` is asked once a use which side it is, and `step` runs on
+        that side: before the first target's roll, or once the last one is done.
+        `early` is the answer when nobody chooses. Nobody is asked when only the step
+        brings the target into reach.
+        """
+        if self.first:
+            self._stepped = self.must_close() or self.may(
+                f"{what} before the attack, not after it", who=self.me, default=early)
+            if self._stepped:
+                step()
+        yield
+        if self.last and not self._stepped:
+            step()
 
     def missing(self, on: int | None = None) -> int:
         """How many hit points this creature is down. 0 when untouched."""
@@ -24692,7 +24952,9 @@ class Cast:
             "damage_twice_lower", 1, on=who, until=until, kind=self.ref,
         )
 
-    def _roll_damage_dice(self, dice: str | int) -> tuple[int, Roll | None]:
+    def _roll_damage_dice(
+        self, dice: str | int, on: int | None = None,
+    ) -> tuple[int, Roll | None]:
         """The dice of a damage roll, honouring "rolls twice and uses the
         lower roll" and its opposite -- both properties of the roller rather
         than of the blow, which is why they are read here and not passed in.
@@ -24740,7 +25002,8 @@ class Cast:
                                 key=lambda n: rolled.dice[n])[:topped]:
                     rolled.dice[i] = faces
             return rolled.total, rolled
-        floor = self._reroll_floor()
+        # Who takes it, for the holds that ask: sneak attack has no target. #2467.
+        floor = self._reroll_floor(on)
         if floor > 1:
             rolled = self._rolled_above(dice, floor)
             return rolled.total, rolled
@@ -24753,7 +25016,7 @@ class Cast:
         # one card's count into the other card's floor and come out *weaker*
         # than either card alone; `items/weapon_b.py` lays the loop on its
         # wielder, so a mage holding both is reachable and not theoretical.
-        pick_floor, pick_n = self._reroll_pick()
+        pick_floor, pick_n = self._reroll_pick(on)
         if pick_floor > 1 and pick_n > 0:
             picked = self._rolled_pick(dice, pick_floor, pick_n)
             return picked.total, picked
@@ -24779,7 +25042,7 @@ class Cast:
         #
         # The floor is the **weakest** of the three, so it is read after
         # both and a creature holding any pair gets the better card. #742.
-        face = self._floor_face()
+        face = self._floor_face(on)
         if face > 1:
             pinned = self._rolled_floored(dice, face)
             return pinned.total, pinned
@@ -26023,14 +26286,14 @@ class Cast:
             ev.amount = recrit(delta)
         return len(chosen)
 
-    def _reroll_floor(self) -> int:
+    def _reroll_floor(self, on: int | None = None) -> int:
         """The threshold under which a damage die is rerolled, for *this* row.
 
         0 for everybody with nothing recorded, which is almost everybody.
         The row being rolled is what answers a qualified hold, the same way
         `_rolls_twice_higher` asks it.
         """
-        seen = self._reroll_ctx()
+        seen = self._reroll_ctx(on)
         best = self.total("reroll_damage_below", ctx=seen)
         aimed = self.total(f"reroll_damage_below@{self.ref}", ctx=seen)
         best = max(best, aimed)
@@ -26297,7 +26560,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         return self.bonus(what, face, on=who, until=until, stacks=False,
                           when=when)
 
-    def _floor_face(self) -> int:
+    def _floor_face(self, on: int | None = None) -> int:
         """The face a damage die is treated as showing at minimum, for
         *this* row. 0 for everybody with nothing recorded.
 
@@ -26305,7 +26568,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         qualifications -- unqualified, `@ref` and `:keyword` -- so a card
         that floors only one power's dice or only a weapon's can say so.
         """
-        seen = self._reroll_ctx()
+        seen = self._reroll_ctx(on)
         best = self.total("floor_damage_face", ctx=seen)
         best = max(best, self.total(f"floor_damage_face@{self.ref}", ctx=seen))
         from .dsl import get
@@ -26334,7 +26597,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
                 rolled.dice[i] = min(floor, faces)
         return rolled
 
-    def _reroll_ctx(self) -> dict[str, Any]:
+    def _reroll_ctx(self, on: int | None = None) -> dict[str, Any]:
         """What a gated reroll hold is asked, at the moment the dice are rolled.
 
         **Added with `reroll_ones(when=)` and not after it**, because a gate
@@ -26351,9 +26614,11 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         advantage, adjacent to you, inside the aura, the enemy you flank --
         and the row and the attacker are free beside it.
         """
-        return {"power": self.ref, "target": self.target, "attacker": self.me}
+        return {"power": self.ref, "attacker": self.me,
+                "target": self.target if on is None else on,
+                "weapon": self._swung_weapon()}
 
-    def _reroll_pick(self) -> tuple[int, int]:
+    def _reroll_pick(self, on: int | None = None) -> tuple[int, int]:
         """The floor and the number of dice for the **pick-one** shape.
 
         `(0, 0)` for everybody with nothing recorded, which is almost
@@ -26369,7 +26634,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         # The same context `_reroll_floor` reads with, for the same reason:
         # the pick-one shape is laid by the same verb and would otherwise
         # have a gate nothing asks.
-        seen = self._reroll_ctx()
+        seen = self._reroll_ctx(on)
 
         def best(prefix: str) -> int:
             got = max(self.total(prefix, ctx=seen),
@@ -31979,8 +32244,9 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             return 0
         return drop(self.world, who, squares_, by=self.me, safe=safe)
 
-    def cushion(self, amount: int = 0) -> bool:
-        """Soften the fall being answered. With no number, all of it.
+    def cushion(self, amount: int = 0, *, squares: int = 0) -> bool:
+        """Soften the fall being answered. With no number, all of it. `squares=` is
+        "reduce the distance it falls by 20 feet": fewer dice, and it still lands prone.
 
         "The target takes no damage from the fall, and consequently does not
         fall prone" is one sentence and both halves are this. A number is
@@ -31991,7 +32257,10 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         ev = self.trigger
         if not isinstance(ev, Fell):
             return False
-        if amount > 0:
+        if squares > 0:
+            amount = squares
+            ev.squares = max(0, ev.squares - squares)
+        elif amount > 0:
             ev.soften += amount
         else:
             ev.soften += 10 * max(1, ev.squares)

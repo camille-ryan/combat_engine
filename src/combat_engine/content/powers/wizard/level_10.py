@@ -42,6 +42,7 @@ from __future__ import annotations
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
+    AT_WILL,
     DAILY,
     EACH_ENEMY,
     ENCOUNTER,
@@ -558,6 +559,7 @@ def p13993(c: Cast) -> None:
     reach=Ranged(10),
     target=NO_TARGET,
     keywords=[Keyword.ARCANE, Keyword.AREA, Keyword.ZONE, Keyword.TRANSMUTATION],
+    dropped=("c.terrain(square=)",),
 )
 def p14561(c: Cast) -> None:
     """"Attempts to leave a square in the zone" is answered at `MoveStart`, the
@@ -566,8 +568,8 @@ def p14561(c: Cast) -> None:
     leaving. The saving throw is a bare one, with nothing to shake off, so it
     is rolled and announced here.
 
-    Two clauses have nowhere to go: expanding or contracting the zone as a
-    minor action, and the vegetation variant, whose squares have hit points.
+    Growing and shrinking is `p14561:grow`. The Special line waits on the board saying
+    where natural vegetation is. The partial cover adds nothing to a wall nobody sees past.
     """
     squares_ = _wall(c, 10, 3)
     if not squares_:
@@ -602,6 +604,41 @@ def p14561(c: Cast) -> None:
         standing.effect.subs.append(
             c.world.bus.on(MoveStart, caught, window=Window.BEFORE)
         )
+        c.grant_row("p14561:grow", on=c.me)
+
+
+@power(
+    "p14561:grow",
+    level=10,
+    cls="",
+    usage=AT_WILL,
+    action=MINOR,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.ARCANE, Keyword.ZONE],
+    once_per_round=True,
+)
+def p14561_grow(c: Cast) -> None:
+    """"You can expand or contract the zone by 2 squares in any direction": two squares put
+    on, or taken off, the end that lies furthest that way."""
+    mine = [z for _zid, z in c.world.zones.all() if z.label == "p14561" and z.owner == c.me]
+    if not mine:
+        return
+    zone, grid = mine[-1], c.world.grid
+    shapes: list[frozenset[Square]] = []
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        far = sorted(zone.squares, key=lambda sq, x=dx, y=dy: (-(sq[0] * x + sq[1] * y), sq))
+        more = [(far[0][0] + dx * n, far[0][1] + dy * n) for n in (1, 2)]
+        if all(grid.inside(sq) and grid.passable(sq) for sq in more):
+            shapes.append(zone.squares | set(more))
+        if len(far) > 2:
+            shapes.append(zone.squares - set(far[:2]))
+    chosen = c.choose(list(dict.fromkeys(shapes)), f"{c.ref}: the zone's new shape")
+    if chosen is None:
+        return
+    zone.squares = chosen
+    c.world.zones.refresh()
+    c.note(f"{c.ref}: the zone is now {len(chosen)} squares")
 
 
 @power(
@@ -785,7 +822,7 @@ def p3222(c: Cast) -> None:
     keywords=ARCANE,
     trigger="you miss with an arcane attack",
     on=Trigger(
-        Miss, when=both(by_me, _arcane_miss), text="you miss with an arcane attack"
+        Miss, when=both(by_me, _arcane_miss), text="you miss with an arcane attack", at_once=True
     ),
 )
 def p4237(c: Cast) -> None:

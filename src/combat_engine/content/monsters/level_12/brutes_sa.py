@@ -2415,6 +2415,7 @@ def m5544a2(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=FORT, printed=15),
     damage=Damage("4d12", 9, kind=LIMITED, half_on_miss=True),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def m5544a3(c: Cast) -> None:
     """The printed "Recharge when first bloodied" sits on top of the die the
@@ -2690,7 +2691,7 @@ def m6081a0(c: Cast) -> None:
         if ev.target == me and ev.amount > 0 and DamageType.RADIANT in ev.types():
             c.prone(on=me)
 
-    c.watch(DamageApplied, felt, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(DamageApplied, felt, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(

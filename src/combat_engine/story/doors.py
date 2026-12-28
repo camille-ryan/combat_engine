@@ -78,6 +78,10 @@ def ways(
     if not onward:
         return ()
     seen = {*been, scene.id}
+    if (not scene.doors and onward not in seen
+            and {a.leads_to for a in scene.affordances if a.leads_to} == {onward}):
+        # Whatever they do here, this is what comes of it: a false welcome.
+        return (Door(onward, ONWARD),)
 
     # From here, and from the room the book goes to next, so that a scene
     # outside the walls does not lose the way back in.

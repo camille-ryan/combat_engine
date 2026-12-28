@@ -41,7 +41,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import get
-from combat_engine.engine.query import allies, holding, swung
+from combat_engine.engine.query import allies, struck_with
 
 # **Every clause of this card is written into the row it names**, per #550.
 # `p971`'s moved first and the other three now. None of the four survived
@@ -155,8 +155,7 @@ def f1032(c: Cast) -> None:
     group = arm.group
     c.bonus(
         "attack", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
-        when=lambda ctx: swung(c.world, c.me, ctx) is not None
-        and bool(holding(c.world, c.me, group))
+        when=lambda ctx: struck_with(c.world, c.me, ctx, group)
         and (p := get(ctx.get("power", ""))) is not None
         and Keyword.WEAPON in p.keywords,
     )
@@ -179,7 +178,7 @@ def f1033(c: Cast) -> None:
     adjustment rather than a bonus -- the same arrangement `f288` and
     `f2055` make.
     """
-    c.initiative(3, on=c.me)
+    c.initiative(3, on=c.me, kind="feat")
 
 
 @power("f1016", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

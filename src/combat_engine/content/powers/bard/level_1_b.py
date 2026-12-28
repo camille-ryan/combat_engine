@@ -90,7 +90,7 @@ def p2784(c: Cast) -> None:
         for mate in c.within(5, of=ev.actor, side="team"):
             c.shift(1, who=mate)
 
-    c.watch(Dropped, scatter, until=When.ENCOUNTER, on=c.me, label="p2784")
+    c.watch(Dropped, scatter, until=When.ENCOUNTER, on=c.me, label="p2784", waits=False)
 
 
 @power(
@@ -114,7 +114,7 @@ def p2846(c: Cast) -> None:
         if ev.attacker == victim:
             c.prone(on=victim)
 
-    c.watch(Miss, stumble, until=When.EONT, on=c.me, once=True, label="p2846")
+    c.watch(Miss, stumble, until=When.EONT, on=c.me, once=True, label="p2846", waits=True)
 
 
 @power(
@@ -172,7 +172,7 @@ def p2947(c: Cast) -> None:
         if ev.target == c.me or ev.target in c.allies():
             c.shift(step, who=ev.target)
 
-    c.watch(Miss, duck, until=When.EONT, on=c.me, once=True, label="p2947")
+    c.watch(Miss, duck, until=When.EONT, on=c.me, once=True, label="p2947", waits=True)
 
 
 @power(

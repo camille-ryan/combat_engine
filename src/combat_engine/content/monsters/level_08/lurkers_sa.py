@@ -1336,12 +1336,11 @@ def m5574a0(c: Cast) -> None:
     damage=Damage("2d8", 5),
 )
 def m5574a1(c: Cast) -> None:
-    """"Escape DC 16" has nowhere to go, the usual simplification."""
     victim = c.target
     if c.strike():
         c.hit()
         if victim is not None:
-            c.grab(on=victim)
+            c.grab(on=victim, dc=16)
 
 
 @power(
@@ -1429,7 +1428,7 @@ def m5581a1(c: Cast) -> None:
         c.hit()
         c.ongoing(5, on=victim)
         if twisted and victim is not None:
-            c.grab(on=victim)
+            c.grab(on=victim, dc=16)
 
 
 def _one_save_two_mods(c: Cast, victim: int, amount: int, dtype: DamageType) -> None:
@@ -2304,7 +2303,7 @@ def _hits_with_basic_m6076a1(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6076A3_HIT,
-    on=Trigger(Hit, _hits_with_basic_m6076a1, _M6076A3_HIT),
+    on=Trigger(Hit, _hits_with_basic_m6076a1, _M6076A3_HIT, at_once=True),
 )
 def m6076a3(c: Cast) -> None:
     me = c.me

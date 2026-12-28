@@ -232,19 +232,17 @@ def p5738(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=ARCANE_WEAPON,
     attack=Attack(INT, vs=AC),
+    moves_first=("shift", 1),
 )
 def p6834(c: Cast) -> None:
     """Two separate steps: the free one the Effect line gives, and the one
     on the hit that the target is dragged into."""
-    if c.may("step first", who=c.me):
-        c.shift(1)
-    if c.strike():
-        c.damage(c.w(2 if c.level >= 21 else 1))
-        spot = c.here
-        if c.shift(1):
-            c.slide(1, to=spot)
-    elif c.may("step after", who=c.me):
-        c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.damage(c.w(2 if c.level >= 21 else 1))
+            spot = c.here
+            if c.shift(1):
+                c.slide(1, to=spot)
 
 
 @power(
@@ -281,15 +279,15 @@ def p7379(c: Cast) -> None:
     target=UpTo(2),
     keywords=[*ARCANE_WEAPON, Keyword.FORCE],
     attack=Attack(INT, vs=AC),
+    dropped=("c.bar_beside()",),
 )
 def p7427(c: Cast) -> None:
     """The half of the Effect that bars the target from squares next to my
     allies has no `Cast` method behind it; the half an ally can act on --
     move in, hit it, shove it -- is a watch on my side's hits."""
-    if not c.strike():
-        return
-    c.damage(c.w(), c.int_mod, dtype=DamageType.FORCE)
-    c.slide(2)
+    if c.strike():
+        c.damage(c.w(), c.int_mod, dtype=DamageType.FORCE)
+        c.slide(2)
     victim = c.target
     mine = c.allies()
 
@@ -299,4 +297,4 @@ def p7427(c: Cast) -> None:
         if by_melee(c.world, ev.attacker, ev) and c.may("shove", who=ev.attacker):
             c.push(1, on=victim, by=ev.attacker)
 
-    c.watch(Hit, shove, until=When.EONT, on=c.me, label=c.ref)
+    c.watch(Hit, shove, until=When.EONT, on=c.me, label=c.ref, waits=True)

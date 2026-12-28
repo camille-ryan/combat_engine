@@ -1023,9 +1023,7 @@ def m5536a5(c: Cast) -> None:
     False when the recharge row is spent, which is "if the power is
     available"."""
     if not c.use_power("m5536a4"):
-        near = c.within(2, side="enemy")
-        if near:
-            c.use_power("m5536a2", on=near[0])
+        c.use_on_a_foe("m5536a2")
 
 
 # --------------------------------------------------------------------------
@@ -1245,7 +1243,7 @@ def m6107a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if not c.grabbing():
-            c.grab()
+            c.grab(dc=12)
 
 
 @power(
@@ -1317,7 +1315,7 @@ def m6569a0(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    c.grab(dc=13)
     burn = c.ongoing(5, on=victim, until=When.ENCOUNTER)
     if burn is None:
         return

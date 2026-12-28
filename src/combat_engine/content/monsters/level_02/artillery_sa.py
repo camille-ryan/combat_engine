@@ -1144,7 +1144,7 @@ def m5441a4(c: Cast) -> None:
     target=NO_TARGET,
     once_per_round=True,
     trigger="when it misses with an attack roll",
-    on=Trigger(Miss, by_me, "it misses with an attack roll"),
+    on=Trigger(Miss, by_me, "it misses with an attack roll", at_once=True),
 )
 def m5441a5(c: Cast) -> None:
     """"Taking either result" is a choice, so `keep="best"`: the creature is the

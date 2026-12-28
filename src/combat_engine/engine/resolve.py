@@ -18,6 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from . import settle as settle_
 from .ammunition import hurl, nock, spend_load
 from .components import (
     Conjuration,
@@ -75,6 +76,34 @@ if TYPE_CHECKING:
 
 
 @dataclass
+class Met:
+    """Resistance and vulnerability met by one hit, which may land in two parts.
+
+    "Extra damage" is part of the hit it is added to, but a striker's is dealt
+    by a watcher of its own, before or after the blow. Each part takes off only
+    what the parts before it left. #2515.
+    """
+    blow: bool = False
+    vulnerable: int = 0
+    could: int = 0
+    most: int = 0
+    shrugged: int = 0
+
+    def vuln(self, worst: int) -> int:
+        more = max(0, worst - self.vulnerable)
+        self.vulnerable += more
+        return more
+
+    def shrug(self, live: list[list[int]]) -> int:
+        self.could += sum(min(v, r) for v, r in live)
+        self.most = max(self.most, *(r for _, r in live))
+        now = min(self.could, self.most) - self.shrugged
+        now = max(0, min(now, sum(v for v, _ in live)))
+        self.shrugged += now
+        return now
+
+
+@dataclass
 class AttackResult:
     hit: bool = False
     critical: bool = False
@@ -129,6 +158,9 @@ class AttackResult:
     #: -- but an interrupt may move it, and then the body that rolled this
     #: has to be told, or it deals its damage to the one that was missed.
     target: int = 0
+    #: What this hit has met of the target's defences so far, shared by the
+    #: blow and by the extra damage a striker adds to it. #2515.
+    met: Met | None = field(default=None, repr=False, compare=False)
     #: "Treat the attack roll as odd", regardless of what the die shows.
     #: Set rather than rewriting `natural`, because the card says the
     #: *roll* counts as odd and not that the die landed differently --
@@ -306,7 +338,8 @@ def situational_attack(
                 int(concealment_of(world, target, ctx)),
                 int(light_concealment(world, attacker, target)),
             )
-        if from_cover <= cover_waived(world, attacker, target, ctx):
+        if from_cover <= max(cover_waived(world, attacker, target, ctx),
+                             _mods(world, attacker, "ignore_cover_alone", ctx)):
             from_cover = 0
         if from_concealment <= concealment_waived(
                 world, attacker, target, ctx):
@@ -721,6 +754,7 @@ def attack(
 ) -> AttackResult:
     """Roll one attack. `bonus` is everything the attacker brings to it;
     everything the *situation* brings is added here."""
+    settle_.rolls(world, attacker, target)
     result = AttackResult()
     result.finisher = finisher
     # The weapon of record, stamped once at the top so every rider that
@@ -837,6 +871,8 @@ def attack(
             "attacker": attacker,
             "target": target,
             "power": power,
+            # Which attack this is, for a bonus against this one alone. #2514.
+            "blow": result,
             # **Where the swing comes FROM, which `attacker` does not
             # answer.** `p16653` prints "+4 to all defenses against attacks
             # that originate outside the zone", and the attacker's own
@@ -1328,6 +1364,7 @@ def attack(
             world.bus.emit(landed, confirm)
             if not landed.cancelled and result.hit == was:
                 break
+            settle_.undone(world, landed)
             landed = announce()
         else:
             world.bus.emit(landed)
@@ -1354,10 +1391,12 @@ def attack(
         world.relations.clear_source(Relation.HIDDEN_FROM, attacker, "attacked")
 
     announced = AttackDeclared(attacker=attacker, target=target, power=power, vs=vs)
+    announced.blow = result  # ty: ignore[unresolved-attribute]
     announced.among = among or (target,)
     announced.branch = branch
     announced.opportunity = opportunity
     announced.charge = charge
+    announced.as_ = as_
     announced.granted_by = granted_by
     announced.granted_via = granted_via
     announced.action_point = bought
@@ -1642,6 +1681,27 @@ def _rescale(
         return [(parts[0][0], total), *((t, 0) for t, _ in parts[1:])]
     rest = [(t, v * total // was) for t, v in parts[1:]]
     return [(parts[0][0], total - sum(v for _, v in rest)), *rest]
+
+
+def _resists(
+    world: World, target: int, dtype: DamageType, defences: Defences, ctx: dict
+) -> int:
+    """How much of one type of damage the target shrugs off.
+
+    "Resistances against the same damage type are not cumulative. Only the highest
+    resistance applies." So: the highest of "resist 5 to all" and "resist 5 cold", each
+    with a condition (`c.resist(when=)`, a modifier) or without (`Defences`). `more` is
+    what a card adds on top: "increase that resistance by 5", "the damage is reduced
+    by 3". #2455.
+    """
+    ctx = {**ctx, "dtype": dtype.value}
+    return max(
+        defences.resist.get(dtype, 0),
+        _mods(world, target, "resist", ctx),
+        _mods(world, target, f"resist {dtype.value}", ctx),
+    ) + sum(
+        _mods(world, target, what, ctx) for what in ("resist more", f"resist more {dtype.value}")
+    )
 
 
 def _ignored_resist(
@@ -2078,6 +2138,10 @@ def deal_damage(
     #: the partition, so the label format stays `cast.py`'s business.
     #: #1522.
     half_as: DamageType | None = None,
+    #: The attack this lands with. `rider` is extra damage added to it, which
+    #: is no damage roll of its own: the blow has the bonuses. #2515.
+    result: AttackResult | None = None,
+    rider: bool = False,
 ) -> int:
     """Apply damage, honouring weakened, resistance, vulnerability and temp hp.
 
@@ -2118,7 +2182,15 @@ def deal_damage(
     # rider is a single part and comes out of the arithmetic below
     # bit-for-bit what it did before this existed.
     parts: list[tuple[tuple[DamageType, ...], int]] = [(types, amount)]
-    if from_attack:
+    met = Met()
+    if result is not None and result.hit and (rider or result.target == target):
+        # A second blow of the same power is a damage roll of its own.
+        if rider or result.met is None or not result.met.blow:
+            met = result.met = result.met or met
+        met.blow = met.blow or not rider
+    if rider:
+        dmg_ctx["rider"] = True
+    if from_attack and not rider:
         # A bonus to damage is a thing powers grant constantly -- "+4 damage
         # against the target until the end of the encounter" -- and for a
         # while this line was missing, so every one of them was stored and
@@ -2134,7 +2206,7 @@ def deal_damage(
     # Its own `what` rather than a `damage` mod gated on `crit`, because a
     # crit rider is rolled (`Mod.roll` already carries "+1d6") and because
     # the two stack differently: every item you hold adds its own.
-    if crit:
+    if crit and not rider:
         parts = _add_mods(parts, _split_mods(world, source, "crit_damage", dmg_ctx))
         amount = sum(v for _, v in parts)
     # The amount with every modifier in it and before *this* function's
@@ -2315,6 +2387,7 @@ def deal_damage(
     # creature was hurt, and `_check_down` was handed a mismatched pair.
     if rolled.target != target:
         target = rolled.target
+        met = Met()     # somebody else's defences
         health = world.get(target, Health)
         if health is None or not alive(world, target):
             return 0
@@ -2347,23 +2420,7 @@ def deal_damage(
     # and nothing else, and a row wanting "my resistance reduced this" was
     # reading it and getting False in every fight without temp hp.
     resisted = 0
-    # **How much of the attacker's ignore-resistance the flat arm did not
-    # spend.** `#1237`. Both resistance arms used to read the same
-    # modifier, so a creature holding a flat and a gated resistance of one
-    # type lost it twice.
-    #
-    # Initialised here, **outside** the flat block, because that block is
-    # conditional (`if defences is not None and not unpreventable`) -- so
-    # a target with no `Defences` at all, or an unpreventable blow, must
-    # still hand the gated arm the whole ignore rather than a name that
-    # does not exist.
-    #
-    # `None` means "the flat arm never looked", and the gated arm reads
-    # the modifier itself in that case. A plain `0` would silently become
-    # "all of it was spent" and take the ignore away from every target
-    # with no flat resistance.
-    ignore_left: int | None = None
-    defences = world.get(target, Defences)
+    defences = world.get(target, Defences) or Defences()
     # **`unpreventable` skips this whole block, vulnerability included.**
     # Ten cards print "this damage cannot be reduced or prevented in any
     # way" about damage a character takes *on purpose* -- paying hit points
@@ -2384,7 +2441,7 @@ def deal_damage(
     # they are spent below this block, and losing temp hp first is how hit
     # points work rather than a reduction of the blow. `absorbed` stays
     # honest.
-    if defences is not None and not unpreventable:
+    if not unpreventable:
         # Untyped damage is included. `c.resist(5)` with no type writes an
         # entry for every member *including* untyped, and this used to skip
         # the whole block for untyped -- so "resist 5 to all damage" was
@@ -2405,10 +2462,11 @@ def deal_damage(
         # the rest: the printed rows asking about it say "if the damage is
         # reduced", and an immunity reduces it the hardest.
         ignored = 0
-        # Not `types`: that is the blow's own, read again below, and the
-        # loop variable used to be spelled the same.
+        # The whole damage context, with `dtype` as a **string**: the gates on
+        # `c.resist(when=)` were written against that.
+        resist_ctx = {**dmg_ctx, "dtype": dtype.value, "dtypes": types}
         for part_types, value in parts:
-            resist = min(defences.resist.get(t, 0) for t in part_types)
+            resist = min(_resists(world, target, t, defences, resist_ctx) for t in part_types)
             if all(t in defences.immune for t in part_types):
                 # Immunity is not resistance and is not capped with it: a
                 # part the target is immune to is simply not there.
@@ -2421,26 +2479,7 @@ def deal_damage(
                     ignored += value
                     continue
                 resist = max(resist, becomes)
-            # **The ignore is SPENT here, and the remainder is carried**
-            # to the gated arm below. `#1237`: both arms read the same
-            # modifier, so a creature holding a flat and a gated
-            # resistance of one type lost it twice -- 30 cold against
-            # flat 5 + gated 15 with an ignore of 5 took **20** where 15
-            # is right. All three single-source cases were correct, which
-            # is why it stayed hidden: only the split one is wrong.
-            #
-            # Carried rather than subtracted from a precomputed total,
-            # because the two arms are structurally different -- this one
-            # reduces `resist`, the other reduces `amount` through a
-            # separate path with its own per-type `min` -- so reading one
-            # smaller number in both places is the same bug with different
-            # numbers.
-            walk = _ignored_resist(world, source, part_types, dmg_ctx)
-            spent = min(resist, walk)
-            # The most any part left over, because `parts` may hold
-            # several and the gated arm is asked once for the blow.
-            ignore_left = max(ignore_left or 0, walk - spent)
-            resist = max(0, resist - spent)
+            resist = max(0, resist - _ignored_resist(world, source, part_types, dmg_ctx))
             worst_vuln = max(
                 worst_vuln,
                 max(defences.vulnerable.get(t, 0) for t in part_types),
@@ -2456,64 +2495,10 @@ def deal_damage(
             # that a single-part blow -- every blow in the tree that has
             # no typed rider -- lands on exactly the arithmetic this did
             # before parts existed.
-            live[0][0] += worst_vuln
-            shrugged = min(
-                sum(min(v, r) for v, r in live), max(r for _, r in live)
-            )
+            live[0][0] += met.vuln(worst_vuln)
+            shrugged = met.shrug(live)
             amount = max(0, sum(v for v, _ in live) - shrugged)
             resisted += shrugged
-
-    # Resistance that only applies to some of the damage that comes in --
-    # "but only when the damage is from ranged or area attacks". `Defences`
-    # holds a flat number per type and has nowhere to put a condition, so a
-    # gated resistance written there would have shrugged off everything and
-    # been strictly stronger than the printed line. `c.resist(when=...)`
-    # lays a modifier instead and this is the only thing that reads it.
-    immune_to_all = all(
-        t in getattr(world.get(target, Defences), "immune", ()) for t in types
-    )
-    if amount and not immune_to_all:
-        # **The whole damage context, not a hand-picked six.** This built its
-        # own dict and dropped seven of `dmg_ctx`'s keys -- `target`,
-        # `from_attack`, `granted_by`, `granted_via`, `crit`, `advantage` and
-        # `ranged` -- so a gate on any of them was False forever, with `.get`'s
-        # default hiding it. `ranged` is the one that matters: `c.resist`'s own
-        # docstring gives "but only when the damage is from ranged or area
-        # attacks" as the motivating example, which is to say the one sentence
-        # the feature was built for could not be written. Measured across the 33
-        # `c.resist(when=)` sites, four inline gates read a dropped key.
-        #
-        # `dtype` stays a **string** and `dtypes` is still added here: that is
-        # the contract these 33 gates were written against, and swapping in
-        # `dmg_ctx`'s enum would trade seven silently-false keys for one. Purely
-        # additive is the whole point -- no gate that works today changes.
-        resist_ctx = {**dmg_ctx, "dtype": dtype.value, "dtypes": types}
-        gated = _mods(world, target, "resist", resist_ctx) + min(
-            # **The smallest of the per-type resistances, not their sum.**
-            # A blow that is lightning *and* thunder is shrugged off only
-            # as far as the target resists both, so a gated "resist 10
-            # lightning" and nothing against thunder stops none of it.
-            # One type in `types` is every blow in the tree that is not a
-            # pair, and `min` over one is that number.
-            # The per-type read gets the same widened context, with its own
-            # type named: a gate on "resist 10 cold from ranged attacks" is
-            # asking about this `t`, not about the blow's whole type set.
-            _mods(world, target, f"resist {t.value}", {**resist_ctx, "dtype": t.value})
-            for t in types
-        )
-        # **What the flat arm did not spend**, which is `#1237`. Reading
-        # `_ignored_resist` again here charged the attacker's ignore twice
-        # against one creature's two resistances.
-        #
-        # `ignore_left` is the whole ignore when the flat arm never ran --
-        # a target with no flat resistance of the type -- so the
-        # all-gated case is unchanged, and it is 0 when the flat arm ate
-        # all of it.
-        spare = (ignore_left if ignore_left is not None
-                 else _ignored_resist(world, source, types, dmg_ctx))
-        left = max(0, amount - max(0, gated - spare))
-        resisted += amount - left
-        amount = left
 
     # "The creature takes no damage from an attack that misses" -- the
     # minion clause, printed on anything standing at one hit point. Nothing

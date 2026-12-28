@@ -374,5 +374,5 @@ def p3331(c: Cast) -> None:
     solo's line rather than this one. A trait is armed before the first
     round begins, so "during the first round" is when it is there to spend.
     """
-    c.initiative(5, on=c.me)
+    c.initiative(5, on=c.me, kind="power")
     c.extra_action(MOVE)

@@ -101,7 +101,7 @@ def f801(c: Cast) -> None:
     watch, which would be spent by whoever is first in the order.
     """
     me = c.me
-    c.initiative(2, on=me)
+    c.initiative(2, on=me, kind="feat")
     started = False
 
     def first_turn(ev: TurnStart) -> None:

@@ -593,7 +593,7 @@ def p13962(c: Cast) -> None:
 def p13963(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2 if c.level >= 21 else 1), c.cha_mod, dtype=DamageType.NECROTIC)
-        if c.may("slide it a square"):
+        if c.may("slide it a square", on=c.target):
             c.slide(1)
         c.penalty("attack", 2, until=When.SONT)
 

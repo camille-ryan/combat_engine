@@ -1500,7 +1500,7 @@ def f3074(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit with an attack",
        on=Trigger(Hit, lambda w, me, ev: ev.attacker == me,
-                  "you hit with an attack"))
+                  "you hit with an attack", at_once=True))
 def f3091(c: Cast) -> None:
     """`Hit` fires before the body rolls its damage, which is what makes
     "apply its damage bonus to the triggering hit" writable at all --
