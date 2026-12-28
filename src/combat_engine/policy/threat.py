@@ -655,6 +655,28 @@ def swings(world: Any, eid: int) -> list[str]:
             if r in known.known or r != known.ranged or shoots]
 
 
+def how_far(world: Any, eid: int, p: Any) -> int:
+    """How far this creature's `p` goes with what it holds, in squares. #1996.
+
+    "Melee weapon" and "ranged weapon" print no number, and the one on the row is a
+    stand-in. For a shot it is the normal range: past that it is a worse shot.
+    """
+    if not p.reach.kind.startswith(("melee", "ranged")):
+        return p.reach.size
+    store, key = memo(world, ROWS), (eid, p.ref, "how far")
+    if key not in store:
+        from combat_engine.engine.dsl import _reach_of
+
+        far = _reach_of(world, eid, p.reach, p.ref)
+        if p.reach.kind == "ranged" and p.reach.by_weapon:
+            gear = world.get(eid, Gear)
+            arm = gear.aimed if gear is not None else None
+            band = (arm.ranged or arm.thrown) if arm is not None else None
+            far -= band[1] - band[0] if band is not None else 0
+        store[key] = far
+    return store[key]
+
+
 def _afresh(w: Any, me: int, foe: int) -> None:
     """`scrub`, and the same dice for every try. A row that rolls a check was worth more
     or less by how many had been tried before it. #2136."""
@@ -2221,7 +2243,7 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
             continue
         if pin is not None and pin.no_standard and p.action is ActionType.STANDARD:
             continue
-        span = max(1, p.reach.size) + speed
+        span = max(1, how_far(world, eid, p)) + speed
         area = p.reach.kind in ("close_burst", "close_blast", "area_burst", "wall")
         for target in foes:
             them = world.get(target, Position)

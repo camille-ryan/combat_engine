@@ -175634,6 +175634,68 @@ def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
              str([round(x, 2) for x in worth]))
 
 
+def the_ai_reaches_as_far_as_the_weapon(out: Result) -> None:
+    """"Melee weapon" and "ranged weapon" print no number, so the row holds a stand-in.
+    The rules asked the weapon and the AI's plans asked the row. #1996.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def held(arm: Any, ref: str, cls: str, off: int) -> tuple[int, bool, Any, int]:
+        """How far the AI thinks it goes, and whether the rules offer it `off` away."""
+        world = World(Grid(40, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character(cls, 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m1000", (5 + off, 5), team=Team.ENEMY)
+        world.add(me, Gear(weapons=[arm]))
+        known = world.need(me, Powers).known
+        if ref not in (*known, "mba"):
+            known.append(ref)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        T.keep_up(world)
+        can = any(a.ref == ref and a.kind == "power" and foe in a.targets and a.available
+                  for a in legal(world, enc, me))
+        return T.how_far(world, me, get(ref)), can, world, me
+
+    for arm, far in ((chargen.LONGSWORD, 1), (chargen.POLEARM, 2)):
+        said, near, world, me = held(arm, "mba", "fighter", far)
+        out.that(said == far == D.melee_reach(world, me) and near
+                 and not held(arm, "mba", "fighter", far + 1)[1],
+                 f"**the AI plans a swing of {arm.ref} at {far} square(s), as the rules do**",
+                 f"said {said}, plans {D.melee_reach(world, me)}")
+    shots = {arm.ref: held(arm, "p4469", "rogue", 4)[0]
+             for arm in (chargen.DAGGER, chargen.CROSSBOW, chargen.HAND_CROSSBOW)}
+    out.that(shots == {a.ref: (a.ranged or a.thrown)[0] for a in (
+        chargen.DAGGER, chargen.CROSSBOW, chargen.HAND_CROSSBOW)}
+             and len(set(shots.values())) > 1,
+             "**a shot is planned at the normal range of what is in hand**", str(shots))
+
+    # The weapon changes in the fight, and the plan with it.
+    _, _, world, me = held(chargen.POLEARM, "mba", "fighter", 1)
+    before = D.melee_reach(world, me)
+    world.add(me, Gear(weapons=[chargen.LONGSWORD]))
+    world.bus.emit(Note(text="another weapon"))     # as drawing one says
+    T.keep_up(world)
+    out.that((before, D.melee_reach(world, me)) == (2, 1),
+             "**and it is asked again when another weapon is drawn**",
+             f"{before}, then {D.melee_reach(world, me)}")
+    _, _, world, me = held(chargen.DAGGER, "p163", "rogue", 1)
+    row = get("p163")
+    out.that(T.how_far(world, me, row) == row.reach.size == 3,
+             "THE CONTROL: a printed number stays as it is")
+
+
 def the_ai_halves_what_the_target_halves(out: Result) -> None:
     """A creature that takes half was priced, and shown, as taking all of it. #2211."""
     from combat_engine import chargen
@@ -218672,6 +218734,10 @@ DRIVERS = {
     "round_a_fire": (
         a_route_goes_round_a_fire_when_that_is_as_short,
         "of two ways as short as each other, the one without a fire is taken (#2157)",
+    ),
+    "reaches_as_the_weapon": (
+        the_ai_reaches_as_far_as_the_weapon,
+        "the AI plans an attack at the distance the weapon in hand gives it (#1996)",
     ),
     "forecast_is_the_roll": (
         the_chance_to_hit_is_what_the_roll_needs,

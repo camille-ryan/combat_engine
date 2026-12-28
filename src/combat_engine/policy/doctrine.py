@@ -1056,7 +1056,7 @@ def shape_gain(world: Any, actor: int, ref: str, blow: Action | None = None) -> 
         if shut and r not in after:
             continue
         caught = _in_area(world, actor, here, r) or int(
-            p.reach.kind != "personal" and off <= walk + max(1, p.reach.size))
+            p.reach.kind != "personal" and off <= walk + max(1, T.how_far(world, actor, p)))
         worth = T.row_damage(world, actor, r) * caught if caught else 0.0
         if not shut:
             now = max(now, worth)
@@ -1407,7 +1407,7 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
     p = get(ref)
     if p is None or p.attack is None or p.reach is None:
         return 0
-    kind, size = p.reach.kind, max(1, p.reach.size)
+    kind, size = p.reach.kind, max(1, T.how_far(world, actor, p))
     if kind == "personal":
         return 0
     caught = 0
@@ -2479,7 +2479,7 @@ def best_reach(world: Any, actor: int) -> int:
         if p is None or p.attack is None or p.reach is None:
             continue
         if known.available(ref):
-            far = max(far, p.reach.size)
+            far = max(far, T.how_far(world, actor, p))
     return far
 
 
@@ -2502,7 +2502,7 @@ def melee_reach(world: Any, eid: int) -> int:
         if p is None or p.attack is None or p.reach is None:
             continue
         if p.reach.kind == "melee" and known.available(ref):
-            far = max(far, p.reach.size)
+            far = max(far, T.how_far(world, eid, p))
     return far
 
 
