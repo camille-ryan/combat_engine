@@ -9280,7 +9280,7 @@ def a_shot_that_spreads_sees_who_stands_there(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Encounter, Rng, World
     from combat_engine.engine.actions import legal
-    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.components import Health, Powers, Stats
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.movement import place
     from combat_engine.engine.types import Team
@@ -9340,6 +9340,78 @@ def a_shot_that_spreads_sees_who_stands_there(out: Result) -> None:
     out.that(one in risky and two not in risky,
              "**beside a fallen friend it is not used at all, and elsewhere it may be**",
              f"{risky}")
+
+    # What follows was wrong at first. #2518.
+    def hero(cls: str, *refs: str, at: tuple[int, int] = (4, 6)) -> tuple[World, int]:
+        T.clear()
+        D.forget()
+        board = World(Grid(24, 14), Rng(3), Bus())
+        return board, chargen.spawn(board, chargen.Character(cls, 10, list(refs)), at)
+
+    def takes(cls: str, ref: str, side: Team = Team.ENEMY) -> list[float]:
+        """What it takes off somebody 1, 2, 3, 4 and 5 squares from the target."""
+        board, it = hero(cls, ref)
+        return [round(T.splash_at(board, it, ref, side, gap), 2) for gap in range(1, 6)]
+
+    helped = {ref: takes(cls, ref, Team.PC)
+              for cls, ref in (("fighter", "p4314"), ("monk", "p13169"), ("assassin", "p13793"))}
+    out.that(not any(map(any, helped.values())),
+             "**a friend who makes the blow better isn't harmed by it**", f"{helped}")
+    wide, by_one = takes("wizard", "p16281b"), takes("wizard", "p464b")
+    out.that(wide[0] > 0 and wide[1] == wide[0] and not any(wide[2:]),
+             "a burst of two reaches those two squares off, and nobody at three", f"{wide}")
+    out.that(by_one[0] > 0 and not any(by_one[1:]),
+             "THE CONTROL: a burst of one reaches only those beside the target", f"{by_one}")
+    singles = {ref: T.takes_one(*hero(cls, ref), ref, Team.ENEMY)
+               for cls, ref in (("ranger", "p86"), ("wizard", "p464b"), ("avenger", "p6989"))}
+    out.that(singles == {"p86": True, "p464b": False, "p6989": False},
+             "one that takes a second creature is told from one that takes them all, "
+             "also when it pushes them", f"{singles}")
+
+    board, it = hero("wizard", "p465b")
+    T.spreads(board, it, "p465b", Team.ENEMY)
+    bench, _, aim = T._bench(board, it)
+    levels = [bench.need(who, Stats).level for who in (aim, T.BYSTANDER)]
+    out.that(levels == [10, 10], "whoever stands there is as hard to hit as the target is",
+             f"levels {levels}")
+
+    def beside(cls: str, ref: str, *others: tuple[int, int]) -> float:
+        """What hurting those near the target is worth, with foes stood there."""
+        board, it = hero(cls, ref, at=(5, 6))
+        for sq in ((6, 6), *others):
+            loader.spawn(board, "m75", sq, team=Team.ENEMY)
+        fight = Encounter(board)
+        fight.start()
+        while board.turn != it:
+            fight.advance()
+        D.forget()
+        return max(D.splash(board, it, a) for a in legal(board, fight, it) if a.ref == ref)
+
+    one_more, two_more = (beside("ranger", "p86", *at) for at in ([(7, 6)], [(7, 6), (7, 5)]))
+    out.that(0 < one_more == two_more, "**it is paid for the one it takes, and not for each near**",
+             f"{one_more} {two_more}")
+    one_more, two_more = (beside("warlock", "p1341", *at) for at in ([(7, 6)], [(7, 6), (7, 5)]))
+    out.that(0 < one_more < two_more, "THE CONTROL: one that takes them all is paid for each",
+             f"{one_more} {two_more}")
+
+    # A burst that goes off where the target lands. The friend has fallen.
+    for gap, may in ((4, True), (6, False)):
+        board, it = hero("sorcerer", "p5272", at=(2, 6))
+        near = chargen.spawn(board, chargen.Character("fighter", 5, []), (8 + gap, 6))
+        loader.spawn(board, "m75", (8, 6), team=Team.ENEMY)
+        fight = Encounter(board)
+        fight.start()
+        while board.turn != it:
+            fight.advance()
+        board.need(near, Health).hp = -1
+        D.forget()
+        shots = [a for a in legal(board, fight, it) if a.ref == "p5272"]
+        out.that(bool(shots) and all(D._hits_a_downed_ally(board, fight, it, a) is may
+                                     for a in shots),
+                 "**a burst after a push isn't risked where the push can carry it to a "
+                 "fallen friend**" if may else
+                 "THE CONTROL: farther off than the push and the burst reach, it is used",
+                 f"{gap} squares off, {len(shots)}")
 
 
 def one_action_left_is_no_time_to_walk(out: Result) -> None:

@@ -596,10 +596,14 @@ def hurts(ref: str) -> bool:
     return out
 
 
-def splashed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
-    """Who stands beside a target of this row and gets hurt with it, and by how much. #2430.
+def splashed(world: Any, actor: int, action: Action,
+             pushed: bool = False) -> list[tuple[int, float]]:
+    """Who near a target of this row could get hurt with it, and by how much. #2430.
 
     Not for one that takes in everybody in an area: they are targets, and counted so.
+    A row that takes only one of them has all it could take here: `splash` picks.
+    `pushed` counts whoever the target could be shoved up to, for a burst that goes off
+    where it lands. #2518.
     """
     p = get(action.ref) if action.ref else None
     mine = world.get(actor, Side)
@@ -608,18 +612,38 @@ def splashed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
     arm = (action.weapon, action.branch) if action.weapon or action.branch else None
     shot = p.reach_of(action.branch).kind in ("ranged", "area_burst")
     found: dict[int, float] = {}
+    shove = T.row_push(world, actor, action.ref, arm) if pushed else 0
     for t in action.targets:
         for who in creatures(world):
             theirs = world.get(who, Side)
             # What a blow does to the one who strikes it is not counted yet. #2406.
             if (who in action.targets or theirs is None or (who == actor and not shot)
-                    or world.get(who, Position) is None or distance_between(world, who, t) > 1):
+                    or world.get(who, Position) is None
+                    or (gap := distance_between(world, who, t)) > T.SPLASH):
                 continue
-            hurt = T.spreads(world, actor, action.ref,
-                             Team.PC if theirs.team is mine.team else Team.ENEMY, arm)
+            hurt = T.splash_at(world, actor, action.ref, _as_measured(world, actor, who),
+                               max(1, gap - shove), arm)
             if hurt > 0:
                 found[who] = max(found.get(who, 0.0), hurt)
     return sorted(found.items())
+
+
+def _as_measured(world: Any, actor: int, who: int) -> Team:
+    """The side `who` has on a measuring board, where `actor` is a hero."""
+    return Team.PC if world.need(who, Side).team is world.need(actor, Side).team else Team.ENEMY
+
+
+def splash(world: Any, actor: int, action: Action) -> float:
+    """What hurting those near its targets is worth: foes for it, friends against. #2518."""
+    arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+    near, sides = foes(world, actor), {Team.ENEMY: [0.0], Team.PC: [0.0]}
+    for who, hurt in splashed(world, actor, action):
+        if alive(world, who) and not _is_down(world, who):
+            sides[Team.ENEMY if who in near else Team.PC].append(T.risked(world, who, hurt))
+    for side, worth in sides.items():
+        if len(worth) > 2 and T.takes_one(world, actor, action.ref, side, arm):
+            worth[:] = [max(worth)]
+    return sum(sides[Team.ENEMY]) - sum(sides[Team.PC])
 
 
 def _hits_a_downed_ally(world: Any, encounter: Any, actor: int,
@@ -661,7 +685,7 @@ def _hits_a_downed_ally(world: Any, encounter: Any, actor: int,
     # The ruling says bursts. Some of these cards print one round the target, and others say
     # "each creature adjacent to it". Taking those for the same is a reading of it. #2430.
     return any(_is_down(world, who) and alive(world, who) and who not in foes(world, actor)
-               for who, _ in splashed(world, actor, action))
+               for who, _ in splashed(world, actor, action, pushed=True))
 
 
 def benefits(ref: str) -> bool:
@@ -2170,10 +2194,8 @@ def doctrine_features(
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
             removed += -got if ours else got
-        for who, hurt in () if blind else splashed(world, actor, action):
-            if alive(world, who) and not _is_down(world, who):
-                got = T.risked(world, who, hurt)
-                removed += got if who in foes(world, actor) else -got
+        if not blind:
+            removed += splash(world, actor, action)
     came = called_in(world, actor, action)
     removed += came
     if removed:

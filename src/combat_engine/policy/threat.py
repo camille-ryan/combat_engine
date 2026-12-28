@@ -923,6 +923,8 @@ MARKED = "marked by the attacker:"
 CROWDED = "another beside the attacker"
 #: Somebody of this side stands beside the one attacked, and not beside the attacker. #2430.
 BESIDE = {Team.ENEMY: "a foe beside the target", Team.PC: "a friend beside the target"}
+#: More hit points than any row takes off.
+PLENTY = 100_000
 
 
 def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool:
@@ -1182,8 +1184,12 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
     from combat_engine.engine.dsl import get
 
     for word in sorted(sort):
-        if word == CROWDED or word in BESIDE.values():
-            _crowd(w, me, next((side for side, it in BESIDE.items() if it == word), None))
+        if word == CROWDED:
+            _crowd(w, me)
+            continue
+        if (side := next((s for s, it in BESIDE.items() if word.startswith(it)), None)):
+            far = word.removeprefix(BESIDE[side] + ", ")
+            _crowd(w, me, side, int(far.rstrip("+")), 1 + far.endswith("+"))
             continue
         if word.startswith(MARKED):
             # By a real `Cast`: what a mark pays on a later hit is noted by whoever laid it,
@@ -1204,14 +1210,20 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
         w.effects.apply(foe, me, When.ENCOUNTER, label=f"{POSED}{word}", by="measured")
 
 
-def _crowd(w: Any, me: int, beyond: Team | None = None) -> None:
-    """Stand a second enemy beside the creature, or somebody of side `beyond` behind the
-    baseline and out of the creature's reach. `scrub` takes it away."""
+def _crowd(w: Any, me: int, beyond: Team | None = None, gap: int = 1, many: int = 1) -> None:
+    """Stand a second enemy beside the creature, or `many` of side `beyond`, `gap` squares
+    behind the baseline and out of the creature's reach. `scrub` takes them away."""
     from combat_engine.content import dummy
 
     x, y = HOME[0] if beyond is None else HOME[1]
     had, w._next = w._next, BYSTANDER - 1
-    dummy.spawn(w, 1, (x, y + 1) if beyond is None else (x + 1, y + 1), team=beyond or Team.ENEMY)
+    for at in ([(x, y + 1)] if beyond is None
+               else [(x + gap, y + 1), (x + gap, y - 1)][:many]):
+        # As hard to hit as the baseline: a burst beside the target rolls against it. #2518.
+        body = w.need(dummy.spawn(w, _level_of(w, me), at, team=beyond or Team.ENEMY), Health)
+        if beyond is not None:
+            # Enough to be hurt on every path, as what comes off is what is counted.
+            body.hp = body.max_hp = PLENTY
     w._next = had
 
 
@@ -1347,12 +1359,51 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
     return out
 
 
-def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> float:
-    """The hit points `ref` takes off one more of `side` beside its target. #2430.
+def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None,
+            gap: int = 1, more: bool = False) -> float:
+    """The hit points `ref` takes off one more of `side`, `gap` squares from its target,
+    or off two of them if `more`. #2430, #2518.
+
+    What *they* take, and not what the row does more of with them there: a friend across
+    the target makes a flank, and that read as harm to the friend.
 
     `side` is as the measuring board has it, where the user is a hero."""
-    return max(0.0, row_damage(world, eid, ref, arm, frozenset({BESIDE[side]}))
-               - row_damage(world, eid, ref, arm))
+    sort = frozenset({f"{BESIDE[side]}, {gap}{'+' * more}"})
+    return _tried(world, eid, ref, _key(eid, ref, arm, sort, "spread"), arm, sort,
+                  only=(BYSTANDER, BYSTANDER + 1))
+
+
+def takes_one(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> bool:
+    """With two of `side` there, does `ref` still hurt only one? #2518."""
+    return (spreads(world, eid, ref, side, arm, more=True)
+            < 1.5 * spreads(world, eid, ref, side, arm))
+
+
+@cache
+def _may_reach_on(ref: str) -> bool:
+    """Could the row's own text hurt somebody other than its target? Read off the text, so
+    that only those are tried with somebody farther from the target."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    try:
+        text = inspect.getsource(p.body) if p is not None and p.body is not None else ""
+    except (OSError, TypeError):
+        return False
+    return "on=" in text
+
+
+#: How far from the target of a row somebody else is looked for.
+SPLASH = 5
+
+
+def splash_at(world: Any, eid: int, ref: str, side: Team, gap: int, arm: Arm = None) -> float:
+    """`spreads` for somebody `gap` squares from the target. One that hurts nobody beside
+    its target is not tried farther off."""
+    near = spreads(world, eid, ref, side, arm)
+    if gap <= 1 or not near:
+        return near
+    return spreads(world, eid, ref, side, arm, gap) if _may_reach_on(ref) else 0.0
 
 
 def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:

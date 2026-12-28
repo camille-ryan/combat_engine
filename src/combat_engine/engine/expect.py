@@ -99,7 +99,7 @@ here. That is a real gap in the number, not a bug in the enumeration.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
@@ -266,6 +266,8 @@ class Ledger(Cast):
         self.laid_burns: set[DamageType] = set()
         #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
         self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
+        #: Whose damage is written down. None for everybody but itself.
+        self.only: Collection[int] | None = None
 
     def dictated(self, need: Any) -> tuple[bool, bool, int]:
         """The next roll's outcome, or `_Rolled` to have every one of them tried."""
@@ -469,7 +471,7 @@ class Ledger(Cast):
     def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
                                            str | int]) -> None:
         """Write a line down, unless it is a price this creature pays itself. #2013."""
-        if who != self.me:
+        if who != self.me if self.only is None else who in self.only:
             self.lines.append(line)
 
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
@@ -649,7 +651,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
              burns: set[DamageType] | None = None,
              branch: int = 0,
              paths: list[tuple[float, int, int, float]] | None = None,
-             again: Callable[[], object] | None = None) -> Fraction:
+             again: Callable[[], object] | None = None,
+             only: Collection[int] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
     `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
@@ -657,6 +660,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     a "Melee or Ranged" line is used. `paths` is filled with each way it can go: how
     likely, how many rolls hit and missed, and the damage. `again` is called before each
     path but the first, to put back anything of the caller's that a path used up.
+    `only` counts what these creatures take, and nothing else the row does: the total and
+    the damage in `paths` alike. The rolls stay as they are, so a flank still helps.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -700,8 +705,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         sub = world.bus.on(
             DamageApplied,
             # Not what it does to itself: a price paid for hitting is not dealt.
-            lambda ev: (foreign.append(ev.amount)
-                        if ev.source == me and ev.target != me else None),
+            lambda ev: (foreign.append(ev.amount) if ev.source == me and (
+                ev.target != me if only is None else ev.target in only) else None),
         )
         was, world.rng = world.rng, _Mean(world.rng)
         before = hurt.hp if hurt is not None else None
@@ -709,6 +714,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             c = Ledger(world=world, me=me, ref=ref, target=target,
                        targets=[target], branch=branch)
             c._setup(prefix, summed)
+            c.only = only
             world.rng = _Mean(was, c)
             try:
                 body(c)
@@ -716,8 +722,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 return None, r, c._saved
             # What this Ledger lays it only notes down. One left standing was laid by
             # another power, or by a rider. #2041.
-            left = [eff for eff in world.effects.of(target)
-                    if eff.ongoing and eff.id not in live]
+            left = [eff for who in ((target,) if only is None else sorted(only))
+                    for eff in world.effects.of(who) if eff.ongoing and eff.id not in live]
             if burns is not None:
                 burns.update(c.laid_burns)
                 for e in left:
@@ -729,7 +735,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             world.rng = was
             if hurt is not None and before is not None:
                 hurt.hp = before
-    stood = {e: at.square for e in (me, target) if (at := world.get(e, Position))}
+    stood = {e: at.square for e in (me, target, *(only or ()))
+             if (at := world.get(e, Position))}
     live = set(world.effects.live)
     uses = [deepcopy(had) for kind in (Powers, Budget)
             if (had := world.get(me, kind)) is not None]
