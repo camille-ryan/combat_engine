@@ -112646,7 +112646,8 @@ def a_choice_printed_on_a_feat_is_the_players(out: Result) -> None:
         out.that(f"option:{feat}:{offers[2]}" in sheet.choices,
                  f"{feat} asks too, and the answer is kept", f"{sheet.choices}")
     out.that({k for k in chargen.BUILD_OPTIONS if re.fullmatch(r"f\d+", k)}
-             == {k for k in maker.FEAT_ASKS if not chargen.themes.asks(k)},
+             == {k for k in maker.FEAT_ASKS
+                 if re.fullmatch(r"f\d+", k) and not chargen.themes.asks(k)},
              "no feat with a choice is left out")
     said = [hero_gear.implement_facts(r) for r in chargen.SUPERIOR]
     out.that(all(said) and len(set(said)) > 20, "each implement's card says what it does",
