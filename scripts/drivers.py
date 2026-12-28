@@ -167325,7 +167325,7 @@ def a_free_attack_is_known_beforehand(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.types import Team, Window
+    from combat_engine.engine.types import ActionType, Team, Window
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import features
 
@@ -167421,9 +167421,24 @@ def a_free_attack_is_known_beforehand(out: Result) -> None:
         shot = next(a for a in legal(world, enc, me) if a.ref == "rba" and a.available)
         return world, enc, me, foe, shot
 
-    seen = {}
+    def page(world: Any, me: int, shot: Any) -> list[str]:
+        """What the page says beside the shot."""
+        from types import SimpleNamespace
+
+        from combat_engine.api import render
+
+        fight: Any = SimpleNamespace(
+            world=world, current=me, wire=SimpleNamespace(label=lambda e: f"foe {e}"))
+        return render._notes(fight, shot, dsl.get(shot.ref))
+
+    seen, says = {}, {}
     for safe in (True, False):
         world, enc, me, foe, shot = beside(safe)
+        says[safe] = page(world, me, shot)
+        if not safe:
+            enc.spend(foe, ActionType.OPPORTUNITY)
+            says["spent"] = page(world, me, shot)
+            world, enc, me, foe, shot = beside(safe)
         f, g = features(world, enc, me, shot), D.doctrine_features(world, enc, me, shot)
         opened: list[bool] = []
         world.bus.on(OpportunityWindow, lambda ev, o=opened: o.append(True),
@@ -167433,6 +167448,10 @@ def a_free_attack_is_known_beforehand(out: Result) -> None:
     out.that(seen[False] == (1.0, True, True),
              "THE CONTROL: an archer beside a foe expects a free attack, and draws one",
              str(seen[False]))
+    out.that(says[False] == [f"provokes an opportunity attack from foe {foe}"]
+             and says[True] == says["spent"] == [],
+             "the page warns of it, and of none that is held off or has nothing left to use",
+             str(says))
     out.that(seen[True] == (0.0, False, False),
              "**a hunter, whose page says the shot is safe, expects none and draws none**",
              str(seen[True]))

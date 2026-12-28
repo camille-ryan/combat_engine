@@ -42,7 +42,7 @@ from combat_engine.engine.dsl import (
     area_of,
     candidates,
     keywords_of,
-    provokes_for,
+    leaves_an_opening,
     reach_of,
     unmet_requirement,
 )
@@ -762,20 +762,22 @@ def _notes(session: Session, action: Action, p) -> list[str]:  # noqa: ANN001
     adjacent hands them a free attack, and a player who cannot see that
     coming will take it every time.
     """
-    from combat_engine.engine.query import adjacent, alive
+    from combat_engine.engine.query import adjacent, alive, can_answer
 
-    actor = session.current
-    # Of the half this option uses: a stab does not provoke and a throw does. #2338.
-    if p is None or actor is None or not provokes_for(
-            session.world, actor, p, action.branch, action.augment):
+    world, actor = session.world, session.current
+    if p is None or actor is None:
         return []
+    # Of the half this option uses: a stab does not provoke and a throw does. #2338. And of
+    # each foe: some cannot strike back now, and some rows give them no opening. #2361.
     close = [
         e
-        for e in session.world.entities
+        for e in world.entities
         if e != actor
-        and alive(session.world, e)
-        and adjacent(session.world, actor, e)
-        and _not_a_pc(session.world, e)
+        and alive(world, e)
+        and adjacent(world, actor, e)
+        and _not_a_pc(world, e)
+        and can_answer(world, e)
+        and leaves_an_opening(world, actor, p, action.branch, action.augment, e)
     ]
     if not close:
         return []
