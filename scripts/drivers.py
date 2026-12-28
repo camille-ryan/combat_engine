@@ -21264,6 +21264,38 @@ def an_ally_provokes_from_the_stancer(out: Result) -> None:
                      f"{len(for_me)} window(s) for the stancer")
 
 
+def a_zone_lies_where_the_power_was_aimed(out: Result) -> None:
+    """*"The power's area becomes a zone."* `p1164`, aimed at an empty square, laid it
+    on its own caster, for it took the square from the creature it hit. #2506."""
+    from combat_engine import chargen
+    from combat_engine.chargen import Character
+    from combat_engine.content import dummy, loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Size, Team
+
+    def laid(at: tuple[int, int], targets: Callable[[int], list[int]]) -> list[set]:
+        world = World(Grid(16, 9), Rng(3), Bus())
+        me = chargen.spawn(world, Character("wizard", 1, ["p1164"]), (2, 4))
+        foe = dummy.spawn(world, 1, (8, 4), team=Team.ENEMY)
+        world.need(foe, Position).size = Size.LARGE
+        place(world, foe, (8, 4))
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn = me
+        use(world, me, "p1164", targets=targets(foe), origin=at, spend=False)
+        return [set(z.squares) for _, z in world.zones.all()]
+
+    got = laid((5, 2), lambda _foe: [])
+    out.that(got == [{(5, 2)}], "**aimed at an empty square, the zone is there**", str(got))
+    got = laid((9, 5), lambda foe: [foe])
+    out.that(got == [{(9, 5)}],
+             "**aimed at the far corner of a big foe, it is that corner**", str(got))
+
+
 def a_free_hop_inside_the_zone(out: Result) -> None:
     """*"When you or an ally starts his or her turn in the zone, that
     character can move from one square in the zone to another as a free
@@ -221871,6 +221903,10 @@ DRIVERS = {
                       "a proportional range change: the `within` doubles,"
                       " the radius does not, and reading it does not spend"
                       " it"),
+    "zone_where_aimed": (
+        a_zone_lies_where_the_power_was_aimed,
+        "a zone lies on the square its power was aimed at (#2506)",
+    ),
     "zone_hop": (a_free_hop_inside_the_zone,
                  "a free move between two squares of the zone that granted"
                  " it, offered only on the turn start it is printed for"),
