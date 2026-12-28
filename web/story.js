@@ -84,9 +84,10 @@ function loadSettings() {
   // One that is on must not hide: it changes the whole story.
   $("more").open = $("opt-god").checked || $("opt-scripted").checked;
   $("opt-fights").replaceChildren(...WHO.map(([value, words]) => new Option(words, value)));
-  // "1" is from when it was a box to tick.
+  // The player's own hero is theirs unless they say otherwise. "" is from when nobody had to
+  // say it, so it's no choice.
   const fights = localStorage.getItem(KEYS.fights);
-  $("opt-fights").value = fights === "1" ? "own" : WHO.some(([value]) => value === fights) ? fights : "";
+  $("opt-fights").value = fights === "nobody" ? "" : fights === "all" ? "all" : "own";
   $("opt-death").value = localStorage.getItem(KEYS.death) === "companion" ? "companion" : "end";
 }
 
@@ -823,7 +824,7 @@ async function start() {
   };
   writeSetting(KEYS.god, body.god);
   writeSetting(KEYS.scripted, body.scripted);
-  localStorage.setItem(KEYS.fights, body.fights);
+  localStorage.setItem(KEYS.fights, body.fights || "nobody");
   localStorage.setItem(KEYS.death, body.on_death);
   $("start-why").textContent = "";
   let st;
