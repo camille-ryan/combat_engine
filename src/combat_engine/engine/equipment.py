@@ -330,6 +330,9 @@ _CRIT_WHEN: dict[str, Callable[[Any, int], Callable[[dict[str, Any]], bool]]] = 
     "against a target marked by you": lambda w, me: _target_marked(w, me),
     "against a creature marked by you or an ally":
         lambda w, me: _target_marked(w, me, or_ally=True),
+    # --- the round: one card -------------------------------------------
+    "during a surprise round":
+        lambda w, me: lambda ctx: w.encounter is not None and w.encounter.surprise_round,
     # --- the wielder's own state: one card -----------------------------
     "while you're at maximum hit points": lambda w, me: _me_unhurt(w, me),
     # --- the wielder's psionic pool: two cards, two wordings -----------
@@ -379,9 +382,6 @@ _CRIT_NO_GATE: dict[str, str] = {
         "nothing records that the action point paid for THIS attack",
     "if a creature you summoned scored the critical hit":
         "`source` is the summon, and nothing asks whose summon it is",
-    "during a surprise round":
-        "a surprise ROUND is not modelled -- `SURPRISED` is a per-creature"
-        " condition, and reading it off the target is a different rule",
     # **This one was written as a gate and taken back out**, which is the
     # most useful entry in the list. `ctx["weapon"]` and `ctx["ranged"]`
     # are both on the damage context, so `bool(weapon) and not ranged`

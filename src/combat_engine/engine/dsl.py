@@ -6708,7 +6708,7 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
     from .query import distance_between, is_, line_of_effect, speed
 
     if p.is_charge:
-        return "nobody it can charge"
+        return "There is nobody you can charge"
     aim = p.target
     pool = list(_pool_for(world, actor, aim.side, aim))
     if aim.objects and aim.side != "object":
