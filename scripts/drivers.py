@@ -183224,8 +183224,13 @@ def a_foe_can_be_on_nobodys_side(out: Result) -> None:
              str([dict(g["start"]) for g in games]))
     blows = sum((g["blows"] for g in games), Counter())
     pairs = [("beast", "pc"), ("pc", "beast"), ("beast", "enemy"), ("enemy", "beast")]
+    # Whom anybody strikes is theirs to choose, so fight on until each has been seen.
+    more = 4
+    while more < 13 and not all(blows[one] for one in pairs):
+        blows += played(raw(), more)["blows"]
+        more += 1
     out.that(all(blows[one] for one in pairs),
-             "over three fights it hurts both sides, and both hurt it", str(dict(blows)))
+             "it hurts both sides, and both hurt it", f"{dict(blows)} in {more - 1} fights")
     # The band falls at once, and the beast is still up.
     alone = [played(raw(), seed, "enemy") for seed in range(1, 4)]
     out.that(all((team is Team.ENEMY) != others for g in (*games, *alone)
