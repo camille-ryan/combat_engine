@@ -341,7 +341,7 @@ def i2146x1(c: Cast) -> None:
 
 
 @power("i3490p1", level=2, cls=ITEM, usage=AT_WILL, action=MINOR,
-       reach=Ranged(20), target=ONE_CREATURE, out_of_combat=True)
+       reach=Ranged(20), no_provoke=True, target=ONE_CREATURE, out_of_combat=True)
 def i3490p1(c: Cast) -> None:
     """Speaking at a distance, and a malfunction that changes who hears
     you. Neither end of it is a combat effect."""
@@ -543,7 +543,7 @@ def i1447x1(c: Cast) -> None:
 
 
 @power("i1447p1", level=5, cls=ITEM, usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(10), target=ONE_CREATURE, out_of_combat=True)
+       reach=Ranged(10), no_provoke=True, target=ONE_CREATURE, out_of_combat=True)
 def i1447p1(c: Cast) -> None:
     """Reading a creature's hit points and diseases tells the user
     something and does nothing to anybody."""
@@ -732,7 +732,7 @@ def _fear_on_ally(world: World, me: int, ev: EffectApplied) -> bool:
 
 
 @power("i938p1", level=5, cls=ITEM, usage=DAILY, action=REACTION,
-       reach=Ranged(10), target=ONE_CREATURE,
+       reach=Ranged(10), no_provoke=True, target=ONE_CREATURE,
        trigger="an ally is hit by a fear effect that a save can end",
        on=Trigger(EffectApplied, _fear_on_ally,
                   "an ally takes a save-ends fear effect"),
@@ -895,7 +895,7 @@ def i2177x1(c: Cast) -> None:
 
 
 @power("i2177p1", level=7, cls=ITEM, usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(5), target=NO_TARGET)
+       reach=Ranged(5), no_provoke=True, target=NO_TARGET)
 def i2177p1(c: Cast) -> None:
     """The advantage is granted to the ally, not to the wearer, which is
     what `to=` is for."""

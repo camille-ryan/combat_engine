@@ -875,7 +875,7 @@ def i586p1(c: Cast) -> None:
 
 
 @power("i821p1", level=3, cls=ITEM, usage=DAILY, action=FREE,
-       reach=Ranged(10), target=NO_TARGET,
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET,
        trigger="an ally within 10 squares fails a saving throw",
        on=Trigger(SavingThrow, _ally_failed_within_10,
                   "an ally within 10 squares fails a save"))
@@ -1503,7 +1503,7 @@ def i1225x1(c: Cast) -> None:
 
 
 @power("i1492p1", level=8, cls=ITEM, usage=DAILY, action=INTERRUPT,
-       reach=Ranged(5), target=NO_TARGET, keywords=[Keyword.TELEPORTATION],
+       reach=Ranged(5), no_provoke=True, target=NO_TARGET, keywords=[Keyword.TELEPORTATION],
        trigger="an ally within 5 squares would be bloodied by an attack",
        on=Trigger(DamageRolled, _ally_about_to_be_bloodied,
                   "an ally within 5 squares wearing i1492 would be bloodied"))
@@ -1550,7 +1550,7 @@ def i1492p1(c: Cast) -> None:
 
 
 @power("i2001p1", level=8, cls=ITEM, usage=ENCOUNTER, action=REACTION,
-       reach=Ranged(10), target=NO_TARGET,
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET,
        trigger="an ally within 10 squares bloodies an enemy",
        on=Trigger(Bloodied, _ally_bloodied_one, "an ally bloodies an enemy"))
 def i2001p1(c: Cast) -> None:
@@ -1590,7 +1590,7 @@ def i2021x1(c: Cast) -> None:
 
 
 @power("i2021p1", level=8, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(10), target=ONE_CREATURE, keywords=[Keyword.CHARM])
+       reach=Ranged(10), no_provoke=True, target=ONE_CREATURE, keywords=[Keyword.CHARM])
 def i2021p1(c: Cast) -> None:
     """The penalty is gated on the attack being aimed at the wearer, which
     is what "against you" means, and on its being a swing or a shot, which

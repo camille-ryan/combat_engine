@@ -845,6 +845,7 @@ def i1505x1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(5),
+    no_provoke=True,
     target=ONE_ALLY,
 )
 def i1505p1(c: Cast) -> None:
@@ -890,6 +891,7 @@ def i1561x1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(5),
+    no_provoke=True,
     target=ONE_ALLY,
     keywords=[Keyword.HEALING],
 )
@@ -2112,6 +2114,7 @@ def i1120x1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
 )
 def i1139p1(c: Cast) -> None:

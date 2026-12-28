@@ -179,6 +179,7 @@ def _my_at_will_weapon_attack(world: World, me: int, ev: Event) -> bool:
     usage=ENCOUNTER,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=NO_TARGET,
     keywords=[Keyword.DIVINE, Keyword.ILLUSION, Keyword.PSYCHIC, Keyword.RADIANT],
     trigger=_AT_WILL_SWING,

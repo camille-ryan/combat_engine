@@ -1965,7 +1965,7 @@ def i1438p2(c: Cast) -> None:
 
 
 @power("i1481p1", level=9, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(10), target=NO_TARGET, keywords=[Keyword.CONJURATION],
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET, keywords=[Keyword.CONJURATION],
        )
 def i1481p1(c: Cast) -> None:
     """A wall is raised and made difficult; the thorns are the gap.

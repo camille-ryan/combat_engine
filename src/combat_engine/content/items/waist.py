@@ -1969,7 +1969,7 @@ def i2208p1(c: Cast) -> None:
 
 
 @power("i2208p2", level=7, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(40), target=NO_TARGET, keywords=[Keyword.ILLUSION],
+       reach=Ranged(40), no_provoke=True, target=NO_TARGET, keywords=[Keyword.ILLUSION],
 )
 def i2208p2(c: Cast) -> None:
     """The illusion stands on the board as a conjuration, sustained by a

@@ -1922,7 +1922,7 @@ def i3206x1(c: Cast) -> None:
 
 
 @power("i3206p1", level=8, cls=ITEM, usage=DAILY, action=REACTION,
-       reach=Ranged(10), target=NO_TARGET,
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET,
        keywords=[Keyword.LIGHTNING, Keyword.THUNDER],
        trigger="an enemy within 10 squares hits you",
        on=Trigger(Hit, _enemy_within_10_hits_me, "an enemy within 10 hits you"))

@@ -109561,6 +109561,61 @@ def a_trade_asks_which_powers(out: Result) -> None:
              "a hero who gains a level is asked the same", str(pair))
 
 
+def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
+    """A row's reach says how far off its target may be. Whether that makes it a ranged
+    power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
+    import re
+    import sqlite3
+
+    from combat_engine import db
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, provokes_for
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.types import Team
+
+    held = sqlite3.connect(f"file:{db.GAME}?mode=ro", uri=True)
+    cards = dict(held.execute(
+        "select ref, spec from power union all select ref, spec from item_block"
+        " union all select ref, spec from terrain"))
+    printed = re.compile(
+        r"\b(?:Ranged|Area)\b|ranged (?:basic )?attack|as a ranged|ranged \d|area burst"
+        r"|\bAs the \S+ p\d+|\bAs the \S+s p\d+")
+    world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+    me = dummy.spawn(world, 10, (4, 6), team=Team.PC)
+    wrong, asked = [], 0
+    for ref, row in REGISTRY.items():
+        if ref not in cards or not provokes_for(world, me, row):
+            continue
+        asked += 1
+        # "You hit with a ranged attack using this weapon" is what sets it off, and no shot.
+        said = re.sub(r"(?:Trigger: |Use this power (?:when|after))[^.]*[.]", "", cards[ref] or "")
+        if not printed.search(said):
+            wrong.append(ref)
+    out.that(asked > 1000 and not wrong,
+             f"of {asked} rows that draw a free attack, each card prints a range", str(wrong[:20]))
+
+    def drawn(ref: str) -> bool:
+        """Somebody beside a foe hits, and answers with this item."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = dummy.spawn(world, 10, (4, 6), team=Team.PC)
+        foe = dummy.spawn(world, 10, (5, 6), team=Team.ENEMY)
+        world.need(me, Powers).known.append(ref)
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        world.turn = me
+        world.rng.loaded = 19
+        Cast(world=world, me=me, ref="drivers:x").basic(on=foe)
+        log = world.bus.log
+        used = any(getattr(e, "power", "") == ref for e in log)
+        out.that(used, f"premise: {ref} answers the hit")
+        return any(isinstance(e, OpportunityWindow) and e.provoker == me for e in log)
+
+    for ref in ("i2778p1", "i1587p1"):
+        out.that(not drawn(ref), f"**{ref} answers a hit and draws no free attack**")
+
+
 def the_curse_goes_on_the_nearest_you_can_see(out: Result) -> None:
     """A row that names only sight reaches any distance and leaves no opening. #2457."""
     from combat_engine import chargen
@@ -219081,6 +219136,8 @@ DRIVERS = {
         a_trade_asks_which_powers,
         "a feat that takes a power, or brings one of your choice, asks which (#2448)",
     ),
+    "range_printed": (only_a_printed_range_draws_a_free_attack,
+                      "only a card that prints a range draws a free attack (#2457)"),
     "curse_nearest": (
         the_curse_goes_on_the_nearest_you_can_see,
         "a row that names only sight reaches the nearest anywhere, and draws no attack (#2457)",

@@ -1104,7 +1104,7 @@ def i2417x1(c: Cast) -> None:
 
 
 @power("i2417p1", level=2, cls=ITEM, usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(5), target=ONE_CREATURE, keywords=[Keyword.FEAR])
+       reach=Ranged(5), no_provoke=True, target=ONE_CREATURE, keywords=[Keyword.FEAR])
 def i2417p1(c: Cast) -> None:
     c.penalty("attack", 2, until=When.EONT)
 
@@ -2777,7 +2777,7 @@ def i535x1(c: Cast) -> None:
 
 
 @power("i535p1", level=4, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(10), target=ONE_CREATURE)
+       reach=Ranged(10), no_provoke=True, target=ONE_CREATURE)
 def i535p1(c: Cast) -> None:
     """The printed benefit is *which* enemy may be cursed, so the row is
     simply the curse aimed where the player wants it."""
@@ -3143,7 +3143,7 @@ def i3119p1(c: Cast) -> None:
 
 
 @power("i3122p1", level=5, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_CREATURE)
+       reach=Ranged(5), no_provoke=True, target=ONE_CREATURE)
 def i3122p1(c: Cast) -> None:
     """"Until that enemy drops below 1 hit point" is free: `c.enemies`
     leaves out the dead, so the gate stops holding when it falls."""
@@ -3309,7 +3309,7 @@ def i545p1(c: Cast) -> None:
 
 
 @power("i545p2", level=5, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_ALLY, keywords=[Keyword.HEALING])
+       reach=Ranged(5), no_provoke=True, target=ONE_ALLY, keywords=[Keyword.HEALING])
 def i545p2(c: Cast) -> None:
     """You spend the surge; the ally heals "as though" one had been
     spent, so none leaves their pool.
@@ -4043,7 +4043,7 @@ def i1708p1(c: Cast) -> None:
 
 
 @power("i1751p1", level=9, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(10),
+       reach=Ranged(10), no_provoke=True,
        target=Target("enemy", 1, surface=("earth", "sand"),
                      label="One creature standing on soil or sand"))
 def i1751p1(c: Cast) -> None:
@@ -4051,7 +4051,7 @@ def i1751p1(c: Cast) -> None:
 
 
 @power("i1785p1", level=9, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(3), target=ONE_CREATURE)
+       reach=Ranged(3), no_provoke=True, target=ONE_CREATURE)
 def i1785p1(c: Cast) -> None:
     c.pull(3)
     if c.adjacent():

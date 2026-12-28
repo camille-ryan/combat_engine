@@ -716,7 +716,7 @@ def i2050x1(c: Cast) -> None:
 
 
 @power("i2104p1", level=2, cls=ITEM, usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(10), target=NO_TARGET, keywords=[Keyword.CONJURATION],
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET, keywords=[Keyword.CONJURATION],
        out_of_combat=True)
 def i2104p1(c: Cast) -> None:
     """A spirit that fetches and carries. Every printed clause is about
@@ -1851,7 +1851,7 @@ def i2428x1(c: Cast) -> None:
 
 
 @power("i2428p1", level=6, cls=ITEM, usage=AT_WILL, action=MINOR,
-       reach=Ranged(10), target=NO_TARGET, out_of_combat=True)
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET, out_of_combat=True)
 def i2428p1(c: Cast) -> None:
     """Throwing your voice. Nothing hears it mechanically."""
 
@@ -2142,7 +2142,7 @@ def i1802p1(c: Cast) -> None:
 
 
 @power("i2039p1", level=7, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=NO_TARGET, keywords=[Keyword.ILLUSION])
+       reach=Ranged(5), no_provoke=True, target=NO_TARGET, keywords=[Keyword.ILLUSION])
 def i2039p1(c: Cast) -> None:
     """Every printed clause has a verb: one hit point, the caster's own
     defences, no damage on a miss, and flanking. It never attacks, so no
@@ -2599,6 +2599,7 @@ _NOT_RIDERLESS = (
     usage=DAILY,
     action=STANDARD,
     reach=Ranged(5),
+    no_provoke=True,
     target=NO_TARGET,
 )
 def i1662p1(c: Cast) -> None:
@@ -3011,6 +3012,7 @@ def i3111p1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.VARIES],
 )

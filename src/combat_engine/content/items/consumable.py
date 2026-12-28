@@ -2162,7 +2162,7 @@ def _egg_rider(c: Cast, kinds: tuple[DamageType, ...], who: int) -> None:
 
 
 @power("i3569p1", level=8, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=AreaBurst(5, 10), target=NO_TARGET, keywords=[Keyword.ZONE])
+       reach=AreaBurst(5, 10), no_provoke=True, target=NO_TARGET, keywords=[Keyword.ZONE])
 def i3569p1(c: Cast) -> None:
     """Seven eggs on one card, asked of the decider the way `_element`
     asks for a damage type -- the choice *is* the variety.
@@ -2880,7 +2880,7 @@ def i3337p1(c: Cast) -> None:
 
 
 @power("i3588p1", level=10, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(10), target=YOU_OR_ONE_ALLY)
+       reach=Ranged(10), no_provoke=True, target=YOU_OR_ONE_ALLY)
 def i3588p1(c: Cast) -> None:
     """"Until the end of 1d4 of its turns" is counted, not clocked, and
     `When` has no turn count -- so the hold runs on the encounter and a

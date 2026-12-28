@@ -911,7 +911,7 @@ def _i1066_instinct(c: Cast, who: int) -> None:
 
 
 @power("i1066p1", level=3, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(10), target=NO_TARGET, keywords=[Keyword.SUMMONING],
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET, keywords=[Keyword.SUMMONING],
        summon=Summon(
            per_defence={"ac": 2, "fort": 2}, speed=0, modes={"fly": 6},
            # *"your highest ability +4 vs. AC; 1d8 + your highest ability
@@ -1052,7 +1052,7 @@ def i1217x1(c: Cast) -> None:
 
 
 @power("i1217p1", level=3, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_ALLY, keywords=[Keyword.HEALING])
+       reach=Ranged(5), no_provoke=True, target=ONE_ALLY, keywords=[Keyword.HEALING])
 def i1217p1(c: Cast) -> None:
     if c.may("spend a healing surge"):
         c.surge()
@@ -1384,7 +1384,7 @@ def i2026p1(c: Cast) -> None:
 
 
 @power("i2026p2", level=3, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_ALLY, keywords=[Keyword.HEALING])
+       reach=Ranged(5), no_provoke=True, target=ONE_ALLY, keywords=[Keyword.HEALING])
 def i2026p2(c: Cast) -> None:
     if c.may("spend a healing surge"):
         c.surge()
@@ -1480,7 +1480,7 @@ def i2858p1(c: Cast) -> None:
 
 
 @power("i2864p1", level=3, cls=ITEM, usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(10), target=ONE_CREATURE)
+       reach=Ranged(10), no_provoke=True, target=ONE_CREATURE)
 def i2864p1(c: Cast) -> None:
     """A mark, and one damage die rerolled against whoever carries it.
 
@@ -2141,7 +2141,7 @@ def i3336p1(c: Cast) -> None:
 
 
 @power("i3364p1", level=4, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=Target(side="other", count=1,
+       reach=Ranged(5), no_provoke=True, target=Target(side="other", count=1,
                                       max_size=Size.TINY),
        requires=_something_tiny, requires_text="a Tiny beast within 5 squares",
        keywords=[Keyword.POLYMORPH])
@@ -3957,7 +3957,7 @@ def i3400x1(c: Cast) -> None:
 
 
 @power("i3400p1", level=9, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_ALLY)
+       reach=Ranged(5), no_provoke=True, target=ONE_ALLY)
 def i3400p1(c: Cast) -> None:
     """The vulnerability and the resistance are exact, and the extra die
     is necrotic like the attacks it rides on."""

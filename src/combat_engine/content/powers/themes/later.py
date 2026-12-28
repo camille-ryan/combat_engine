@@ -1674,7 +1674,7 @@ def _holds_on(world: World, me: int, friend: int) -> bool:
 
 def _aided(ref: str, dc: int, purpose: str, fits: Callable[[World, int, int], bool],
            then: Callable[[Cast, int], Any]) -> None:
-    @_card(ref, ActionType.STANDARD, reach=Ranged(5), target=ONE_ALLY,
+    @_card(ref, ActionType.STANDARD, reach=Ranged(5), no_provoke=True, target=ONE_ALLY,
            requires=lambda world, me: any(
                fits(world, me, a) for a in query.allies(world, me)
                if a != me and query.distance_between(world, me, a) <= 5),

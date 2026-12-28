@@ -155,6 +155,7 @@ def p10191(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=AreaBurst(3, 5),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.ARCANE, Keyword.WEAPON],
     attack=Attack(INT, vs=AC),
