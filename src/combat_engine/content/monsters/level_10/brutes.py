@@ -355,36 +355,22 @@ def m3069a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=14),
+    attack=Attack(vs=AC, printed=14, charge_in=True),
     damage=Damage("2d8", 7),
     requires=_hands_empty,
     requires_text="the m3069 must not be grabbing a creature",
+    is_charge=True,
 )
 def m3069a1(c: Cast) -> None:
-    """A charge whose blow is this row's own line.
-
-    `c.charge_at` reaches the swing through `use`, and `use` refuses to
-    re-enter a row already in flight -- which a row that *is* the charge
-    always is. So the flag goes up by hand and comes back down after, since
-    it is what puts `charge` on the attack events and in the modifier
-    contexts every charge rider reads.
-
-    "When the grab ends, the target takes ongoing 5" is a clock no duration
+    """"When the grab ends, the target takes ongoing 5" is a clock no duration
     names, so the burn is hung on the hold's own ending: whatever lets go --
     a save, an escape, m3069a3, a death -- starts it.
     """
     victim = c.target
-    if victim is None:
+    if victim is None or not c.run_in(victim) or not c.strike(on=victim):
         return
-    c.charge = True
-    try:
-        c.run_at(victim)
-        if not c.strike(on=victim):
-            return
-        c.hit(on=victim)
-        hold = c.grab(on=victim)
-    finally:
-        c.charge = False
+    c.hit(on=victim)
+    hold = c.grab(on=victim)
     if hold is not None:
         hold.on_end.append(lambda: c.ongoing(5, on=victim))
 

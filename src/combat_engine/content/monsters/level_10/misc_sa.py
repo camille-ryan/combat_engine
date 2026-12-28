@@ -184,6 +184,7 @@ def m1456a1(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=14),
     damage=Damage("2d6", 3),
+    instead_of_basic="charge",
 )
 def m1458a0(c: Cast) -> None:
     """"Can be used as part of a charge" names an eligibility, not a

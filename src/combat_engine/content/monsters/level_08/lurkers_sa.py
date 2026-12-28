@@ -811,6 +811,7 @@ def m3460a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=11),
     damage=Damage("1d10", 5),
+    instead_of_basic="charge",
 )
 def m3460a1(c: Cast) -> None:
     """"Requires a garrote" is equipment, not tracked. "Escape DC 16" has
@@ -880,15 +881,14 @@ def _i_grabbed_the_dead(world: World, me: int, ev: Dropped) -> bool:
     action=FREE,
     reach=PERSONAL,
     target=NO_TARGET,
+    is_charge=True,
     trigger="a creature it has grabbed drops to 0 or fewer hit points",
     on=Trigger(
         Dropped, _i_grabbed_the_dead, "a creature it has grabbed drops to 0 or fewer hit points"
     ),
 )
 def m3460a3(c: Cast) -> None:
-    foe = next((f for f in c.enemies() if not c.adjacent(f)), None)
-    if foe is not None:
-        c.charge_at(foe)
+    c.charge_one()
 
 
 @power(

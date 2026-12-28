@@ -1326,7 +1326,7 @@ def m2067a0(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
-    charges=True,
+    instead_of_basic="charge",
     attack=Attack(vs=AC, printed=17),
     damage=Damage("3d8", 5, kind=LIMITED),
 )
@@ -1851,10 +1851,7 @@ def m2784a4(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    near = sorted(c.enemies(), key=lambda f: distance_between(c.world, mate, f))
-    foe = c.choose(near, f"{c.ref}: which enemy charges") if near else None
-    if foe is not None:
-        c.charge_at(foe, who=mate)
+    c.charge_one(mate)
 
 
 # ==========================================================================

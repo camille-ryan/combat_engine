@@ -55,6 +55,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import EnterSquare, Event
 from combat_engine.engine.query import adjacent, allies, enemies
+from combat_engine.engine.triggers import beside_or_charged, both
 from combat_engine.engine.types import DamageType, Relation
 from combat_engine.engine.zones import Zone
 
@@ -235,7 +236,7 @@ def p2636b(c: Cast) -> None:
     trigger="an enemy marked by you damages an ally with an attack that leaves you out",
     on=Trigger(
         DamageApplied,
-        _hurts_an_ally,
+        both(_hurts_an_ally, beside_or_charged("source")),
         "an enemy marked by you damages an ally with an attack that leaves you out",
     ),
 )
@@ -247,8 +248,6 @@ def p13037b(c: Cast) -> None:
     foe = getattr(c.trigger, "source", None)
     if foe is None:
         return
-    if not c.adjacent(foe):
-        c.run_at(foe)
     landed: list[int] = []
 
     def seen(ev: Hit) -> None:
@@ -257,7 +256,10 @@ def p13037b(c: Cast) -> None:
 
     watcher = c.world.bus.on(Hit, seen, owner=c.me)
     try:
-        c.basic(on=foe)
+        if c.adjacent(foe):
+            c.basic(on=foe)
+        else:
+            c.charge_at(foe)
     finally:
         c.world.bus.off(watcher)
     if landed:

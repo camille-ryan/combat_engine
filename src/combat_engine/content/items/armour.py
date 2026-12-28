@@ -2372,25 +2372,20 @@ def i2046p1(c: Cast) -> None:
 
 
 @power("i2088p1", level=4, cls=ITEM, usage=AT_WILL, action=STANDARD,
-       reach=Melee(1), target=ONE_CREATURE, charges=True)
+       reach=Melee(1), target=ONE_CREATURE, is_charge=True)
 def i2088p1(c: Cast) -> None:
     """The jump covers the ground and the swing still carries the charge.
 
-    No single verb replaces a charge's run, and none is needed: the jump
-    goes first, aimed at the target, and `c.run_at` then walks nothing at
-    all -- it looks for a path *to a square beside the victim* and finds
-    none to take once the jumper is already standing there. So
-    `c.charge_at` still stamps `charge=True` onto the attack, which is
-    what every charge rider reads.
+    `ran=True`: the jump is the run. One that falls short makes no attack.
 
-    `//10` is the running start, the same divisor `monk`'s own jump row
-    uses, and the distance is not capped by speed because `c.jump` pays
+    A running start divides the check by 5 and not 10
+    (`query.has_running_start`), and the distance is not capped by speed because `c.jump` pays
     for the move itself rather than drawing on the turn."""
     foe = c.target
     if foe is None:
         return
-    c.jump(c.check("athletics").total // 10, toward=foe)
-    c.charge_at(foe)
+    c.jump(c.check("athletics").total // 5, toward=foe)
+    c.charge_at(foe, ran=True)
 
 
 def _my_at_will_attacks(c: Cast) -> list[str]:

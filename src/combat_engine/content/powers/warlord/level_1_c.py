@@ -341,11 +341,13 @@ def p11720(c: Cast) -> None:
 
 def _send_in(c: Cast, friend: int, barred: set[int | None]) -> None:
     foes = sorted(f for f in c.enemies() if f not in barred)
-    what = c.choose(["charge", "swing", "run"], "what that ally does") if foes else "run"
+    able = [f for f in c.chargeable(friend) if f in foes]
+    ways = [*(["charge"] if able else []), *(["swing"] if foes else []), "run"]
+    what = c.choose(ways, "what that ally does")
     if what == "run":
         c.move(c.speed_of(friend), who=friend)
         return
-    victim = c.choose(foes, "who that ally goes for")
+    victim = c.choose(able if what == "charge" else foes, "who that ally goes for")
     if victim is None:
         return
     barred.add(victim)

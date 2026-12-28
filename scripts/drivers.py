@@ -12852,13 +12852,20 @@ def the_board_runs_a_charge(out: Result) -> None:
     """
     import audit
     from combat_engine.engine import Cast
+    from combat_engine.engine.components import Position
     from combat_engine.engine.query import enemies as foes_of
 
     world, caster, _ = _board("p14145", 1)
     victim = sorted(foes_of(world, caster))[0]
+    hand = Cast(world=world, me=caster, ref="audit:charge")
+    beside = world.need(caster, Position).square
     mark = len(world.bus.log)
-    out.that(Cast(world=world, me=caster, ref="audit:charge").charge_at(victim),
-             "charge_at resolves from where the board leaves the caster")
+    out.that(not hand.charge_at(victim)
+             and world.need(caster, Position).square == beside
+             and not [e for e in world.bus.log[mark:] if e.kind == "MoveStart"],
+             "beside its foe there is no charge, and nobody moves. #2389")
+    out.that(audit._room_to_charge(world, caster, victim) and hand.charge_at(victim),
+             "given room, charge_at runs and swings")
     charged = [
         e for e in world.bus.log[mark:]
         if e.kind in ("AttackDeclared", "Hit", "Miss")
@@ -12981,10 +12988,7 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
 
     `c.no_walk` bars the charge inside `movement.walk` -- "a charge is a
     walk for this", `#301` -- so a row could be written with it. But it
-    **roots** the creature, which those cards do not say, and it does not
-    take the option off the menu either: `actions._charges` never
-    consulted `can_walk`, so a rooted creature is offered charges the
-    walk then refuses.
+    **roots** the creature, which those cards do not say.
 
     Both halves are asserted, because the first alone would pass for a
     verb that simply barred everything. #1345.
@@ -13040,10 +13044,8 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
     rooted = menu(world, foe)
     out.that(rooted[1] == 0,
              "c.no_walk takes the moves instead, which is its own job")
-    out.that(rooted[0] == was[0],
-             "and leaves the charges ON the menu, which is why it is not a"
-             " substitute: the option is offered and the walk inside it"
-             " then refuses",
+    out.that(was[0] > 0 and rooted[0] == 0,
+             "and the charges with them: what cannot walk cannot run at anybody. #2389",
              f"charges {was[0]}->{rooted[0]}")
 
     # -- barred from the blow, and not from the run. #2370 ----------------
@@ -73345,6 +73347,8 @@ def a_card_that_stands_in_for_a_basic_attack_says_so(out: Result) -> None:
     stead = re.compile(
         r"(?:(?P<build>cf:[\w-]+|p\d+) ?: )?(?P<when>[^.:]*)can use th(?:is|e) (?:power|attack)"
         r"(?: unaugmented)? in place of (?:a|the) (?:melee )?basic attack(?P<then>[^.]*)", re.I)
+    as_part = re.compile(r"can (?:be used|use this (?:power|attack)) as (?:a )?part of a charge",
+                         re.I)
     #: The attack is the second half of its card, which is filed under the first.
     halves = {"p10842", "p16525", "p16530", "p16535"}
     legs = {"cf:fighter-weaponmaster-f3s2": "brawling", "cf:ranger-f0s2": "hunter",
@@ -73355,11 +73359,12 @@ def a_card_that_stands_in_for_a_basic_attack_says_so(out: Result) -> None:
         for ref, spec in book.execute(f"SELECT ref, spec FROM {table}"):
             text = " ".join((spec or "").split())
             row = ref + "b" if ref in halves else ref
-            if "basic attack" not in text or dsl.get(row) is None:
+            part = as_part.search(text) is not None
+            if not (part or "basic attack" in text) or dsl.get(row) is None:
                 continue
             found = as_one.search(text)
             half = (found["kind"] or found["too"]).lower() if found else ""
-            windows, ours = set(), set()
+            windows, ours = {"charge"} if part else set(), set()
             for m in stead.finditer(text):
                 # The swing its aegis gives is named by that row's own ref.
                 around = re.sub(r"us(?:e|es|ing) (?:your|her|his|its) [pm]\w+", "aegis",
@@ -73464,6 +73469,259 @@ def a_card_that_stands_in_for_a_basic_attack_says_so(out: Result) -> None:
         out.that((ref in basic_options(world, me, "opportunity")) == (half != "ranged")
                  and (ref in basic_options(world, me, "ranged")) == (half == "ranged"),
                  "and is offered in its own windows alone")
+
+
+def a_card_that_charges_keeps_the_rules_of_a_charge(out: Result) -> None:
+    """"You charge" on a card is the same charge as the one on the menu. #2389, #2412.
+
+    The book: move at least 2 squares, every one closer, and end where the blow reaches.
+    So the row is offered at a foe with room before it and not at one it stands beside;
+    it runs, and what it swings is a charge attack.
+    """
+    import re
+    import sqlite3
+
+    from combat_engine.content import loader
+    from combat_engine.content.monsters.level_02.skirmishers_sa import _can_charge_somebody
+    from combat_engine.db import GAME
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Rng,
+        World,
+        actions,
+        dsl,
+    )
+    from combat_engine.engine.charge import chargeable
+    from combat_engine.engine.components import (
+        Budget,
+        Conditions,
+        Health,
+        Position,
+        Powers,
+    )
+    from combat_engine.engine.events import (
+        AttackDeclared,
+        AttackRolled,
+        OpportunityWindow,
+        PowerUsed,
+    )
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import creatures, enemies
+    from combat_engine.engine.resolve import _mods
+    from combat_engine.engine.types import Condition, DamageType, Defense, Size, Team
+
+    # -- the cards ----------------------------------------------------------
+    says = re.compile(
+        r"(?<!re)\bcharges?[^.;]{0,60} and (?:can )?(?:makes?|uses?) "
+        r"(?:the following attack|this power)"
+        r"|(?<!when )\bthe \w+ makes a charge attack[;,.]"
+        r"|must charge (?:and|the primary target and) use this", re.I)
+    book = sqlite3.connect(GAME)
+    cards = {ref for table in ("power", "monster_power")
+             for ref, spec in book.execute(f"SELECT ref, spec FROM {table}")
+             if spec and says.search(" ".join(spec.split())) and dsl.get(ref) is not None
+             and "You summon" not in spec}
+    loose = sorted(r for r in cards if not must(dsl.get(r), r).is_charge
+                   and must(dsl.get(r), r).requires is not _can_charge_somebody
+                   and must(dsl.get(r), r).on is None)
+    out.that(len(cards) >= 40, "THE CONTROL: the words are found on the cards", str(len(cards)))
+    out.that(not loose, "**every row whose card is a charge is declared one**", str(loose))
+
+    # -- each of them, played -----------------------------------------------
+    def stood(ref: str, far: int) -> tuple[World, int, int] | None:
+        """One foe `far` squares down a clear line, and the others out of the way."""
+        world, me, _ = _board(ref, 1, pose=True)
+        here = world.need(me, Position)
+        foes = sorted(enemies(world, me))
+        wide = max(x for x, _ in here.squares) - min(x for x, _ in here.squares)
+        y = world.grid.height // 2
+        for i, other in enumerate(
+                f for f in creatures(world) if f not in (me, foes[0])):
+            place(world, other, (1 + 2 * (i % 9), 0 if i < 9 else world.grid.height - 1))
+        place(world, me, (2, y))
+        place(world, foes[0], (2 + wide + far, y))
+        world.turn = me
+        budget = world.get(me, Budget)
+        if budget is not None:
+            budget.refresh()
+        for eid in (me, foes[0]):
+            hp = world.need(eid, Health)
+            hp.max_hp = 500
+            hp.hp = 200 if eid == me and ref == "m3104a1" else 500
+        return world, me, foes[0]
+
+    def offered(world: World, me: int, ref: str) -> list[Any]:
+        return [a for a in actions.legal(world, must(world.encounter, "a fight"), me)
+                if a.ref == ref and a.kind == "power"]
+
+    mine = sorted(r for r, p in dsl.REGISTRY.items()
+                  if p.is_charge and p.on is None and not p.unfinished and not p.defect)
+    near, never, still, plain, played = [], [], [], [], 0
+    for ref in mine:
+        world, me, foe = must(stood(ref, 1), ref)
+        others = [f for f in chargeable(world, me) if f != foe]
+        seen = offered(world, me, ref)
+        if any(foe in a.targets or not (a.targets or others) for a in seen):
+            near.append(ref)
+        world, me, foe = must(stood(ref, 5), ref)
+        menu = [a for a in offered(world, me, ref) if not a.targets or a.targets == (foe,)]
+        if not menu:
+            never.append(ref)
+            continue
+        played += 1
+        home, mark = world.need(me, Position).square, len(world.bus.log)
+        actions.perform(world, must(world.encounter, "a fight"), me, menu[0])
+        blows = [e for e in world.bus.log[mark:]
+                 if isinstance(e, AttackDeclared) and e.attacker == me]
+        if distance(home, world.need(me, Position).square) < 2:
+            still.append(ref)
+        # A jump in place of the run can fall short, and then there is no attack.
+        if (blows or ref != "i2088p1") and not (blows and getattr(blows[0], "charge", False)):
+            plain.append(ref)
+    out.that(not near, "**none is offered at a foe it stands beside**", str(near))
+    out.that(played >= 35, "THE CONTROL: they are offered from five squares off",
+             f"{played} played; not offered: {never}")
+    out.that(not still, "**each runs before it strikes**", str(still))
+    out.that(not plain, "**and strikes with a charge attack**", str(plain))
+
+    # -- the +1 for charging ------------------------------------------------
+    # m350a1 prints one more than its creature's basic attack, m1515a1 the same.
+    for ref, more in (("m350a1", 0), ("m1515a1", 1)):
+        world, me, foe = must(stood(ref, 5), ref)
+        line = must(must(dsl.get(ref), ref).attack_of(0), "an attack line")
+        ctx = {"charge": True}
+        mark = len(world.bus.log)
+        actions.perform(world, must(world.encounter, "a fight"), me, next(
+            a for a in offered(world, me, ref) if a.targets == (foe,)))
+        rolled = next(e for e in world.bus.log[mark:]
+                      if isinstance(e, AttackRolled) and e.attacker == me)
+        extra = _mods(world, me, "attack", ctx) + 2 * rolled.advantage
+        got = rolled.bonus - line.bonus_for(world, me, ref) - extra
+        out.that(got == more, f"**{ref} rolls its printed bonus and {more} for charging**",
+                 str(got))
+
+    # -- a charge a body makes ----------------------------------------------
+    def tried(far: int, spoil: str = "", **how: Any) -> tuple[bool, int, int]:
+        world, me, foe = must(stood("m145a0", far), "a board")
+        conds = world.get(me, Conditions) or world.add(me, Conditions())
+        if spoil == "wall":
+            fx, fy = world.need(foe, Position).square
+            for dy in range(-world.grid.height, world.grid.height):
+                world.grid.blocking.add((fx - 2, fy + dy))
+        elif spoil:
+            conds.counts[Condition(spoil)] = 1
+        mark, home = len(world.bus.log), world.need(me, Position).square
+        said = Cast(world=world, me=me, ref="drivers:charges").charge_at(foe, **how)
+        blows = [e for e in world.bus.log[mark:] if isinstance(e, AttackDeclared)
+                 and e.attacker == me and getattr(e, "charge", False)]
+        return bool(said), distance(home, world.need(me, Position).square), len(blows)
+
+    fair = tried(5)
+    out.that(fair[0] and fair[1] >= 2 and fair[2] == 1,
+             "THE CONTROL: with room it runs and swings once", str(fair))
+    for far, why in ((1, "already beside"), (2, "one square short"), (18, "too far")):
+        got = tried(far)
+        out.that(got == (False, 0, 0), f"**{why}: nobody moves and nobody swings**", str(got))
+    for spoil in ("wall", "prone", "stunned"):
+        got = tried(5, spoil)
+        out.that(got == (False, 0, 0), f"**{spoil}: there is no charge**", str(got))
+    got = tried(5, "stunned", ignoring=Condition.STUNNED)
+    out.that(got[0] and got[2] == 1, "a card that says 'even if stunned' still charges", str(got))
+    got = tried(1, ran=True)
+    out.that(got[1:] == (0, 1), "and one whose run was made some other way only swings", str(got))
+
+    # -- p4809 hands one to somebody -----------------------------------------
+    for far, want in ((1, False), (5, True)):
+        world, me, foe = must(stood("p4809", far), "p4809")
+        for i, other in enumerate(f for f in sorted(enemies(world, me)) if f != foe):
+            place(world, other, (world.grid.width - 1, i))
+        out.that(dsl.usable(world, me, must(dsl.get("p4809"), "p4809"))[0] is want,
+                 f"p4809 is {'offered with' if want else 'not offered without'} room to charge")
+
+    # -- a big body charges every way ---------------------------------------
+    for size in (Size.MEDIUM, Size.LARGE, Size.HUGE):
+        n, lost, short = size.squares, [], []
+        for dx, dy in ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)):
+            for gap in (1, 4):
+                world, me, foe = must(stood("m145a0", 5), "a board")
+                for i, other in enumerate(f for f in creatures(world) if f not in (me, foe)):
+                    place(world, other, (world.grid.width - 1, i))
+                world.grid.blocking.clear()
+                world.grid.difficult.clear()
+                world.need(me, Position).size = size
+                place(world, me, (8, 7))
+                place(world, foe, (8 + (dx > 0) * (n - 1) + dx * gap,
+                                   7 + (dy > 0) * (n - 1) + dy * gap))
+                can = foe in chargeable(world, me, [foe], ["m145a0"])
+                if gap == 4 and not can:
+                    lost.append((dx, dy))
+                if gap == 1 and can:
+                    short.append((dx, dy))
+        out.that(not lost, f"**{size.name}: a foe 4 squares off can be charged from every side** "
+                 "(#2426)", str(lost))
+        out.that(not short, f"**{size.name}: and one beside it from none**", str(short))
+
+    # -- a charge that answers something, which the audit board can't pose ----
+    def answers(ref: str, mate: str, deed: Callable[[World, int, int, int], object]) -> bool:
+        """Does `ref`'s user (or its mate, for a mate's charge) run and swing after the deed?"""
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        me = loader.spawn(world, ref[:ref.index("a", 1)], (3, 7), team=Team.ENEMY)
+        pal = loader.spawn(world, mate, (3, 8), team=Team.ENEMY)
+        foe = loader.spawn(world, "m1007", (9, 7), team=Team.PC)
+        for eid in (me, pal, foe):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 300
+        Encounter(world).start()
+        world.rng.loaded = 20
+        mark = len(world.bus.log)
+        deed(world, me, pal, foe)
+        after = [e for e in world.bus.log[mark:] if isinstance(e, AttackDeclared)
+                 and getattr(e, "charge", False) and e.target == foe]
+        used = any(isinstance(e, PowerUsed) and e.power == ref for e in world.bus.log[mark:])
+        return used and after[-1:] != [] and after[-1].attacker == (
+            pal if ref in ("m1009a2", "m1011a3") else me)
+
+    def by(world: World, who: int) -> Cast:
+        world.turn = who
+        return Cast(world=world, me=who, ref="mba")
+
+    for ref, mate, deed in (
+        ("m1009a2", "m1009", lambda w, me, pal, foe: by(w, me).charge_at(foe)),
+        ("m1011a3", "m1011", lambda w, me, pal, foe: by(w, me).charge_at(foe)),
+        ("m2780a2", "m1007", lambda w, me, pal, foe: by(w, foe).flat(600, on=me)),
+        ("m6525a1", "m1007", lambda w, me, pal, foe: by(w, foe).flat(160, on=pal)),
+        ("m3786a1", "m3787", lambda w, me, pal, foe: by(w, foe).attack(20, Defense.AC, on=pal)),
+        ("m5322a4", "m1007", lambda w, me, pal, foe: by(w, foe).flat(
+            10, dtype=DamageType.PSYCHIC, on=me)),
+    ):
+        out.that(answers(ref, mate, deed), f"**{ref} runs and strikes when its trigger comes**")
+        out.that(not answers(ref, mate, lambda w, me, pal, foe: None),
+                 f"and not before ({ref})")
+
+    # -- openings on the way in ---------------------------------------------
+    def drawn(ref: str, hurt: bool) -> list[bool]:
+        """The openings a charge ending in `ref` gives a foe it runs past: refused or not."""
+        world, me, foe = must(stood(ref, 5), ref)
+        known = world.need(me, Powers)
+        if ref not in known.known:
+            known.known.append(ref)
+        hp = world.need(me, Health)
+        hp.hp = hp.max_hp // 3 if hurt else hp.max_hp
+        x, y = world.need(me, Position).square
+        place(world, sorted(enemies(world, me))[1], (x + 1, y + 1))
+        mark = len(world.bus.log)
+        Cast(world=world, me=me, ref="drivers:charges").charge_at(foe, ref)
+        return [e.cancelled for e in world.bus.log[mark:]
+                if isinstance(e, OpportunityWindow) and e.provoker == me]
+
+    well, bloody = drawn("m3547a1", False), drawn("m3547a1", True)
+    out.that(bool(well) and not any(well) and all(bloody),
+             "**m3547a1 gives openings on a charge until it is bloodied, and then none**",
+             f"{well} {bloody}")
 
 
 def a_charge_offers_what_its_cards_allow(out: Result) -> None:
@@ -73591,7 +73849,10 @@ def a_charge_offers_what_its_cards_allow(out: Result) -> None:
                 flat.append(plus)
             return real(self, dice, plus, *a, **how)
 
-        with patch.object(Cast, "damage", spy):
+        # The one who swings back may mark by hitting, and a marked hero's own roll is
+        # 2 worse against anybody else. So nobody swinging back is let mark.
+        with patch.object(Cast, "damage", spy), patch.object(
+                Cast, "mark", lambda self, *a, **how: None):
             log = run(world, me, foe, swing)
         rolls = [e for e in log if isinstance(e, AttackRolled)]
         mine = next((e for e in rolls if e.power == swing and e.attacker == me), None)
@@ -162705,6 +162966,7 @@ def the_player_picks_whom(out: Result) -> None:
     )
     from combat_engine.engine.dsl import use
     from combat_engine.engine.events import AttackDeclared, DamageApplied
+    from combat_engine.engine.movement import place
     from combat_engine.engine.types import Team
     from combat_engine.policy import install
     from combat_engine.policy.doctrine import DoctrinePolicy
@@ -162782,7 +163044,7 @@ def the_player_picks_whom(out: Result) -> None:
         hp[eid].hp = hp[eid].max_hp
     out.that(c.whom(pals, "who", to="heal", optional=True) is None,
              "no healing surge is spent on friends who miss nothing")
-    w.need(foes[1], Position).square = (9, 7)
+    place(w, foes[1], (9, 7))
     out.that(foes[1] in c.chargeable() and foes[2] not in c.chargeable(),
              "one beside you can't be charged, and one a run away can")
 
@@ -200805,7 +201067,7 @@ def a_move_can_be_stopped(out: Result) -> None:
 
     from combat_engine.content import dummy
     from combat_engine.engine import movement
-    from combat_engine.engine.actions import Action, _charge_arrived, legal, perform
+    from combat_engine.engine.actions import _charge_arrived, legal, perform
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Movement, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -200824,7 +201086,7 @@ def a_move_can_be_stopped(out: Result) -> None:
     from combat_engine.engine.query import is_
     from combat_engine.engine.rng import Rng
     from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import ActionType, Condition, Forced, Relation, Team
+    from combat_engine.engine.types import Condition, Forced, Relation, Team
 
     C = Condition
 
@@ -201164,9 +201426,8 @@ def a_move_can_be_stopped(out: Result) -> None:
     long = next(r for r, row in sorted(REGISTRY.items()) if row.attack and row.reach
                 and row.reach.kind == "melee" and row.reach_of(0).size == 2)
     movement.walk(w, me, east[:3])
-    out.that(_charge_arrived(w, me, Action(
-        kind="charge", cost=ActionType.STANDARD, ref=long, targets=(far,),
-        dest=(7, 5), path=()), (4, 5)), "a reach of 2 has arrived 2 squares away")
+    out.that(_charge_arrived(w, me, long, (far,), (4, 5)),
+             "a reach of 2 has arrived 2 squares away")
 
 
 def nobody_goes_missing(out: Result) -> None:
@@ -208922,6 +209183,10 @@ DRIVERS = {
     "swings_on_a_charge": (
         a_charge_offers_what_its_cards_allow,
         "every card usable in place of a basic attack on a charge is offered on one (#2382)",
+    ),
+    "charges_by_the_card": (
+        a_card_that_charges_keeps_the_rules_of_a_charge,
+        "a card that says 'charge' makes the menu's own charge (#2389, #2412)",
     ),
     "stands_in_on_the_page": (
         a_card_that_stands_in_for_a_basic_attack_says_so,

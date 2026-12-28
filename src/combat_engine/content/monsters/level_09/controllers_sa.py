@@ -237,7 +237,7 @@ def _charm_charge(c: Cast) -> None:
     c.hit()
     if victim is None:
         return
-    pool = [a for a in allies(c.world, victim) if a != victim]
+    pool = [a for a in allies(c.world, victim) if a != victim and c.can_charge(a, victim)]
     if not pool:
         return
     foe = c.choose(pool, f"{c.ref}: who does it charge") or pool[0]

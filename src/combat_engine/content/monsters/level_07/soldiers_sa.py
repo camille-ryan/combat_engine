@@ -2258,7 +2258,7 @@ def m5733a0(c: Cast) -> None:
 
 @power(
     "m5733a1", level=7, usage=Usage.RECHARGE, recharge=0, action=STANDARD,
-    reach=PERSONAL, target=NO_TARGET,
+    reach=PERSONAL, target=NO_TARGET, is_charge=True,
     recharge_when=Trigger(Bloodied, about_me,
         "when first bloodied"),
 )
@@ -2266,16 +2266,14 @@ def m5733a1(c: Cast) -> None:
     if c.first:
         _recharge_when_bloodied(c)
     chosen: set[int] = set()
-    victim = next(iter(sorted(c.enemies())), None)
+    victim = c.charge_one()
     if victim is not None:
         chosen.add(victim)
-        c.charge_at(victim)
     near = [a for a in c.allies() if a != c.me and distance_between(c.world, c.me, a) <= 5]
     for mate in near[:2]:
-        other = next((f for f in c.enemies() if f not in chosen), None)
+        other = c.charge_one(mate, among=[f for f in c.enemies() if f not in chosen])
         if other is not None:
             chosen.add(other)
-            c.charge_at(other, who=mate)
 
 
 def _me_or_near_ally_held(world: World, me: int, ev: EffectApplied) -> bool:

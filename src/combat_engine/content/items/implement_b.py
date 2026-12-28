@@ -1574,7 +1574,7 @@ def i1515x1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def i1515p1(c: Cast) -> None:
     """`c.borrowed_rows` is the list a row that swaps out the basic attack

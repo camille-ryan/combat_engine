@@ -642,6 +642,8 @@ def p12846(c: Cast) -> None:
             for a in allies(c.world, me)
         ):
             return
+        if not (adjacent(c.world, me, victim) or c.can_charge(victim)):
+            return
         if not c.may("answer the approach", who=me):
             return
         if adjacent(c.world, me, victim):

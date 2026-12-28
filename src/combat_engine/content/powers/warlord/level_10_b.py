@@ -472,7 +472,8 @@ def p4575(c: Cast) -> None:
         on=me,
         label=f"{c.ref} shield",
     )
-    helpers = [a for a in c.within(5, of=attacker, side="ally") if a != me]
+    helpers = [a for a in c.within(5, of=attacker, side="ally")
+               if a != me and c.can_charge(attacker, a)]
     friend = c.choose(sorted(helpers), "who answers the shot", optional=True)
     if friend is not None and c.may("charge the archer", who=friend):
         c.charge_at(attacker, who=friend)

@@ -6024,7 +6024,8 @@ class Cast:
             elsewhere = roller(self.world, self.me, line.by)
             from_ = elsewhere if elsewhere != self.me else None
         return self.attack(
-            line.bonus_for(self.world, self.me, self.ref, self.branch) + plus,
+            line.bonus_for(self.world, self.me, self.ref, self.branch) + plus
+            - (self.charge and line.charge_in),
             line.vs,
             on=on,
             advantage=advantage,
@@ -9074,6 +9075,7 @@ class Cast:
         who: int | None = None,
         spend: bool = True,
         again: bool = False,
+        charge: bool = False,
     ) -> bool:
         """"You can use your p1449 racial power as a free action."
 
@@ -9173,6 +9175,7 @@ class Cast:
                 spend=spend and not lent,
                 trigger=self.trigger,
                 reentrant=again,
+                charge=charge,
                 # The same `lent` the spend above turns on. A borrowed row
                 # answers to the lender, so the borrower's *build* does not
                 # license it -- see `dsl.usable`. #1054.
@@ -16606,90 +16609,111 @@ class Cast:
             walk(self.world, runner, list(best[2]), kind=kind)
         return adjacent(self.world, runner, victim)
 
-    def chargeable(self, who: int | None = None) -> list[int]:
-        """The foes that creature could run at now, for `c.charge_at`. #2340."""
-        from .query import enemies, squares
-        from .query import speed as _speed
+    def chargeable(self, who: int | None = None, *,
+                   ignoring: Condition | None = None) -> list[int]:
+        """The foes that creature could charge now, for `c.whom`. #2340, #2389."""
+        from .charge import chargeable, despite
 
         runner = self.me if who is None else who
-        here = spread(squares(self.world, runner), 1)
-        there = set(self.world.reachable_paths(
-            runner, _speed(self.world, runner, {"charge": True})))
-        return [foe for foe in enemies(self.world, runner)
-                if (at := squares(self.world, foe)) and not at & here
-                and there & spread(at, 1)]
+        with despite(self.world, runner, ignoring):
+            return chargeable(self.world, runner)
+
+    def can_charge(self, victim: int, who: int | None = None) -> bool:
+        """Could that creature charge this one, who may be a friend of its own? #2389."""
+        from .charge import chargeable
+
+        return bool(chargeable(self.world, self.me if who is None else who, [victim]))
+
+    def charge_one(self, who: int | None = None, *, among: Iterable[int] | None = None,
+                   ref: str = "", optional: bool = False,
+                   ignoring: Condition | None = None) -> int | None:
+        """"You charge an enemy", "one ally can charge": pick one who can be charged, and
+        go. Who was charged, or None. The one who runs is the one who picks. #2389.
+
+        `among` narrows it, "an enemy other than the target". `optional` for a free one a
+        player may turn down.
+        """
+        runner = self.me if who is None else who
+        able = self.chargeable(runner, ignoring=ignoring)
+        if among is not None:
+            allowed = set(among)
+            able = [f for f in able if f in allowed]
+        foe = self.whom(able, "who to charge", to="swing", by=runner, who=runner,
+                        optional=optional)
+        if foe is None:
+            return None
+        self.charge_at(foe, ref, who=runner, ignoring=ignoring)
+        return foe
+
+    def run_in(self, victim: int, ref: str = "") -> bool:
+        """The run of your own charge, for a row that is itself the blow. #2389.
+
+        "Shift 1 square and then charge, using this power in place of the charge's melee
+        basic attack". Whatever the row strikes afterwards is a charge attack. False, and
+        nobody moves, when there is no charge to make.
+        """
+        from .charge import charging, go, runs
+
+        if self.charge:   # a charge brought it here with this row as its blow
+            return True
+        found = runs(self.world, self.me, [victim], [ref or self.ref])
+        if not found:
+            return False
+        with charging(self.world, self.me, found[0].ref):
+            if not go(self.world, self.me, found[0]):
+                return False
+        self.charge = True
+        return True
 
     def charge_at(self, victim: int, ref: str = "", *, who: int | None = None,
-                  ignoring: Condition | None = None) -> bool:
-        """Run at somebody and swing, with the swing marked as a charge.
+                  ignoring: Condition | None = None, ran: bool = False) -> bool:
+        """Charge somebody: the run, and the swing, marked as a charge.
 
-        `actions.perform` builds a charge out of a walk plus
-        `use(..., charge=True)`, and a row whose printed Effect *is* the
-        charge is doing the same thing from inside a body. The flag is not
-        decoration: it is what puts `charge` on the attack events and in
-        both modifier contexts, which is what every charge rider reads.
+        By the same rules as the menu's own, off the same function. **Nothing happens
+        when there is no charge to make**: already beside it, no straight way, too far.
+        So offer `c.chargeable(who)`, or ask `c.can_charge`. #2389.
 
-        Three content files had grown their own copy of this.
+        `who` charges instead of the caster, and picks its own blow; `ref` is the blow
+        when the card names it. The flag is what every charge rider reads.
 
-        **`ignoring` is one condition the can-act gate looks past**, for
-        the printed line that says so -- `p14468`: *"the target can either
-        make a basic attack or charge an enemy as a free action, **even if
-        the target is dominated or stunned**"*. `query.can_act` has taken
-        that argument all along and no row could pass it, which is the
-        narrower gap that row's marker named: *"the gate is reachable and
-        the door is not"*. Threaded through `dsl.use` to `dsl.usable`.
+        `ignoring` is one condition the runner looks past, for "even if the target is
+        stunned". `ran=True` is for a card that puts something else in place of the run,
+        a jump say: it swings if it is in reach.
         """
-        from .components import Movement, Powers
-        from .dsl import basic_options, get, use
+        from .charge import blow, charging, despite, go, runs, swings
 
-        # `who` charges instead of the caster -- "three of its allies can
-        # charge one creature of its choice". `c.grant_attack` hands over
-        # the swing without the move or the flag, which is the half of that
-        # line that matters.
+        # `c.landed` is about the swing below, or nothing.
         self._lent = AttackResult()
         runner = who if who is not None else self.me
-        # **The second door a charge comes through**, so it sets the same
-        # flag `actions.execute` does: `query.charging` has to be true for
-        # the run and the swing alike whichever way the charge started, or a
-        # row reading it works in play and not from inside a body. #732.
-        #
-        # **And the same `kind` on the movement, which it did not set.**
-        # `actions.execute` walks with `kind="charge"` and this walked with
-        # the default, so `MoveStart.kind_` came out `"walk"` -- and
-        # `p16379`'s predicate is exactly `ev.kind_ == "charge"`, with a
-        # docstring saying "`actions` passes `kind="charge"` for a charge's
-        # run, so 'you charge' is askable here". It was askable through one
-        # door of two. The note above claims this method sets "the same
-        # flag"; it set one of the two things and this is the other.
-        mover = self.world.get(runner, Movement)
-        was_charging = mover.charging if mover is not None else False
-        if mover is not None:
-            mover.charging = True
-        try:
-            if not self.run_at(victim, who=runner, kind="charge"):
+        with despite(self.world, runner, ignoring):
+            blows = [ref] if ref else swings(self.world, runner)
+            found = [] if ran else runs(self.world, runner, [victim], blows)
+            if ran:
+                able = [b for b in blows if self._reaches(runner, b, victim)]
+            else:
+                able = list(dict.fromkeys(r.ref for r in found))
+            if not able:
+                self.note(f"{self.ref}: no charge to make there")
                 return False
-            if not ref:
-                known = self.world.get(runner, Powers)
-                ref = (known.basic if known else "") or "mba"
-                # "You can use this in place of a melee basic attack when
-                # charging." Asked of the runner, not the caster: a row that
-                # sends somebody else charging is their choice to make.
-                offered = basic_options(self.world, runner, "charge", ref)
-                if len(offered) > 1:
-                    ref = self.world.decide(
-                        runner, "choose", offered, "which attack to make"
-                    )
-            with self._noting(runner, ref, victim):
-                row = get(ref)
-                burst = row is not None and row.reach_of(0).kind.startswith("close")
-                return use(
-                    self.world, runner, ref, targets=None if burst else [victim],
-                    spend=False, charge=True, granted_by=self.me, granted_via=self.ref,
-                    ignoring=ignoring,
-                )
-        finally:
-            if mover is not None:
-                mover.charging = was_charging
+            # The runner's choice, not the caster's: it is their blow.
+            pick = able[0] if len(able) == 1 else self.world.decide(
+                runner, "choose", able, "which attack to make")
+            with charging(self.world, runner, pick):
+                # The plain way, before one through a body.
+                if not ran and not go(
+                        self.world, runner, [r for r in found if r.ref == pick][-1]):
+                    return False
+                with self._noting(runner, pick, victim):
+                    return blow(self.world, runner, pick, [victim], spend=False,
+                                granted_by=self.me, granted_via=self.ref, ignoring=ignoring)
+
+    def _reaches(self, runner: int, ref: str, victim: int) -> bool:
+        from .dsl import get
+        from .query import distance_between
+
+        row = get(ref)
+        far = row.reach_of(0).size if row is not None and row.reach else 1
+        return distance_between(self.world, runner, victim) <= max(1, far)
 
     def overrun(self, to: Square | None = None) -> list[int]:
         """Trample: walk through whoever is in the way, and say who that was.

@@ -29,7 +29,7 @@ sweeps:
 
 Helpers are imported from `level_07/brutes.py` and the levels below it
 rather than written twice: `_is_bloodied`, `_crit_line`, `_crowded`,
-`_aura`, `_bites`, `_run_at` and `DEFENCES` from this level's first wave;
+`_aura`, `_bites` and `DEFENCES` from this level's first wave;
 `_recharge_on` and `_mobbed_by` from the level-6 wave; `_squeezes_freely`,
 `_secondary`, `_crit_drops_it`, `_saves_off_prone` and
 `_recharge_when_bloodied` from further down, each already built for the
@@ -56,7 +56,6 @@ from combat_engine.content.monsters.level_07.brutes import (
     _aura,
     _crit_line,
     _is_bloodied,
-    _run_at,
 )
 from combat_engine.engine import (
     AC,
@@ -727,26 +726,21 @@ def _arm_m3457a1_recharge(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=11),
+    attack=Attack(vs=AC, printed=11, charge_in=True),
     damage=Damage("2d8", 9, kind=LIMITED),
-    charges=True,
+    is_charge=True,
 )
 def m3457a1(c: Cast) -> None:
     """The printed Effect is the charge itself, so the flag goes up by
-    hand and `_run_at` walks."""
+    hand and `c.run_in` walks."""
     _arm_m3457a1_recharge(c)
     victim = c.target
     if victim is None:
         return
     c.bonus(AC, 3, on=c.me, until=When.EOT)
-    c.charge = True
-    try:
-        _run_at(c, victim)
-        if c.strike(on=victim):
-            c.hit(on=victim)
-            c.prone(on=victim)
-    finally:
-        c.charge = False
+    if c.run_in(victim) and c.strike(on=victim):
+        c.hit(on=victim)
+        c.prone(on=victim)
 
 
 @power(
@@ -2306,24 +2300,19 @@ def m5828a2(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("3d8", 5, dtype=DamageType.PSYCHIC),
-    charges=True,
+    is_charge=True,
 )
 def m5828a3(c: Cast) -> None:
     """The printed Effect is the charge, so the flag goes up by hand and
-    `_run_at` walks -- `c.charge_at` cannot re-enter a row already in
+    `c.run_in` walks -- `c.charge_at` cannot re-enter a row already in
     flight."""
     victim = c.target
     if victim is None:
         return
-    c.charge = True
-    try:
-        _run_at(c, victim)
-        if c.strike(on=victim):
-            c.hit(on=victim)
-            c.push(1, on=victim)
-            c.prone(on=victim)
-    finally:
-        c.charge = False
+    if c.run_in(victim) and c.strike(on=victim):
+        c.hit(on=victim)
+        c.push(1, on=victim)
+        c.prone(on=victim)
 
 
 @power(
@@ -2466,11 +2455,7 @@ def m5888a4(c: Cast) -> None:
     friend = c.target
     if friend is None:
         return
-    foes = sorted(c.within(c.speed_of(friend) + 1, of=friend, side="enemy"))
-    victim = c.choose(foes, "who that ally charges")
-    if victim is None:
-        return
-    c.charge_at(victim, who=friend)
+    c.charge_one(friend)
 
 
 # ==========================================================================

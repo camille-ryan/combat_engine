@@ -120,7 +120,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import PowerResolved, PowerUsed
 from combat_engine.engine.monster_math import MINION
 from combat_engine.engine.query import alive, distance_between
-from combat_engine.engine.triggers import Trigger, about_me, by_power
+from combat_engine.engine.triggers import Trigger, about_me, both, by_power, can_be_charged
 
 #: The four printed words m115940a1 asks about before its extra packet of
 #: poison lands. Any one of them is enough.
@@ -749,7 +749,7 @@ def m3927a1(c: Cast) -> None:
 
     The destination of the shift is named rather than offered -- "to move
     adjacent to another elemental of its kind" is an instruction and a bare
-    `c.shift` hands every square in range to the decider. `c.run_at` is the
+    `c.shift` hands every square in range to the decider. `c.run_in` is the
     charge's move; the swing is this row's own declared line.
     """
     mates = sorted(
@@ -765,13 +765,12 @@ def m3927a1(c: Cast) -> None:
             c.temp_hp(10, on=mate)
             break
     quarry = sorted(
-        (c.distance(foe), foe) for foe in c.enemies() if alive(c.world, foe)
+        (c.distance(foe), foe) for foe in c.chargeable()
     )
     if not quarry:
         return
     victim = quarry[0][1]
-    c.run_at(victim)
-    if c.strike(on=victim):
+    if c.run_in(victim) and c.strike(on=victim):
         c.hit(on=victim)
         c.prone(on=victim)
 
@@ -1219,7 +1218,7 @@ def m5722a0(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M5722_STRUCK,
-    on=Trigger(Hit, when=_m5722_hit_from_range, text=_M5722_STRUCK),
+    on=Trigger(Hit, when=both(_m5722_hit_from_range, can_be_charged()), text=_M5722_STRUCK),
 )
 def m5722a1(c: Cast) -> None:
     """One of them answers, not all of them.

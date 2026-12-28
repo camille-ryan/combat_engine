@@ -53,7 +53,8 @@ def p12513(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    mates = [a for a in c.within(10, side="ally") if a != c.me]
+    mates = [a for a in c.within(10, side="ally")
+             if a != c.me and c.can_charge(victim, a)]
     pick = c.choose(mates, "which ally charges", optional=True)
     if pick is None:
         return
