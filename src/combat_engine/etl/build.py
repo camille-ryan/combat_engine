@@ -9381,6 +9381,22 @@ def _creature_reprints(spec: str, reprints: dict[str, str], ref: str) -> str:
     return spec
 
 
+#: `_tails`' last answer, with how many names there were when it was made.
+_TAILS: tuple[int, list[tuple[str, str]]] = (-1, [])
+
+
+def _tails(names: dict[str, dict[str, str]]) -> list[tuple[str, str]]:
+    """Every `<Parent>: <Tail>` name as `(ref, tail)`. Kept while no name is
+    added: the passes that ask mint names as they go, and never change one."""
+    global _TAILS
+    if _TAILS[0] != len(names):
+        _TAILS = (len(names), [
+            (ref, tail) for ref, entry in names.items()
+            if ":" in (name := entry.get("name") or "")
+            and len(tail := name.split(":", 1)[1].strip()) > 5])
+    return _TAILS[1]
+
+
 def _cited_tails(spec: str, names: dict[str, dict[str, str]]) -> str:
     """Swap a printed colon tail for the ref the spec already cites.
 
@@ -9409,12 +9425,9 @@ def _cited_tails(spec: str, names: dict[str, dict[str, str]]) -> str:
     from .sanitise import scrub
 
     found: dict[str, str] = {}
-    for ref, entry in names.items():
-        name = (entry.get("name") or "")
-        if ":" not in name:
-            continue
-        tail = name.split(":", 1)[1].strip()
-        if len(tail) <= 5 or tail.lower() not in spec.lower():
+    low = spec.lower()
+    for ref, tail in _tails(names):
+        if tail.lower() not in low:
             continue
         if not re.search(rf"\b{re.escape(ref)}\b", spec):
             continue
@@ -9489,13 +9502,14 @@ def _flanked_lists(
         if nm and re.fullmatch(r"w\d+", ref):
             one_weapon.setdefault(nm, []).append(ref)
     weapons = {nm: refs[0] for nm, refs in one_weapon.items() if len(refs) == 1}
+    by_family = _family_index(names)
     moved = 0
     for table in tables:
         rows = list(
             out.execute(f"SELECT ref, spec FROM {table} WHERE spec IS NOT NULL")
         )
         for ref, spec in rows:
-            fixed = _weapon_list(_flanked_list(spec, names), weapons)
+            fixed = _weapon_list(_flanked_list(spec, by_family), weapons)
             if fixed != spec:
                 out.execute(
                     f"UPDATE {table} SET spec=? WHERE ref=?", (fixed, ref)
@@ -9679,7 +9693,21 @@ def _own_space_is_a_feature(
     return moved
 
 
-def _flanked_list(spec: str, names: dict[str, dict[str, str]]) -> str:
+def _family_index(names: dict[str, dict[str, str]]) -> dict[tuple[str, str], str]:
+    """Each name under its ref's family, for `_flanked_list`. **Once a build**:
+    made anew for every spec it was 20 of a build's 33 minutes."""
+    index: dict[tuple[str, str], str] = {}
+    for ref, row in names.items():
+        nm = ((row or {}).get("name") or "").strip().lower()
+        if not nm:
+            continue
+        family = re.match(r"^([a-z]{1,4}:|[a-z])", ref)
+        if family:
+            index.setdefault((family.group(1), nm), ref)
+    return index
+
+
+def _flanked_list(spec: str, index: dict[tuple[str, str], str]) -> str:
     """A list element between two resolved refs of one family is a ref too.
 
     `#1660`'s weapon group. A spec reads *"bonus to damage rolls with the
@@ -9709,15 +9737,6 @@ def _flanked_list(spec: str, names: dict[str, dict[str, str]]) -> str:
     Runs **after** the general substitution for the same reason
     `_CITING_LATE` does: its whole anchor is a ref that pass put there.
     """
-    index: dict[tuple[str, str], str] = {}
-    for ref, row in names.items():
-        nm = ((row or {}).get("name") or "").strip().lower()
-        if not nm:
-            continue
-        family = re.match(r"^([a-z]{1,4}:|[a-z])", ref)
-        if family:
-            index.setdefault((family.group(1), nm), ref)
-
     def swap(m: re.Match[str]) -> str:
         left, element, right = m.group(1), m.group(2), m.group(3)
         fam_l = re.match(r"^([a-z]{1,4}:|[a-z])", left)
