@@ -22144,13 +22144,14 @@ class Cast:
         # branch in `_check_down` would have had to get that second fact
         # right separately, and `_die` is module-private precisely so there
         # is one way in.
+        was_up = health.hp > 0
         health.hp = health.dying_at if dead else 0
         # **`silent` is a death nothing may answer**, for the one card that
         # prints it: *"if the minion has powers or traits triggered by its
         # destruction, they are not triggered"*. Read in
         # `triggers._offer`, so no listener needs teaching. #1567.
         _check_down(self.world, who, health, source=self.me, crit=critical,
-                    power=self.ref, silent=silent)
+                    power=self.ref, silent=silent, was_up=was_up)
         return True
 
     def aftereffect(

@@ -118,6 +118,7 @@ from combat_engine.engine.events import (
     ConditionApplied,
     ConditionEnded,
     DamageApplied,
+    Died,
     Dropped,
     EffectApplied,
     ForcedMove,
@@ -889,7 +890,7 @@ def m1958a2(c: Cast) -> None:
     does not need a counter of its own."""
     me = c.me
 
-    def rise(ev: Dropped) -> None:
+    def rise(ev: Died) -> None:
         if not _felled_by_me(c.world, me, ev):
             return
         if not _living(c, ev.actor) or not c.is_kind("humanoid", on=ev.actor):
@@ -908,7 +909,7 @@ def m1958a2(c: Cast) -> None:
             )
         ]
 
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label="m1958a2")
+    c.watch(Died, rise, until=When.ENCOUNTER, on=me, label="m1958a2")
 
 
 # ==========================================================================

@@ -1540,6 +1540,10 @@ class Summoned(Event):
 class Dropped(Event):
     """Went to 0 hit points or below -- dying, or dead outright.
 
+    **Said once each time somebody goes down.** A blow on a creature already
+    at 0 or fewer is not a drop, so it says nothing here; if it kills, `Died`
+    says so. #2414.
+
     **`silent` is a death nothing may answer**, which one printed card
     needs: `i3142x1` destroys an undead minion and says *"if the minion
     has powers or traits triggered by its destruction, they are not
@@ -1637,7 +1641,20 @@ class Dropped(Event):
 
 @dataclass
 class Died(Event):
+    """Dead, whether outright or after a while dying.
+
+    **The one to ask for "when it kills".** A hero is knocked down first and
+    `Dropped` says that, once; a later blow that finishes them says only this.
+    The rest is who did it and how, as `Dropped` has it, and None or empty for
+    a failed death save. Off the wire. #2414.
+    """
+
     actor: int
+    source: int | None = field(default=None, repr=False)
+    power: str = field(default="", repr=False)
+    weapon: str = field(default="", repr=False)
+    critical: bool = field(default=False, repr=False)
+    silent: bool = field(default=False, repr=False)
 
 
 @dataclass

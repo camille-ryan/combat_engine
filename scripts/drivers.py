@@ -85579,12 +85579,14 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     # `combat_engine` editable from the MAIN tree, so both runs measured the
     # same source twice. `combat_engine.__file__` says which, in one line,
     # and `PYTHONPATH=<worktree>/src` is the fix.
+    # Eighth: 123 -> 125, two rows by name. `p13564:aid` and `p13565:heal`, the
+    # actions two powers lend, became rows of their own (#2387) and help an ally.
     reach = SC._heal_reach()
-    out.that(reach["reaches_an_ally"] == 123
-             and reach["holdable"] >= 603,
-             "123 of at least 603 character-holdable healing rows can"
+    out.that(reach["reaches_an_ally"] == 125
+             and reach["holdable"] >= 604,
+             "125 of at least 604 character-holdable healing rows can"
              " reach an ally -- `ally`, `team` or `any`. **The population"
-             " is a floor and the 123 is exact**, which is the division"
+             " is a floor and the 125 is exact**, which is the division"
              " this assertion needed: declaring a row can only grow the"
              " population, and it has nine times, while the 123 is what"
              " the refusal counter is about and has moved once. This is"
@@ -96792,6 +96794,136 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
              " rather than the encounter -- a latch that never released"
              " would pass the arm above and fail the card",
              f"{twice} -> {later}")
+
+
+def nobody_drops_twice(out: Result) -> None:
+    """A creature already at 0 or fewer does not drop again. #2414.
+
+    And a monster that raises what it kills raises nobody it only knocked
+    down, and still raises a hero it finishes off.
+    """
+    from combat_engine.engine import dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Ident, Position, Powers
+    from combat_engine.engine.events import (
+        ConditionApplied,
+        Died,
+        Dropped,
+        PowerUsed,
+        TurnEnd,
+        TurnStart,
+    )
+    from combat_engine.engine.query import creatures, enemies
+    from combat_engine.engine.types import Condition, DamageType, Size
+
+    def staged(ref: str) -> tuple[World, int, int, Health]:
+        world, me, _ = _board(ref)
+        foe = sorted(enemies(world, me))[0]
+        for eid in creatures(world):
+            known = world.get(eid, Powers)
+            if known is not None:
+                known.known[:] = [ref] if eid == me else []
+        for eid in (me, foe):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 60
+            hp.temp = 0
+        return world, me, foe, world.need(foe, Health)
+
+    # A trait that answers dropping, on the hero who drops.
+    world, me, foe, _ = staged("rt:r24-t0")
+    hp = world.need(me, Health)
+    said: list[str] = []
+    who: list[Any] = []
+    world.bus.on(Dropped, lambda ev: said.append("dropped") if ev.actor == me else None)
+    world.bus.on(Died, lambda ev: (said.append("died"), who.append((ev.source, ev.power)))
+                 if ev.actor == me else None)
+    answers: list[str] = []
+    world.bus.on(PowerUsed, lambda ev: answers.append(ev.power) if ev.actor == me else None)
+
+    def hit(n: int, on: int = me, by: int = foe, w: World = world) -> None:
+        w.damage(by, on, n, DamageType.UNTYPED, detail="harness")
+
+    hit(hp.hp + 3)
+    out.that(said == ["dropped"] and answers.count("rt:r24-t0") == 1,
+             "going down is said once, and answered", f"{said}, {answers}")
+    hit(4)
+    out.that(said == ["dropped"] and answers.count("rt:r24-t0") == 1 and hp.hp == -7,
+             "a blow on somebody dying is not another drop", f"{said}, {answers}, hp {hp.hp}")
+    world.heal(me, me, 10)
+    up = hp.hp
+    hit(up + 2)
+    out.that(up > 0 and said == ["dropped", "dropped"],
+             "healed and felled again is", f"hp {up}, {said}")
+    said.clear()
+    hit(200)
+    out.that(said == ["died"] and who == [(foe, "harness")],
+             "the blow that finishes them says who died and who did it", f"{said}, {who}")
+
+    # An interrupt on the real drop, which the audit's board never poses.
+    world, me, foe, _ = staged("p5119")
+    hp = world.need(me, Health)
+    world.turn = foe
+    answers = []
+    world.bus.on(PowerUsed, lambda ev: answers.append(ev.power) if ev.actor == me else None)
+    world.damage(foe, me, hp.hp + 3, DamageType.UNTYPED, detail="harness")
+    out.that(answers == ["p5119"] and hp.hp == hp.surge_value,
+             "p5119 heals its user out of the drop it answers", f"hp {hp.hp}, {answers}")
+
+    # Outright, both are said, and in that order.
+    world, me, foe, hp = staged("p5213")
+    said = []
+    world.bus.on(Dropped, lambda ev: said.append(f"dropped dead={ev.dead}"))
+    world.bus.on(Died, lambda ev: said.append("died"))
+    world.damage(me, foe, 500, DamageType.UNTYPED, detail="harness")
+    out.that(said == ["dropped dead=True", "died"], "a kill outright says both", f"{said}")
+    said.clear()
+    c = Cast(world=world, me=foe, ref="harness")
+    c.kill(on=me)
+    c.kill(on=me, dead=True)
+    out.that(said == ["dropped dead=False", "died"],
+             "and so does a card that says somebody dies, in two steps", f"{said}")
+
+    # -- the monsters that raise what they kill
+    def raised(ref: str, *blows: int) -> tuple[list[int], bool]:
+        """How many more creatures stood there after each blow, and a turn."""
+        world, me, foe, hp = staged(ref)
+        c = Cast(world=world, me=me, ref=ref)
+        c.set_origin("humanoid", "natural", on=foe)
+        world.need(foe, Position).size = (
+            Size.LARGE if ref == "m1938a3" else Size.MEDIUM)
+        # Only the printed trait, not the board's own arming of it.
+        for eff in list(world.effects.of(me)):
+            world.effects.end(eff, "cleared")
+        row = dsl.get(ref)
+        assert row is not None
+        if ref == "m5057a2":
+            c = Cast(world=world, me=me, ref=ref, target=foe)
+            c.strike = lambda **_k: True  # ty: ignore[invalid-assignment]
+        row.body(c)
+        hp.hp = 60
+        hp.dies_at_zero = False  # lies dying first, as a hero does
+        counts: list[int] = []
+        # Laid on a corpse, which is swept clean at once: so the laying is asked.
+        stone: list[int] = []
+        world.bus.on(ConditionApplied, lambda ev: stone.append(1)
+                     if ev.condition is Condition.PETRIFIED else None)
+        for n in blows:
+            before = len(list(world.having(Ident)))
+            stone.clear()
+            world.damage(me, foe, n, DamageType.UNTYPED, detail=ref)
+            world.bus.emit(TurnStart(actor=me, round=2))
+            world.bus.emit(TurnEnd(actor=me, round=2))
+            counts.append(len(stone) if ref == "m5761a0"
+                          else len(list(world.having(Ident))) - before)
+        return counts, hp.hp <= hp.dying_at
+
+    for ref in ("m5192a1", "m963a4", "m1497a2", "m2014a3", "m1958a2", "m322a2",
+                "m1938a3", "m5221a0", "m5057a2", "m6114a1", "m1936a1", "m5761a0"):
+        twice, dead = raised(ref, 65, 60)
+        once, _ = raised(ref, 200)
+        out.that(dead and twice == [0, 1] and once == [1],
+                 f"{ref}: nothing for a hero knocked down, its due for one it kills",
+                 f"down then dead {twice}, outright {once}")
 
 
 def nothing_reduces_what_the_card_says_it_cannot(out: Result) -> None:
@@ -208415,6 +208547,11 @@ DRIVERS = {
     "no_copied_feature": (
         a_hand_written_feature_does_not_double_a_printed_one,
         "no hero holds a hand-written copy of a printed feature (#2400, #2385)",
+    ),
+    "drops_once": (
+        nobody_drops_twice,
+        "a creature already down does not drop again, and what raises the slain"
+        " raises only the slain (#2414)",
     ),
     "price_in_full": (
         nothing_reduces_what_the_card_says_it_cannot,

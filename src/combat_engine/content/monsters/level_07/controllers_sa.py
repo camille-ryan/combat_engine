@@ -98,6 +98,7 @@ from combat_engine.engine.events import (
     AttackRolled,
     Bloodied,
     DamageApplied,
+    Died,
     Dropped,
     Hit,
     Miss,
@@ -528,13 +529,13 @@ def m1497a1(c: Cast) -> None:
 def m1497a2(c: Cast) -> None:
     """A trait: a humanoid this creature kills rises as a free-willed copy
     of it, at the start of its own next turn. The square is captured off
-    `Dropped` immediately, before anything can tidy the corpse away; the
+    `Died` immediately, before anything can tidy the corpse away; the
     clause about a ritual not pre-empting the spawn is a non-combat rider
     on a one-encounter board and is left out."""
     me = c.me
     queue: list[Any] = []
 
-    def marked(ev: Dropped) -> None:
+    def marked(ev: Died) -> None:
         if ev.source == me and c.is_kind("humanoid", on=ev.actor):
             here = next(iter(squares_of(c.world, ev.actor)), None)
             if here is not None:
@@ -547,7 +548,7 @@ def m1497a2(c: Cast) -> None:
             c.summon("m1497", at=here)
         queue.clear()
 
-    c.watch(Dropped, marked, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Died, marked, until=When.ENCOUNTER, on=me, label=c.ref)
     c.watch(TurnStart, spawn, until=When.ENCOUNTER, on=me, label=f"{c.ref} rise")
 
 
