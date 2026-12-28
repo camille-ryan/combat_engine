@@ -1943,7 +1943,7 @@ def p16441(c: Cast) -> None:
     on=Trigger(
         Hit,
         both(by_me, _with_advantage),
-        "you hit a creature granting combat advantage to you",
+        "you hit a creature granting combat advantage to you", at_once=True,
     ),
 )
 def p16562(c: Cast) -> None:

@@ -17,6 +17,7 @@ dropped: they fire on the hit they say they fire on, one narrowing short.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from combat_engine.engine import (
@@ -535,7 +536,7 @@ def p15898(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*SHADOW, Keyword.COLD, Keyword.NECROTIC],
     trigger="you hit an enemy with a melee or ranged attack using your weapon",
-    on=SHADOW_BLADE,
+    on=replace(SHADOW_BLADE, at_once=True),
 )
 def p15899(c: Cast) -> None:
     """Two types on one blow, which `dtypes` says and two `c.damage` calls
@@ -1081,7 +1082,7 @@ def p15922(c: Cast) -> None:
     keywords=[*PRIMAL, Keyword.THUNDER],
     trigger="you hit an enemy with an at-will ranged attack",
     on=Trigger(
-        Hit, both(by_me, by_ranged), "you hit an enemy with an at-will ranged attack"
+        Hit, both(by_me, by_ranged), "you hit an enemy with an at-will ranged attack", at_once=True
     ),
 )
 def p15923(c: Cast) -> None:

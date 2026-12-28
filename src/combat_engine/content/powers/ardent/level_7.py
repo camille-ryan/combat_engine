@@ -76,6 +76,9 @@ def p10287(c: Cast) -> None:
     Augment 2, so it is gated on the cheaper form exactly."""
     spent = augment(c, 1, 2)
     victim = c.target
+    if spent == 2 and c.first:
+        here = c.zone(c.area(), until=When.EONT, label="p10287")
+        c.grants_in(here, AC, c.wis_mod, side="team", kind="power")
     if victim is None or not c.strike():
         return
     c.damage(c.w(), c.cha_mod)
@@ -83,9 +86,6 @@ def p10287(c: Cast) -> None:
         helper = _pick(c, _friends(c, 1, of=victim), "who takes the opening")
         if helper is not None:
             c.grant_attack(helper, on=victim)
-        if c.first:
-            here = c.zone(c.area(), until=When.EONT, label="p10287")
-            c.grants_in(here, AC, c.wis_mod, side="team", kind="power")
         return
     ally = _pick(c, _friends(c, 1), "who shares the guard")
 
@@ -196,10 +196,10 @@ def p11104(c: Cast) -> None:
         if not c.run_in(c.target):
             return
     victim = c.target
-    if not c.strike():
-        return
-    c.damage(c.w(), c.cha_mod)
-    if not c.first:
+    hit = c.strike()
+    if hit:
+        c.damage(c.w(), c.cha_mod)
+    if not c.first or not (hit or spent == 2):
         return
     if not spent:
         for ally in _friends(c, 1):

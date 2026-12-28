@@ -2874,7 +2874,7 @@ def i3446x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        keywords=[Keyword.LIGHTNING, Keyword.THUNDER],
        trigger="you hit an enemy with a melee or ranged attack",
-       on=Trigger(Hit, by_me, "you hit an enemy with an attack"))
+       on=Trigger(Hit, by_me, "you hit an enemy with an attack", at_once=True))
 def i3446p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None:
@@ -2925,7 +2925,7 @@ def i1226x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF, keywords=[Keyword.FIRE],
        trigger="you hit with a primal power using a weapon",
        on=Trigger(Hit, _hit_by_me_with(Keyword.PRIMAL),
-                  "you hit with a primal power"))
+                  "you hit with a primal power", at_once=True))
 def i1226p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is not None:
@@ -3273,7 +3273,7 @@ def i1704x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF, keywords=[Keyword.POISON],
        trigger="you hit an enemy with a weapon attack",
        on=Trigger(Hit, _hit_by_me_with(Keyword.WEAPON),
-                  "you hit an enemy with a weapon attack"))
+                  "you hit an enemy with a weapon attack", at_once=True))
 def i1704p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is not None:
@@ -4123,7 +4123,7 @@ def i1675x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you use an arcane attack power and miss all targets",
        on=Trigger(Miss, _hit_by_me_with(Keyword.ARCANE),
-                  "you miss with an arcane attack power"))
+                  "you miss with an arcane attack power", at_once=True))
 def i1675p1(c: Cast) -> None:
     """**Re-aimed off `Miss.all_targets`, which names no field.** The
     trigger half *is* writable: `PowerResolved` carries every

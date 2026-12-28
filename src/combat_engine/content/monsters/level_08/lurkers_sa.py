@@ -2304,7 +2304,7 @@ def _hits_with_basic_m6076a1(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6076A3_HIT,
-    on=Trigger(Hit, _hits_with_basic_m6076a1, _M6076A3_HIT),
+    on=Trigger(Hit, _hits_with_basic_m6076a1, _M6076A3_HIT, at_once=True),
 )
 def m6076a3(c: Cast) -> None:
     me = c.me

@@ -2053,7 +2053,8 @@ def m3764a2(c: Cast) -> None:
     reach=Ranged(5),
     target=NO_TARGET,
     trigger="an ally within 5 squares misses with an attack",
-    on=Trigger(Miss, ally_within(5), "an ally within 5 squares misses with an attack"),
+    on=Trigger(Miss, ally_within(5), "an ally within 5 squares misses with an attack",
+        at_once=True),
 )
 def m3764a3(c: Cast) -> None:
     foe = getattr(c.trigger, "attacker", None)

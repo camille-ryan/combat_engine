@@ -235,9 +235,10 @@ def p13040(c: Cast) -> None:
     blink: any damage at all sets it off, from anywhere, and it goes 3
     squares rather than 2."""
     spent = augment(c)
-    if not c.strike():
-        return
-    c.damage(c.w(2) if spent == 2 else c.w(), c.con_mod if spent else 0)
+    if c.strike():
+        c.damage(c.w(2) if spent == 2 else c.w(), c.con_mod if spent else 0)
+    elif spent != 2:
+        return      # only Augment 2 prints the blink as an Effect
 
     def blink(ev: DamageApplied) -> None:
         if ev.target != c.me:

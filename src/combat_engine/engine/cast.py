@@ -7396,7 +7396,7 @@ class Cast:
         if crit:
             amount = _max_of(dice) + bonus + self._high_crit()
         elif dice:
-            amount, roll = self._roll_damage_dice(dice)
+            amount, roll = self._roll_damage_dice(dice, who)
             amount += bonus
         else:
             amount = bonus
@@ -7563,7 +7563,7 @@ class Cast:
             return 0
         roll: Roll | None = None
         if dice:
-            full, roll = self._roll_damage_dice(dice)
+            full, roll = self._roll_damage_dice(dice, who)
             full += bonus
         else:
             full = bonus
@@ -24687,7 +24687,9 @@ class Cast:
             "damage_twice_lower", 1, on=who, until=until, kind=self.ref,
         )
 
-    def _roll_damage_dice(self, dice: str | int) -> tuple[int, Roll | None]:
+    def _roll_damage_dice(
+        self, dice: str | int, on: int | None = None,
+    ) -> tuple[int, Roll | None]:
         """The dice of a damage roll, honouring "rolls twice and uses the
         lower roll" and its opposite -- both properties of the roller rather
         than of the blow, which is why they are read here and not passed in.
@@ -24735,7 +24737,8 @@ class Cast:
                                 key=lambda n: rolled.dice[n])[:topped]:
                     rolled.dice[i] = faces
             return rolled.total, rolled
-        floor = self._reroll_floor()
+        # Who takes it, for the holds that ask: sneak attack has no target. #2467.
+        floor = self._reroll_floor(on)
         if floor > 1:
             rolled = self._rolled_above(dice, floor)
             return rolled.total, rolled
@@ -24748,7 +24751,7 @@ class Cast:
         # one card's count into the other card's floor and come out *weaker*
         # than either card alone; `items/weapon_b.py` lays the loop on its
         # wielder, so a mage holding both is reachable and not theoretical.
-        pick_floor, pick_n = self._reroll_pick()
+        pick_floor, pick_n = self._reroll_pick(on)
         if pick_floor > 1 and pick_n > 0:
             picked = self._rolled_pick(dice, pick_floor, pick_n)
             return picked.total, picked
@@ -24774,7 +24777,7 @@ class Cast:
         #
         # The floor is the **weakest** of the three, so it is read after
         # both and a creature holding any pair gets the better card. #742.
-        face = self._floor_face()
+        face = self._floor_face(on)
         if face > 1:
             pinned = self._rolled_floored(dice, face)
             return pinned.total, pinned
@@ -26018,14 +26021,14 @@ class Cast:
             ev.amount = recrit(delta)
         return len(chosen)
 
-    def _reroll_floor(self) -> int:
+    def _reroll_floor(self, on: int | None = None) -> int:
         """The threshold under which a damage die is rerolled, for *this* row.
 
         0 for everybody with nothing recorded, which is almost everybody.
         The row being rolled is what answers a qualified hold, the same way
         `_rolls_twice_higher` asks it.
         """
-        seen = self._reroll_ctx()
+        seen = self._reroll_ctx(on)
         best = self.total("reroll_damage_below", ctx=seen)
         aimed = self.total(f"reroll_damage_below@{self.ref}", ctx=seen)
         best = max(best, aimed)
@@ -26292,7 +26295,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         return self.bonus(what, face, on=who, until=until, stacks=False,
                           when=when)
 
-    def _floor_face(self) -> int:
+    def _floor_face(self, on: int | None = None) -> int:
         """The face a damage die is treated as showing at minimum, for
         *this* row. 0 for everybody with nothing recorded.
 
@@ -26300,7 +26303,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         qualifications -- unqualified, `@ref` and `:keyword` -- so a card
         that floors only one power's dice or only a weapon's can say so.
         """
-        seen = self._reroll_ctx()
+        seen = self._reroll_ctx(on)
         best = self.total("floor_damage_face", ctx=seen)
         best = max(best, self.total(f"floor_damage_face@{self.ref}", ctx=seen))
         from .dsl import get
@@ -26329,7 +26332,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
                 rolled.dice[i] = min(floor, faces)
         return rolled
 
-    def _reroll_ctx(self) -> dict[str, Any]:
+    def _reroll_ctx(self, on: int | None = None) -> dict[str, Any]:
         """What a gated reroll hold is asked, at the moment the dice are rolled.
 
         **Added with `reroll_ones(when=)` and not after it**, because a gate
@@ -26346,9 +26349,10 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         advantage, adjacent to you, inside the aura, the enemy you flank --
         and the row and the attacker are free beside it.
         """
-        return {"power": self.ref, "target": self.target, "attacker": self.me}
+        return {"power": self.ref, "attacker": self.me,
+                "target": self.target if on is None else on}
 
-    def _reroll_pick(self) -> tuple[int, int]:
+    def _reroll_pick(self, on: int | None = None) -> tuple[int, int]:
         """The floor and the number of dice for the **pick-one** shape.
 
         `(0, 0)` for everybody with nothing recorded, which is almost
@@ -26364,7 +26368,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         # The same context `_reroll_floor` reads with, for the same reason:
         # the pick-one shape is laid by the same verb and would otherwise
         # have a gate nothing asks.
-        seen = self._reroll_ctx()
+        seen = self._reroll_ctx(on)
 
         def best(prefix: str) -> int:
             got = max(self.total(prefix, ctx=seen),

@@ -558,7 +558,7 @@ def f2417(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you miss your quarry with a charge",
        on=Trigger(Miss, _missed_my_quarry_charging,
-                  "you miss your quarry with a charge"))
+                  "you miss your quarry with a charge", at_once=True))
 def f2419(c: Cast) -> None:
     """A reroll of a missed charge against the quarry.
 

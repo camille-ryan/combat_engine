@@ -1188,7 +1188,7 @@ def i812p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you miss with an attack using this ki focus",
-    on=Trigger(Miss, by_me, "you miss with this ki focus"),
+    on=Trigger(Miss, by_me, "you miss with this ki focus", at_once=True),
 )
 def i836p1(c: Cast) -> None:
     c.reroll_attack()
@@ -2169,7 +2169,7 @@ def i1856x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with a melee attack using this ki focus",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack"),
+    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack", at_once=True),
 )
 def i1856p1(c: Cast) -> None:
     """"You ignore **the enemy's** immunities and resistances", so the
@@ -2587,7 +2587,7 @@ def i1999x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC],
     trigger="you hit an enemy with an attack using this orb",
-    on=Trigger(Hit, by_me, "you hit with this orb"),
+    on=Trigger(Hit, by_me, "you hit with this orb", at_once=True),
 )
 def i1999p1(c: Cast) -> None:
     """The damage dealt is not known when `Hit` fires, so the relay waits
@@ -3684,7 +3684,7 @@ def i2653p1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, by_me, "you hit with this holy symbol"),
+    on=Trigger(Hit, by_me, "you hit with this holy symbol", at_once=True),
 )
 def i2756p1(c: Cast) -> None:
     foe = _struck(c)
@@ -3795,7 +3795,7 @@ def i2801p1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, by_me, "you hit with this holy symbol"),
+    on=Trigger(Hit, by_me, "you hit with this holy symbol", at_once=True),
 )
 def i2803p1(c: Cast) -> None:
     """Both branches are written, and the old note's premise was false.
@@ -4765,7 +4765,7 @@ def i612x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you miss with a melee attack using this staff",
-    on=Trigger(Miss, both(by_me, by_melee), "you miss in melee"),
+    on=Trigger(Miss, both(by_me, by_melee), "you miss in melee", at_once=True),
 )
 def i612p1(c: Cast) -> None:
     """`keep="new"` is the printed "even if it is lower"; `"best"` would
@@ -5694,7 +5694,7 @@ def i2724p1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, by_me, "you hit with this holy symbol"),
+    on=Trigger(Hit, by_me, "you hit with this holy symbol", at_once=True),
 )
 def i2757p1(c: Cast) -> None:
     foe = _struck(c)
@@ -5881,7 +5881,7 @@ def i3012p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC],
     trigger="you hit a target with an attack using this totem while bloodied",
-    on=Trigger(Hit, by_me, "you hit with this totem"),
+    on=Trigger(Hit, by_me, "you hit with this totem", at_once=True),
 )
 def i3192p1(c: Cast) -> None:
     """"Surges spent since your last extended rest" needs no day's

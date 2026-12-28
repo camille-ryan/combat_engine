@@ -785,7 +785,7 @@ def p3222(c: Cast) -> None:
     keywords=ARCANE,
     trigger="you miss with an arcane attack",
     on=Trigger(
-        Miss, when=both(by_me, _arcane_miss), text="you miss with an arcane attack"
+        Miss, when=both(by_me, _arcane_miss), text="you miss with an arcane attack", at_once=True
     ),
 )
 def p4237(c: Cast) -> None:

@@ -75,6 +75,7 @@ symbol it wants rather than approximated:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from combat_engine.content.features import CHANNEL_DIVINITY
@@ -433,6 +434,8 @@ def _is_row(ref: str):  # noqa: ANN202
 
 
 HIT_BY_ME = Trigger(Hit, by_me, "you hit an enemy with this implement")
+#: For extra damage on that same hit, which cannot wait until it is over.
+HARDER_HIT = replace(HIT_BY_ME, at_once=True)
 
 
 def _as_row(c: Cast, ref: str) -> None:
@@ -692,7 +695,7 @@ def i1875p1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING],
     trigger="an ally you can see scores a critical hit",
-    on=Trigger(Hit, _ally_crit, "an ally you can see scores a critical hit"),
+    on=Trigger(Hit, _ally_crit, "an ally you can see scores a critical hit", at_once=True),
 )
 def i1920p1(c: Cast) -> None:
     """The critical can be given back, which is the price of the surge. A
@@ -2106,7 +2109,7 @@ def i577x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit an enemy with a primal implement power using this totem",
-    on=HIT_BY_ME,
+    on=HARDER_HIT,
 )
 def i577p1(c: Cast) -> None:
     foe = _struck(c)
@@ -2594,7 +2597,7 @@ def i1656x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.ACID],
     trigger="you hit a target with an attack using this rod",
-    on=HIT_BY_ME,
+    on=HARDER_HIT,
 )
 def i1656p1(c: Cast) -> None:
     """Paragon numbers are out of scope."""
@@ -4074,7 +4077,7 @@ def _hit_one_unseeing_me(world: World, me: int, ev: Event) -> bool:
     target=SELF,
     trigger="you hit an enemy from which you are hidden",
     on=Trigger(
-        Hit, _hit_one_unseeing_me, "you hit an enemy that cannot see you"
+        Hit, _hit_one_unseeing_me, "you hit an enemy that cannot see you", at_once=True
     ),
 )
 def i2442x1(c: Cast) -> None:

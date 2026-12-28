@@ -284,7 +284,7 @@ def p10952(c: Cast) -> None:
     target=ONE_ALLY,
     keywords=MARTIAL,
     trigger=_ALLY_MISSED,
-    on=Trigger(Miss, when=_ally_missed_within(5), text=_ALLY_MISSED),
+    on=Trigger(Miss, when=_ally_missed_within(5), text=_ALLY_MISSED, at_once=True),
 )
 def p2565(c: Cast) -> None:
     """`c.reroll_attack` takes no bonus, so the combat advantage is the two

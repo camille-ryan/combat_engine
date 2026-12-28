@@ -776,7 +776,7 @@ def _crit_unarmed(world: Any, me: int, ev: Any) -> bool:
 @power("f3327", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you score a critical hit with your w3678",
-       on=Trigger(Hit, _crit_unarmed, "a critical hit with an unarmed strike"))
+       on=Trigger(Hit, _crit_unarmed, "a critical hit with an unarmed strike", at_once=True))
 def f3327(c: Cast) -> None:
     """The payout is the target's own resistance taken away rather than
     one attacker walking through it, which is what the card says: it

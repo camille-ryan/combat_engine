@@ -164,7 +164,7 @@ def f2133(c: Cast) -> None:
 @power("f3069", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit with a fire attack",
-       on=Trigger(Hit, _hit_with(Keyword.FIRE), "you hit with fire"))
+       on=Trigger(Hit, _hit_with(Keyword.FIRE), "you hit with fire", at_once=True))
 def f3069(c: Cast) -> None:
     """"Your next damage roll against that target" -- so the bonus is
     gated on the creature as well as on the keyword, and `once=True`

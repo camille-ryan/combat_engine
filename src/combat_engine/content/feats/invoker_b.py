@@ -1199,7 +1199,7 @@ def _rerolled_a_big_power(world: World, me: int, ev: Any) -> bool:
        trigger="p1450 rerolls one of your encounter or daily attack powers "
                "and it hits",
        on=Trigger(Hit, _rerolled_a_big_power,
-                  "your rerolled encounter or daily power hit"))
+                  "your rerolled encounter or daily power hit", at_once=True))
 def f3001(c: Cast) -> None:
     """4 extra damage to any target the reroll hits.
 

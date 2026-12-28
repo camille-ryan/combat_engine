@@ -236,7 +236,7 @@ def of_question(session: Session) -> dto.PendingHabitDTO | None:
 
 def asked(session: Session, actor: int) -> tuple[str, str] | None:
     """The power and the line of the question this hero is being asked, if it is one."""
-    asking = getattr(session.world, "asking", None)
+    asking = session.world.asking
     if asking is None:
         return None
     return asking.ref, _line(session.world, actor, asking)

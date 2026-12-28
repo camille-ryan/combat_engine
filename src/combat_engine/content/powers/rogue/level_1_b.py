@@ -873,9 +873,10 @@ def p2515(c: Cast) -> None:
     """The Effect line is the *target* swinging, which is `c.grant_attack`
     rather than anything the rogue rolls."""
     victim = c.target
-    if not c.strike() or victim is None:
+    if victim is None:
         return
-    c.damage(c.w(2), c.dex_mod)
+    if c.strike():
+        c.damage(c.w(2), c.dex_mod)
     prey = sorted(
         x for x in creatures(c.world) if x != victim and c.adjacent_to(victim, x)
     )

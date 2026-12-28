@@ -932,7 +932,7 @@ def _bit_with_either(world: World, me: int, ev: Any) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.PSYCHIC],
     trigger=_M4990_BIT,
-    on=Trigger(Hit, when=_bit_with_either, text=_M4990_BIT),
+    on=Trigger(Hit, when=_bit_with_either, text=_M4990_BIT, at_once=True),
 )
 def m4990a4(c: Cast) -> None:
     """Extra damage on the triggering blow, as a packet of its own rather

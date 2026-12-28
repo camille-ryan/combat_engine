@@ -879,7 +879,7 @@ def _struck_with_a_copy_to_hand(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.PSYCHIC],
     trigger=_M1742_STRUCK,
-    on=Trigger(Hit, when=_struck_with_a_copy_to_hand, text=_M1742_STRUCK),
+    on=Trigger(Hit, when=_struck_with_a_copy_to_hand, text=_M1742_STRUCK, at_once=True),
 )
 def m1742a5(c: Cast) -> None:
     """The copy takes the blow instead, and takes it as psychic.
@@ -2641,7 +2641,7 @@ def _hit_with_m5730a1(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.PSYCHIC],
     trigger="it hits with m5730a1",
-    on=Trigger(Hit, _hit_with_m5730a1, "it hits with m5730a1"),
+    on=Trigger(Hit, _hit_with_m5730a1, "it hits with m5730a1", at_once=True),
 )
 def m5730a4(c: Cast) -> None:
     def recharged(ev: DamageApplied) -> bool:

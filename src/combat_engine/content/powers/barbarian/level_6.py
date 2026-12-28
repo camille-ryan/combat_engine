@@ -325,7 +325,7 @@ def p4912(c: Cast) -> None:
     requires=raging,
     requires_text="must be raging",
     trigger=_I_MISSED,
-    on=Trigger(Miss, when=by_me, text=_I_MISSED),
+    on=Trigger(Miss, when=by_me, text=_I_MISSED, at_once=True),
 )
 def p4945(c: Cast) -> None:
     """The engine looks at the outcome again after a free action answers a

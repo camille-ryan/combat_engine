@@ -162,10 +162,8 @@ def p10156(c: Cast) -> None:
     attack events and in both modifier contexts, so every charge rider
     reads it, rather than being a walk and a swing dressed up.
 
-    "An enemy" is a choice and not the primary target: the card charges
-    the beast at somebody, and the ranger has just pushed the primary
-    out of its square. So the pool excludes the primary and the beast is
-    aimed by `c.choose`.
+    "An enemy" is a choice, and the primary target is one of them. It is an
+    Effect line, so the beast runs whether or not the ranger hit. #2462.
 
     **The Wisdom rider is written, and "nothing records an opportunity
     attack against a creature" was false.** Every attack event in this
@@ -196,16 +194,15 @@ def p10156(c: Cast) -> None:
         return
     if not c.run_in(victim):
         return
-    if not c.strike():
-        return
-    c.damage(c.w(2), c.str_mod)
-    vacated = c.there
-    c.push(1)
-    c.shift(1, to=vacated)
+    if c.strike():
+        c.damage(c.w(2), c.str_mod)
+        vacated = c.there
+        c.push(1)
+        c.shift(1, to=vacated)
     pet = c.companion()
     if pet is None:
         return
-    prey = sorted(f for f in c.chargeable(pet) if f != victim)
+    prey = sorted(c.chargeable(pet))
     mark = c.choose(prey, f"{c.ref}: who the beast runs at") if prey else None
     if mark is None:
         return
@@ -374,9 +371,8 @@ def p10619(c: Cast) -> None:
     """The damage context carries no `attacker` and no reach of its own, so
     "melee damage rolls against the target" is gated on the power ref in the
     context, which is what `reach.kind` can be looked up from."""
-    if not c.strike():
-        return
-    c.damage(c.w(2), c.dex_mod + c.wis_mod)
+    if c.strike():
+        c.damage(c.w(2), c.dex_mod + c.wis_mod)
     victim = c.target
 
     def closing(ctx: dict[str, Any]) -> bool:

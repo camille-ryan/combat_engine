@@ -367,7 +367,7 @@ def m5588a6(c: Cast) -> None:
     target=NO_TARGET,
     trigger=_MISS_OR_FAILED_SAVE,
     on=(
-        Trigger(Miss, by_me, "it misses with an attack"),
+        Trigger(Miss, by_me, "it misses with an attack", at_once=True),
         Trigger(SavingThrow, _failed_my_save, "it fails a saving throw"),
     ),
 )
@@ -444,7 +444,7 @@ def m5970a2(c: Cast) -> None:
     target=NO_TARGET,
     trigger=_MISS_OR_FAILED_SAVE,
     on=(
-        Trigger(Miss, by_me, "it misses with an attack"),
+        Trigger(Miss, by_me, "it misses with an attack", at_once=True),
         Trigger(SavingThrow, _failed_my_save, "it fails a saving throw"),
     ),
 )

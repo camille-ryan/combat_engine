@@ -606,7 +606,7 @@ def i1150x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you hit a Large or larger creature with an attack using this weapon",
-    on=Trigger(Hit, _hit_big, "you hit a Large or larger creature"),
+    on=Trigger(Hit, _hit_big, "you hit a Large or larger creature", at_once=True),
 )
 def i1150p1(c: Cast) -> None:
     """A free action after the blow has landed, so the extra damage is a
@@ -2031,7 +2031,7 @@ def i581x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with this weapon",
-    on=Trigger(Hit, by_this("i696p1"), "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i696p1"), "you hit with this weapon", at_once=True),
 
 )
 def i696p1(c: Cast) -> None:

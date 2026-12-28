@@ -337,9 +337,8 @@ def p14237(c: Cast) -> None:
 def p14250(c: Cast) -> None:
     """A wider crit range belongs to whoever is rolling, so it sits on the
     ally and the gate keeps it to this one creature."""
-    if not c.strike():
-        return
-    c.damage(c.w(1), c.wis_mod)
+    if c.strike():
+        c.damage(c.w(1), c.wis_mod)
     foe = c.target
     friends = sorted(c.allies())
     friend = c.choose(friends, "p14250: whose blows tell") if friends else None
@@ -382,9 +381,8 @@ def p14263(c: Cast) -> None:
 def p14276(c: Cast) -> None:
     """"Whenever you or an ally attacks the target" pays for the attempt, so
     the watch is on the declaration rather than on the landing."""
-    if not c.strike():
-        return
-    c.damage(c.w(2), c.wis_mod)
+    if c.strike():
+        c.damage(c.w(2), c.wis_mod)
     foe = c.target
     ours = {c.me, *c.allies()}
 

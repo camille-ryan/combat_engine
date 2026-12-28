@@ -4147,7 +4147,7 @@ def m5980a3(c: Cast) -> None:
     on=Trigger(
         Hit,
         when=lambda world, me, ev: _my_implement_hit(world, me, ev),
-        text="it hits an enemy with an implement attack",
+        text="it hits an enemy with an implement attack", at_once=True,
     ),
 )
 def m5980a4(c: Cast) -> None:

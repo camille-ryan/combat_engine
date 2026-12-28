@@ -100,7 +100,7 @@ def p5122(c: Cast) -> None:
     target=SELF,
     keywords=PRIMAL,
     trigger="an enemy's attack hits you and damages you",
-    on=Trigger(Hit, hits_me, "an enemy's attack hits you"),
+    on=Trigger(Hit, hits_me, "an enemy's attack hits you", at_once=True),
 )
 def p5592(c: Cast) -> None:
     """The printed trigger wants the hit *and* the damage; `Hit` is the only

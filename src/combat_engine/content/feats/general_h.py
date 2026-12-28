@@ -1537,7 +1537,7 @@ _swap("f1294", "f1294b", Swap(6, utility=True))
            ev.attacker == me
            and (p := get(ev.power)) is not None
            and Keyword.POISON in p.keywords
-       ), "you miss with a poison attack"))
+       ), "you miss with a poison attack", at_once=True))
 def f1294b(c: Cast) -> None:
     """`Miss` carries the live `AttackResult` as a plain attribute, which
     is what `c.reroll_attack` reads -- so the reroll lands on the roll

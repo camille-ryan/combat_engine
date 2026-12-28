@@ -1489,7 +1489,7 @@ def i935p1(c: Cast) -> None:
 @power("i965p1", level=5, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=SELF,
        trigger="you miss with a melee attack",
-       on=Trigger(Miss, both(by_me, by_melee), "you miss with a melee attack"))
+       on=Trigger(Miss, both(by_me, by_melee), "you miss with a melee attack", at_once=True))
 def i965p1(c: Cast) -> None:
     c.reroll_attack()
 
@@ -2215,7 +2215,7 @@ def i714p1(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an adjacent enemy with a melee attack power while "
                "you have temporary hit points",
-       on=Trigger(Hit, _my_adjacent_melee_hit, "you hit an adjacent enemy"))
+       on=Trigger(Hit, _my_adjacent_melee_hit, "you hit an adjacent enemy", at_once=True))
 def i798p1(c: Cast) -> None:
     """The temporary hit points are spent off `Health.temp` directly:
     nothing takes them away, because nothing else in the game ever wanted

@@ -1213,7 +1213,7 @@ def _my_implement_hit(world: World, me: int, ev: Event) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4716_IMPLEMENT_HIT,
-    on=Trigger(Hit, when=_my_implement_hit, text=_M4716_IMPLEMENT_HIT),
+    on=Trigger(Hit, when=_my_implement_hit, text=_M4716_IMPLEMENT_HIT, at_once=True),
 )
 def m4716a4(c: Cast) -> None:
     """The row that swung is named off the `Hit` rather than left to the

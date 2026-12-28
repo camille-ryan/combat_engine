@@ -310,7 +310,7 @@ def p9402(c: Cast) -> None:
     on=Trigger(
         Hit,
         both(by_me, _struck_with_a_weapon(5)),
-        "you hit a creature within 5 squares of you with a weapon attack",
+        "you hit a creature within 5 squares of you with a weapon attack", at_once=True,
     ),
 )
 def p13799(c: Cast) -> None:
@@ -339,7 +339,7 @@ def p13799(c: Cast) -> None:
     on=Trigger(
         Hit,
         both(by_me, _struck_with_a_weapon(5)),
-        "you hit a creature within 5 squares of you with a weapon attack",
+        "you hit a creature within 5 squares of you with a weapon attack", at_once=True,
     ),
 )
 def p14372(c: Cast) -> None:

@@ -720,9 +720,10 @@ def p3219(c: Cast) -> None:
     what "save ends both" means. The printed deletion takes out "you and", so
     the advantage is the allies' and not the caster's."""
     victim = c.target
-    if victim is None or not c.strike():
+    if victim is None:
         return
-    c.damage("2d10", c.int_mod, dtype=DamageType.PSYCHIC)
+    if c.strike():
+        c.damage("2d10", c.int_mod, dtype=DamageType.PSYCHIC)
     c.world.effects.apply(
         victim,
         c.me,

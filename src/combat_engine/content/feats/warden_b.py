@@ -336,7 +336,7 @@ def _my_crit(world, me: int, ev: Any) -> bool:  # noqa: ANN001
 @power("f1842", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you score a critical hit with a heavy blade or a spear",
-       on=Trigger(Hit, _my_crit, "you score a critical hit"))
+       on=Trigger(Hit, _my_crit, "you score a critical hit", at_once=True))
 def f1842(c: Cast) -> None:
     """Trades a critical hit for an ordinary one plus an immobilise.
 

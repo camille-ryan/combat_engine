@@ -1693,7 +1693,7 @@ def _i_missed_an_enemy(world: World, me: int, ev: Any) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.NECROTIC],
     trigger=_M6016_MISSED,
-    on=Trigger(Miss, _i_missed_an_enemy, _M6016_MISSED),
+    on=Trigger(Miss, _i_missed_an_enemy, _M6016_MISSED, at_once=True),
 )
 def m6016a5(c: Cast) -> None:
     """A free action that rerolls the miss it is answering.
@@ -1838,7 +1838,7 @@ def _i_hit_an_enemy(world: World, me: int, ev: Any) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M6057_STRUCK,
-    on=Trigger(Hit, _i_hit_an_enemy, _M6057_STRUCK),
+    on=Trigger(Hit, _i_hit_an_enemy, _M6057_STRUCK, at_once=True),
 )
 def m6057a4(c: Cast) -> None:
     """The extra die is dealt to whoever the trigger named, not to `c.target`

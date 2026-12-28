@@ -1848,7 +1848,7 @@ def p16654(c: Cast) -> None:
             both(targets_me, _close_or_area),
             "a close or area attack damages you",
         ),
-        Trigger(Miss, targets_me, "an attack misses you"),
+        Trigger(Miss, targets_me, "an attack misses you", at_once=True),
     ),
 )
 def p16657(c: Cast) -> None:

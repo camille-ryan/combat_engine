@@ -1338,7 +1338,7 @@ def _hit_with_kin_near(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M3041_STRUCK,
-    on=Trigger(Hit, when=_hit_with_kin_near, text=_M3041_STRUCK),
+    on=Trigger(Hit, when=_hit_with_kin_near, text=_M3041_STRUCK, at_once=True),
 )
 def m3041a2(c: Cast) -> None:
     """Sharing the blow out between two of them.

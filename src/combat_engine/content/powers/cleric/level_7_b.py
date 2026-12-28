@@ -341,9 +341,8 @@ def p14277(c: Cast) -> None:
     if victim is None:
         return
     _step_into_flank(c, victim)
-    if not c.strike():
-        return
-    c.damage(c.w(2), c.wis_mod)
+    if c.strike():
+        c.damage(c.w(2), c.wis_mod)
     mates = _flankers_from(c, c.here, victim)
     if not mates:
         return
@@ -681,9 +680,8 @@ def p7095(c: Cast) -> None:
 )
 def p7096(c: Cast) -> None:
     """Ten flat hit points and no surge: the printed line spends nothing."""
-    if not c.strike():
-        return
-    c.damage(c.w(2), c.str_mod)
+    if c.strike():
+        c.damage(c.w(2), c.str_mod)
     victim = c.target
     if victim is None:
         return

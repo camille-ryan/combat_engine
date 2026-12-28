@@ -1103,7 +1103,7 @@ def f2117(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        keywords=[Keyword.DIVINE, Keyword.RADIANT],
        trigger="you hit an enemy with an attack",
-       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack"))
+       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True))
 def f2117b(c: Cast) -> None:
     """"Cannot benefit from invisibility" is `c.truesight(of=)`, which is
     the one named-creature shape of the sense -- laid on everybody on my
@@ -1457,7 +1457,7 @@ def f2319(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        keywords=[Keyword.ACID, Keyword.COLD, Keyword.FIRE, Keyword.LIGHTNING],
        trigger="you hit an enemy with an attack",
-       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack"))
+       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True))
 def f2319b(c: Cast) -> None:
     """The type is chosen at use, which is what "acid, cold, fire **or**
     lightning" means on a card that carries all four keywords."""
@@ -1561,7 +1561,7 @@ def f2129b(c: Cast) -> None:
 @power("f2129c", level=1, cls="", usage=DAILY, action=FREE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy with an attack",
-       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack"))
+       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True))
 def f2129c(c: Cast) -> None:
     me = c.me
     foe = c.trigger.target
@@ -2229,7 +2229,7 @@ def f2102(c: Cast) -> None:
        trigger="you hit an enemy with a martial power",
        on=Trigger(Hit, lambda w, me, ev: (
            ev.attacker == me and Keyword.MARTIAL in _keywords(ev.power)
-       ), "you hit an enemy with a martial power"))
+       ), "you hit an enemy with a martial power", at_once=True))
 def f2408(c: Cast) -> None:
     """"Damage as if you had hit with p1448" **is** `c.as_though_hit_by`,
     which runs the named row's body against one creature with its attack

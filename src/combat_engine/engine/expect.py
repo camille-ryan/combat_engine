@@ -105,6 +105,7 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Any
 
+from . import settle
 from .cast import Cast
 from .query import attack_rolls_twice, defence
 from .resolve import AttackResult, _mods, damage_ctx, situational_attack
@@ -296,6 +297,7 @@ class Ledger(Cast):
         who = self._who(on)
         if who is None:
             return AttackResult()
+        settle.rolls(self.world, self.me, who)
         said = self._declare(who, vs)
         if said.cancelled:
             self.result = AttackResult(target=who, cancelled=True)
@@ -353,10 +355,11 @@ class Ledger(Cast):
         rolled = self._at
         for _ in range(3):
             was = self.result.hit
-            self._announce(who)
+            told = self._announce(who)
             # A reroll that turns a miss into a hit is announced again, as in `resolve`.
             if self.result.hit == was:
                 break
+            settle.undone(self.world, told)
         # A miss that a bonus made a hit, with no other die rolled: from which face. #2101.
         if (not hit and self.result.hit and not keep and natural > 1
                 and rolled == self._at == len(self._prefix)
@@ -364,7 +367,7 @@ class Ledger(Cast):
             self._saved = max(2, natural - (self.result.total - self.result.target_defence))
         return self.result
 
-    def _announce(self, who: int) -> None:
+    def _announce(self, who: int) -> Any:
         """Emit the `Hit` or `Miss` so everything watching for one fires.
 
         The other half of #249. Nothing here went through `resolve.attack`, so
@@ -404,7 +407,7 @@ class Ledger(Cast):
         ev.charge = self.charge
         ev.granted_by = self.granted_by
         ev.granted_via = self.granted_via
-        self.world.bus.emit(ev)
+        return self.world.bus.emit(ev)
 
     def strike(self, *, plus: int = 0, keep: str = "", **kw: Any) -> AttackResult:
         from .dsl import get
@@ -677,7 +680,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     gets this right, on a scratch board.
     """
     from combat_engine.engine.components import Budget, Health, Position, Powers
-    from combat_engine.engine.dsl import get
+    from combat_engine.engine.dsl import get, many_at_once
     from combat_engine.engine.events import DamageApplied, Healed, TempHP
     from combat_engine.engine.movement import place
 
@@ -728,10 +731,15 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                        targets=[target], branch=branch)
             c._setup(prefix, summed)
             world.rng = _Mean(was, c)
+            one = settle.begin(world, me, [target] if row.target.count else (),
+                               many_at_once(row, branch))
             try:
                 body(c)
+                settle.play(one)
             except _Rolled as r:
                 return None, r, c._saved
+            finally:
+                settle.end(world, one)
             # What this Ledger lays it only notes down. One left standing was laid by
             # another power, or by a rider. #2041.
             left = [eff for eff in world.effects.of(target)

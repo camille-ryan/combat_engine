@@ -1263,7 +1263,7 @@ def i1065p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit a demon with this weapon",
-    on=Trigger(Hit, _struck_kind("demon"), "you hit a demon"),
+    on=Trigger(Hit, _struck_kind("demon"), "you hit a demon", at_once=True),
 )
 def i1069p1(c: Cast) -> None:
     """"Does not benefit from variable resistance" is the resistance going
@@ -1554,7 +1554,7 @@ def i1676p1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.FIRE, Keyword.THUNDER],
     trigger="you deal damage using this weapon",
-    on=Trigger(Hit, by_this("i1702p1"), "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i1702p1"), "you hit with this weapon", at_once=True),
 )
 def i1702p1(c: Cast) -> None:
     """Declared on the `Hit` rather than on `DamageRolled`: the body of the
@@ -1919,7 +1919,7 @@ def i2516x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.THUNDER],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_this("i2516p1"), "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2516p1"), "you hit with the weapon", at_once=True),
 )
 def i2516p1(c: Cast) -> None:
     """A separate packet of thunder damage, so it carries its own type --
@@ -2099,7 +2099,7 @@ def i2964x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING, Keyword.NECROTIC],
     trigger="you hit with the weapon",
-    on=Trigger(Hit, by_this("i2964p1"), "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i2964p1"), "you hit with the weapon", at_once=True),
 )
 def i2964p1(c: Cast) -> None:
     """The die is rolled once and spent twice, because "an equal amount" is
@@ -2601,7 +2601,7 @@ def i1184x1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit an enemy with a sorcerer attack power using this dagger",
     on=Trigger(
-        Hit, both(by_me, _by_class("sorcerer")), "you hit with a sorcerer power"
+        Hit, both(by_me, _by_class("sorcerer")), "you hit with a sorcerer power", at_once=True
     ),
 )
 def i1184p1(c: Cast) -> None:
@@ -3606,7 +3606,7 @@ def i3555p1(c: Cast) -> None:
     on=Trigger(
         Hit,
         both(by_this("i3555p2"), _struck_kind("dragon", "draconian", natural=15)),
-        "you hit a dragon or draconian on a 15 or better",
+        "you hit a dragon or draconian on a 15 or better", at_once=True,
     ),
 )
 def i3555p2(c: Cast) -> None:

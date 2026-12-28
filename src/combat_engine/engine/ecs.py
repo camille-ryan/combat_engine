@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .events import Bus
+    from .events import Bus, Event
     from .grid import Grid
     from .rng import Rng
     from .zones import Zone
@@ -57,6 +57,22 @@ class PerFight[T]:
         if self not in world.kept:
             world.kept[self] = self.make()
         return world.kept[self]
+
+
+@dataclass(frozen=True)
+class Asking:
+    """What a "trigger" question is about, for whoever answers. #2447.
+
+    `event` set `ref` off, by its trigger number `branch`. `wasted` is a yes that would
+    throw a success away. `turns` is whether a yes would turn this hit into a miss, and
+    None when that is no question for this power.
+    """
+
+    ref: str
+    event: Event
+    wasted: bool = False
+    branch: int = 0
+    turns: bool | None = None
 
 
 class World:
@@ -183,6 +199,9 @@ class World:
         #:
         #: Read through the attack context, never directly from a row.
         self.provocation: Any = None
+        #: The powers being carried out right now, innermost last, each with the answers
+        #: that wait for its attack to be settled: `engine/settle.py`. #2453.
+        self.blows: list[Any] = []
         #: Whether the party is between fights, having just rested --
         #: `"short"`, `"extended"` or `""`.
         #:
@@ -274,6 +293,8 @@ class World:
         # What a creature is being picked for, while that is asked. See `Cast.whom`.
         self.picking: Picking | None = None
         self.decider: Callable[[int, str, list[Any], str], Any] | None = None
+        #: What the "trigger" question being asked right now is about.
+        self.asking: Asking | None = None
 
     # -- choices -------------------------------------------------------------
 

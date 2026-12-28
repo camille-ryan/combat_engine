@@ -449,8 +449,8 @@ def step(
 
     after = _neighbours(world, eid)
     for other in sorted(after - before):
-        world.bus.emit(AdjacencyGained(actor=eid, other=other, mover=eid))
-        world.bus.emit(AdjacencyGained(actor=other, other=eid, mover=eid))
+        world.bus.emit(AdjacencyGained(actor=eid, other=other, mover=eid, kind_=kind))
+        world.bus.emit(AdjacencyGained(actor=other, other=eid, mover=eid, kind_=kind))
     for other in sorted(before - after):
         # `mover=eid` on both, exactly as the gained pair above: whoever
         # moved is the same creature whichever end is reading. Without it
