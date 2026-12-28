@@ -786,16 +786,16 @@ def foes(world: Any, actor: int) -> tuple[int, ...]:
     """Enemies of `actor` still standing, memoised for the round.
 
     Somebody down is nobody to walk to or to aim at (#2205), unless it gets up by
-    itself. With nobody standing at all, the fallen count again, or a side that has
-    won would stand about until the round limit.
+    itself. Not even with nobody standing: the engine ends that fight, or somebody
+    is about to get up (#2394).
     """
     store = T.memo(world, FOES)
     key = (_round(world), actor)
     got = store.get(key)
     if got is None:
-        living = tuple(e for e in enemies(world, actor) if alive(world, e))
-        up = tuple(e for e in living if not _is_down(world, e) or _undying(world, e))
-        got = store[key] = up or living
+        got = store[key] = tuple(
+            e for e in enemies(world, actor)
+            if alive(world, e) and (not _is_down(world, e) or _undying(world, e)))
     return got
 
 
@@ -809,6 +809,11 @@ def only_the_fallen(world: Any, actor: int, action: Action) -> bool:
     # Some rows swing inside their body and declare no attack, so the damage is asked.
     return (action.kind != "power" or _is_attack(action.ref)
             or T.row_damage(world, actor, action.ref) > 0)
+
+
+def hides_from_nobody(world: Any, actor: int, action: Action) -> bool:
+    """Is this hiding from nobody but the fallen? They aren't looking. #2394."""
+    return action.kind == "hide" and set(action.targets).isdisjoint(foes(world, actor))
 
 
 def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
@@ -3046,7 +3051,8 @@ class DoctrinePolicy:
         spared = [a for a in usable
                   if not _hits_a_downed_ally(world, encounter, actor, a)]
         usable = spared or usable
-        usable = [a for a in usable if not wasted_on_a_gate(world, actor, a)] or usable
+        usable = [a for a in usable if not wasted_on_a_gate(world, actor, a)
+                  and not hides_from_nobody(world, actor, a)] or usable
         if mindless(world, actor):
             usable = nearest_only(world, actor, usable)
         # **An exact tie goes to the option that advances the turn.** #796.

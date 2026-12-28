@@ -170872,6 +170872,80 @@ def the_ai_halves_what_the_target_halves(out: Result) -> None:
              f"{said}, {took}")
 
 
+def a_foe_leaves_a_beaten_party_alone(out: Result) -> None:
+    """The foe that dropped the last hero went on hitting the fallen. #2394."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Rng, World
+    from combat_engine.engine.actions import Action, legal
+    from combat_engine.engine.components import Budget, Health, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled, Dropped
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install, take_turn
+
+    def scene(seed: int, *hps: int) -> tuple[Any, ...]:
+        """A foe between two heroes, on its own turn, with more attacks than one."""
+        D.forget()
+        pol = D.DoctrinePolicy()
+        world = World(Grid(16, 12), Rng(seed), Bus())
+        ours = [chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), at)
+                for at in ((6, 5), (4, 5))]
+        foe = loader.spawn(world, "m1000", (5, 5), team=Team.ENEMY)
+        enc = Encounter(world)
+        install(world, enc, {}, default=pol)
+        enc.start()
+        while world.turn != foe:
+            enc.advance()
+        world.need(foe, Budget).standard = 4
+        for eid, hp in zip(ours, hps, strict=True):
+            world.need(eid, Health).hp = hp
+        return world, enc, pol, foe, ours
+
+    fell = after = goes_on = 0
+    for seed in range(12):
+        for other in (-1, 60):
+            world, enc, pol, foe, ours = scene(seed, 1, other)
+            seen: list[str] = []
+            world.bus.on(Dropped, lambda ev, seen=seen: seen.append("fell"))
+            world.bus.on(AttackRolled, lambda ev, seen=seen: seen.append("swing"))
+            take_turn(world, enc, foe, pol)
+            if "fell" not in seen:
+                continue
+            more = seen[seen.index("fell"):].count("swing")
+            if other < 0:
+                fell, after = fell + 1, after + more
+            else:
+                goes_on += more
+    out.that(fell > 3 and after == 0,
+             "**the blow that drops the last hero is the last one of that turn**",
+             f"{after} more in {fell} turns")
+    out.that(goes_on > 0, "THE CONTROL: with a hero still standing it goes on", f"{goes_on}")
+
+    world, enc, pol, foe, ours = scene(3, -1, -2)
+    Cast(world=world, me=ours[1], ref="drivers:fallen").regeneration(5, until=When.ENCOUNTER)
+    # It would use this one first, to strike better.
+    world.need(foe, Powers).note_use("m1000a2", world.round)
+    offered = [a for a in legal(world, enc, foe) if a.available and set(a.targets) & set(ours)]
+    took = pol.act(world, enc, foe, legal(world, enc, foe))
+    out.that(not enc.over and bool(offered),
+             "THE CONTROL: one is about to get up, so the fight goes on, and both can be hit")
+    out.that(not set(took.targets) & set(ours), "**till then it leaves them both alone**",
+             str(took))
+
+    def hiding(*who: int) -> bool:
+        away = Action(kind="hide", cost=ActionType.MINOR, targets=who)
+        stop = Action(kind="end", cost=ActionType.NONE)
+        return pol.act(world, enc, foe, [away, stop]).kind == "hide"
+
+    world, enc, pol, foe, ours = scene(3, 20, -2)
+    out.that(not hiding(ours[1]), "**it doesn't hide from somebody lying down**")
+    out.that(hiding(ours[0]) and hiding(*ours), "THE CONTROL: from one who stands it does")
+
+
 def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     """A foe stood by a fallen hero and hit the body, with others to walk to. #2205."""
     from combat_engine import chargen
@@ -170979,8 +171053,9 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     other = world.need(far, Health)
     deal_damage(world, foe, far, other.hp + 1, DamageType.UNTYPED, from_attack=False)
     D.T.keep_up(world)
-    out.that(set(D.foes(world, foe)) == {near, far},
-             "with nobody standing the fallen count again, so the fight can end",
+    # They used to count again here, so that a fight could end. The engine ends it. #2394.
+    out.that(enc.beaten and not D.foes(world, foe),
+             "with nobody standing the fallen still don't count: the fight is over",
              str(D.foes(world, foe)))
 
 
@@ -210897,6 +210972,10 @@ DRIVERS = {
     "best_two": (
         an_attack_on_up_to_two_takes_the_best_two,
         "an attack on up to two goes for the two it is worth most on (#2226)",
+    ),
+    "a_beaten_party_is_left_alone": (
+        a_foe_leaves_a_beaten_party_alone,
+        "a foe stops when the last hero falls, and leaves the fallen alone (#2394)",
     ),
     "leaves_the_fallen": (
         a_monster_leaves_the_fallen_for_somebody_standing,
