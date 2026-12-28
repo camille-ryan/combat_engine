@@ -642,7 +642,7 @@ def _lay_crit(world, eid: int, mods: Mods, magic: Magic,  # noqa: ANN001
                 old = faces[at]
                 faces[at] = world.rng.roll(f"1d{size.group(1)}").dice[0]
                 said = Rerolled(actor=eid, roll="crit_damage", by=by,
-                                old=old, new=faces[at])
+                                old=old, new=faces[at], die=faces[at])
                 said.replaced = True
                 world.bus.emit(said)
         # **Kept for the blow, so a reactive reroll can reach them.**

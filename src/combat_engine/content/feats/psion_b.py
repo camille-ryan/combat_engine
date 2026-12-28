@@ -396,7 +396,8 @@ def f1632(c: Cast) -> None:
 
 
 @power("f3398", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which other focus do you learn?",))
 def f3398(c: Cast) -> None:
     """"Choose and gain a `cf:psion-f0` other than one you already
     possess. You can use any powers associated with it as daily powers."

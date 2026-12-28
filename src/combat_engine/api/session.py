@@ -43,6 +43,7 @@ from combat_engine.policy.doctrine import DoctrinePolicy
 from combat_engine.story.battlemap import Plan
 from combat_engine.transcript import Transcript
 
+from . import picking
 from .mini import Watch
 from .wire import Wire
 
@@ -419,15 +420,17 @@ class Session:
             return []
         return legal(self.world, self.encounter, actor)
 
-    def act(self, index: int) -> None:
-        """Take the option at `index`, pausing if the power asks something."""
+    def act(self, index: int, whom: Sequence[int] = ()) -> None:
+        """Take the option at `index`, pausing if the power asks something.
+
+        `whom` is the player's own pick, for a power on "up to N creatures"."""
         actor = self.current
         if actor is None or self.gate.busy:
             return
         options = self.options()
         if not 0 <= index < len(options):
             raise IndexError(f"no option {index}")
-        choice = options[index]
+        choice = picking.aimed(self.world, actor, options[index], whom) if whom else options[index]
 
         def body() -> None:
             perform(self.world, self.encounter, actor, choice)

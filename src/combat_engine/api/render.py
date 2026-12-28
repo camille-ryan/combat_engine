@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from dataclasses import replace
 from functools import lru_cache
 from typing import Any
 
@@ -56,6 +57,7 @@ from combat_engine.engine.events import (
     Event,
     PowerResolved,
     PowerUsed,
+    Rerolled,
     SavingThrow,
     TrapSprung,
 )
@@ -75,7 +77,7 @@ from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
 from combat_engine.story.seat import Way
 
-from . import dangers, dto, terms
+from . import dangers, dto, picking, terms
 from .mini import mini
 from .session import Session
 from .wire import Wire, _spec_lines, part_of, printed_rules
@@ -359,6 +361,32 @@ def _aimed_at(session: Session, action: Action) -> list[str]:
         ):
             out.append(wire.thing(eid))
     return out
+
+
+def _choice(session: Session, action: Action) -> dict[str, Any]:
+    """Who may be picked for a power on "up to N creatures", for its option. #2461."""
+    world = session.world
+    found = picking.choice(world, session.current, action)
+    if found is None:
+        return {}
+    ids = {e: i for e in found.pool for i in _aimed_at(session, replace(action, targets=(e,)))}
+    return {"most": found.most, "pool": list(ids.values()), "beside": {
+        ids[e]: [ids[o] for o in mates if o in ids]
+        for e, mates in found.beside(world).items() if e in ids}}
+
+
+def picked(session: Session, index: int, ids: list[str]) -> list[int]:
+    """The player's pick, from the ids the board sent them under."""
+    options = session.options()
+    if not ids or not 0 <= index < len(options):
+        return []
+    found = picking.choice(session.world, session.current, options[index])
+    known = {i: e for e in (found.pool if found else ())
+             for i in _aimed_at(session, replace(options[index], targets=(e,)))}
+    whom = [known[i] for i in ids if i in known]
+    if found is None or len(whom) < len(ids) or not found.fits(session.world, whom):
+        raise LookupError("That power cannot be used on those.")
+    return whom
 
 
 def _things(session: Session) -> list[dto.ThingDTO]:
@@ -707,6 +735,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         label=_option_label(session, action, p, actor),
         cost=action.cost.value,
         targets=_aimed_at(session, action),
+        **_choice(session, action),
         dest=action.dest,
         origin=action.origin,
         weapon=_weapon_word(session, actor, action.weapon) if action.weapon and actor else "",
@@ -925,6 +954,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         if doing and (action.weapon or way == "throw" or two_ways(session.world, actor, p)):
             name += f", {doing}"
         who = ", ".join(_name(session, t) for t in action.targets)
+        if found := picking.choice(session.world, actor, action):
+            who = f"up to {found.most} of {len(found.pool)}"
         if action.origin is not None:
             spot = f"at {tuple(action.origin)}"
             return f"{name} {spot} -> {who}" if who else f"{name} {spot}"
@@ -2022,6 +2053,21 @@ def _ends_once(lines: list[str]) -> list[str]:
     return out
 
 
+#: What was rolled a second time, where a plain "rolls again" would not say.
+AGAIN = {"save": "the save ", "check": "the check ", "initiative": "initiative "}
+
+
+def _again(session: Session, ev: Rerolled, used: set[str]) -> str:
+    """Both dice and the one that counts: a power that keeps the better one can show
+    the first number twice. #2451. `used`: the powers this line has named already."""
+    why = f" ({session.wire.power(ev.by)})" if ev.by and ev.by not in used else ""
+    if ev.replaced:
+        what = "damage die" if ev.roll == "crit_damage" else "roll"
+        return f"{_whose(session, ev.actor)} {what} of {ev.old} becomes {ev.new}{why}"
+    return (f"{_name(session, ev.actor)} rolls {AGAIN.get(ev.roll, '')}again{why}: "
+            f"{ev.old}, then {ev.die}, and the {ev.new} counts")
+
+
 def narrate_span(session: Session, events: list[Event],
                  within: Whose | None = None) -> str:
     """One sentence for one thing that happened. `within` is whose power goes on in it,
@@ -2076,8 +2122,9 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "Boosted" and d["amount"]:
             lines.append(f"{_whose(session, d['rolled_by'])} roll goes "
                          f"{'up' if d['amount'] > 0 else 'down'} by {abs(d['amount'])}")
-        elif kind == "Rerolled" and d["roll"] in ("attack", "save"):
-            lines.append(f"{_name(session, d['actor'])} rolls again: {d['new']}")
+        elif isinstance(event, Rerolled):
+            lines.append(_again(session, event, {
+                e.power for e in events if isinstance(e, PowerUsed)}))
         elif kind == "TrapSprung":
             lines.append(f"{_name(session, d['trap'])} goes off")
         elif kind == "AttackRolled":

@@ -493,7 +493,8 @@ def f601(c: Cast) -> None:
 
 
 @power("f387", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which other kind of damage can your breath deal?",))
 def f387(c: Cast) -> None:
     """Changes what damage type one named racial power deals.
 
@@ -510,7 +511,9 @@ def f387(c: Cast) -> None:
     all five printed options are offered.
     """
     me = c.me
-    kind = c.choose(list(_BREATH_TYPES), "which damage type for p1448")
+    own = c.chosen_option("p1448")
+    kind = c.pick([t for t in _BREATH_TYPES if t.value != own],
+                  "which damage type for p1448")
     if kind is None:
         return
 

@@ -75,6 +75,27 @@
     <p id="lacks" class="skills-rule lacks" hidden></p>
     <div id="skills-list"></div>
   </details>
+  <details id="purse" class="skills" hidden>
+    <summary>Gold and experience</summary>
+    <ul id="purse-heroes" class="purse"></ul>
+    <p id="purse-none" class="skills-rule">Nothing earned yet.</p>
+    <ul id="purse-earned" class="purse" aria-label="What you earned and found, newest first"></ul>
+  </details>
+  <details id="crew" class="skills" hidden>
+    <summary>Keep this party</summary>
+    <form id="crew-form" class="crew">
+      <p class="skills-rule">Save these heroes as a group, to play them again in another story. This story goes on as it is.</p>
+      <label>Name of the group <input type="text" id="crew-name" maxlength="40" autocomplete="off"></label>
+      <fieldset><legend>How do you want them?</legend>
+        <label><input type="radio" name="crew-how" value="made" checked> As they were made: unhurt, with nothing found or earned</label>
+        <label><input type="radio" name="crew-how" value="now"> As they are now, after a good night's sleep, with all they carry</label>
+      </fieldset>
+      <fieldset><legend>Who goes in?</legend><div id="crew-who"></div></fieldset>
+      <button id="crew-keep" type="submit">Keep this party</button>
+      <button id="crew-over" type="button" hidden>Write over that group</button>
+      <p id="crew-says" class="skills-rule" role="status"></p>
+    </form>
+  </details>
   <details id="map" class="skills" hidden>
     <summary id="map-sum">The map</summary>
     <div id="map-box" class="map"></div>

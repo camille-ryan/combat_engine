@@ -26,6 +26,7 @@ import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { hideCard, showCardAbove } from "./card.js";
 import { bookName, div } from "./dom.js";
 import { createBars, whoTries } from "./speak.js";
+import { createCrew } from "./crew.js";
 import { drawHands, WHO, whoSays } from "./hands.js";
 import { dressed } from "./looks.js";
 import { paintMini } from "./minis.js";
@@ -92,7 +93,6 @@ function loadSettings() {
 // -- drawing ---------------------------------------------------------------
 
 const KINDS = { hero: "One of your party", person: "A person", place: "A place", group: "A group", creature: "A creature", thing: "A thing", idea: "A belief" };
-const RESULTS = { easy: "an easy", moderate: "a moderate", hard: "a hard" };
 
 /** Put a line on the page with the first of each name in it marked. #2357. */
 function markNames(el, text, names = []) {
@@ -141,12 +141,10 @@ function nameCard(word, { kind, says = [], rolls = [], first }) {
   card.append(div("card-name", word));
   if (KINDS[kind]) card.append(div("card-lead", KINDS[kind]));
   for (const line of says) card.append(div("card-does", line));
-  for (const roll of rolls.filter((r) => r.says?.length)) {
-    const who = state.heroes[roll.slot]?.name || "Somebody";
-    card.append(div("card-kind", `${who[0].toUpperCase()}${who.slice(1)} knew this, with ${RESULTS[roll.result] || "a"} ${roll.skill} roll:`));
+  for (const roll of rolls) {
+    card.append(div("card-kind", `${roll.who[0].toUpperCase()}${roll.who.slice(1)} knew this, by a roll of ${roll.skill[0].toUpperCase()}${roll.skill.slice(1)}:`));
     for (const line of roll.says) card.append(div("card-does", line));
   }
-  if (rolls.length && !rolls.some((r) => r.says?.length)) card.append(div("card-kind", "Nobody knew more."));
   if (first) card.append(div("card-kind", `First named in: ${first}`));
   return card;
 }
@@ -183,6 +181,12 @@ function heroSays(hero) {
   ].join(", ");
 }
 
+/** Gold and experience in words. The sums, and what the next level takes, are the server's. #2460. */
+function purseSays({ level, xp, next, ready, gold }) {
+  const n = (x) => x.toLocaleString("en-US");
+  return `Level ${level}, ${n(xp)}${next === null ? "" : ` of ${n(next)}`} XP${ready ? `, level ${level + 1} comes after this scene` : ""}, ${n(gold)} gold`;
+}
+
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 /** One hero: a name, a bar, the numbers in words, and between scenes what they wear. */
@@ -202,7 +206,10 @@ function heroChip(hero, gear, leave) {
   says.className = "hero-says";
   // At the inn who they are matters, and nobody is hurt yet.
   says.textContent = leave ? capital(leave.who) : heroSays(hero);
-  chip.append(name, bar, says);
+  const purse = document.createElement("span");
+  purse.className = "hero-says hero-purse";
+  purse.textContent = purseSays(hero);
+  chip.append(name, bar, says, purse);
   if (leave) {
     const b = document.createElement("button");
     b.type = "button";
@@ -472,6 +479,22 @@ function drawSkills(skills, typing) {
   }));
 }
 
+/** What everybody has, and what the party got it for. #2460. */
+function drawPurse(st) {
+  const now = JSON.stringify([st.id, st.heroes, st.earned]);
+  if (now === state.purse) return;
+  state.purse = now;
+  const rows = (texts) => texts.map((text) => {
+    const li = document.createElement("li");
+    li.textContent = text.replaceAll(" -- ", " \u2014 ");
+    return li;
+  });
+  $("purse").hidden = !st.heroes.length;
+  $("purse-heroes").replaceChildren(...rows(st.heroes.map((h) => `${capital(h.name)}: ${purseSays(h)}`)));
+  $("purse-none").hidden = st.earned.length > 0;
+  $("purse-earned").replaceChildren(...rows(st.earned));
+}
+
 /** What the party found and the player may pick. It can wait. */
 function drawFinds(finds) {
   $("finds").hidden = !finds.length;
@@ -678,6 +701,8 @@ function draw(st) {
   state.fight = st.fight;
   state.heroes = st.heroes;
   drawLacks($("lacks"), st.lacks || []);
+  drawPurse(st);
+  $("crew").hidden = st.gathering || !st.heroes.length;
   drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
   drawWho(st);
@@ -1054,8 +1079,11 @@ fetch("/api/adventures").then((res) => (res.ok ? res.json() : [])).then((found) 
   if (found.length) $("opt-module").replaceChildren(...found.map(adventure));
   if (found.some((f) => f.module === chosen)) $("opt-module").value = chosen;
 });
-savedGroups().then(() => {
+const listGroups = () => savedGroups().then(() => {
+  for (const o of [...$("opt-heroes").options]) if (o.value.startsWith("group:")) o.remove();
   $("opt-heroes").append(...state.groups.map((g) => new Option(`My group: ${g.name}`, `group:${g.name}`)));
   // The inn may have asked before the groups were here.
   state.choices = "";
 });
+listGroups();
+createCrew(() => state.id, listGroups);

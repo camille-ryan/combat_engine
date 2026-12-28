@@ -56,6 +56,7 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.components import Powers
 from combat_engine.engine.events import (
     Hit,
     ItemPowerUsed,
@@ -994,6 +995,28 @@ def _paying_ally(c: Cast, ev: ActionPointSpent) -> int | None:
     return who
 
 
+def _picked_presence(c: Cast, ev: ActionPointSpent) -> int | None:
+    """The ally this answers for, when two warlords have this very presence.
+
+    "From only one of them (the ally's choice)" is on two of the six cards and
+    speaks of the one presence, so a warlord with another still pays. #2450.
+    """
+    ally = _paying_ally(c, ev)
+    if ally is None:
+        return None
+    if c.ref not in ev.answered_by:
+        others = [
+            one for one in sorted(c.allies())
+            if one not in (c.me, ally)
+            and (known := c.world.get(one, Powers)) is not None
+            and c.ref in known.all
+            and Cast(world=c.world, me=one, ref=c.ref).can_see(ally)
+        ]
+        ev.answered_by[c.ref] = c.me if not others else c.choose(
+            [c.me, *others], "whose presence helps you", who=ally)
+    return ally if ev.answered_by[c.ref] == c.me else None
+
+
 def _bought_with_a_point(ev: Any) -> bool:
     """"Uses the action to make an attack", read off the attack itself.
 
@@ -1289,16 +1312,13 @@ def warlord_presence_heal(c: Cast) -> None:
     the sibling two rows up uses temporary ones for a different clause, so
     the two are deliberately distinguishable.
 
-    The "from only one of them" clause needs **two** warlords with this
-    feature to mean anything, and no board in this repo fields two. Left
-    unwritten rather than marked: a second one would make it a real
-    question, and nothing about this row is wrong without it.
+    "From only one of them" is `_picked_presence`: the ally says which.
     """
     me = c.me
     amount = c.level // 2 + c.cha_mod + c.amount_for(PRESENCE_HEAL_RAISE, 0)
 
     def spent(ev: ActionPointSpent) -> None:
-        ally = _paying_ally(c, ev)
+        ally = _picked_presence(c, ev)
         if ally is None or amount <= 0:
             return
         c.heal(amount, on=ally)
@@ -1345,7 +1365,7 @@ def warlord_presence_aim(c: Cast) -> None:
     sharper = c.int_mod // 2 + c.amount_for(PRESENCE_AIM_RAISE, 0)
 
     def spent(ev: ActionPointSpent) -> None:
-        ally = _paying_ally(c, ev)
+        ally = _picked_presence(c, ev)
         if ally is None or sharper <= 0:
             return
         c.bonus("attack", sharper, until=When.EOT, on=ally, once=True)

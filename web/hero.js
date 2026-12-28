@@ -258,6 +258,24 @@ function whole(b, group, option) {
   return b;
 }
 
+/** The powers that come with picks made on other steps: nothing to press. #2442. */
+function given(powers) {
+  const box = div("given");
+  box.append(div("group-title", "You also have these"));
+  box.append(div("group-note", "They come with your other picks. There is nothing to choose here."));
+  const list = div("picks");
+  for (const p of powers) {
+    const it = div("gift");
+    it.dataset.ref = p.ref;
+    it.append(p.usage ? band(p.name, p.usage) : div("pick-head", p.name), div("gift-by", p.by));
+    if (p.facts) it.append(div("pick-facts", p.facts));
+    if (p.text) it.append(div("pick-text", p.text));
+    list.append(it);
+  }
+  box.append(list);
+  return box;
+}
+
 function card(group, option) {
   const on = mine(group).includes(option.ref);
   const b = button("", "pick", () => {
@@ -754,6 +772,7 @@ function draw() {
   else if (now === NAME) box.append(naming());
   else if (now.key === "ability") box.append(abilities(now));
   else for (const g of now.groups) box.append(choices(g));
+  if (now.given?.length) box.append(given(now.given));
   lookAgain(now);
   drawHero();
   $("back").disabled = state.at === 0;

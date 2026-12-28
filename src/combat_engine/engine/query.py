@@ -1108,7 +1108,7 @@ def counts_as_nearest(eid: int) -> str:
     return f"nearest:also:{eid}"
 
 
-def nearest_enemy(world: World, of: int) -> list[int]:
+def nearest_enemy(world: World, of: int, *, seen: bool = False) -> list[int]:
     """Which enemies count as nearest to that creature.
 
     A **list**, because two enemies can tie at the same distance and
@@ -1128,11 +1128,15 @@ def nearest_enemy(world: World, of: int) -> list[int]:
 
     `counts_as_nearest` above is read here, so a row that widens what
     counts does not have to be consulted by every caller separately.
+
+    `seen` for a card that says "that you can see": one out of sight is passed over,
+    and does not stand in the way of the next. #2457.
     """
     from .components import Mods
     from .grid import distance
 
-    foes = [e for e in enemies(world, of) if alive(world, e)]
+    foes = [e for e in enemies(world, of) if alive(world, e)
+            and (not seen or (line_of_sight(world, of, e) and not unseen_by(world, of, e)))]
     if not foes:
         return []
     away = {}

@@ -2610,6 +2610,10 @@ class Director:
         if whosays.as_another(npc.name, says, intent.speech):
             # asked: where is he, then? Of the one who was asked. #2433.
             says = "That is me you are asking about."
+        elif gone := whosays.not_here(says, [
+                n.name for n in playing.cast()], intent.speech):
+            # asked: and the other one, is he with you? The other one was at the fire. #2433.
+            says = f"{gone} is right here."
         if intent.note and not _NOT_SURE.search(bare) and all(
                 _NOT_SURE.search(x) or "could not tell you" in x
                 for x in re.findall(r"[^.!?]+[.!?]*", says) or [""]):
@@ -3647,8 +3651,13 @@ def _handed(playing: Playing, table: Table, actors: list[Actor], director: Direc
         if way is not None and playing.affordance(way.id) is None:
             playing.allowed_too[way.id] = way
     if way is None:
-        # Nothing to roll for. Somebody spoken to by name still answers.
-        return None, "", best if len(asked.who) < len(party) else None
+        # Nothing to roll for. Somebody spoken to by name still answers, and so does
+        # one of them asked as "one of my friends": who has been quiet longest. #2433.
+        if asked.one:
+            spoke = [i.slot for b in playing.beats for i in b.intents]
+            best = min(asked.who, key=lambda i: (
+                max((n for n, s in enumerate(spoke) if s == i), default=-1), i))
+        return None, "", best if asked.one or len(asked.who) < len(party) else None
     return (way, "", best) if way.skill and not way.leads_to else (None, "", None)
 
 
@@ -3929,7 +3938,8 @@ def one_beat(
     for n, intent in enumerate(beat.intents):
         said = (_not_resting(intent.speech) if intent.slot in playing.resting
                 else intent.speech)
-        asks = "" if intent.played else reported(said)
+        # What a companion is asked is not for the people here to answer. #2433.
+        asks = "" if intent.played or playing.asked_to else reported(said)
         if asks:
             beat.intents[n] = director.settle(
                 playing, replace(intent, asks=asks, wondered=asks),
@@ -3953,9 +3963,15 @@ def one_beat(
     # -- react
     # A companion's own words, by the code: handed to the DM they came out of
     # somebody else's mouth. #2354.
-    beside = [whosays.shown(i.name, "", said) for i in beat.intents if i.played
+    beside = [whosays.shown(i.name, "", whosays.by_name(i.name, said, director.sorts))
+              for i in beat.intents if i.played
               and (said := whosays.clean(i.name, "", whosays.aloud(i.speech))[1])] if (
         scene.vignette is None and not director.scripted) else []
+    # Asked for something with no roll in it, and what they said was no speech: the
+    # player still sees that it was taken up. #2433.
+    if not beside and playing.asked_to and not playing.taking and not director.scripted:
+        beside = [f"{i.name} nods, and sees to it."
+                  for i in beat.intents if i.slot in playing.asked_to and i.played]
     answers = [SILENT.format(who=i.answered_by) if i.says == SILENT
                else i.says if i.says.startswith(
                    TELLS.format(who=i.answered_by, note=""))

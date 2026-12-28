@@ -1,9 +1,10 @@
-"""Which words of the DM's text are names, for the page to mark. #2357.
+"""Which words of the DM's text are names, and what the party knows of each. #2357, #2356.
 
 **Only words that stand in the line**, and each written word is a card of its own: a graph
 may tie a stranger to somebody the party has not seen through, and nothing marks which
 ties are secret. The kind may be a secret too, so it is said only where a scene the party
-has reached shows it. No fact is sent from here.
+has reached shows it. What is known comes from `story/lore.py`, which tells nothing
+under a name that is only another name of somebody.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from functools import lru_cache
 from typing import Any
 
 from combat_engine.story import graph as graph_mod
+from combat_engine.story import lore
 from combat_engine.story import run as run_mod
 from combat_engine.story.module import Module
 from combat_engine.story.save import Campaign
@@ -84,6 +86,7 @@ class Names:
             book, self.small = _of_book(module.id, past, id(canon))
             known |= book
         self.known = known
+        self.canon: Any = canon
         self.most = max(map(len, known), default=0)
 
     def kind(self, words: Words) -> str:
@@ -133,9 +136,13 @@ def marked(module: Module, campaign: Campaign, lines: list[dict[str, Any]],
             here.append({"word": word, "key": key})
             if key not in cards:
                 scene = module.scenes.get(line.get("scene", ""))
-                cards[key] = {"kind": names.kind(words), "rolls": [],
-                              # Their own party is no secret to anybody.
-                              "says": [names.heroes[words]] if words in names.heroes else [],
+                # Their own party is no secret to anybody.
+                known = (lore.Known((names.heroes[words],)) if words in names.heroes else
+                         lore.card(module, campaign, word, names.canon))
+                cards[key] = {"kind": names.kind(words), "says": list(known.says),
+                              # No total and no target: the skill is what the page says.
+                              "rolls": [{"who": r.who, "skill": r.skill, "says": list(r.says)}
+                                        for r in known.rolls if r.says],
                               "first": scene.name if scene else ""}
         out.append({**line, "names": here} if here else line)
     return out, cards

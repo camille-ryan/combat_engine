@@ -303,6 +303,7 @@ class Range:
                            else f"Area burst {self.size} within {self.within}"),
             "wall": f"Area wall {self.size} within {self.within}",
             "personal": "Personal",
+            "sight": "Any distance you can see",
         }[self.kind]
         return f"{mine} or {self.alt}" if self.alt else mine
 
@@ -423,6 +424,11 @@ def MeleeOrRanged(melee: int = 1, ranged: int = 10, *, by_weapon: bool = False) 
 
 
 PERSONAL = Range("personal", 0)
+
+#: "An enemy you can see", with no range line: any distance, and **not** a ranged
+#: power, so using it draws no free attack. The size is only farther than any board.
+#: #2457.
+SIGHT = Range("sight", 200)
 
 #: A personal reach with a **second branch**, for a card whose own Special
 #: is a different action cost on the same power.
@@ -665,6 +671,8 @@ class Target:
     #: makes that clause mean something, which is why the two landed
     #: together. #1251.
     nearest: bool = False
+    #: Not one a curse is on already, whoever laid it. #2457.
+    uncursed: bool = False
     #: The target must be a creature of **this block**, by ref -- "up to
     #: four of its own kind", "each ally of its own kind".
     #:
@@ -1168,6 +1176,9 @@ ONE_CREATURE = Target("enemy", 1)
 #: is the row; `query.nearest_enemy` decides, so the shaman's clause that
 #: widens what counts is felt here without this knowing about it. #1251.
 NEAREST_ENEMY = Target("enemy", 1, nearest=True)
+#: The same line on a card that adds *"you can't place"* it on somebody who has one
+#: already, yours or anybody's.
+NEAREST_UNCURSED = Target("enemy", 1, nearest=True, uncursed=True)
 #: A power aimed at anybody at all. `ONE_CREATURE` is the *enemy* pool, so a
 #: beneficial row pointed at it is unusable on the only creatures it is ever
 #: meant for.
@@ -1749,6 +1760,8 @@ class PowerChoice:
     cls: str = ""
     #: How many of its attack powers the feat buys. One on both cards.
     extra: int = 1
+    #: The level it is bought at, for a card that names a moment.
+    at: int = 1
 
 
 @dataclass(frozen=True)
@@ -2587,6 +2600,9 @@ class Power:
     #: What this feat does to the attack powers a character may choose.
     #: `chargen.loadout` is the one reader. See `PowerChoice`.
     power_choice: PowerChoice | None = None
+    #: What to ask whoever takes this feat: one prompt for each `c.pick` in the body, in
+    #: order. The maker asks once and the sheet keeps the answer. #2448.
+    asks: tuple[str, ...] = ()
     #: The printed "Augment N" clauses this row honours by rewriting its
     #: own header -- a wider burst, a second target, a longer reach. The
     #: spend is settled before targeting and each affordable one is a
@@ -3211,6 +3227,7 @@ def power(
     swap: Swap | None = None,
     skill_powers: SkillPowers | None = None,
     power_choice: PowerChoice | None = None,
+    asks: Iterable[str] = (),
     augments: Iterable[Augment] = (),
 ) -> Callable[[Body], Body]:
     """Declare one power or one monster ability.
@@ -3525,6 +3542,7 @@ def power(
             swap=swap,
             skill_powers=skill_powers,
             power_choice=power_choice,
+            asks=tuple(asks),
             augments=tuple(augments),
         )
         return body
@@ -3722,6 +3740,9 @@ def area_of(
                                      {"power": p.ref, "range_kind": r.kind}))
     elif r.kind in ("melee", "ranged"):
         out = spread(mine, _reach_of(world, actor, r, p.ref, stretch=stretch))
+    elif r.kind == "sight":
+        return frozenset((x, y) for x in range(world.grid.width)
+                         for y in range(world.grid.height))
     else:
         out = frozenset(mine)
     out = frozenset(sq for sq in out if world.grid.inside(sq))
@@ -5312,6 +5333,8 @@ def candidates(
         # and the offered menu silently not.
         or aim.day_locked_by
         or aim.only_grabbed
+        or aim.nearest
+        or aim.uncursed
         or aim.holding
         or aim.carrying
         or aim.max_size is not None
@@ -5489,6 +5512,7 @@ def candidates(
         and uncompelled(c)
         and not refuses(c)
         and (squares(world, c) & area or c in nearer)
+        and (shape.kind != "sight" or _within_reach(world, actor, p, c, branch))
         and (unblocked(c)
              or any(line_of_effect(world, eye, c) for eye in eyes))
     ]
@@ -6388,8 +6412,10 @@ def _stands_right(world: World, actor: int, aim: Target, target: int, ref: str =
         # "the nearest enemy to *you*". And membership rather than
         # equality, because enemies tie and because one card widens the
         # set -- see `query.nearest_enemy`.
-        if target not in nearest_enemy(world, actor):
+        if target not in nearest_enemy(world, actor, seen=True):
             return False
+    if aim.uncursed and world.relations.anyone(Relation.CURSED_BY, target):
+        return False
     if aim.loose:
         from .components import Scenery
 
@@ -6671,6 +6697,10 @@ def _within_reach(
     # This one is read by the action menu, so it is also the site where a
     # wrong answer is *offered* rather than merely computed.
     r = reach_of(world, actor, p, branch, augment)
+    if r.kind == "sight":
+        from .query import unseen_by
+
+        return not unseen_by(world, actor, target)
     if r.kind not in ("melee", "ranged") or charge or reached:
         return True
     if trigger is not None and type(trigger).__name__ in _DEPARTING:
@@ -6788,6 +6818,8 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
     span = f"within {furthest} square{'' if furthest == 1 else 's'}"
     anybody = "nothing" if aim.objects else "nobody"
     nobody = f"no {who}" if who else f"{anybody} you can target"
+    if furthest >= SIGHT.size:
+        return f"{nobody} that you can see"
     if not close:
         return f"{nobody} {span}; the nearest is {nearest} away"
     if not close & seen:

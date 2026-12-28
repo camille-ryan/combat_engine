@@ -1664,6 +1664,15 @@ body.tabletop:not(.replay-page) main {
 .scene-line { flex: 1; }
 .hero { flex: 1 1 8rem; display: grid; gap: .2rem; align-content: start; }
 .hero-says { opacity: .7; }
+.crew { display: grid; gap: 0.6rem; justify-items: start; }
+.crew fieldset { margin: 0; padding: 0.4rem 0.8rem 0.6rem; border: 1px solid #6b5a48; border-radius: 6px; }
+.crew fieldset label { display: block; margin-top: 0.3rem; cursor: pointer; }
+.crew input[type="text"] { width: 16rem; padding: 0.3rem 0.5rem; font: inherit; }
+.crew button { padding: 0.5rem 1rem; font: inherit; color: inherit; background: #55463a; border: 0; border-radius: 6px; }
+.crew button:disabled { opacity: 0.5; }
+.crew button[hidden] { display: none; }
+.purse { margin: 0.5rem 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; font-size: 0.9rem; }
+#purse-earned { max-height: 12rem; overflow-y: auto; }
 .hero-bar { height: .3rem; background: #333; border-radius: .2rem; overflow: hidden; }
 .hero-bar > i { display: block; height: 100%; background: #6fae6a; }
 .hero-dead { opacity: .5; }
@@ -2204,6 +2213,9 @@ body.tabletop:not(.replay-page) .table-stage {
 .pick { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem 0.8rem; text-align: left; background: var(--card); color: var(--card-ink); border: 4px solid transparent; border-radius: 8px; }
 .pick:hover { border-color: #a89272; }
 .pick[aria-pressed="true"] { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.given { margin-top: 1.6rem; }
+.gift { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem 0.8rem; background: var(--card); color: var(--card-ink); border-radius: 8px; }
+.gift-by { font-size: 0.85rem; font-weight: 700; }
 .pick canvas { width: 7rem; align-self: center; }
 .pick-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; font-size: 1.05rem; font-weight: 700; }
 .pick-tag { flex: none; padding: 0.05rem 0.5rem; font-size: 0.75rem; color: #fff; background: #4d6d33; border-radius: 9px; }
