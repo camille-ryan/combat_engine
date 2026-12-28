@@ -44,6 +44,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Conjuration
 from combat_engine.engine.events import MoveEnd
 from combat_engine.engine.query import distance_between
+from combat_engine.engine.types import ActionType
 
 from . import has_familiar, wild_even
 from .knives import dagger
@@ -349,6 +350,7 @@ def p5280(c: Cast) -> None:
     c.watch(
         MoveEnd, tripped, until=When.EONT, on=c.me, once=True,
         label=f"{c.ref} trips",
+        action=ActionType.IMMEDIATE_INTERRUPT,
     )
 
 

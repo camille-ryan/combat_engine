@@ -2611,7 +2611,10 @@ def m5908a0(c: Cast) -> None:
                 if "mark" in eff.label:
                     c.world.effects.end(eff, "shaken off")
 
-    c.watch(TurnStart, check, until=When.ENCOUNTER, on=me, label=f"{c.ref} shrug")
+    c.watch(
+        TurnStart, check, until=When.ENCOUNTER, on=me, label=f"{c.ref} shrug",
+        action=ActionType.FREE,
+    )
 
 
 @power(

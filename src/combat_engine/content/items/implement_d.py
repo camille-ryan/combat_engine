@@ -3184,7 +3184,7 @@ def i3489p1(c: Cast) -> None:
         if c.may("slide the dazed target", who=c.me):
             c.slide(5, on=foe)
 
-    c.watch(TurnStart, herd, until=When.ENCOUNTER)
+    c.watch(TurnStart, herd, until=When.ENCOUNTER, action=ActionType.FREE)
 
 
 @power(

@@ -36,6 +36,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.components import Mod
 from combat_engine.engine.query import distance_between
+from combat_engine.engine.types import ActionType
 
 from ._spirit import by_hand, spirit_power, spirit_present
 
@@ -171,7 +172,7 @@ def p5401(c: Cast) -> None:
             return
         c.grant_basic(mate)
 
-    c.watch(TurnStart, rally, until=When.ENCOUNTER, on=c.me)
+    c.watch(TurnStart, rally, until=When.ENCOUNTER, on=c.me, action=ActionType.IMMEDIATE_REACTION)
 
 
 @power(

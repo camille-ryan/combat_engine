@@ -1652,7 +1652,7 @@ def p16580(c: Cast) -> None:
         ):
             c.shift(1)
 
-    c.watch(MoveStart, sidestep, until=When.STANCE)
+    c.watch(MoveStart, sidestep, until=When.STANCE, action=ActionType.IMMEDIATE_REACTION)
 
     def recover(ev: ForcedMove) -> None:
         if ev.target == c.me:

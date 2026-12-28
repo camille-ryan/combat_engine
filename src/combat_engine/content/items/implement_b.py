@@ -3480,7 +3480,7 @@ def i2620p1(c: Cast) -> None:
         if ev.target == foe and c.may("slide it 1 square", who=c.me):
             c.slide(1, on=foe)
 
-    c.watch(DamageApplied, again, until=When.EONT)
+    c.watch(DamageApplied, again, until=When.EONT, action=ActionType.FREE)
 
 
 @power(

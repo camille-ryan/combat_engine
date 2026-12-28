@@ -1840,7 +1840,9 @@ def m5295a0(c: Cast) -> None:
         if ev.actor in c.world.zones.occupants(ring):
             c.basic(on=ev.actor)
 
-    c.watch(TurnStart, strike_, until=When.ENCOUNTER, on=me, label="m5295a0")
+    c.watch(
+        TurnStart, strike_, until=When.ENCOUNTER, on=me, label="m5295a0", action=ActionType.FREE,
+    )
 
 
 @power(

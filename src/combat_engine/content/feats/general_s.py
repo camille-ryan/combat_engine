@@ -633,6 +633,7 @@ def f3695(c: Cast) -> None:
     c.watch(
         AttackDeclared, interrupt, until=When.ENCOUNTER, on=c.me,
         window=Window.BEFORE, label=c.ref,
+        action=ActionType.IMMEDIATE_INTERRUPT,
     )
 
 

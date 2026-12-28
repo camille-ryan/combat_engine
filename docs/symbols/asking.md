@@ -7,6 +7,8 @@ Readers. None of these change anything, so a row whose whole body is one of them
 
 ## who and where
 
+- `c.able(self, action: 'ActionType') -> 'bool'`
+  - Is the caster in a state to take this kind of action, free ones included?
 - `c.adjacent(self, to: 'int | None' = None) -> 'bool'`
   - (no docstring)
 - `c.adjacent_to(self, thing: 'int', who: 'int') -> 'bool'`

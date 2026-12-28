@@ -1270,7 +1270,7 @@ def f1388(c: Cast) -> None:
         if ev.from_ in spread({c.here}, 1):
             c.shift(1, to=ev.from_)
 
-    c.watch(Moved, on_move, on=me, until=When.ENCOUNTER)
+    c.watch(Moved, on_move, on=me, until=When.ENCOUNTER, action=ActionType.FREE)
 
 
 @power("f1389", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

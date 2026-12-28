@@ -1049,7 +1049,10 @@ def m5441a0(c: Cast) -> None:
         if c.in_my_aura(ev.actor):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnEnd, finished, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
+    c.watch(
+        TurnEnd, finished, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura",
+        action=ActionType.FREE,
+    )
 
 
 @power(

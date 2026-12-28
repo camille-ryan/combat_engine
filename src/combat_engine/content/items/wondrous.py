@@ -3747,7 +3747,7 @@ def i583x1(c: Cast) -> None:
             return
         c.grant_basic(c.me)
 
-    c.watch(Bloodied, bled, until=When.ENCOUNTER, once=True)
+    c.watch(Bloodied, bled, until=When.ENCOUNTER, once=True, action=ActionType.IMMEDIATE_REACTION)
 
 
 @power("i619p1", level=9, cls=ITEM, usage=ENCOUNTER, action=STANDARD,

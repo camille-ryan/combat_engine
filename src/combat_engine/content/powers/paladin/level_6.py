@@ -53,6 +53,7 @@ from combat_engine.engine.events import DamageRolled, EffectExpired
 from combat_engine.engine.grid import spread
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 from .marks import burning_mark
 
@@ -212,6 +213,7 @@ def p13560(c: Cast) -> None:
     c.watch(
         DamageRolled, soak, until=When.ENCOUNTER, window=Window.BEFORE, on=me,
         label=f"{c.ref} shelter",
+        action=ActionType.FREE,
     )
 
 

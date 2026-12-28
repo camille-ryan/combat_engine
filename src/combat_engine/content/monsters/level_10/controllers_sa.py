@@ -3005,7 +3005,9 @@ def m5476a5(c: Cast) -> None:
         if ev.actor in c.in_squares(area, side="enemy"):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone")
+    c.watch(
+        TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
+    )
     _ = zone
 
 
@@ -3639,7 +3641,9 @@ def m5787a7(c: Cast) -> None:
         if ev.actor in c.in_squares(area, side="enemy"):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone")
+    c.watch(
+        TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
+    )
     _ = zone
 
 

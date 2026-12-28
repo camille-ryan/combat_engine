@@ -9415,7 +9415,7 @@ def a_power_that_hurts_its_user_costs_it(out: Result) -> None:
         row = next(a for a in legal(w, fight, me) if a.ref == always and foe in a.targets)
         try:
             if not charged:
-                T.own_price = lambda *a, **k: 0.0
+                vars(T).update(own_price=lambda *a, **k: 0.0)
             return mind.weighed(w, fight, me, row).get("hp_swing", 0.0)
         finally:
             T.own_price = real
@@ -9440,7 +9440,7 @@ def a_heal_is_worth_what_it_gives(out: Result) -> None:
     """Every heal was priced as one whole surge, whatever the row gives. #2409."""
     from combat_engine import chargen
     from combat_engine.content import loader
-    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine import Bus, Encounter, Rng, World
     from combat_engine.engine.actions import Action
     from combat_engine.engine.components import Health, Mod, Mods, Powers, Side
     from combat_engine.engine.grid import Grid
@@ -9451,6 +9451,7 @@ def a_heal_is_worth_what_it_gives(out: Result) -> None:
 
     five, two_surges = "p913", "p652"
     w = World(Grid(20, 12), Rng(3), Bus())
+    enc = Encounter(w)
     me = chargen.spawn(w, chargen.Character("cleric", 8, [], race="r7"), (5, 5))
     pal = chargen.spawn(w, chargen.Character("fighter", 8, [], race="r7"), (6, 6))
     loader.spawn(w, "m75", (12, 5), team=Team.ENEMY)
@@ -9474,7 +9475,7 @@ def a_heal_is_worth_what_it_gives(out: Result) -> None:
         D.forget()
         T.clear()
         act = Action(kind="power", cost=ActionType.STANDARD, ref=two_surges, targets=(pal,))
-        return D.doctrine_features(w, None, me, act).get("healing_given", 0.0)
+        return D.doctrine_features(w, enc, me, act).get("healing_given", 0.0)
 
     out.that(abs(given(body.max_hp - 2 * surge) - T.risked(w, pal, 2.0 * surge)) < 0.02,
              "**and that is what the AI counts**", f"{given(body.max_hp - 2 * surge):.2f}")
@@ -9501,7 +9502,7 @@ def a_heal_is_worth_what_it_gives(out: Result) -> None:
         D.forget()
         T.clear()
         act = Action(kind="power", cost=ActionType.MINOR, ref=twice, targets=(pal,))
-        return D.doctrine_features(w, None, me, act)
+        return D.doctrine_features(w, enc, me, act)
 
     whole, part = shielded(0), shielded(2 * mine - 3)
     out.that(whole.get("healing_given", 0) > 0 and "healing_wasted" not in whole,
@@ -9551,8 +9552,8 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
         return D.DoctrinePolicy().score(w, enc, me, act)
 
     w, enc, me, foe = fight("avenger", [oath, blow], (6, 5))
-    row = get(blow)
-    once = row.hit_chance(w, me, foe)
+    row = must(get(blow), blow)
+    once = must(row.hit_chance(w, me, foe), "a chance to hit")
     plain = T.expected_vs(w, me, blow, foe)
     first = pick(w, enc, me)
     out.that(first.ref == oath and first.targets == (foe,),
@@ -9560,7 +9561,7 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
              f"{first}")
     A.perform(w, enc, me, first)
     T.keep_up(w)
-    twice = row.hit_chance(w, me, foe)
+    twice = must(row.hit_chance(w, me, foe), "a chance to hit")
     out.that(abs(twice - (1 - (1 - once) ** 2)) < 1e-9 and twice > once,
              "and then its chance to hit is that of two rolls", f"{once:.2f}, {twice:.2f}")
     sworn = T.expected_vs(w, me, blow, foe)
@@ -9572,10 +9573,11 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
     # Another enemy beside it, and the oath rolls nothing twice.
     loader.spawn(w, "m75", (5, 6), team=Team.ENEMY)
     D.forget()
-    out.that(abs(row.hit_chance(w, me, foe) - once) < 1e-9
+    again = must(row.hit_chance(w, me, foe), "a chance to hit")
+    out.that(abs(again - once) < 1e-9
              and abs(T.expected_vs(w, me, blow, foe) - plain) < 0.02,
              "with a second enemy beside the avenger it is one roll again",
-             f"{row.hit_chance(w, me, foe):.2f}, {T.expected_vs(w, me, blow, foe):.2f}")
+             f"{again:.2f}, {T.expected_vs(w, me, blow, foe):.2f}")
 
     w, enc, me, *_ = fight("avenger", [oath, blow], (6, 5), (5, 6))
     first = pick(w, enc, me)
@@ -13053,8 +13055,9 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
     world, hand, foe = staged()
     near = [f for f in Cast(world=world, me=foe, ref="drivers:no_charge").enemies()]
     hand.cannot_attack(on=foe, against=near[0], until=When.ENCOUNTER)
+    menu(world, foe)  # puts the foe on its turn
     some = [a.targets[0] for a in actions.legal(world, world.encounter, foe)
-            if a.kind == "charge"] if menu(world, foe) else []
+            if a.kind == "charge"]
     out.that(near[0] not in some and len(some) == base[0] - 1,
              "**told it cannot attack one creature, it is offered no charge at that one**",
              f"{some} of {near}")
@@ -62063,7 +62066,7 @@ def a_prerequisite_term_resolves(out: Result) -> None:
             # lands.** `Build("companion", ...)` hard-codes `comp:1`, so
             # posing through the leg alone could satisfy exactly one of
             # the eleven animals and the other ten would read as
-            # impossible. `chargen._companion_of` prefers the drawn option
+            # impossible. `chargen.beast_of` prefers the drawn option
             # and the leg is its fallback, so this poses the way a dealt
             # ranger is.
             #
@@ -73463,6 +73466,174 @@ def a_card_that_stands_in_for_a_basic_attack_says_so(out: Result) -> None:
                  "and is offered in its own windows alone")
 
 
+def the_fight_is_lost_once_all_are_down(out: Result) -> None:
+    """The last foe walked from one dying hero to the next and killed them all. #2394.
+
+    With every hero down the fight is over, and the dying are still dying.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Conditions, Health, Summon
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition, Team
+
+    def scene(*hps: int) -> tuple[World, Encounter, list[int], int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        ours = [loader.spawn(world, "m212", (2, 2 + 3 * i), team=Team.PC)
+                for i in range(len(hps))]
+        foe = loader.spawn(world, "m212", (12, 5), team=Team.ENEMY)
+        encounter = Encounter(world)
+        encounter.start()
+        while world.turn != foe:
+            encounter.advance()
+        for eid, hp in zip(ours, hps, strict=True):
+            health = world.need(eid, Health)
+            health.dies_at_zero, health.max_hp, health.hp = False, 40, hp
+        return world, encounter, ours, foe
+
+    world, encounter, ours, _foe = scene(-3, -7)
+    out.that(all(world.need(e, Health).hp > world.need(e, Health).dying_at for e in ours),
+             "THE CONTROL: both are dying, and neither is dead")
+    out.that(encounter.beaten and encounter.over and encounter.winner is Team.ENEMY,
+             "**with every hero down the fight is over, and the foes have won it**")
+    out.that(encounter.advance() is None and encounter.finished,
+             "**it closes at the end of that turn: no other foe gets one**")
+    out.that([world.need(e, Health).hp for e in ours] == [-3, -7],
+             "**and the dying are as they were**")
+
+    world, encounter, ours, _foe = scene(-3, 1)
+    out.that(not encounter.beaten and not encounter.over and encounter.winner is None,
+             "one hero up at 1 fights on")
+    for cond in (Condition.UNCONSCIOUS, Condition.STUNNED):
+        (world.get(ours[1], Conditions) or world.add(ours[1], Conditions())).counts = {cond: 1}
+        out.that(not encounter.over, f"**and so does one only {cond.value}: that ends by itself**")
+
+    world, encounter, ours, _foe = scene(-3, -7)
+    Cast(world=world, me=ours[0], ref="drivers:lost").regeneration(5, until=When.ENCOUNTER)
+    out.that(not encounter.over, "**one who regenerates will be up, so it goes on**")
+
+    world, encounter, ours, _foe = scene(-3, 12)
+    out.that(not encounter.over, "THE CONTROL: somebody beside the party keeps it going")
+    world.add(ours[1], Summon(ref="drivers:lost", by=ours[0]))
+    out.that(encounter.beaten, "**what a power summoned doesn't fight on alone**")
+
+    world, encounter, ours, _foe = scene(-40, -40)
+    out.that(encounter.over and encounter.winner is Team.ENEMY and not encounter.beaten,
+             "**all dead is the old ending, and not this one**")
+
+    world, encounter, ours, foe = scene(-3, -7)
+    world.need(foe, Health).hp = 0
+    out.that(encounter.over and encounter.winner is Team.PC and not encounter.beaten,
+             "**the last foe dead as the last hero falls is still a win**")
+
+
+def out_cold_it_takes_no_free_action(out: Result) -> None:
+    """*"You can mark each adjacent enemy as a free action"*, at -7 hit points. #2395.
+
+    An unconscious or a stunned creature takes no actions, free ones included. A trigger
+    laid by hand never asked, so a dying warden marked at the start of each of its turns.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Relation,
+        Rng,
+        World,
+        dsl,
+    )
+    from combat_engine.engine.components import Conditions, Health, Position
+    from combat_engine.engine.events import (
+        DamageApplied,
+        ForcedMove,
+        MoveEnd,
+        TurnEnd,
+        TurnStart,
+    )
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import ActionType, Condition, Team
+
+    free = ActionType.FREE
+
+    def scene(state: str) -> tuple[World, int, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        me = loader.spawn(world, "m212", (6, 5), team=Team.PC)
+        foe = loader.spawn(world, "m212", (7, 5), team=Team.ENEMY)
+        for eid in (me, foe):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 200
+        Encounter(world).start()
+        world.rng.loaded = 20
+        return world, me, foe
+
+    def spoil(world: World, me: int, state: str) -> None:
+        if state == "dying":
+            world.need(me, Health).hp = -7
+        elif state:
+            conds = world.get(me, Conditions) or world.add(me, Conditions())
+            conds.counts[Condition(state)] = 1
+
+    def lay(world: World, me: int, foe: int, ref: str) -> None:
+        body = must(dsl.get(ref), ref)
+        body.body(Cast(world=world, me=me, ref=ref, targets=[foe], target=foe))
+
+    # -- the warden, as seen in the fight -------------------------------------
+    for state, want in (("", True), ("dying", False), ("stunned", False), ("dazed", True)):
+        world, me, foe = scene(state)
+        lay(world, me, foe, "cf:warden-f2")
+        spoil(world, me, state)
+        world.bus.emit(TurnStart(actor=me, round=1))
+        marked = world.relations.holds(Relation.MARKED_BY, me, foe)
+        out.that(marked is want, f"**a warden {state or 'on its feet'} "
+                 f"{'marks' if want else 'marks nobody'}** (cf:warden-f2)")
+
+    # -- one row for each kind of moment --------------------------------------
+    def moved(ref: str, state: str, event: Callable[[World, int, int], Any]) -> bool:
+        world, me, foe = scene(state)
+        lay(world, me, foe, ref)
+        spoil(world, me, state)
+        put = world.need(foe, Position).square
+        if put != (7, 5):
+            place(world, foe, (7, 5))
+        world.turn = foe
+        since = len(world.bus.log)
+        world.bus.emit(event(world, me, foe))
+        return any(isinstance(e, ForcedMove | DamageApplied) and e.source == me
+                   for e in world.bus.log[since:])
+
+    for ref, event in (
+        ("p2631", lambda w, me, foe: TurnStart(actor=foe, round=1)),
+        ("p10406", lambda w, me, foe: TurnEnd(actor=foe, round=1)),
+        ("m5441a0", lambda w, me, foe: TurnEnd(actor=foe, round=1)),
+        ("p12236", lambda w, me, foe: TurnStart(actor=foe, round=1)),
+        ("i2170p1", lambda w, me, foe: MoveEnd(actor=foe, at=(7, 5), kind_="walk")),
+    ):
+        out.that(moved(ref, "", event), f"THE CONTROL: {ref} does its part while awake")
+        for state in ("dying", "stunned"):
+            out.that(not moved(ref, state, event), f"**and nothing while {state}** ({ref})")
+
+    # -- dazed: free actions, and no quick ones --------------------------------
+    world, me, foe = scene("")
+    spoil(world, me, "dazed")
+    c = Cast(world=world, me=me, ref="drivers:able")
+    out.that(c.able(free) and not c.able(ActionType.IMMEDIATE_REACTION)
+             and not c.able(ActionType.OPPORTUNITY),
+             "dazed, it may take a free action but not an immediate or an opportunity one")
+
+    # -- a card where only half costs an action --------------------------------
+    world, me, foe = scene("")
+    lay(world, me, foe, "m4602a0")
+    spoil(world, me, "stunned")
+    world.turn = foe
+    was = world.need(foe, Health).hp
+    world.bus.emit(TurnEnd(actor=foe, round=1))
+    out.that(world.need(foe, Health).hp == was - 4 and world.need(foe, Position).square == (7, 5),
+             "**m4602a0 stunned: its aura still hurts, and it slides nobody**",
+             f"{was - world.need(foe, Health).hp} {world.need(foe, Position).square}")
+
+
 def one_action_in_a_surprise_round(out: Result) -> None:
     """Whoever isn't surprised gets one action and no action point. #1954.
 
@@ -79081,16 +79252,16 @@ def a_ranger_is_dealt_one_of_eleven_beast_categories(out: Result) -> None:
 
     # -- and a ranger on another leg has no companion at all -------------
     archer = chargen.Character("ranger", 5, build="archer")
-    out.that(not chargen._companion_of(archer),
+    out.that(not chargen.beast_of(archer),
              "**a ranger on a leg that carries no companion has none** --"
              " the control, since a reader that defaulted to `comp:1`"
              " would deal eight feats to every ranger in the game",
-             f"{chargen._companion_of(archer)!r}")
-    out.that(chargen._companion_of(
+             f"{chargen.beast_of(archer)!r}")
+    out.that(chargen.beast_of(
                  chargen.Character("ranger", 5, build="companion")) == "comp:1",
              "and a hand-built character naming no options falls back to"
              " the LEG, which is the old behaviour exactly",
-             f"{chargen._companion_of(chargen.Character('ranger', 5, build='companion'))!r}")
+             f"{chargen.beast_of(chargen.Character('ranger', 5, build='companion'))!r}")
 
 
 def a_grant_records_which_row_handed_the_card_over(out: Result) -> None:
@@ -97332,7 +97503,7 @@ def a_background_gives_one_of_three_things(out: Result) -> None:
         """The +2s a hero with these picks holds, and what they are trained in."""
         world = _board("m145a0")[0]
         hero = spawn(world, Character(cls=cls, level=level, background=ref, race=race,
-                                      choices_pinned=frozenset(pinned)), (1, 1))
+                                      choices_pinned=pinned), (1, 1))
         got = {m.what: m.value for m in world.need(hero, Mods).items
                if m.kind == "background"}
         return got, frozenset(world.need(hero, Skills).trained)
@@ -97377,9 +97548,9 @@ def a_background_gives_one_of_three_things(out: Result) -> None:
 
     # Later: at a new level it can be traded for, and traded away.
     had = Character(cls=cls, level=2, background=ref, skills=(*pool[:picks],),
-                    choices_pinned=frozenset({learn}))
+                    choices_pinned=(learn,))
     out.that(new in chargen.swaps_for(had, pool[0])
-             and new not in chargen.swaps_for(replace(had, choices_pinned=frozenset()), pool[0]),
+             and new not in chargen.swaps_for(replace(had, choices_pinned=()), pool[0]),
              "a skill may be traded for it at a new level")
     holds = replace(had, skills=(new, *pool[: picks - 1]))
     out.that(new in chargen.droppable(holds), "and it may be traded away")
@@ -97501,7 +97672,8 @@ def a_background_asks_who_may_have_it(out: Result) -> None:
     chargen._background_needs = lambda: needs  # ty: ignore[invalid-assignment]
     try:
         def lacks(ref: str, **who: Any) -> tuple[str, ...]:
-            return background_lacks(ref, Character(**{"cls": "warlord", "level": 1, **who}))
+            asked: dict[str, Any] = {"cls": "warlord", "level": 1, **who}
+            return background_lacks(ref, Character(**asked))
 
         # x6_707 is the one Camille was offered as a warlord.
         out.that(lacks("x6_707") == ("class",) and lacks("x6_707", cls="sorcerer") == (),
@@ -97607,8 +97779,13 @@ def nobody_drops_twice(out: Result) -> None:
     said: list[str] = []
     who: list[Any] = []
     world.bus.on(Dropped, lambda ev: said.append("dropped") if ev.actor == me else None)
-    world.bus.on(Died, lambda ev: (said.append("died"), who.append((ev.source, ev.power)))
-                 if ev.actor == me else None)
+
+    def died(ev: Any) -> None:
+        if ev.actor == me:
+            said.append("died")
+            who.append((ev.source, ev.power))
+
+    world.bus.on(Died, died)
     answers: list[str] = []
     world.bus.on(PowerUsed, lambda ev: answers.append(ev.power) if ev.actor == me else None)
 
@@ -97875,7 +98052,7 @@ def a_price_a_hero_pays_is_not_an_attack(out: Result) -> None:
     hp = world.need(me, Health)
     hp.max_hp = hp.hp = 5000
     c = Cast(world=world, me=me, ref="p9565")
-    c._enhancement = lambda *_a, **_k: 6  # ty: ignore[invalid-assignment]
+    c._enhancement = lambda *_a, **_k: 6
     foe = sorted(enemies(world, me))[0]
     world.need(foe, Health).hp = 5000
     own, other = c.damage(0, 5, on=me), c.damage(0, 5, on=foe)
@@ -107184,6 +107361,106 @@ def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
     again, has, undone = tricks({**first, f"known:{fork}:1": shown[0]})
     out.that(shown[0] in again and len(set(again)) == 2 and set(again) == has and not undone,
              "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
+
+
+def a_beast_is_asked_for_and_kept(out: Result) -> None:
+    """Which beast goes with a ranger is a pick, and one hero has one beast. #2440.
+
+    *"You can have only one beast companion at a time."* It hangs on the build and on no
+    row, so nobody asked for it, no sheet kept it, and each fight drew another.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Build as Made
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.story import Party, maker
+
+    key = chargen.BEAST_CHOICE
+    pool = chargen.options_for(key)
+
+    def made(beast: str = "", build: str = "companion", level: int = 1,
+             ) -> tuple[Any, list[maker.Question]]:
+        asked: list[maker.Question] = []
+
+        def answer(q: maker.Question) -> int:
+            asked.append(q)
+            refs = [o.ref for o in q.options]
+            want = {"chassis": "original", "build": build, "beast": beast}.get(q.key, "")
+            if want not in refs:
+                return q.default
+            q.meant = True
+            return refs.index(want)
+
+        return maker.interview(answer, cls="ranger", level=level, seed=3, show=None), asked
+
+    def fought(who: chargen.Character) -> set[str]:
+        """The beast each of eight fights gives it, each on a seed of its own."""
+        got = set()
+        for seed in range(8):
+            world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
+            eid = chargen.spawn(world, who, (5, 5))
+            got |= {c for c in world.need(eid, Made).choices if c.startswith("beast:")}
+        return got
+
+    _, asked = made()
+    keys = [q.key for q in asked]
+    beast = next(q for q in asked if q.key == "beast") if "beast" in keys else maker.Question(
+        key="", prompt="")
+    out.that(keys.count("beast") == 1 and {o.ref for o in beast.options} == set(pool),
+             "**a ranger with a beast is asked once which, out of all of them**",
+             f"{keys.count('beast')} {len(beast.options)}")
+    out.that("beast" in keys and keys.index("beast") == keys.index("build") + 1,
+             "right after the build", f"{keys[:6]}")
+    others = [b.name for b in chargen.legs_for("ranger", "original") if not b.companion]
+    out.that(bool(others) and all("beast" not in [q.key for q in made(build=b)[1]]
+                                  for b in others),
+             "THE CONTROL: and no other ranger is", f"{others}")
+
+    wrong = []
+    for ref in pool:
+        sheet, _ = made(ref)
+        kept = [c for c in sheet.choices if c.startswith(f"option:{key}:")]
+        if kept != [f"option:{key}:{ref}"] or fought(sheet.character) != {f"beast:{ref}"} \
+                or chargen.beast_of(sheet.character) != ref:
+            wrong.append((ref, kept, fought(sheet.character)))
+    out.that(not wrong, "**the one picked is on the sheet and in every fight**", f"{wrong[:2]}")
+
+    # -- the feats that want one kind of beast --------------------------------
+    theirs = {"f2402": "comp:6", "f2422": "comp:2", "f2425": "comp:5", "f2447": "comp:1",
+              "f2453": "comp:3", "f2461": "comp:8", "f2465": "comp:4", "f2474": "comp:7"}
+    for ref in ("comp:6", "comp:1"):
+        sheet, asked = made(ref, level=4)
+        shown = {o.ref for q in asked if q.key == "feat" for o in q.options}
+        want = {f for f, beast_ in theirs.items() if beast_ == ref}
+        out.that(shown & set(theirs) == want, f"**the feats go by the beast picked** ({ref})",
+                 f"{sorted(shown & set(theirs))}")
+        who = sheet.character
+        legal = choices.legal_feats(who.cls, 5, who.chosen, who.race, taken=[*who.powers],
+                                    skills=who.skills, like=who)
+        offers: list[str] = []
+        chargen.advance(who, seed=3, feat=lambda all_, usual: offers.extend(all_) or usual)  # noqa: B023
+        swaps = chargen.swaps_for(who, who.feats[0])
+        out.that(set(legal) & set(theirs) == want
+                 and (set(offers) | set(swaps) | set(who.feats)) & set(theirs) == want,
+                 "and so do the ones a new level or a change offers",
+                 f"{sorted(set(legal) & set(theirs))} {sorted(set(swaps) & set(theirs))}")
+
+    # -- a dealt one, and one saved before this -------------------------------
+    dealt = next(s for n in range(40) for s in Party.of(["ranger"], 2, seed=n).sheets
+                 if s.build == "companion")
+    out.that(len(fought(dealt.character)) == 1 and bool(chargen.beast_said(dealt.character)),
+             "**a dealt one keeps its beast from fight to fight too**",
+             f"{fought(dealt.character)}")
+    band = [s for n in range(90) for s in Party.of(["ranger"], 10, seed=n).sheets
+            if s.build == "companion"]
+    held = [(f, chargen.beast_of(s.character)) for s in band for f in s.feats if f in theirs]
+    out.that(bool(held) and all(theirs[f] == beast_ for f, beast_ in held),
+             "**and is dealt no feat for another kind of beast**", f"{len(band)} {held}")
+    old = replace(dealt, choices=[c for c in dealt.choices if key not in c]).character
+    out.that(fought(old) == {f"beast:{chargen.beast_of(old)}"},
+             "**and so does one saved before the beast was kept**", f"{fought(old)}")
 
 
 def a_choice_printed_on_a_feat_is_the_players(out: Result) -> None:
@@ -165678,9 +165955,10 @@ def a_foe_that_cannot_answer_is_no_threat(out: Result) -> None:
         swung: list[int] = []
         world.bus.on(AttackDeclared, lambda ev: swung.append(ev.attacker),
                      window=Window.BEFORE)
-        policies = {t: D.DoctrinePolicy() for t in Team}
         from combat_engine.engine.actions import perform
-        from combat_engine.policy import install
+        from combat_engine.policy import Policy, install
+
+        policies: dict[Team, Policy] = {t: D.DoctrinePolicy() for t in Team}
 
         install(world, enc, policies)
         perform(world, enc, me, go)
@@ -165765,7 +166043,7 @@ def a_free_attack_is_known_beforehand(out: Result) -> None:
                 unknown.add((now, key))
             return super().__getitem__(key)
 
-        def get(self, key: str, default: Any = None) -> Any:
+        def get(self, key: Any, default: Any = None, /) -> Any:
             return self[key] if key in self else (unknown.add((now, key)), default)[1]
 
     asked, parted, stopped, loud, unknown = 0, [], set(), [], set()
@@ -165774,7 +166052,7 @@ def a_free_attack_is_known_beforehand(out: Result) -> None:
     def laid(c: Any, *, when: Any = None, **kw: Any) -> Any:
         nonlocal asked
         held = lay(c, when=when and (lambda ctx: when(Told(ctx))), **kw)
-        me = held.owner
+        me = must(held, "the promise laid").owner
         for ref in ("rba", "p1166", "p464"):
             p = dsl.get(ref)
             assert p is not None
@@ -165995,7 +166273,7 @@ def the_hunters_shots(out: Result) -> None:
              "three shots of one use leave one opening", f"{gaps}")
     for ref, at in ((past, (rest[0],)), (volley, (18, 7))):
         w, enc, me, (near, *rest), _ = board((5, 7), (18, 7), (19, 7))
-        get(free).body(Cast(world=w, me=me, ref=free))
+        must(get(free), free).body(Cast(world=w, me=me, ref=free))
         log = shoot(w, enc, me, ref, (rest[0],) if ref == past else at)
         gaps = [e for e in of(log, OpportunityWindow) if e.provoker == me and not e.cancelled]
         hits = [e for e in of(log, AttackDeclared) if e.attacker == near]
@@ -166025,7 +166303,7 @@ def the_hunters_shots(out: Result) -> None:
     def said_and_rolled(ref: str, lay: Any = None, inside: str = "") -> tuple[float, float]:
         w, enc, me, (foe,), _ = board((12, 7))
         if inside:
-            get(inside).body(Cast(world=w, me=me, ref=inside))
+            must(get(inside), inside).body(Cast(world=w, me=me, ref=inside))
         if lay is not None:
             lay(Cast(world=w, me=me, ref="drivers-shot"), foe)
         said = must(must(get(ref), ref).hit_chance(w, me, foe), "a chance")
@@ -166067,7 +166345,7 @@ def the_hunters_shots(out: Result) -> None:
     for inside in ("", stance):
         w, enc, me, (foe,), _ = board((12, 7))
         if inside:
-            get(inside).body(Cast(world=w, me=me, ref=inside))
+            must(get(inside), inside).body(Cast(world=w, me=me, ref=inside))
         worth[inside] = [round(expected_vs(w, me, ref, foe), 3) for ref in ("rba", past)]
     # Within 5 in 100: trying out a row that swings a basic attack counts the extra die
     # of a critical hit twice, which is `expect.py`'s and not these rows'.
@@ -166152,8 +166430,8 @@ def a_blast_may_be_centred_on_empty_ground(out: Result) -> None:
              f"{[(a.origin, a.targets) for a in offers]}")
     out.that(any(set(pals) & set(a.targets) for a in offers),
              "and the choices that catch friends are still there")
-    out.that(bool(clear) and clear[0].origin in aim_points(w, me, get(wide))
-             and candidates(w, me, get(wide), clear[0].origin) == [foe],
+    out.that(bool(clear) and clear[0].origin in aim_points(w, me, must(get(wide), wide))
+             and candidates(w, me, must(get(wide), wide), clear[0].origin) == [foe],
              "it is a square the power may be centred on, and it catches who it says")
 
     # Down is not gone. #328: never a burst on a friend who is down.
@@ -166163,7 +166441,7 @@ def a_blast_may_be_centred_on_empty_ground(out: Result) -> None:
     spots = [a.origin for a in menu(w, me) if a.targets == (foe,)]
     free = [a.origin for a in menu(w2, me2) if a.targets == (foe2,)]
     out.that(len(spots) == 1 and len(free) == 1 and free != spots
-             and pals[1] in candidates(w, me, get(wide), free[0]),
+             and pals[1] in candidates(w, me, must(get(wide), wide), free[0]),
              "**a friend who is down is kept clear of too**", f"{free} then {spots}")
 
     # Two foes too far apart for one blast, and a third one beside the first.
@@ -166179,7 +166457,7 @@ def a_blast_may_be_centred_on_empty_ground(out: Result) -> None:
     far = [a.origin for a in menu(w, me) if a.targets == (foe,)]
     w, me, (foe,), _ = board([out_there], near_it, wall=shut)
     past = [a.origin for a in menu(w, me) if foe in a.targets and a.origin[1] > 4]
-    below = [sq for sq in aim_points(w, me, get(wide)) if sq[1] == 6 and sq[0] == 12]
+    below = [sq for sq in aim_points(w, me, must(get(wide), wide)) if sq[1] == 6 and sq[0] == 12]
     out.that(len(far) == 1 and bool(below) and not past,
              "nobody is caught through a wall", f"{far} then {past}, {below}")
 
@@ -166324,7 +166602,7 @@ def concealment_does_not_stop_a_blast(out: Result) -> None:
             said: list[int] = []
             w.bus.on(AttackRolled, lambda ev, said=said, foe=foe:
                      said.append(ev.bonus) if ev.target == foe else None)
-            if reach_of(w, me, get(ref)).kind == "area_burst":
+            if reach_of(w, me, must(get(ref), ref)).kind == "area_burst":
                 use(w, me, ref, origin=(6, 5), spend=False)
             else:
                 use(w, me, ref, targets=[foe], spend=False)
@@ -166366,7 +166644,7 @@ def concealment_does_not_stop_a_blast(out: Result) -> None:
             return [situational_attack(
                 w, me, who, ref, {"attacker": me, "target": who, "power": ref,
                                   "ranged": ref == "p1167",
-                                  "reach": reach_of(w, me, get(ref)).kind})
+                                  "reach": reach_of(w, me, must(get(ref), ref)).kind})
                 for who in both for ref in five]
 
         was = rolls()
@@ -166650,7 +166928,7 @@ def three_lines_blocked_is_superior_cover(out: Result) -> None:
         """What the wall takes off the roll."""
         got: list[int] = []
         for there in (None, wall):
-            burst = reach_of(*board(near, None, ref)[:2], get(ref)).kind == "area_burst"
+            burst = reach_of(*board(near, None, ref)[:2], must(get(ref), ref)).kind == "area_burst"
             w, me, foe = board((1, 12) if burst else near, there, ref)
             said: list[int] = []
             w.bus.on(AttackRolled, lambda ev, said=said, foe=foe:
@@ -166713,7 +166991,7 @@ def a_blast_counts_cover_from_its_centre(out: Result) -> None:
         said: list[int] = []
         w.bus.on(AttackRolled, lambda ev: said.append(ev.bonus)
                  if ev.target == foe else None)
-        if reach_of(w, me, get(ref)).kind == "area_burst":
+        if reach_of(w, me, must(get(ref), ref)).kind == "area_burst":
             use(w, me, ref, origin=at, spend=False)
         else:
             use(w, me, ref, targets=[foe], spend=False)
@@ -166762,7 +167040,7 @@ def a_blast_is_not_centred_inside_a_wall(out: Result) -> None:
         w.need(me, Powers).known[:] = [ref]
         return w, me, loader.spawn(w, "m1007", (12, 3), team=Team.ENEMY)
 
-    p = get(ref)
+    p = must(get(ref), ref)
     w, me, foe = board()
     spots = aim_points(w, me, p)
     out.that(front in spots and not set(spots) & w.grid.blocking,
@@ -166811,7 +167089,7 @@ def a_price_does_not_depend_on_what_was_priced_before(out: Result) -> None:
              f"{first} then {again}")
     out.that(after == clean, "**and leaves the next row's price alone**",
              f"{clean} then {after}")
-    b, me, foe = D.T._bench(w, hero)
+    b, me, foe = must(D.T._bench(w, hero), "a practice board")
     D.T._expect(b, me, row, foe)
     D.T.scrub(b, me, foe)
     out.that(not b.need(foe, Conditions).counts, "nobody is left lying on the practice board",
@@ -173006,8 +173284,8 @@ def an_aspect_slows_what_starts_beside_it(out: Result) -> None:
         if aspect:
             # The blow slows and holds too, so only its Effect is played here.
             c = Cast(world=world, me=me, ref="p13030")
-            c.strike = lambda *a, **k: False
-            c.half_damage = c.slowed = lambda *a, **k: None
+            vars(c).update(strike=lambda *a, **k: False, half_damage=lambda *a, **k: None,
+                           slowed=lambda *a, **k: None)
             REGISTRY["p13030"].body(c)
         use(world, me, "p11156", targets=[near], spend=False)
         out.that(world.need(me, PowerPoints).points == 0,
@@ -213766,6 +214044,10 @@ DRIVERS = {
         a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
         "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
     ),
+    "which_beast": (
+        a_beast_is_asked_for_and_kept,
+        "a ranger's beast is picked, kept, and the same in every fight (#2440)",
+    ),
     "inside_choices": (
         a_class_asks_for_the_choices_inside_it,
         "a choice printed inside a class is asked for and kept (#2008)",
@@ -215985,6 +216267,14 @@ DRIVERS = {
     "swings_on_a_charge": (
         a_charge_offers_what_its_cards_allow,
         "every card usable in place of a basic attack on a charge is offered on one (#2382)",
+    ),
+    "all_down": (
+        the_fight_is_lost_once_all_are_down,
+        "every hero down ends the fight, the dying still dying (#2394)",
+    ),
+    "out_cold": (
+        out_cold_it_takes_no_free_action,
+        "no free action while unconscious or stunned (#2395)",
     ),
     "surprise_round": (
         one_action_in_a_surprise_round,

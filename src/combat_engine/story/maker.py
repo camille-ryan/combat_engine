@@ -643,6 +643,19 @@ def interview(
         if question.meant:
             default_build = ""
 
+    def which_beast() -> set[str]:
+        fork = chargen.beast_fork(build, seed, cls)
+        if fork is None:
+            return set()
+        options = [Option(ref=ref) for ref in fork.offers]
+        question = Question(key="beast", kind=fork.ref, prompt="Which beast goes with you?",
+                            options=options, default=_index_of(options, fork.dealt[0]),
+                            usual=fork.dealt)
+        return {f"option:{fork.ref}:{options[answer(question)].ref}"}
+
+    # Right after the build, unless the ancestry may still change it below. #2440.
+    beast = which_beast() if not default_build else set()
+
     # -- race --------------------------------------------------------------
     if chargen.DEAL_RACES and not race:
         # **The dealer, off the key `Party.of` uses.** Re-deriving a "best
@@ -669,8 +682,10 @@ def interview(
     if chargen.DEAL_BUILDS and race and build.name == default_build:
         build = chargen.deal_build(
             Random(f"{seed}:{cls}:build"), cls, chassis, race)
+    beast = beast or which_beast()
 
     race_up, records, leg = ask_people(answer, cls, build, race, f"{seed}:{cls}")
+    records |= beast
     # Dealt on its own key, so asking moves no other draw. #1156, #1762.
     # The god first: some backgrounds ask for one. #2421.
     god = ask_god(answer, cls, chassis, chargen.deal_deity(
@@ -772,7 +787,8 @@ def interview(
         chose[took] = value
         left = [a for a in left if a.value != took]
     like = chargen.Character(cls, level, build=build.name, race=race,
-                             chassis=chassis, scores=chose, race_up=race_up)
+                             chassis=chassis, scores=chose, race_up=race_up,
+                             choices_pinned=tuple(beast))
 
     # The dealer draws its feats without a look at the god, so `like` names none.
     faithful = chargen.replace(like, worships=god, skills=tuple(sorted(before)))

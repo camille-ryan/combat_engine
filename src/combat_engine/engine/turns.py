@@ -37,7 +37,16 @@ from .events import (
     TurnEnd,
     TurnStart,
 )
-from .query import active, alive, can_act, can_react, combatants, surge_value, team
+from .query import (
+    active,
+    alive,
+    can_act,
+    can_react,
+    combatants,
+    is_summoned,
+    surge_value,
+    team,
+)
 from .types import DOWNGRADES, ActionType, Condition, Team, Usage
 
 if TYPE_CHECKING:
@@ -729,7 +738,28 @@ class Encounter:
         self.world.bus.emit(TurnEnd(actor=eid, round=self.world.round, ghost=True))
 
     @property
+    def beaten(self) -> bool:
+        """Are all the heroes down, with some of them still dying? #2394.
+
+        The fight is lost, and what becomes of the dying is the story's. It used to go on
+        until each was killed where they lay. An ally on their feet keeps it going, and so
+        does somebody down who regenerates: they will be up on their own turn. A twenty on
+        a death save is only a chance. Asleep or stunned isn't down: it ends by itself.
+        What a power summoned doesn't fight on alone. With no foe left, the party has won.
+        """
+        up = [e for e in combatants(self.world) if alive(self.world, e)]
+        ours = [e for e in up
+                if team(self.world, e) is Team.PC and not is_summoned(self.world, e)]
+        foes = any(team(self.world, e) is Team.ENEMY for e in up)
+        return foes and bool(ours) and not any(
+            self.world.need(e, Health).hp > 0
+            or any(held.label.endswith("regeneration") for held in self.world.effects.of(e))
+            for e in ours)
+
+    @property
     def over(self) -> bool:
+        if self.beaten:
+            return True
         sides = {team(self.world, e) for e in combatants(self.world) if alive(self.world, e)}
         sides.discard(Team.NEUTRAL)
         sides.discard(None)
@@ -740,6 +770,8 @@ class Encounter:
         sides = {team(self.world, e) for e in combatants(self.world) if alive(self.world, e)}
         sides.discard(Team.NEUTRAL)
         sides.discard(None)
+        if self.beaten:
+            sides.discard(Team.PC)
         return next(iter(sides)) if len(sides) == 1 else None
 
     def finish(self) -> None:

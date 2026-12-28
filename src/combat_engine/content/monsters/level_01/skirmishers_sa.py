@@ -982,7 +982,8 @@ def m4602a0(c: Cast) -> None:
         if distance_between(c.world, me, ev.actor) > 1:
             return
         c.flat(4, on=ev.actor)
-        c.slide(1, on=ev.actor)
+        if c.able(ActionType.FREE):
+            c.slide(1, on=ev.actor)
 
     c.watch(TurnEnd, toll, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
 

@@ -62,6 +62,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.components import Conjuration
+from combat_engine.engine.types import ActionType
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -317,7 +318,7 @@ def p12745(c: Cast) -> None:
                 actor=victim, against=c.ref, natural=roll, bonus=0, saved=roll >= 10
             )
         )
-        if rolled.cancelled or rolled.saved:
+        if rolled.cancelled or rolled.saved or not c.able(ActionType.FREE):
             return
         others = [x for x in c.within(5, of=victim) if x not in (victim, ev.target)]
         picked = c.choose(sorted(others), f"{c.ref}: who the blow finds instead")

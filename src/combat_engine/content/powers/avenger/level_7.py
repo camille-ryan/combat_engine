@@ -57,6 +57,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import AdjacencyGained, DamageApplied
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 from .oath import is_oath, oath_target, swear, sworn
 
@@ -201,7 +202,10 @@ def p3517(c: Cast) -> None:
         if ev.actor == victim and c.may("slide it 2 squares", who=c.me):
             c.slide(2, on=victim)
 
-    c.watch(MoveEnd, drift, until=When.EONT, on=c.me, label=f"{c.ref} drift")
+    c.watch(
+        MoveEnd, drift, until=When.EONT, on=c.me, label=f"{c.ref} drift",
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power(

@@ -3144,7 +3144,10 @@ def m5409a0(c: Cast) -> None:
             c.slide(1, on=ev.actor)
 
     c.aura(3, label=f"{c.ref} aura", until=When.ENCOUNTER, on=me)
-    c.watch(TurnStart, slide_away, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
+    c.watch(
+        TurnStart, slide_away, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura",
+        action=ActionType.OPPORTUNITY,
+    )
 
 
 @power(
@@ -3406,7 +3409,9 @@ def m5611a0(c: Cast) -> None:
             c.slide(2, on=ev.actor)
 
     c.aura(2, label=f"{c.ref} aura", until=When.ENCOUNTER, on=me)
-    c.watch(TurnEnd, slid, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
+    c.watch(
+        TurnEnd, slid, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura", action=ActionType.FREE,
+    )
 
 
 @power(

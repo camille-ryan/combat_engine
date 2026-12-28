@@ -59,6 +59,7 @@ from combat_engine.engine.events import DamageRolled
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.query import allies, distance_between, line_of_effect, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 DIVINE = [Keyword.DIVINE]
 
@@ -550,6 +551,7 @@ def p7500(c: Cast) -> None:
             c.flat(3 + c.cha_mod, dtype=DamageType.RADIANT, on=foe, from_attack=False)
 
     held = c.watch(
-        AttackDeclared, answer, until=When.ENCOUNTER, on=me, label=f"{c.ref} vigil"
+        AttackDeclared, answer, until=When.ENCOUNTER, on=me, label=f"{c.ref} vigil",
+        action=ActionType.FREE,
     )
     st.on_end.append(lambda: c.world.effects.end(held, "the stance ended"))

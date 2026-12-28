@@ -51,6 +51,7 @@ from combat_engine.engine.events import (
     TurnEnd,
     TurnStart,
 )
+from combat_engine.engine.types import ActionType
 
 # Psionic is printed on every one of these cards and the constant
 # omitted it, so 28 rows declared half their keyword line -- the
@@ -227,7 +228,7 @@ def p13124(c: Cast) -> None:
             struck[0] = c.world.round
             c.flat(c.con_mod, on=ev.other, from_attack=False)
 
-        c.watch(AdjacencyGained, nip, until=When.SONT)
+        c.watch(AdjacencyGained, nip, until=When.SONT, action=ActionType.FREE)
 
 
 @power(
@@ -327,7 +328,7 @@ def p13130(c: Cast) -> None:
             if c.adjacent(ev.actor):
                 c.slide(c.wis_mod, on=ev.actor)
 
-        c.watch(TurnEnd, shove, until=When.SONT)
+        c.watch(TurnEnd, shove, until=When.SONT, action=ActionType.FREE)
 
 
 @power(

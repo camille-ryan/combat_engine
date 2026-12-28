@@ -63,6 +63,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import EnterSquare
 from combat_engine.engine.query import alive
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
@@ -504,7 +505,10 @@ def p10696(c: Cast) -> None:
         if c.attack(dex, AC, on=ev.actor):
             c.damage(c.w(1), on=ev.actor)
 
-    c.watch(EnterSquare, stepped, until=When.SONT, on=mine, once=True)
+    c.watch(
+        EnterSquare, stepped, until=When.SONT, on=mine, once=True,
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power(
@@ -562,4 +566,6 @@ def p10698(c: Cast) -> None:
             return
         c.basic(on=victim, ranged=True)
 
-    c.watch(AttackDeclared, answer, until=When.ENCOUNTER, on=c.me)
+    c.watch(
+        AttackDeclared, answer, until=When.ENCOUNTER, on=c.me, action=ActionType.IMMEDIATE_REACTION,
+    )

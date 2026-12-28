@@ -40,6 +40,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.grid import spread
 from combat_engine.engine.query import enemies, squares
+from combat_engine.engine.types import ActionType
 
 from . import beside
 
@@ -93,7 +94,7 @@ def p10431(c: Cast) -> None:
             return
         if ev.saved and after:
             c.slowed(until=When.SAVE_ENDS, on=victim)
-        if c.may("follow", who=me):
+        if c.able(ActionType.FREE) and c.may("follow", who=me):
             spot = beside(c, victim)
             if spot is not None:
                 c.teleport(10, who=me, to=spot)

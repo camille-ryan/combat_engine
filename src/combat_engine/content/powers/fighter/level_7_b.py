@@ -49,6 +49,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import DamageRolled, Hit, MoveStart
 from combat_engine.engine.query import adjacent, allies, team
+from combat_engine.engine.types import ActionType
 
 from .grips import hand_free, has_shield, heavy_rider, two_handed, two_melee
 
@@ -212,7 +213,10 @@ def p10504(c: Cast) -> None:
         if c.may("open with a swing", who=me):
             c.basic(on=victim)
 
-    c.watch(TurnStart, follow_up, until=When.EONT, on=me, once=True, label=c.ref)
+    c.watch(
+        TurnStart, follow_up, until=When.EONT, on=me, once=True, label=c.ref,
+        action=ActionType.FREE,
+    )
 
 
 @power(
@@ -315,7 +319,7 @@ def p12851(c: Cast) -> None:
         if adjacent(c.world, who, victim) and c.may("shove it along", who=me):
             c.slide(1, on=who)
 
-    c.watch(MoveEnd, shove, until=When.EONT, on=me, label=c.ref)
+    c.watch(MoveEnd, shove, until=When.EONT, on=me, label=c.ref, action=ActionType.OPPORTUNITY)
 
 
 @power(

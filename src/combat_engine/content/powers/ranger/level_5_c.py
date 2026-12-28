@@ -37,6 +37,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import AdjacencyGained
 from combat_engine.engine.query import team
+from combat_engine.engine.types import ActionType
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
@@ -184,7 +185,10 @@ def p4394(c: Cast) -> None:
         spent[0] = c.world.round
         c.basic(on=foe, ranged=True)
 
-    watching = c.watch(Moved, loose, until=When.ENCOUNTER, on=me, label=c.ref)
+    watching = c.watch(
+        Moved, loose, until=When.ENCOUNTER, on=me, label=c.ref,
+        action=ActionType.IMMEDIATE_REACTION,
+    )
     stance.on_end.append(lambda: c.world.effects.end(watching, "stance ended"))
 
 

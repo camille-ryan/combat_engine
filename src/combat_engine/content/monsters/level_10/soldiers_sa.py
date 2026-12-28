@@ -1225,7 +1225,10 @@ def m2052a2(c: Cast) -> None:
                     return
                 c.basic(who=me, on=victim)
 
-            c.watch(MoveStart, shifted, until=When.EONT, on=me, once=True, label=f"{c.ref} punish")
+            c.watch(
+                MoveStart, shifted, until=When.EONT, on=me, once=True, label=f"{c.ref} punish",
+                action=ActionType.FREE,
+            )
 
 
 @power("m2052a3", level=10, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)

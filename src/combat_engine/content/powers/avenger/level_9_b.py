@@ -52,6 +52,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import DamageApplied, EffectExpired, MoveStart
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 from .level_9 import DIVINE_IMPLEMENT, DIVINE_WEAPON, beside, nearest
 from .oath import is_oath, sworn
@@ -85,7 +86,7 @@ def p10406(c: Cast) -> None:
             return
         if sworn(c.world, me, ev.actor):
             c.slowed(on=ev.actor, until=When.EOTNT)
-        elif c.may("push it 3 squares", who=me):
+        elif c.able(ActionType.FREE) and c.may("push it 3 squares", who=me):
             c.push(3, on=ev.actor)
 
     c.watch(TurnEnd, parting, until=When.ENCOUNTER, on=me, label=f"{c.ref} ward")
@@ -231,7 +232,10 @@ def p3638(c: Cast) -> None:
             c.shift(3, to=dest)
 
     c.watch(MoveEnd, stir, until=When.ENCOUNTER, on=me, label=f"{c.ref} watch")
-    c.watch(TurnEnd, chase, until=When.ENCOUNTER, on=me, label=f"{c.ref} chase")
+    c.watch(
+        TurnEnd, chase, until=When.ENCOUNTER, on=me, label=f"{c.ref} chase",
+        action=ActionType.OPPORTUNITY,
+    )
 
 
 @power(
