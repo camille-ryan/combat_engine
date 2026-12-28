@@ -202699,6 +202699,102 @@ def nobody_tells_a_note_about_themselves(out: Result) -> None:
              "with what the DM tells in between", str(raw["scenes"][0]["to_tell"]))
 
 
+def the_players_half_holds_what_they_would_hear(out: Result) -> None:
+    """A page read out its ambush before it was sprung. #2438, #2353.
+
+    The model only says what each line is. This is about what is then done with it.
+    """
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import hearing, llm
+    from combat_engine.story import module as mod
+
+    says = {"Tam runs the mill.": "say", "Tam frowns at the heroes.": "note",
+            "Tam sold the key to the thieves.": "hide", "Go to the mill.": "say",
+            "You stand in a yard.": "now", "A dog barks.": "now",
+            "Two men wait behind the wall.": "secret", "They attack at dusk.": "later",
+            "Rain is coming.": "later", "He is worried.": "note", "He was a smith.": "note",
+            '"Mind the dog."': "note", '"I took it."': "hide",
+            "Use the map.": "note"}
+    asked: list[tuple[str, str, int]] = []
+    sure: list[str] = []
+    again: list[str] = []
+
+    def ask(which: str, body: str, n: int) -> list[str]:
+        if which == "talk":
+            again.append(body)
+            return ["yes" if "He is worried" in body else "no"]
+        if which == "there":
+            sure.append(body)
+            return ["yes" if body.endswith("SENTENCE: Rain is coming.") else "no"]
+        asked.append((which, body, n))
+        return [says[x.split(". ", 1)[1]] for x in body.splitlines() if x[:1].isdigit()]
+    tam = {"name": "Tam", "wants": "peace", "hides": ["He owes money."], "knows": [
+        "Tam runs the mill.", "Tam frowns at the heroes.", "Tam sold the key to the thieves.",
+        "Go to the mill.", "He is worried.", "He was a smith.", '"Mind the dog."', '"I took it."']}
+    raw = {"id": "h", "party_level": 1, "party_size": 4, "start": "yard", "scenes": [{
+        "id": "yard", "kind": "roleplay", "name": "yard", "exits": [], "npcs": [tam],
+        "sets": "You stand in a yard. Two men wait behind the wall. A dog barks.\n\n"
+                "They attack at dusk. Rain is coming. Use the map.",
+        "to_tell": [["Tam", "Go to the mill."], ["Tam", "Tam frowns at the heroes."],
+                    ["Tam", "He is worried."]]}]}
+    before = repr(raw)
+    got = hearing.put_right(raw, ask, lambda _: None)
+    scene = got["scenes"][0]
+    who = scene["npcs"][0]
+    out.that(scene["sets"] == "You stand in a yard. A dog barks.\n\nRain is coming.",
+             "**on arriving they are told what is there, and not the plan**", scene["sets"])
+    out.that(len(sure) == 4 and all(raw["scenes"][0]["sets"] in x for x in sure),
+             "**and a line goes only when a second look at it alone agrees**", str(sure))
+    out.that(who["knows"] == ["Tam runs the mill.", "Go to the mill.", "He is worried.",
+                               '"Mind the dog."'],
+             "**somebody tells what they know, not how they are played**", str(who))
+    out.that(who["hides"] == ["He owes money.", "Tam sold the key to the thieves.", '"I took it."']
+             and who["wants"] == "peace", "and keeps back what they would keep back", str(who))
+    out.that(len(again) == 3 and all("PERSON: Tam" in x for x in again),
+             "**a note is looked at twice before it goes, and nothing else is**",
+             str(again))
+    out.that(scene["to_tell"] == [["Tam", "Go to the mill."], ["Tam", "He is worried."]],
+             "what they must tell is still among what they tell", str(scene["to_tell"]))
+    out.that(set(scene.get("_held", ())) == {
+        "Two men wait behind the wall.", "They attack at dusk.", "Use the map.",
+        "Tam frowns at the heroes.", "He was a smith."},
+             "nothing is dropped in silence", str(scene.get("_held")))
+    out.that(repr(raw) == before, "and the draft it was given is as it was")
+    out.that([(w, n) for w, _, n in asked] == [("now", 6), ("say", 8)]
+             and "Tam" in asked[1][1].splitlines()[0], "one question a scene and one a person",
+             str(asked))
+    out.that(mod.parse(got, Path("<driver>")).scene("yard").sets == scene["sets"],
+             "and it still loads")
+
+    def one(answer: Any, sets: str = "You stand in a yard. A dog barks.") -> dict[str, Any]:
+        return hearing.put_right({"scenes": [{**raw["scenes"][0], "sets": sets}]},
+                                 lambda w, _b, n: answer and (
+                                     ["no"] if w in ("there", "talk") else (answer * 8)[:n]),
+                                 lambda _: None)["scenes"][0]
+    out.that(one(None) == {**raw["scenes"][0], "sets": "You stand in a yard. A dog barks."},
+             "with no model everything stays where the page put it")
+    out.that(one(["later", "secret", "note", "note"])["sets"].startswith("You stand"),
+             "a place is never left with nothing to see")
+    talk = 'A man waits. \u201cCome in. Sit. Eat.\u201d He waves. "Go. Now." It rains.'
+    out.that(one(["now", "later", "now", "later", "later", "later", "now", "now"], talk)[
+        "sets"] == 'A man waits. \u201cCome in. Sit. Eat.\u201d "Go. Now." It rains.',
+             "a speech is told whole or not at all",
+             one(["now", "later", "now", "later", "later", "later", "now", "now"], talk)["sets"])
+    dots = "Wait . . . a dog. It barks."
+    out.that(one(["now", "later"], dots)["sets"] == "Wait . . . a dog.",
+             "dots are no sentence", one(["now", "later"], dots)["sets"])
+    out.that("to_tell" not in one(["note"] * 4), "with nothing they must tell, it says nothing")
+    with patch.object(llm, "structured", lambda *_a, **_k: {
+            "sorts": [{"line": 2, "is": "note"}]}):
+        heard = hearing.reader(llm.Role(model="x"))("say", "1. A\n2. B", 2)
+    out.that(heard == ["say", "note"], "a line the model leaves out stays", str(heard))
+    with patch.object(llm, "structured", lambda *_a, **_k: {"answer": "no"}):
+        heard = [hearing.reader(llm.Role(model="x"))(w, "x", 1) for w in ("there", "talk")]
+    out.that(heard == [["no"], ["no"]], "the second look gives its own answer", str(heard))
+
+
 def an_imported_scene_reads_out_no_rules(out: Result) -> None:
     """`story/scrub.py`: light, dice, squares and who is listed are for the DM. #2353."""
     from combat_engine.story import scrub
@@ -208217,6 +208313,10 @@ DRIVERS = {
     "theirs_to_tell": (
         nobody_tells_a_note_about_themselves,
         "somebody in an imported scene tells what they know, and no note about them (#2353)",
+    ),
+    "hears_no_plans": (
+        the_players_half_holds_what_they_would_hear,
+        "an imported scene keeps the DM's lines out of what players are told (#2438, #2353)",
     ),
     "no_rules_read_out": (
         an_imported_scene_reads_out_no_rules,
