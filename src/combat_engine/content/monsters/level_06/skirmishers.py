@@ -970,30 +970,8 @@ def m3009a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3009a4(c: Cast) -> None:
-    """An extra die for having covered ground, measured as the printed line
-    measures it: where it ended against where the move began, not how many
-    squares it walked. Dice rather than a flat number, so it is rolled as
-    the blow lands instead of riding along as a damage modifier -- and it is
-    every attack it makes, which is what the printed line says."""
-    me = c.me
-    held: list[Effect] = []
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == me:
-            c.damage("1d6", on=ev.target, detail="m3009a4")
-
-    def far_enough(_kind: str, start: Square | None, end: Square, _steps: int) -> None:
-        if start is None or distance(start, end) < 4:
-            return
-        _renew(
-            c,
-            held,
-            lambda: c.watch(
-                Hit, rider, until=When.SONT, on=me, label="m3009a4 reach"
-            ),
-        )
-
-    _after_moving(c, far_enough)
+    c.after_moving(lambda: c.bonus("damage", 0, dice="1d6", until=When.SONT, on=c.me), far=4,
+                   any_turn=True)
 
 
 # --------------------------------------------------------------------------

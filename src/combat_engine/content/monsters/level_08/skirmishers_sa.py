@@ -62,11 +62,9 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _per_round_rider,
 )
 from combat_engine.content.monsters.level_05.artillery_sa import _one_save_for_both
-from combat_engine.content.monsters.level_06.skirmishers import _after_moving
 from combat_engine.content.monsters.level_07.skirmishers import _dodges_openings
 from combat_engine.content.monsters.level_08.skirmishers import (
     _adjacent_foe,
-    _covered_ground,
     _steps_either_side,
 )
 from combat_engine.content.monsters.payback import pay_back
@@ -133,7 +131,6 @@ from combat_engine.engine.events import (
     TurnStart,
     WeaponHeld,
 )
-from combat_engine.engine.grid import distance
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     allies,
@@ -2874,15 +2871,10 @@ def m6063a0(c: Cast) -> None:
 
 @power("m6063a1", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m6063a1(c: Cast) -> None:
-    _covered_ground(c, "1d6", 3, When.SONT)
-
-    def far_enough(_kind: str, start: Any, end: Any, _steps: int) -> None:
-        if start is None or c.turn_of() != c.me or distance(start, end) < 3:
-            return
-        for d in ALL_DEFENCES:
-            c.bonus(d, 2, on=c.me, until=When.SONT)
-
-    _after_moving(c, far_enough)
+    c.after_moving(lambda: [
+        c.bonus("damage", 0, dice="1d6", on=c.me, until=When.SONT),
+        *(c.bonus(d, 2, on=c.me, until=When.SONT) for d in ALL_DEFENCES)],
+        far=3, since_turn=True)
 
 
 @power("m6063a2", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)

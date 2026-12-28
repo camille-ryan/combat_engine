@@ -2618,17 +2618,9 @@ def m5424a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5515a0(c: Cast) -> None:
-    """A shift *is* a move action, so `Moved.kind_` is the whole of the
-    printed condition and no action cost has to be read. `When.EOT` is "until
-    the end of her turn" exactly, and it expires on its own."""
-    me = c.me
-
-    def quickened(ev: Moved) -> None:
-        if ev.actor != me or getattr(ev, "kind_", "") != "shift":
-            return
-        c.bonus("damage", 0, dice="1d6", on=me, until=When.EOT)
-
-    c.watch(Moved, quickened, until=When.ENCOUNTER, on=me, label=f"{c.ref} momentum")
+    """*"As a move action"*: a shift that one of its powers grants doesn't count."""
+    c.after_moving(lambda: c.bonus("damage", 0, dice="1d6", on=c.me, until=When.EOT),
+                   kinds=("shift",), by_itself=True)
 
 
 @power(

@@ -37,7 +37,7 @@ from combat_engine.content.monsters.level_02.skirmishers import (
     _conceal,
     _hides_with_cover,
 )
-from combat_engine.content.monsters.level_02.skirmishers_sa import _in_and_out
+from combat_engine.content.monsters.level_02.skirmishers_sa import _in_and_out, _melee_only
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -2007,36 +2007,9 @@ def m4616a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4616a1(c: Cast) -> None:
-    """Four squares from where its turn began buys it a bigger melee die.
-
-    The starting square is recorded at `TurnStart` and the distance is
-    measured on `Moved`, which is the only one of the three movement events
-    that carries both ends of a step. The bonus is laid afresh each time the
-    test passes and is gated to melee by the damage context's `ranged` key.
-    """
-    me = c.me
-    began: dict[str, Square] = {}
-
-    def start(ev: TurnStart) -> None:
-        if ev.actor == me and not ev.ghost:
-            began["at"] = c.here
-
-    def stepped(ev: Any) -> None:
-        home = began.get("at")
-        if ev.actor != me or home is None:
-            return
-        here = ev.to
-        if max(abs(here[0] - home[0]), abs(here[1] - home[1])) < 4:
-            return
-        c.bonus(
-            "damage", 0, dice="1d8", on=me, until=When.SONT,
-            when=lambda ctx: not ctx.get("ranged"),
-        )
-
-    c.watch(TurnStart, start, until=When.ENCOUNTER, on=me, label=f"{c.ref} start")
-    from combat_engine.engine.events import Moved
-
-    c.watch(Moved, stepped, until=When.ENCOUNTER, on=me, label=f"{c.ref} roamed")
+    """It was laid again for every step past the fourth, and they added up. #2513."""
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="1d8", on=c.me, until=When.SONT, when=_melee_only), far=4)
 
 
 @power(

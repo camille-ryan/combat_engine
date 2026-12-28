@@ -8445,6 +8445,67 @@ class Cast:
                                  f"{self.ref}: move {far}")
         return walk(self.world, mover, routes[dest]) > 0
 
+    def after_moving(
+        self,
+        pay: Callable[[], Effect | Iterable[Effect | None] | None],
+        *,
+        far: int = 0,
+        steps: int = 0,
+        since_turn: bool = False,
+        kinds: Sequence[str] = (),
+        any_turn: bool = False,
+        by_itself: bool = False,
+    ) -> list[Effect]:
+        """"If it ends its move at least 4 squares from where it started, its attacks deal
+        1d6 extra damage until the start of its next turn."
+
+        `pay` lays what is earned, as the move ends, so the attack after it has it. Earned
+        again, it is laid afresh in place of the last one and never beside it. #2513.
+
+        `far` is measured from where the move began, or with `since_turn` from where the
+        turn did. `steps` counts the squares moved this turn, for "moves 5 or more
+        squares". `kinds` narrows it to a "shift". Only on its own turn unless `any_turn`;
+        a push is never its move. `by_itself` leaves out a move one of its powers grants.
+        Returns the holds in force, for a row that ends them early.
+        """
+        from .events import Moved, MoveEnd, MoveStart, TurnStart
+        from .grid import distance as apart
+
+        me, held = self.me, []
+        at: dict[str, Any] = {"move": None, "turn": None, "steps": 0}
+
+        def dawn(ev: TurnStart) -> None:
+            if ev.actor == me and not ev.ghost:
+                at.update(turn=self.here, steps=0)
+
+        def off(ev: MoveStart) -> None:
+            if ev.actor == me:
+                at["move"] = self.here
+
+        def stepped(ev: Moved) -> None:
+            if ev.actor == me and getattr(ev, "kind_", "") not in (
+                    "push", "pull", "slide"):
+                at["steps"] += 1
+
+        def ended(ev: MoveEnd) -> None:
+            if (ev.actor != me or ev.kind_ == "forced" or (kinds and ev.kind_ not in kinds)
+                    or not (any_turn or self.turn_of() == me)
+                    or (by_itself and any(who == me for who, _ in self.world.in_flight))):
+                return
+            home = at["turn"] if since_turn and at["turn"] is not None else at["move"]
+            if at["steps"] < steps or (far and (home is None or apart(home, ev.at) < far)):
+                return
+            for old in held:
+                self.world.effects.end(old, "renewed")
+            got = pay()
+            held[:] = [e for e in (got if isinstance(got, Iterable) else (got,))
+                       if e is not None]
+
+        for event, fn in ((TurnStart, dawn), (MoveStart, off), (Moved, stepped),
+                          (MoveEnd, ended)):
+            self.watch(event, fn, until=When.ENCOUNTER, on=me, label=f"{self.ref} moving")
+        return held
+
     def shift_as(
         self,
         cost: ActionType,

@@ -43,7 +43,6 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
-from combat_engine.content.monsters.level_01.skirmishers_sa import _moved_far
 from combat_engine.content.monsters.level_02.artillery_sa import _saves_off_prone
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _edge_damage,
@@ -676,8 +675,15 @@ def m1168a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1168a2(c: Cast) -> None:
-    me = c.me
-    _moved_far(c, me, 3, lambda: c.invisible(on=me, until=When.EONT))
+    held = c.after_moving(lambda: c.invisible(on=c.me, until=When.EONT), steps=3)
+
+    def swung(ev: AttackRolled) -> None:
+        if ev.attacker == c.me:
+            for hold in held:
+                c.world.effects.end(hold, "it attacked")
+            held.clear()
+
+    c.watch(AttackRolled, swung, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} seen")
 
 
 @power(

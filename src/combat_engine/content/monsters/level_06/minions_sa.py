@@ -53,15 +53,13 @@ from combat_engine.engine import (
     Ident,
     Keyword,
     Melee,
-    Position,
     Powers,
     Ranged,
     When,
     World,
     power,
 )
-from combat_engine.engine.events import AttackDeclared, Dropped, Miss, Moved, TurnStart
-from combat_engine.engine.grid import distance as square_distance
+from combat_engine.engine.events import AttackDeclared, Dropped, Miss, TurnStart
 from combat_engine.engine.monster_math import MINION
 from combat_engine.engine.query import creatures, distance_between, has_combat_advantage, is_, team
 from combat_engine.engine.triggers import Trigger, about_me, targets_me
@@ -362,21 +360,7 @@ def m4476a0(c: Cast) -> None:
 
 @power("m4476a1", level=6, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m4476a1(c: Cast) -> None:
-    """"Ends his or her move at least 4 squares from where the move
-    started" -- measured on `Moved`, the only movement event carrying
-    both the starting square and the kind of step."""
-    me = c.me
-
-    def far_move(ev: Moved) -> None:
-        if ev.actor != me or ev.kind_ not in ("walk", "shift") or ev.from_ is None:
-            return
-        pos = c.world.get(me, Position)
-        if pos is None:
-            return
-        if square_distance(ev.from_, pos.square) >= 4:
-            c.bonus("damage", 3, on=me, until=When.SONT)
-
-    c.watch(Moved, far_move, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.after_moving(lambda: c.bonus("damage", 3, on=c.me, until=When.SONT), far=4, any_turn=True)
 
 
 @power(

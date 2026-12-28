@@ -33,7 +33,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Walk. `at` names a movement mode to travel at instead.
 - `c.moving_as(self, mode: 'str', *, on: 'int | None' = None) -> 'bool'`
   - Is this creature moving that way **right now**?
-- `c.overrun(self, to: 'Square | None' = None) -> 'list[int]'`
+- `c.overrun(self, to: 'Square | None' = None, *, kind: 'str' = 'walk', each: 'Callable[[int], Any] | None' = None) -> 'list[int]'`
   - Trample: walk through whoever is in the way, and say who that was.
 - `c.reappear(self, at: 'Square', *, who: 'int | None' = None, within: 'int' = 0, of: 'Square | None' = None) -> 'bool'`
   - Put a removed creature back **in a square it is not standing in**.
@@ -80,6 +80,8 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
 
 ## how far, and what stops it
 
+- `c.after_moving(self, pay: 'Callable[[], Effect | Iterable[Effect | None] | None]', *, far: 'int' = 0, steps: 'int' = 0, since_turn: 'bool' = False, kinds: 'Sequence[str]' = (), any_turn: 'bool' = False, by_itself: 'bool' = False) -> 'list[Effect]'`
+  - "If it ends its move at least 4 squares from where it started, its attacks deal
 - `c.any_size_manoeuvre(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, within: 'int' = 0) -> 'Effect | None'`
   - "You can bull rush targets of any size."
 - `c.blocks_entry(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`

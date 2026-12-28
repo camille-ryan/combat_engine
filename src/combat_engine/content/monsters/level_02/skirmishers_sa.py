@@ -55,7 +55,6 @@ from combat_engine.content.monsters.level_01.skirmishers_sa import (
     _foe_beside,
     _foe_moved_within,
     _i_rolled_one,
-    _moved_far,
     _vanish_until_it_swings,
     _while_bloodied,
 )
@@ -807,19 +806,9 @@ def m1139a5(c: Cast) -> None:
 
 
 def _ran_and_swung(c: Cast, far: int, dice: str) -> None:
-    """Extra damage on melee attacks for ending a move a long way off.
-
-    The window is "until the start of its next turn", which is measured
-    against the creature carrying it, so `When.SONT` says it exactly.
-    """
-    me = c.me
-
-    def pay() -> None:
-        c.bonus(
-            "damage", 0, dice=dice, on=me, until=When.SONT, when=_melee_only,
-        )
-
-    _moved_far(c, me, far, pay)
+    """Extra damage on melee attacks for ending a move a long way off."""
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice=dice, on=c.me, until=When.SONT, when=_melee_only), far=far)
 
 
 @power(
@@ -2903,11 +2892,7 @@ def m5753a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6027a0(c: Cast) -> None:
-    """Hard to see for having covered ground, measured against where the turn
-    began -- which is only knowable at the start of that turn, so the square
-    is recorded then and read back as the turn closes."""
-    me = c.me
-    _moved_far(c, me, 3, lambda: c.conceal(on=me, until=When.SONT))
+    c.after_moving(lambda: c.conceal(on=c.me, until=When.SONT), far=3, since_turn=True)
 
 
 @power(

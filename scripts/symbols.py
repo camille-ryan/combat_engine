@@ -223,7 +223,7 @@ CATEGORIES: dict[str, dict] = {
             ]),
             ("how far, and what stops it", [
                 "any_size_manoeuvre", "blocks_entry", "difficult_for",
-                "either_side", "extend_every", "most_trampled", "must_close",
+                "after_moving", "either_side", "extend_every", "most_trampled", "must_close",
                 "extend_move", "forces", "ignores_difficult", "ignores_difficult_in",
                 # Beside the two `ignores_difficult` verbs because it is the
                 # other half of one printed line -- "ignores difficult

@@ -42,7 +42,6 @@ from combat_engine.content.monsters.level_01.artillery_sa import (
 from combat_engine.content.monsters.level_01.skirmishers_sa import (
     _adjacent_foes,
     _mobile_attack,
-    _moved_far,
 )
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _edge_damage,
@@ -997,10 +996,8 @@ def m4737a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5485a0(c: Cast) -> None:
-    """"At least 5 squares during its turn" is a tally of the whole turn and
-    not of one step, which is what `_moved_far` keeps."""
-    me = c.me
-    _moved_far(c, me, 5, lambda: c.conceal(on=me, until=When.EONT))
+    """*"At least 5 squares during its turn"* counts squares, over the whole turn."""
+    c.after_moving(lambda: c.conceal(on=c.me, until=When.EONT), steps=5)
 
 
 @power(

@@ -44,7 +44,6 @@ from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
-from combat_engine.content.monsters.level_01.skirmishers_sa import _moved_far
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _another_to_come,
@@ -500,12 +499,7 @@ def m1498a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1498a3(c: Cast) -> None:
-    me = c.me
-
-    def paid() -> None:
-        c.bonus("damage", 0, dice="1d8", on=me, until=When.SOTNT)
-
-    _moved_far(c, me, 4, paid)
+    c.after_moving(lambda: c.bonus("damage", 0, dice="1d8", on=c.me, until=When.SONT), far=4)
 
 
 # ==========================================================================

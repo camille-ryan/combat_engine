@@ -39,12 +39,10 @@ from combat_engine.engine import (
     Melee,
     Ranged,
     Relation,
-    Square,
     Stats,
     When,
     Window,
     World,
-    distance,
     get,
     power,
     spread,
@@ -56,8 +54,6 @@ from combat_engine.engine.events import (
     DamageApplied,
     Hit,
     Miss,
-    MoveEnd,
-    MoveStart,
     TurnStart,
 )
 from combat_engine.engine.query import (
@@ -757,35 +753,9 @@ def m5028a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m665a0(c: Cast) -> None:
-    """Covering ground on its turn makes its shooting hurt more.
-
-    The starting point is taken when the move begins rather than at the top
-    of the turn: the printed line measures a move, and a creature that moves
-    twice has each of them measured on its own.
-    """
-    me = c.me
-    began: list[Square] = []
-
-    def off(ev: MoveStart) -> None:
-        if ev.actor == me:
-            began.append(c.here)
-
-    def landed(ev: MoveEnd) -> None:
-        if ev.actor != me or not began:
-            return
-        start = began.pop()
-        if c.turn_of() != me or distance(start, ev.at) < 4:
-            return
-
-        def rider(hit: Hit) -> None:
-            p = get(hit.power)
-            if hit.attacker == me and p is not None and p.reach.kind == "ranged":
-                c.damage("1d6", on=hit.target, detail="m665a0")
-
-        c.watch(Hit, rider, until=When.SONT, on=me, label="m665a0 mobile")
-
-    c.watch(MoveStart, off, until=When.ENCOUNTER, on=me, label="m665a0")
-    c.watch(MoveEnd, landed, until=When.ENCOUNTER, on=me, label="m665a0")
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="1d6", until=When.SONT, on=c.me,
+        when=lambda ctx: bool(ctx.get("ranged"))), far=4)
 
 
 @power(

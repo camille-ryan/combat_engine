@@ -3425,17 +3425,9 @@ def m818a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m818a2(c: Cast) -> None:
-    """Nothing records how far a creature has travelled, so where it opened
-    its turn is kept and compared when the turn closes. `ranged` is a key the
-    attack context carries, which is what narrows the bonus."""
-
-    def pay() -> None:
-        c.bonus(
-            "attack", 2, on=c.me, until=When.SONT,
-            when=lambda ctx: bool(ctx.get("ranged")),
-        )
-
-    _moved_far(c, c.me, 4, pay)
+    c.after_moving(lambda: c.bonus(
+        "attack", 2, on=c.me, until=When.SONT, when=lambda ctx: bool(ctx.get("ranged"))),
+        far=4, since_turn=True)
 
 
 _M818_ROLLED = "it makes an attack roll"

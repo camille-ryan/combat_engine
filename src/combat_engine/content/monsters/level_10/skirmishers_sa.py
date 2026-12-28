@@ -54,7 +54,6 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.gear import armed_with
-from combat_engine.content.monsters.level_01.skirmishers_sa import _moved_far
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
@@ -508,10 +507,8 @@ def m1097a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1097a4(c: Cast) -> None:
-    def pay() -> None:
-        c.bonus("damage", 0, dice="2d6", on=c.me, until=When.SONT, when=_melee_only)
-
-    _moved_far(c, c.me, 4, pay)
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="2d6", on=c.me, until=When.SONT, when=_melee_only), far=4)
 
 
 # ==========================================================================
@@ -1755,10 +1752,8 @@ def m2089a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2089a3(c: Cast) -> None:
-    def pay() -> None:
-        c.bonus("damage", 0, dice="2d8", on=c.me, until=When.SONT, when=_melee_only)
-
-    _moved_far(c, c.me, 3, pay)
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="2d8", on=c.me, until=When.SONT, when=_melee_only), far=3, any_turn=True)
 
 
 @power(
@@ -3015,10 +3010,8 @@ def m4471a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4471a5(c: Cast) -> None:
-    def pay() -> None:
-        c.bonus("damage", 0, dice="1d8", on=c.me, until=When.SONT, when=_melee_only)
-
-    _moved_far(c, c.me, 4, pay)
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="1d8", on=c.me, until=When.SONT, when=_melee_only), far=4, any_turn=True)
 
 
 @power(

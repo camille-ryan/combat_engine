@@ -661,19 +661,11 @@ def m3332a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3332a3(c: Cast) -> None:
-    """A trait, whatever the database files it as: nothing is spent on it and
-    it has no target. The window is "until the start of its next turn", which
-    is `SOTNT` measured against the creature holding the bonus -- itself, so
-    the ordinary duration says it exactly."""
-    me = c.me
-
-    def paid() -> None:
-        c.bonus(
-            "damage", 0, dice="1d6", on=me, until=When.SOTNT,
-            when=lambda ctx: bool(ctx.get("ranged")),
-        )
-
-    _moved_far(c, me, 4, paid)
+    """A trait, whatever the database files it as: nothing is spent on it and it has no
+    target."""
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="1d6", on=c.me, until=When.SONT,
+        when=lambda ctx: bool(ctx.get("ranged"))), far=4)
 
 
 _M3332_MISSED = "it is missed by a melee attack"

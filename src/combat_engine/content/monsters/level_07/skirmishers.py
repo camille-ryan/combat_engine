@@ -65,9 +65,7 @@ from combat_engine.content.monsters.level_05.skirmishers import (
 )
 from combat_engine.content.monsters.level_06.brutes import _same_row
 from combat_engine.content.monsters.level_06.skirmishers import (
-    _after_moving,
     _mobbed,
-    _renew,
 )
 from combat_engine.engine import (
     AC,
@@ -102,13 +100,11 @@ from combat_engine.engine import (
     Melee,
     Ranged,
     Relation,
-    Square,
     Stats,
     Target,
     Usage,
     When,
     World,
-    distance,
     power,
     use,
 )
@@ -1076,29 +1072,7 @@ def m387a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m387a2(c: Cast) -> None:
-    """An extra die for having covered ground, measured as the printed line
-    measures it: where it ended against where the move began, not how many
-    squares it walked. "On its turn" is a real clause -- being shoved four
-    squares on somebody else's turn is not this -- so whose turn it is is
-    asked as the move ends. Dice rather than a flat number, so it is rolled
-    as the blow lands instead of riding along as a damage modifier."""
-    me = c.me
-    held: list[Effect] = []
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == me:
-            c.damage("1d6", on=ev.target, detail="m387a2")
-
-    def far_enough(_kind: str, start: Square | None, end: Square, _steps: int) -> None:
-        if start is None or c.turn_of() != me or distance(start, end) < 4:
-            return
-        _renew(
-            c,
-            held,
-            lambda: c.watch(Hit, rider, until=When.SONT, on=me, label="m387a2 range"),
-        )
-
-    _after_moving(c, far_enough)
+    c.after_moving(lambda: c.bonus("damage", 0, dice="1d6", until=When.SONT, on=c.me), far=4)
 
 
 @power(

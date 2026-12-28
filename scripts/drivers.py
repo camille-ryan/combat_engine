@@ -76128,6 +76128,113 @@ def a_card_that_charges_keeps_the_rules_of_a_charge(out: Result) -> None:
              f"{well} {bloody}")
 
 
+def a_long_move_pays_once(out: Result) -> None:
+    """*"If it ends its move at least 4 squares from where it started, it deals 1d6 extra
+    damage until the start of its next turn"*: once, at the end of the move, and in time
+    for the attack after it. #2513.
+
+    Some rows laid it again for every step past the fourth. Some laid it as the turn ended,
+    when the attack was over.
+    """
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Mods, Position
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.movement import forced, place, shift, walk
+    from combat_engine.engine.types import Forced, Team
+
+    def board(ref: str) -> tuple[World, int, int, Encounter]:
+        world = World(bus=Bus(), grid=Grid(30, 14), rng=Rng(3))
+        me = loader.spawn(world, ref.rsplit("a", 1)[0], (4, 6), team=Team.ENEMY)
+        foe = dummy.spawn(world, 9, (25, 6), team=Team.PC)
+        for who in (me, foe):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 500
+        fight = world.encounter = Encounter(world)
+        fight.start()
+        while fight.advance() != me:
+            pass
+        return world, me, foe, fight
+
+    def held(world: World, me: int, ref: str) -> int:
+        """How many times over the row has laid its bonus."""
+        laid = [m for m in world.need(me, Mods).items if m.label.startswith(ref)]
+        return max((sum(m.what == n.what for m in laid) for n in laid), default=0)
+
+    def east(world: World, me: int, far: int, by: Any = walk) -> None:
+        x, y = world.need(me, Position).square
+        way = [(x + n, y) for n in range(1, far + 1)]
+        if by is walk:
+            walk(world, me, way)
+        else:
+            shift(world, me, way[-1], path=way)
+
+    rows = {"m76a5": 4, "m188a0": 4, "m353a3": 4, "m387a2": 4, "m665a0": 4, "m1097a4": 4,
+            "m1441a6": 4, "m1488a4": 4, "m1498a3": 4, "m2089a3": 3, "m2637a8": 4,
+            "m2885a3": 4, "m3009a4": 4, "m3332a3": 4, "m3934a3": 4, "m4471a5": 4,
+            "m4476a1": 4, "m4616a1": 4, "m5002a0": 4, "m5485a0": 5, "m5497a0": 4,
+            "m6027a0": 3, "m6063a1": 3, "m818a2": 4, "m1168a2": 3, "m115691a0": 4}
+    wrong: dict[str, Any] = {}
+    for ref, far in rows.items():
+        world, me, _, fight = board(ref)
+
+        def laid(world: World = world, me: int = me, ref: str = ref) -> int:
+            # Unseen is no number: what the row laid besides its own watches.
+            if ref == "m1168a2":
+                return sum(e.label.startswith(ref) and not e.label.endswith((" moving", " seen"))
+                           for e in world.effects.of(me))
+            return held(world, me, ref)
+
+        got = [laid()]
+        east(world, me, far - 1)
+        got.append(laid())
+        while fight.advance() != me:
+            pass
+        east(world, me, far + 2)
+        got.append(laid())
+        east(world, me, far + 1)
+        got.append(laid())
+        if got != [0, 0, 1, 1]:
+            wrong[ref] = got
+    out.that(not wrong, f"{len(rows)} rows: nothing before, nothing for a short move, one for a"
+             " long move as it ends, still one after a second", str(wrong))
+
+    def bite(far: int) -> list[int]:
+        world, me, foe, _ = board("m4616a1")
+        dealt: list[int] = []
+        world.bus.on(DamageApplied, lambda ev: dealt.append(ev.amount))
+        if far:
+            east(world, me, far)
+        x, y = world.need(me, Position).square
+        place(world, foe, (x + 1, y))
+        world.rng.loaded = 18
+        Cast(world=world, me=me, ref="drivers", target=foe).basic(who=me, on=foe)
+        return dealt
+
+    near, long = bite(0), bite(8)
+    out.that(len(near) == len(long) == 1 and 1 <= long[0] - near[0] <= 8 + 3,
+             "**eight squares and one blow: one extra die on it**", f"{near} {long}")
+
+    world, me, _, _ = board("m5515a0")
+    east(world, me, 3, by=shift)
+    once = held(world, me, "m5515a0")
+    walked, him, _, _ = board("m5515a0")
+    east(walked, him, 5)
+    out.that((once, held(walked, him, "m5515a0")) == (1, 0),
+             "m5515a0: once for a shift of three squares, and never for a walk")
+
+    world, me, foe, _ = board("m4616a1")
+    east(world, me, 1)
+    place(world, foe, (4, 6))
+    forced(world, foe, me, Forced.PUSH, 6)
+    out.that(world.need(me, Position).square[0] == 11 and held(world, me, "m4616a1") == 0,
+             "being pushed six squares is not its move", str(world.need(me, Position).square))
+    world, me, _, _ = board("m4616a1")
+    walk(world, me, [(5, 6), (6, 6), (7, 6), (8, 6), (7, 7), (6, 7), (5, 7)])
+    out.that(world.need(me, Position).square == (5, 7) and held(world, me, "m4616a1") == 0,
+             "nor is it paid for passing through a square four away and coming back")
+
+
 def an_ally_lent_an_attack_swings_at_a_foe(out: Result) -> None:
     """*"Each ally in the burst can make a basic attack"*: seven rows never said at whom,
     and the ally hit itself. #2510."""
@@ -222833,6 +222940,10 @@ DRIVERS = {
     "moves_first": (
         a_row_that_moves_first_is_aimed_after_its_move,
         "a power that moves you first is offered against foes it reaches after (#2280, #2431)",
+    ),
+    "long_move": (
+        a_long_move_pays_once,
+        "extra damage for a long move is paid once, and in time for the attack (#2513)",
     ),
     "lent_blows": (
         an_ally_lent_an_attack_swings_at_a_foe,

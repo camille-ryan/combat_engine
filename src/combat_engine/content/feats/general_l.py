@@ -107,6 +107,7 @@ from combat_engine.engine import (
     query,
 )
 from combat_engine.engine.components import Health
+from combat_engine.engine.durations import Effect
 from combat_engine.engine.events import (
     PowerResolved,
     PowerUsed,
@@ -1755,24 +1756,19 @@ def f2841(c: Cast) -> None:
     ends one early. The card's window and the rest of the fight are the
     same window, so `c.under_effect(ref)` is not what this row wanted.
 
-    The `f651` clause pays on each shift, which is `Moved` carrying
-    `kind_` -- not a field of the event, so it is read with `getattr`.
+    The `f651` clause is one bonus however far or often it shifts. #2513.
     """
     me = c.me
     c.shift_as(ActionType.MOVE, 2, on=me, until=When.ENCOUNTER)
     if not c.feat(PLAGUE_FEAT):
         return
 
-    def shifted(ev: Any) -> None:
-        # Inside the callback, not around `c.watch`: the stack is read when
-        # the effect is laid, which is when this fires rather than now.
-        if ev.actor == me and getattr(ev, "kind_", "") == "shift":
-            with c.credit("f651"):
-                c.bonus(
-                    "damage", 2, on=me, until=When.EOYT, dtype=DamageType.FIRE
-                )
+    def hotter() -> Effect | None:
+        # Credited here, where the bonus is laid, and not around the watch.
+        with c.credit("f651"):
+            return c.bonus("damage", 2, on=me, until=When.EOYT, dtype=DamageType.FIRE)
 
-    c.watch(Moved, shifted, on=me, until=When.ENCOUNTER)
+    c.after_moving(hotter, kinds=("shift",), any_turn=True)
 
 
 @power("f2843", level=1, cls="", usage=ENCOUNTER,
