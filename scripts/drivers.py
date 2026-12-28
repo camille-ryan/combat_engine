@@ -9508,6 +9508,46 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
              f"{before:.2f}, {after:.2f}")
 
 
+def an_unhurt_target_is_worth_more_in_any_order(out: Result) -> None:
+    """`m2995` strikes harder at somebody the fight hasn't hurt. It keeps its own list of
+    those hurt, the practice enemy went on it, and so only the first price had the extra.
+    Whether the real target was hurt was never asked. #2312."""
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    one, two, shot = "m2995a1", "m2995a3", "m2995a2"
+
+    def fight() -> tuple[World, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = loader.spawn(w, "m2995", (5, 5), team=Team.ENEMY)
+        foe = loader.spawn(w, "m75", (6, 5), team=Team.PC)
+        Encounter(w).start()
+        return w, me, foe
+
+    w, me, foe = fight()
+    first = [T.row_damage(w, me, r) for r in (one, two)]
+    w, me, foe = fight()
+    last = [T.row_damage(w, me, r) for r in (two, one)][::-1]
+    out.that(first == last and first[0] > 0,
+             "**which of its blows is priced first changes nothing**", f"{first}, {last}")
+
+    fresh = {r: T.expected_vs(w, me, r, foe) for r in (one, shot)}
+    w.need(foe, Health).hp -= 1
+    D.forget()
+    hurt = {r: T.expected_vs(w, me, r, foe) for r in (one, shot)}
+    out.that(fresh[one] > hurt[one] * 1.2 > 0,
+             "**a blow at somebody unhurt is worth more than one at somebody hurt**",
+             f"{fresh[one]:.2f}, {hurt[one]:.2f}")
+    out.that(fresh[shot] == hurt[shot] > 0, "THE CONTROL: its shot has no such extra",
+             f"{fresh[shot]:.2f}, {hurt[shot]:.2f}")
+
+
 def a_shift_is_priced_as_safe(out: Result) -> None:
     """A shift provokes nothing, and the AI charged it for the swings a walk to the same
     square would give. The cut to a few squares then dropped it unseen. #2390."""
@@ -221647,6 +221687,10 @@ DRIVERS = {
     "a_mark_comes_before_the_blow": (
         a_mark_comes_before_the_blow,
         "a quarry, a curse or an oath is laid before the blow, where it helps, and counted",
+    ),
+    "unhurt_is_worth_more": (
+        an_unhurt_target_is_worth_more_in_any_order,
+        "an extra against somebody unhurt is priced so, whatever was priced before (#2312)",
     ),
     "a_shift_is_priced_as_safe": (
         a_shift_is_priced_as_safe,

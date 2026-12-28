@@ -52,6 +52,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cache, partial
+from types import CodeType, FunctionType
 from typing import Any
 from weakref import WeakKeyDictionary
 
@@ -432,6 +433,49 @@ class _Unspent:
     listening: dict[int, str] = field(default_factory=dict)
     #: Those that lay nothing here that listens. Not tried again.
     silent: set[str] = field(default_factory=set)
+    #: What their functions had noted down when they began, by effect. See `_notes`.
+    noted: dict[int, list[tuple[Any, Any]]] = field(default_factory=dict)
+
+
+def _notes(eff: Any) -> list[tuple[Any, Any]]:
+    """The cells a feature's own functions keep things in, each with what is in it now.
+
+    A row that remembers whom the fight has hurt keeps a set, and the practice enemy went
+    on it with the first blow. #2312.
+    """
+    out: list[tuple[Any, Any]] = []
+    todo, seen = [sub.fn for sub in eff.subs], set()
+    while todo:
+        fn = todo.pop()
+        if not isinstance(fn, FunctionType) or id(fn) in seen:
+            continue
+        seen.add(id(fn))
+        for cell in fn.__closure__ or ():
+            try:
+                held = cell.cell_contents
+            except ValueError:
+                continue
+            if isinstance(held, FunctionType):
+                todo.append(held)
+            elif fn.__module__.startswith("combat_engine.content") and isinstance(
+                    held, (set, dict, list, bool, int, str, type(None))):
+                out.append((cell, copy.copy(held)))
+    return out
+
+
+def _put_back(notes: list[tuple[Any, Any]]) -> None:
+    """What was noted, in the very set or list the functions share."""
+    for cell, was in notes:
+        now = cell.cell_contents
+        if now == was:
+            continue
+        if isinstance(was, list):
+            now[:] = was
+        elif isinstance(was, (set, dict)):
+            now.clear()
+            now.update(was)
+        else:
+            cell.cell_contents = was
 
 
 def _is_trait(ref: str) -> bool:
@@ -466,6 +510,8 @@ def _switch_on(w: Any, me: int, foe: int) -> None:
     kept = w.get(me, _Unspent)
     if kept is None or not kept.features:
         return
+    for notes in kept.noted.values():
+        _put_back(notes)
     live = w.effects.live
     gone = {by for i, by in kept.listening.items() if i not in live}
     gone |= kept.features - set(kept.listening.values()) - kept.silent
@@ -488,7 +534,10 @@ def _switch_on(w: Any, me: int, foe: int) -> None:
     for eff in [e for i, e in live.items() if i not in before]:
         if not _listens(eff):
             w.effects.end(eff, "measured")
-    kept.listening.update({i: by for i, by in _listeners(w, me).items() if i not in before})
+    new = {i: by for i, by in _listeners(w, me).items() if i not in before}
+    kept.listening.update(new)
+    kept.noted = {i: _notes(live[i]) if i in new else kept.noted.get(i, [])
+                  for i in kept.listening if i in live}
     kept.silent |= gone - set(kept.listening.values())
     # Several ask whether the enemy has had a turn yet. Most have.
     w.bus.emit(TurnStart(actor=foe, round=1))
@@ -824,6 +873,8 @@ def _is_terrain_power(ref: str) -> bool:
 POSED = "measured origin:"
 #: In a `sort`: the attacker has combat advantage on the target. Not a type word.
 OPEN = "open to the attacker"
+#: In a `sort`: the target has lost some hit points already. #2312.
+HURT = "hurt already"
 #: In a `sort`: the attacker has laid this row on the target, a quarry or a curse or an
 #: oath. And that another enemy stands beside the attacker, which some of them mind. #2401.
 MARKED = "marked by the attacker:"
@@ -835,7 +886,6 @@ BESIDE = {Team.ENEMY: "a foe beside the target", Team.PC: "a friend beside the t
 def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool:
     """Does this function's code hold a name or a string that `words` says yes to? Any
     helper of its own that it calls is read too."""
-    from types import CodeType
 
     todo, home = [getattr(fn, "__code__", None)], getattr(fn, "__globals__", {})
     while todo:
@@ -889,6 +939,31 @@ def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
         ) or any(m.when is not None and _code_asks(m.when, _reads_the_edge)
                  for m in (mods.items if mods is not None else ()))
     return store[eid, "edge"]
+
+
+@cache
+def _asks_the_hurt(ref: str) -> bool:
+    """Does this row ask if somebody has lost any hit points?"""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref) if ref else None
+    return p is not None and p.body is not None and _code_asks(p.body, _reads_the_hurt)
+
+
+def _reads_the_hurt(word: str) -> bool:
+    return word == "wounded"
+
+
+def _minds_the_hurt(world: Any, eid: int, ref: str) -> bool:
+    """Does `eid` do more with this row to an enemy nobody has hurt, or less? #2312."""
+    store = memo(world, ROWS)
+    if (eid, "hurt") not in store:
+        mods = world.get(eid, Mods)
+        store[eid, "hurt"] = any(
+            _asks_the_hurt(by) for by in set(_listeners(world, eid).values())
+        ) or any(m.when is not None and _code_asks(m.when, _reads_the_hurt)
+                 for m in (mods.items if mods is not None else ()))
+    return store[eid, "hurt"] or _asks_the_hurt(ref)
 
 
 @cache
@@ -953,6 +1028,9 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
 
     sort = sort_of(world, ref, target) | _marks(world, eid, target) | _coats(
         world, eid, target)
+    health = world.get(target, Health)
+    if health is not None and health.hp < health.max_hp and _minds_the_hurt(world, eid, ref):
+        sort |= {HURT}
     if not _minds_the_edge(world, eid, ref):
         return sort
     store = memo(world, CHANCE)
@@ -988,6 +1066,10 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
             if row is not None and row.body is not None:
                 with contextlib.suppress(Exception):
                     row.body(Cast(world=w, me=me, ref=ref, target=foe, targets=[foe]))
+            continue
+        if word == HURT:
+            hurt = w.get(foe, Health)
+            hurt.hp = hurt.max_hp - 1
             continue
         if word == OPEN:
             w.effects.apply(foe, me, When.ENCOUNTER, by="measured",
