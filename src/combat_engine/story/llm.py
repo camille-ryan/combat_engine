@@ -130,6 +130,9 @@ class Role:
     think: bool | None = None
     #: How hard a hosted model thinks. It always does, and it is paid for.
     effort: str = "medium"
+    #: Text a hosted model gets ahead of everything else, the same each time, so
+    #: that most of its price is paid once: the pages of the adventure. #2397.
+    book: str = ""
 
     @property
     def local(self) -> bool:
@@ -363,9 +366,10 @@ def _ollama(role: Role, messages: list[dict], schema: dict | None,
 #: against the cap there, so a cap of three sentences bought no answer at all. #2397.
 THINKING = 8000
 
-#: What each call to a hosted model used: `(model, tokens in, tokens out)`. A trial
-#: that has a limit on its cost reads this.
-USED: list[tuple[str, int, int]] = []
+#: What each call to a hosted model used: `(model, tokens in, tokens out, tokens
+#: kept for the next call, tokens read back)`. A trial with a limit on its cost
+#: reads this. "In" leaves the last two out: each has its own price.
+USED: list[tuple[str, int, int, int, int]] = []
 
 
 def _anthropic(role: Role, messages: list[dict], schema: dict | None) -> str:
@@ -376,7 +380,11 @@ def _anthropic(role: Role, messages: list[dict], schema: dict | None) -> str:
         raise NoModel(
             "the anthropic backend needs its SDK: uv sync --extra dm"
         ) from None
-    system = [m["content"] for m in messages if m["role"] == "system"]
+    system = [{"type": "text", "text": m["content"]}
+              for m in messages if m["role"] == "system"]
+    if role.book:
+        system.insert(0, {"type": "text", "text": role.book,
+                          "cache_control": {"type": "ephemeral"}})
     rest = [m for m in messages if m["role"] != "system"]
     output: dict[str, Any] = {"effort": role.effort}
     if schema is not None:
@@ -387,13 +395,15 @@ def _anthropic(role: Role, messages: list[dict], schema: dict | None) -> str:
         got = anthropic.Anthropic().messages.create(
             model=role.model,
             max_tokens=role.max_tokens + THINKING,
-            system="\n\n".join(system) or anthropic.NOT_GIVEN,
+            system=system or anthropic.NOT_GIVEN,
             output_config=output,
             messages=rest,
         )
     except Exception as exc:  # several SDK error shapes
         raise NoModel(f"the API refused: {type(exc).__name__}: {exc}") from exc
-    USED.append((role.model, got.usage.input_tokens, got.usage.output_tokens))
+    USED.append((role.model, got.usage.input_tokens, got.usage.output_tokens,
+                 got.usage.cache_creation_input_tokens or 0,
+                 got.usage.cache_read_input_tokens or 0))
     if got.stop_reason == "refusal":
         raise NoModel("the model declined this one")
     if got.stop_reason != "end_turn":

@@ -172557,6 +172557,7 @@ def a_hosted_model_is_asked_in_a_way_it_answers(out: Result) -> None:
 
     A stand-in client: nothing is sent anywhere.
     """
+    from dataclasses import replace
     from types import SimpleNamespace as Bag
     from unittest.mock import patch
 
@@ -172572,7 +172573,9 @@ def a_hosted_model_is_asked_in_a_way_it_answers(out: Result) -> None:
     def answers(stop: str, *texts: str) -> Any:
         def create(**what: Any) -> Any:
             sent.append(what)
-            return Bag(stop_reason=stop, usage=Bag(input_tokens=11, output_tokens=7), content=[
+            return Bag(stop_reason=stop, usage=Bag(
+                input_tokens=11, output_tokens=7, cache_creation_input_tokens=None,
+                cache_read_input_tokens=5), content=[
                 Bag(type="thinking", thinking=""), *(Bag(type="text", text=t) for t in texts)])
         return patch.object(anthropic, "Anthropic", lambda: Bag(messages=Bag(create=create)))
 
@@ -172604,7 +172607,14 @@ def a_hosted_model_is_asked_in_a_way_it_answers(out: Result) -> None:
         "the form has nothing the service turns away", str(shape))
     out.that(not any({"temperature", "thinking", "seed"} & set(w) for w in sent),
              "and nothing it refuses is sent beside it", str(sorted(sent[0])))
-    out.that(llm.USED[before:] == [("zz", 11, 7)] * 2, "what each call used is kept")
+    out.that(llm.USED[before:] == [("zz", 11, 7, 0, 5)] * 2,
+             "what each call used is kept")
+    with answers("end_turn", "Yes."):
+        llm.chat(replace(role, book="Page one."), said)
+    out.that([(b["text"], "cache_control" in b) for b in sent[-1]["system"]]
+             == [("Page one.", True), ("Be brief.", False)]
+             and not any("cache_control" in b for w in sent[:2] for b in w["system"]),
+             "a book goes first and is kept for the next call", str(sent[-1]["system"]))
     ended = {}
     for stop in ("refusal", "max_tokens", "schema_enforcement_failed"):
         with answers(stop, '{"lines": [{"who": "A"'):
@@ -172612,7 +172622,7 @@ def a_hosted_model_is_asked_in_a_way_it_answers(out: Result) -> None:
                 ended[stop] = llm.chat(role, said, form)
             except llm.NoModel as exc:
                 ended[stop] = type(exc).__name__
-    out.that(set(ended.values()) == {"NoModel"} and len(llm.USED) == before + 5,
+    out.that(set(ended.values()) == {"NoModel"} and len(llm.USED) == before + 6,
              "half an answer is no answer, and is counted as paid for", str(ended))
     del llm.USED[before:]
 
