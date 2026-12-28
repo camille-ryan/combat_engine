@@ -81,6 +81,8 @@ function addsUp(rolled, amount) {
 
 /** Further than this between press and release is a drag, not a click. */
 const DRAG = 5;
+// How far above itself a square is pointed at, as a share of its height on the screen. #2454.
+const LIFT = 0.2;
 const CARD_THICK = 0.035;
 /** How much of a card is down in its base: the tab under the feet, and no more. */
 const SUNK = 0.06;
@@ -1660,22 +1662,59 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return all;
   }
 
-  function under(ev) {
-    pointRay(ev);
-    for (const hit of ray.intersectObjects([...[...stands.values()].map((s) => s.root), overlay, ...doorLeaves(), ...grown.filter((l) => l.shut).map((l) => l.model)], true)) {
-      const { actor, zone, thing } = hit.object.userData;
+  const lit = (squares) => (squares || []).some((sq) => clickable.has(sq.join()));
+
+  /** How tall the square at `p` is drawn, in the units a ray is aimed with. */
+  function drawnTall(p) {
+    const [x, y] = worldToSquare(p.x, p.z);
+    const mid = squaresToWorld([[x, y]]);
+    const ys = [[-0.5, -0.5], [-0.5, 0.5], [0.5, -0.5], [0.5, 0.5]]
+      .map(([a, b]) => new THREE.Vector3(mid.x + a, 0, mid.z + b).project(camera).y);
+    return Math.max(...ys) - Math.min(...ys);
+  }
+
+  /** The figure or shut door drawn at the ray, with whose or what it is. */
+  function standsThere() {
+    for (const hit of ray.intersectObjects([...[...stands.values()].map((s) => s.root), ...doorLeaves(), ...grown.filter((l) => l.shut).map((l) => l.model)], true)) {
+      const { actor, thing } = hit.object.userData;
       // The card is wider than the figure printed on it.
       if (actor && hit.object.userData.printed !== undefined && Math.abs(hit.uv.x - 0.5) > 0.32) continue;
       if (actor) return { actor: actors.get(actor) };
+      if (thing) return { thing };
+    }
+    return null;
+  }
+
+  /**
+   * What is meant by pointing here. A square is pointed at in its upper part and in a strip
+   * above it, `LIFT` of its height, since what stands on it is drawn there. #2454. A figure
+   * counts where that finds nobody, or finds a square that is not lit when its own is.
+   *
+   * It leaves the ray on the floor that is meant, for `squareAt`.
+   */
+  function under(ev) {
+    pointRay(ev);
+    const figure = standsThere();
+    const flat = ray.ray.intersectPlane(floor, new THREE.Vector3());
+    const r = renderer.domElement.getBoundingClientRect();
+    // The front row has no row before it to give its lowest part to.
+    if (flat) {
+      pointRay({ clientX: ev.clientX, clientY: ev.clientY + (LIFT * drawnTall(flat) * r.height) / 2 });
+      const low = ray.ray.intersectPlane(floor, new THREE.Vector3());
+      if (!low || !onBoard([worldToSquare(low.x, low.z)], size).length) pointRay(ev);
+    }
+    const p = ray.ray.intersectPlane(floor, new THREE.Vector3());
+    const key = p && worldToSquare(p.x, p.z).join();
+    if (figure && lit((figure.actor || figure.thing).squares) && !clickable.has(key)) return figure;
+    const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
+    if (actor) return { actor };
+    if (figure && !clickable.has(key)) return figure;
+    for (const hit of ray.intersectObjects([overlay], true)) {
+      const { zone, thing } = hit.object.userData;
       if (zone) return { zone };
       if (thing) return { thing };
     }
-    // The corner of a square, beside the round base, still means whoever stands there.
-    const p = ray.ray.intersectPlane(floor, new THREE.Vector3());
-    const key = p && worldToSquare(p.x, p.z).join();
-    const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
-    if (actor) return { actor };
-    // So does the edge round a trap, whose tile is smaller than its square.
+    // The edge round a trap, whose tile is smaller than its square, still means the trap.
     const thing = [...overlay.children, ...doorLeaves(), ...grown.map((l) => l.model)].map((o) => o.userData.thing)
       .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
     if (thing) return { thing };
@@ -1691,8 +1730,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
    * The square meant by pointing here, given what `under` found. Call it straight after,
    * since it reads the same ray.
    *
-   * A mini stands up in front of the squares behind it. A lit square wins over an unlit
-   * one, so a mini in the way does not cover somewhere you could go.
+   * A lit square wins over an unlit one, so a mini in the way does not cover somewhere
+   * you could go.
    */
   function squareAt(found) {
     const p = ray.ray.intersectPlane(floor, new THREE.Vector3());

@@ -310,6 +310,7 @@ def main() -> int:
         _check_full_bars(server.base, browser, check)
         _check_from_start(server.base, browser, check)
 
+        _check_crowd(server.base, browser, check)
         _check_swing_doors(browser, check)
         _check_inn(server.base, browser, check)
         _check_joining(server.base, browser, check)
@@ -7120,6 +7121,115 @@ def create(cls, *a, **k):
     return session
 Session.create = classmethod(create)
 """
+
+
+def _check_crowd(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """In a brawl the pointer finds the creature whose square it is on, and not the mini in
+    front of it. #2454. Where a square is drawn comes from the page's own camera."""
+    page = browser.new_page(viewport={"width": 1400, "height": 1000})
+    crowd: dict[str, list[tuple[int, int]]] = {}
+    free_moves: set[tuple[int, int]] = set()
+    at = "  const floor = new THREE.Plane("
+
+    def table(route) -> None:  # noqa: ANN001
+        got = route.fetch()
+        assert got.text().count(at) == 1
+        route.fulfill(response=got, body=got.text().replace(at, """
+  host.drawn = ([x, y]) => {
+    const m = squaresToWorld([[x, y]]);
+    const r = renderer.domElement.getBoundingClientRect();
+    return [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([a, b]) => {
+      const v = new THREE.Vector3(m.x + a, 0, m.z + b).project(camera);
+      return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
+    });
+  };
+""" + at))
+
+    def packed(route) -> None:  # noqa: ANN001
+        """Everybody in the middle of the board, side by side, the first of them big."""
+        if "stream" in route.request.headers.get("accept", ""):
+            return route.continue_()
+        got = route.fetch()
+        try:
+            now = got.json()
+            wide, high = now["board"]["width"], now["board"]["height"]
+        except (ValueError, KeyError, TypeError):
+            return route.fulfill(response=got)
+        x0, y0 = wide // 2 - 2, high // 2 - 2
+        rest = [(x0 + x, y0 + y) for y in range(4) for x in range(4) if x > 1 or y > 1]
+        crowd.clear()
+        for n, one in enumerate(now["actors"]):
+            mine = [rest.pop(0)] if n else [(x0 + x, y0 + y) for y in (0, 1) for x in (0, 1)]
+            one["squares"] = [list(sq) for sq in mine]
+            crowd[one["id"]] = mine
+        free_moves.clear()
+        free_moves.update(tuple(o["dest"]) for o in now["options"]
+                          if o["kind"] == "move" and o["dest"])
+        return route.fulfill(response=got, json=now)
+
+    page.route("**/table.js*", table)
+    page.route("**/api/encounter**", packed)
+    page.goto(base)
+    page.evaluate("localStorage.setItem('dnd4e.tabletop', 'on')")
+    page.reload()
+    _set_speed(page, "instant")
+    _became(page, lambda: crowd and page.locator("#table canvas").count()
+            and _table(page).get("stands") == str(len(crowd)), 60000)
+
+    def points(sq: tuple[int, int], shares: tuple[float, ...]) -> list[str]:
+        """What the pointer finds that far down a square's height, where the board shows."""
+        drawn = page.evaluate("sq => document.getElementById('table').drawn(sq)", list(sq))
+        top, low = min(p[1] for p in drawn), max(p[1] for p in drawn)
+        found = []
+        for share in shares:
+            x = min(drawn, key=lambda p: p[1])[0] if share < 0 else sum(p[0] for p in drawn) / 4
+            y = top + share * (low - top)
+            if page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.tagName",
+                             [x, y]) == "CANVAS":
+                page.mouse.move(x, y)
+                found.append(_table(page).get("over", ""))
+        return found
+
+    asked, wrong = 0, []
+    for view in ("as it opens", "nearer", "turned", "turned and nearer"):
+        if view == "turned":
+            page.locator("#recentre").click()
+            page.keyboard.press("e")
+        if "nearer" in view:
+            drawn = page.evaluate("sq => document.getElementById('table').drawn(sq)",
+                                  list(next(iter(crowd.values()))[0]))
+            page.mouse.move(*drawn[0])
+            for _ in range(3):
+                page.mouse.wheel(0, -240)
+        page.wait_for_timeout(1500)
+        for who, squares in crowd.items():
+            for sq in squares:
+                got = points(sq, (-0.12, 0.05, 0.4, 0.7))
+                asked += len(got)
+                wrong += [(view, who, sq, over) for over in got
+                          if over not in {f"{x},{y}" for x, y in squares}]
+    check.that(asked > 80 and not wrong,
+               "in a crowd a square's upper part, and a strip above it, mean who stands there",
+               f"{asked} asked, wrong: {wrong[:5]}")
+    page.keyboard.press("q")
+    page.locator("#recentre").click()
+    page.wait_for_timeout(1000)
+    full = {sq for squares in crowd.values() for sq in squares}
+    back = min(crowd, key=lambda i: page.evaluate(
+        "sq => document.getElementById('table').drawn(sq)[0][1]", list(crowd[i][0])))
+    head = points(crowd[back][0], (-0.35,))
+    check.that(bool(head) and head[0] in {f"{x},{y}" for x, y in full},
+               "a head with nobody behind it still means somebody", str(head))
+    page.locator('#bar .bar-icon[aria-label="Move"]').click()
+    _became(page, lambda: bool(_table(page).get("lit")))
+    asked, wrong = 0, []
+    for sq in sorted(free_moves - full):
+        got = points(sq, (-0.12, 0.3, 0.7))
+        asked += len(got)
+        wrong += [(sq, over) for over in got if over != f"{sq[0]},{sq[1]}"]
+    check.that(asked > 30 and not wrong,
+               "and somewhere to walk to is found behind a mini", f"{asked} asked, {wrong[:5]}")
+    page.close()
 
 
 def _check_swing_doors(browser, check: Checks) -> None:  # noqa: ANN001
