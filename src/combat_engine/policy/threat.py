@@ -828,6 +828,8 @@ OPEN = "open to the attacker"
 #: oath. And that another enemy stands beside the attacker, which some of them mind. #2401.
 MARKED = "marked by the attacker:"
 CROWDED = "another beside the attacker"
+#: Somebody of this side stands beside the one attacked, and not beside the attacker. #2430.
+BESIDE = {Team.ENEMY: "a foe beside the target", Team.PC: "a friend beside the target"}
 
 
 def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool:
@@ -918,6 +920,19 @@ def _marks(world: Any, eid: int, target: int) -> frozenset[str]:
     return on | {CROWDED} if on and crowded(world, eid, target) else on
 
 
+def _coats(world: Any, eid: int, target: int) -> frozenset[str]:
+    """What this creature has coated a weapon with, for a blow at this target. #2290.
+
+    `Cast.apply_poison` waits for a hit, so nothing on the creature shows it. It is posed
+    as a mark is, by coating the weapon again on the measuring board, where a blow with
+    another one gains nothing. Nor does a target that this already burns.
+    """
+    on = [e.by for e in world.effects.of(eid)
+          if e.source == eid and e.by and e.label.startswith(f"{e.by} coated ")]
+    return frozenset(MARKED + by for by in on if not any(
+        e.by == by and e.source == eid and e.ongoing for e in world.effects.of(target)))
+
+
 def crowded(world: Any, eid: int, target: int) -> bool:
     """Is an enemy other than `target` beside this creature?"""
     from combat_engine.engine.query import adjacent, enemies
@@ -936,7 +951,8 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
     creature does more for it than land more often. #2033."""
     from combat_engine.engine.dsl import get
 
-    sort = sort_of(world, ref, target) | _marks(world, eid, target)
+    sort = sort_of(world, ref, target) | _marks(world, eid, target) | _coats(
+        world, eid, target)
     if not _minds_the_edge(world, eid, ref):
         return sort
     store = memo(world, CHANCE)
@@ -962,8 +978,8 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
     from combat_engine.engine.dsl import get
 
     for word in sorted(sort):
-        if word == CROWDED:
-            _crowd(w, me)
+        if word == CROWDED or word in BESIDE.values():
+            _crowd(w, me, next((side for side, it in BESIDE.items() if it == word), None))
             continue
         if word.startswith(MARKED):
             # By a real `Cast`: what a mark pays on a later hit is noted by whoever laid it,
@@ -980,13 +996,14 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
         w.effects.apply(foe, me, When.ENCOUNTER, label=f"{POSED}{word}", by="measured")
 
 
-def _crowd(w: Any, me: int) -> None:
-    """Stand a second enemy beside the creature. `scrub` takes it away."""
+def _crowd(w: Any, me: int, beyond: Team | None = None) -> None:
+    """Stand a second enemy beside the creature, or somebody of side `beyond` behind the
+    baseline and out of the creature's reach. `scrub` takes it away."""
     from combat_engine.content import dummy
 
-    x, y = HOME[0]
+    x, y = HOME[0] if beyond is None else HOME[1]
     had, w._next = w._next, BYSTANDER - 1
-    dummy.spawn(w, 1, (x, y + 1), team=Team.ENEMY)
+    dummy.spawn(w, 1, (x, y + 1) if beyond is None else (x + 1, y + 1), team=beyond or Team.ENEMY)
     w._next = had
 
 
@@ -1120,6 +1137,14 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
     store[*key, "paths"] = tuple(paths)
     store[*key, "plain"] = all((h, m) == (1, 0) for _, h, m, _ in paths)
     return out
+
+
+def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> float:
+    """The hit points `ref` takes off one more of `side` beside its target. #2430.
+
+    `side` is as the measuring board has it, where the user is a hero."""
+    return max(0.0, row_damage(world, eid, ref, arm, frozenset({BESIDE[side]}))
+               - row_damage(world, eid, ref, arm))
 
 
 def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
@@ -2237,7 +2262,8 @@ def landing(world: Any, target: int, pushed: int) -> Any:
     away from whichever of our creatures is closest to it. Clamped to a square that
     can be stood in, because a shove into a wall stops at the wall.
     """
-    from combat_engine.engine.grid import distance
+    from combat_engine.engine.grid import distance, footprint
+    from combat_engine.engine.movement import cuts_corner
 
     me = world.get(target, Position)
     mine = world.get(target, Side)
@@ -2257,7 +2283,9 @@ def landing(world: Any, target: int, pushed: int) -> Any:
     out = me.square
     for step in range(1, pushed + 1):
         sq = (me.square[0] + dx * step, me.square[1] + dy * step)
-        if not world.grid.passable(sq) or world.grid.occupant(sq) not in (None, target):
+        if (not world.grid.passable(sq) or world.grid.occupant(sq) not in (None, target)
+                or cuts_corner(world, target, footprint(out, me.size),
+                               footprint(sq, me.size))):
             break
         out = sq
     return out

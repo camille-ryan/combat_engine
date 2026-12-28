@@ -20358,7 +20358,7 @@ class Cast:
         there is nowhere beside the mount to step into.
         """
         from .grid import neighbours
-        from .movement import step
+        from .movement import cuts_corner, step
         from .query import squares as occupies
 
         if from_ is not None:
@@ -20371,8 +20371,9 @@ class Cast:
         spots = sorted(
             sq for here in occupies(self.world, beast)
             for sq in neighbours(here)
-            if self.world.grid.inside(sq)
+            if self.world.grid.passable(sq)
             and self.world.grid.occupant(sq) is None
+            and not cuts_corner(self.world, self.me, occupies(self.world, self.me), {sq})
         )
         if not spots:
             return False

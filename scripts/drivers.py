@@ -9274,6 +9274,117 @@ def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
              "a walk past a foe goes wide of it when that is no longer", f"{route}")
 
 
+def a_shot_that_spreads_sees_who_stands_there(out: Result) -> None:
+    """A shot that hurts all beside its target was aimed by the target alone. #2430."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    shot = "p1341"
+    w = World(Grid(24, 14), Rng(3), Bus())
+    me = chargen.spawn(w, chargen.Character("warlock", 5, [], race="r7"), (2, 6))
+    w.need(me, Powers).known.append(shot)
+    pal = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (2, 12))
+    one = loader.spawn(w, "m75", (8, 3), team=Team.ENEMY)
+    two = loader.spawn(w, "m75", (8, 9), team=Team.ENEMY)
+    more = loader.spawn(w, "m75", (20, 12), team=Team.ENEMY)
+    fight = Encounter(w)
+    fight.start()
+    while w.turn != me:
+        fight.advance()
+    mind = D.DoctrinePolicy()
+    away = {me: (2, 6), pal: (2, 12), more: (20, 12)}
+
+    def worth(ref: str = shot, at: int = one, **where: tuple[int, int]) -> float:
+        """The hit points this swings, with one creature stood somewhere else."""
+        for who, sq in away.items():
+            place(w, who, sq)
+        for who, sq in where.items():
+            place(w, {"me": me, "pal": pal, "more": more}[who], sq)
+        D.forget()
+        row = next(a for a in legal(w, fight, me) if a.ref == ref and at in a.targets)
+        return mind.weighed(w, fight, me, row).get("hp_swing", 0.0)
+
+    alone = worth()
+    foe, friend = worth(more=(9, 4)), worth(pal=(9, 4))
+    out.that(foe > alone, "a second foe beside the target makes the shot worth more",
+             f"{foe} against {alone}")
+    out.that(friend < alone, "a friend beside it makes it worth less", f"{friend} against {alone}")
+    out.that(worth(me=(7, 4)) < worth(me=(6, 4)), "and so does the shooter, standing there")
+    out.that(abs(worth(more=(10, 5)) - alone) < 0.01,
+             "THE CONTROL: two squares from the target nobody is counted")
+    worth(more=(9, 4))
+    hurt = {a.ref: D.splashed(w, me, a) for a in legal(w, fight, me)
+            if one in a.targets and a.ref in (shot, "rba")}
+    out.that([who for who, _ in hurt[shot]] == [more] and hurt["rba"] == [],
+             "THE CONTROL: a shot that doesn't spread hurts nobody but its target", f"{hurt}")
+
+    out.that(T.spreads(w, me, "mba", Team.PC) == 0,
+             "THE CONTROL: nor is a flank from across the target taken for a spread")
+
+    # Camille, #328: *"Party members using burst attacks should NEVER risk hitting a
+    # downed PC."* This card says "creatures adjacent to the target", which is read here as
+    # a burst: that part is not in the ruling. The friend has fallen beside one of two foes.
+    worth(pal=(9, 4))
+    w.need(pal, Health).hp = -1
+    D.forget()
+    menu = [a for a in legal(w, fight, me) if a.ref == shot]
+    risky = {t for a in menu for t in a.targets if D._hits_a_downed_ally(w, fight, me, a)}
+    out.that(one in risky and two not in risky,
+             "**beside a fallen friend it is not used at all, and elsewhere it may be**",
+             f"{risky}")
+
+
+def one_action_left_is_no_time_to_walk(out: Result) -> None:
+    """A dazed creature stepped up to a better foe when its step was all it had. #2432."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.types import Condition, Team
+    from combat_engine.policy import doctrine as D
+
+    def step(turn: str) -> tuple[float, str]:
+        """What the best step's later blow is worth, and what is done, with a foe
+        four squares off."""
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("barbarian", 5, [], race="r7"), (2, 5))
+        foe = loader.spawn(w, "m75", (6, 5), team=Team.ENEMY)
+        fight = Encounter(w)
+        fight.start(surprised=[foe] if turn == "surprise" else [])
+        while w.turn != me:
+            fight.advance()
+        if turn == "dazed":
+            w.effects.apply(me, me, When.ENCOUNTER, conditions=[Condition.DAZED])
+        D.forget()
+        mind = D.DoctrinePolicy()
+        menu = [a for a in legal(w, fight, me) if a.available]
+        later = max(mind.weighed(w, fight, me, a).get("reach_gained", 0.0)
+                    for a in menu if a.kind == "move")
+        return later, mind.act(w, fight, me, menu).kind
+
+    free, walks = step("whole")
+    held, chosen = step("dazed")
+    out.that(free > 0 and walks == "move",
+             "THE CONTROL: with a whole turn it steps up first, for the blow that follows",
+             f"{free} {walks}")
+    out.that(held == 0, "with one action it doesn't, as no blow can follow", f"{held}")
+    out.that(chosen == "charge", "**so a dazed creature charges and doesn't walk up**", chosen)
+    held, chosen = step("surprise")
+    out.that(held == 0 and chosen == "charge",
+             "nor does anybody in a surprise round, where one action is all there is",
+             f"{held} {chosen}")
+
+
 def a_mark_comes_before_the_blow(out: Result) -> None:
     """An avenger named its oath target after attacking it, and a ranger's quarry was
     renewed each turn on the same foe. Marks had a flat worth, and blows didn't count
@@ -39845,6 +39956,139 @@ def a_teleport_to_a_named_square_arrives(out: Result) -> None:
     bad = {n: got for n, got in offered.items()
            if not got or any(sq is None or not world.grid.passable(sq) for sq in got)}
     out.that(not bad, "a free square beside somebody is on the board, and no wall", f"{bad}")
+
+
+def nobody_cuts_a_wall_corner(out: Result) -> None:
+    """*"When an obstacle fills a square, you can't move diagonally across the corner of
+    that square."* #2478.
+
+    Asked of the move itself, of the squares offered and of a shove, which have to give
+    one answer: a square offered and then refused is a move that stops half way.
+    """
+    import random
+
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Movement, Position
+    from combat_engine.engine.grid import neighbours
+    from combat_engine.engine.movement import (
+        forced_squares,
+        place,
+        reachable,
+        step,
+        teleport,
+    )
+    from combat_engine.engine.query import creatures
+    from combat_engine.engine.types import Forced, Size
+
+    here, wall, past, below = (6, 6), (7, 6), (7, 7), (6, 7)
+
+    def bare(*walls: tuple[int, int], size: Size = Size.MEDIUM) -> tuple[World, int]:
+        """Me at `here` on an empty floor, everybody else in the far corner."""
+        world, me, _ = _board("m1814a2", 1)
+        grid = world.grid
+        grid.blocking.clear()
+        grid.difficult.clear()
+        away = iter([(x, y) for x in range(grid.width - 1, 14, -2)
+                     for y in range(0, grid.height - 2, 2)])
+        for who in sorted(creatures(world)):
+            if who != me:
+                place(world, who, next(away))
+        world.need(me, Position).size = size
+        place(world, me, here)
+        grid.blocking.update(walls)
+        return world, me
+
+    def goes(world: World, me: int, to: tuple[int, int], kind: str = "walk") -> bool:
+        """Is it offered, and does it happen? Both, or the two disagree."""
+        offered = to in reachable(world, me, 1, kind=kind)
+        moved = step(world, me, to, kind=kind)
+        place(world, me, here)
+        if offered != moved:
+            out.that(False, "what is offered is what happens", f"{to} {kind} {offered} {moved}")
+        return moved
+
+    world, me = bare()
+    out.that(goes(world, me, past), "with no wall it goes diagonally", "")
+    world, me = bare(wall)
+    out.that(not goes(world, me, past) and not goes(world, me, past, "shift"),
+             "past the corner of a wall it may not, walking or shifting", "")
+    out.that(goes(world, me, below) and goes(world, me, (5, 7)),
+             "straight on, and a diagonal with no wall beside it, stay open", "")
+    world, me = bare(below)
+    out.that(not goes(world, me, past), "the wall on the other side counts as much", "")
+
+    world, me = bare(wall)
+    way = reachable(world, me, 2).get(past)
+    out.that(way == [below, past], "the way round is one step longer", f"{way}")
+
+    # -- what is no wall ----------------------------------------------------
+    world, me = bare()
+    other = next(who for who in sorted(creatures(world)) if who != me)
+    place(world, other, wall)
+    out.that(goes(world, me, past), "a creature's corner may be passed", "")
+    world, me = bare()
+    world.grid.difficult[wall] = "rubble"
+    out.that(goes(world, me, past), "and rough ground is no obstacle", "")
+
+    world, me = bare()
+    door = world.grid.hang([wall])
+    shut = goes(world, me, past)
+    world.grid.swing(door, shut=False)
+    out.that(not shut and goes(world, me, past), "a door counts while it is shut", f"{shut}")
+
+    # -- shoves -------------------------------------------------------------
+    world, me = bare(wall)
+    slid = forced_squares(world, me, (3, 3), Forced.SLIDE)
+    out.that(past not in slid and below in slid and not step(world, me, past, kind="slide"),
+             "nobody is slid past the corner either", f"{slid}")
+
+    # -- who is free of it --------------------------------------------------
+    world, me = bare(wall)
+    out.that(teleport(world, me, past), "a teleport passes nothing on the way", "")
+    world, me = bare(wall)
+    world.grid.links = {here: frozenset({past}), past: frozenset({here})}
+    out.that(goes(world, me, past), "nor does a step through a linked square", "")
+    world, me = bare(wall)
+    mv = world.need(me, Movement)
+    mv.modes = {**mv.modes, "phasing": 6}
+    out.that(goes(world, me, past), "whoever may walk through the wall may pass its corner", "")
+
+    for flies in (False, True):
+        world, me = bare()
+        mv = world.need(me, Movement)
+        mv.modes = {"fly": 6} if flies else {}
+        Cast(world=world, me=me, ref="drivers:2478").wall(1, at=wall, solid=True, height=1)
+        world.zones.refresh()
+        out.that(wall in world.grid.blocking and goes(world, me, past) == flies,
+                 "a wall with a height: over it for whoever flies, not for a walker", f"{flies}")
+
+    # -- a body two squares wide --------------------------------------------
+    for walls, free in (((), True), (((8, 6),), False), (((6, 8),), False), (((9, 6),), True)):
+        world, me = bare(*walls, size=Size.LARGE)
+        out.that(goes(world, me, past) == free,
+                 "a big creature: the corner of what its body passes over", f"{walls}")
+
+    # -- one answer, over boards nobody chose -------------------------------
+    dice, tried, wrong = random.Random(2478), 0, []
+    for size in (Size.MEDIUM, Size.LARGE):
+        for _ in range(12):
+            walls = {(dice.randrange(2, 12), dice.randrange(2, 12)) for _ in range(22)}
+            walls -= {here, wall, below, past}
+            world, me = bare(*walls, size=size)
+            offered = reachable(world, me, 1)
+            slides = set(forced_squares(world, me, here, Forced.SLIDE))
+            for to in neighbours(here):
+                tried += 1
+                if len({to in offered, to in slides, goes(world, me, to)}) != 1:
+                    wrong.append((size, to, sorted(walls)))
+            for to, route in reachable(world, me, 5).items():
+                tried += 1
+                if not all(step(world, me, sq) for sq in route):
+                    wrong.append((size, to, route))
+                place(world, me, here)
+    out.that(tried > 500 and not wrong,
+             "on 24 random floors, whatever is offered can be walked, and slides agree",
+             f"{tried} {wrong[:2]}")
 
 
 def a_row_remembers_one_fight_only(out: Result) -> None:
@@ -163187,7 +163431,9 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
 
     # a die each round
     rounds: list[int] = []
-    for seed in range(1, 9):
+    for seed in range(1, 25):
+        if seed > 8 and len(set(rounds)) > 1:
+            break
         made, seen = play(
             [{**START, "count": 3}, {**late, "when": {"roll": 10}}],
             seed=seed)
@@ -167008,14 +167254,18 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     It measured in a straight line, so both sides stood at the wall until the fight
     ran out of rounds. Only the one asked about moves here: the other stands still.
     """
+    import random
+
     from combat_engine import chargen
     from combat_engine.content import loader
-    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, movement
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance, footprint
     from combat_engine.engine.types import Size, Team
     from combat_engine.policy import around
     from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
 
     wall = {(7, y) for y in range(10)}
 
@@ -167063,7 +167313,9 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     out.that(around.walled_off(w, hero, (6, 2), foe)
              and D._in_area(w, hero, (6, 2), "mba") == 0,
              "a square with the wall in between is none to attack from")
-    out.that(around.extra(w, hero, (6, 11), foe) == 0, "past the end of the wall nothing is added")
+    ends = [around.extra(w, hero, sq, foe) for sq in ((7, 11), (6, 11))]
+    out.that(ends == [0, 1], "below the end of the wall nothing is added, and beside it the"
+             " one step its corner costs", f"{ends}")
     long = around.extra(w, hero, (6, 2), foe)
     out.that(1 in around.detours(w, hero, foe).values(),
              "beside a wall a single step farther counts")
@@ -167090,6 +167342,53 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     odd = [sq for sq in ((x, y) for x in range(15) for y in range(12))
            if around.extra(w, hero, sq, foe)]
     out.that(not odd, "a pillar on its own adds nothing", f"{odd}")
+
+    # -- the corner of a wall, which nobody cuts. #2478 ---------------------
+    # The search is the policy's own, so it is held against the engine's.
+    dice, tried, wrong = random.Random(2478), 0, []
+    for size in (Size.MEDIUM, Size.LARGE):
+        for _ in range(10):
+            solid = {(dice.randrange(1, 14), dice.randrange(1, 11)) for _ in range(28)}
+            solid -= {(x, y) for x in (6, 7) for y in (2, 3)}
+            goal = dice.choice([(x, y) for x in range(9, 15) for y in range(12)
+                                if (x, y) not in solid])
+            w, _, hero, foe = board(solid, "m1007")
+            movement.place(w, foe, goal)
+            w.need(hero, Position).size = size
+            movement.place(w, hero, (6, 2))
+            store: dict[Any, Any] = {}
+            said = around._steps(w, store, goal, size.squares)
+            walks = movement.reachable(w, hero, 40)
+            for sq in [(6, 2), *walks]:
+                body = footprint(sq, size)
+                if min(distance(b, goal) for b in body) != 1:
+                    continue
+                tried += 1
+                if said.get(sq) != 1:
+                    wrong.append(("beside", sq, goal))
+            ends = [len(way) for sq, way in walks.items()
+                    if min(distance(b, goal) for b in footprint(sq, size)) == 1]
+            tried += 1
+            if ends and said.get((6, 2)) != 1 + min(ends):
+                wrong.append((size, goal, said.get((6, 2)), min(ends), sorted(solid)))
+    out.that(tried > 60 and not wrong,
+             "**the AI counts as many steps as it takes to walk**, big or small",
+             f"{tried} {wrong[:2]}")
+
+    door = frozenset({(7, 5), (7, 6)})
+    line = {(7, y) for y in range(12)}
+    shut, _, _, _ = board(line, "m1007")
+    open_, _, _, _ = board(line - door, "m1007")
+    out.that(around._steps(shut, {}, (9, 7), 1, door) == around._steps(open_, {}, (9, 7), 1),
+             "a door it could open has no corner of its own", "")
+
+    ends_at = []
+    for solid in (set(), {(9, 2)}):
+        w, _, hero, foe = board(solid, "m1007")
+        movement.place(w, hero, (7, 1))
+        ends_at.append(T.landing(w, foe, 2))
+    out.that(ends_at == [(10, 4), (8, 2)], "a shove it counts on stops at a wall's corner too",
+             f"{ends_at}")
 
 
 def a_door_opens_and_shuts(out: Result) -> None:
@@ -168160,7 +168459,7 @@ def hiding_is_lost_in_the_open(out: Result) -> None:
     def each(*a: Any, **k: Any) -> list[tuple[bool, int]]:
         return [got for s in seeds if (got := after(*a, seed=s, **k)) is not None]
 
-    gone = each(out_, at=(4, 7))
+    gone = each(out_, at=(3, 7))
     out.that(len(gone) > 5 and not any(still for still, _ in gone),
              "**who walks out from behind the wall is seen**", f"{gone[:4]}")
     kept = each(along)
@@ -168171,11 +168470,11 @@ def hiding_is_lost_in_the_open(out: Result) -> None:
     out.that(len(found) > 5 and not any(still for still, _ in found),
              "**and so does who stands still while the watcher walks round**",
              f"{found[:4]}")
-    fog = each(out_, at=(4, 7), mist=True)
+    fog = each(out_, at=(3, 7), mist=True)
     out.that(len(fog) > 5 and all(still for still, _ in fog),
              "plain concealment is enough to stay hidden in the open", f"{fog[:4]}")
     for hid in (False, True):
-        card = each(out_, at=(4, 7), card=True, hid=hid)
+        card = each(out_, at=(3, 7), card=True, hid=hid)
         out.that(len(card) == len(seeds) and all(still for still, _ in card),
                  "a card's invisibility needs no cover"
                  + (", though its owner hid as well" if hid else ""), f"{card[:4]}")
@@ -169029,7 +169328,7 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
 
     def struck(w: Any, me: int, ref: str, edge: bool, n: int = 600) -> float:
         """What it deals on average, really rolled, before any later turn."""
-        b, m, foe = T.board(w, me)
+        b, m, foe = must(T.board(w, me), "a measuring board")
         dealt = 0
         for i in range(n):
             T.scrub(b, m, foe)
@@ -169040,7 +169339,7 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
             h = b.need(foe, Health)
             h.hp = h.max_hp = 10**6
             at = len(b.bus.log)
-            get(ref).body(Cast(world=b, me=m, ref=ref, target=foe, targets=[foe]))
+            must(get(ref), ref).body(Cast(world=b, me=m, ref=ref, target=foe, targets=[foe]))
             dealt += sum(ev.amount for ev in b.bus.log[at:]
                          if isinstance(ev, DamageApplied) and ev.target == foe)
         return dealt / n
@@ -169079,19 +169378,19 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     rogue = next(e for e, k in w.each(Powers) if "cf:rogue-scoundrel-f4" in k.known)
     foe = next(iter(D.foes(w, rogue)))
     shut = T.expected_vs(w, rogue, "mba", foe)
-    chance = get("mba").hit_chance(w, rogue, foe)
+    chance = must(must(get("mba"), "mba").hit_chance(w, rogue, foe), "a chance to hit")
     w.effects.apply(foe, rogue, When.ENCOUNTER, relations=[(Relation.GRANTS_CA_TO, foe, rogue)])
     D.forget()
     wide = T.expected_vs(w, rogue, "mba", foe)
-    now = get("mba").hit_chance(w, rogue, foe)
+    now = must(must(get("mba"), "mba").hit_chance(w, rogue, foe), "a chance to hit")
     out.that(wide > 1.2 * shut * now / chance,
              "**a rogue sees more in an enemy it has the edge on** than the better odds",
              f"{shut:.1f} then {wide:.1f}, odds {chance:.2f} then {now:.2f}")
-    b, m, them = T.board(w, rogue)
+    b, m, them = must(T.board(w, rogue), "a measuring board")
     T.scrub(b, m, them)
     T._pose_the_sort(b, m, them, frozenset({T.OPEN}))
     fair = T.row_damage(w, rogue, "mba", sort=frozenset({T.OPEN})) * now / (
-        get("mba").hit_chance(b, m, them) or 1.0)
+        must(get("mba"), "mba").hit_chance(b, m, them) or 1.0)
     out.that(abs(wide - fair) < 0.01, "and the better odds are counted once, not twice",
              f"{wide:.2f}, should be {fair:.2f}")
 
@@ -169103,7 +169402,7 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
         known.append("f1677")
     Encounter(w).start()
     D.forget()
-    b, m, them = T.board(w, cleric)
+    b, m, them = must(T.board(w, cleric), "a measuring board")
     T.scrub(b, m, them)
     ears = lambda: {e.label for e in b.effects.of(m) if T._listens(e)}  # noqa: E731
     had = ears()
@@ -169128,7 +169427,7 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     for e in [e for e in w.effects.of(cleric) if T._listens(e)]:
         w.effects.end(e, "used")
     D.forget()
-    b, m, them = T.board(w, cleric)
+    b, m, them = must(T.board(w, cleric), "a measuring board")
     T.scrub(b, m, them)
     out.that(not ears(), "**but not one already used up in the fight itself**", f"{ears()}")
 
@@ -176774,6 +177073,202 @@ def the_ai_halves_what_the_target_halves(out: Result) -> None:
              f"{said}, {took}")
 
 
+def a_coated_blade_is_known_to_hurt_more(out: Result) -> None:
+    """With poison on the blade, the AI expected the same harm as before. #2290."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    for coat in ("i1919p1", "f2901b"):
+        D.forget()
+        world = World(Grid(20, 14), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("rogue", 5, [], race="r7"), (4, 6))
+        mate = chargen.spawn(world, chargen.Character("rogue", 5, [], race="r7"), (4, 8))
+        foe = loader.spawn(world, "m212", (5, 6), team=Team.ENEMY)
+        for who in (me, mate):
+            world.need(who, Powers).known.append(coat)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+
+        def worth(who: int, ref: str, world: World = world, foe: int = foe) -> float:
+            D.forget()
+            return T.expected_vs(world, who, ref, foe)
+
+        blade, bow, other = worth(me, "mba"), worth(me, "rba"), worth(mate, "mba")
+        use(world, me, coat)
+        after = worth(me, "mba")
+        out.that(after > blade + 0.5, f"**{coat}: the coated blade is worth more**",
+                 f"{blade:.2f} {after:.2f}")
+        out.that(worth(me, "rba") == bow, f"THE CONTROL: {coat}: and the bow is not")
+        out.that(worth(mate, "mba") == other, f"THE CONTROL: {coat}: nor a friend's blade")
+        Cast(world=world, me=me, ref=coat, target=foe, targets=[foe]).condition(
+            on=foe, ongoing=(2, DamageType.POISON), until=When.SAVE_ENDS)
+        out.that(abs(worth(me, "mba") - blade) < 0.01,
+                 f"**{coat}: on somebody it burns already it adds nothing**",
+                 f"{worth(me, 'mba'):.2f}")
+
+
+def a_party_keeps_what_ends_a_foe_that_gets_up(out: Result) -> None:
+    """The fire was spent on a healthy foe, and then nothing could end it. #2292."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Powers, Undying
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def scene(*refs: str, who: str = "m2068", hp: int = 0, more: str = "") -> tuple[Any, ...]:
+        """A wizard with just these attacks, and a cleric with one more or none."""
+        D.forget()
+        world = World(Grid(20, 14), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("wizard", 10, [], race="r7"), (4, 6))
+        mate = chargen.spawn(world, chargen.Character("cleric", 10, [], race="r7"), (3, 3))
+        foe = loader.spawn(world, who, (10, 6), team=Team.ENEMY)
+        world.need(me, Powers).known[:] = refs
+        world.need(mate, Powers).known[:] = [more] if more else []
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        if hp:
+            world.need(foe, Health).hp = hp
+        return D.DoctrinePolicy(), world, enc, me, mate, foe
+
+    def held(*refs: str, **how: Any) -> float:
+        """What using the first of them on the foe is charged."""
+        pol, world, enc, me, _, foe = scene(*refs, **how)
+        use = next(a for a in legal(world, enc, me) if a.ref == refs[0] and foe in a.targets)
+        return pol.weighed(world, enc, me, use).get("reserve_cost", 0.0)
+
+    # `m2068` gets up unless acid or fire drops it. `p5806` is acid, once a fight.
+    acid, force, fire = "p5806", "p463", "p12547"
+    _, world, _, me, _, foe = scene(acid)
+    by = world.need(foe, Undying).by
+    out.that({DamageType.ACID, DamageType.FIRE} <= set(by), "THE CONTROL: acid and fire end it")
+    alone = held(acid)
+    lands = get(acid).hit_chance(world, me, foe) or 0.0
+    out.that(alone > 0 and abs(alone - T.output(world, foe) * lands) < 0.01,
+             "**the only attack that can end it is charged what it takes from that chance**",
+             f"{alone}")
+    two = held(acid, more=acid)
+    out.that(0 < two < alone, "**with a second one in the party it is charged less**", f"{two}")
+    out.that(held(acid, fire) == 0, "**and nothing where an at-will can end it too**")
+    out.that(held(acid, hp=1) == 0, "**nor for the blow that does end it**")
+    out.that(held("p10189") == 0, "THE CONTROL: an attack that can't end it is free")
+    out.that(held(acid, who="m212") == 0, "THE CONTROL: so is any on a foe that stays down")
+
+    def first(hp: int) -> str:
+        pol, world, enc, me, *_ = scene(acid, force, hp=hp)
+        return pol.act(world, enc, me, legal(world, enc, me)).ref
+
+    out.that(first(1) == acid, "**it is used when the foe is about to drop**", first(1))
+
+
+def a_foe_leaves_a_beaten_party_alone(out: Result) -> None:
+    """The foe that dropped the last hero went on hitting the fallen. #2394."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Rng, World
+    from combat_engine.engine.actions import Action, legal
+    from combat_engine.engine.components import Budget, Health, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled, Dropped
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install, take_turn
+
+    def scene(seed: int, *hps: int, who: str = "wizard") -> tuple[Any, ...]:
+        """A foe between two heroes, on its own turn, with more attacks than one."""
+        D.forget()
+        pol = D.DoctrinePolicy()
+        world = World(Grid(16, 12), Rng(seed), Bus())
+        ours = [chargen.spawn(world, chargen.Character(who, 5, [], race="r7"), at)
+                for at in ((6, 5), (4, 5))]
+        foe = loader.spawn(world, "m1000", (5, 5), team=Team.ENEMY)
+        enc = Encounter(world)
+        install(world, enc, {}, default=pol)
+        enc.start()
+        while world.turn != foe:
+            enc.advance()
+        world.need(foe, Budget).standard = 4
+        for eid, hp in zip(ours, hps, strict=True):
+            world.need(eid, Health).hp = hp
+        return world, enc, pol, foe, ours
+
+    fell = after = goes_on = 0
+    for seed in range(12):
+        for other in (-1, 60):
+            world, enc, pol, foe, ours = scene(seed, 1, other)
+            seen: list[str] = []
+            world.bus.on(Dropped, lambda ev, seen=seen: seen.append("fell"))
+            world.bus.on(AttackRolled, lambda ev, seen=seen: seen.append("swing"))
+            take_turn(world, enc, foe, pol)
+            if "fell" not in seen:
+                continue
+            more = seen[seen.index("fell"):].count("swing")
+            if other < 0:
+                fell, after = fell + 1, after + more
+            else:
+                goes_on += more
+    out.that(fell > 3 and after == 0,
+             "**the blow that drops the last hero is the last one of that turn**",
+             f"{after} more in {fell} turns")
+    out.that(goes_on > 0, "THE CONTROL: with a hero still standing it goes on", f"{goes_on}")
+
+    world, enc, pol, foe, ours = scene(3, -1, -2)
+    Cast(world=world, me=ours[1], ref="drivers:fallen").regeneration(5, until=When.ENCOUNTER)
+    # It would use this one first, to strike better.
+    world.need(foe, Powers).note_use("m1000a2", world.round)
+    offered = [a for a in legal(world, enc, foe) if a.available and set(a.targets) & set(ours)]
+    took = pol.act(world, enc, foe, legal(world, enc, foe))
+    out.that(not enc.over and bool(offered),
+             "THE CONTROL: one is about to get up, so the fight goes on, and both can be hit")
+    out.that(not set(took.targets) & set(ours), "**till then it leaves them both alone**",
+             str(took))
+
+    def hiding(*who: int) -> bool:
+        away = Action(kind="hide", cost=ActionType.MINOR, targets=who)
+        stop = Action(kind="end", cost=ActionType.NONE)
+        return pol.act(world, enc, foe, [away, stop]).kind == "hide"
+
+    world, enc, pol, foe, ours = scene(3, 20, -2)
+    out.that(not hiding(ours[1]), "**it doesn't hide from somebody lying down**")
+    out.that(hiding(ours[0]) and hiding(*ours), "THE CONTROL: from one who stands it does")
+
+    # `m5578a3` slides its target. `m2914a0` knocks it prone, which a second foe can use.
+    def gains(ref: str, hp: int) -> float:
+        # In mail, or a foe couldn't hit any more easily than it does.
+        world, enc, pol, foe, ours = scene(3, hp, 60, who="paladin")
+        if ref == "m2914a0":
+            loader.spawn(world, "m1000", (7, 5), team=Team.ENEMY)
+        D.forget()
+        got = pol.weighed(world, enc, foe, Action(
+            kind="power", cost=ActionType.STANDARD, ref=ref, targets=(ours[0],)))
+        return got.get("shoved_from_prey" if ref == "m5578a3" else "hp_swing", 0.0)
+
+    for ref, what in (("m5578a3", "a shove"), ("m2914a0", "a hold")):
+        up, down = gains(ref, 20), gains(ref, -1)
+        out.that(up != 0, f"THE CONTROL: {what} is worth something on one who stands", f"{up}")
+        out.that(down == 0, f"**and {what} is worth nothing on one who is down**", f"{down}")
+
+
 def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     """A foe stood by a fallen hero and hit the body, with others to walk to. #2205."""
     from combat_engine import chargen
@@ -176881,8 +177376,9 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     other = world.need(far, Health)
     deal_damage(world, foe, far, other.hp + 1, DamageType.UNTYPED, from_attack=False)
     D.T.keep_up(world)
-    out.that(set(D.foes(world, foe)) == {near, far},
-             "with nobody standing the fallen count again, so the fight can end",
+    # They used to count again here, so that a fight could end. The engine ends it. #2394.
+    out.that(enc.beaten and not D.foes(world, foe),
+             "with nobody standing the fallen still don't count: the fight is over",
              str(D.foes(world, foe)))
 
 
@@ -177088,7 +177584,7 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     known.known = [ref for ref in known.known if ref != "p13213"]
 
     def odds(ref: str) -> float:
-        return get(ref).hit_chance(world, me, foe)
+        return must(must(get(ref), ref).hit_chance(world, me, foe), "a chance to hit")
 
     def off(ref: str, left: int) -> float:
         world.need(foe, Health).hp = left
@@ -177121,7 +177617,7 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     out.that(all(off(ref, full) == min(T.expected_vs(world, me, ref, foe), full)
                  for ref in (one, two, half)) and full > 40,
              "THE CONTROL: on an enemy at full health nothing changes", f"{full}")
-    made = T._bench(world, me)
+    made = must(T._bench(world, me), "a measuring board")
     missed: list[Any] = []
     T._afresh(*made)
     expected(made[0], made[1], half, made[2], paths=missed)
@@ -177192,7 +177688,7 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
         enc.advance()
 
     def shots(ref: str) -> list[Any]:
-        p = get(ref)
+        p = must(get(ref), ref)
         world.need(me, Budget).standard = 1
         return [a for a in legal(world, enc, me) if a.kind == "power" and a.ref == ref
                 and foe in a.targets and p.reach_of(a.branch).kind == "ranged"]
@@ -177210,8 +177706,9 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
         world.need(me, Budget).standard = 1
         world.rng = Rng(3)
         perform(world, enc, me, a)
-    p = get("rba")
-    odds = [p.hit_chance(world, me, foe, weapon=w) for w in (bow.ref, knife.ref)]
+    p = must(get("rba"), "rba")
+    odds = [must(p.hit_chance(world, me, foe, weapon=w), "a chance to hit")
+            for w in (bow.ref, knife.ref)]
     # Two of enhancement and one of proficiency. Whatever the class adds to a dagger is
     # on top, so at least three.
     out.that(len(rolled) == 2 and rolled[1].bonus - rolled[0].bonus >= 3,
@@ -177275,7 +177772,7 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     sword = replace(chargen.SHORTSWORD, damage="1d10")
     gear.weapons.append(sword)
     gear.stowed = {knife.ref}
-    blast = get("p1481")
+    blast = must(get("p1481"), "p1481")
     out.that(arms_for(world, me, blast) == (bow.ref,),
              "**a blast that asks for a crossbow is not made with the sword beside it**",
              f"{arms_for(world, me, blast)}")
@@ -177322,7 +177819,7 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
     world.need(me, Budget).standard = 1
     lone = slot(1, "")
     out.that(mind.weighed(world, enc, me, lone).get("hit_chance")
-             == get("p971").hit_chance(world, me, foe, 1),
+             == must(get("p971"), "p971").hit_chance(world, me, foe, 1),
              "**one that can only be thrown is still a throw to the AI** (#2162)")
     place(world, foe, (6, 5))
     out.that([bool(mind.weighed(world, enc, me, slot(half, "")).get("provokes_now"))
@@ -219663,6 +220160,18 @@ DRIVERS = {
         an_attack_on_up_to_two_takes_the_best_two,
         "an attack on up to two goes for the two it is worth most on (#2226)",
     ),
+    "a_coated_blade_hurts_more": (
+        a_coated_blade_is_known_to_hurt_more,
+        "the AI knows that a poisoned blade will hurt more (#2290)",
+    ),
+    "keeps_what_can_finish_it": (
+        a_party_keeps_what_ends_a_foe_that_gets_up,
+        "the only attack that can end a foe that gets up isn't thrown away (#2292)",
+    ),
+    "a_beaten_party_is_left_alone": (
+        a_foe_leaves_a_beaten_party_alone,
+        "a foe stops when the last hero falls, and leaves the fallen alone (#2394)",
+    ),
     "leaves_the_fallen": (
         a_monster_leaves_the_fallen_for_somebody_standing,
         "a monster beside a fallen hero goes for one still standing (#2205)",
@@ -220373,6 +220882,8 @@ DRIVERS = {
     "named_square": (a_teleport_to_a_named_square_arrives,
                      "a teleport to a square the row names arrives there, and the"
                      " rows written that way move somebody"),
+    "wall_corners": (nobody_cuts_a_wall_corner,
+                     "nobody moves diagonally past the corner of a wall"),
     "one_fight_only": (a_row_remembers_one_fight_only,
                        "what a content row remembers ends with its fight, and the next"
                        " fight in the program starts clean"),
@@ -221024,6 +221535,14 @@ DRIVERS = {
         leaving_a_square_beside_a_foe_provokes,
         "leaving any square beside a foe provokes, wherever the step goes, and the"
         " page, the AI and f2417 go by the same test",
+    ),
+    "a_shot_that_spreads_sees_who_stands_there": (
+        a_shot_that_spreads_sees_who_stands_there,
+        "the AI counts who stands beside the target of a shot that spreads",
+    ),
+    "one_action_left_is_no_time_to_walk": (
+        one_action_left_is_no_time_to_walk,
+        "with one action left, the AI counts on no blow after a step",
     ),
     "a_mark_comes_before_the_blow": (
         a_mark_comes_before_the_blow,
