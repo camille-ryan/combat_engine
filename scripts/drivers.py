@@ -214483,6 +214483,79 @@ def extra_dice_are_on_the_blow(out: Result) -> None:
         out.that(big - plain >= 6, f"{ref}: a critical hit maxes the extra die", f"{big} {plain}")
 
 
+def a_strikers_extra_is_on_the_blow(out: Result) -> None:
+    """A striker's extra damage is part of the hit it is added to. It was a blow of its
+    own: a damage bonus twice, resistance twice, its dice not maxed on a critical. #2515."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Health, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageApplied
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+
+    def swing(cls: str, *, plus: int = 0, once: bool = False, resist: int = 0,
+              weak: int = 0, die: int = 15) -> dict[str, int]:
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(cls, 1, [], race="r7"), (5, 5))
+        foe = dummy.spawn(w, 1, (6, 5), team=Team.ENEMY)
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        turns.arm_traits(w, me)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = me
+        c = Cast(world=w, me=me, ref="drivers")
+        c.target = foe
+        c.gains_advantage(lambda ctx: True, on=me, until=When.ENCOUNTER)
+        if cls != "rogue":
+            w.need(me, Powers).known.append(EXTRA[cls])
+            REGISTRY[EXTRA[cls]].body(Cast(world=w, me=me, ref=EXTRA[cls], target=foe))
+        if plus:
+            c.bonus("damage", plus, on=me, until=When.ENCOUNTER, once=once)
+        if resist:
+            Cast(world=w, me=foe, ref="drivers").resist(resist, on=foe)
+        if weak:
+            w.need(foe, Defences).vulnerable[DamageType.UNTYPED] = weak
+        got: dict[str, int] = {}
+        w.bus.on(DamageApplied, lambda ev: got.__setitem__(
+            ev.detail, got.get(ev.detail, 0) + ev.amount))
+        w.rng.loaded = die
+        use(w, me, "mba", targets=[foe], spend=False)
+        w.rng.loaded = None
+        return got
+
+    EXTRA = {"rogue": "cf:rogue-scoundrel-f4", "ranger": "cf:ranger-f1",
+             "warlock": "cf:warlock-f4"}
+    for cls, extra in EXTRA.items():
+        plain = swing(cls)
+        total = sum(plain.values())
+        out.that(set(plain) == {extra, "mba"}, f"{cls}: the extra damage is paid, told apart",
+                 str(plain))
+        for once in (False, True):
+            got = swing(cls, plus=3, once=once)
+            out.that(sum(got.values()) == total + 3 and got["mba"] == plain["mba"] + 3,
+                     f"{cls}: +3 to damage{', once,' if once else ''} is added once, to the blow",
+                     f"{plain} {got}")
+        got = swing(cls, resist=2)
+        out.that(sum(got.values()) == total - 2, f"{cls}: resist 2 takes off 2, once",
+                 f"{plain} {got}")
+        got = swing(cls, resist=1)
+        out.that(sum(got.values()) == total - 1, f"{cls}: resist 1 takes off 1",
+                 f"{plain} {got}")
+        got = swing(cls, weak=5)
+        out.that(sum(got.values()) == total + 5, f"{cls}: vulnerable 5 adds 5, once",
+                 f"{plain} {got}")
+        most = {"rogue": 12, "ranger": 6, "warlock": 6}[cls]
+        got = swing(cls, die=20)
+        out.that(got.get(extra, 0) >= most, f"{cls}: a critical hit maxes the extra dice", str(got))
+
+
 def a_free_swap_beside_a_light_shield(out: Result) -> None:
     """*"Draw or stow a weapon and then draw another weapon."* With a light shield the new
     one went to the shield's hand, which can't attack, for no way to swap free. #2106."""
@@ -223172,6 +223245,10 @@ DRIVERS = {
     "extra_dice": (
         extra_dice_are_on_the_blow,
         "extra damage from the attack is one blow with it (#2040)",
+    ),
+    "strikers_extra": (
+        a_strikers_extra_is_on_the_blow,
+        "a striker's extra damage is part of the hit (#2515)",
     ),
     "shield_swap": (
         a_free_swap_beside_a_light_shield,

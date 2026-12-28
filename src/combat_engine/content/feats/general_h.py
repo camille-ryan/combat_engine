@@ -415,7 +415,7 @@ def f1225(c: Cast) -> None:
         if paid or ev.attacker != me or ev.target != foe:
             return
         paid = True
-        c.damage("1d6", c.total(f"{CURSE} damage"), on=foe, detail=CURSE)
+        c.damage("1d6", c.total(f"{CURSE} damage"), on=foe, detail=CURSE, hit=ev)
         c.end_effect(hold)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label=CURSE)

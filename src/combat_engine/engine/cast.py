@@ -7351,6 +7351,7 @@ class Cast:
         dtypes: Sequence[DamageType] = (),
         on: int | None = None,
         detail: str = "",
+        hit: Hit | None = None,
     ) -> int:
         """Roll and apply damage. A critical hit maxes the dice, as printed.
 
@@ -7365,6 +7366,10 @@ class Cast:
         A **rider** of a type the power itself is not -- "your attacks
         deal 2 extra fire damage" -- is `c.bonus("damage", ..., dtype=)`
         and not this.
+
+        `hit` is **extra damage added to that hit** by a row watching for it.
+        Its dice are maxed with the critical, and the bonuses, the resistance
+        and the vulnerability the blow itself meets are not met twice. #2515.
         """
         who = self._who(on)
         if who is None:
@@ -7409,26 +7414,27 @@ class Cast:
             frozen = (self.target, self.result, self.index)
 
             def pay(_args: tuple[Any, ...] = (dice, bonus, dtype,
-                                              tuple(dtypes), on, detail),
+                                              tuple(dtypes), on, detail, hit),
                     _at: tuple[Any, ...] = frozen) -> None:
                 self.target, self.result, self.index = _at
-                _dice, _bonus, _dtype, _dtypes, _on, _detail = _args
+                _dice, _bonus, _dtype, _dtypes, _on, _detail, _hit = _args
                 self.damage(_dice, _bonus, dtype=_dtype, dtypes=_dtypes,
-                            on=_on, detail=_detail)
+                            on=_on, detail=_detail, hit=_hit)
 
             self._deferred.append(pay)
             return 0
         roll: Roll | None = None
         own = self._own_price(who)
-        crit = self.crit and not own
+        landed = self.result if hit is None else getattr(hit, "result", None)
+        crit = bool(landed and landed.critical) and not own
         if crit:
-            amount = _max_of(dice) + bonus + self._high_crit()
+            amount = _max_of(dice) + bonus + (0 if hit else self._high_crit())
         elif dice:
             amount, roll = self._roll_damage_dice(dice, who)
             amount += bonus
         else:
             amount = bonus
-        enh = 0 if own else self._enhancement() + self._grip(dice)
+        enh = 0 if own or hit else self._enhancement() + self._grip(dice)
         amount += enh
 
         # **What the blow is worth if one of its dice shows a different
@@ -7485,7 +7491,7 @@ class Cast:
                 "damage",
                 lambda: self.damage(
                     dice, bonus, dtype=dtype, dtypes=dtypes, on=on,
-                    detail=detail),
+                    detail=detail, hit=hit),
                 on=on,
             )
         # A card naming two types has said what it deals, so the weapon's
@@ -7512,7 +7518,8 @@ class Cast:
             self.world, self.me, who, amount, dtype, detail or self.ref,
             dtypes=dtypes,
             roll=roll, reprice=_reprice if roll is not None else None,
-            by_attack=bool(self.result and self.result.hit),
+            by_attack=bool(landed and landed.hit),
+            result=landed, rider=hit is not None,
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
             crit=crit, from_attack=not own,
@@ -21489,7 +21496,7 @@ class Cast:
                     # Default `True` when the key is absent, which is the
                     # old behaviour for any `DamageRolled` carrying no
                     # context -- a hand-built event in a driver, say.
-                    if not ctx.get("from_attack", True):
+                    if not ctx.get("from_attack", True) or ctx.get("rider"):
                         return
                     if ev.source == who and mod.applies(ctx):
                         self.world.effects.end(effect, "used")

@@ -76,6 +76,34 @@ if TYPE_CHECKING:
 
 
 @dataclass
+class Met:
+    """Resistance and vulnerability met by one hit, which may land in two parts.
+
+    "Extra damage" is part of the hit it is added to, but a striker's is dealt
+    by a watcher of its own, before or after the blow. Each part takes off only
+    what the parts before it left. #2515.
+    """
+    blow: bool = False
+    vulnerable: int = 0
+    could: int = 0
+    most: int = 0
+    shrugged: int = 0
+
+    def vuln(self, worst: int) -> int:
+        more = max(0, worst - self.vulnerable)
+        self.vulnerable += more
+        return more
+
+    def shrug(self, live: list[list[int]]) -> int:
+        self.could += sum(min(v, r) for v, r in live)
+        self.most = max(self.most, *(r for _, r in live))
+        now = min(self.could, self.most) - self.shrugged
+        now = max(0, min(now, sum(v for v, _ in live)))
+        self.shrugged += now
+        return now
+
+
+@dataclass
 class AttackResult:
     hit: bool = False
     critical: bool = False
@@ -130,6 +158,9 @@ class AttackResult:
     #: -- but an interrupt may move it, and then the body that rolled this
     #: has to be told, or it deals its damage to the one that was missed.
     target: int = 0
+    #: What this hit has met of the target's defences so far, shared by the
+    #: blow and by the extra damage a striker adds to it. #2515.
+    met: Met | None = field(default=None, repr=False, compare=False)
     #: "Treat the attack roll as odd", regardless of what the die shows.
     #: Set rather than rewriting `natural`, because the card says the
     #: *roll* counts as odd and not that the die landed differently --
@@ -2104,6 +2135,10 @@ def deal_damage(
     #: the partition, so the label format stays `cast.py`'s business.
     #: #1522.
     half_as: DamageType | None = None,
+    #: The attack this lands with. `rider` is extra damage added to it, which
+    #: is no damage roll of its own: the blow has the bonuses. #2515.
+    result: AttackResult | None = None,
+    rider: bool = False,
 ) -> int:
     """Apply damage, honouring weakened, resistance, vulnerability and temp hp.
 
@@ -2144,7 +2179,15 @@ def deal_damage(
     # rider is a single part and comes out of the arithmetic below
     # bit-for-bit what it did before this existed.
     parts: list[tuple[tuple[DamageType, ...], int]] = [(types, amount)]
-    if from_attack:
+    met = Met()
+    if result is not None and result.hit and (rider or result.target == target):
+        # A second blow of the same power is a damage roll of its own.
+        if rider or result.met is None or not result.met.blow:
+            met = result.met = result.met or met
+        met.blow = met.blow or not rider
+    if rider:
+        dmg_ctx["rider"] = True
+    if from_attack and not rider:
         # A bonus to damage is a thing powers grant constantly -- "+4 damage
         # against the target until the end of the encounter" -- and for a
         # while this line was missing, so every one of them was stored and
@@ -2160,7 +2203,7 @@ def deal_damage(
     # Its own `what` rather than a `damage` mod gated on `crit`, because a
     # crit rider is rolled (`Mod.roll` already carries "+1d6") and because
     # the two stack differently: every item you hold adds its own.
-    if crit:
+    if crit and not rider:
         parts = _add_mods(parts, _split_mods(world, source, "crit_damage", dmg_ctx))
         amount = sum(v for _, v in parts)
     # The amount with every modifier in it and before *this* function's
@@ -2341,6 +2384,7 @@ def deal_damage(
     # creature was hurt, and `_check_down` was handed a mismatched pair.
     if rolled.target != target:
         target = rolled.target
+        met = Met()     # somebody else's defences
         health = world.get(target, Health)
         if health is None or not alive(world, target):
             return 0
@@ -2448,10 +2492,8 @@ def deal_damage(
             # that a single-part blow -- every blow in the tree that has
             # no typed rider -- lands on exactly the arithmetic this did
             # before parts existed.
-            live[0][0] += worst_vuln
-            shrugged = min(
-                sum(min(v, r) for v, r in live), max(r for _, r in live)
-            )
+            live[0][0] += met.vuln(worst_vuln)
+            shrugged = met.shrug(live)
             amount = max(0, sum(v for v, _ in live) - shrugged)
             resisted += shrugged
 

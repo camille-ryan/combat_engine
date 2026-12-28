@@ -185,7 +185,7 @@ def _forgo(c: Cast, label: str, dice: str, on: int) -> str:
 
 
 def pay_extra(c: Cast, label: str, dice: str, *, on: int,
-              per_turn: bool = False) -> bool:
+              per_turn: bool = False, hit: Hit | None = None) -> bool:
     """Pay a striker's extra damage, if the window has not been spent.
 
     Factored out of `extra_damage` below because **a second row pays the
@@ -195,6 +195,9 @@ def pay_extra(c: Cast, label: str, dice: str, *, on: int,
     have been two payouts to keep in step -- and the die is asked for
     rather than closed over precisely so that a feat raising it is read by
     whoever pays.
+
+    `hit` is the hit it is added to. Left out where there is none: a miss
+    that still pays, or a curse paid by itself. #2515.
 
     Answers whether it paid, so a row offering the choice can tell "you
     had already used it" from "there was nothing to add".
@@ -206,7 +209,7 @@ def pay_extra(c: Cast, label: str, dice: str, *, on: int,
     # **The feats that buy a clause with one of these dice**, taken before
     # the roll because afterwards the number is already summed. #606.
     rolled = _forgo(c, label, rolled, on)
-    c.damage(rolled, c.total(f"{label} damage"), on=on, detail=label)
+    c.damage(rolled, c.total(f"{label} damage"), on=on, detail=label, hit=hit)
     return True
 
 
@@ -261,7 +264,7 @@ def extra_damage(
         # context because one of those feats narrows by it -- "against a
         # creature marked by your ..." -- and the gate has no other way to
         # know who was hit.
-        pay_extra(c, label, dice, on=ev.target, per_turn=per_turn)
+        pay_extra(c, label, dice, on=ev.target, per_turn=per_turn, hit=ev)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label=label)
 

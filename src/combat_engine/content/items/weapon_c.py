@@ -3241,7 +3241,7 @@ def i3096x1(c: Cast) -> None:
         ):
             return
         c.unlatch(_SNEAK, on=me)
-        pay_extra(c, _SNEAK, c.sneak_damage(), on=ev.target, per_turn=True)
+        pay_extra(c, _SNEAK, c.sneak_damage(), on=ev.target, per_turn=True, hit=ev)
 
     c.watch(Hit, crit, on=me, until=When.ENCOUNTER, label=c.ref)
 

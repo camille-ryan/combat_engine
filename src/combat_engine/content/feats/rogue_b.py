@@ -277,14 +277,15 @@ def _watch_payout(c: Cast) -> Callable[[], object]:
     return lambda: seen[-1] if seen else None
 
 
-def _pay(c: Cast, who: int) -> int:
+def _pay(c: Cast, hit: Hit) -> int:
     """Pay the extra damage once, dice and modifier both.
 
     `c.sneak_damage` is the dice and `c.total` is what `extra_damage`
     adds on top, so a build feature that raises one raises this too.
     """
     return c.damage(
-        c.sneak_damage(), c.total(f"{_SNEAK} damage"), on=who, detail=_SNEAK
+        c.sneak_damage(), c.total(f"{_SNEAK} damage"), on=hit.target,
+        detail=_SNEAK, hit=hit,
     )
 
 
@@ -304,7 +305,7 @@ def _spare_use(c: Cast, paid: Callable[[], object]) -> None:
         if ev.attacker != c.me or paid() != _window(c):
             return
         if has_combat_advantage(c.world, c.me, ev.target):
-            _pay(c, ev.target)
+            _pay(c, ev)
 
     c.watch(
         Hit, spend, on=c.me, until=When.EOT, once=True,
@@ -1020,7 +1021,7 @@ def f2076(c: Cast) -> None:
             return
         if c.within(1, of=ev.target, side="other") != [me]:
             return
-        pay_extra(c, _SNEAK, c.sneak_damage(), on=ev.target, per_turn=True)
+        pay_extra(c, _SNEAK, c.sneak_damage(), on=ev.target, per_turn=True, hit=ev)
 
     c.watch(Hit, also, until=When.ENCOUNTER, on=me, label=c.ref)
 
