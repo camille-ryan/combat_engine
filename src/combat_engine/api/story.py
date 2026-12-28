@@ -1537,7 +1537,7 @@ def state(story: Story) -> dict[str, Any]:
         "over": story.over,
         # `module` when it was played to its end, `wiped` when the party died, `hero`
         # when the player's own hero did, `late` when time ran out. Only the first can
-        # play on. `taken`: a prisoner, and nobody got them out.
+        # play on. `taken`: a hero or the whole party, and nobody got them out.
         "ended": story.campaign.ended,
         "held": _held(story),
         "level": _level(story),

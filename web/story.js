@@ -726,7 +726,7 @@ function draw(st) {
     wiped: "The adventure is over. None of the heroes lived.",
     hero: "Your hero is dead. The story is over.",
     late: "Time ran out. The adventure is over.",
-    taken: "Your hero is a prisoner, and nobody got them out. The story is over.",
+    taken: "Taken prisoner, and nobody came to the rescue. The story is over.",
   }[st.ended] || "The adventure is over.";
   const onward = st.over && !asking && st.ended === "module";
   $("next").hidden = !onward;
