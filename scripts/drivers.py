@@ -175897,6 +175897,122 @@ def a_party_keeps_what_ends_a_foe_that_gets_up(out: Result) -> None:
     out.that(first(1) == acid, "**it is used when the foe is about to drop**", first(1))
 
 
+def an_attack_handed_to_an_ally_is_worth_what_the_ally_does(out: Result) -> None:
+    """A power that lets an ally attack read as nothing, and was never used. #2020."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+    from combat_engine.policy import threat as T
+
+    lends = "m3531a7"
+
+    def scene(at: tuple[int, int] = (6, 6), seed: int = 1, who: str = "m3531",
+              row: str = lends) -> tuple[Any, ...]:
+        """A foe that commands, its ally at `at`, and a hero at (6, 5)."""
+        D.forget()
+        pol = D.DoctrinePolicy()
+        world = World(Grid(16, 12), Rng(seed), Bus())
+        hero = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (6, 5))
+        if row.startswith("p"):
+            world.despawn(hero)
+            hero = loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+            me = chargen.spawn(world, chargen.Character(who, 5, [row], race="r7"), (5, 5))
+            mate = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), at)
+        else:
+            me = loader.spawn(world, who, (5, 5), team=Team.ENEMY)
+            mate = loader.spawn(world, "m1000", at, team=Team.ENEMY)
+        enc = Encounter(world)
+        install(world, enc, {}, default=pol)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        return world, enc, pol, me, mate, hero
+
+    def read(world: Any, enc: Any, pol: Any, me: int, pair: set[int], row: str) -> dict:
+        D.forget()
+        return pol.weighed(world, enc, me, next(
+            a for a in legal(world, enc, me) if a.ref == row and set(a.targets) & pair))
+
+    def worth(change: Any = None, **how: Any) -> tuple[float, bool]:
+        """What the row's own numbers are, and whether it is marked as useless."""
+        row = how.get("row", lends)
+        world, enc, pol, me, mate, hero = scene(**how)
+        if change is not None:
+            change(world, mate, hero)
+        got = read(world, enc, pol, me, {mate, hero}, row)
+        return got.get("hp_swing", 0.0), bool(got.get("inert_wastes_action"))
+
+    # The last one attacks as well, and its ally follows when that hits.
+    for row, who in ((lends, "m3531"), ("p10888", "warlord"), ("p10894", "warlord")):
+        got: dict[str, float] = {}
+        dealt: list[int] = []
+        own = 0.0
+        world, enc, pol, me, mate, hero = scene(row=row, who=who)
+        health = world.need(hero, Health)
+        stood = set(world.effects.live)
+        by_mate: list[int] = []
+        world.bus.on(DamageApplied, lambda ev, mate=mate, by=by_mate: (
+            by.append(ev.amount) if ev.source == mate else None))
+        spots = {eid: at.square for eid, at in world.each(Position)}
+        for seed in range(-40, 300):
+            # The same table every time, and other dice.
+            world.rng = Rng(seed + 1000)
+            for left in [e for i, e in world.effects.live.items() if i not in stood]:
+                world.effects.end(left, "again")
+            for eid, spot in spots.items():
+                if world.need(eid, Position).square != spot:
+                    place(world, eid, spot)
+            health.hp = health.max_hp = 500
+            if seed == 0:
+                # By now what an ally adds once a fight is spent, on both sides of the sum.
+                got, dealt = read(world, enc, pol, me, {mate, hero}, row), []
+                own = T.taken_from(world, me, row, hero) if row == "p10894" else 0.0
+            use(world, me, row, targets=[hero if row == "p10894" else mate], spend=False)
+            dealt.append(sum(by_mate))
+            by_mate.clear()
+        mean = sum(dealt) / len(dealt)
+        # What it takes from the foe's own fighting, less the blow of the one who lends it.
+        idle = bool(got.get("inert_wastes_action"))
+        said = got.get("hp_swing", 0.0) - own
+        a_point = T.risked(world, hero, 1.0)
+        mean = sum(dealt) / len(dealt) * a_point
+        spread = (sum((d * a_point - mean) ** 2 for d in dealt) / len(dealt)) ** 0.5
+        out.that(said > 0 and not idle and abs(said - mean) < 3 * spread / len(dealt) ** 0.5,
+                 f"**{row} is worth what the ally's attack takes off, in 300 real ones**",
+                 f"said {said:.2f}, dealt {mean:.2f}")
+
+    away, idle = worth(at=(12, 10))
+    out.that(away == 0 and idle, "**with the ally in reach of nobody it is worth nothing**",
+             f"{away}")
+
+    def nearly(world: Any, _mate: int, hero: int) -> None:
+        world.need(hero, Health).hp = 2
+
+    world, _enc, _pol, _me, _mate, hero = scene()
+    out.that(worth()[0] < worth(nearly)[0] <= T.output(world, hero),
+             "and on a hero with 2 left it is worth more, up to all that hero would still do",
+             f"{worth()[0]:.2f}, {worth(nearly)[0]:.2f}")
+
+    world, enc, pol, me, mate, hero = scene()
+    place(world, hero, (12, 10))
+    place(world, mate, (12, 9))
+    D.forget()
+    took = max((a for a in legal(world, enc, me) if a.available and a.ref),
+               key=lambda a: pol.score(world, enc, me, a))
+    out.that(took.ref == lends and mate in took.targets,
+             "**it is the power used, with the hero too far for its own**", took.ref)
+
+
 def a_shove_into_a_fire_is_worth_the_fire(out: Result) -> None:
     """The AI priced a shove as if the floor were bare. #2158."""
     from combat_engine import chargen
@@ -218904,6 +219020,10 @@ DRIVERS = {
     "keeps_what_can_finish_it": (
         a_party_keeps_what_ends_a_foe_that_gets_up,
         "the only attack that can end a foe that gets up isn't thrown away (#2292)",
+    ),
+    "lent_blows": (
+        an_attack_handed_to_an_ally_is_worth_what_the_ally_does,
+        "a power that lets an ally attack is worth what that ally does (#2020)",
     ),
     "shove_into_fire": (
         a_shove_into_a_fire_is_worth_the_fire,

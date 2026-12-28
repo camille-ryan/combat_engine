@@ -241,6 +241,7 @@ from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.query import (
     alive,
+    allies,
     can_answer,
     creatures,
     distance_between,
@@ -2064,6 +2065,46 @@ def kept_to_finish(world: Any, actor: int, action: Action) -> float:
     return cost
 
 
+def lent_blows(world: Any, actor: int, action: Action) -> float:
+    """What the attacks this hands to an ally take from the enemy, for the best ally. #2020.
+
+    An ally counts who can make that attack from where it stands.
+    """
+    if not action.ref or not T.may_lend(action.ref):
+        return 0.0
+    ours = {a for a in allies(world, actor)
+            if a != actor and alive(world, a) and not _is_down(world, a)}
+    named = [t for t in action.targets if t in ours]
+    against = [t for t in action.targets if t in foes(world, actor)]
+    row = get(action.ref)
+    got = []
+    for mate in named or sorted(ours):
+        worth = 0.0
+        for ref, sure, extra_hurt, on_hit, on_miss in T.lent(
+                world, actor, action.ref, mate, bool(named), action.branch):
+            blow = get(ref)
+            reach = candidates(world, mate, blow) if blow is not None else []
+            best = 0.0
+            for foe in set(against or reach) & set(reach):
+                if not alive(world, foe) or (_is_down(world, foe) and not _undying(world, foe)):
+                    continue
+                lands = T.chance(world, mate, foe, blow)
+                lands = 1.0 if lands is None else lands
+                more = min(0.95, lands + sure / 20) if lands else 0.0
+                # Counted as the ally's own turn would count it.
+                took = T.taken_from(world, mate, ref, foe) * (more / lands if lands else 1.0)
+                best = max(best, min(T.output(world, foe),
+                                     took + T.risked(world, foe, more * extra_hurt)))
+            if against and row is not None and row.attack is not None:
+                hit = T.chance(world, actor, against[0], row)
+                hit = 1.0 if hit is None else hit
+                best *= hit * on_hit + (1.0 - hit) * on_miss
+            worth += best
+        got.append(worth)
+    # Aimed at several it is each of theirs, and else the one it picks.
+    return (sum(got) if named else max(got)) if got else 0.0
+
+
 def _aimed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
     """Who this would hit, and how much of its worth it does from here.
 
@@ -2212,6 +2253,8 @@ def doctrine_features(
             if alive(world, who) and not _is_down(world, who):
                 got = T.risked(world, who, hurt)
                 removed += got if who in foes(world, actor) else -got
+        if not blind:
+            removed += lent_blows(world, actor, action)
     if removed:
         f["hp_swing"] = removed
     if worse_off:
@@ -2959,6 +3002,9 @@ class DoctrinePolicy:
         idle = bool(action.ref) and inert(world, actor, action.ref) and not (
             not mindless(world, actor) and is_stance(world, actor, action.ref)
             and T.stance_gain(world, actor, action.ref) > 0)
+        # Nor does it see an attack somebody else makes. With nobody who can, idle it is.
+        idle = idle and not (action.ref and not mindless(world, actor)
+                             and lent_blows(world, actor, action) > 0)
         if action.ref and (idle or on_already or nobody):
             # **An inert row is not a power, for scoring purposes.** `is_power` is a
             # flat +6.0, which made any row beat any alternative -- so a row that can

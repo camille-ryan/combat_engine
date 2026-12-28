@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import inspect
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -217,6 +218,8 @@ STRANGER = 1_000_000
 #: The second enemy that `_crowd` stands on a measuring board.
 BYSTANDER = STRANGER + 500_000
 PUSH = "push"
+#: Per (creature, row, branch, ally): the attacks it hands that ally. #2020.
+LENT = "lent"
 #: What a creature was worth in each state it has left.
 STATES = "states"
 SEEN = "seen"
@@ -309,7 +312,7 @@ def _put_by(world: Any, eid: int, was: tuple, now: tuple) -> None:
     """
     states = memo(world, STATES).setdefault(eid, [])
     mine: dict[str, dict] = {}
-    for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
+    for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES, LENT):
         store = memo(world, which)
         mine[which] = {k: store.pop(k) for k in [k for k in store if k[0] == eid]}
     # Not the board it was tried on: that is big, and only wanted for a new price.
@@ -1715,6 +1718,106 @@ def row_shoves(world: Any, eid: int, ref: str, arm: Arm = None,
     if not row_push(world, eid, ref, arm, sort):
         return None
     return memo(world, PUSH).get((*_key(eid, ref, arm, sort), "how"))
+
+
+@cache
+def may_lend(ref: str) -> bool:
+    """Could this row hand somebody else an attack? Read off its text, so that only those
+    that could are tried with an ally on the board."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    if p is None or p.body is None or p.action is ActionType.NONE:
+        return False
+    try:
+        text = inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+    return any(word in text for word in (".basic(", ".grant_attack(", ".grant_basic("))
+
+
+class _Always:
+    """Dice that show one face on every d20, and the middle of everything else."""
+
+    def __init__(self, face: int) -> None:
+        self.face = face
+
+    def roll(self, expr: str | int) -> Any:
+        from combat_engine.engine.rng import Roll, average, dice_or_flat
+
+        if str(expr).startswith("1d20"):
+            return Roll(expr="1d20", dice=[self.face], bonus=0)
+        return Roll(expr=str(expr), dice=[round(average(dice_or_flat(expr)))], bonus=0)
+
+    def d20(self) -> Any:
+        return self.roll("1d20")
+
+    def to_hit(self, need: Any) -> Any:
+        return self.d20()
+
+    def die(self, faces: int) -> int:
+        return (faces + 1) // 2
+
+    def choice(self, seq: Any) -> Any:
+        return seq[0]
+
+
+def lent(world: Any, eid: int, ref: str, mate: int, named: bool,
+         branch: int = 0) -> tuple[tuple[str, int, int, bool, bool], ...]:
+    """The attacks this row hands to `mate`: which row, what it adds to the roll and to
+    the damage, and whether it comes when the row's own attack hits, and when it misses.
+
+    Tried with a copy of that very ally beside the baseline, so a row that asks what the
+    ally is gets its answer. `named` is that the row is aimed at the ally. #2020.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import PowerUsed
+    from combat_engine.engine.movement import place
+
+    if not may_lend(ref):
+        return ()
+    store, key = memo(world, LENT), (eid, ref, branch, mate, named)
+    if key in store:
+        return store[key]
+    store[key] = ()
+    made = _bench(world, eid)
+    if made is None:
+        return ()
+    w, me, foe = made
+    row = get(ref)
+    body = row.body_of(branch) or row.body
+    seen: dict[tuple[str, int, int], set[bool]] = {}
+    for hits in (True, False):
+        _afresh(w, me, foe)
+        had, w._next = w._next, BYSTANDER - 1
+        pal = w.spawn(*[copy.deepcopy(c) for c in world.components_of(mate)])
+        w._next = had
+        w.need(pal, Side).team = w.need(me, Side).team
+        place(w, pal, (HOME[1][0], HOME[1][1] + 1))
+
+        def told(ev: Any, pal: int = pal, hits: bool = hits) -> None:
+            # A row that names no victim makes it hit itself. That is worth nothing.
+            if ev.actor == pal and ev.granted_by == me and pal not in ev.targets:
+                more = [m for e in w.effects.of(pal) if e.by == ref
+                        for who, m in e.mods if who == pal]
+                seen.setdefault((ev.power, *(
+                    sum(m.value for m in more if m.what == what and isinstance(m.value, int))
+                    for what in ("attack", "damage"))), set()).add(hits)
+
+        ear = w.bus.on(PowerUsed, told)
+        at = pal if named else foe
+        w.rng = _Always(19 if hits else 1)
+        try:
+            body(Cast(world=w, me=me, ref=ref, target=at, targets=[at], branch=branch))
+        except Exception:
+            seen.clear()
+        finally:
+            w.bus.off(ear)
+            _afresh(w, me, foe)
+    store[key] = tuple((*what, True in when, False in when)
+                       for what, when in sorted(seen.items()))
+    return store[key]
 
 
 def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm,
