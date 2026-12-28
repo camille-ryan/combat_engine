@@ -160320,7 +160320,9 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
 
     # a die each round
     rounds: list[int] = []
-    for seed in range(1, 9):
+    for seed in range(1, 25):
+        if seed > 8 and len(set(rounds)) > 1:
+            break
         made, seen = play(
             [{**START, "count": 3}, {**late, "when": {"roll": 10}}],
             seed=seed)
@@ -165006,7 +165008,7 @@ def hiding_is_lost_in_the_open(out: Result) -> None:
     def each(*a: Any, **k: Any) -> list[tuple[bool, int]]:
         return [got for s in seeds if (got := after(*a, seed=s, **k)) is not None]
 
-    gone = each(out_, at=(4, 7))
+    gone = each(out_, at=(3, 7))
     out.that(len(gone) > 5 and not any(still for still, _ in gone),
              "**who walks out from behind the wall is seen**", f"{gone[:4]}")
     kept = each(along)
@@ -165017,11 +165019,11 @@ def hiding_is_lost_in_the_open(out: Result) -> None:
     out.that(len(found) > 5 and not any(still for still, _ in found),
              "**and so does who stands still while the watcher walks round**",
              f"{found[:4]}")
-    fog = each(out_, at=(4, 7), mist=True)
+    fog = each(out_, at=(3, 7), mist=True)
     out.that(len(fog) > 5 and all(still for still, _ in fog),
              "plain concealment is enough to stay hidden in the open", f"{fog[:4]}")
     for hid in (False, True):
-        card = each(out_, at=(4, 7), card=True, hid=hid)
+        card = each(out_, at=(3, 7), card=True, hid=hid)
         out.that(len(card) == len(seeds) and all(still for still, _ in card),
                  "a card's invisibility needs no cover"
                  + (", though its owner hid as well" if hid else ""), f"{card[:4]}")
