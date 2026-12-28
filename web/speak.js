@@ -112,7 +112,8 @@ export function createBars(host, { answer, again, onType, onChange }) {
     const asked = st.asking;
     if (!asked && st.working) return true;
     if (asked?.kind === "say" && asked.slot === giving.last) {
-      const told = st.lines.slice(giving.told).at(-1)?.text;
+      // One reason, or several hints.
+      const told = st.lines.slice(giving.told).filter((l) => l.kind === "note").map((l) => l.text.trim()).join(" ");
       rows.get(giving.last).why.textContent = told || "This one came back. Try something else.";
       giving = null;
       return false;
@@ -161,7 +162,12 @@ export function createBars(host, { answer, again, onType, onChange }) {
 
   return {
     draw, send,
-    focus: () => open()[0]?.input.focus(),
+    focus: () => {
+      const it = open()[0];
+      it?.input.focus();
+      // Typing puts another line in place of one that came back.
+      if (it?.why.textContent) it.input.select();
+    },
     silent: () => open().every((r) => !r.input.value.trim()),
   };
 }

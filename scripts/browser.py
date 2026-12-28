@@ -726,6 +726,8 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.click("#start")
     _became(page, lambda: len(sent) == 1)
     page.select_option("#opt-death", "companion")
+    # The page has one adventure of its own until the server's list is in.
+    _became(page, lambda: page.locator("#opt-module option").count() > 1)
     shelf = page.locator("#opt-module option").all_inner_texts()
     if any(s.startswith("Toll road") for s in shelf):
         page.select_option("#opt-module", "scripts/fixtures/modules/toll-road.json")
@@ -3791,7 +3793,9 @@ def _check_who_acts(page, check: Checks) -> None:  # noqa: ANN001
             line = sent.get("line", "")
             held["said"].append((held["slot"], line, sent.get("how", "")))
             if line and line == held["refuse"]:
-                held["extra"].append({"kind": "note", "text": "That skill is used up."})
+                held["extra"] += [{"kind": "mine", "text": line},
+                                  {"kind": "note", "text": "That skill is used up."},
+                                  {"kind": "note", "text": "Try another."}]
             else:
                 held["slot"] = (held["slot"] + 1) % 3
             now = json.loads(held["last"])
@@ -3839,12 +3843,13 @@ def _check_who_acts(page, check: Checks) -> None:  # noqa: ANN001
     why = page.locator(".bar-of-hero").nth(1).locator(".bar-why")
     _became(page, lambda: why.is_visible())
     kept = [box.nth(n).input_value() for n in range(3)]
-    check.that(why.is_visible() and why.inner_text() == "That skill is used up."
+    check.that(why.is_visible() and why.inner_text() == "That skill is used up. Try another."
                and kept == ["", "pick the lock", "Goodbye."] and box.nth(0).is_disabled()
                and [s[0] for s in held["said"]] == [0, 1],
                "a line sent back is in its bar with the reason, and the next ones wait",
                f"{kept} {held['said']}")
-    box.nth(1).fill("knock")
+    page.wait_for_timeout(200)
+    page.keyboard.type("knock")
     page.locator("#send").click()
     _became(page, lambda: len(held["said"]) == 4 and page.locator("#asking").is_visible())
     page.wait_for_timeout(300)
