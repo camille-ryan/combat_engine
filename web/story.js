@@ -29,7 +29,7 @@ import { drawHands, WHO, whoSays } from "./hands.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
-import { drawSkillList, signed } from "./skills.js";
+import { drawLacks, drawSkillList, signed } from "./skills.js";
 
 const POLL_MS = 700;
 
@@ -597,6 +597,7 @@ function draw(st) {
   state.asked = st.asking?.kind;
   state.fight = st.fight;
   state.heroes = st.heroes;
+  drawLacks($("lacks"), st.lacks || []);
   drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
   drawWho(st);

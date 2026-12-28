@@ -28,6 +28,12 @@ function says(row) {
   return [`This hero ${signed(row.you)}`, best].filter(Boolean).join(", ");
 }
 
+/** What the party has nobody for, in one line. */
+export function drawLacks(line, lacks) {
+  line.hidden = !lacks.length;
+  line.textContent = lacks.length ? `Your party has ${lacks.join(", ")}.`.replace(/, (?=[^,]*$)/, ", and ") : "";
+}
+
 /** Draw `rows` into `box`. `pick(row)` is a press on one that is still open. */
 export function drawSkillList(box, rows, pick = null) {
   const now = JSON.stringify([rows, Boolean(pick)]);

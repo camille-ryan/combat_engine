@@ -2426,6 +2426,7 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     better = re.findall(r"([A-Z]\w+) (\+\d+) \((\d+) better\)", offer)
     before_them = {s.lower(): skill(s.lower()) for s, _, _ in better}
     short = page.locator("#skills-list .skill:has(.skill-gap)").count()
+    lacks = page.locator("#lacks").inner_text()
     press(f"Ask {asked}")
     page.wait_for_function("document.querySelectorAll('.hero').length === 3")
     buttons()
@@ -2437,6 +2438,9 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "each companion says what they raise and by how much, and it comes true", str(grew))
     check.that(0 < page.locator("#skills-list .skill:has(.skill-gap)").count() < short,
                "what nobody is trained in stands out, and gets less as they join", str(short))
+    fuller = page.locator("#lacks").inner_text()
+    check.that(lacks.startswith("Your party has nobody ") and len(fuller) < len(lacks),
+               "and so does what the party has nobody for", f"{lacks} | {fuller}")
     press("Set out")
     page.wait_for_selector("#advance:visible")
     check.that("You set out" in told() and page.locator(".choice-button:visible").count() == 0,

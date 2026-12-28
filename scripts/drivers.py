@@ -108113,9 +108113,9 @@ def a_hero_is_measured_beside_the_party(out: Result) -> None:
     from dataclasses import replace
 
     from combat_engine.api import hero
-    from combat_engine.api.skilled import Skilled
+    from combat_engine.api.skilled import AFAR, Skilled
     from combat_engine.engine.skills import SKILLS
-    from combat_engine.story import Party
+    from combat_engine.story import Party, maker
     from combat_engine.story import table as tbl
 
     party = Party.of(level=1, seed=7)
@@ -108174,6 +108174,29 @@ def a_hero_is_measured_beside_the_party(out: Result) -> None:
     out.that({s for s, r in alone.items() if r["untrained"]}
              == set(SKILLS) - {s for one in party.sheets for s in one.skills},
              "and the inn marks what the party still lacks")
+
+    def lacks(*classes: str) -> list[str]:
+        """Each job missing in a party of these, by the word in its brackets."""
+        sheets = [maker.dealt(c, level=1, seed=1) for c in classes]
+        return [w.rpartition(" (")[2][:-1] if "(" in w else w
+                for w in Skilled(Party(sheets), [""] * len(sheets)).lacks()]
+
+    out.that(lacks("fighter", "cleric", "rogue", "wizard") == []
+             and lacks("fighter", "wizard") == ["a leader", "a striker"]
+             and lacks("cleric", "rogue", "wizard") == ["a defender"]
+             and lacks() == [], "a party is told which jobs nobody has",
+             f"{lacks('fighter', 'wizard')} {lacks('cleric', 'rogue', 'wizard')}")
+    # A mace and a sword, against a bow and a spell.
+    out.that([AFAR in lacks("fighter", "cleric", c) for c in ("barbarian", "ranger", "wizard")]
+             == [True, False, False], "and whether anybody can keep attacking from afar")
+    few = Party([maker.dealt(c, level=1, seed=1) for c in ("fighter", "cleric")])
+    bare = hero.draft(1, 3, "", {}, few, names[:2]).lacks
+    with_one = hero.draft(1, 3, "", {"class:0": "wizard"}, few, names[:2]).lacks
+    want = Skilled(few, list(names[:2])).lacks()
+    out.that(bare == want and len(want) == 3
+             and with_one == [w for w in want if "striker" in w]
+             and hero.draft(1, 3, "", {}, Party(), ()).lacks == [],
+             "with the hero being made in it once the class is picked", f"{bare} {with_one}")
 
 
 def the_page_says_who_will_try(out: Result) -> None:

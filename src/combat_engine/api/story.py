@@ -159,6 +159,8 @@ class Story:
     challenge: dict[str, int] | None = None
     #: Its skills, and which of them are still open to the party. #2376.
     skills: list[dict[str, Any]] = field(default_factory=list)
+    #: At the inn, what the party has nobody for. #2403.
+    lacks: list[str] = field(default_factory=list)
     #: Who the player plays in a fight, and each hero for whom it is otherwise, by name.
     #: `whose.py` reads and changes them. #2161, #2399.
     fights: whose.Who = ""
@@ -360,7 +362,8 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         # A list of peoples with their names off would be fifty of the same line.
         bare = question.key == "people" and not names_enabled()
         names = [campaign.persona(i).name for i in range(len(sheets))]
-        story.skills = Skilled(campaign.party, names).gaps()
+        now = Skilled(campaign.party, names)
+        story.skills, story.lacks = now.gaps(), now.lacks()
         shown = [{"ref": o.ref, "text": o.ref if bare else _unnamed(o.why),
                   "key": question.key,
                   "skills": [] if o.sheet is None else
@@ -400,7 +403,7 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         role=roles["match"] if roles else None,
         names_for=lambda race, taken: hero_names.names_for(race, taken, campaign.seed))
     # Nobody at all is a player who backed out of making the first hero.
-    story.gathering, story.told, story.skills = not sheets, 0, []
+    story.gathering, story.told, story.skills, story.lacks = not sheets, 0, [], []
     keep(story)
 
 
@@ -1494,6 +1497,7 @@ def state(story: Story) -> dict[str, Any]:
         "finds": finds(story),
         "challenge": story.challenge,
         "skills": story.skills,
+        "lacks": story.lacks,
         "moment": story.moment,
         "fight": _fight_now(question),
         # Set when the worker is parked waiting for the person to speak.

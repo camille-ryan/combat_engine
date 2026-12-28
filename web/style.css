@@ -2268,6 +2268,7 @@ body.tabletop:not(.replay-page) .table-stage {
 .skills { margin-bottom: 0.6rem; padding: 0.4rem 1rem; color: #f1e7d3; background: #2e2620; border-radius: 8px; }
 .skills summary { cursor: pointer; font-weight: 700; }
 .skills-rule { margin: 0.5rem 0; font-size: 0.9rem; color: color-mix(in srgb, currentColor 85%, transparent); }
+#hero .lacks, .lacks { font-weight: 700; color: #ffd08a; opacity: 1; }
 #skills-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.5rem; padding-bottom: 0.5rem; }
 .skill { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.7rem; font: inherit; text-align: left; color: #2c241d; background: #f1e7d3; border: 0; border-radius: 6px; }
 .skill span { font-size: 0.88rem; }

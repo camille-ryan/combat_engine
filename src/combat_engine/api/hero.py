@@ -33,7 +33,7 @@ from combat_engine.story import save as saves
 from . import dto, hero_gear, hero_names, starting
 from . import looks as looks_mode
 from .mini import HEAD_OF, mini
-from .skilled import beside
+from .skilled import Skilled, beside
 from .wire import Wire, names_enabled
 
 #: The steps in the order a player takes them, with the questions each one holds.
@@ -1201,6 +1201,8 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         steps=steps, hero=hero, level=level,
         names=hero_names.names_for(sheet.race if chosen else "", set(taken), seed),
         answers=standing, warnings=warnings, skills=skills,
+        lacks=Skilled(replace(party, sheets=[*party.sheets, *(
+            [sheet] if "class:0" in settled else [])]), []).lacks() if skills else [],
         undone=[_said(slot, ref, wire) for slot, ref in answers.items()
                 if slot not in standing],
     )
