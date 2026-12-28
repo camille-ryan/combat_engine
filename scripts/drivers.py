@@ -2249,11 +2249,14 @@ def conditional_crit(out: Result) -> None:
              "not gated on 'any melee swing' -- #1570 is the handle",
              f"{len(laid)}")
     world, me, foes, laid = rider("during a surprise round")
-    out.that(len(laid) == 1,
-             "a printed condition with no reader lays ONE rider -- the "
-             "card keeps exactly what it had, rather than a gate that is "
-             "always or never true",
-             f"{len(laid)}")
+    plain = [paid(world, me, {}) for _ in range(SAMPLE)]
+    if world.encounter is None:
+        Encounter(world)
+    must(world.encounter, "a fight")._surprise = True
+    caught = [paid(world, me, {}) for _ in range(SAMPLE)]
+    out.that(len(laid) == 2 and max(caught) > max(plain),
+             "**\"during a surprise round\" pays in one and not outside it** (#1954)",
+             f"{len(laid)} {max(plain)} {max(caught)}")
 
     # --- the census, which is the half that keeps the rest honest -------
     rows = {r["ref"]: _crit_conditional(r["crit"]) for r in game().execute(
@@ -73618,6 +73621,107 @@ def a_card_that_stands_in_for_a_basic_attack_says_so(out: Result) -> None:
         out.that((ref in basic_options(world, me, "opportunity")) == (half != "ranged")
                  and (ref in basic_options(world, me, "ranged")) == (half == "ranged"),
                  "and is offered in its own windows alone")
+
+
+def one_action_in_a_surprise_round(out: Result) -> None:
+    """Whoever isn't surprised gets one action and no action point. #1954.
+
+    The compendium: "take either a standard action, a move action, or a minor action";
+    free actions as well; "you can't spend action points". A surprised creature does
+    nothing. The next round everybody has a whole turn.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Rng,
+        World,
+        actions,
+        dsl,
+    )
+    from combat_engine.engine.components import ActionPoints, Health
+    from combat_engine.engine.query import can_react, has_combat_advantage
+    from combat_engine.engine.types import ActionType, Team
+
+    paid = (ActionType.STANDARD, ActionType.MOVE, ActionType.MINOR)
+
+    def fight(*, caught: bool) -> tuple[World, Encounter, int, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("fighter", 3, []), (4, 5))
+        foe = loader.spawn(world, "m1007", (5, 5), team=Team.ENEMY)
+        for eid in (me, foe):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 300
+        enc = Encounter(world)
+        enc.start(surprised=[foe] if caught else [])
+        while world.turn != me:
+            enc.advance()
+        return world, enc, me, foe
+
+    def costs(world: World, enc: Encounter, who: int) -> set[ActionType]:
+        return {a.cost for a in actions.legal(world, enc, who) if a.cost in paid}
+
+    def points(world: World, enc: Encounter, who: int) -> bool:
+        return any(a.kind == "action_point" for a in actions.legal(world, enc, who))
+
+    # -- which action it takes makes no difference ---------------------------
+    for first in paid:
+        for caught in (False, True):
+            world, enc, me, _ = fight(caught=caught)
+            if caught:
+                out.that(costs(world, enc, me) == set(paid),
+                         f"{first.value}: any of the three may be taken at first")
+            enc.spend(me, first)
+            left = costs(world, enc, me)
+            if caught:
+                out.that(not left, f"**after a {first.value} action nothing that costs one is "
+                         "left**", str(left))
+                out.that(any(a.kind == "end" for a in actions.legal(world, enc, me)),
+                         f"and the turn can be ended ({first.value})")
+            else:
+                out.that(bool(left), f"THE CONTROL: an ordinary round has more after a "
+                         f"{first.value} action", str(left))
+
+    # -- the reason the page shows -------------------------------------------
+    world, enc, me, foe = fight(caught=True)
+    enc.spend(me, ActionType.STANDARD)
+    why = {a.blocked for a in actions.legal(world, enc, me, include_blocked=True) if a.blocked}
+    out.that("You get one action in a surprise round" in why, "and the player is told why",
+             str(sorted(why))[:200])
+
+    # -- the action point ----------------------------------------------------
+    for caught in (False, True):
+        world, enc, me, foe = fight(caught=caught)
+        pool = world.get(me, ActionPoints) or world.add(me, ActionPoints())
+        pool.points = 1
+        out.that(points(world, enc, me) is not caught,
+                 f"**an action point is {'not ' if caught else ''}offered "
+                 f"{'then' if caught else 'in an ordinary round'}**")
+        spent = Cast(world=world, me=me, ref="drivers:surprise").action_point()
+        out.that(spent is not caught and pool.points == (1 if caught else 0),
+                 f"nor may a card spend one ({'surprise' if caught else 'THE CONTROL'})",
+                 f"{spent} {pool.points}")
+
+    # -- what it does not do -------------------------------------------------
+    world, enc, me, foe = fight(caught=True)
+    out.that(enc.surprise_round and enc.one_action(me), "the round says what it is")
+    out.that(can_react(world, me) and not has_combat_advantage(world, foe, me),
+             "one action isn't dazed: it may still react, and grants nobody advantage")
+    out.that(has_combat_advantage(world, me, foe) and not can_react(world, foe)
+             and not dsl.usable(world, foe, must(dsl.get("m1007a0"), "m1007a0"))[0],
+             "the surprised one can do nothing, and can be hit more easily")
+
+    # -- and the next round ---------------------------------------------------
+    while world.round == 1:
+        enc.advance()
+    while world.turn != me:
+        enc.advance()
+    enc.spend(me, ActionType.STANDARD)
+    out.that(not enc.surprise_round and bool(costs(world, enc, me)),
+             "**the next round is a whole turn again**", str(costs(world, enc, me)))
 
 
 def a_card_that_charges_keeps_the_rules_of_a_charge(out: Result) -> None:
@@ -146387,7 +146491,7 @@ def a_single_action_limit_carries_nothing_else(out: Result) -> None:
     """*"...can take only a single standard action on its turn."* #1208.
 
     `conditions.Rules.one_action` is *"one action per turn instead of the
-    full budget"* and `turns._one_action` is its only reader -- off
+    full budget"* and `Encounter.one_action` is its only reader -- off
     **conditions**, so the flag was reachable through `DAZED` and
     `DOMINATED` and nowhere else. Both of those also set `grants_ca=True`
     and `no_reactions=True`.
@@ -146398,7 +146502,7 @@ def a_single_action_limit_carries_nothing_else(out: Result) -> None:
     carries the flag **alone** and `c.one_action_only()` lays it.
 
     **The parity is the assertion, not the limit.** That the limit works is
-    the easy half and `turns._one_action` already did it; what this issue
+    the easy half and `Encounter.one_action` already did it; what this issue
     was about is everything the old carriers dragged along, so the arms
     below check what must *not* have changed.
 
@@ -146415,7 +146519,7 @@ def a_single_action_limit_carries_nothing_else(out: Result) -> None:
     mine = rules(Condition.ONE_ACTION)
     out.that(mine.one_action,
              "`Condition.ONE_ACTION` carries `one_action` -- the flag"
-             " `turns._one_action` reads",
+             " `Encounter.one_action` reads",
              f"{mine.one_action}")
     out.that(not mine.grants_ca and not mine.no_reactions,
              "and carries NEITHER `grants_ca` nor `no_reactions`, which is"
@@ -209332,6 +209436,10 @@ DRIVERS = {
     "swings_on_a_charge": (
         a_charge_offers_what_its_cards_allow,
         "every card usable in place of a basic attack on a charge is offered on one (#2382)",
+    ),
+    "surprise_round": (
+        one_action_in_a_surprise_round,
+        "one action and no action point in a surprise round (#1954)",
     ),
     "charges_by_the_card": (
         a_card_that_charges_keeps_the_rules_of_a_charge,

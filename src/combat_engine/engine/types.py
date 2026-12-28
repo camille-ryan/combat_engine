@@ -329,7 +329,7 @@ class Condition(StrEnum):
     CANNOT_SHIFT = "cannot shift"
     #: **A turn that may spend one action instead of the full budget**, as a
     #: condition because that is the only thing `Rules` is keyed by --
-    #: `turns._one_action` reads `any(rules(c).one_action for c in active(...))`
+    #: `Encounter.one_action` reads `any(rules(c).one_action for c in active(...))`
     #: and nothing else can reach the flag.
     #:
     #: It exists because the two conditions that carry `one_action` today,

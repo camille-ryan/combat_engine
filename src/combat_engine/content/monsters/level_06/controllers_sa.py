@@ -1174,7 +1174,7 @@ def m1426a7(c: Cast) -> None:
     which actions a turn may spend.
 
     **Re-pointed, and the rule it wants half-exists.** `Rules.one_action` is
-    *"one action per turn instead of the full budget"* and `turns._one_action`
+    *"one action per turn instead of the full budget"* and `Encounter.one_action`
     reads it -- but only off **conditions**: `any(rules(c).one_action for c in
     active(...))`, so it is reachable through `DAZED` or `DOMINATED` and
     nowhere else. Laying a daze instead would be wrong twice: the card grants

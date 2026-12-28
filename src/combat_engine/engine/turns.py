@@ -794,7 +794,7 @@ class Encounter:
             rules(c).no_standard for c in active(self.world, eid)
         ):
             return False
-        if self._one_action(eid):
+        if self.one_action(eid):
             return budget.standard + budget.move + budget.minor > 0
         if any(getattr(budget, slot.value) > 0 for slot in DOWNGRADES[what]):
             return True
@@ -831,7 +831,7 @@ class Encounter:
         if what is ActionType.OPPORTUNITY:
             budget.opportunity_turn = self._turn_stamp()
             return True
-        if self._one_action(eid):
+        if self.one_action(eid):
             # Dazed: one action of any kind, so spending it empties the turn.
             #
             # **An action point still buys another one, and that is a table ruling
@@ -863,9 +863,20 @@ class Encounter:
             return True
         return False
 
-    def _one_action(self, eid: int) -> bool:
+    def one_action(self, eid: int) -> bool:
+        """Has it one action in all this turn: dazed, or in a surprise round. #1954."""
+        return self._surprise or any(rules(c).one_action for c in active(self.world, eid))
 
-        return any(rules(c).one_action for c in active(self.world, eid))
+    _one_action = one_action   # `policy/` still asks by the old name
+
+    @property
+    def surprise_round(self) -> bool:
+        """Is this the surprise round?
+
+        Whoever isn't surprised gets one standard, move or minor action, free ones
+        besides, and may not spend an action point. Being quick to react is unhurt.
+        """
+        return self._surprise
 
     def _turn_stamp(self) -> int:
         """Identifies one creature's turn. Opportunity actions refresh on it."""
