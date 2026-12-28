@@ -92,16 +92,23 @@ def save_chance(world: Any, eid: int, *, penalty: int = 0,
                 conditions: tuple = (), keywords: frozenset = frozenset()) -> float:
     """`SAVE_CHANCE` for this creature, against an effect like this. #2051.
 
-    Its bonuses are asked what a real save at the end of its turn asks them. A save
-    rolled twice is left out.
+    Its bonuses are asked what a real save at the end of its turn asks them. One rolled
+    twice, because of a condition in it, keeps the better roll. #2073.
     """
+    from combat_engine.engine.components import Powers
+
     held = world.get(eid, Mods)
     bonus = penalty + (held.total("save", {
         "actor": eid, "effect": None, "label": "", "when_": "end",
         "conditions": frozenset(conditions), "keywords": keywords,
         "ongoing": bool(burns), "dtype": min(burns, default=None), "dtypes": tuple(sorted(burns)),
         "granted_via": "", "granted_by": -1}) if held is not None else 0)
-    return min(1.0, max(1 / 20, SAVE_CHANCE + bonus / 20))
+    once = min(1.0, max(0.0, SAVE_CHANCE + bonus / 20))
+    known = world.get(eid, Powers)
+    twice = known.saves_twice if known is not None else ()
+    if "*" in twice or not set(twice).isdisjoint(conditions):
+        once = 1 - (1 - once) ** 2
+    return max(1 / 20, once)
 
 
 def _turns(world: Any, eid: int, one: Laid, table: dict[When, float]) -> float:

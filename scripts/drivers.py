@@ -165418,6 +165418,16 @@ def an_effect_is_priced_by_the_save_that_ends_it(out: Result) -> None:
                  f"{penalty:+d} to the save, lasts as long as the AI thinks",
                  f"said {said:.2f}, lasted {real:.2f}")
 
+    # "Roll twice and use either result", for one condition and not for another. #2073.
+    for conds, share_of in ((slow, 0.7975), (stun, 0.55)):
+        w, foe, me = posed(0)
+        Cast(world=w, me=foe, ref="driver", target=foe).save_twice("slowed", on=foe)
+        said = T._turns(w, foe, T.Laid(when=When.SAVE_ENDS, conditions=conds), T.ROUNDS_OF)
+        real = lasts(w, foe, me, conditions=conds)
+        out.that(abs(said - 1 / share_of) < 0.01 and abs(said - real) < 0.08 * real,
+                 f"{conds[0].value}, with two rolls against being slowed, "
+                 "lasts as long as the AI thinks", f"said {said:.2f}, lasted {real:.2f}")
+
     # What the choices read, and not only the odds.
     held, helped, burnt = [], [], []
     laid = (T.Laid(when=When.SAVE_ENDS, conditions=stun, grants_ca=True),)
