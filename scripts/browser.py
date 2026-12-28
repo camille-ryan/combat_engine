@@ -5685,6 +5685,25 @@ def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa
 DAY_SCALES = ("0.25", "0.25", "0.25", "0.25")
 
 
+def _play_out(page, fight: str) -> dict:  # noqa: ANN001
+    """Play a fight to its end over HTTP, as the page has it open. Returns its last state."""
+    url = f"{page.url.split('/', 3)[0]}//{page.url.split('/', 3)[2]}/api/encounter/{fight}"
+    now = page.request.get(url).json()
+    for _ in range(1500):
+        if now["status"] == "finished":
+            break
+        if now["pending"]:
+            path, body = "decide", {"actor_id": now["pending"]["chooser"],
+                                    "answer_index": max(0, now["pending"]["default"])}
+        else:
+            # On a tie the turn ends, or something free is done for ever. #796.
+            best = max(now["options"], key=lambda o: (o["score"], o["kind"] == "end"))
+            path, body = "act", {"actor_id": now["current"], "action_index": best["index"]}
+        reply = page.request.post(f"{url}/{path}", data=body)
+        now = reply.json() if reply.ok else page.request.get(url).json()
+    return now
+
+
 def _check_day(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN001
     """Tick the day on, play its first leg, and walk into the second.
 
@@ -5718,7 +5737,9 @@ def _check_day(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN00
     for i, value in enumerate(DAY_SCALES):
         boxes.nth(i).fill(value)
 
-    page.click("#restart")
+    with page.expect_response(lambda r: r.request.method == "POST"
+                              and r.url.endswith("/api/day")) as answer:
+        page.click("#restart")
     # **Wait for a leg chip, not for the board.** The tokens of the fight
     # just played are still on screen, so `_settled` on `#board .token`
     # returns immediately and the panel is read before it has been drawn --
@@ -5746,49 +5767,25 @@ def _check_day(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN00
                f"{page.locator('#day-curve .curve-row').count()}")
 
     # -- play the leg out --------------------------------------------------
-    # **24 rounds, not 6, because 6 was not enough and the shortfall was
-    # silent.** The budget was written against "a leg built to a quarter of
-    # the budget fields a creature or two, so the fight is over in a few
-    # clicks". It fields **8 tokens**, and the first leg needs about **110**
-    # clicks to finish -- measured, with the round it finished on printed:
-    #
-    #     round 0..9   tokens=8  next=0
-    #     round 10     next=1     -- finished after 110 clicks
-    #
-    # So the 60-click budget ran out every time, `check.skip` fired, and the
-    # whole hand-over block below was **never asked**: 67 checks instead of
-    # 75. Eight of them, including #847's, had quietly stopped running. The
-    # skip was honest -- `(of N asked)` reconciles, which is how this was
-    # found at all -- but nothing was reading the N.
-    #
-    # Found by planting a failure into one of those assertions and watching
-    # the run stay green. A plant that will not go red is a finding either
-    # way, and this was the other way: the check was not there to fail.
-    rounds = 0
-    clicked = 0
-    while rounds < 24:
-        if page.locator("#day-foot .day-next").count():
-            break
-        rounds += 1
-        clicked += _play_on(page, 10)
-        page.wait_for_timeout(400)
+    # By clicks at first, and the rest by the server. By clicks alone the first fight wasn't
+    # over after 240 of them, and all below went unasked. #2429. The page's own next press
+    # brings the end, as it always does: the foes' turns are played before it is answered.
+    clicked = _play_on(page, 5)
+    check.that(clicked > 0, "the first leg can be played by clicking", f"{clicked}")
+    last: list[dict] = []
 
+    def ends(route) -> None:  # noqa: ANN001
+        last.append(_play_out(page, answer.value.json()["encounter"]))
+        route.fulfill(json=last[-1])
+
+    page.route(re.compile(r"/api/encounter/[^/]+/(act|decide|aim|move)$"), ends)
+    _play_on(page, 1)
     walk_on = page.locator("#day-foot .day-next")
-    if not walk_on.count():
-        # **The click count is what tells the two causes apart**, and this
-        # message used to claim the distinction without measuring it: "a
-        # skip here means stuck rather than slow" was an assertion about a
-        # number nobody had. `_play_on` returns it now, so a skip that
-        # landed its clicks is evidence about the *page* and one that did
-        # not is evidence about the run. #847.
-        check.skip(
-            "the day offers the next encounter",
-            f"the first leg had not finished: {clicked} of {rounds * 10}"
-            f" attempted clicks landed over {rounds} round(s). It normally"
-            f" needs about 110, so a low number here is a loaded box rather"
-            f" than a stuck page -- the panel and the chips are still"
-            f" checked above, the hand-over between legs is not",
-        )
+    there = _became(page, lambda: walk_on.count() > 0, 60000)
+    page.unroute(re.compile(r"/api/encounter/[^/]+/(act|decide|aim|move)$"))
+    if not there:
+        check.that(False, "a finished leg offers exactly one way onward",
+                   f"none, and the server says {[now['status'] for now in last]}")
         return
 
     check.that(walk_on.count() == 1,
