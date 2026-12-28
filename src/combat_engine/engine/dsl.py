@@ -5034,6 +5034,19 @@ def _stands_in(world: World, actor: int, p: Power, window: str) -> bool:
     return window in windows or ("*" in windows and window != "ranged")
 
 
+def standing_in(world: World, actor: int, p: Power) -> bool:
+    """Is this row, right now, taking the place of an opportunity attack?
+
+    "Instead of making the usual melee basic attack, you can use" a power that charges
+    on its own card: it is made where you stand, at whoever provoked it. #2389.
+    """
+    window = world.provocation
+    known = world.get(actor, Powers)
+    return (window is not None and known is not None
+            and getattr(window, "actor", None) == actor
+            and p.ref in known.instead_of_basic("opportunity"))
+
+
 def basic_options(world: World, actor: int, window: str, own: str = "") -> list[str]:
     """What may be swung where the game *grants* a basic attack.
 
@@ -5129,7 +5142,7 @@ def basic_options(world: World, actor: int, window: str, own: str = "") -> list[
         # somebody in reach, it was offered only to a creature with a foe beside it. #2382.
         if p is None or not usable(
             world, actor, p, spent_ok=ref in known.instead_when_spent,
-            aimed=window == "charge",
+            aimed=window == "charge" or (p.is_charge and window == "opportunity"),
         )[0]:
             continue
         (free if p.usage is Usage.AT_WILL else costly).append(ref)
@@ -5351,7 +5364,7 @@ def candidates(
     # so the print says "area burst" while this creature is holding a
     # close burst, and `aimed` came out True for a row that needs no
     # origin at all. #894.
-    if p.is_charge:
+    if p.is_charge and not standing_in(world, actor, p):
         from .charge import chargeable
 
         return [c for c in chargeable(world, actor, pool) if targetable(world, c)]
@@ -5805,6 +5818,9 @@ def usable(
             return False, "already in this stance"
 
     powers = world.get(actor, Powers)
+    # "Even if you have used it": asked again by whoever answers the window, and by `use`.
+    spent_ok = spent_ok or (powers is not None and p.ref in powers.instead_when_spent
+                            and standing_in(world, actor, p))
     if powers is not None:
         # **`board` is the board's own power, which nobody knows.** A
         # terrain power belongs to a region rather than to a creature --
@@ -6198,7 +6214,7 @@ def _can_land(world: World, actor: int, p: Power, branch: int = 0, augment: int 
             candidates(world, actor, p, aim, branch, augment)
             for aim in aim_points(world, actor, p, augment)
         )
-    if p.is_charge:
+    if p.is_charge and not standing_in(world, actor, p):
         return bool(candidates(world, actor, p, None, branch, augment))
     if p.charges_of(augment):
         # A charge covers ground first, so the question is whether anybody
@@ -6689,7 +6705,7 @@ def _within_reach(
         for field in ("mover", "actor", "who", "target"):
             if getattr(trigger, field, None) == target:
                 return True
-    if p.is_charge:
+    if p.is_charge and not standing_in(world, actor, p):
         from .charge import chargeable
 
         return target in chargeable(world, actor, [target])
