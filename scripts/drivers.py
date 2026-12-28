@@ -107567,6 +107567,20 @@ def a_trade_asks_which_powers(out: Result) -> None:
              and set(shown) <= holds(sheet.character),
              f"f604 asks which more it shows ({shown})")
 
+    # No row of today's is both unfinished and on offer, so one is made so.
+    for cls, feat, kind, part in (("fighter", "f2446", "weaponmaster", 1),
+                                  ("assassin", "f3616", "executioner", 0)):
+        _, asked = made(cls, feat, last=True, kind=kind)
+        ref = asked[part].options[-1].ref
+        whole = REGISTRY[ref]
+        REGISTRY[ref] = chargen.replace(whole, defect="the page is garbled")
+        try:
+            _, again = made(cls, feat, last=True, kind=kind)
+        finally:
+            REGISTRY[ref] = whole
+        out.that(bool(again[part:]) and ref not in {o.ref for o in again[part].options},
+                 f"{feat}: a power that is not finished is not offered ({ref})")
+
     class_hand = Party.of(["fighter"], level=4, seed=3).sheets[0]
     said_out: list[str] = []
     novice = [f for f, row in REGISTRY.items()

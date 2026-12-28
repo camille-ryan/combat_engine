@@ -10,9 +10,9 @@ from __future__ import annotations
 from combat_engine.engine import (
     ENCOUNTER,
     NO_TARGET,
+    PERSONAL,
     ActionType,
     Cast,
-    CloseBurst,
     Keyword,
     power,
 )
@@ -24,10 +24,9 @@ from combat_engine.engine import (
     cls="warlord",
     usage=ENCOUNTER,
     action=ActionType.NONE,
-    reach=CloseBurst(10),
+    reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.MARTIAL],
-    out_of_combat=True,
 )
 def warlord_presence(c: Cast) -> None:
     """The heading of a six-way choice. The chosen option pays, not this."""

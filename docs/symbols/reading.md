@@ -203,7 +203,7 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - The effect label that compels whom a creature may attack. `#1390`.
 - `query.nearest_creature(world: 'World', of: 'int') -> 'list[int]'`
   - Which creatures count as nearest to that one, **either side**.
-- `query.nearest_enemy(world: 'World', of: 'int') -> 'list[int]'`
+- `query.nearest_enemy(world: 'World', of: 'int', *, seen: 'bool' = False) -> 'list[int]'`
   - Which enemies count as nearest to that creature.
 - `query.notices(world: 'World', watcher: 'int', zone: 'int') -> 'bool'`
   - Has this creature noticed that zone? Resolved once, on the first ask.
