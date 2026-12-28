@@ -71,9 +71,9 @@ from combat_engine.engine import (
 from combat_engine.engine.events import (
     AttackDeclared,
     AttackRolled,
-    ConditionApplied,
     DamageApplied,
     Dropped,
+    EffectApplied,
     Hit,
     Miss,
     MoveEnd,
@@ -149,14 +149,9 @@ def _nonminion(world: World, eid: int) -> bool:
 _SAVE_ENDS_ON_ME = "it is subjected to an effect that a save can end"
 
 
-def _save_ends_on_me(world: World, me: int, ev: ConditionApplied) -> bool:
-    """A save-ends effect landing on this creature.
-
-    `ConditionApplied` is the only event any effect emits as it is applied,
-    so a save-ends hold carrying no condition at all -- ongoing damage, a
-    bare named hold -- cannot be seen and does not offer the row.
-    """
-    return ev.target == me and ev.duration == When.SAVE_ENDS.value
+def _save_ends_on_me(world: World, me: int, ev: EffectApplied) -> bool:
+    """A save-ends effect landing on this creature, a bare burn included."""
+    return ev.target == me and ev.save_ends
 
 
 # --------------------------------------------------------------------------
@@ -361,12 +356,9 @@ def m238a2(c: Cast) -> None:
     keywords=[Keyword.ZONE, Keyword.AREA],
 )
 def m238a3(c: Cast) -> None:
-    """The penalty rides on every enemy and asks the zone whether that enemy is standing in
-    it as it attacks. The concealment is the zone's own, for whoever is inside.
-
-    "Moving the zone up to 5 squares" when sustained has no expression --
-    see the report.
-    """
+    """The penalty rides on every enemy and asks the zone whether that enemy is
+    standing in it as it attacks. The concealment is the zone's own, for whoever
+    is inside. Keeping it up moves it 5 squares."""
     zone = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR)
 
     def in_the_fog(ctx: dict[str, Any]) -> bool:
@@ -375,6 +367,8 @@ def m238a3(c: Cast) -> None:
     for foe in c.enemies():
         c.penalty("attack", 2, on=foe, until=When.ENCOUNTER, when=in_the_fog)
     c.conceal_in(zone, side="team")
+    held = next((e for e in c.world.effects.sustaining(c.me) if e.owner == zone), None)
+    c.on_sustain(held, lambda: c.move_zone(zone, 5))
 
 
 _ALLY_SLIPPED = "an ally uses m238a5"
@@ -514,13 +508,11 @@ def m276a1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger=_SAVE_ENDS_ON_ME,
-    on=Trigger(ConditionApplied, when=_save_ends_on_me, text=_SAVE_ENDS_ON_ME),
+    on=Trigger(EffectApplied, when=_save_ends_on_me, text=_SAVE_ENDS_ON_ME),
 )
 def m276a2(c: Cast) -> None:
-    """`c.save` rolls against one save-ends effect and takes the first it
-    finds, which is the triggering one in every case but a creature already
-    carrying another -- and the engine offers no way to name which."""
-    c.save()
+    """Against the effect that set this off, which may not be the only one on it."""
+    c.save(on=c.me, against=c.trigger.label)
 
 
 # --------------------------------------------------------------------------
@@ -614,10 +606,11 @@ def m278a3(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger=_SAVE_ENDS_ON_ME,
-    on=Trigger(ConditionApplied, when=_save_ends_on_me, text=_SAVE_ENDS_ON_ME),
+    on=Trigger(EffectApplied, when=_save_ends_on_me, text=_SAVE_ENDS_ON_ME),
 )
 def m278a4(c: Cast) -> None:
-    c.save()
+    """Against the effect that set this off, which may not be the only one on it."""
+    c.save(on=c.me, against=c.trigger.label)
 
 
 # --------------------------------------------------------------------------

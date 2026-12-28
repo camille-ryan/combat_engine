@@ -4714,7 +4714,8 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
             encounter.spend(actor, ActionType.MOVE)
             hit = arrived and blow(world, actor, action.ref, list(action.targets), spend=True)
         budget = world.get(actor, Budget)
-        if budget is not None:
+        # "The charge does not end its turn": m3091a3.
+        if budget is not None and _mods(world, actor, "charge_on", {}) <= 0:
             budget.standard = budget.move = budget.minor = 0
         return hit
 

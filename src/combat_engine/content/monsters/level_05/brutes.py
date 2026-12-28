@@ -75,6 +75,7 @@ from combat_engine.engine.events import (
     DamageApplied,
     DamageRolled,
     Dropped,
+    EffectApplied,
     ForcedMove,
     Hit,
     LeaveSquare,
@@ -98,6 +99,7 @@ from combat_engine.engine.query import (
     hidden_from,
     is_,
     moving_as,
+    on_the_ground,
     squares,
 )
 from combat_engine.engine.triggers import (
@@ -1699,8 +1701,9 @@ def m274a2(c: Cast) -> None:
 _M274_GRIPPED = "the m274 is subject to an effect that a save can end"
 
 
-def _save_ends_on_me(world: World, me: int, ev: ConditionApplied) -> bool:
-    return ev.target == me and ev.duration == When.SAVE_ENDS.value
+def _save_ends_on_me(world: World, me: int, ev: EffectApplied) -> bool:
+    """A save-ends effect landing on this creature, a bare burn included."""
+    return ev.target == me and ev.save_ends
 
 
 @power(
@@ -1711,17 +1714,11 @@ def _save_ends_on_me(world: World, me: int, ev: ConditionApplied) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M274_GRIPPED,
-    on=Trigger(ConditionApplied, when=_save_ends_on_me, text=_M274_GRIPPED),
+    on=Trigger(EffectApplied, when=_save_ends_on_me, text=_M274_GRIPPED),
 )
 def m274a3(c: Cast) -> None:
-    """`ConditionApplied` names its subject `target`, so `targets_me` is the
-    predicate and `about_me` would be silently false.
-
-    It is also the narrower half of the printed line: a save-ends effect that
-    carries only ongoing damage announces no condition and so cannot be
-    answered. See the report.
-    """
-    c.save()
+    """Against the effect that set this off, which may not be the only one on it."""
+    c.save(on=c.me, against=c.trigger.label)
 
 
 # -- m2928 ------------------------------------------------------------------
@@ -2155,7 +2152,7 @@ def _somebody_ran(world: World, me: int, ev: OpportunityWindow) -> bool:
     a shift, a teleport and every kind of shove are all in `_SAFE` and open
     none. Nothing else on the board says all four of those things at once.
     """
-    return ev.actor == me and ev.why == "moved away"
+    return ev.actor == me and ev.why == "moved away" and on_the_ground(world, me)
 
 
 @power(
@@ -2175,10 +2172,6 @@ def m729a2(c: Cast) -> None:
     the creature being offered the chance -- so the target is read off the
     trigger rather than left to the dispatcher, which aims at `ev.actor` and
     would have pointed this at the m729 itself.
-
-    The printed "while the m729 is not flying" is not declared: flying is a
-    movement mode rather than a state, and nothing can ask whether a creature
-    is in the air right now. See the report.
     """
     who = getattr(c.trigger, "provoker", None)
     if who is None:

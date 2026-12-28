@@ -69,6 +69,7 @@ from combat_engine.engine.events import (
     DamageApplied,
     DamageRolled,
     Dropped,
+    EffectApplied,
     Healed,
     Hit,
     Miss,
@@ -453,14 +454,9 @@ def m277a1(c: Cast) -> None:
 _M277_SAVEABLE = "the m277 suffers an effect that a save can end"
 
 
-def _save_ends_on_me(world: World, me: int, ev: ConditionApplied) -> bool:
-    """A save-ends effect landing on this creature.
-
-    `ConditionApplied` is the only announcement an effect makes, so this
-    catches the ones carrying a condition and misses a bare ongoing-damage
-    effect, which announces nothing at all. See the report.
-    """
-    return ev.target == me and ev.duration == When.SAVE_ENDS.value
+def _save_ends_on_me(world: World, me: int, ev: EffectApplied) -> bool:
+    """A save-ends effect landing on this creature, a bare burn included."""
+    return ev.target == me and ev.save_ends
 
 
 @power(
@@ -471,10 +467,11 @@ def _save_ends_on_me(world: World, me: int, ev: ConditionApplied) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M277_SAVEABLE,
-    on=Trigger(ConditionApplied, when=_save_ends_on_me, text=_M277_SAVEABLE),
+    on=Trigger(EffectApplied, when=_save_ends_on_me, text=_M277_SAVEABLE),
 )
 def m277a2(c: Cast) -> None:
-    c.save(on=c.me)
+    """Against the effect that set this off, which may not be the only one on it."""
+    c.save(on=c.me, against=c.trigger.label)
 
 
 @power(

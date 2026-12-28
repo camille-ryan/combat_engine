@@ -1327,30 +1327,7 @@ def m3022a6(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3055a0(c: Cast) -> None:
-    """Squeezing costs it two of the three things it normally costs.
-
-    `Condition.SQUEEZING` is half speed, -5 to attack and combat advantage
-    to everybody. The first two are numbers and are cancelled by numbers of
-    the same size, gated on the condition so nothing has to remember to put
-    them back: the speed is halved *after* modifiers, so a bonus equal to
-    the base speed is what a halving undoes.
-
-    The third is not written. Granting combat advantage is read off the
-    condition table by `query.grants_ca` and there is no modifier hook on
-    it, so an exemption from it cannot be said at all.
-    """
-    me = c.me
-
-    def squeezing(_ctx: dict[str, Any]) -> bool:
-        return c.is_(Condition.SQUEEZING, on=me)
-
-    c.bonus("attack", 5, until=When.ENCOUNTER, on=me, kind="untyped", when=squeezing)
-    moves = c.world.get(me, Movement)
-    if moves is not None:
-        c.bonus(
-            "speed", moves.speed, until=When.ENCOUNTER, on=me,
-            kind="untyped", when=squeezing,
-        )
+    c.waive(Condition.SQUEEZING, "attack", "halve_speed", "grants_ca", on=c.me)
 
 
 @power(

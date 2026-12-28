@@ -120,6 +120,7 @@ from combat_engine.engine.events import (
     AttackRolled,
     Bloodied,
     DamageRolled,
+    Fell,
     Hit,
     Moved,
     MoveEnd,
@@ -965,14 +966,9 @@ def m3009a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m3009a3(c: Cast) -> None:
-    """Deliberately inert: the engine has no run action. Nothing grants
-    combat advantage for having run, so there is nothing for the exemption
-    to refuse -- and `c.no_advantage` is blanket and cannot name a reason.
-    See the report."""
-    c.note("m3009a3: running does not leave it easier to hit")
+    c.penalty("run_exposed", 1, on=c.me, until=When.ENCOUNTER)
 
 
 @power(
@@ -1165,15 +1161,9 @@ def m3091a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3091a3(c: Cast) -> None:
-    """An extra die on anything it lands at a run.
-
-    Read off the `Hit`, which carries `charge` the way it carries
-    `opportunity`. The second printed clause -- that the charge does not end
-    its turn -- has nowhere to go: `actions.perform` empties the budget
-    after the attack resolves and emits nothing afterwards, so there is no
-    moment a row could hand the turn back in.
-    """
+    """An extra die on anything it lands at a run, and its turn goes on after."""
     _charge_rider(c, "1d8")
+    c.bonus("charge_on", 1, on=c.me, until=When.ENCOUNTER)
 
 
 # --------------------------------------------------------------------------
@@ -2187,17 +2177,16 @@ def m674a1(c: Cast) -> None:
 @power(
     "m674a2",
     level=6,
-    usage=ENCOUNTER,
+    usage=AT_WILL,
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
+    trigger="it falls",
+    on=Trigger(Fell, when=about_me, text="it falls"),
 )
 def m674a2(c: Cast) -> None:
-    """Deliberately inert: nothing on this board falls. The grid is flat,
-    there is no height to come off and no falling damage to be dealt, so
-    the printed twenty feet has no number to come out of. See the report."""
-    c.note("m674a2: it falls twenty feet further than it is hurt for")
+    """20 feet is 4 squares."""
+    c.cushion(squares=4)
 
 
 @power(

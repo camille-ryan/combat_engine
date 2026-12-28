@@ -32017,8 +32017,9 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             return 0
         return drop(self.world, who, squares_, by=self.me, safe=safe)
 
-    def cushion(self, amount: int = 0) -> bool:
-        """Soften the fall being answered. With no number, all of it.
+    def cushion(self, amount: int = 0, *, squares: int = 0) -> bool:
+        """Soften the fall being answered. With no number, all of it. `squares=` is
+        "reduce the distance it falls by 20 feet": fewer dice, and it still lands prone.
 
         "The target takes no damage from the fall, and consequently does not
         fall prone" is one sentence and both halves are this. A number is
@@ -32029,7 +32030,10 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         ev = self.trigger
         if not isinstance(ev, Fell):
             return False
-        if amount > 0:
+        if squares > 0:
+            amount = squares
+            ev.squares = max(0, ev.squares - squares)
+        elif amount > 0:
             ev.soften += amount
         else:
             ev.soften += 10 * max(1, ev.squares)

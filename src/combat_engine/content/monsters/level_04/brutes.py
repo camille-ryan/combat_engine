@@ -702,21 +702,18 @@ def m4800a1(c: Cast) -> None:
     damage=Damage("1d12", 2),
 )
 def m4800a2(c: Cast) -> None:
-    """One at a time, so whoever was being held is let go first -- the
-    printed line makes that a rule rather than a courtesy.
-
-    Not written: the Sustain Minor line, which keeps the grab and crushes
-    what it holds. An effect can be sustained -- the clock refreshes -- but
-    nothing runs when it is, so "Sustain Minor: *do this*" has nowhere to
-    go. See the report.
-    """
+    """One at a time, so whoever was being held is let go first. The grab ends
+    unless a minor action keeps it, and keeping it crushes."""
     for held in _holding(c):
         for eff in list(c.world.effects.of(held)):
             if (Relation.GRABBED_BY, c.me, held) in eff.relations:
                 c.world.effects.end(eff, "it took hold of something else")
-    if c.strike():
-        c.hit()
-        c.grab()
+    if not c.strike():
+        return
+    c.hit()
+    victim = c.target
+    grip = c.grab(until=When.SUSTAIN, sustain=MINOR)
+    c.on_sustain(grip, lambda: c.damage("1d6", 3, on=victim, detail=c.ref))
 
 
 @power(

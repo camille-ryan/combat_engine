@@ -83,7 +83,6 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     alive,
     bloodied,
-    creatures,
     distance_between,
     enemies,
     flanked_by,
@@ -329,35 +328,16 @@ def m105a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m105a4(c: Cast) -> None:
-    """An aura 1, with the opening held per occupant.
+    """An aura 1, with the opening held per enemy inside it. "All other creatures"
+    is everybody but the m105 itself, and only their melee attacks."""
 
-    "All other creatures" is wider than any argument `c.grants_advantage`
-    takes -- it offers the caster, one named ally, or the caster's side --
-    so the relation is laid by hand, once per beneficiary, on the one hold
-    that ends when the enemy walks out of reach. The m105 itself is left
-    out, which is what "other" means here.
+    def a_melee_swing(ctx: dict[str, Any]) -> bool:
+        row = get(str(ctx.get("power") or ""))
+        return (ctx.get("attacker") != c.me and row is not None
+                and row.reach.kind == "melee")
 
-    The printed qualifier "when making melee attacks" has nowhere to go:
-    `GRANTS_CA_TO` is a fact about two creatures and `has_combat_advantage`
-    is not told what is being swung. See the report.
-    """
-    me = c.me
-
-    def hold(who: int) -> Effect | None:
-        others = [
-            e for e in creatures(c.world) if e not in (me, who) and alive(c.world, e)
-        ]
-        if not others:
-            return None
-        return c.world.effects.apply(
-            who,
-            me,
-            When.ENCOUNTER,
-            label=f"{c.ref} opening",
-            relations=[(Relation.GRANTS_CA_TO, who, b) for b in others],
-        )
-
-    _aura(c, 1, lambda who: who in c.enemies(), hold)
+    _aura(c, 1, lambda who: who in c.enemies(), lambda who: c.grants_advantage(
+        on=who, to="all", until=When.ENCOUNTER, when=a_melee_swing))
 
 
 # -- m252 -------------------------------------------------------------------

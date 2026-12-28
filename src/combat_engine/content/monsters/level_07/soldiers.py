@@ -1728,19 +1728,14 @@ def m717a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m717a1(c: Cast) -> None:
-    """Only the shove half of the swarm trait.
-
-    `c.immovable` refuses every kind of forced movement and the printed line
+    """`c.immovable` refuses every kind of forced movement and the printed line
     refuses two of them, so the refusal is written against `ForcedMove`
     itself, which carries the row doing the shoving and can therefore tell a
     sword from a burst.
-
-    Not written: sharing a square with another creature, an enemy entering
-    that square and finding it difficult, and squeezing through gaps. All
-    three are facts about occupancy that the grid decides, and no `Cast`
-    method reaches them. See the report.
     """
     me = c.me
+    c.shares_space(difficult=True)
+    c.squeeze_through(on=me, until=When.ENCOUNTER)
 
     def refuse(ev: ForcedMove) -> None:
         if ev.target != me:

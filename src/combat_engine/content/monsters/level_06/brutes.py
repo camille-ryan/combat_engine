@@ -75,7 +75,6 @@ from combat_engine.engine.events import (
     ConditionApplied,
     DamageApplied,
     Dropped,
-    Healed,
     Hit,
     Miss,
     MoveEnd,
@@ -2145,45 +2144,17 @@ def m719a3(c: Cast) -> None:
     action=MINOR,
     once_per_round=True,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature granting combat advantage to it",
+        grants_ca=True,
+    ),
     attack=Attack(vs=FORT, printed=9),
     damage=Damage("3d6", 4),
-    requires=_has_an_opening,
-    requires_text="the target must be granting combat advantage to the m719",
 )
 def m719a4(c: Cast) -> None:
-    """The printed target is a creature that is already giving itself away,
-    which no `Target` can say -- so `requires` carries the half about the
-    board and the body aims at whoever within reach actually qualifies. A row
-    that may only be used against one kind of creature is not a choice of
-    target, it is a restriction on one.
-
-    "Regains half the normal hit points from healing" has no seam to hang on:
-    `resolve.heal` puts the hit points on and *then* announces `Healed`, and
-    `Healed` is a notification rather than a `Decision`, so nothing can reduce
-    the number on the way in. What is left is to take the surplus back as the
-    healing lands, which produces the printed total and is the only place a
-    rule about somebody else's healing can reach. See the report.
-    """
-    victim = c.target
-    if victim is None or not has_combat_advantage(c.world, c.me, victim):
-        victim = next(
-            (
-                f
-                for f in sorted(c.within(1, side="enemy"))
-                if has_combat_advantage(c.world, c.me, f)
-            ),
-            None,
-        )
-    if victim is None or not c.strike(on=victim):
+    if not c.strike():
         return
-    c.hit(on=victim)
+    c.hit()
+    c.half_healing(on=c.target, until=When.EONT)
 
-    def stanch(ev: Healed) -> None:
-        if ev.target != victim or ev.amount <= 0 or not alive(c.world, victim):
-            return
-        health = c.world.get(victim, Health)
-        if health is not None:
-            health.hp = max(1, health.hp - (ev.amount - ev.amount // 2))
 
-    c.watch(Healed, stanch, until=When.EONT, on=victim, label=f"{c.ref} stanched")
