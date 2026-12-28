@@ -25,7 +25,8 @@ it and anybody walks through, slowly if it is `rough`. #2308.
 
 `{"trap": "the arrow slits"}` is where a trap of the scene's stands, once for each square;
 with `"wall": true` it is built into one, and nobody walks there. `{"sets_off": "the arrow
-slits"}` is floor that looks like any other and wakes all of them. With `"whole": true`
+slits"}` is floor that looks like any other and wakes all of them, and `{"sets_off":
+"bars"}` brings down the scene's `bars`, which are up until a hero steps there. With `"whole": true`
 its squares that touch are one trap, which strikes whoever is on any of them, once; and
 with `"slow": "ice"` they are hard going too. #2480.
 
@@ -282,6 +283,14 @@ class Plan:
         rest = [sq for sq in near if sq not in mine]
         return [(own[name] or rest).pop(0) for name in called if own[name] or rest]
 
+    def clear(self, world: World) -> None:
+        """Whoever is where the bars come down gets out from under them, unhurt."""
+        for eid in sorted({eid for sq in self.gate for eid in world.grid.bodies(sq)}):
+            to = next((sq for sq in self._open([world.need(eid, Position).square])
+                       if _fits(world, eid, sq)), None)
+            if to is not None:
+                place(world, eid, to)
+
     def beside_party(self, world: World, many: int) -> list[Square]:
         by, shut = self.at(PARTY), self.shut | self.ways
         ring = [sq for sq in spread(set(by), 6) if self.inside(sq)]
@@ -427,7 +436,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                       "if they are hard going, or it 'sets_off' one")
             elif "slow" in said and not label(str(said["slow"])):
                 wrong(f"{letter!r}: {said['slow']!r} is no sort of rough ground we know")
-            elif where_of not in many_traps:
+            elif where_of not in many_traps and said != {"sets_off": BARS}:
                 wrong(f"{letter!r} is of {where_of!r}, and no trap here is called that")
             else:
                 (set_up if "trap" in said else plates).append((letter, where_of))
@@ -493,6 +502,8 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
         if not (found := len(plan.trap_bodies(name))) or found % many:
             wrong(f"{many} of the trap {name!r} are here, and it has {found} "
                   f"{'places' if plan.whole else 'squares'}")
+    if plan.of_trap(BARS, plates=True) and not plan.gate:
+        wrong("something sets off the bars, and there are none")
     if len(_touching(plan.gate)) > 1:
         wrong("the bars are one gate, so their squares touch")
     if not plan.at(PARTY):

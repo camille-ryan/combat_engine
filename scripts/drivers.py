@@ -176312,6 +176312,117 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
              f"let through: {[k for k, b in bad.items() if not refused(b)]}")
 
 
+def a_gate_that_falls_on_the_pages_map(out: Result) -> None:
+    """The scene's `bars` are up until a hero steps on the stone that drops them. #2434."""
+    import copy
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Barrier, Position
+    from combat_engine.engine.movement import _clear, place
+    from combat_engine.engine.movement import step as walk
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["############",
+            "#pp..T..G.E#",
+            "#pp..T..G..#",
+            "#pp..T..G..#",
+            "#p...T.LG..#",
+            "############"]
+    KEY = {"E": "zz foe", "G": {"is": "bars"}, "T": {"sets_off": "bars"},
+           "L": {"is": "open", "what": "winch"}}
+    BARS = {"what": "an iron gate", "holds": "party", "says": "A gate drops.",
+            "broken": "It gives."}
+    WINCH = {"what": "the winch", "action": "minor", "position": "L", "opens": "Up it goes."}
+
+    def raw(**more: Any) -> dict:
+        return {"id": "probeD", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": [{"count": 1, "name": "zz foe", "role": "brute", "level": 6}],
+            "obstacles": [WINCH], "bars": BARS, "map": {"rows": ROWS, "key": KEY}, **more}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    saw: dict[str, Any] = {}
+    was = Encounter.start
+
+    def begun(self: Any, *a: Any, **k: Any) -> Any:
+        w = self.world
+
+        def gates() -> list[Any]:
+            return [e for e, _ in w.each(Barrier)]
+        if "first" in saw:
+            return was(self, *a, **k)
+        heroes = sorted(e for e, s in w.each(Side) if s.team is Team.PC)
+        foe = min(e for e, s in w.each(Side) if s.team is Team.ENEMY)
+        home = {e: w.need(e, Position).square for e in (*heroes[:3], foe)}
+        one, two, under = heroes[:3]
+        saw["first"] = gates(), _clear(w, one, {(8, 2)})
+        place(w, foe, (6, 3))
+        walk(w, foe, (5, 3))
+        saw["foe"] = gates()
+        place(w, foe, home[foe])
+        place(w, under, (8, 1))
+        place(w, one, (4, 1))
+        walk(w, one, (4, 2))
+        saw["near"] = gates()
+        walk(w, one, (5, 2))
+        saw["stands"] = [w.need(e, Position).squares for e in gates()]
+        saw["held"] = _clear(w, one, {(8, 2)}) or _clear(w, one, {(8, 1)})
+        saw["under"] = w.need(under, Position).square
+        place(w, two, (4, 3))
+        walk(w, two, (5, 3))
+        saw["again"] = len(gates())
+        for e, sq in home.items():
+            place(w, e, sq)
+        return was(self, *a, **k)
+
+    book = mod.parse(raw(), Path("<driver>"))
+    campaign = run.begin(book, seed=2)
+    campaign.control = ["ai"] * 5
+    with patch.object(Encounter, "start", begun):
+        step = run.step(campaign, book, record=False)
+    out.that(saw["first"] == ([], True), "the gate is up as the fight starts, and one walks "
+             "under it", str(saw["first"]))
+    out.that(saw["foe"] == saw["near"] == [], "a step beside the stone does nothing, and those "
+             "who live there know where not to tread", str(saw))
+    out.that(saw["stands"] == [frozenset((8, y) for y in range(1, 5))] and not saw["held"],
+             "a hero steps on the stone and it is down before their next step", str(saw))
+    out.that(saw["under"] in {(7, 1), (9, 1), (7, 2), (9, 2)},
+             "whoever is under it gets out", str(saw["under"]))
+    said = [ln.shown for ln in step.lines]
+    out.that(saw["again"] == 1 and said.count("A gate drops.") == 1,
+             "it falls once, and is told as it falls", f"{saw['again']} {said}")
+    out.that("Up it goes." in said and step.outcome in ("won", "lost"),
+             "the winch lifts it, and the fight has an end", f"{step.outcome} {said}")
+    book = mod.parse(raw(map={"rows": [r.replace("T", ".") for r in ROWS], "key": {
+        k: v for k, v in KEY.items() if k != "T"}}), Path("<driver>"))
+    campaign = run.begin(book, seed=2)
+    campaign.control = ["ai"] * 5
+    there: list[int] = []
+
+    def shut(self: Any, *a: Any, **k: Any) -> Any:
+        there.append(len(list(self.world.each(Barrier))))
+        return was(self, *a, **k)
+    with patch.object(Encounter, "start", shut):
+        run.step(campaign, book, record=False)
+    out.that(there[:1] == [1], "with no such stone it is down from the start", str(there))
+    bare = {k: v for k, v in raw()["scenes"][0].items() if k not in ("bars", "obstacles")}
+    none = raw()
+    none["scenes"] = [{**bare, "map": {"rows": [r.replace("G", ".").replace("L", ".")
+                                                for r in ROWS],
+                                       "key": {k: KEY[k] for k in "ET"}}}]
+    out.that("sets off the bars" in refused(none), "a stone needs a gate to drop",
+             refused(none))
+
+
 def a_curtain_on_the_pages_map(out: Result) -> None:
     """Squares anybody walks through and nobody sees past. #2308.
 
@@ -217735,6 +217846,10 @@ DRIVERS = {
         a_foe_is_as_big_as_its_page_and_an_ally_has_a_letter,
         "a foe is as big as its page says, and an ally may have a letter on the map "
         "(#2481, #2482)",
+    ),
+    "gate_that_falls": (
+        a_gate_that_falls_on_the_pages_map,
+        "a gate on a map can hang until a hero steps on the stone that drops it (#2434)",
     ),
     "curtain_on_a_map": (
         a_curtain_on_the_pages_map,
