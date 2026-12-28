@@ -85,6 +85,8 @@ from .objective import KINDS as OBJECTIVES
 from .objective import POSITIONS, THING_KINDS, Objective
 from .objective import ROUNDS as OBJECTIVE_ROUNDS
 from .objective import SHARE as OBJECTIVE_SHARE
+from .plan import Floor
+from .plan import read as read_plan
 from .quake import Quake
 from .quake import read as read_quake
 from .rite import Rite
@@ -2353,6 +2355,8 @@ class Module:
     unquiet: tuple[Unquiet, ...] = ()
     #: The town this book is, and not a road. `town.py`.
     town: Town | None = None
+    #: Where the rooms are on the book's own map, a floor at a time. `plan.py`.
+    plan: tuple[Floor, ...] = ()
     #: What has to be reached in time. `deadline.py`.
     deadlines: tuple[Deadline, ...] = ()
 
@@ -4823,6 +4827,7 @@ def parse(raw: dict, path: Path) -> Module:
         d for i, r in enumerate(raw.get("deadlines", ()) or ())
         if (d := read_deadline(r, f"deadline {i + 1}", scenes, problems)))
     town = read_town(raw.get("town"), scenes, problems)
+    plan = read_plan(raw.get("plan"), scenes, problems)
     broken = [e.scene for t in unquiet for e in t.events if e.scene]
     for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after)),
                   *(a.before for t in unquiet for e in t.events if e.sells
@@ -5052,7 +5057,7 @@ def parse(raw: dict, path: Path) -> Module:
         cast=cast_list,
         quests=quests,
         timeline=timeline,
-        unquiet=unquiet, deadlines=deadlines, town=town,
+        unquiet=unquiet, deadlines=deadlines, town=town, plan=plan,
     )
 
 
