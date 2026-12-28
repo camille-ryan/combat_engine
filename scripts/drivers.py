@@ -171026,6 +171026,79 @@ def a_round_is_priced_the_same_with_hopeless_attacks_skipped(out: Result) -> Non
              f"{asked[0]} against {full}")
 
 
+def a_summon_brings_whom_its_card_names(out: Result) -> None:
+    """Three rows brought a full copy of their own monster, or a stronger helper.
+    #2529, #2531, #2533."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health, Ident, Stats
+    from combat_engine.engine.query import alive, distance_between
+    from combat_engine.engine.types import Ability, Team
+
+    def room(ref: str) -> tuple[World, int, int, Encounter]:
+        world = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(1))
+        hero = chargen.spawn(world, chargen.Character("fighter", 9, [], race="r7"), (4, 6))
+        maker = loader.spawn(world, ref, (12, 6), team=Team.ENEMY)
+        fight = Encounter(world)
+        fight.start()
+        while world.turn != maker:
+            fight.end_turn()
+            fight.advance()
+        return world, hero, maker, fight
+
+    def came(world: World, *old: int) -> list[int]:
+        return [e for e, _ in world.each(Health) if e not in old and alive(world, e)]
+
+    seen = set()
+    for pick in range(9):
+        world, hero, maker, fight = room("m3440")
+        world.decider = lambda _w, _k, opts, _p="", n=pick: opts[n % len(opts)]
+        dsl.use(world, maker, "m3440a3")
+        new = came(world, hero, maker)
+        if len(new) == 1 and distance_between(world, maker, new[0]) == 1 and (
+                fight.order.index(new[0]) == fight.order.index(maker) + 1):
+            seen.add(world.need(new[0], Ident).ref)
+    levels = [n for (n,) in game().execute(
+        f"SELECT level FROM monster WHERE ref IN ({','.join('?' * len(seen))})", sorted(seen))]
+    out.that(len(seen) == 9 and max(levels) == 4 and "m3440" not in seen,
+             "m3440a3: one of nine lesser ones, beside it and right after it", f"{seen} {levels}")
+
+    world, hero, maker, fight = room("m6543")
+    dsl.use(world, maker, "m6543a4")
+    [tree] = came(world, hero, maker)
+    row = must(dsl.get("m6543a4"), "m6543a4")
+    out.that(not dsl.usable(world, tree, row)[0] and world.need(tree, Stats).scores[
+        Ability.INT] == 1, "**m6543a4: a tree cannot animate trees**, and has Intelligence 1")
+    can = []
+    for _ in range(4):
+        fight.end_turn()
+        fight.advance()
+        if world.turn == tree:
+            can.append(world.need(tree, Budget).standard)
+    out.that(can[:2] == [0, 1], "it acts from its maker's next turn on", f"{can}")
+    Cast(world=world, me=hero, ref="drv").flat(999, on=maker)
+    out.that(not came(world, hero), "**and stands still again once its maker falls**",
+             f"{came(world, hero)}")
+
+    world, hero, maker, fight = room("m4760")
+    dsl.use(world, maker, "m4760a4")
+    new = came(world, hero, maker)
+    at = fight.order.index(maker)
+    out.that([world.need(e, Ident).ref for e in new] == ["m1568"] * 4
+             and set(fight.order[at + 1:at + 5]) == set(new),
+             "**m4760a4: four of the helpers its card names, acting right after it**",
+             f"{[world.need(e, Ident).ref for e in new]}")
+    kin = loader.spawn(world, "m5867", (12, 9), team=Team.ENEMY)
+    loader.spawn(world, "m145", (12, 4), team=Team.ENEMY)
+    row = must(dsl.get("m4760a1"), "m4760a1")
+    out.that(sorted(dsl.candidates(world, maker, row)) == sorted([*new, kin]),
+             "m4760a1: it orders those about, and their bigger kin, and nobody else",
+             f"{dsl.candidates(world, maker, row)}")
+
+
 def a_trigger_asks_only_what_its_event_can_say(out: Result) -> None:
     """A row hung on one event and asking for a field that only another has.
 
@@ -223842,6 +223915,10 @@ DRIVERS = {
     "hopeless_attacks_are_skipped": (
         a_round_is_priced_the_same_with_hopeless_attacks_skipped,
         "an attack that could not be the best is skipped, and the price is the same (#2047)",
+    ),
+    "summons_by_the_card": (
+        a_summon_brings_whom_its_card_names,
+        "a summon brings the creature its card names, and with the card's limits",
     ),
     "trigger_asks_its_event": (
         a_trigger_asks_only_what_its_event_can_say,

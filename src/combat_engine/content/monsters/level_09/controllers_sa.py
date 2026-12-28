@@ -155,7 +155,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.components import Health, Powers, Stats
+from combat_engine.engine.components import Budget, Health, Powers, Stats
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackDeclared,
@@ -179,7 +179,7 @@ from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import adjacent, allies, creatures, distance_between, enemies, team
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me
-from combat_engine.engine.types import Light
+from combat_engine.engine.types import Ability, Light
 from combat_engine.engine.zones import Zone
 
 # --------------------------------------------------------------------------
@@ -4726,11 +4726,33 @@ def m6543a4(c: Cast) -> None:
     """Animates a living tree with its own statistics -- summoned as
     another copy of itself, the same reading the board's own fixture
     note uses for "a copy of the caster." Capped at two standing
-    servants via the master/servant relation."""
+    servants via the master/servant relation. No living tree has to stand
+    there: no board has any. #2531."""
     if len(c.servants()) >= 2:
         return
     spot = _free_squares_near(c, 10, 1)
     if not spot:
         return
-    tree = c.summon("m6543", at=spot[0])
+    me = c.me
+    tree = c.summon("m6543", at=spot[0], after=me)
+    if not tree:
+        return
     c.bind(on=tree)
+    c.forbid(c.ref, on=tree, until=When.ENCOUNTER)
+    if (mind := c.world.get(tree, Stats)) is not None:
+        mind.scores[Ability.INT] = 1
+    # It acts right after its maker, and not before the maker's next turn.
+    made_in = c.world.round
+
+    def rooted(ev: TurnStart) -> None:
+        budget = c.world.get(tree, Budget)
+        if ev.actor == tree and budget is not None and c.world.round == made_in:
+            budget.standard = budget.move = budget.minor = 0
+
+    def fell(ev: Dropped) -> None:
+        if ev.actor == me and c.world.get(tree, Health) is not None:
+            c.note(f"{c.ref}: its tree stands still again")
+            c.world.despawn(tree)
+
+    c.watch(TurnStart, rooted, until=When.ENCOUNTER, on=tree, label=f"{c.ref} rooted")
+    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=f"{c.ref} ends")
