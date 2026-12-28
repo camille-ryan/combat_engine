@@ -3150,6 +3150,10 @@ class ActionPointSpent(Event):
     actor: int
     cost: ActionType
     free: bool = False
+    #: Which creature pays for each row that answers this point, when the card
+    #: says "from only one of them" and two creatures have the row. #2450.
+    answered_by: dict[str, Any] = field(
+        default_factory=dict, repr=False, kw_only=True)
 
 
 @dataclass

@@ -107485,6 +107485,114 @@ def feats_ask(out: Result) -> None:
         out.that(first == again, f"{feat}: the same answers make the same hero")
 
 
+def one_action_point_pays_once(out: Result) -> None:
+    """A chosen option pays for itself, and the heading over it does not pay too. #2450.
+
+    A warlord's heading paid what two of its six options pay, so an ally got both.
+    """
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Mods, Powers
+    from combat_engine.engine.events import ActionPointSpent
+    from combat_engine.engine.types import ActionType
+
+    def fielded(*who: tuple[str, str, int]) -> tuple[World, list[int]]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        them = [
+            chargen.spawn(world, chargen.Character(cls=cls, level=8, race="r1", build=build),
+                          (x, 5)) for cls, build, x in who]
+        Encounter(world).start()
+        return world, them
+
+    def point(*who: tuple[str, str, int], pick: int = 0) -> tuple[int, int, int, World, list[int]]:
+        """What the last one gets for a point: to hit, hit points back, and times asked."""
+        world, them = fielded(*who)
+        ally = them[-1]
+        asked: list[list[Any]] = []
+
+        def decide(actor: int, kind: str, options: list[Any], prompt: str = "") -> Any:
+            asked.append(options)
+            return options[pick] if actor == ally else options[0]
+
+        world.decider = decide
+        hp = world.need(ally, Health)
+        hp.hp = 5
+        before = world.need(ally, Mods).total("attack", {})
+        world.bus.emit(ActionPointSpent(actor=ally, cost=ActionType.STANDARD))
+        return (world.need(ally, Mods).total("attack", {}) - before, hp.hp - 5, len(asked),
+                world, them)
+
+    friend = ("cleric", "", 7)
+    aimed, healed, _, world, them = point(("warlord", "tactical", 6), friend)
+    aim = Cast(world=world, me=them[0], ref="cf:warlord-marshal-f4s5").int_mod // 2
+    out.that(aim > 0 and (aimed, healed) == (aim, 0),
+             f"the aiming presence gives half of Intelligence, once ({aimed} and {aim})")
+    aimed, healed, _, world, them = point(("warlord", "inspiring", 6), friend)
+    heal = 4 + Cast(world=world, me=them[0], ref="cf:warlord-marshal-f4s2").cha_mod
+    out.that((aimed, healed) == (0, heal),
+             f"the inspiring one heals half the level and Charisma, once ({healed} and {heal})")
+
+    one = point(("warlord", "tactical", 6), friend)[0]
+    for pick in (0, 1):
+        two = point(("warlord", "tactical", 6), ("warlord", "tactical", 8), friend, pick=pick)
+        out.that(two[0] == one and two[2] == 1,
+                 f"two warlords with one presence: the ally picks, and one pays ({two[:3]})")
+    both = point(("warlord", "tactical", 6), ("warlord", "inspiring", 8), friend)
+    out.that(both[0] == one and both[1] == heal and both[2] == 0,
+             f"two different ones both pay, and nobody is asked ({both[:3]})")
+
+    def listens(world: World, ref: str) -> set[str]:
+        """What a row waits for, by the ref its watch was written with."""
+        def words(fn: Any, deep: int = 0) -> set[str]:
+            got: set[str] = set()
+            for cell in getattr(fn, "__closure__", None) or ():
+                held = cell.cell_contents
+                if isinstance(held, str):
+                    got.add(held)
+                elif isinstance(held, Cast):
+                    got.add(held.ref)
+                elif callable(held) and deep < 4:
+                    got |= words(held, deep + 1)
+            return got
+        return {sub.etype.__name__ for sub in world.bus._subs if ref in words(sub.fn)}
+
+    # The heading and its option wait for one thing, and the card has each say its own part.
+    RIGHTLY: dict[tuple[str, str], str] = {}
+    pairs: set[tuple[str, str]] = set()
+    waiting: set[str] = set()
+    twice: list[str] = []
+    for cls, builds in chargen.BUILDS.items():
+        for chassis in chargen.declared_chassis(cls) or ("",):
+            for build in builds:
+                world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+                me = chargen.spawn(world, chargen.Character(
+                    cls=cls, level=8, race="r1", build=build.name, chassis=chassis), (6, 5))
+                Encounter(world).start()
+                have = world.need(me, Powers).all
+                laid = [(m.label, (str(m.what), m.value, m.kind))
+                        for m in world.need(me, Mods).items]
+                for up in have:
+                    for down in have:
+                        if not re.fullmatch(re.escape(up) + r"s\d+", down):
+                            continue
+                        if (up, down) in pairs:
+                            continue
+                        pairs.add((up, down))
+                        same = ({w for at, w in laid if at == up}
+                                & {w for at, w in laid if at == down})
+                        waits = listens(world, up) & listens(world, down)
+                        waiting |= listens(world, down)
+                        if (same or waits) and (up, down) not in RIGHTLY:
+                            twice.append(f"{down}: {sorted(map(str, same))} {sorted(waits)}")
+    out.that(len(pairs) >= 100 and len(waiting) >= 5,
+             f"{len(pairs)} headings and options are read, and what they wait for is seen",
+             str(sorted(waiting)))
+    out.that(not twice, "no heading does what its chosen option does", "; ".join(twice))
+
+
 def a_reroll_shows_both_dice(out: Result) -> None:
     """A reroll says what the second die showed, as well as the one that counts. #2451.
 
@@ -208241,6 +208349,10 @@ DRIVERS = {
     "feats_ask": (
         feats_ask,
         "a feat that says choose asks its taker once, and pays on that alone (#2443)",
+    ),
+    "pays_once": (
+        one_action_point_pays_once,
+        "a chosen option pays, and the heading over it does not pay as well (#2450)",
     ),
     "both_dice": (
         a_reroll_shows_both_dice,
