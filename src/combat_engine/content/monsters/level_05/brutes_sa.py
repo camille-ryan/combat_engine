@@ -109,6 +109,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.charge import despite
 from combat_engine.engine.events import (
     AttackDeclared,
     Bloodied,
@@ -1957,7 +1958,9 @@ def m5662a2(c: Cast) -> None:
     on=Trigger(Dropped, about_me, "it drops"),
 )
 def m5662a3(c: Cast) -> None:
-    _recharge_and_fire(c, "m5662a1")
+    # It is down as it charges.
+    with despite(c.world, c.me, Condition.UNCONSCIOUS):
+        _recharge_and_fire(c, "m5662a1")
 
 
 # ==========================================================================
