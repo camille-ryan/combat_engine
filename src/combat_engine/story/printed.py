@@ -127,6 +127,49 @@ def lit(scene: dict[str, Any]) -> str:
     return next((w for w in (DARK, DIM) if w in scene.get("terrain", ())), BRIGHT)
 
 
+_ON = re.compile(r"\b(?:mounted (?:on|atop)|astride|rides?(?: on| atop)?|riding(?: on| atop)?)"
+                 r" (?:the|an?|his|her|its|their|one of the) ([^.,;:()]*)", re.I)
+#: What could be, or is over.
+_NOT_YET = re.compile(r"\b(?:if|unless|may|might|could|can|no longer|once|used to)\b", re.I)
+
+
+def riders(foes: list[dict[str, Any]], page: str) -> dict[str, str]:
+    """Who the page has on whose back as the fight begins, both by their foe's name. #2392."""
+    found: dict[str, str] = {}
+    for one in re.split(r"(?<=[.!?])\s+", " ".join(page.split())):
+        if not (hit := _ON.search(one)) or _NOT_YET.search(one[:hit.start()]):
+            continue
+        under = _words(" ".join(hit[1].split()[:4]))
+        down = {f["name"] for f in foes if _words(f["name"]) & under}
+        # The nearest one named before it: a heading may stand in front of the sentence.
+        up: set[str] = set()
+        for word in reversed(re.findall(r"[A-Za-z]{3,}", one[:hit.start()])):
+            if up := {f["name"] for f in foes if _words(f["name"]) & _words(word)} - down:
+                break
+        if len(up) == len(down) == 1:
+            found.setdefault(*up, *down)
+    return found
+
+
+def mount_up(foes: list[dict[str, Any]], page: str) -> list[str]:
+    """Puts those riders up, with a mount for each and the rest of them on foot."""
+    said = []
+    if any(f.get("rides") for f in foes):
+        return said
+    for who, beast in riders(foes, page).items():
+        here = [f for f in foes if not (f.get("arrives") or f.get("goes_after"))]
+        backs = sum(f.get("count", 1) for f in here if f["name"] == beast)
+        foe = next((f for f in here if f["name"] == who), None)
+        if foe is None or not backs:
+            continue
+        if (rest := foe.get("count", 1) - backs) > 0:
+            foes.insert(foes.index(foe) + 1, {**foe, "count": rest})
+            foe["count"] = backs
+        foe["rides"] = beast
+        said.append(f"{who} rides {beast}")
+    return said
+
+
 def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
               say: Callable[[str], None] = print) -> dict[str, Any]:
     """The same adventure with every foe the rank its own heading gives it, every fight
@@ -142,6 +185,11 @@ def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
             say(f"{scene['name']}: {how} by the page, not {lit(scene)}")
             scene["terrain"] = [w for w in scene.get("terrain", ()) if w not in (DARK, DIM)] + (
                 [] if how == BRIGHT else [how])
+        if scene["kind"] == "combat":
+            # How they fight is often overleaf. Both must be foes here, so it can't mislead.
+            over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
+            for line in mount_up(scene.get("foes") or [], f"{text}\n{over}"):
+                say(f"{scene['name']}: {line}")
         # Whoever provokes a fight isn't creeping up on it.
         if scene["kind"] == "combat" and not scene["id"].endswith("-if") and not any(
                 scene.get(k) for k in ("ambush", "sneak", "readiness")) and (

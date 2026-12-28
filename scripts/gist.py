@@ -187,6 +187,7 @@ def main() -> int:
                               if n in wanted else "",
                               say=lambda line: print("  " + line, flush=True))
     raw = scrub.scrub(raw, lambda line: print("  " + line, flush=True))
+    raw = unscan.scenes(raw, importer.MODULES)
     raw = titles.named(raw, lambda line: print("  " + line, flush=True))
     raw = townread.towned(
         raw, {n: intake.page_text(args.module, n, n) for n in wanted},

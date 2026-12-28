@@ -121,6 +121,7 @@ from . import danger as danger_mod
 from . import deadline as deadline_mod
 from . import doors as doors_mod
 from . import falls as falls_mod
+from . import floors as floors_mod
 from . import formation as formation_mod
 from . import grip as grip_mod
 from . import quake as quake_mod
@@ -133,7 +134,7 @@ from . import xp as xp_mod
 from .aid import Aiding
 from .battlemap import Plan
 from .beat import asks_to_rest
-from .cast_list import biggest, resolve
+from .cast_list import biggest, find_trap, resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
 from .challenge import attempt as challenge_attempt
 from .challenge import play as play_challenge
@@ -861,7 +862,8 @@ def _fight(
         # great hall were the same floor. #974.
         room=room,
         solid=pillars,
-        floor=plan.lay if plan else None,
+        floor=None if plan is None else floors_mod.lay(
+            plan, board_seed, module.party_level, dressed.traps) if plan.made else plan.lay,
     )
     world = fielded.world
     # **Anybody the floor stood up, said out loud.** Empty on an ordinary
@@ -960,18 +962,23 @@ def _fight(
             # Nobody starts where the bars are.
             [] if room.kind == "gated" else ways_through(room))]
     if plan:
+        # A rider with no letter has its place on its mount, and none until then.
+        for eid, f in zip(_enemy_eids(world), dressed.flavours, strict=False):
+            if f.rides and not plan.spots(f.name):
+                world.grid.lift(eid)
         over = plan.stand(world, [(eid, f.name, f.spot) for eid, f in zip(
-            _enemy_eids(world), dressed.flavours, strict=False)])
-        # A rider's place is on its mount.
-        over -= sum(bool(f.rides) and not plan.spots(f.name) for f in dressed.flavours)
+            _enemy_eids(world), dressed.flavours, strict=False)
+            if not f.rides or plan.spots(f.name)])
         step.notes.append(
-            f"{scene.id}: fought on the page's own map, {plan.width}x{plan.height}"
+            f"{scene.id}: fought on "
+            + ("a floor we made up" if plan.made else "the page's own map")
+            + f", {plan.width}x{plan.height}"
             + (f"; {over} have no square of their own on it" if over else ""))
     # Those of this place who haven't noticed yet come off again. #2297.
     waits = unaware_mod.split(world, [
         (eid, ref, flavour, world.need(eid, Position).square) for eid, ref, flavour in zip(
             _enemy_eids(world)[:own], dressed.refs, dressed.flavours, strict=False)],
-        unaware_mod.needed(scene)) if plan and scene.objective is None else {}
+        unaware_mod.needed(scene)) if plan and not plan.made and scene.objective is None else {}
     for eid in [_enemy_eids(world)[i] for i in waits]:
         world.despawn(eid)
     dressed.refs = [r for i, r in enumerate(dressed.refs) if i not in waits]
@@ -983,6 +990,10 @@ def _fight(
     pairs, afoot = mount_up(world, [*zip(
         _enemy_eids(world), dressed.flavours, strict=False)])
     step.notes += [f"{scene.id}: {said}" for said in afoot]
+    if plan:
+        plan.stand(world, [(eid, f.rides, "") for eid, f in zip(
+            _enemy_eids(world), dressed.flavours, strict=False)
+            if f.rides and eid not in pairs and not plan.spots(f.name)])
     if room.kind in WALLED:
         step.notes.append(
             f"{scene.id}: a wall crosses this room; where it stands is ours, "
@@ -1024,7 +1035,11 @@ def _fight(
         written.attach(world)
         step.transcript = str(written.path)
 
-    if dressed.armed:
+    if dressed.armed and plan and not plan.made:
+        floors_mod.arm_drawn(world, plan, [
+            (spec, ref) for spec in scene.traps
+            if (ref := find_trap(spec.name)) in dressed.armed], board_seed)
+    elif dressed.armed:
         lay_named(world, dressed.armed, board_seed, awake=frozenset(dressed.awake),
                   spares=frozenset(dressed.spares))
 
@@ -1082,7 +1097,7 @@ def _fight(
     if scene.dangers:
         for one in danger_mod.lay(world, scene.dangers, board_seed,
                                   danger_mod.ref_name(calls, world),
-                                  plan.at if plan else None):
+                                  plan.at if plan and not plan.made else None):
             step.dangers.append(world.need(one, Ident).ref.removeprefix("z:"))
             quench += [one] * any(d.quenched and d.name == step.dangers[-1]
                                   for d in scene.dangers)
@@ -1090,7 +1105,8 @@ def _fight(
             stands = step.dangers.count(danger.name)
             where = (f"Danger: {danger.name}, from under: {danger.follows}."
                      if danger.follows else
-                     f"Danger: {danger.name}, where the page has it." if plan else
+                     f"Danger: {danger.name}, where the page has it."
+                     if plan and not plan.made else
                      f"Danger: {danger.name} x{stands}. Where it is, is ours, "
                      "not the page's.")
             if stands and danger.hidden:
@@ -1671,7 +1687,10 @@ def _fight(
     step.enemies = dressed.refs[:own]
     step.traps = len(list(world.each(Trap)))
     # Off the board: one that found no free square is not there to be paid for.
-    if dressed.armed:
+    if dressed.armed and plan and not plan.made:
+        # One trap may be four crossbows, and it is paid for once.
+        step.armed = [*dressed.armed]
+    elif dressed.armed:
         step.armed = [world.need(e, Ident).ref for e, _ in world.each(Trap)]
     step.room = (world.grid.width, world.grid.height)
     if step.leaving is not None:

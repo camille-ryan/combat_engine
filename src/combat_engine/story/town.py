@@ -1,9 +1,9 @@
 """A town the party explores in whatever order it likes. #1795.
 
-Some books are a place and not a road: "the characters can visit the parts of the town
-in the order they want". Between two scenes the party picks a place, as it picks a door
-in a dungeon. On the way there it may be found by one of the fights the book gives no
-place. Once it has what it came for it can leave, and what it never saw it never saw.
+Some books are a place and not a road, and leave it to the players what to see first.
+Between two scenes the party picks a place, as it picks a door in a dungeon. On the way
+there it may be found by one of the fights the book gives no place. Once it has what it
+came for it can leave, and what it never saw it never saw.
 
 > *"Actually showing me the map and letting me choose where to go might be a good way to
 > break up the slog too."* -- Camille, 2026-12-27
