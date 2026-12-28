@@ -2110,7 +2110,7 @@ _M4248_LANDED = "it hits with a melee attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4248_LANDED,
-    on=Trigger(Hit, both(by_me, by_melee), _M4248_LANDED),
+    on=Trigger(Hit, both(by_me, by_melee), _M4248_LANDED, at_once=True),
 )
 def m4248a3(c: Cast) -> None:
     """`to="team"` rather than the default `"me"`: the card says the target
@@ -2527,7 +2527,7 @@ _M4690_LANDED = "it hits with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4690_LANDED,
-    on=Trigger(Hit, by_me, _M4690_LANDED),
+    on=Trigger(Hit, by_me, _M4690_LANDED, at_once=True),
 )
 def m4690a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

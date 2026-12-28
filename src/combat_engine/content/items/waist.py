@@ -2203,7 +2203,7 @@ def i1931x1(c: Cast) -> None:
 @power("i1292x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True))
 def i1292x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2220,7 +2220,7 @@ def i1292x1(c: Cast) -> None:
 @power("i1357x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True))
 def i1357x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2231,7 +2231,7 @@ def i1357x1(c: Cast) -> None:
 @power("i1735x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True))
 def i1735x1(c: Cast) -> None:
     if not c.ammunition():
         return

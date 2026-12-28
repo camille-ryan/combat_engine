@@ -2109,7 +2109,7 @@ def i1093p1(c: Cast) -> None:
     reach=Ranged(20),
     target=ONE_ALLY,
     trigger="an ally within your line of sight hits with an attack",
-    on=Trigger(Hit, _ally_hit_in_sight, "an ally hits with an attack"),
+    on=Trigger(Hit, _ally_hit_in_sight, "an ally hits with an attack", at_once=True),
 )
 def i1104p1(c: Cast) -> None:
     """The ally's die is read off the `AttackResult` riding on the event,
@@ -2196,7 +2196,7 @@ def i1303p1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     trigger="you hit a target that is granting combat advantage to you",
-    on=Trigger(Hit, _advantaged_hit_by_me, "you hit with combat advantage"),
+    on=Trigger(Hit, _advantaged_hit_by_me, "you hit with combat advantage", at_once=True),
 )
 def i1899p1(c: Cast) -> None:
     foe = _struck(c)
@@ -3295,7 +3295,7 @@ def i3553p2(c: Cast) -> None:
     target=SELF,
     trigger="you hit with an arcane implement attack and do not score a "
     "critical hit",
-    on=Trigger(Hit, _arcane_noncrit_by_me, "you hit with an arcane power"),
+    on=Trigger(Hit, _arcane_noncrit_by_me, "you hit with an arcane power", at_once=True),
 )
 def i3553p3(c: Cast) -> None:
     """`c.maximise` is the next damage rolled coming out maximum, which is

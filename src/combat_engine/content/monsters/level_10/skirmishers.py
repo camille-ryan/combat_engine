@@ -969,7 +969,7 @@ def _bit_with_a_claw(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.PSYCHIC],
     trigger=_M5002_BIT,
-    on=Trigger(Hit, when=_bit_with_a_claw, text=_M5002_BIT),
+    on=Trigger(Hit, when=_bit_with_a_claw, text=_M5002_BIT, at_once=True),
 )
 def m5002a4(c: Cast) -> None:
     """Extra damage on the triggering blow, which is a packet of its own
@@ -1252,7 +1252,7 @@ def _hit_with_a_copy_to_hand(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.PSYCHIC],
     trigger=_M82_STRUCK,
-    on=Trigger(Hit, when=_hit_with_a_copy_to_hand, text=_M82_STRUCK),
+    on=Trigger(Hit, when=_hit_with_a_copy_to_hand, text=_M82_STRUCK, at_once=True),
 
 )
 def m82a5(c: Cast) -> None:

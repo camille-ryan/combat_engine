@@ -2745,7 +2745,7 @@ _M4488_LANDED = "it hits with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4488_LANDED,
-    on=Trigger(Hit, by_me, _M4488_LANDED),
+    on=Trigger(Hit, by_me, _M4488_LANDED, at_once=True),
 )
 def m4488a3(c: Cast) -> None:
     """It pays in its own blood. "One target hit by the triggering attack" is

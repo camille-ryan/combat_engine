@@ -30,10 +30,11 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, partial
 from types import CodeType
 from typing import TYPE_CHECKING, Any
 
+from . import settle
 from .components import Powers, Side
 from .events import (
     AttackRolled,
@@ -137,6 +138,11 @@ class Trigger:
     #: the minor -- so the window was wrong and the branch's own body was
     #: unreachable.
     branch: int = 0
+    #: **It has to come before the rest of the hit.** An answer to something settled --
+    #: a hit, a drop -- waits until that hit is finished (`engine/settle.py`), which is
+    #: wrong for the few that change the hit itself: a miss rolled again, damage added to
+    #: this same blow, somebody kept standing. Read off the card. #2453.
+    at_once: bool = False
 
     @property
     def classes(self) -> tuple[type[Event], ...]:
@@ -431,7 +437,7 @@ class Triggers:
         # One guard at the door means no row needs to know. #1567.
         if getattr(ev, "silent", False):
             return
-        from combat_engine.engine.dsl import REGISTRY
+        from combat_engine.engine.dsl import REGISTRY, get
 
         if not _could_answer(REGISTRY.changed, type(ev), window):
             return
@@ -474,30 +480,58 @@ class Triggers:
                 and can_act(self.world, eid, ignoring=_shrugging(ev, eid))
             ):
                 continue
-            for ref, branch in self._answers(eid, ev, window):
-                self._ask(eid, ref, ev, branch, _wasted(
+            blow = settle.waits(self.world, ev, eid) if window is Window.AFTER else None
+            now: list[tuple[str, Trigger]] = []
+            for ref, t in self._triggered(eid, ev, window):
+                if blow is not None and not t.at_once:
+                    aimed = self._at(get(ref), eid, ev)
+                    blow.waiting.append(
+                        (ev, partial(self._later, eid, ref, t, ev, window, aimed)))
+                elif self._able(eid, ref, t, ev):
+                    now.append((ref, t))
+            for ref, t in now:
+                self._ask(eid, ref, ev, t.branch, _wasted(
                     self.world, eid, ref, ev, window))
                 if ev.cancelled:
                     return
 
-    def _answers(self, eid: int, ev: Event,
-                 window: Window) -> list[tuple[str, int]]:
-        """Which of this creature's rows this event triggers, in order.
+    def _later(self, eid: int, ref: str, t: Trigger, ev: Event, window: Window,
+               aimed: list[int] | None) -> None:
+        """An answer whose turn has come, the hit it waited for being over. #2453.
 
-        **`(ref, branch)` rather than a bare ref**, because a row may print
+        Whether it was set off was judged when it happened. Whether the creature can
+        still act and pay is judged now: the one before it may have stunned it. So is
+        whether the one it was `aimed` at is still there: a push for the foe you hit is
+        lost if the hit killed it, and does not go to the next foe along.
+        """
+        from .dsl import get
+
+        if ev.cancelled:
+            return
+        if aimed is not None and self._at(get(ref), eid, ev) is None:
+            return
+        known = self.world.get(eid, Powers)
+        if known is not None and ref in known.all and self._able(eid, ref, t, ev):
+            self._ask(eid, ref, ev, t.branch, _wasted(self.world, eid, ref, ev, window))
+
+    def _triggered(self, eid: int, ev: Event,
+                   window: Window) -> list[tuple[str, Trigger]]:
+        """Which of this creature's rows this event sets off, in order, and by which of
+        their triggers. Whether it can use them is `_able`.
+
+        **The trigger rather than a bare ref**, because a row may print
         a second way of being used whose action cost, requirement and body
         are its own -- see `Trigger.branch`. Every trigger declares branch
         0 unless it says otherwise, so this reads as before for all but
         the handful that do.
         """
-        from combat_engine.engine.dsl import _IN_FLIGHT, REGISTRY, get, usable
+        from combat_engine.engine.dsl import _IN_FLIGHT, REGISTRY, get
 
         known = self.world.get(eid, Powers)
         could = _could_answer(REGISTRY.changed, type(ev), window)
         if known is None or could.isdisjoint(known.all):
             return []
-        dying = getattr(ev, "actor", None) == eid and not alive(self.world, eid)
-        out: list[tuple[str, int]] = []
+        out: list[tuple[str, Trigger]] = []
         for ref in known.all:
             if ref not in could:
                 continue
@@ -532,29 +566,35 @@ class Triggers:
             # Any of them. A row naming several printed triggers answers
             # whichever one actually happened -- and the first that matches
             # decides the branch, which is the order they are declared in.
-            t = answered[0]
             if (eid, ref) in _IN_FLIGHT:
                 continue
-            if t.branch and not p.can_branch(self.world, eid, t.branch):
-                continue
-            if not dying and not self.encounter.can_spend(
-                eid, p.action_of(t.branch), ignoring=_shrugging(ev, eid)
-            ):
-                continue
-            # **`ignoring=` here too, and leaving it off was the bug.**
-            # `_shrugging` was threaded into `can_spend` two lines up and
-            # into nothing else, so a row printed *"immediate interrupt:
-            # when you are stunned"* passed the budget gate it was written
-            # for and was then refused by `usable` with "cannot act" --
-            # which is the same condition, read a second time without the
-            # waiver. `usable` has taken `ignoring` all along.
-            ok, _why = usable(
-                self.world, eid, p, dying=dying,
-                ignoring=_shrugging(ev, eid),
-            )
-            if ok:
-                out.append((ref, t.branch))
+            out.append((ref, answered[0]))
         return out
+
+    def _able(self, eid: int, ref: str, t: Trigger, ev: Event) -> bool:
+        """Can this creature use the row it was set off to use, as things stand?"""
+        from combat_engine.engine.dsl import get, usable
+
+        p = get(ref)
+        if p is None or (t.branch and not p.can_branch(self.world, eid, t.branch)):
+            return False
+        dying = getattr(ev, "actor", None) == eid and not alive(self.world, eid)
+        if not dying and not self.encounter.can_spend(
+            eid, p.action_of(t.branch), ignoring=_shrugging(ev, eid)
+        ):
+            return False
+        # **`ignoring=` here too, and leaving it off was the bug.**
+        # `_shrugging` was threaded into `can_spend` two lines up and
+        # into nothing else, so a row printed *"immediate interrupt:
+        # when you are stunned"* passed the budget gate it was written
+        # for and was then refused by `usable` with "cannot act" --
+        # which is the same condition, read a second time without the
+        # waiver. `usable` has taken `ignoring` all along.
+        ok, _why = usable(
+            self.world, eid, p, dying=dying,
+            ignoring=_shrugging(ev, eid),
+        )
+        return ok
 
     def _ask(self, eid: int, ref: str, ev: Event, branch: int = 0,
              wasted: bool = False) -> None:

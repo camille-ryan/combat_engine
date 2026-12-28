@@ -1391,7 +1391,7 @@ def m4305a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it hits with a charge attack",
-    on=Trigger(Hit, both(by_me, by_charge), "it hits with a charge attack"),
+    on=Trigger(Hit, both(by_me, by_charge), "it hits with a charge attack", at_once=True),
 )
 def m4305a4(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

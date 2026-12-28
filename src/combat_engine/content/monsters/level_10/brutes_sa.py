@@ -3430,7 +3430,7 @@ _M6284_DAMAGES = "its attack damages an enemy"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6284_DAMAGES,
-    on=Trigger(DamageApplied, by_me, _M6284_DAMAGES),
+    on=Trigger(DamageApplied, by_me, _M6284_DAMAGES, at_once=True),
 )
 def m6284a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

@@ -889,7 +889,7 @@ def i859x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC],
     trigger="you hit with an arcane power with the psychic keyword",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PSYCHIC)), "you hit with psychic"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PSYCHIC)), "you hit with psychic", at_once=True),
 )
 def i859p1(c: Cast) -> None:
     foe = _struck(c)
@@ -913,7 +913,7 @@ def i859p1(c: Cast) -> None:
         DamageApplied,
         lambda w, me, ev: ev.source == me
         and getattr(ev, "detail", "") == "cf:warlock-f4",
-        "you deal your curse damage",
+        "you deal your curse damage", at_once=True,
     ),
 )
 def i1852p1(c: Cast) -> None:
@@ -986,7 +986,7 @@ def i1956p1(c: Cast) -> None:
     on=Trigger(
         Hit,
         lambda w, me, ev: ev.attacker == me and _hit_defence(ev) is WILL,
-        "you hit a creature's Will defence",
+        "you hit a creature's Will defence", at_once=True,
     ),
 )
 def i1968p1(c: Cast) -> None:
@@ -1273,7 +1273,7 @@ def i1884x1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     trigger="you hit an enemy with an arcane radiant power using this staff",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.RADIANT)), "you hit with radiant"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.RADIANT)), "you hit with radiant", at_once=True),
 )
 def i1884p1(c: Cast) -> None:
     foe = _struck(c)
@@ -2049,7 +2049,7 @@ def i2907p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     trigger="you hit an enemy with a primal implement power using this totem",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with primal"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with primal", at_once=True),
 )
 def i3087p1(c: Cast) -> None:
     """The extra dice land; changing the attack's own damage type after the

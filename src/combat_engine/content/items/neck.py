@@ -982,7 +982,7 @@ def i1523x1(c: Cast) -> None:
 @power("i1759p1", level=4, cls=ITEM, usage=DAILY, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you miss with an attack or fail a check or a saving throw",
-       on=(Trigger(Miss, by_me, "you miss with an attack"),
+       on=(Trigger(Miss, by_me, "you miss with an attack", at_once=True),
            Trigger(SkillCheck, _my_check, "you make a skill check"),
            Trigger(SavingThrow, _i_failed, "you fail a saving throw")))
 def i1759p1(c: Cast) -> None:

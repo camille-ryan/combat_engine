@@ -2828,7 +2828,8 @@ _M6393_HIT = "it hits with an attack"
     target=NO_TARGET,
     keywords=[Keyword.FORCE],
     trigger=_M6393_HIT,
-    on=Trigger(Hit, lambda w, me, ev: getattr(ev, "attacker", None) == me, _M6393_HIT),
+    on=Trigger(Hit, lambda w, me, ev: getattr(ev, "attacker", None) == me, _M6393_HIT,
+        at_once=True),
 )
 def m6393a2(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

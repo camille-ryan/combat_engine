@@ -1981,7 +1981,7 @@ _M4487_HIT = "it hits with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4487_HIT,
-    on=Trigger(Hit, by_me, _M4487_HIT),
+    on=Trigger(Hit, by_me, _M4487_HIT, at_once=True),
 )
 def m4487a1(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

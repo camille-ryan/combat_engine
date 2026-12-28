@@ -1707,7 +1707,7 @@ def f2846(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="an attack p1450 made you roll again hits",
        on=Trigger(Hit, after_reroll_by("p1450"),
-                  "the attack you rerolled hit"),
+                  "the attack you rerolled hit", at_once=True),
        )
 def f2849(c: Cast) -> None:
     """Two of the three clauses are written and the cover one is not.
@@ -2845,7 +2845,7 @@ def f2784(c: Cast) -> None:
            and (p := get(ev.power)) is not None
            and p.usage is Usage.DAILY
            and Keyword.ARCANE in p.keywords,
-           "you hit with an arcane daily",
+           "you hit with an arcane daily", at_once=True,
        ))
 def f2838(c: Cast) -> None:
     """"One creature you hit" -- a `Hit` is announced per target, so a

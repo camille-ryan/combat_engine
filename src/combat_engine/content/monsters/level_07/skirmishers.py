@@ -1670,7 +1670,7 @@ def _with_either_weapon(world: World, me: int, ev: Hit) -> bool:
     target=SELF,
     keywords=[Keyword.PSYCHIC],
     trigger=_M5009_LANDED,
-    on=Trigger(Hit, when=_with_either_weapon, text=_M5009_LANDED),
+    on=Trigger(Hit, when=_with_either_weapon, text=_M5009_LANDED, at_once=True),
 )
 def m5009a5(c: Cast) -> None:
     """The printed trigger names two weapons, which are the two rows that are

@@ -1405,7 +1405,7 @@ def p16058(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.ELEMENTAL],
     trigger="you make an attack roll and miss",
-    on=Trigger(Miss, by_me, "you miss with an attack"),
+    on=Trigger(Miss, by_me, "you miss with an attack", at_once=True),
 )
 def p16059(c: Cast) -> None:
     """"Use either result" is `keep="best"`. The price half plays now.

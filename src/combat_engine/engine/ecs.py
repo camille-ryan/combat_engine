@@ -162,6 +162,9 @@ class World:
         #:
         #: Read through the attack context, never directly from a row.
         self.provocation: Any = None
+        #: The powers being carried out right now, innermost last, each with the answers
+        #: that wait for its attack to be settled: `engine/settle.py`. #2453.
+        self.blows: list[Any] = []
         #: Whether the party is between fights, having just rested --
         #: `"short"`, `"extended"` or `""`.
         #:

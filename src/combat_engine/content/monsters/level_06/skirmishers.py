@@ -2119,7 +2119,7 @@ def _with_either_blade(world: World, me: int, ev: Hit) -> bool:
     target=SELF,
     keywords=[Keyword.PSYCHIC],
     trigger=_M5008_LANDED,
-    on=Trigger(Hit, when=_with_either_blade, text=_M5008_LANDED),
+    on=Trigger(Hit, when=_with_either_blade, text=_M5008_LANDED, at_once=True),
 )
 def m5008a4(c: Cast) -> None:
     """The extra dice go to whoever the triggering attack hit, and are dealt

@@ -1071,7 +1071,7 @@ def m2074a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2074_LANDED,
-    on=Trigger(Hit, when=by_me, text=_M2074_LANDED),
+    on=Trigger(Hit, when=by_me, text=_M2074_LANDED, at_once=True),
 )
 def m2074a3(c: Cast) -> None:
     """One extra die on a blow that has already landed.

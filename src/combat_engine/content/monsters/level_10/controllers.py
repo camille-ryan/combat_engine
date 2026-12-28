@@ -585,7 +585,7 @@ def _my_implement_hit(world: World, me: int, ev: Any) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4774_IMPLEMENT_HIT,
-    on=Trigger(Hit, when=_my_implement_hit, text=_M4774_IMPLEMENT_HIT),
+    on=Trigger(Hit, when=_my_implement_hit, text=_M4774_IMPLEMENT_HIT, at_once=True),
 )
 def m4774a4(c: Cast) -> None:
     """The ref of the row that swung comes off the `Hit` being answered. A

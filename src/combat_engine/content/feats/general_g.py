@@ -586,7 +586,7 @@ def f1060(c: Cast) -> None:
 @power("f1122", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit with p1831",
-       on=Trigger(Hit, _hit_with("p1831"), "you hit with that racial power"))
+       on=Trigger(Hit, _hit_with("p1831"), "you hit with that racial power", at_once=True))
 def f1122(c: Cast) -> None:
     """Twice the enhancement of the magic implement in hand. Whether it
     is one *your arcane class* may use needs nothing here: `chargen`

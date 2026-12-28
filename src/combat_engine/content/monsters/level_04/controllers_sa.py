@@ -1100,7 +1100,7 @@ def _my_implement_hit(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M3540_IMPLEMENT_HIT,
-    on=Trigger(Hit, _my_implement_hit, _M3540_IMPLEMENT_HIT),
+    on=Trigger(Hit, _my_implement_hit, _M3540_IMPLEMENT_HIT, at_once=True),
 )
 def m3540a3(c: Cast) -> None:
     """The extra damage goes where the triggering blow landed, which is what

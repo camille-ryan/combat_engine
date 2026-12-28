@@ -18,6 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from . import settle as settle_
 from .ammunition import hurl, nock, spend_load
 from .components import (
     Conjuration,
@@ -721,6 +722,7 @@ def attack(
 ) -> AttackResult:
     """Roll one attack. `bonus` is everything the attacker brings to it;
     everything the *situation* brings is added here."""
+    settle_.rolls(world, attacker, target)
     result = AttackResult()
     result.finisher = finisher
     # The weapon of record, stamped once at the top so every rider that
@@ -1328,6 +1330,7 @@ def attack(
             world.bus.emit(landed, confirm)
             if not landed.cancelled and result.hit == was:
                 break
+            settle_.undone(world, landed)
             landed = announce()
         else:
             world.bus.emit(landed)

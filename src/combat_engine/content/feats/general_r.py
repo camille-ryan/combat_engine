@@ -2318,7 +2318,7 @@ def _melee_at_will(ref: str) -> bool:
     on=Trigger(
         Hit,
         lambda w, me, ev: ev.attacker == me and _melee_at_will(getattr(ev, "power", "")),
-        "you hit with a melee at-will attack power",
+        "you hit with a melee at-will attack power", at_once=True,
     ),
 )
 def p13853(c: Cast) -> None:
@@ -3558,7 +3558,7 @@ def f3680(c: Cast) -> None:
 @power("f3682", level=1, cls="", usage=AT_WILL, action=NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you bloody an enemy with an attack",
-       on=Trigger(DamageApplied, _i_bloodied_them, "you bloody an enemy"))
+       on=Trigger(DamageApplied, _i_bloodied_them, "you bloody an enemy", at_once=True))
 def f3682(c: Cast) -> None:
     """Declared on the blow rather than on `Bloodied`, which carries
     `actor` and no source and so cannot say whose attack did it. The

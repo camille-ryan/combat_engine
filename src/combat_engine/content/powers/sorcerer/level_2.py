@@ -96,7 +96,7 @@ def _elemental_hit_me(world: World, me: int, ev: Event) -> bool:
     target=SELF,
     keywords=ARCANE,
     trigger=_I_MISSED,
-    on=Trigger(Miss, when=_my_sorcerer_attack, text=_I_MISSED),
+    on=Trigger(Miss, when=_my_sorcerer_attack, text=_I_MISSED, at_once=True),
 )
 def p11831(c: Cast) -> None:
     """`Miss` carries the live `AttackResult` and is emitted before the body

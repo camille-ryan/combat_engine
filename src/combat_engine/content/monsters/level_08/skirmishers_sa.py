@@ -1205,7 +1205,7 @@ _M2077_HITS = "it hits an enemy with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2077_HITS,
-    on=Trigger(Hit, by_me, _M2077_HITS),
+    on=Trigger(Hit, by_me, _M2077_HITS, at_once=True),
 )
 def m2077a4(c: Cast) -> None:
     """The card names a different ref as the actor; it is plainly this
@@ -1348,7 +1348,7 @@ def m3183a2(c: Cast) -> None:
     attack=Attack(vs=REF, printed=13),
     damage=Damage("1d6", 5),
     trigger="m3183's mount is hit by a melee attack",
-    on=Trigger(Hit, _rider_mount_hit, "m3183's mount is hit by a melee attack"),
+    on=Trigger(Hit, _rider_mount_hit, "m3183's mount is hit by a melee attack", at_once=True),
 )
 def m3183a3(c: Cast) -> None:
     attacker = c.trigger.attacker

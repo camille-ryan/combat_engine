@@ -454,7 +454,7 @@ def _missed_arcane(world, me: int, ev: Any) -> bool:  # noqa: ANN001
 @power("f741b", level=1, cls="", usage=ENCOUNTER, action=FREE,
        reach=PERSONAL, target=NO_TARGET, keywords=ARCANE,
        trigger="you miss with an arcane encounter attack power",
-       on=Trigger(Miss, _missed_arcane, "you miss with an arcane power"))
+       on=Trigger(Miss, _missed_arcane, "you miss with an arcane power", at_once=True))
 def f741b(c: Cast) -> None:
     """Reroll a missed arcane encounter attack, active familiar only.
 

@@ -197,7 +197,7 @@ def f2184(c: Cast) -> None:
 @power("f2185", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit with p5036",
-       on=Trigger(Hit, _hit_with("p5036"), "you hit with that power"))
+       on=Trigger(Hit, _hit_with("p5036"), "you hit with that power", at_once=True))
 def f2185(c: Cast) -> None:
     """"Instead of slowing" has to wait for the slow.
 

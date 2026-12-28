@@ -20,6 +20,7 @@ from enum import Enum
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
+from . import settle
 from ._weapon_reach import BY_WEAPON, GIVES
 from .cast import Cast
 from .components import Build, Gear, Mods, Position, Powers, Stats
@@ -6852,6 +6853,13 @@ def running_below(cast: Any) -> Any:
     return _RUNNING[-1] if _RUNNING else None
 
 
+def many_at_once(p: Power, branch: int = 0, augment: int = 0) -> bool:
+    """Is this one attack on several creatures: a burst, a blast, "N creatures"?"""
+    aim = p.target
+    return bool((aim is not None and (aim.everyone or aim.count > 1))
+                or p.reach_of(branch, augment).kind in AREA_OR_CLOSE)
+
+
 def use(
     world: World,
     actor: int,
@@ -7355,6 +7363,20 @@ def use(
                          and (p.target.everyone or p.target.count > 1))
     if deferred_here:
         cast.deferring = True
+
+    def pay_up() -> None:
+        # Cleared first, so the `c.damage` inside each thunk applies instead of
+        # queueing itself again. A body that raised must not leave the queue standing
+        # on the next use of the same row, so the `finally` asks as well.
+        if deferred_here:
+            cast.deferring = False
+            owed, cast._deferred = list(cast._deferred), []
+            for pay in owed:
+                pay()
+
+    # A row that finds its own targets in its body was aimed at nobody.
+    one = settle.begin(world, actor, chosen if p.target.count else (),
+                       many_at_once(p, branch, augment))
     try:
         if not chosen:
             p.body_of(branch)(cast)
@@ -7425,22 +7447,19 @@ def use(
                 made = [cast.result]
             rolls.extend(made)
             landed = landed or any(r.hit for r in made)
+        pay_up()
+        # Whoever waited for the hit to be over answers now, before the use is. #2453.
+        settle.play(one)
     finally:
         # **Paid before `_RUNNING` is popped and before `PowerResolved`.**
         # A queued blow is still this use's damage, so everything reading
         # `dsl.running()` -- credit, the laying ref, a rider asking which
         # power dealt it -- has to see the same answer it would have seen
         # had the blow been immediate.
-        #
-        # Cleared first, so the `c.damage` inside each thunk applies
-        # instead of queueing itself again. In its own `try` because a
-        # body that raised must not leave the queue standing on the next
-        # use of the same row.
-        if deferred_here:
-            cast.deferring = False
-            owed, cast._deferred = list(cast._deferred), []
-            for pay in owed:
-                pay()
+        try:
+            pay_up()
+        finally:
+            settle.end(world, one)
         _RUNNING.pop()
         if fresh:
             _IN_FLIGHT.discard((actor, ref))

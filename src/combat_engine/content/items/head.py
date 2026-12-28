@@ -928,7 +928,7 @@ def i481p1(c: Cast) -> None:
                and row.usage in (Usage.ENCOUNTER, Usage.DAILY)
                and bool({Keyword.CHARM, Keyword.ILLUSION} & set(row.keywords))
            ),
-           "you miss with a charm or illusion power"))
+           "you miss with a charm or illusion power", at_once=True))
 def i481p2(c: Cast) -> None:
     c.reroll_attack(keep="best")
 

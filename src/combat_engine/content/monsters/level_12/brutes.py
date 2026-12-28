@@ -1526,7 +1526,7 @@ def m5004a4(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.PSYCHIC],
     trigger=_M5004_BIT,
-    on=Trigger(Hit, when=_its_own_blow, text=_M5004_BIT),
+    on=Trigger(Hit, when=_its_own_blow, text=_M5004_BIT, at_once=True),
 )
 def m5004a5(c: Cast) -> None:
     """The extra dice ride on the blow being answered, so they are dealt to

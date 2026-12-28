@@ -3136,7 +3136,7 @@ _M6548_DEALS = "the m6548's attack deals damage"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6548_DEALS,
-    on=Trigger(DamageApplied, lambda w, me, ev: ev.source == me, _M6548_DEALS),
+    on=Trigger(DamageApplied, lambda w, me, ev: ev.source == me, _M6548_DEALS, at_once=True),
 )
 def m6548a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

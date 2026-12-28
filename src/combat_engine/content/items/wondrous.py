@@ -1061,7 +1061,7 @@ def i1509p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you miss with an attack",
-    on=Trigger(Miss, by_me, "you miss with an attack"),
+    on=Trigger(Miss, by_me, "you miss with an attack", at_once=True),
 )
 def i1509p2(c: Cast) -> None:
     """"Roll 1d6 and add the result to the triggering attack roll."
@@ -1272,7 +1272,7 @@ def i3557x1(c: Cast) -> None:
                 by_keyword(Keyword.THUNDER),
             ),
         ),
-        "you miss with a charm, psychic or thunder implement power",
+        "you miss with a charm, psychic or thunder implement power", at_once=True,
     ),
 )
 def i3557p1(c: Cast) -> None:
@@ -1662,7 +1662,7 @@ def i2361p1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.VARIES],
     trigger="you score a critical hit on your turn",
-    on=Trigger(Hit, _my_crit_on_my_turn, "you score a critical hit"),
+    on=Trigger(Hit, _my_crit_on_my_turn, "you score a critical hit", at_once=True),
 )
 def i2550p1(c: Cast) -> None:
     """Written. "In addition to its normal damage types" was the one thing
@@ -3184,7 +3184,7 @@ def _ally_of_r3_r16_near(world: World, me: int, ev: Any) -> bool:
     trigger="you miss with the bow while an ally of r3 or r16 is within 10 squares",
     on=Trigger(
         Miss, both(by_me, _ally_of_r3_r16_near),
-        "you miss with an ally of either race near",
+        "you miss with an ally of either race near", at_once=True,
     ),
 )
 def i780p1(c: Cast) -> None:

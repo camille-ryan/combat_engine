@@ -454,7 +454,7 @@ def _proned_me(world: Any, me: int, ev: Any) -> bool:
        on=(
            Trigger(ForcedMove, targets_me, "you are pushed, pulled or slid"),
            Trigger(ConditionApplied, _proned_me, "you are knocked prone",
-                   window=Window.AFTER),
+                   window=Window.AFTER, at_once=True),
        ))
 def f3482(c: Cast) -> None:
     """Two printed triggers, and only one of them is refusable.
@@ -1203,7 +1203,7 @@ def f3511(c: Cast) -> None:
 @power("f3512", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with p5093",
-       on=Trigger(Hit, _hit_with("p5093"), "you hit with p5093"))
+       on=Trigger(Hit, _hit_with("p5093"), "you hit with p5093", at_once=True))
 def f3512(c: Cast) -> None:
     """"Instead of causing damage" is a hold on the blow and `Hit` is
     announced before the damage is rolled, so the hold is a one-shot

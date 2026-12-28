@@ -1224,7 +1224,7 @@ def p16658(c: Cast) -> None:
     trigger="a creature within 10 squares regains hit points or is damaged",
     on=(
         Trigger(Healed, _subject_within(10), "a creature nearby is healed"),
-        Trigger(DamageApplied, _subject_within(10), "a creature nearby is damaged"),
+        Trigger(DamageApplied, _subject_within(10), "a creature nearby is damaged", at_once=True),
     ),
 )
 def p15844(c: Cast) -> None:
@@ -1472,7 +1472,7 @@ def p16379(c: Cast) -> None:
     target=SELF,
     trigger="you miss with an attack or fail a saving throw",
     on=(
-        Trigger(Miss, by_me, "you miss with an attack"),
+        Trigger(Miss, by_me, "you miss with an attack", at_once=True),
         Trigger(SavingThrow, _failed_save, "you fail a saving throw"),
     ),
 )

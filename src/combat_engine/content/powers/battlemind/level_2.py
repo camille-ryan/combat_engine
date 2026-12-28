@@ -134,7 +134,8 @@ def p13033(c: Cast) -> None:
     target=SELF,
     keywords=PSIONIC,
     trigger="a close or an area attack hits you",
-    on=Trigger(Hit, both(hits_me, _close_or_area), "a close or an area attack hits you"),
+    on=Trigger(Hit, both(hits_me, _close_or_area), "a close or an area attack hits you",
+        at_once=True),
 )
 def p13034(c: Cast) -> None:
     """**Both halves of the old note were wrong, in different ways.**
