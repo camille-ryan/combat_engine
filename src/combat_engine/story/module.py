@@ -95,6 +95,8 @@ from .sway import Sway
 from .sway import read as read_sway
 from .thrown import Thrown
 from .thrown import read as read_thrown
+from .town import Town
+from .town import read as read_town
 from .unquiet import Unquiet
 from .unquiet import read as read_unquiet
 
@@ -2345,6 +2347,8 @@ class Module:
     timeline: tuple[Timed, ...] = ()
     #: What may break a rest, and where. `unquiet.py`.
     unquiet: tuple[Unquiet, ...] = ()
+    #: The town this book is, and not a road. `town.py`.
+    town: Town | None = None
     #: What has to be reached in time. `deadline.py`.
     deadlines: tuple[Deadline, ...] = ()
 
@@ -2372,8 +2376,15 @@ class Module:
         """
         if chose and chose in scene.exits:
             return chose
-        open_ = doors_mod.ways(self.scenes, scene, been, hidden)
+        open_ = self.ways(scene, been, hidden)
         return open_[0].to if open_ else ""
+
+    def ways(self, scene: Scene, been: Sequence[str],
+             hidden: Set[tuple[str, str]] = frozenset()) -> tuple[doors_mod.Door, ...]:
+        """Every way on from here, the book's own first."""
+        if self.town and self.town.open([*been, scene.id]):
+            return self.town.ways(self.scenes, scene, been)
+        return doors_mod.ways(self.scenes, scene, been, hidden)
 
 
 def _as_objective(raw: Any, where: str,
@@ -4998,6 +5009,8 @@ def parse(raw: dict, path: Path) -> Module:
                 "most this module should ask for"
             )
 
+    town = read_town(raw.get("town"), scenes, problems)
+
     level = raw.get("party_level", 1)
     if not isinstance(level, int) or not 1 <= level <= 30:
         problems.append(f"party_level must be 1-30, got {level!r}")
@@ -5014,7 +5027,7 @@ def parse(raw: dict, path: Path) -> Module:
         cast=cast_list,
         quests=quests,
         timeline=timeline,
-        unquiet=unquiet, deadlines=deadlines,
+        unquiet=unquiet, deadlines=deadlines, town=town,
     )
 
 

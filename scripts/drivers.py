@@ -172831,6 +172831,145 @@ def a_saved_hero_is_put_right_and_the_player_told(out: Result) -> None:
     out.that(save.from_dict(clean).changed == [], "CONTROL: nobody else is told anything")
 
 
+def a_town_is_explored_in_any_order(out: Result) -> None:
+    """`Module.town`: places picked by the party, and what finds it on the way. #1795."""
+    import copy
+    import json
+    from pathlib import Path
+    from random import Random
+    from unittest.mock import patch
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, save
+    from combat_engine.story import town as town_mod
+
+    def scene(sid: str, kind: str = "roleplay", *on: str) -> dict:
+        return {"id": sid, "kind": kind, "name": sid, "sets": f"Here is {sid}.", "exits": [*on],
+                **({"foes": [{"count": 1, "name": "zz", "role": "brute", "level": 1,
+                              "rank": "minion"}]} if kind == "combat" else {})}
+    ROAD = ("inn", "gate", "hut", "cat", "yard", "well", "bell", "road")
+    FIGHTS = ("cat", "dog")
+    scenes = [scene(s, "combat" if s in FIGHTS else "roleplay", *ROAD[n + 1:n + 2])
+              for n, s in enumerate(ROAD)]
+    scenes.insert(4, scene("dog", "combat", "yard"))
+    scenes[3]["exits"] = ["dog"]
+    TOWN = {"name": "Ford", "opens": "gate", "out": "road", "out_says": "Leave.",
+            "needs": ["bell"], "roaming": [*FIGHTS], "places": [
+                {"id": "1", "name": "the row", "looks": "Low roofs.", "scenes": ["hut", "yard"]},
+                {"id": "2", "name": "the well", "looks": "A well.", "scenes": ["well"]},
+                {"id": "3", "name": "the tower", "looks": "A tower.", "scenes": ["bell"],
+                 "told_by": ["well", "yard"], "at": [0.5, 0.25]},
+                {"id": "4", "name": "the pond", "looks": "A pond."}],
+            "picture": "ford.jpg", "size": [400, 300]}
+
+    def raw(**more: Any) -> dict:
+        return copy.deepcopy({"id": "probeT", "party_level": 1, "party_size": 4, "start": "inn",
+                              "scenes": scenes, "town": {**TOWN, **more}})
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(said, Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+    book = mod.parse(raw(), Path("<driver>"))
+    town = book.town
+    assert town is not None
+
+    def walk(pick: Any, seed: int, meets: float) -> tuple[Any, list[list[str]], list[str]]:
+        campaign, offered, said = run.begin(book, seed=seed), [], []
+
+        def whither(ways: Any) -> str:
+            offered.append([d.to for d in ways])
+            return pick(ways).to
+        with patch.object(town_mod, "MEETS", meets):
+            for _ in range(20):
+                if campaign.finished:
+                    break
+                # Written down and read again between any two scenes.
+                campaign = save.from_dict(json.loads(json.dumps(save.to_dict(campaign))))
+                step = run.step(campaign, book, record=False, god=True, whither=whither)
+                said += [ln.shown for ln in step.lines]
+        return campaign, offered, said
+
+    calm, offered, _ = walk(lambda ways: ways[0], 1, 0)
+    out.that(calm.visited == ["inn", "gate", "hut", "yard", "well", "bell", "road"],
+             "taking the first each time is the book's own order, and nothing roams by itself",
+             str(calm.visited))
+    out.that(offered[:3] == [["hut", "well"], ["yard", "well"], ["well", "bell"]],
+             "every place with something left is offered, and one is heard of first",
+             str(offered))
+    far, offered, _ = walk(lambda ways: next(
+        d for want in ("road", "bell", "well") for d in ways if d.to == want), 1, 0)
+    out.that(far.visited == ["inn", "gate", "well", "bell", "road"] and far.ended == "module",
+             "once they have what they need they can leave, with places never seen",
+             f"{far.visited} {offered}")
+    out.that({*offered[-1]} == {"hut", "road"}, "and need not", str(offered))
+    busy, _, said = walk(lambda ways: ways[0], 1, 1)
+    out.that(sorted(busy.visited) == sorted(s["id"] for s in scenes)
+             and all(busy.visited[busy.visited.index(f) + 1] in {"hut", "yard", "well", "bell"}
+                     for f in FIGHTS) and not busy.bound,
+             "a fight on the way comes once, and then they get where they were going",
+             str(busy.visited))
+    out.that(sum("don't get there yet" in x for x in said) == 2 and not any(
+        "cat" in x or "dog" in x for x in said if "get there yet" in x),
+        "and the player is told so, and not by what", str([x for x in said if "yet" in x]))
+    met = [len({*walk(Random(n).choice, n, 1 / 3)[0].visited} & {*FIGHTS}) for n in range(24)]
+    out.that({0, 1} <= {*met}, "now and then, by the dice", str(met))
+
+    shown = town_mod.shown(town, ["inn", "gate", "well"], town.ways(
+        book.scenes, book.scene("well"), ["inn", "gate", "well"]), "well", {"2": ["It is deep."]})
+    by = {p["id"]: p for p in shown["places"]}
+    out.that((shown["here"], [by[i]["option"] for i in "1234"], [by[i]["been"] for i in "1234"],
+              by["2"]["notes"], by["3"]["at"])
+             == ("2", [1, None, 0, None], [False, True, False, False], ["It is deep."], (.5, .25)),
+             "the map says where they are, have been and can go", str(shown))
+    # What a page asks for, as the campaign goes.
+    said = raw(given_in="inn")
+    said["scenes"][6] = {**scene("well", "combat", "bell"), "finds": [
+        {"about": "the bell", "says": "The bell is cracked."}]}
+    known = mod.parse(said, Path("<driver>"))
+    campaign, seen = run.begin(known, seed=1), []
+    with patch.object(town_mod, "MEETS", 0):
+        while not campaign.finished:
+            seen.append(run.town_map(campaign, known))
+            run.step(campaign, known, record=False, god=True, later=True)
+            if campaign.fork:
+                seen.append(run.town_map(campaign, known))
+                run.take(campaign, known)
+    here = ["-" if m is None else m["here"] for m in seen]
+    out.that(here[0] == "-" and here[1:4] == ["", "", "1"]
+             and here[-1] == "" and "3" in here,
+             "the map is there from when it was given, and says where they are", str(here))
+    noted = [m["places"][1]["notes"] for m in seen if m]
+    out.that(noted[0] == [] and noted[-1] == ["The bell is cracked."],
+             "and what they found out at a place is noted at it", str(noted))
+    early = town_mod.shown(town, ["inn", "gate"], book.ways(book.scene("gate"), ["inn", "gate"]),
+                           "gate", {})
+    told = json.dumps(early)
+    out.that("bell" not in told and "yard" not in told and "hut" not in told
+             and early["places"][2]["why"] == early["places"][3]["why"] != "",
+             "and nothing of what waits there: a place they know nothing of looks like one "
+             "with nothing in it", told)
+
+    out.that(not refused(raw()), "CONTROL: this town is taken", refused(raw()))
+    places = TOWN["places"]
+    bad = {"a place nobody hears of": raw(places=[
+               *places[:2], {**places[2], "told_by": ["bell"]}]),
+           "a scene in two places": raw(places=[*places, {**places[1], "id": "9"}]),
+           "no such scene": raw(needs=["nowhere"]),
+           "somebody to talk with roams": raw(roaming=["hut"], places=[
+               {**places[0], "scenes": ["yard"]}, *places[1:]]),
+           "two of one id": raw(places=[*places, places[3]]),
+           "a picture somewhere else": raw(picture="../x.jpg"),
+           "a picture and no size": raw(size=None),
+           "off the picture": raw(places=[{**places[0], "at": [2, 0]}, *places[1:]]),
+           "no words for leaving": raw(out_says=""),
+           "a word it does not know": raw(colour="red")}
+    out.that(all(refused(b) for b in bad.values()), "and what makes no sense is refused",
+             f"let through: {[k for k, b in bad.items() if not refused(b)]}")
+
+
 def a_foe_starts_on_its_mount(out: Result) -> None:
     """`rides`: in the mount's space, on the rider's count, in a turn of its own. #2392."""
     import copy
@@ -212019,6 +212158,10 @@ DRIVERS = {
     "saved_hero_mended": (
         a_saved_hero_is_put_right_and_the_player_told,
         "a hero saved with a feature no book has is put right, and the player told once (#2400)",
+    ),
+    "town_explored": (
+        a_town_is_explored_in_any_order,
+        "a town's places are picked by the party, and a fight may find it on the way (#1795)",
     ),
     "starts_mounted": (
         a_foe_starts_on_its_mount,

@@ -384,6 +384,8 @@ class Campaign:
     due: dict[str, int] = field(default_factory=dict)
     #: The scene a broken rest put off, while what broke it is played.
     put_off: str = ""
+    #: Where in a town the party was going, while what found it on the way is played.
+    bound: str = ""
     #: The room the party was lying in, while the next to be played is one whose
     #: creatures are coming to them there. `unquiet.Calls`.
     called: str = ""
@@ -715,6 +717,7 @@ def to_dict(campaign: Campaign) -> dict:
         "put_off": campaign.put_off,
         "called": campaign.called,
         "fork": campaign.fork,
+        "bound": campaign.bound,
         # **The one field that was missing, and it was the whole class above
         # rather than a near miss**: `without` was declared, read and written
         # by `deprive`, and in neither direction here, so a party three days
@@ -861,6 +864,7 @@ def from_dict(raw: dict) -> Campaign:
         put_off=str(raw.get("put_off", "")),
         called=str(raw.get("called", "")),
         fork=str(raw.get("fork", "")),
+        bound=str(raw.get("bound", "")),
         behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},
         harder={str(k): int(v) for k, v in (raw.get("harder") or {}).items()},
         quests={str(k): str(v)
