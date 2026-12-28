@@ -3255,6 +3255,10 @@ class DoctrinePolicy:
                 return min(distance(sq, _square(world, e)) + extra(world, actor, sq, e)
                            for e in foes)
 
+            # Not out of reach with a blow of the same power still to come. #2386.
+            if retreat and T.still_to_swing(world, actor, prompt.rsplit(": ", 1)[0]):
+                span = max(1, melee_reach(world, actor))
+                options = [sq for sq in options if reach(sq) <= span] or options
             # Of two as near, the one out of a trap's reach. #2269.
             far = -1 if retreat else 1
             return min(options, key=lambda sq: (far * reach(sq), risk[sq]))

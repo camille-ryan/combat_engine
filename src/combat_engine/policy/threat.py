@@ -677,6 +677,11 @@ def how_far(world: Any, eid: int, p: Any) -> int:
     return store[key]
 
 
+#: Squares nobody crosses and then hits with a melee attack in one row. As far as the
+#: measuring board goes from `HOME`.
+ACROSS = 11
+
+
 def _afresh(w: Any, me: int, foe: int) -> None:
     """`scrub`, and the same dice for every try. A row that rolls a check was worth more
     or less by how many had been tried before it. #2136."""
@@ -1174,6 +1179,29 @@ def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> floa
     `side` is as the measuring board has it, where the user is a hero."""
     return max(0.0, row_damage(world, eid, ref, arm, frozenset({BESIDE[side]}))
                - row_damage(world, eid, ref, arm))
+
+
+def still_to_swing(world: Any, eid: int, ref: str) -> bool:
+    """Is `eid` in the middle of `ref` with a melee attack of it yet to make? #2386.
+
+    How many it makes is what it made on the measuring board, where the one enemy is
+    beside it, so a second at "a different target" is not counted. A row that does as
+    much from across the board needs nobody close.
+    """
+    from combat_engine.engine.events import AttackDeclared, PowerUsed
+
+    made = 0
+    for ev in reversed(world.bus.log):
+        if isinstance(ev, AttackDeclared) and ev.attacker == eid:
+            made += 1
+        elif isinstance(ev, PowerUsed) and ev.actor == eid and ev.power == ref:
+            break
+    else:
+        return False
+    row_damage(world, eid, ref)
+    paths = memo(world, ROWS).get((*_key(eid, ref, None, frozenset()), "paths"), ())
+    most = max((hit + missed for _, hit, missed, _ in paths), default=0)
+    return made < most and not lands_from(world, eid, ref, ACROSS)
 
 
 def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:

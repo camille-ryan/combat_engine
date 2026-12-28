@@ -175634,6 +175634,50 @@ def the_chance_to_hit_is_what_the_roll_needs(out: Result) -> None:
              str([round(x, 2) for x in worth]))
 
 
+def a_step_between_two_blows_stays_in_reach(out: Result) -> None:
+    """A badly hurt monster stepped away in the middle of "attack, shift, attack". #2386."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackDeclared
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+
+    def blows(ref: str, share: float) -> tuple[int, int]:
+        """How many attacks the row made, and how far off its user ended."""
+        world = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+        pc = chargen.spawn(world, chargen.Character("fighter", 6, []), (11, 5))
+        me = loader.spawn(world, ref[:ref.rindex("a")], (10, 5), team=Team.ENEMY)
+        hp = world.need(me, Health)
+        enc = Encounter(world)
+        install(world, enc, {}, default=D.DoctrinePolicy())
+        enc.start()
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        hp.hp = max(1, int(hp.max_hp * share))
+        made: list[int] = []
+        world.bus.on(AttackDeclared,
+                     lambda ev: made.append(ev.target) if ev.attacker == me else None)
+        use(world, me, ref, spend=False)
+        return len(made), distance(
+            world.need(me, Position).square, world.need(pc, Position).square)
+
+    for ref in ("m4616a4", "m5455a2"):
+        fit, hurt = blows(ref, 1.0), blows(ref, 0.2)
+        out.that(fit[0] == 2, f"{ref}: two attacks when it is well", str(fit))
+        out.that(hurt[0] == 2, f"**{ref}: and two when it is badly hurt**", str(hurt))
+    one = blows("m115821a1", 0.2)
+    out.that(one[0] == 1, "a shift before the only attack doesn't lose it either", str(one))
+    away = blows("m4009a1", 0.2)
+    out.that(away[0] >= 1 and away[1] > 1,
+             "THE CONTROL: with its last blow struck a hurt monster does get away", str(away))
+
+
 def the_ai_reaches_as_far_as_the_weapon(out: Result) -> None:
     """"Melee weapon" and "ranged weapon" print no number, so the row holds a stand-in.
     The rules asked the weapon and the AI's plans asked the row. #1996.
@@ -218734,6 +218778,11 @@ DRIVERS = {
     "round_a_fire": (
         a_route_goes_round_a_fire_when_that_is_as_short,
         "of two ways as short as each other, the one without a fire is taken (#2157)",
+    ),
+    "step_between_blows": (
+        a_step_between_two_blows_stays_in_reach,
+        "a hurt monster doesn't step out of reach with a blow of the same power to come"
+        " (#2386)",
     ),
     "reaches_as_the_weapon": (
         the_ai_reaches_as_far_as_the_weapon,
