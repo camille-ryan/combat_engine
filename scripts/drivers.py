@@ -167433,8 +167433,11 @@ def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
                "paid": pol.weighed(w, enc, hero, use).get("is_power", 0.0),
                "plain": T.sort_of(w, "mba", foe),
                "none": T.row_damage(w, hero, ref)}
-        T.expected_vs(w, hero, "mba", foe)
+        T.row_damage(w, hero, ref, sort=frozenset({"undead"}))
         made = T.memo(w, T.BOARDS)[hero]
+        got["posed"] = kinds_of(made[0], made[2])
+        # Something this hero holds asks the sort too, so its own swing is posed as well. #2295.
+        T.row_damage(w, hero, "mba")
         got["left"] = kinds_of(made[0], made[2])
         return got
 
@@ -167451,9 +167454,9 @@ def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
     out.that(not dead["plain"],
              "a row that never asks the sort is measured once for everybody",
              f"{sorted(dead['plain'])}")
-    out.that("undead" not in dead["left"],
+    out.that("undead" in alive["posed"] and "undead" not in alive["left"],
              "and the practice opponent is nobody's sort again for the next row",
-             f"{sorted(dead['left'])}")
+             f"{sorted(alive['posed'])} {sorted(alive['left'])}")
 
 
 def the_ai_walks_around_a_wall(out: Result) -> None:
