@@ -50681,15 +50681,20 @@ def round_handed_back(out: Result) -> None:
 
     # A real once-per-round row, chosen off the registry rather than named:
     # 353 rows declare it and a hardcoded ref would rot.
-    atwill = next((r for r, p in sorted(REGISTRY.items())
-                   if p.once_per_round and p.usage is Usage.AT_WILL), "")
+    # One the board can use, or it is refused for another reason after the round is back.
+    world, me, _ = _board(seed=5)
+    known = world.get(me, Powers) or world.add(me, Powers())
+    had, atwill = list(known.known), ""
+    for r, p in sorted(REGISTRY.items()):
+        if p.once_per_round and p.usage is Usage.AT_WILL:
+            known.known[:] = [*had, r]
+            if usable(world, me, p)[0]:
+                atwill = r
+                break
     out.that(bool(atwill), f"the premise: the tree has a 1/round at-will ({atwill})")
     if not atwill:
         return
 
-    world, me, _ = _board(seed=5)
-    known = world.get(me, Powers) or world.add(me, Powers())
-    known.known.append(atwill)
     c = Cast(world=world, me=me, ref="drivers:round")
 
     known.note_round(atwill, world.round)
@@ -150813,7 +150818,13 @@ def a_friend_comes_along_if_the_party_took_them(out: Result) -> None:
         after = run.step(campaign, built, record=False)
         return (seen["fell"], dead, len(after.allies), seen["had"])
 
-    tough = [r for r in (played(9, n) for n in range(1, 13)) if r[0]]
+    # About one in four who drop live, so it goes on until one does.
+    tough: list[tuple[bool, bool, int, int]] = []
+    for n in range(1, 49):
+        if len(tough) > 1 and any(not dead for _, dead, *_ in tough):
+            break
+        one = played(9, n)
+        tough += [one] if one[0] else []
     frail = [r for r in (played(0, n) for n in range(1, 13)) if r[0]]
     out.that(len(frail) > 1 and all(dead and not then for _, dead, then, _ in frail),
              "CONTROL: any other ally who drops is dead, and isn't in the next fight",
