@@ -2868,6 +2868,9 @@ class Cast:
             effect.drop_then = then
             if by is not None:
                 effect.drop_by = by
+            elif by_any is None and self.world.get(effect.owner, Health) is None:
+                # A zone or a conjuration owns its own hold, and never has a turn.
+                effect.drop_by = self.me
             if by_any is not None:
                 effect.drop_any = by_any
             if when is not None:
@@ -22459,6 +22462,7 @@ class Cast:
         obscured: str = "",
         obscured_for: str = "",
         no_light: bool = False,
+        lit: bool = False,
         exempt: frozenset[int] | set[int] | None = None,
         sustain: ActionType | None = None,
         sustain_inside: bool = False,
@@ -22591,7 +22595,7 @@ class Cast:
             difficult=difficult, blocks_sight=blocks_sight,
             silences=silences,
             obscured=obscured, obscured_for=obscured_for,
-            no_light=no_light, exempt=exempt, sustain=sustain,
+            no_light=no_light, lit=lit, exempt=exempt, sustain=sustain,
             sustain_inside=sustain_inside,
             hindering=hindering, hindering_type=hindering_type.value,
             burn=burn if hindering else None,

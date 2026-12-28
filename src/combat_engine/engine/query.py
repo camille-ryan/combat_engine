@@ -4843,6 +4843,8 @@ def light_level(
     # line that has to learn about it. #535.
     if sealed:
         return worst
+    if any(zone.lit and square in zone.squares for _zid, zone in world.zones.all()):
+        return _dimmed(world, square)
     # **A carried light moves, so it cannot be written into the terrain.**
     # `c.light(n)` lays a radius on the creature and this is what reads it:
     # anything within that radius is bright however dark the square itself

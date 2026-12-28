@@ -293,6 +293,8 @@ class Zone:
     #: nothing for a light to lift. Read in `light_level`, which skips the
     #: carrier walk entirely for a sealed square. #535.
     no_light: bool = False
+    #: "A zone of bright light": lit however dark the map is, like a lamp.
+    lit: bool = False
     #: Creatures this zone's sight-blocking does not apply to.
     #:
     #: Eight monster cards print a cloud or a darkness that blinds everybody
@@ -700,6 +702,7 @@ class Zones:
         obscured: str = "",
         obscured_for: str = "",
         no_light: bool = False,
+        lit: bool = False,
         exempt: frozenset[int] | set[int] | None = None,
         sustain: ActionType | None = None,
         sustain_inside: bool = False,
@@ -814,6 +817,7 @@ class Zones:
             obscured=obscured,
             obscured_for=obscured_for,
             no_light=no_light,
+            lit=lit,
             exempt=frozenset(exempt or ()),
             hindering=hindering,
             hindering_type=hindering_type,

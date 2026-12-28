@@ -3848,6 +3848,9 @@ def _reach_of(
                 extra += modifier(stats.score(r.grows_by))
         stretch += max(0, extra)
     if r.kind == "melee":
+        if r.size >= SIGHT.size:
+            # "Even if the target is outside your melee reach." `p13024`, #2388.
+            return r.size
         # **A reach weapon reaches, which nothing here used to say.**
         # `Weapon.reach` was filled by the ETL, carried on the component and
         # read by no code in the engine, so a glaive was a reach-1 weapon in
@@ -4918,6 +4921,13 @@ def aim_points(world: World, actor: int, p: Power, augment: int = 0,
     # question after the interface offered it, which is #533's failure and
     # #738's. #712.
     reach = reach_of(world, actor, p, 0, augment)
+    if source is None:
+        # "You can use your space or the double's space as the origin": a burst or a blast
+        # may be laid from there too, and only ranged rows ever were. #2483.
+        lent = origins(world, actor, reach, p)
+        if lent != [actor]:
+            return sorted({sq for one in lent for sq in aim_points(
+                world, actor, p, augment, squares(world, one))})
     if reach.kind == "close_blast":
         return sorted(blast_placements(mine, reach.size))
     if reach.kind in ("area_burst", "wall"):

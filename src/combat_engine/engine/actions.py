@@ -2705,6 +2705,13 @@ def _anchored(
         # anchor key arrives as "minor toward" -- which is exactly why it
         # is invisible to `_granted` and readable here.
         spend, _, anchor_word = word.partition(" ")
+        if spend == cost.value and anchor_word == "in_zone":
+            from .zones import Zone as _Region
+
+            region = world.get(raw - 1, _Region)
+            tests.append(lambda dest, region=region: (
+                region is not None and dest in region.squares))
+            continue
         if spend != cost.value or anchor_word not in ("toward", "beside"):
             continue
         anchor = raw - 1
