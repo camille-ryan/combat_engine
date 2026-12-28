@@ -784,7 +784,7 @@ def warpriest_divine_1(c: Cast) -> None:
         if victim is not None:
             c.flat(amount, dtype=DamageType.NECROTIC, on=victim)
 
-    c.watch(TurnStart, at_start, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(TurnStart, at_start, until=When.ENCOUNTER, on=me, label=c.ref, action=ActionType.FREE)
 
 
 @power(

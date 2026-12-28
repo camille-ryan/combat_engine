@@ -11,6 +11,7 @@ from __future__ import annotations
 from combat_engine.engine import *
 from combat_engine.engine.events import AdjacencyGained
 from combat_engine.engine.query import distance_between, team
+from combat_engine.engine.types import ActionType
 
 PRIMAL_WEAPON = [Keyword.PRIMAL, Keyword.WEAPON]
 
@@ -261,7 +262,10 @@ def p9853(c: Cast) -> None:
             c.swap(ally)
             ev.target = c.me
 
-    c.watch(AttackDeclared, step_in, until=When.EONT, window=Window.BEFORE)
+    c.watch(
+        AttackDeclared, step_in, until=When.EONT, window=Window.BEFORE,
+        action=ActionType.IMMEDIATE_INTERRUPT,
+    )
 
 
 @power(

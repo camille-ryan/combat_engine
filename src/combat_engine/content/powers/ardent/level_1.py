@@ -49,6 +49,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.types import ActionType
 
 PSIONIC_WEAPON = [Keyword.PSIONIC, Keyword.WEAPON]
 DEFENCES = (AC, FORT, REF, WILL)
@@ -804,7 +805,7 @@ def p13780(c: Cast) -> None:
             def followed(ev: MoveEnd) -> None:
                 if ev.actor != victim:
                     return
-                who = _pick(c, _friends(c, 5, mine=True), "who slips a square")
+                who = _pick(c, _friends(c, 5, mine=c.able(ActionType.FREE)), "who slips a square")
                 if who is not None:
                     c.shift(1, who=who)
 

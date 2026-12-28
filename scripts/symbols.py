@@ -805,6 +805,7 @@ CATEGORIES: dict[str, dict] = {
             # the same split `c.size_of` already sits on -- `c.level` is
             # the caster's and is in that section.
             ("who and where", [
+                "able",
                 "adjacent", "adjacent_to", "chargeable", "in_reach_of", "allies", "beast",
                 "can_flank",
                 "beast_kind",

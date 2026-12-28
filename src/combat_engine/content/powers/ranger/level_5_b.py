@@ -57,6 +57,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import Hit, Miss
 from combat_engine.engine.query import cover_between, line_of_effect, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
@@ -350,7 +351,9 @@ def p10618(c: Cast) -> None:
         _clear_of_enemies(c, 3)
 
     for kind in (Hit, Miss):
-        watching = c.watch(kind, riposte, until=When.ENCOUNTER, label=c.ref)
+        watching = c.watch(
+            kind, riposte, until=When.ENCOUNTER, label=c.ref, action=ActionType.IMMEDIATE_REACTION,
+        )
         stance.on_end.append(
             lambda w=watching: c.world.effects.end(w, "stance ended")
         )
@@ -441,7 +444,10 @@ def p10701(c: Cast) -> None:
         if c.may("take the shot", who=me):
             c.basic(on=victim, ranged=True)
 
-    c.watch(TurnEnd, snipe, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(
+        TurnEnd, snipe, until=When.ENCOUNTER, on=me, label=c.ref,
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power(

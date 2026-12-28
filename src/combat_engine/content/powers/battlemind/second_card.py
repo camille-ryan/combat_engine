@@ -56,7 +56,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import EnterSquare, Event
 from combat_engine.engine.query import adjacent, allies, enemies
 from combat_engine.engine.triggers import beside_or_charged, both
-from combat_engine.engine.types import DamageType, Relation
+from combat_engine.engine.types import ActionType, DamageType, Relation
 from combat_engine.engine.zones import Zone
 
 from . import PSIONIC_WEAPON, shift_beside
@@ -186,7 +186,7 @@ def p2629b(c: Cast) -> None:
         if ev.actor == victim and c.may("pull it back", who=c.me):
             c.pull(c.speed_of(victim), on=victim)
 
-    c.watch(TurnEnd, reel, until=When.EOTNT, on=c.me)
+    c.watch(TurnEnd, reel, until=When.EOTNT, on=c.me, action=ActionType.FREE)
 
 
 @power(

@@ -1755,7 +1755,9 @@ def p16475(c: Cast) -> None:
 
     holds.append(c.watch(Hit, landed, until=When.ENCOUNTER))
     holds.append(
-        c.watch(DamageRolled, soak, until=When.ENCOUNTER, window=Window.BEFORE)
+        c.watch(
+            DamageRolled, soak, until=When.ENCOUNTER, window=Window.BEFORE, action=ActionType.FREE,
+        )
     )
 
 

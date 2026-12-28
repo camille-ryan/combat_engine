@@ -64,6 +64,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import AREA_KINDS
 from combat_engine.engine.query import adjacent, squares, team
+from combat_engine.engine.types import ActionType
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 
@@ -603,7 +604,10 @@ def p4558(c: Cast) -> None:
             return
         c.flat(c.str_mod, on=foe, from_attack=False)
 
-    c.watch(Moved, sting, until=When.ENCOUNTER, on=me, label=f"{c.ref} bristle")
+    c.watch(
+        Moved, sting, until=When.ENCOUNTER, on=me, label=f"{c.ref} bristle",
+        action=ActionType.OPPORTUNITY,
+    )
 
 
 @power(

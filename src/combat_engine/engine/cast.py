@@ -21934,6 +21934,18 @@ class Cast:
             label=label or self.ref,
         )
 
+    def able(self, action: ActionType) -> bool:
+        """Is the caster in a state to take this kind of action, free ones included?
+
+        For a clause of a hand-laid trigger that costs one, where the rest of it goes by
+        itself. Whether an immediate action is still unspent isn't asked. #2395.
+        """
+        from .query import can_act, can_react
+
+        quick = (ActionType.IMMEDIATE_INTERRUPT, ActionType.IMMEDIATE_REACTION,
+                 ActionType.OPPORTUNITY)
+        return (can_react if action in quick else can_act)(self.world, self.me)
+
     def watch(
         self,
         event: type[Event],
@@ -21945,8 +21957,13 @@ class Cast:
         once: bool = False,
         label: str = "",
         late: bool = False,
+        action: ActionType | None = None,
     ) -> Effect:
         """Arm a trigger that expires with a duration.
+
+        `action` is what the card makes the caster spend on it: "you can slide it 1
+        square as a free action". Nothing happens while they can't, out cold or stunned
+        say. #2395.
 
         "Whenever an ally within 5 squares is hit, ..." is this plus an `if`
         in `fn`. The subscription is owned by the effect, so when the duration
@@ -21976,6 +21993,8 @@ class Cast:
             # suspend an effect that went on healing. One check here covers
             # every watcher-shaped verb in the surface.
             if holder and holder[0].suspended:
+                return
+            if action is not None and not self.able(action):
                 return
             if running or unused_by(self.world, self.me, self.ref, ev):
                 return

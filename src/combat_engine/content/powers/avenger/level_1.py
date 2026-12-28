@@ -62,6 +62,7 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.query import adjacent, distance_between, squares, team
+from combat_engine.engine.types import ActionType
 
 from .oath import better_of_two, is_oath
 
@@ -253,7 +254,10 @@ def p5332(c: Cast) -> None:
         if not adjacent(c.world, me, victim) and c.may("give chase", who=me):
             _step_toward(c, victim, steps)
 
-    c.watch(TurnEnd, chase, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} chase")
+    c.watch(
+        TurnEnd, chase, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} chase",
+        action=ActionType.FREE,
+    )
 
 
 @power(

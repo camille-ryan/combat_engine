@@ -73463,6 +73463,113 @@ def a_card_that_stands_in_for_a_basic_attack_says_so(out: Result) -> None:
                  "and is offered in its own windows alone")
 
 
+def out_cold_it_takes_no_free_action(out: Result) -> None:
+    """*"You can mark each adjacent enemy as a free action"*, at -7 hit points. #2395.
+
+    An unconscious or a stunned creature takes no actions, free ones included. A trigger
+    laid by hand never asked, so a dying warden marked at the start of each of its turns.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Relation,
+        Rng,
+        World,
+        dsl,
+    )
+    from combat_engine.engine.components import Conditions, Health, Position
+    from combat_engine.engine.events import (
+        DamageApplied,
+        ForcedMove,
+        MoveEnd,
+        TurnEnd,
+        TurnStart,
+    )
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import ActionType, Condition, Team
+
+    free = ActionType.FREE
+
+    def scene(state: str) -> tuple[World, int, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        me = loader.spawn(world, "m212", (6, 5), team=Team.PC)
+        foe = loader.spawn(world, "m212", (7, 5), team=Team.ENEMY)
+        for eid in (me, foe):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 200
+        Encounter(world).start()
+        world.rng.loaded = 20
+        return world, me, foe
+
+    def spoil(world: World, me: int, state: str) -> None:
+        if state == "dying":
+            world.need(me, Health).hp = -7
+        elif state:
+            conds = world.get(me, Conditions) or world.add(me, Conditions())
+            conds.counts[Condition(state)] = 1
+
+    def lay(world: World, me: int, foe: int, ref: str) -> None:
+        body = must(dsl.get(ref), ref)
+        body.body(Cast(world=world, me=me, ref=ref, targets=[foe], target=foe))
+
+    # -- the warden, as seen in the fight -------------------------------------
+    for state, want in (("", True), ("dying", False), ("stunned", False), ("dazed", True)):
+        world, me, foe = scene(state)
+        lay(world, me, foe, "cf:warden-f2")
+        spoil(world, me, state)
+        world.bus.emit(TurnStart(actor=me, round=1))
+        marked = world.relations.holds(Relation.MARKED_BY, me, foe)
+        out.that(marked is want, f"**a warden {state or 'on its feet'} "
+                 f"{'marks' if want else 'marks nobody'}** (cf:warden-f2)")
+
+    # -- one row for each kind of moment --------------------------------------
+    def moved(ref: str, state: str, event: Callable[[World, int, int], Any]) -> bool:
+        world, me, foe = scene(state)
+        lay(world, me, foe, ref)
+        spoil(world, me, state)
+        put = world.need(foe, Position).square
+        if put != (7, 5):
+            place(world, foe, (7, 5))
+        world.turn = foe
+        since = len(world.bus.log)
+        world.bus.emit(event(world, me, foe))
+        return any(isinstance(e, ForcedMove | DamageApplied) and e.source == me
+                   for e in world.bus.log[since:])
+
+    for ref, event in (
+        ("p2631", lambda w, me, foe: TurnStart(actor=foe, round=1)),
+        ("p10406", lambda w, me, foe: TurnEnd(actor=foe, round=1)),
+        ("m5441a0", lambda w, me, foe: TurnEnd(actor=foe, round=1)),
+        ("p12236", lambda w, me, foe: TurnStart(actor=foe, round=1)),
+        ("i2170p1", lambda w, me, foe: MoveEnd(actor=foe, at=(7, 5), kind_="walk")),
+    ):
+        out.that(moved(ref, "", event), f"THE CONTROL: {ref} does its part while awake")
+        for state in ("dying", "stunned"):
+            out.that(not moved(ref, state, event), f"**and nothing while {state}** ({ref})")
+
+    # -- dazed: free actions, and no quick ones --------------------------------
+    world, me, foe = scene("")
+    spoil(world, me, "dazed")
+    c = Cast(world=world, me=me, ref="drivers:able")
+    out.that(c.able(free) and not c.able(ActionType.IMMEDIATE_REACTION)
+             and not c.able(ActionType.OPPORTUNITY),
+             "dazed, it may take a free action but not an immediate or an opportunity one")
+
+    # -- a card where only half costs an action --------------------------------
+    world, me, foe = scene("")
+    lay(world, me, foe, "m4602a0")
+    spoil(world, me, "stunned")
+    world.turn = foe
+    was = world.need(foe, Health).hp
+    world.bus.emit(TurnEnd(actor=foe, round=1))
+    out.that(world.need(foe, Health).hp == was - 4 and world.need(foe, Position).square == (7, 5),
+             "**m4602a0 stunned: its aura still hurts, and it slides nobody**",
+             f"{was - world.need(foe, Health).hp} {world.need(foe, Position).square}")
+
+
 def one_action_in_a_surprise_round(out: Result) -> None:
     """Whoever isn't surprised gets one action and no action point. #1954.
 
@@ -209276,6 +209383,10 @@ DRIVERS = {
     "swings_on_a_charge": (
         a_charge_offers_what_its_cards_allow,
         "every card usable in place of a basic attack on a charge is offered on one (#2382)",
+    ),
+    "out_cold": (
+        out_cold_it_takes_no_free_action,
+        "no free action while unconscious or stunned (#2395)",
     ),
     "surprise_round": (
         one_action_in_a_surprise_round,

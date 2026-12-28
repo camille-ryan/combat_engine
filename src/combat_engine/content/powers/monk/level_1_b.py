@@ -43,6 +43,7 @@ from combat_engine.engine.events import (
     TurnStart,
     ZoneEntered,
 )
+from combat_engine.engine.types import ActionType
 
 # Psionic is printed on every one of these cards and the constant
 # omitted it, so 28 rows declared half their keyword line -- the
@@ -180,7 +181,7 @@ def p16143(c: Cast) -> None:
         herded[0] = c.world.round
         c.slide(2, on=ev.actor)
 
-    c.watch(ZoneEntered, nudge, until=When.SUSTAIN)
+    c.watch(ZoneEntered, nudge, until=When.SUSTAIN, action=ActionType.FREE)
 
 
 @power(
@@ -245,7 +246,7 @@ def p16145(c: Cast) -> None:
             if ev.actor == victim and not ev.saved:
                 c.slide(1, on=victim)
 
-        nudge = c.watch(SavingThrow, failed, until=When.ENCOUNTER)
+        nudge = c.watch(SavingThrow, failed, until=When.ENCOUNTER, action=ActionType.FREE)
         if burn is not None:
             burn.on_end.append(lambda: c.world.effects.end(nudge, "burn ended"))
     if not c.last:

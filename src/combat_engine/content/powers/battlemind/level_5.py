@@ -32,6 +32,7 @@ from combat_engine.engine import (
     power,
     targets_me,
 )
+from combat_engine.engine.types import ActionType
 
 from . import shift_beside
 
@@ -330,7 +331,7 @@ def p2631(c: Cast) -> None:
         if near and c.may("slide it", who=c.me):
             c.slide(1, on=ev.actor)
 
-    c.watch(TurnStart, tug, until=When.ENCOUNTER, on=c.me)
+    c.watch(TurnStart, tug, until=When.ENCOUNTER, on=c.me, action=ActionType.FREE)
 
 
 @power(

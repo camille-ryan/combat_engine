@@ -1035,7 +1035,7 @@ def i2170p1(c: Cast) -> None:
             return
         c.push(1, on=who)
 
-    c.watch(MoveEnd, stepped, until=When.ENCOUNTER, on=c.me)
+    c.watch(MoveEnd, stepped, until=When.ENCOUNTER, on=c.me, action=ActionType.IMMEDIATE_REACTION)
 
 
 @power("i2281x1", level=2, cls=ITEM, action=ActionType.NONE,

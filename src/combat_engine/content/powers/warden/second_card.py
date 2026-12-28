@@ -16,6 +16,7 @@ from __future__ import annotations
 from combat_engine.engine import *
 from combat_engine.engine.query import adjacent, distance_between, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 from . import in_form
 
@@ -466,7 +467,8 @@ def p11078b(c: Cast) -> None:
         if blow is None or blow.attack is None:
             return
         c.flat(5, dtype=DamageType.THUNDER, on=victim)
-        c.slide(1, on=victim)
+        if c.able(ActionType.FREE):
+            c.slide(1, on=victim)
 
     _lasts_with(c, hold, c.watch(DamageApplied, recoil, until=When.ENCOUNTER))
 

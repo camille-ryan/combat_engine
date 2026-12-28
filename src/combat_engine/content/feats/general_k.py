@@ -2021,7 +2021,10 @@ def f1760b(c: Cast) -> None:
         if ev.attacker == victim and ev.target != c.me:
             c.push(2, on=victim)
 
-    c.watch(AttackDeclared, riposte, on=c.me, until=When.EONT, once=True)
+    c.watch(
+        AttackDeclared, riposte, on=c.me, until=When.EONT, once=True,
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 _granted("f1761", "f1761b", swap=Swap(3, Usage.ENCOUNTER))

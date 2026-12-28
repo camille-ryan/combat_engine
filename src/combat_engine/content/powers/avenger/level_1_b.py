@@ -48,6 +48,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import AdjacencyGained, DamageRolled, Hit
 from combat_engine.engine.query import allies, distance_between, squares
+from combat_engine.engine.types import ActionType
 
 from .level_1 import DIVINE_IMPLEMENT, DIVINE_WEAPON, _hostile, _near, _step_beside
 from .oath import oath_target, swear
@@ -239,6 +240,7 @@ def p7694(c: Cast) -> None:
     c.watch(
         AdjacencyGained, give_ground, until=When.EONT, on=c.me,
         label=f"{c.ref} ground",
+        action=ActionType.FREE,
     )
 
 
@@ -373,7 +375,8 @@ def p3590(c: Cast) -> None:
             _blink_near(c, victim, 3)
 
     hunt = c.watch(
-        TurnStart, blink, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} hunt"
+        TurnStart, blink, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} hunt",
+        action=ActionType.MINOR,
     )
 
     def slipped(ev: TurnEnd) -> None:

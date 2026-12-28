@@ -25,6 +25,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import AttackDeclared, ConditionEnded
+from combat_engine.engine.types import ActionType
 
 # Psionic is printed on every one of these cards and the constant
 # omitted it, so 28 rows declared half their keyword line -- the
@@ -216,7 +217,7 @@ def p15987(c: Cast) -> None:
             if ev.target == c.me and ev.attacker != c.me and c.adjacent(ev.attacker):
                 c.damage("1d8", 0, on=ev.attacker)
 
-        c.watch(AttackDeclared, retort, until=When.SONT)
+        c.watch(AttackDeclared, retort, until=When.SONT, action=ActionType.FREE)
 
 
 @power(

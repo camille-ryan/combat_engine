@@ -38,6 +38,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import PowerUsed
+from combat_engine.engine.types import ActionType
 
 SHADOW_WEAPON = [Keyword.SHADOW, Keyword.WEAPON]
 
@@ -329,7 +330,7 @@ def p9412(c: Cast) -> None:
         if ev.actor == c.me and c.is_(Condition.IMMOBILIZED, on=victim):
             c.pull(3, on=victim)
 
-    c.watch(TurnStart, reel, until=When.ENCOUNTER)
+    c.watch(TurnStart, reel, until=When.ENCOUNTER, action=ActionType.FREE)
 
 
 @power(

@@ -60,6 +60,7 @@ from combat_engine.engine import (
 from combat_engine.engine.grid import blast_placements, spread
 from combat_engine.engine.query import adjacent, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 PRIMAL_WEAPON = [Keyword.PRIMAL, Keyword.WEAPON]
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -348,7 +349,9 @@ def p5218(c: Cast) -> None:
             on=ev.actor,
         )
 
-    c.watch(TurnStart, cut, until=When.SONT, on=me, label=f"{c.ref} off hand")
+    c.watch(
+        TurnStart, cut, until=When.SONT, on=me, label=f"{c.ref} off hand", action=ActionType.FREE,
+    )
 
 
 @power(

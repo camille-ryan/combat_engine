@@ -42,6 +42,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import AttackDeclared
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.query import unseen_by
+from combat_engine.engine.types import ActionType
 
 from .grips import heavy_rider, two_handed, two_melee
 
@@ -631,7 +632,10 @@ def p2119(c: Cast) -> None:
         if ev.actor == victim and steps and c.may("keep pace", who=me):
             c.shift(steps)
 
-    c.watch(MoveEnd, keep_up, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(
+        MoveEnd, keep_up, until=When.ENCOUNTER, on=me, label=c.ref,
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power(
