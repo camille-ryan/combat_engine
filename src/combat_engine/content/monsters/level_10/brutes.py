@@ -442,9 +442,7 @@ def m3069a3(c: Cast) -> None:
                     for kind, source, _target in eff.relations
                 ):
                     c.world.effects.end(eff, c.ref)
-        near = sorted(foe for foe in c.enemies() if c.adjacent(foe))
-        if near:
-            use(c.world, me, "m3069a0", targets=[near[0]], spend=False)
+        c.use_on_a_foe("m3069a0", spend=False)
 
     c.watch(TurnStart, frenzy, until=When.ENCOUNTER, on=me, label=c.ref)
 

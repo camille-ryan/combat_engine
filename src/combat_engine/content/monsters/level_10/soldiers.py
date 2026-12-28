@@ -1193,12 +1193,7 @@ def m351a2(c: Cast) -> None:
     one. Declared with no target because the row picks from whoever is still
     in reach, and by this point that may be nobody.
     """
-    near = sorted(
-        (foe for foe in c.enemies() if c.adjacent(foe)),
-        key=lambda foe: (c.distance(foe), foe),
-    )
-    if near:
-        c.basic(on=near[0])
+    c.grant_basic(c.me, melee=True)
 
 
 # ==========================================================================

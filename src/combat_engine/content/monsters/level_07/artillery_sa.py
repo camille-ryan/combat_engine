@@ -1138,9 +1138,7 @@ def m5732a3(c: Cast) -> None:
 def m5732a4(c: Cast) -> None:
     _recharge_when_bloodied(c)
     c.shift(4)
-    foe = next((f for f in c.enemies() if c.distance(f) <= 6), None)
-    if foe is not None:
-        c.use_power("m5732a1", on=foe)
+    c.use_on_a_foe("m5732a1")
 
 
 @power(

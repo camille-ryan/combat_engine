@@ -3027,9 +3027,7 @@ def m5997a5(c: Cast) -> None:
     c.use_power("m5997a3", on=victim)
     if choice == "twice":
         c.use_power("m5997a3", on=victim)
-    other = next((f for f in c.enemies() if f != victim), None)
-    if other is not None:
-        c.use_power("m5997a4", on=other)
+    c.use_on_a_foe("m5997a4", apart=[victim])
 
 
 @power(

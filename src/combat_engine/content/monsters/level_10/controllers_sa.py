@@ -4744,7 +4744,8 @@ def m6175a1(c: Cast) -> None:
     if not c.strike() or victim is None:
         return
     c.slide(3)
-    ally = next((a for a in c.allies() if adjacent(c.world, a, victim)), None)
+    ally = c.whom([a for a in c.allies() if adjacent(c.world, a, victim)],
+                  "who swings at it", to="aid")
     if ally is not None:
         c.basic(who=ally, on=victim)
 
@@ -4807,9 +4808,7 @@ def m6180a2(c: Cast) -> None:
         return
     half = max(1, c.speed_of(who=ally) // 2)
     c.shift(half, who=ally)
-    foe = next((f for f in c.enemies() if adjacent(c.world, ally, f)), None)
-    if foe is not None:
-        c.basic(who=ally, on=foe)
+    c.grant_basic(ally, melee=True)
 
 
 @power(

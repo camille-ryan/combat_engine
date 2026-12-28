@@ -898,12 +898,15 @@ def m2991a3(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    mate = c.choose(c.allies(), "m2991a3: which ally swings")
+    pool = c.allies()
+    # One with an enemy it could get to, if there is one.
+    ready = [a for a in pool if any(
+        distance_between(c.world, a, f) <= 2 for f in c.enemies())]
+    mate = c.whom(ready or pool, "which ally swings", to="aid")
     if mate is None:
         return
     c.shift(1, who=mate)
-    near = [foe for foe in c.enemies() if distance_between(c.world, mate, foe) <= 1]
-    c.grant_attack(mate, on=near[0] if near else c.target)
+    c.grant_basic(mate, melee=True)
 
 
 # --------------------------------------------------------------------------

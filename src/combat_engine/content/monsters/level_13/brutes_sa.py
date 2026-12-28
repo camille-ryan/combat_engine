@@ -2274,12 +2274,7 @@ def m6146a7(c: Cast) -> None:
         known = c.world.get(friend, Powers)
         if known is None or "m6146a3" not in known.all:
             continue
-        near = sorted(
-            (foe for foe in c.enemies() if c.adjacent_to(foe, friend)),
-            key=lambda foe: (c.distance(foe), foe),
-        )
-        if near:
-            use(c.world, friend, "m6146a3", targets=[near[0]], spend=False)
+        c.use_on_a_foe("m6146a3", who=friend, spend=False)
 
 
 # ==========================================================================
@@ -2780,16 +2775,11 @@ def m984a2(c: Cast) -> None:
     c.use_power("m984a0", on=victim, spend=False)
     if not c.landed:
         return
-    near = sorted(
-        foe
-        for foe in c.enemies()
-        if foe != victim
-        and alive(c.world, foe)
-        and c.distance(foe) <= 2
-        and c.adjacent_to(foe, victim)
-    )
-    if near and c.may("claw the second creature"):
-        c.use_power("m984a0", on=near[0], spend=False)
+    other = c.whom([foe for foe in c.in_reach_of("m984a0")
+                    if foe != victim and c.adjacent_to(foe, victim)],
+                   "who else to claw", to="swing", optional=True)
+    if other is not None:
+        c.use_power("m984a0", on=other, spend=False)
 
 
 @power(

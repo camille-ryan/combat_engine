@@ -1827,14 +1827,10 @@ def m5460a1(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None:
-            other = next(
-                (
-                    f
-                    for f in c.enemies()
-                    if f != victim and distance_between(c.world, f, victim) <= 5
-                ),
-                None,
-            )
+            other = c.whom(
+                [f for f in c.enemies()
+                 if f != victim and distance_between(c.world, f, victim) <= 5],
+                "who else is hurt", to="harm", hp=5)
             if other is not None:
                 c.flat(5, dtype=DamageType.LIGHTNING, on=other)
 

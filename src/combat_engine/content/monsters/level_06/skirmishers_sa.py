@@ -882,7 +882,7 @@ def m1807a1(c: Cast) -> None:
     foes = [f for f in c.enemies() if alive(c.world, f)]
     if foes:
         c.shift(1, toward=min(foes, key=lambda f: (c.distance(f), f)))
-    c.use_power("m1807a0")
+    c.use_on_a_foe("m1807a0")
     c.shift(1)
 
 
@@ -2109,9 +2109,8 @@ def m4306a1(c: Cast) -> None:
     and otherwise at whoever it is standing next to.
     """
     trampled = c.overrun()
-    foe = next((f for f in trampled if c.adjacent(f)), None)
-    if foe is None:
-        foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.whom([f for f in trampled if c.adjacent(f)] or _adjacent_foes(c),
+                 "who to attack", to="swing")
     if foe is not None and c.attack(9, REF, on=foe):
         c.damage("1d6", 6, on=foe)
         c.prone(on=foe)

@@ -374,9 +374,7 @@ def m3243a1(c: Cast) -> None:
     symbol that will never arrive -- nothing is missing from the spec,
     which prints the weapon plainly.
     """
-    reachable = [foe for foe in c.within(1, side="enemy")]
-    if reachable:
-        c.basic(on=reachable[0])
+    c.grant_basic(c.me, melee=True)
 
 
 # --------------------------------------------------------------------------

@@ -1543,11 +1543,7 @@ def m3559a3(c: Cast) -> None:
         return
     near = min(foes, key=lambda f: (distance_between(c.world, mate, f), f))
     c.shift(2, who=mate, toward=near)
-    victim = c.choose(
-        [f for f in foes if c.adjacent_to(f, mate)], "which enemy to attack", who=mate,
-    )
-    if victim is not None:
-        c.basic(who=mate, on=victim)
+    c.grant_basic(mate)
 
 
 @power(

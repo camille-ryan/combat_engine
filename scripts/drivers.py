@@ -170236,7 +170236,10 @@ def a_monster_swings_at_somebody_in_reach(out: Result) -> None:
     # Two heroes beside it, and the second is nearly down.
     beside = ((11, 5), (11, 3))
     for ref in ("m5846a2", "m1134a2", "m6034a2", "m850a1", "m5925a3", "m1503a2", "m5501a1",
-                "m115741a1", "m2779a2", "m5979a1", "m1930a1", "m6409a4", "m5529a4"):
+                "m115741a1", "m2779a2", "m5979a1", "m1930a1", "m6409a4", "m5529a4",
+                "m3242a1", "m3242a2", "m3243a1", "m3268a4", "m351a2", "m3934a2", "m4310a1",
+                "m4313a3", "m5003a2", "m5003a3", "m5649a2", "m5732a4", "m5916a3", "m6269a4",
+                "m6501a4", "m6603a3", "m821a3", "m997a4"):
         got, (_, two) = swings(ref, *beside, weak=1)
         out.that([t for t, _ in got[:1]] == [two],
                  f"{ref}: the monster picks who to hit, and not the first in the list",

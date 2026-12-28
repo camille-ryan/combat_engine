@@ -506,12 +506,7 @@ def m3034a4(c: Cast) -> None:
         known = c.world.get(friend, Powers)
         if known is None or "m3034a1" not in known.all:
             continue
-        near = sorted(
-            (foe for foe in c.enemies() if c.adjacent_to(foe, friend)),
-            key=lambda foe: (c.distance(foe), foe),
-        )
-        if near:
-            use(c.world, friend, "m3034a1", targets=[near[0]], spend=False)
+        c.use_on_a_foe("m3034a1", who=friend, spend=False)
 
 
 @power(

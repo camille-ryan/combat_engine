@@ -630,13 +630,10 @@ def m2079a1(c: Cast) -> None:
         c.cannot_approach()
         victim = c.target
         if victim is not None:
-            other = next(
-                (
-                    f for f in c.enemies()
-                    if f != victim and distance_between(c.world, victim, f) <= 5
-                ),
-                None,
-            )
+            other = c.whom(
+                [f for f in c.enemies()
+                 if f != victim and distance_between(c.world, victim, f) <= 5],
+                "who else is hurt", to="harm", hp=8)
             if other is not None:
                 c.flat(c.roll("1d6") + 5, dtype=DamageType.RADIANT, on=other)
 
@@ -1327,9 +1324,7 @@ def m4381a2(c: Cast) -> None:
     if mate is None:
         return
     c.shift(2, who=mate)
-    foe = next((f for f in c.enemies() if c.adjacent_to(mate, f)), None)
-    if foe is not None:
-        c.basic(who=mate, on=foe)
+    c.grant_basic(mate, melee=True)
 
 
 @power(
@@ -1804,13 +1799,10 @@ def m5703a2(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None:
-            other = next(
-                (
-                    f for f in c.enemies()
-                    if f != victim and distance_between(c.world, victim, f) <= 3
-                ),
-                None,
-            )
+            other = c.whom(
+                [f for f in c.enemies()
+                 if f != victim and distance_between(c.world, victim, f) <= 3],
+                "who else is hurt", to="harm", hp=5)
             if other is not None:
                 c.flat(5, on=other)
 

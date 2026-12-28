@@ -1765,7 +1765,8 @@ def m4589a2(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    mate = next((a for a in c.within(5, side="ally") if a != c.me), None)
+    mate = c.whom([a for a in c.within(5, side="ally") if a != c.me],
+                  "who marks it", to="aid")
     if mate is not None:
         c.mark(by=mate, until=When.EONT)
 
@@ -1947,7 +1948,8 @@ def m4596a3(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    mate = next((a for a in c.within(5, side="ally") if a != c.me), None)
+    mate = c.whom([a for a in c.within(5, side="ally") if a != c.me],
+                  "who marks it", to="aid")
     if mate is not None:
         c.mark(by=mate, until=When.EONT)
 
@@ -3095,20 +3097,15 @@ def m6269a3(c: Cast) -> None:
 def m6269a4(c: Cast) -> None:
     """"Twice, or once and lend a swing" is a real choice, and the second half
     is only on the table while an undead ally is near enough to take it."""
-    mate = next(
-        (a for a in c.within(5, side="ally") if a != c.me and c.is_kind("undead", on=a)),
-        None,
-    )
+    mate = c.whom(
+        [a for a in c.within(5, side="ally") if a != c.me and c.is_kind("undead", on=a)],
+        "who is lent the swing", to="aid")
     pick = "twice"
     if mate is not None:
         pick = c.choose(["twice", "once, and lend a swing"], c.ref) or "twice"
-    first = next(iter(_adjacent_foes(c)), None)
-    if first is not None:
-        c.use_power("m6269a3", on=first)
+    c.use_on_a_foe("m6269a3")
     if pick == "twice" or mate is None:
-        again = next(iter(_adjacent_foes(c)), None)
-        if again is not None:
-            c.use_power("m6269a3", on=again, again=True)
+        c.use_on_a_foe("m6269a3", again=True)
     else:
         _let_it_swing(c, mate)
 

@@ -263,11 +263,7 @@ def m4760a1(c: Cast) -> None:
     friend = c.target
     if friend is None:
         return
-    reachable = [f for f in c.enemies() if c.adjacent_to(f, friend)]
-    if not reachable:
-        return
-    victim = c.choose(reachable, "who the ally swings at") or reachable[0]
-    c.grant_attack(friend, on=victim, attack_bonus=2)
+    c.grant_basic(friend, melee=True, attack_bonus=2)
 
 
 @power(
@@ -324,8 +320,8 @@ def m4760a3(c: Cast) -> None:
     if victim is None:
         return
     nearby = [x for x in c.within(1, of=victim) if x != victim]
-    if nearby:
-        chosen = c.choose(nearby, "who it is made to swing at") or nearby[0]
+    chosen = c.whom(nearby, "who it is made to swing at", to="swing", by=victim)
+    if chosen is not None:
         c.grant_attack(victim, on=chosen)
 
 

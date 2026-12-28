@@ -791,7 +791,8 @@ def m3245a3(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    foe = next((f for f in c.enemies() if distance_between(c.world, mate, f) <= 1), None)
+    foe = c.whom([f for f in c.enemies() if distance_between(c.world, mate, f) <= 1],
+                 "who is drawn into swinging", to="swing")
     if foe is None:
         return
     me = c.me

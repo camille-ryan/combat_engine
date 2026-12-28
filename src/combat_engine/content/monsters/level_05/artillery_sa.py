@@ -1315,8 +1315,9 @@ def m5958a1(c: Cast) -> None:
             for who in c.within(1, of=victim, side="any")
             if who != victim and who != c.me
         ]
-        if near:
-            c.flat(3, dtype=element, on=near[0])
+        other = c.whom(near, "who else is hurt", to="harm", hp=3)
+        if other is not None:
+            c.flat(3, dtype=element, on=other)
 
 
 @power(

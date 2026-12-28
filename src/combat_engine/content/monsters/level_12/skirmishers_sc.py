@@ -2516,9 +2516,7 @@ def m3201a2(c: Cast) -> None:
             and world.relations.holds(Relation.MARKED_BY, ally, int(foe))
         ),
     )
-    near = sorted(foe for foe in c.enemies() if distance_between(world, ally, foe) <= 1)
-    if near:
-        c.basic(who=ally, on=near[0])
+    c.grant_basic(ally, melee=True)
 
 
 @power(
@@ -2971,7 +2969,7 @@ def m4310a1(c: Cast) -> None:
                 )
             if not near:
                 break
-            foe = c.choose(near, f"{c.ref}: which enemy") or near[0]
+            foe = c.whom(near, "which enemy", to="swing") or near[0]
             struck.add(foe)
             c.basic(on=foe)
     finally:

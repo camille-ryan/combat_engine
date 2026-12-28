@@ -552,7 +552,8 @@ def m1489a1(c: Cast) -> None:
     if c.strike(plus=_own_edge(c)):
         c.hit()
     c.shift(1)
-    second = next((f for f in c.enemies() if f != victim and c.distance(f) <= 1), None)
+    second = c.whom([f for f in c.enemies() if f != victim and c.distance(f) <= 1],
+                    "who to attack next", to="swing")
     if second is not None:
         c.basic(on=second)
 
@@ -2726,13 +2727,15 @@ def _ally_dropped_visible(world: World, me: int, ev: Dropped) -> bool:
 )
 def m5990a3(c: Cast) -> None:
     me = c.me
-    mate = next((a for a in c.allies() if a != me and distance_between(c.world, me, a) <= 5), None)
+    pool = [a for a in c.allies() if a != me and distance_between(c.world, me, a) <= 5]
+    # One with an enemy it could get to, if there is one.
+    ready = [a for a in pool if any(
+        distance_between(c.world, a, f) <= 4 for f in c.enemies())]
+    mate = c.whom(ready or pool, "who attacks", to="aid")
     if mate is None:
         return
     c.shift(3, who=mate)
-    prey = next((f for f in c.enemies() if c.adjacent_to(mate, f)), None)
-    if prey is not None:
-        c.basic(who=mate, on=prey)
+    c.grant_basic(mate)
 
 
 # ==========================================================================

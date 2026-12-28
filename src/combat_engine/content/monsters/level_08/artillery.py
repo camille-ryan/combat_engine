@@ -624,11 +624,7 @@ def m2884a3(c: Cast) -> None:
     if mate is None:
         return
     c.shift(2, who=mate)
-    reachable = sorted(
-        foe for foe in c.enemies() if distance_between(c.world, mate, foe) <= 1
-    )
-    if reachable:
-        c.grant_attack(mate, on=reachable[0])
+    c.grant_basic(mate)
 
 
 _M2884_BLED = "the m2884 is first bloodied"

@@ -1081,7 +1081,8 @@ def m3113a2(c: Cast) -> None:
     if c.strike(on=victim):
         c.hit(on=victim)
     c.charge = False
-    other = next((f for f in sorted(c.within(2, side="enemy")) if f != victim), None)
+    other = c.whom([f for f in c.within(2, side="enemy") if f != victim],
+                   "who to attack next", to="swing")
     if other is None:
         return
     if c.attack(c.world.scaling.trim(11, c.level), AC, on=other):
@@ -1658,15 +1659,7 @@ def m703a1(c: Cast) -> None:
     ally = getattr(c.trigger, "actor", None)
     if ally is None:
         return
-    foe = next(
-        (f for f in sorted(c.enemies()) if distance_between(c.world, ally, f) <= 1),
-        None,
-    )
-    if foe is None:
-        return
-    known = c.world.get(ally, Powers)
-    ref = (known.basic if known else "") or "mba"
-    use(c.world, ally, ref, targets=[foe], spend=False, trigger=c.trigger)
+    c.grant_basic(ally, melee=True)
 
 
 @power(
