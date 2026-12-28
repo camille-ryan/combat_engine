@@ -31,6 +31,8 @@ Handing a row over, taking one away, replacing a clause, and asking somebody to 
   - What that object is holding, or `""`.
 - `c.unspent(self, *, cls: 'str' = '', level: 'int' = 0, usage: 'Any' = None, attacks: 'bool | None' = None, group: 'str' = '', on: 'int | None' = None) -> 'list[str]'`
   - The refs `c.expend_row` would accept. The complement of `c.expended`.
+- `c.use_on_a_foe(self, *refs: 'str', who: 'int | None' = None, apart: 'Iterable[int | None]' = (), optional: 'bool' = False, spend: 'bool' = True, again: 'bool' = False) -> 'int | None'`
+  - *"The warrior uses its bite"*, at a foe the bite can reach, of its own picking.
 - `c.use_power(self, ref: 'str', *, on: 'int | None' = None, who: 'int | None' = None, spend: 'bool' = True, again: 'bool' = False) -> 'bool'`
   - "You can use your p1449 racial power as a free action."
 - `c.use_stored(self, *, by: 'str' = '', on: 'int | None' = None, targets: 'Sequence[int] | None' = None) -> 'bool'`
@@ -73,3 +75,5 @@ Handing a row over, taking one away, replacing a clause, and asking somebody to 
   - Ask whether an optional clause happens. `c.may("spend a surge")`.
 - `c.note(self, text: 'str') -> 'None'`
   - (no docstring)
+- `c.whom(self, pool: 'Iterable[int]', prompt: 'str' = '', *, to: 'str', hp: 'int' = 0, by: 'int | None' = None, ways: 'Mapping[int, Sequence[str]] | None' = None, who: 'int | None' = None, optional: 'bool' = False) -> 'int | None'`
+  - One creature out of `pool`, picked by the player. *"One enemy adjacent to you."*

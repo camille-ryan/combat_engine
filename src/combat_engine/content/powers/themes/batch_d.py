@@ -100,6 +100,7 @@ from combat_engine.engine.events import (
     TurnEnd,
 )
 from combat_engine.engine.grid import spread
+from combat_engine.engine.query import in_the_shape_of
 
 X7_654 = "x7_654"
 X7_676 = "x7_676"
@@ -2098,11 +2099,14 @@ def p16535(c: Cast) -> None:
     keywords=[Keyword.BEAST_FORM],
     level=0,
     cls=X7_994,
-    usage=ENCOUNTER,
+    usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
     attack=Attack(Pick.HIGHEST, plus=3, vs=AC),
+    instead_of_basic="*",
+    requires=in_the_shape_of("p16535"),
+    requires_text="needs the shape p16535 gives",
 )
 def p16535b(c: Cast) -> None:
     """The attack the form unlocks -- the second card inside p16535's entry.

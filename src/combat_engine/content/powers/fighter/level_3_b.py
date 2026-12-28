@@ -495,10 +495,9 @@ def p4230(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=REF),
+    instead_of_basic="opportunity",
 )
 def p4320(c: Cast) -> None:
-    """The Special line -- swinging this instead of a basic attack when an
-    opportunity opens -- has no header field; see the report."""
     victim = c.target
     if not c.strike() or victim is None:
         return

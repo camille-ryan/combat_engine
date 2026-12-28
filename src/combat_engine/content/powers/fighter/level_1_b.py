@@ -178,6 +178,7 @@ def p10332(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=hand_free,
     requires_text="needs a hand free",
+    instead_on_leg={"opportunity": "brawling"},
 )
 def p10470(c: Cast) -> None:
     if c.strike():

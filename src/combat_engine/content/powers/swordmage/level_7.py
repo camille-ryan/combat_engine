@@ -195,6 +195,7 @@ def p3362(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*ARCANE_WEAPON, Keyword.FORCE],
     attack=Attack(INT, vs=AC),
+    instead_of_basic="aegis",
 )
 def p3363(c: Cast) -> None:
     if not c.strike():

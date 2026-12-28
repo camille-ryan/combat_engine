@@ -85,6 +85,7 @@ def p1166(c: Cast) -> None:
     reach=Ranged(20),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.FORCE, Keyword.EVOCATION],
+    basic="ranged",
 )
 def p463(c: Cast) -> None:
     # No attack roll at all: the damage simply happens.

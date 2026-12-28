@@ -32,6 +32,8 @@ from combat_engine.engine import (
     Miss,
     MoveEnd,
     Position,
+    Relation,
+    Target,
     UpTo,
     When,
     power,
@@ -443,15 +445,14 @@ def p7400(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="creature marked by you", relation=Relation.MARKED_BY),
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC, plus=-2),
     requires=two_handed,
     requires_text="needs a two-handed weapon",
+    instead_of_basic="*",
 )
 def p9993(c: Cast) -> None:
-    """"One creature marked by you" is a narrowing of the Target line that
-    the header cannot hold; see the report."""
     if c.strike():
         extra = 2 * c.con_mod if c.level >= 21 else c.con_mod
         c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod + extra)
