@@ -113,6 +113,8 @@ let freeform = readFreeform();
 let aiming = null;
 // Options that all fit the last thing pressed or clicked, waiting for a choice between them.
 let offered = null;
+// A power on "up to N creatures" while they are picked: `{ index, who }`, an option and ids. #2461.
+let picking = null;
 // A thing with nothing to aim, pressed once by its number key and waiting for the second.
 let armed = null;
 
@@ -394,6 +396,7 @@ function renderActions(s) {
   if (isMoveMode(aiming)) {
     el.actions.appendChild(div("freeform-hint", "Now click a square."));
   }
+  if (picking) pickRows(s);
 
   for (const o of options) {
     if (o === ending) continue;
@@ -497,7 +500,9 @@ function highlightSquares(squares) {
  */
 function renderFreeform(s) {
   // The bar asks this under the 3D table. Here there is no bar.
-  if (offered) {
+  if (picking) {
+    pickRows(s);
+  } else if (offered) {
     el.actions.appendChild(div("pending-prompt", askWhich(s)));
     for (const i of offered) {
       const b = optionButton(s, s.options[i]);
@@ -634,11 +639,13 @@ function freeformPower(s, p) {
     // wait forever, since no square is one `Session.aim` accepts for a row
     // with neither an origin nor targets.
     if (aimless) {
-      aiming = null;
+      letGo();
       act(s.current, p.option_index);
       return;
     }
-    aiming = aiming === i ? null : i;
+    const again = aiming === i;
+    letGo();
+    aiming = again ? null : i;
     render();
     if (typeof aiming === "number") showAimable((state.roster || [])[aiming]);
   });
@@ -725,7 +732,9 @@ function movementButton(name, mode, squares, note, s) {
     }
   });
   b.addEventListener("click", () => {
-    aiming = aiming === mode ? null : mode;
+    const again = aiming === mode;
+    letGo();
+    aiming = again ? null : mode;
     render();
     if (aiming === mode) light();
     else clear(el.movement);
@@ -769,7 +778,7 @@ function showAimable(power, at) {
 function targetSquares(power) {
   if (Object.keys(power.footprints || {}).length) return [];
   const mine = new Set(power.option_indices || []);
-  const who = new Set((state.options || []).filter((o) => mine.has(o.index)).flatMap((o) => o.targets || []));
+  const who = new Set((state.options || []).filter((o) => mine.has(o.index)).flatMap(usableOn));
   const lit = new Set((power.squares || []).map(key));
   return (state.actors || []).filter((a) => who.has(a.id)).flatMap((a) => a.squares || [])
     .filter((sq) => lit.has(key(sq)));
@@ -929,7 +938,7 @@ function optionButton(s, o) {
     hideCard();
   });
   b.addEventListener("blur", () => highlight(null));
-  b.addEventListener("click", () => act(s.current, o.index));
+  b.addEventListener("click", () => choose(o.index));
   return b;
 }
 
@@ -948,6 +957,7 @@ function letGo() {
   aiming = null;
   offered = null;
   armed = null;
+  picking = null;
   highlight(null);
 }
 
@@ -964,7 +974,101 @@ function reaches(o, square) {
   const at = key(square);
   if (o.dest) return placesOf(o).some((sq) => key(sq) === at) || standsOn(o.targets, at);
   if (o.origin) return key(o.origin) === at;
-  return standsOn(o.targets, at);
+  return standsOn(usableOn(o), at);
+}
+
+/** Everybody an option may be used on. For "up to N creatures" that is more than it lists. */
+const usableOn = (o) => (o.pool?.length ? o.pool : o.targets || []);
+
+/**
+ * Take an option. One on "up to N creatures" asks for them first, and a creature that was
+ * clicked to get here is the first of them. #2461.
+ */
+function choose(index, square = null) {
+  const o = state.options[index];
+  if (!(o?.pool?.length > 1)) return act(state.current, index);
+  offered = null;
+  picking = { index, who: [] };
+  if (square && !o.origin) return pickAt(square);
+  render();
+  relight();
+}
+
+/** Whom the next click may pick. Whom one may stand beside is the server's word. */
+function openToPick() {
+  const { pool, beside } = state.options[picking.index];
+  return pool.filter((id) => !picking.who.includes(id)
+    && picking.who.every((other) => !beside?.[other] || beside[other].includes(id)));
+}
+
+/** A click while they are picked: one more, or one taken back. The last one uses it. */
+function pickAt(square) {
+  const at = key(square);
+  const o = state.options[picking.index];
+  const back = picking.who.find((id) => standsOn([id], at));
+  const more = openToPick().find((id) => standsOn([id], at));
+  if (back) picking.who = picking.who.filter((id) => id !== back);
+  else if (more) picking.who = [...picking.who, more];
+  else {
+    say(standsOn(o.pool, at) ? "Not together with those already picked." : "Click somebody lit.", "warn");
+    return;
+  }
+  say("");
+  if (picking.who.length === o.most) act(state.current, picking.index, picking.who);
+  else {
+    render();
+    relight();
+  }
+}
+
+/** What is asked while they are picked, and the buttons under it. */
+function pickWords(s) {
+  const o = s.options[picking.index];
+  const named = (ids) => ids.map((id) => onBoard(id)?.label || id).join(" and ");
+  const { who } = picking;
+  const power = (s.roster || []).find((p) => (p.option_indices || []).includes(o.index));
+  const most = Math.min(o.most, o.pool.length);
+  const answers = [];
+  const use = (label, ids) => answers.push({
+    label, squares: ids.flatMap((id) => onBoard(id)?.squares || []), onPick: () => act(s.current, o.index, ids),
+  });
+  if (who.length) use(`Use it on ${named(who)} only`, who);
+  else if (o.pool.length <= o.most && !Object.keys(o.beside || {}).length) use(`Use it on ${named(o.pool)}`, o.pool);
+  answers.push({ label: "Never mind", squares: [], onPick: putDown });
+  return {
+    prompt: `${power?.name || o.label}: ${who.length ? `${who.length} of ${most} picked. Click another, or one again to take it back.` : `pick up to ${most}. Click them one by one.`}${warned([o])}`,
+    answers,
+  };
+}
+
+/** The same in the list, which is all the flat board has. */
+function pickRows(s) {
+  const { prompt, answers } = pickWords(s);
+  el.actions.appendChild(div("pending-prompt", prompt));
+  for (const { label, squares, onPick } of answers) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "option pick-answer";
+    b.textContent = label;
+    b.disabled = settling();
+    if (squares.length) {
+      b.addEventListener("mouseenter", () => highlightSquares(squares));
+      b.addEventListener("mouseleave", relight);
+    }
+    b.addEventListener("click", onPick);
+    el.actions.appendChild(b);
+  }
+}
+
+/** Those who may still be picked, and in red those who are. */
+function lightPicking() {
+  clear(el.movement);
+  highlight(null);
+  const o = state.options[picking.index];
+  for (const sq of o.affected || []) tint(el.highlights, "hl hl-affected", sq);
+  const each = (ids, tone) => ids.forEach((id) => (onBoard(id)?.squares || []).forEach((sq) => tint(el.highlights, `hl ${tone}`, sq)));
+  each(openToPick(), "hl-target");
+  each(picking.who, "hl-hit");
 }
 
 /** Where it goes. For a door that is all of the door, however wide it is. */
@@ -999,12 +1103,12 @@ function distinct(indices) {
 }
 
 /** Do the only option there is, or ask which. */
-function settle(indices, none = "Not available now.") {
+function settle(indices, none = "Not available now.", square = null) {
   const ways = distinct(indices);
   if (!ways.length) say(none, "warn");
-  else if (ways.length === 1) act(state.current, ways[0]);
+  else if (ways.length === 1) choose(ways[0], square);
   else {
-    offered = ways;
+    offered = Object.assign(ways, { at: square });
     render();
     relight();
   }
@@ -1026,7 +1130,8 @@ function askWhich(s) {
 
 /** Light the board for what is picked. */
 function relight() {
-  if (typeof aiming === "number") showAimable((state.roster || [])[aiming]);
+  if (picking) lightPicking();
+  else if (typeof aiming === "number") showAimable((state.roster || [])[aiming]);
   else if (isMoveMode(aiming)) paintMovement(state.movement, aiming);
   else {
     clear(el.movement);
@@ -1039,7 +1144,7 @@ function relight() {
 function lightOptions(indices) {
   const options = indices.map((i) => state.options[i]);
   const spots = new Map(options.filter((o) => o.dest).flatMap(placesOf).map((sq) => [key(sq), sq]));
-  const who = new Set(options.flatMap((o) => o.targets || []));
+  const who = new Set(options.flatMap(usableOn));
   // A thing that is sent somewhere: the squares are the choice.
   if (spots.size && !(state.actors || []).some((a) => who.has(a.id))) who.clear();
   if (!who.size) for (const sq of spots.values()) tint(el.highlights, "hl hl-affected", sq);
@@ -1059,7 +1164,7 @@ function aimWords(s, entries) {
     }
     if (targetSquares(power).length) who = power.option_indices;
   } else if (!isMoveMode(aiming)) who = aiming.options;
-  const ids = new Set(who.flatMap((i) => s.options[i].targets || []));
+  const ids = new Set(who.flatMap((i) => usableOn(s.options[i])));
   const me = s.actors.find((a) => a.id === s.current);
   const lit = s.actors.filter((a) => ids.has(a.id));
   if (!lit.length) return `${name}: click a lit square.`;
@@ -1172,12 +1277,14 @@ function renderBar(s) {
         label: withNames(a.label), squares: litBy(a), onPick: () => answer(s.pending.chooser, a.index),
       })),
     };
+  } else if (picking && mine) {
+    choices = pickWords(s);
   } else if (offered && mine) {
     const odds = (o) => (o.forecast?.summary ? `: ${o.forecast.summary}` : "");
     choices = {
       prompt: askWhich(s),
       answers: offered.map((i) => ({
-        label: s.options[i].label + (priced(s, i) && `, ${priced(s, i)}`) + odds(s.options[i]) + warned([s.options[i]]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
+        label: s.options[i].label + (priced(s, i) && `, ${priced(s, i)}`) + odds(s.options[i]) + warned([s.options[i]]), squares: affectedSquares(s.options[i]), onPick: () => choose(i, offered.at),
       })),
     };
   }
@@ -1222,7 +1329,7 @@ el.aimHint?.lastElementChild.addEventListener("click", putDown);
 document.addEventListener("keydown", (ev) => {
   if (/^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (!state || !document.body.classList.contains("tabletop")) return;
-  if (ev.key === "Escape" && (closeTray() || aiming !== null || offered || armed)) putDown();
+  if (ev.key === "Escape" && (closeTray() || aiming !== null || offered || picking || armed)) putDown();
   else if (/^[1-9]$/.test(ev.key)) {
     const badge = [...el.bar.querySelectorAll(".bar-key")].find((n) => n.textContent === ev.key);
     if (badge) badge.parentNode.click();
@@ -1536,7 +1643,7 @@ function takeBoard() {
   // same board again**, which the stream sends when it connects: that one arrives after a
   // quick player has already pressed Move, and used to put the choice back down.
   const same = state && state.id === pendingState.id && state.seq === pendingState.seq;
-  if (!same) aiming = null;
+  if (!same) aiming = picking = null;
   state = pendingState;
   pendingState = null;
   // What this board already shows is not acted out on top of it, however late it is told.
@@ -1559,7 +1666,7 @@ function render() {
   // A crosshair only while a click would actually do something. It used to be
   // on for the whole of a freeform turn, which was true when a bare click
   // walked and is a lie now that one does not.
-  const ready = aiming !== null && Boolean(s.awaiting_input) && !s.pending;
+  const ready = (aiming !== null || picking) && Boolean(s.awaiting_input) && !s.pending;
   el.board.classList.toggle("aiming", ready);
   // The board is a control while a question is open, in either mode: the
   // answers are squares and clicking one is how you give it.
@@ -1656,7 +1763,7 @@ async function answer(actorId, index) {
   }
 }
 
-async function act(actorId, index) {
+async function act(actorId, index, whom = []) {
   if (busy || !state || !actorId || typeof index !== "number") return;
   busy = true;
   render();
@@ -1669,6 +1776,7 @@ async function act(actorId, index) {
     const reply = await postJSON(`/api/encounter/${state.id}/act`, {
       actor_id: actorId,
       action_index: index,
+      targets: whom,
     });
     // Whatever was picked has been spent. Left set, the movement range stayed
     // lit from the square the creature no longer stands on.
@@ -2208,6 +2316,10 @@ function pick([x, y]) {
     return;
   }
   if (!state.awaiting_input) return;
+  if (picking) {
+    pickAt([x, y]);
+    return;
+  }
   if (aiming === null) {
     say("Pick Move, Run, Shift or a power first, then click a square.", "warn");
     return;
@@ -2237,7 +2349,7 @@ function pick([x, y]) {
     return;
   }
   if (typeof aiming === "object") {
-    settle(aiming.options.filter((i) => reaches(state.options[i], square)), "Nothing to do there.");
+    settle(aiming.options.filter((i) => reaches(state.options[i], square)), "Nothing to do there.", square);
     return;
   }
   const power = (state.roster || [])[aiming];
@@ -2250,12 +2362,13 @@ function pick([x, y]) {
     // Up close if that will do. From afar has to be asked for, where it costs something.
     const close = fits.filter((i) => state.options[i].way === "melee");
     const ways = close.length ? close : fits;
-    if (ways.length > 1) settle(ways);
+    if (ways.length > 1) settle(ways, "", square);
     else if (ways.length && power.two_ways && warned([state.options[ways[0]]])) {
-      offered = ways;
+      offered = Object.assign(ways, { at: square });
       render();
       relight();
-    } else aimAt(square, aiming);
+    } else if (state.options[ways[0]]?.pool?.length > 1) choose(ways[0], square);
+    else aimAt(square, aiming);
   }
   else say("That power cannot be aimed there.", "warn");
 }
@@ -2334,6 +2447,7 @@ onFeedback(() => ({
   seq: state?.seq,
   round: state?.round,
   turn: state?.actors?.find((a) => a.id === state.current)?.label,
+  picking: picking && { ...picking },
   picked: typeof aiming === "number" ? state?.roster?.[aiming]?.name : aiming,
   offered: offered?.map((i) => state.options[i]?.label),
   asked: state?.pending && { prompt: state.pending.prompt, answers: state.pending.answers?.map((a) => a.label) },

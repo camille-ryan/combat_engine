@@ -321,6 +321,11 @@ class OptionDTO(BaseModel):
     #: last square is its destination.
     dest: Square | None = None
     origin: Square | None = None
+    #: "Up to `most` creatures": the player picks them out of `pool`. `beside` says who may
+    #: be picked along with whom, and is empty where anybody may. #2461.
+    most: int = 1
+    pool: list[str] = Field(default_factory=list)
+    beside: dict[str, list[str]] = Field(default_factory=dict)
     #: The weapon it is shot or thrown with, where the hero holds two that could.
     weapon: str = ""
     #: How an attack on somebody is made: `melee`, `throw`, `shoot`, or `ranged` for one

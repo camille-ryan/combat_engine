@@ -98,6 +98,8 @@ class NewEncounter(BaseModel):
 class ActRequest(BaseModel):
     actor_id: str | None = None
     action_index: int
+    #: For a power on "up to N creatures": the ones picked. #2461.
+    targets: list[str] = Field(default_factory=list)
 
 
 class DecideRequest(BaseModel):
@@ -227,7 +229,11 @@ def act(encounter_id: str, body: ActRequest) -> dto.EncounterStateDTO:
     if not session.awaiting:
         raise HTTPException(409, "not waiting for a decision")
     try:
-        session.act(body.action_index)
+        whom = render.picked(session, body.action_index, body.targets)
+    except LookupError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    try:
+        session.act(body.action_index, whom)
     except IndexError as exc:
         raise HTTPException(400, str(exc)) from exc
     return render.state(session)

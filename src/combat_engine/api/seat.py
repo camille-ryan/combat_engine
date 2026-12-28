@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -28,7 +28,7 @@ from combat_engine.story.plain import listed
 from combat_engine.story.seat import Tally, Way
 from combat_engine.story.table import characters
 
-from . import dangers, whose
+from . import dangers, picking, whose
 from .render import _speed, _wet, one_thing
 from .session import SESSIONS, Question, Session
 from .wire import Wire
@@ -106,11 +106,13 @@ class StoryFight(Session):
     def options(self) -> list[Action]:
         return super().options() if self.awaiting else []
 
-    def act(self, index: int) -> None:
+    def act(self, index: int, whom: Sequence[int] = ()) -> None:
         options = self.options()
         if not 0 <= index < len(options):
             raise IndexError(f"no option {index}")
-        self._hand(options[index])
+        actor = self.current
+        self._hand(picking.aimed(self.world, actor, options[index], whom)
+                   if whom and actor is not None else options[index])
 
     def answer(self, index: int) -> None:
         question = self.gate.question

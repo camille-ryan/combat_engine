@@ -5990,6 +5990,7 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     _check_bar_unnamed(page, check, state)
     _check_weapons(page, check, served)
     _check_stab(page, check, served)
+    _check_pick(page, check, served)
     _check_second_move(page, check, served)
     _check_two_prices(page, check, served)
     _check_changes_sides(page, check, served)
@@ -6069,6 +6070,98 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
     page.fill("#party", "")
     page.fill("#level", "1")
     page.locator("#tabletop").set_checked(True)
+
+
+#: A hero whose attack may hit up to three, and more foes in reach than that.
+PICK_SEED = 35
+
+
+def _check_pick(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """An attack on "up to N creatures" asks for them one by one. #2461."""
+    page.fill("#party", "")
+    page.fill("#level", "1")
+    page.locator("#tabletop").set_checked(True)
+    _set_freeform(page, False)
+    sent: list[dict] = []
+
+    def note(request) -> None:  # noqa: ANN001
+        if request.method == "POST" and request.url.endswith(("/aim", "/act")):
+            sent.append(request.post_data_json)
+
+    def begin() -> tuple[dict, dict, dict]:
+        _restart(page, PICK_SEED, served)
+        state = served[-1]
+        mine = next(o for o in state["options"] if len(o["pool"]) > o["most"] > 2)
+        power = next(p for p in state["roster"] if mine["index"] in p["option_indices"])
+        return state, mine, power
+
+    page.on("request", note)
+    try:
+        state, mine, power = begin()
+        stands = {a["id"]: {tuple(sq) for sq in a["squares"]} for a in state["actors"]}
+        named = {a["id"]: a["label"] for a in state["actors"]}
+        extra = next(i for i in mine["pool"] if i not in mine["targets"])
+        first, second = [i for i in mine["pool"] if i != extra][:2]
+
+        def click(who: str) -> None:
+            spot = _point_until(page, {f"{x},{y}" for x, y in stands[who]})
+            if spot:
+                page.mouse.click(spot[0], spot[1])
+
+        _became(page, lambda: page.evaluate("""(name) => {
+            const icon = [...document.querySelectorAll('#bar .bar-icon')]
+                .find((e) => e.getAttribute('aria-label') === name);
+            if (icon?.classList.contains('picked')) return true;
+            if (icon?.getAttribute('aria-disabled') === 'false') icon.click();
+            return false;
+        }""", power["name"]))
+        ask = page.locator("#bar .bar-prompt")
+        choices = page.locator("#bar .bar-choice")
+        click(extra)
+        _became(page, lambda: ask.count() > 0 and "1 of 3" in ask.inner_text())
+        said = ask.inner_text() if ask.count() else ""
+        check.that("1 of 3 picked" in said and not sent
+                   and any(named[extra] in t for t in choices.all_inner_texts()),
+                   "a click on a foe the menu left out picks them, and uses nothing yet",
+                   f"{said} {choices.all_inner_texts()} {sent}")
+        click(first)
+        _became(page, lambda: "2 of 3" in ask.inner_text())
+        two = ask.inner_text()
+        click(first)
+        _became(page, lambda: "1 of 3" in ask.inner_text())
+        check.that("2 of 3" in two and "1 of 3" in ask.inner_text() and not sent,
+                   "a second is added, and a click on them again takes them back",
+                   f"{two} / {ask.inner_text()} {sent}")
+        click(second)
+        _became(page, lambda: "2 of 3" in ask.inner_text())
+        choices.filter(has_text="Use it on").first.click()
+        _became(page, lambda: bool(sent), 5000)
+        check.that([b.get("targets") for b in sent] == [[extra, second]],
+                   "with fewer than it may take, a button uses it on those", str(sent))
+
+        # The flat board, by the list alone and by clicking it.
+        for free in (False, True):
+            sent.clear()
+            page.locator("#tabletop").set_checked(False)
+            _set_freeform(page, free)
+            state, mine, power = begin()
+            row = page.locator("#actions .option", has_text=power["name"]).first
+            row.click()
+            before = len(sent)
+            three = [extra, second, first]
+            for n, who in enumerate(three):
+                page.locator(f'#board .token[data-actor="{who}"]').click(force=True)
+                if n < 2:
+                    _became(page, lambda n=n: page.locator(
+                        "#actions .pending-prompt", has_text=f"{n + 1} of 3").count() > 0)
+            _became(page, lambda before=before: len(sent) > before, 5000)
+            check.that([b.get("targets") for b in sent] == [three],
+                       f"the flat board: the last click uses it ({'pointing' if free else 'list'})",
+                       str(sent))
+    finally:
+        page.remove_listener("request", note)
+        page.locator("#tabletop").set_checked(True)
+        _set_freeform(page, False)
 
 
 #: A level 5 rogue beside two foes, with an attack that stabs, throws or shoots.

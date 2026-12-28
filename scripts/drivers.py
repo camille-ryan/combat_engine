@@ -111375,6 +111375,7 @@ def the_player_plays_whom_they_like(out: Result) -> None:
     any one hero otherwise. It changes at any time, and only the fights change. #2399."""
     import json
     import tempfile
+    from dataclasses import replace
     from unittest.mock import patch
 
     from fastapi import HTTPException
@@ -111423,12 +111424,10 @@ def the_player_plays_whom_they_like(out: Result) -> None:
                 # Some choices leave a turn as it was: no more than a few of them.
                 if whom[-6:].count(whom[-1]) > 5:
                     choice = next(o for o in options if o.kind == "end")
-                # The computer aims "up to N" at whom it likes, and the menu lists one pair.
-                # A person cannot do this on the page yet: #2461.
-                if choice in options:
-                    fight.act(options.index(choice))
-                else:
-                    fight._hand(choice)
+                # "Up to N" is listed once, and the player says whom, as on the page. #2461.
+                at = [replace(o, targets=()) for o in options].index(replace(choice, targets=()))
+                fight.act(options.index(choice) if choice in options else at,
+                          () if choice in options else choice.targets)
             elif question.kind == "way":
                 fight.answer(len(question.options) - 1)
             else:
@@ -111827,12 +111826,10 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                 # `take_turn` gives the computer a dozen.
                 choice = (policy.act(world, fight.encounter, fight.current, options)
                           if tries <= 12 else next(o for o in options if o.kind == "end"))
-                # The computer aims "up to N" at whom it likes, and the menu lists one pair.
-                # A person cannot do this on the page yet: #2461.
-                if choice in options:
-                    fight.act(options.index(choice))
-                else:
-                    fight._hand(choice)
+                # "Up to N" is listed once, and the player says whom, as on the page. #2461.
+                at = [replace(o, targets=()) for o in options].index(replace(choice, targets=()))
+                fight.act(options.index(choice) if choice in options else at,
+                          () if choice in options else choice.targets)
                 continue
             if question.kind == "run":
                 fight.answer(0)  # the computer's heroes never run
@@ -172730,6 +172727,99 @@ def a_zones_card_is_in_short_terms(out: Result) -> None:
     world.zones.end(eid)
 
 
+def the_player_picks_whom_it_hits(out: Result) -> None:
+    """ "Up to N creatures": the user says which, and may take fewer. The menu lists one set, so
+    the page is told who else there is, and what it sends back is what is hit. #2461."""
+    from fastapi import HTTPException
+
+    from combat_engine.api import app, render
+    from combat_engine.api import session as held
+    from combat_engine.engine.components import Position, Powers, Side, Team
+    from combat_engine.engine.events import AttackRolled, PowerUsed
+
+    def pose(ref: str, *spots: Square) -> tuple[Any, list[int], Any]:
+        """A wizard with this power and four foes on these squares."""
+        fight = held.Session.create(seed=35, level=1, pcs=["wizard"] * 4, scale=2)
+        held.SESSIONS[fight.id] = fight
+        while fight.gate.busy:
+            fight.answer(0)
+        world, me = fight.world, must(fight.current, "a hero")
+        foes = [e for e, side in world.each(Side) if side.team is Team.ENEMY]
+        rest = [e for e, side in world.each(Side) if side.team is not Team.ENEMY and e != me]
+        far = [(n, 11) for n in range(20)]
+        for eid, at in (*zip(foes, (*spots, *far), strict=False),
+                        *zip(rest, reversed(far), strict=False), (me, (4, 4))):
+            world.grid.lift(eid)
+            world.need(eid, Position).square = at
+            world.grid.place(eid, frozenset({at}))
+        world.need(me, Powers).known.append(ref)
+        mine = next(o for a, o in zip(fight.options(), render.state(fight).options, strict=True)
+                    if a.ref == ref)
+        return fight, foes, mine
+
+    def use(fight: Any, index: int, whom: list[str]) -> list[int] | None:
+        """Everybody it was then rolled against, or None where the server refused."""
+        before = len(fight.world.bus.log)
+        try:
+            app.act(fight.id, app.ActRequest(action_index=index, targets=whom))
+            while fight.gate.busy:
+                fight.answer(0)
+        except HTTPException as no:
+            return None if no.status_code == 409 else [-1]
+        return [e.target for e in fight.world.bus.log[before:]
+                if isinstance(e, AttackRolled) and e.attacker == actor]
+
+    apart = ((7, 2), (7, 4), (7, 6), (9, 4))
+    fight, foes, mine = pose("p7151", *apart)
+    actor = fight.current
+    ids = [fight.wire.id(e) for e in foes[:4]]
+    out.that(mine.most == 3 and set(ids) <= set(mine.pool) and len(mine.targets) == 3
+             and not mine.beside and "up to 3" in mine.label,
+             "the page is told how many, and everybody it may be used on",
+             f"{mine.most} {mine.pool} {mine.targets} {mine.label}")
+    unlisted = [i for i in ids if i not in mine.targets]
+    whom = [*unlisted, next(i for i in ids if i in mine.targets)][:2]
+    wrong = [use(fight, mine.index, no) for no in (
+        [*ids], [ids[0], ids[0]], [fight.wire.id(must(actor, "me"))], ["npc_nobody"])]
+    out.that(wrong == [None] * 4, "too many, one twice, or somebody it cannot reach is refused",
+             f"{wrong}")
+    hit = use(fight, mine.index, whom)
+    out.that(bool(unlisted) and hit is not None
+             and hit == [fight.wire.eid(i) for i in whom],
+             "it is rolled against those picked and nobody else, in that order, fewer than it may",
+             f"{hit} {whom} not in the menu {unlisted}")
+
+    fight, foes, mine = pose("x2_123", (7, 2), (7, 3), (7, 6), (7, 7))
+    actor = fight.current
+    ids = [fight.wire.id(e) for e in foes[:4]]
+    out.that([mine.beside.get(i) for i in ids] == [[ids[1]], [ids[0]], [ids[3]], [ids[2]]],
+             "where the two must stand together, the page is told who fits with whom",
+             f"{mine.beside}")
+    refused = use(fight, mine.index, [ids[1], ids[2]])
+    before = len(fight.world.bus.log)
+    use(fight, mine.index, [ids[3], ids[2]])  # it rolls only beside a thing this board lacks
+    on = [list(e.targets) for e in fight.world.bus.log[before:] if isinstance(e, PowerUsed)
+          and e.actor == actor]
+    out.that(refused is None and on == [[foes[3], foes[2]]],
+             "and two apart are refused, while the second pair may be picked",
+             f"{refused} {on}")
+
+    # Four in a tight bunch, and an area on "two creatures" laid over all of them.
+    fight, foes, mine = pose("p16349", (7, 3), (7, 5), (8, 4), (9, 3))
+    actor = fight.current
+    ids = [fight.wire.id(e) for e in foes[:4]]
+    mine = max((o for o in render.state(fight).options if o.origin and o.most == 2),
+               key=lambda o: len(set(o.pool) & set(ids)), default=mine)
+    hit = use(fight, mine.index, [ids[3], ids[1]])
+    out.that(set(mine.pool) == set(ids) and hit == [foes[3], foes[1]],
+             "in an area they are picked out of those it covers", f"{mine.pool} {hit}")
+
+    fight, foes, mine = pose("p5262", (6, 4))
+    out.that(mine.most == 1 and not mine.pool, "with one foe there is nothing to pick",
+             f"{mine.most} {mine.pool}")
+
+
+
 def a_stab_and_a_throw_read_apart(out: Result) -> None:
     """ "Melee or Ranged weapon": the half used from afar draws an opportunity attack and the
     one up close does not. Every button says which it is, and which one costs. #2338."""
@@ -219650,6 +219740,10 @@ DRIVERS = {
     "mini_hands": (
         a_mini_changes_hands_when_the_weapon_does,
         "a mini changes at the moment a weapon is drawn, dropped or put away (#2330)",
+    ),
+    "pick_whom": (
+        the_player_picks_whom_it_hits,
+        "a power on up to N creatures is used on the ones the player picks (#2461)",
     ),
     "stab_or_throw": (
         a_stab_and_a_throw_read_apart,
