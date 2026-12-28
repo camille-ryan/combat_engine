@@ -41,6 +41,7 @@ import {
   withNames,
 } from "./board.js";
 import { clear, div, refusal } from "./dom.js";
+import { onFeedback } from "./feedback.js";
 import { kept, onRestart, putBack } from "./restart.js";
 import { createStage } from "./stage.js";
 
@@ -502,6 +503,18 @@ function renderFreeform(s) {
       if (priced(s, i)) b.appendChild(div("option-cost", priced(s, i)));
       el.actions.appendChild(b);
     }
+  } else {
+    for (const { label, squares, onPick } of otherWays(s)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "option other-way";
+      b.textContent = label;
+      b.disabled = settling();
+      b.addEventListener("mouseenter", () => highlightSquares(squares));
+      b.addEventListener("mouseleave", relight);
+      b.addEventListener("click", onPick);
+      el.actions.appendChild(b);
+    }
   }
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   if (ending) el.actions.appendChild(optionButton(s, ending));
@@ -578,7 +591,7 @@ function freeformPower(s, p) {
   b.type = "button";
   b.disabled = p.affordable === false || settling();
   if (p.affordable === false) b.classList.add("unaffordable");
-  if (i === aiming) b.classList.add("aiming");
+  if (i === aiming || i === aiming?.power) b.classList.add("aiming");
 
   const line = div("option-line");
   line.appendChild(div("option-label", p.name));
@@ -1005,6 +1018,7 @@ function priced(s, i) {
 /** What to ask when a click could mean several things. */
 function askWhich(s) {
   if (offered.every((i) => priced(s, i) && s.options[i].label === s.options[offered[0]].label)) return "Which action pays for it?";
+  if (offered.length === 1) return "Are you sure?";
   const arms = new Set(offered.map((i) => s.options[i].weapon));
   return arms.size > 1 ? "Which weapon?" : "Which way?";
 }
@@ -1033,8 +1047,9 @@ function lightOptions(indices) {
 
 /** What is picked, and what to click for it. The names of the lit are the server's options. */
 function aimWords(s, entries) {
-  const name = entries.find(isPicked)?.name;
-  if (!name) return "";
+  const picked = entries.find(isPicked)?.name;
+  if (!picked) return "";
+  const name = aiming.doing ? `${picked}, ${aiming.doing}` : picked;
   let who = [];
   if (typeof aiming === "number") {
     const power = s.roster[aiming];
@@ -1049,14 +1064,44 @@ function aimWords(s, entries) {
   if (!lit.length) return `${name}: click a lit square.`;
   if (lit.length === 1 && lit[0] === me) return `${name}: click yourself to use it.`;
   const foes = lit.filter((a) => a.side !== me.side).length;
-  if (foes === lit.length) return `${name}: click a lit enemy.`;
+  const cost = warned(who.map((i) => s.options[i])).slice(2);
+  if (foes === lit.length) return `${name}: click a lit enemy.${cost && ` It ${cost}.`}`;
   if (foes) return `${name}: click anybody lit.`;
   return `${name}: click a lit ally${ids.has(me.id) ? ", or yourself" : ""}.`;
 }
 
+/**
+ * The other way to use what is picked: throwing what would stab. One answer for each, with
+ * what it costs. A click on somebody in reach is always the stab. #2338.
+ */
+function otherWays(s) {
+  const from = aiming?.power ?? aiming;
+  const power = typeof from === "number" ? s.roster[from] : null;
+  if (!power?.two_ways) return [];
+  const usable = power.option_indices.map((i) => s.options[i]).filter((o) => o.affordable !== false);
+  if (typeof aiming === "number" && !usable.some((o) => o.way === "melee")) return [];
+  const byWay = new Map();
+  for (const o of usable) if ((o.way === "melee") === (typeof aiming === "object")) byWay.set(o.doing, [...(byWay.get(o.doing) || []), o]);
+  return [...byWay].map(([doing, options]) => ({
+    label: `${doing[0].toUpperCase()}${doing.slice(1)} instead${warned(options)}`,
+    squares: options.flatMap(affectedSquares),
+    onPick() {
+      aiming = options[0].way === "melee" ? from : { options: options.map((o) => o.index), power: from, doing };
+      render();
+      relight();
+    },
+  }));
+}
+
+/** What all of these cost beyond the action, to go on the end of a button. */
+function warned(options) {
+  const notes = options.length ? (options[0].notes || []).filter((n) => options.every((o) => (o.notes || []).includes(n))) : [];
+  return notes.length ? `: ${notes.join(", ")}` : "";
+}
+
 function isPicked({ pick: p }) {
   if (p.mode) return aiming === p.mode;
-  if (p.power !== undefined) return aiming === p.power;
+  if (p.power !== undefined) return aiming === p.power || aiming?.power === p.power;
   return Boolean(aiming && aiming.options && p.options.length && aiming.options[0] === p.options[0]);
 }
 
@@ -1125,7 +1170,7 @@ function renderBar(s) {
     choices = {
       prompt: askWhich(s),
       answers: offered.map((i) => ({
-        label: s.options[i].label + (priced(s, i) && `, ${priced(s, i)}`) + odds(s.options[i]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
+        label: s.options[i].label + (priced(s, i) && `, ${priced(s, i)}`) + odds(s.options[i]) + warned([s.options[i]]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
       })),
     };
   }
@@ -1136,6 +1181,8 @@ function renderBar(s) {
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   const stopped = mine && !choices && ending && s.options.length === 1 && whyStopped(s);
   if (stopped) choices = { prompt: stopped, answers: [] };
+  const others = mine && !choices ? otherWays(s) : [];
+  if (others.length) choices = { prompt: "", answers: others };
   drawBar(el.bar, {
     who: s.current,
     entries,
@@ -2152,8 +2199,15 @@ function pick([x, y]) {
   } else if (power && here(power.squares)) {
     // One click can fit several ways of using it: with more power points, or on a pair.
     const fits = distinct(power.option_indices.filter((i) => reaches(state.options[i], square)));
-    if (fits.length > 1) settle(fits);
-    else aimAt(square, aiming);
+    // Up close if that will do. From afar has to be asked for, where it costs something.
+    const close = fits.filter((i) => state.options[i].way === "melee");
+    const ways = close.length ? close : fits;
+    if (ways.length > 1) settle(ways);
+    else if (ways.length && power.two_ways && warned([state.options[ways[0]]])) {
+      offered = ways;
+      render();
+      relight();
+    } else aimAt(square, aiming);
   }
   else say("That power cannot be aimed there.", "warn");
 }
@@ -2224,6 +2278,19 @@ cfg.form.addEventListener("submit", (ev) => {
   start();
 });
 
+onFeedback(() => ({
+  fight: state?.id,
+  story: tale?.story,
+  day: day?.id,
+  seed: state?.seed,
+  seq: state?.seq,
+  round: state?.round,
+  turn: state?.actors?.find((a) => a.id === state.current)?.label,
+  picked: typeof aiming === "number" ? state?.roster?.[aiming]?.name : aiming,
+  offered: offered?.map((i) => state.options[i]?.label),
+  asked: state?.pending && { prompt: state.pending.prompt, answers: state.pending.answers?.map((a) => a.label) },
+  table: el.table?.dataset && { ...el.table.dataset },
+}));
 onRestart({
   loses: () => {
     if (day && !day.finished) return "You are in a day of fights. It would start over from the first one.";

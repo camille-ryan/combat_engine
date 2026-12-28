@@ -61,6 +61,11 @@ _ITEM_BLOCK = re.compile(r"^(i\d+)[px]\d+$")
 #: The row a race's own rules hang on, which has no name of its own.
 _RACE_ROW = re.compile(r"^rt:(r\d+)-origin$")
 
+#: One choice a printed card gives, written as a row of its own. The card's name is its name.
+_CHOICE = re.compile(r"^((?:p|f)\d+)(?:c\d+|[a-z])$")
+#: Rows made by hand for a rule that has a name on another row.
+_SAME_RULE = {"cf:avenger-oath": "cf:avenger-f3c0", "cf:barbarian-aura": "p12660"}
+
 #: A ref sitting inside a line of printed text. Anchored on word
 #: boundaries so a ref is not found inside an ordinary word, and it takes
 #: the `x_` prefix the ETL puts on a cross-reference it could not resolve --
@@ -283,6 +288,12 @@ class Wire:
         if race := _RACE_ROW.match(ref):
             named = (localisation().get(race[1]) or {}).get("name")
             return f"{named} traits" if named else ref
+        if named := _kin(ref):
+            return named
+        # A row can say after its ref which of its things this is: "p100 cloud".
+        first = ref.split(" ")[0].rstrip(":")
+        if first != ref and (named := (localisation().get(first) or {}).get("name")):
+            return named
         return self.item(ref) if _ITEM_BLOCK.match(ref) else _plain(ref)
 
     def in_text(self, text: str) -> str:
@@ -323,7 +334,7 @@ class Wire:
 
         def named(hit: re.Match[str]) -> str:
             entry = table.get(hit.group(0)) or {}
-            return entry.get("name") or hit.group(0)
+            return entry.get("name") or _kin(hit.group(0)) or hit.group(0)
 
         return _REF_IN_TEXT.sub(named, text)
 
@@ -679,6 +690,12 @@ OWN_NAMES = {
     "c:rogue": "Rogue",
     "c:wizard": "Wizard",
 }
+
+
+def _kin(ref: str) -> str:
+    """The name of the card a nameless row belongs to, or nothing."""
+    whole = _SAME_RULE.get(ref) or ((choice := _CHOICE.match(ref)) and choice[1]) or ""
+    return (localisation().get(whole) or {}).get("name") or ""
 
 
 def _plain(ref: str) -> str:

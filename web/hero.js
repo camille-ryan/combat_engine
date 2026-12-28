@@ -10,6 +10,7 @@
 import { clear, div } from "./dom.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { dressed, openLooks, wholeLook } from "./looks.js";
+import { onFeedback } from "./feedback.js";
 import { kept, onRestart } from "./restart.js";
 
 /** How many choices to show before asking for the rest. */
@@ -724,6 +725,7 @@ $("level").addEventListener("change", () => {
   refresh();
 });
 
+onFeedback(() => ({ ...picks(), hero: state.name, looks: state.looks, step: state.at, open: state.look }));
 onRestart({ keeps: () => ({ ...picks(), looks: state.looks, name: state.name, at: state.at, scored: state.scored }) });
 if (kept?.page) {
   Object.assign(state, kept.page);

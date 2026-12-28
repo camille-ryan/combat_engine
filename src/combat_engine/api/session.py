@@ -43,6 +43,7 @@ from combat_engine.policy.doctrine import DoctrinePolicy
 from combat_engine.story.battlemap import Plan
 from combat_engine.transcript import Transcript
 
+from .mini import Watch
 from .wire import Wire
 
 #: Which four classes take the field. What each of them *knows* is dealt by
@@ -195,16 +196,16 @@ class Session:
     plan: Plan | None = None
     #: Where the hero whose turn it is could do something besides fight, had they started
     #: the turn there: whose turn, which round, what it is, and the squares. #2241.
-    places: list[tuple[int, int, str, str, frozenset[tuple[int, int]]]] = (
+    places: list[tuple[int, int, str, list[str], frozenset[tuple[int, int]]]] = (
         field(default_factory=list))
     #: What the gate across the room does, if there is one.
-    bars: str = ""
+    bars: list[str] = field(default_factory=list)
 
     def running(self) -> dict | None:
         """What there is to say about running from it. Only a story's fight has it."""
         return None
     #: What each dangerous thing in the room does, by its name on the map.
-    dangers: dict[str, str] = field(default_factory=dict)
+    dangers: dict[str, list[str]] = field(default_factory=dict)
     #: And what it is made of, for its colour: "water", "fire".
     made_of: dict[str, str] = field(default_factory=dict)
     #: And the small model that stands there, with which of a zone's squares it is on.
@@ -226,6 +227,10 @@ class Session:
     #: The saved group that is fighting, and its sheets by hero, in the file's order.
     group: str = ""
     saved: dict[int, story.Sheet] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        #: When anybody's mini changed, for the page to redraw it then. #2330.
+        self.minis = Watch(self.world)
 
     # -- building -----------------------------------------------------------
 

@@ -277,6 +277,16 @@ class Graph:
                                    quote=p.text)
         return list(out.values())
 
+    def forget(self, name: str, where: str) -> None:
+        """Take back what was written about somebody there. With nothing left, them too."""
+        found = self.find(name)
+        if found is None:
+            return
+        found.facts = [f for f in found.facts if f.where != where]
+        if not found.facts:
+            del self.entities[found.id]
+            self.index = {k: v for k, v in self.index.items() if v != found.id}
+
     def remember(self, name: str, text: str, *, where: str,
                  kind: str = "person", source: str = "invented",
                  told_by: tuple[str, ...] = ()) -> Entity:

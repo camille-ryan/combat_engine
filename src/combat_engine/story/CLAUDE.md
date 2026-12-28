@@ -39,7 +39,7 @@ between all of them. The combat engine is a thing this drives.
 | `dm.py` | the Anthropic DM. Predates `llm.py` and is **unexercised live** (#794). |
 | `maker.py` | a character built by answering questions instead of being dealt. |
 | `clues.py` | what the players must work out, and the lines that point to it, each proved. A person writes the list. **Play does not read it yet** (#1949). |
-| `tavern.py` | who comes along, asked before the first scene. **A name, race or tie must be the player's own word**; only a class may be the model's. |
+| `tavern.py` | who comes along, asked before the first scene. **A name, race or tie must be the player's own word**, in any form; only a class may be the model's. **Whoever is described is shown to the player before they join**, and what `join` writes, `leave` takes back. |
 | `save.py`, `run.py` | the campaign, written down and played one scene at a time. |
 | `scripts/play.py` | the way in. `check.py` runs it. |
 

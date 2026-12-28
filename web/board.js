@@ -20,6 +20,7 @@ import {
   hideCard,
   moveCard,
   showCard,
+  groundCard,
   thingCard,
   zoneCard,
 } from "./card.js";
@@ -187,6 +188,7 @@ export function renderBoard(s) {
   const difficult = setOf(board.difficult);
   const obscuring = setOf(board.obscuring);
 
+  const does = new Map((board.ground || []).flatMap((g) => g.squares.map((sq) => [String(sq), g])));
   const under = new Map((board.floors || []).flatMap((f) => f.squares.map((sq) => [String(sq), floorColour(f.of)])));
 
   for (let y = 0; y < height; y++) {
@@ -197,6 +199,7 @@ export function renderBoard(s) {
       if (difficult.has(k)) tile.classList.add("t-difficult");
       if (obscuring.has(k)) tile.classList.add("t-obscuring");
       if (under.get(k) && !blocking.has(k)) tile.style.backgroundColor = under.get(k);
+      if (does.has(k)) hovers(tile, () => groundCard(does.get(k)));
       place(tile, squareRect(x, y));
       boardLayer.appendChild(tile);
     }

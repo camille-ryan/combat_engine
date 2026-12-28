@@ -1,7 +1,8 @@
-"""What a dangerous patch of floor does, in words, from the page's own numbers.
+"""What a dangerous patch of floor does, in game terms, from the page's own numbers.
 
 The board shows a player where the crevasse is. Without this nothing said what it
-does to whoever goes in.
+does to whoever goes in. Every card is a list, one term to a line (#2326); `terms.py`
+has those that any square can have.
 """
 
 from __future__ import annotations
@@ -10,15 +11,21 @@ from collections.abc import Collection, Iterable
 
 from combat_engine.engine.components import Trap
 from combat_engine.engine.grid import Square, spread
+from combat_engine.engine.types import Light
 from combat_engine.story.bars import PARTY, Bars
 from combat_engine.story.danger import FOES, SWIMMERS, Danger
 from combat_engine.story.module import PLAIN, Obstacle
 from combat_engine.story.seat import Way
 
-_WHEN = {"enter": "comes in here", "start": "starts a turn here", "end": "ends a turn here"}
-_AGAINST = {"ac": "Armor", "fortitude": "Fortitude", "reflex": "Reflex", "will": "Will"}
+from .terms import OBSCURED, ROUGH
+
+_WHEN = {"enter": "entering", "start": "starting a turn here", "end": "ending a turn here"}
+_AGAINST = {"ac": "AC", "fortitude": "Fortitude", "reflex": "Reflex", "will": "Will"}
 #: `next` and `start` are the end and the start of a turn, one round on.
-_LASTS = {"save": "until a save ends it", "next": "for a round", "start": "for a round"}
+_LASTS = {"save": "save ends", "next": "until the end of their next turn",
+          "start": "until the start of their next turn"}
+#: How the first line starts of a thing that does nothing yet. Once lit, it is left out.
+UNLIT = "Harmless until"
 
 
 def _and(things: list[str], last: str = "and") -> str:
@@ -63,13 +70,11 @@ def stands(danger: Danger, squares: Collection[Square], floor: Collection[Square
                  if b <= reached and spread(b, danger.beside) & set(floor) == reached), [])
 
 
-def place(way: Way) -> str:
+def place(way: Way) -> list[str]:
     """How to do the thing that can only be done here."""
-    cost = "no action" if way.action == "free" else f"a {way.action} action"
-    rolls = f" and an {way.skill.capitalize()} roll" if way.skill[:1] in "aeiou" else (
-        f" and a {way.skill.capitalize()} roll")
-    return ("Something to do here. Start a turn on one of these squares, and you are asked "
-            f"whether to. It costs {cost}{rolls if way.skill else ''}.")
+    cost = "free action" if way.action == "free" else f"{way.action} action"
+    return [f"{cost.capitalize()}{f', {way.skill.capitalize()} check' if way.skill else ''}",
+            "Start your turn here to do it"]
 
 
 def water(dc: int) -> str:
@@ -82,26 +87,24 @@ def water(dc: int) -> str:
 
 def _opened(lock: Obstacle) -> str:
     """How a gate is got open without breaking it. A plain ability is main force. #2223."""
-    how = "force it open" if lock.skill in PLAIN else "open it"
-    where = "" if lock.position else " from next to it"
-    takes = f"{'an' if lock.action[:1] in 'aeiou' else 'a'} {lock.action} action"
+    how = "Force open" if lock.skill in PLAIN else "Open"
+    takes = f"{lock.action} action{'' if lock.position else ', next to it'}"
     if not lock.skill:
-        return f"Or {how}{where}, with {takes}."
-    need = f", {lock.dc} or more" if lock.dc else ""
+        return f"{how}: {takes}"
+    need = f" DC {lock.dc}" if lock.dc else " check"
     again = f", {lock.needs} times in a row" if lock.needs > 1 else ""
-    return f"Or {how}{where}, with {takes}: {lock.skill.capitalize()}{need}{again}."
+    return f"{how}: {lock.skill.capitalize()}{need}{again} ({takes})"
 
 
-def gate(bars: Bars, locks: tuple[Obstacle, ...] = ()) -> str:
+def gate(bars: Bars, locks: tuple[Obstacle, ...] = ()) -> list[str]:
     """Whom a gate holds back, and what they can do about it."""
-    said = ["Nobody on your side gets through until it breaks. Attack it like a foe."
-            if bars.holds == PARTY else
-            "No foe gets through until they break it. Hold them off, or shoot through it."]
-    said += [_opened(o) for o in locks if o.opens and bars.holds == PARTY]
+    ours = bars.holds == PARTY
+    said = [f"Blocks movement for {'your side' if ours else 'your foes'}",
+            "Does not block line of effect", "Can be attacked and broken"]
+    said += [_opened(o) for o in locks if o.opens and ours]
     if bars.slips:
-        said.append("These slip between the bars: "
-                    f"{_and([s.title() for s in bars.slips])}.")
-    return " ".join(said)
+        said.append(f"Does not stop {_and([s.title() for s in bars.slips], 'or')}")
+    return said
 
 
 def _near(squares: int) -> str:
@@ -114,105 +117,101 @@ def only_who_woke_it(it: Trap) -> bool:
     return it.initiative is None and (it.shape in ("", "melee") or it.aims == "trigger")
 
 
-def trap(it: Trap, awake: bool, now: int) -> str:
+def _hit(damage: str, sort: str, ongoing: int, ongoing_sort: str) -> list[str]:
+    """`2d6 fire damage`, `ongoing 5 fire damage (save ends)`."""
+    said = [" ".join(filter(None, (damage, sort, "damage")))] if damage else []
+    if ongoing:
+        said.append(" ".join(filter(None, (
+            "ongoing", str(ongoing), ongoing_sort, "damage (save ends)"))))
+    return said
+
+
+def trap(it: Trap, awake: bool, now: int) -> list[str]:
     """What sets a trap off, whom it attacks and what a hit does. #2075."""
     if it.disabled:
-        return "It is turned off, and does nothing."
+        return ["Disabled"]
     if it.sprung and not awake:
-        return "It has gone off."
-    said = ["It is held up for now."] if (it.delayed_until or 0) >= now > 0 else []
+        return ["Already set off"]
+    said = ["Delayed for now"] if (it.delayed_until or 0) >= now > 0 else []
     if not awake:
-        who = "One of you who" if it.spares_foes or it.woken_by == "heroes" else "Whoever"
-        said.append(f"{who} {f'comes {_near(it.wakes)}' if it.wakes else 'steps on it'} "
-                    "sets it off." + (" From then on it attacks every round."
-                                      if it.initiative is not None else ""))
-    who = "one creature" if it.aims == "trigger" else "everybody"
+        who = "one of you " if it.spares_foes or it.woken_by == "heroes" else ""
+        said.append(f"Set off by {who}"
+                    f"{f'coming {_near(it.wakes)}' if it.wakes else 'stepping on it'}")
+        if it.initiative is not None:
+            said.append("Then attacks every round")
+    else:
+        said.append("Attacks every round")
+    who = "one creature" if it.aims == "trigger" else "each creature"
     if only_who_woke_it(it):
         whom = "whoever set it off"
     elif it.shape == "melee":
         whom = f"one creature {_near(it.size) if it.size else 'on it'}"
     elif it.shape == "ranged":
-        whom = f"one creature up to {it.range} squares away"
+        whom = f"one creature {_near(it.range)}"
     elif it.shape == "blast":
-        whom = f"{who} in a patch beside it, {it.size} square{'s'[:it.size > 1]} wide"
+        whom = f"{who} in a blast {it.size}"
     elif it.shape == "area":
-        whom = f"{who} {_near(it.size)} of a spot up to {it.range} squares away"
+        whom = f"{who} in a burst {it.size} {_near(it.range)}"
     else:
         whom = f"{who} {_near(it.size) if it.size else 'on it'}"
     against = next((v for k, v in _AGAINST.items() if it.defence and k.startswith(it.defence)), "")
-    does = []
-    if it.damage:
-        sort = f"{_and(list(it.damage_types))} " if it.damage_types else ""
-        does.append(f"takes {it.damage} {sort}damage")
-    if it.rider[0]:
-        sort = f"{it.rider[1]} " if it.rider[1] else ""
-        does.append(f"{'' if it.damage else 'takes '}{it.rider[0]} ongoing {sort}damage until a"
-                    " save ends it")
+    said.append(f"Attack: {whom}{f', vs. {against}' if against else ''}")
+    does = _hit(it.damage, _and(list(it.damage_types)) if it.damage_types else "", *it.rider)
     if it.condition:
-        does.append(f"is {_and([c.lower() for c in it.condition])} until a save ends it")
-    said.append(f"{'Every round it' if awake else 'It'} attacks {whom}"
-                f"{f', against {against}' if against else ''}."
-                + (f" Whoever is hit {_and(does)}." if does else ""))
+        does.append(f"{_and([c.lower() for c in it.condition])} (save ends)")
+    if does:
+        said.append(f"Hit: {', '.join(does)}")
     if it.spares_foes or it.aims == "enemies":
-        said.append("It leaves your foes alone.")
-    return " ".join(said)
+        said.append("Does not attack your foes")
+    return said
 
 
-def words(danger: Danger, foes: Iterable[str] = ()) -> str:
+def words(danger: Danger, foes: Iterable[str] = ()) -> list[str]:
     """Who it strikes, when, what it does to them, and what it leaves alone."""
     sort = f"{danger.type} " if danger.type else ""
-    does = []
+    does = _hit(danger.damage, danger.type, danger.ongoing, danger.type)
     if danger.drift:
-        does.append(f"is carried {danger.drift} squares by the water")
-    if danger.damage:
-        does.append(f"takes {danger.damage} {sort}damage")
-    if danger.ongoing:
-        takes = "" if danger.damage else "takes "
-        does.append(f"{takes}{danger.ongoing} ongoing {sort}damage until a save ends it")
+        does.append(f"carried {danger.drift} squares {danger.toward}")
     if danger.leaves:
-        does.append(f"is {_and(list(danger.leaves))} {_LASTS[danger.until]}")
+        does.append(f"{_and(list(danger.leaves))} ({_LASTS[danger.until]})")
     if danger.push:
-        does.append(f"is pushed {danger.push} squares")
+        does.append(f"pushed {danger.push} square{'s'[:danger.push > 1]}")
     if danger.prone:
-        does.append("falls prone")
-    who = f"Whoever {_and([_WHEN[w] for w in danger.when], 'or')}" if danger.when else ""
-    if not danger.when:
-        said = []
-    elif danger.attack is None:
-        said = [f"{who} {_and(does)}."]
-    else:
-        said = [f"{who} is attacked, +{danger.attack} against {_AGAINST[danger.against]}. "
-                f"Whoever is hit {_and(does)}."]
-    if danger.half:
-        said.append("A miss does half the damage.")
-    if danger.falls:
-        said.append(f"Being carried over the edge does {danger.falls} damage.")
-    if danger.near:
-        said.append(f"Ending a turn next to it does {danger.near} {sort}damage for each square "
-                    "of it that is that close.")
-    if danger.skill:
-        said.append(f"A roll of {danger.dc} or more with {danger.skill.capitalize()} "
-                    "keeps them safe.")
+        does.append("knocked prone")
+    said = []
     if danger.lit:
-        said[0] = (f"Harmless until an attack that does {danger.lit} damage touches it. After "
-                   f"that, w{said[0][1:]}")
-        if danger.beside:
-            far = f"{danger.beside} square{'s'[:danger.beside > 1]}"
-            said.append(f"By then it reaches {far} further on every side.")
+        far = (f", then reaches {danger.beside} square{'s'[:danger.beside > 1]} farther"
+               if danger.beside else "")
+        said.append(f"{UNLIT} {danger.lit} damage touches it{far}")
+    if danger.when:
+        when = f"On {_and([_WHEN[w] for w in danger.when], 'or')}"
+        if danger.attack is None:
+            said.append(f"{when}: {', '.join(does)}")
+        else:
+            said += [f"{when}: +{danger.attack} vs. {_AGAINST[danger.against]}",
+                     f"Hit: {', '.join(does)}"]
+    if danger.half:
+        said.append("Miss: half damage")
+    if danger.falls:
+        said.append(f"Carried over the edge: {danger.falls} damage")
+    if danger.near:
+        said.append(f"On ending a turn next to it: {danger.near} {sort}damage for each "
+                    "square of it next to you")
+    if danger.skill:
+        said.append(f"{danger.skill.capitalize()} DC {danger.dc} avoids it")
     if danger.smokes:
-        said.append("Whoever stands in its smoke is harder to hit: -2.")
+        said.append(OBSCURED[Light.DIM])
     if danger.slow:
-        said.append("Slow ground: each square of it costs 1 more to walk into, unless you "
-                    f"{'swim or ' if danger.slow == 'water' else ''}fly.")
+        said.append(ROUGH + (", unless you swim" if danger.slow == "water" else ""))
     if danger.follows:
-        said.append("It spreads as the fight goes on.")
+        said.append("Spreads as the fight goes on")
     if danger.once:
-        said.append("It strikes only once.")
+        said.append("Strikes only once")
     if danger.quenched:
-        said.append("It can be put out.")
+        said.append("Can be put out")
     if danger.spares:
         # The page may name a creature of this fight, or a kind of creature.
-        named = {f.lower(): f for f in foes} | {FOES: "your foes", SWIMMERS: "whoever can swim"}
+        named = {f.lower(): f for f in foes} | {FOES: "your foes", SWIMMERS: "swimmers"}
         alone = [named.get(s, f"any {s}") for s in danger.spares]
-        said.append(f"It does nothing to {_and(alone, 'or')}.")
-    return " ".join(said)
+        said.append(f"No effect on {_and(alone, 'or')}")
+    return said
