@@ -282,6 +282,9 @@ EXTRAS = (
                        "says": "Nobody comes after you. Somebody laughs."}}),
     Extra("combat", "Nobody can leave this fight, and why. It is read to the players.",
           {"leaving": {"shut": "The door has fallen shut behind you."}}),
+    Extra("combat", "The page says where heroes are taken who all fall here. `nights` long "
+          "rests are gone by then, and without it 1d6. Without `beaten` the story ends.",
+          {"beaten": {"to": "guard-room", "nights": 1, "says": "You wake on cold stone."}}),
     Extra("combat", "The page's own ending, if nobody lives through this.",
           {"if_wiped": "By spring the village has a new lord."}),
     Extra("foe", "It runs or gives up. The first of `when` that is so: `bloodied`, `hp`, "

@@ -67,7 +67,7 @@ from . import doors as doors_mod
 from . import sight
 from .aid import Aid
 from .aid import read as read_aid
-from .away import Leaving
+from .away import Beaten, Leaving, read_beaten
 from .away import read as read_leaving
 from .bars import Bars
 from .bars import read as read_bars
@@ -1957,6 +1957,8 @@ class Scene:
     healer: Healer | None = None
     #: What happens to a party that runs from this fight, where the page says. `away.py`.
     leaving: Leaving | None = None
+    #: What the page says becomes of them if all of them fall. None ends the story. #2394.
+    beaten: Beaten | None = None
     #: Things in this fight a character can work on with a skill --
     #: a lock, a wall, a pit. **Combat only**, and refused on every
     #: other kind: nothing outside a fight spends the action they
@@ -4454,6 +4456,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         problems.append(f"{where}: a shop goes on a roleplay or a rest scene, "
                         f"not a {kind}")
     leaving = read_leaving(raw["leaving"], where, problems) if "leaving" in raw else None
+    beaten = read_beaten(raw["beaten"], where, problems) if "beaten" in raw else None
+    if beaten and kind != "combat":
+        problems.append(f"{where}: 'beaten' goes on a fight, not a {kind}")
     if leaving and kind != "combat":
         problems.append(f"{where}: 'leaving' goes on a fight, not a {kind}")
     healer = read_healer(raw["healer"], where, problems) if raw.get("healer") else None
@@ -4641,6 +4646,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         dangers=dangers,
         rite=rite, bars=bars, sway=sway, aid=aid, quake=quake, shop=shop, healer=healer,
         leaving=leaving,
+        beaten=beaten,
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,
@@ -4879,6 +4885,10 @@ def parse(raw: dict, path: Path) -> Module:
     # construction -- that is what being on the clock means -- so without
     # this every timed event reported "nothing leads to it" and the one
     # genuine orphan would be lost among them.
+    for one in scenes.values():
+        if one.beaten and (one.beaten.to not in scenes or one.beaten.to == one.id):
+            problems.append(f"scene {one.id!r}: those beaten here wake in "
+                            f"{one.beaten.to!r}, which is no other scene")
     if start in scenes:
         roots = [start, *(t.scene for t in timeline if t.scene in scenes),
                  *(s for s in broken if s in scenes)]
@@ -4890,6 +4900,7 @@ def parse(raw: dict, path: Path) -> Module:
             onward = [*here.exits, here.on_success, here.on_failure]
             onward += [a.leads_to for a in here.affordances]
             onward += [d.to for d in here.doors]
+            onward += [here.beaten.to] if here.beaten else []
             for exit_id in onward:
                 if exit_id in scenes and exit_id not in seen:
                     seen.add(exit_id)

@@ -459,6 +459,9 @@ class Step:
     #: it when there is a terminal and nothing else does, so `check.py` and
     #: the drivers keep the batched behaviour they assert on.
     echo: Callable[[Line], None] | None = None
+    #: All of them fell here, some still dying: what the foes do with them, one of
+    #: `away.FATES`. #2394.
+    beaten: str = ""
     #: The party ran from this fight, and how it stood then. #2245.
     leaving: away_mod.Plan | None = None
     #: Told how a challenge stands, before its first check and after each. #1957.
@@ -1607,6 +1610,9 @@ def _fight(
     # Not with somebody left on the floor: the others are running. #2245.
     if step.leaving is None or not step.leaving.behind:
         rally(world, step)
+    if encounter.beaten and step.leaving is None:
+        step.beaten = (scene.leaving.taken if scene.leaving else "") or away_mod.kind_of_end(
+            world, away_mod.foes(world))
     # **End the encounter, because three of the four ways out of the loop
     # above do not.** `Encounter.finish` is the only caller of
     # `effects.end_encounter`, and `encounter.advance()` is the only path to
@@ -6567,6 +6573,9 @@ def step(
             return _ran(campaign, module, scene, made, choose=choose, director=director,
                         ask_human=ask_human, record=record,
                         ask=later or whither is not None, whither=whither, owe=owe)
+        if made.beaten and made.outcome == "lost":
+            return _beaten(campaign, module, scene, made, whither=whither, record=record,
+                           ask=later or whither is not None, owe=owe)
         if made.outcome in ("won", "skipped"):
             away_mod.won(campaign, scene, made)
     elif scene.kind == "skill_challenge":
@@ -6922,6 +6931,50 @@ def _ran(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
     elif ask and campaign.visited and len(module.ways(
             module.scenes[campaign.visited[-1]], campaign.visited,
             _unfound(campaign, module))) > 1:
+        campaign.fork = campaign.visited[-1]
+    return _onward(campaign, module, scene, made, whither, record=record, owe=owe)
+
+
+def _beaten(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
+            whither: doors_mod.Ask | None, record: bool, ask: bool, owe: bool) -> Step:
+    """All of them have fallen, and some are still dying. What do the foes do? #2394.
+
+    Where the page names a place, that is where they wake. Where it only says they are
+    taken alive, they may get out. **Everywhere else the story ends**, and how is told by
+    who the foes are: losing is no way out of a fight.
+    """
+    dice = _stream(campaign, scene, f"beaten:{len(campaign.camps)}")
+    page = scene.beaten
+    alive_yet = page is not None or (
+        scene.leaving is not None and scene.leaving.taken == "prisoner"
+        and away_mod.got_out(dice, made))
+    if not alive_yet:
+        for paragraph in (scene.if_wiped or away_mod.END[made.beaten]).split("\n\n"):
+            if paragraph.strip():
+                made.say(paragraph.strip(), "scene")
+        campaign.fork = campaign.bound = campaign.scene = made.next_id = ""
+        campaign.put_off = campaign.called = campaign.wants_rest = ""
+        campaign.ended = "taken" if made.beaten == "prisoner" else "wiped"
+        return _onward(campaign, module, scene, made, None, record=record, owe=owe)
+    nights = (page.nights if page else 0) or dice.randint(1, away_mod.PRISONER_NIGHTS)
+    campaign.party.rest(extended=True)
+    campaign.rests += nights
+    campaign.camps.append([len(campaign.visited), 1])
+    if scene.id not in campaign.left:
+        campaign.left.append(scene.id)
+    # What they were on the way to when this found them is still ahead.
+    onward = campaign.bound or campaign.put_off
+    campaign.fork = campaign.bound = ""
+    campaign.put_off = campaign.called = campaign.wants_rest = ""
+    made.next_id = campaign.scene = page.to if page else onward or scene.id
+    if page:
+        made.say(page.says, "scene")
+    made.say(f"{nights} long rest(s) gone.", "note",
+             "A day has gone by." if nights == 1 else f"{nights} days have gone by.")
+    if not _lose_to_time(campaign, module, made) and not page and not onward and ask and (
+            campaign.visited and len(module.ways(
+                module.scenes[campaign.visited[-1]], campaign.visited,
+                _unfound(campaign, module))) > 1):
         campaign.fork = campaign.visited[-1]
     return _onward(campaign, module, scene, made, whither, record=record, owe=owe)
 

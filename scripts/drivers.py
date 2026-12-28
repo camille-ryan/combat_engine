@@ -176490,6 +176490,131 @@ occur anywhere. Use them when you like.
              "with nothing changed in it")
 
 
+def a_beaten_party_is_whose_the_page_says(out: Result) -> None:
+    """All down and some still dying: `beaten` on the page, or the story ends. #2394."""
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Team
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.query import team
+    from combat_engine.story import away, run
+    from combat_engine.story import module as mod
+
+    THUG = {"count": 2, "name": "zz thug", "role": "brute", "level": 1, "hp": 90,
+            "words": ["humanoid"]}
+
+    def raw(foe: Any = THUG, **yard: Any) -> dict:
+        return {"id": "probeB", "party_level": 1, "party_size": 4, "start": "gate", "scenes": [
+            {"id": "gate", "kind": "roleplay", "name": "gate", "sets": "A gate.",
+             "exits": ["yard", "hill"]},
+            {"id": "yard", "kind": "combat", "name": "yard", "sets": "A yard.",
+             "exits": ["hill"], "foes": [foe], **yard},
+            {"id": "cell", "kind": "roleplay", "name": "cell", "sets": "A cell.",
+             "exits": ["hill"]},
+            {"id": "hill", "kind": "roleplay", "name": "hill", "sets": "A hill.", "exits": []}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(said, Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+    CELL = {"to": "cell", "nights": 2, "says": "You wake on cold stone."}
+    out.that(not refused(raw(beaten=CELL)), "a page may say where they wake, and that is a way "
+             "into that scene", refused(raw(beaten=CELL)))
+    out.that("nothing leads" in refused(raw()), "CONTROL: without it nothing leads there")
+    for bad in ({"to": "attic", "says": "x"}, {"to": "yard", "says": "x"}, {"to": "cell"},
+                {"says": "x"}, {**CELL, "nights": -1}, {**CELL, "gold": 1}, "cell"):
+        out.that("beaten" in refused(raw(beaten=bad)), f"not {bad}", refused(raw(beaten=bad))[:200])
+
+    def play(foe: Any = THUG, luck: int = 0, hp: int = -1, spare: int = 0, going: str = "",
+             **yard: Any) -> tuple[Any, Any]:
+        """The yard, with everybody but `spare` of them brought down."""
+        said = raw(foe, **yard)
+        if "beaten" not in yard:
+            said["scenes"] = [s for s in said["scenes"] if s["id"] != "cell"]
+        book, real = mod.parse(said, Path("<driver>")), Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            world = self.world
+
+            def felled(ev: TurnStart) -> None:
+                """In a foe's turn, so that no hero gets up in between."""
+                if team(world, ev.actor) is Team.ENEMY and not done:
+                    done.append(1)
+                    ours = [e for e, _ in world.each(Health) if team(world, e) is Team.PC]
+                    for eid in ours[spare:]:
+                        world.need(eid, Health).hp = hp
+            done: list[int] = []
+            world.bus.on(TurnStart, felled)
+            return real(self, *a, **k)
+        campaign = run.begin(book, seed=3)
+        with patch.object(Encounter, "start", begun), patch.object(away, "RESCUED", luck):
+            run.step(campaign, book, record=False, whither=lambda _w: "yard")
+            if going:
+                setattr(campaign, going, "hill")
+            made = run.step(campaign, book, record=False)
+        return campaign, made
+
+    def told(made: Any) -> str:
+        return " ".join(ln.shown or str(ln) for ln in made.lines)
+    KIND = {"prisoner": ["humanoid"], "eaten": ["beast"], "raised": ["undead"]}
+    for fate, words in KIND.items():
+        with patch.object(away, "kinds_of", lambda _w, _e, words=words: set(words)):
+            campaign, made = play()
+        out.that(campaign.finished and not made.next_id and away.END[fate] in told(made)
+                 and campaign.ended == ("taken" if fate == "prisoner" else "wiped"),
+                 f"with nothing on the page the story ends, as {words[0]}s would have it",
+                 f"{campaign.ended} {campaign.scene} {told(made)[-300:]}")
+    campaign, made = play(if_wiped="By spring there is a new lord.")
+    out.that("a new lord" in told(made) and not any(x in told(made) for x in away.END.values()),
+             "in the page's own words when it has them", told(made)[-300:])
+    out.that(not any(s.xp for s in campaign.party.sheets) and "yard" not in campaign.won,
+             "and pays nothing")
+
+    campaign, made = play(beaten=CELL)
+    out.that(campaign.scene == "cell" and campaign.rests == 2 and "cold stone" in told(made)
+             and not campaign.ended, "where the page names a place they wake there, so many "
+             "nights later", f"{campaign.scene} {campaign.rests} {told(made)[-200:]}")
+    out.that(all(s.hp is None or s.hp > 0 for s in campaign.party.sheets)
+             and len(campaign.party.sheets) == 4, "all four of them, and on their feet",
+             str([s.hp for s in campaign.party.sheets]))
+    out.that("yard" in campaign.left and "yard" not in campaign.won, "that fight isn't won",
+             f"{campaign.left} {campaign.won}")
+    nights = {play(beaten={"to": "cell", "says": "Dark."})[0].rests}
+    out.that(all(1 <= n <= away.PRISONER_NIGHTS for n in nights), "1d6 nights if it doesn't say",
+             str(nights))
+
+    taken = {"leaving": {"taken": "prisoner"}}
+    got, made = play(luck=100, **taken)
+    out.that(got.scene == "yard" and 1 <= got.rests <= 6 and not got.ended
+             and "slip away" in told(made), "taken alive by the page, with luck they get out, "
+             "days later, and it is all still to do",
+             f"{got.scene} {got.rests} {told(made)[-200:]}")
+    lost, made = play(luck=0, **taken)
+    out.that(lost.ended == "taken" and "no way out" in told(made),
+             "and without it the story ends", f"{lost.ended} {told(made)[-200:]}")
+
+    fed, made = play(leaving={"taken": "eaten"})
+    out.that(away.END["eaten"] in told(made) and fed.ended == "wiped",
+             "what the page says these do with people goes before what their kind would",
+             told(made)[-200:])
+    for waits in ("bound", "put_off"):
+        met, _ = play(luck=100, going=waits, **taken)
+        out.that(met.scene == "hill" and not (met.bound or met.put_off),
+                 f"met on the way ({waits}), they go on to where they were going",
+                 f"{met.scene} {met.bound} {met.put_off}")
+
+    dead, made = play(hp=-500)
+    out.that(dead.ended == "wiped" and not dead.party.sheets and not made.beaten,
+             "CONTROL: all of them dead is what it always was", f"{dead.ended} {made.beaten}")
+    fine, made = play(foe={**THUG, "count": 1, "rank": "minion"}, spare=1)
+    out.that(not made.beaten and not fine.ended, "CONTROL: with one still up it goes on",
+             f"{made.outcome} {made.beaten} {fine.ended}")
+
+
 def a_fight_in_town_can_be_gone_round(out: Result) -> None:
     """`step(near=)`: go in, creep past or turn back, and what each pays. #1795."""
     from pathlib import Path
@@ -216497,6 +216622,10 @@ DRIVERS = {
     "town_import": (
         a_road_becomes_a_town_where_the_book_says_so,
         "an imported book that leaves the order to the players becomes a town (#1795)",
+    ),
+    "beaten_party": (
+        a_beaten_party_is_whose_the_page_says,
+        "a party beaten to the last wakes where the page says, or its story ends (#2394)",
     ),
     "town_near": (
         a_fight_in_town_can_be_gone_round,
