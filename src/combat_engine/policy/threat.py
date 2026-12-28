@@ -52,7 +52,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cache, partial
-from types import CodeType, FunctionType
+from types import CellType, CodeType, FunctionType
 from typing import Any
 from weakref import WeakKeyDictionary
 
@@ -559,6 +559,43 @@ def _roll_here(w: Any, me: int) -> None:
             m.roll = None
 
 
+def _ask_here(world: Any, w: Any, me: int) -> None:
+    """Point a copied bonus's question about its target at this board.
+
+    It asked the fight, and the practice enemy isn't in it: "against the undead" was never
+    true here. Only what `_pose_the_sort` can pose is asked of this board. #2295, #2312.
+    """
+    held = w.get(me, Mods)
+    for m in held.items if held is not None else ():
+        if _condition_asks(m.when, lambda word: _reads_the_sort(word) or _reads_the_hurt(word)):
+            m.when = _moved(m.when, world, w, {})
+
+
+def _moved(held: Any, world: Any, w: Any, done: dict[int, Any]) -> Any:
+    """`held` as it would be, had the function that keeps it been made on board `w`."""
+    from combat_engine.engine.cast import Cast
+
+    if held is world:
+        return w
+    if isinstance(held, Cast) and held.world is world:
+        there = copy.copy(held)
+        there.world = w
+        return there
+    if not isinstance(held, FunctionType) or not (held.__closure__ or held.__defaults__):
+        return held
+    if id(held) in done:
+        return done[id(held)]
+    cells = tuple(CellType() for _ in held.__closure__ or ())
+    fn = done[id(held)] = FunctionType(
+        held.__code__, held.__globals__, held.__name__, None, cells or None)
+    fn.__kwdefaults__ = held.__kwdefaults__
+    fn.__defaults__ = tuple(_moved(d, world, w, done) for d in held.__defaults__ or ()) or None
+    for cell, was in zip(cells, held.__closure__ or (), strict=True):
+        with contextlib.suppress(ValueError):       # not filled yet
+            cell.cell_contents = _moved(was.cell_contents, world, w, done)
+    return fn
+
+
 def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     """A fresh board holding a copy of `eid` and the baseline opponent.
 
@@ -617,6 +654,7 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         if mine is not None:
             mine.team = Team.PC
         _roll_here(w, me)
+        _ask_here(world, w, me)
         ours, theirs = w.get(me, Mods), world.get(eid, Mods)
         if ours is not None and theirs is not None:
             passing = _passing(world, eid)
@@ -913,8 +951,11 @@ def _asks_the_sort(ref: str) -> bool:
     from combat_engine.engine.dsl import get
 
     p = get(ref) if ref else None
-    return p is not None and p.body is not None and _code_asks(
-        p.body, lambda w: w in {"is_kind", "kinds_of"})
+    return p is not None and p.body is not None and _code_asks(p.body, _reads_the_sort)
+
+
+def _reads_the_sort(word: str) -> bool:
+    return word in {"is_kind", "kinds_of"}
 
 
 @cache
@@ -931,14 +972,7 @@ def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
     the edge on? By the row, by a feature that listens, or by a bonus that asks."""
     if _asks_the_edge(ref):
         return True
-    store = memo(world, ROWS)
-    if (eid, "edge") not in store:
-        mods = world.get(eid, Mods)
-        store[eid, "edge"] = any(
-            _asks_the_edge(by) for by in set(_listeners(world, eid).values())
-        ) or any(m.when is not None and _code_asks(m.when, _reads_the_edge)
-                 for m in (mods.items if mods is not None else ()))
-    return store[eid, "edge"]
+    return _heeds(world, eid, "edge", _asks_the_edge, _reads_the_edge)
 
 
 @cache
@@ -954,16 +988,46 @@ def _reads_the_hurt(word: str) -> bool:
     return word == "wounded"
 
 
-def _minds_the_hurt(world: Any, eid: int, ref: str) -> bool:
-    """Does `eid` do more with this row to an enemy nobody has hurt, or less? #2312."""
+@cache
+def _answers(ref: str) -> bool:
+    """Does this row go off in answer to something, and not when it is picked?"""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref) if ref else None
+    return p is not None and bool(p.triggers)
+
+
+def _condition_asks(when: Any, words: Callable[[Any], bool]) -> bool:
+    """Does what a bonus waits for ask this? An item's condition is wrapped in others: held
+    by the outer one, or handed to it as a default. #2295."""
+    todo, seen = [when], set()
+    while todo:
+        fn = todo.pop()
+        if not isinstance(fn, FunctionType) or id(fn) in seen:
+            continue
+        seen.add(id(fn))
+        if _code_asks(fn, words):
+            return True
+        todo += fn.__defaults__ or ()
+        for cell in fn.__closure__ or ():
+            with contextlib.suppress(ValueError):       # not filled yet
+                todo.append(cell.cell_contents)
+    return False
+
+
+def _heeds(world: Any, eid: int, what: str, row_asks: Callable[[str], bool],
+           words: Callable[[str], bool]) -> bool:
+    """Does a feature of `eid`'s that listens ask this, a power it holds that answers its
+    own blow, or a bonus it has?"""
     store = memo(world, ROWS)
-    if (eid, "hurt") not in store:
-        mods = world.get(eid, Mods)
-        store[eid, "hurt"] = any(
-            _asks_the_hurt(by) for by in set(_listeners(world, eid).values())
-        ) or any(m.when is not None and _code_asks(m.when, _reads_the_hurt)
+    if (eid, what) not in store:
+        mods, known = world.get(eid, Mods), world.get(eid, Powers)
+        store[eid, what] = any(
+            row_asks(by) for by in {*_listeners(world, eid).values(), *(
+                r for r in (known.known if known is not None else ()) if _answers(r))}
+        ) or any(_condition_asks(m.when, words)
                  for m in (mods.items if mods is not None else ()))
-    return store[eid, "hurt"] or _asks_the_hurt(ref)
+    return store[eid, what]
 
 
 @cache
@@ -1028,8 +1092,12 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
 
     sort = sort_of(world, ref, target) | _marks(world, eid, target) | _coats(
         world, eid, target)
+    # A feat or an item can ask it as well as the row, for every blow of its owner. #2295.
+    if _heeds(world, eid, "sort", _asks_the_sort, _reads_the_sort):
+        sort |= kinds_of(world, target)
     health = world.get(target, Health)
-    if health is not None and health.hp < health.max_hp and _minds_the_hurt(world, eid, ref):
+    if health is not None and health.hp < health.max_hp and (
+            _asks_the_hurt(ref) or _heeds(world, eid, "hurt", _asks_the_hurt, _reads_the_hurt)):
         sort |= {HURT}
     if not _minds_the_edge(world, eid, ref):
         return sort

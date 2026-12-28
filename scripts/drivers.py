@@ -9548,6 +9548,56 @@ def an_unhurt_target_is_worth_more_in_any_order(out: Result) -> None:
              f"{fresh[shot]:.2f}, {hurt[shot]:.2f}")
 
 
+def a_bonus_against_one_sort_is_priced(out: Result) -> None:
+    """A feat, an item or a held answer that only helps against one sort of creature. The
+    price asked the attack's own row if it minds the sort, and nothing else. So a hero who
+    hits elementals harder saw no reason to pick one. #2295."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def worth(held: str = "", feat: str = "", wrapped: bool = False) -> tuple[float, float]:
+        """A swing at a foe of the sort, and at the same foe without it."""
+        got = []
+        for word in ("elemental", "aberrant", ""):
+            T.clear()
+            D.forget()
+            w = World(Grid(20, 12), Rng(3), Bus())
+            me = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7",
+                                                    feats=[feat] if feat else []), (5, 5))
+            foe = loader.spawn(w, "m75", (6, 5), team=Team.ENEMY)
+            if held:
+                w.need(me, Powers).known.append(held)
+            Encounter(w).start()
+            c = Cast(world=w, me=me, ref="mba", target=foe, targets=[foe])
+            if word:
+                c.set_origin(word, on=foe)
+            if wrapped:
+                def inner(ctx: dict, c: Cast = c) -> bool:
+                    return "elemental" in c.kinds_of(on=ctx.get("target"))
+
+                c.bonus("damage", 5, on=me, until=When.ENCOUNTER,
+                        when=lambda ctx, g=inner: g(ctx))
+            got.append(T.expected_vs(w, me, "mba", foe))
+        return got[1 if feat else 0], got[2]
+
+    plain, same = worth()
+    out.that(plain == same > 0, "THE CONTROL: with none of these the sort changes nothing",
+             f"{plain:.2f}, {same:.2f}")
+    for what, kw in (("a held answer to its own hit", {"held": "i2756p1"}),
+                     ("a feat's bonus", {"feat": "f2586"}),
+                     ("a condition wrapped in another", {"wrapped": True})):
+        on, off = worth(**kw)
+        out.that(on > off + 0.5 > 1,
+                 f"**{what} is worth more against its sort**", f"{on:.2f}, {off:.2f}")
+
+
 def a_shift_is_priced_as_safe(out: Result) -> None:
     """A shift provokes nothing, and the AI charged it for the swings a walk to the same
     square would give. The cut to a few squares then dropped it unseen. #2390."""
@@ -221691,6 +221741,10 @@ DRIVERS = {
     "unhurt_is_worth_more": (
         an_unhurt_target_is_worth_more_in_any_order,
         "an extra against somebody unhurt is priced so, whatever was priced before (#2312)",
+    ),
+    "one_sort_priced": (
+        a_bonus_against_one_sort_is_priced,
+        "a feat, item or answer that helps against one sort of creature is priced so (#2295)",
     ),
     "a_shift_is_priced_as_safe": (
         a_shift_is_priced_as_safe,
