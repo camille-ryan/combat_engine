@@ -2460,7 +2460,9 @@ def doctrine_features(
             if missing == 0:
                 wasted += 1.0
                 continue
-            given += T.risked(world, t, float(min(missing, surge_value(world, t))))
+            got = float(min(missing, surge_value(world, t)))
+            # Healing starts from 0, so all of it counts on one who is down. #324.
+            given += T.once_up(world, t, got) if health.hp <= 0 else T.risked(world, t, got)
             if health.hp <= 0 or health.bloodied:
                 dying += 1.0
         if given:
@@ -3207,13 +3209,11 @@ class DoctrinePolicy:
         gain, _, boost = max(found, key=lambda one: one[:2])
         # There is one minor action, and somebody may need it more. The flat for being a
         # power is no need: a gain is counted in hit points and has none.
-        flat, left = self.weights.get("is_power", 0.0), world.need(actor, Budget)
+        flat = self.weights.get("is_power", 0.0)
         for a in usable if boost.cost is ActionType.MINOR else ():
             if a.cost is not ActionType.MINOR or a.ref == boost.ref:
                 continue
             seen = self.weighed(world, encounter, actor, a)
-            if seen.get("heals_the_dying") and left.minor + left.move < 2:
-                return blow
             if (self.score(world, encounter, actor, a)
                     - flat * seen.get("is_power", 0.0)) > gain:
                 return blow

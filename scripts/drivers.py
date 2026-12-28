@@ -9513,14 +9513,13 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
     w, enc, me, foe = fight("ranger", [quarry, swing, heal], (6, 5))
     pal = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (5, 6))
     w.need(pal, Health).hp = -3
-    turns = []
-    for spare in (0, 1):
-        w.need(me, Budget).move = spare
-        D.forget()
-        turns.append(pick(w, enc, me).ref)
-    out.that(turns == [swing, quarry],
-             "**the last minor action is kept for a friend who lies dying**, and with one to"
-             " spare the quarry is named", f"{turns}")
+    # One who can do little, or the heal would come before the blow in any case. #324.
+    w.need(pal, Powers).known = []
+    w.need(me, Budget).move = 0
+    D.forget()
+    first = pick(w, enc, me)
+    out.that(first.ref == swing,
+             "**the last minor action is kept for a friend who lies dying**", f"{first}")
 
     # The hunter holds the quarry, and it only points at the foe.
     w, enc, me, foe = fight("ranger", [quarry, swing], (6, 5))
@@ -175925,6 +175924,66 @@ def a_party_keeps_what_ends_a_foe_that_gets_up(out: Result) -> None:
     out.that(first(1) == acid, "**it is used when the foe is about to drop**", first(1))
 
 
+def a_heal_that_brings_somebody_back_counts_as_that(out: Result) -> None:
+    """Two heroes let a friend die with a heal in hand. What a friend could still do was
+    counted by its hit points left, so one at 0 or below counted for nothing. #324."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import actions as A
+    from combat_engine.engine.components import Budget, Health, Powers
+    from combat_engine.engine.query import surge_value
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    quarry, swing, heal = "cf:ranger-f1", "p7390", "p1455"
+
+    def fight(hp: int, surges: int = 5) -> tuple[Any, ...]:
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("ranger", 5, [], race="r7"), (5, 5))
+        w.need(me, Powers).known = [quarry, swing, heal]
+        loader.spawn(w, "m75", (6, 5), team=Team.ENEMY)
+        pal = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (5, 6))
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        w.need(pal, Health).hp, w.need(pal, Health).surges = hp, surges
+        D.forget()
+        return w, enc, me, pal
+
+    def seen(hp: int) -> dict[str, float]:
+        w, enc, me, pal = fight(hp)
+        return D.DoctrinePolicy().weighed(w, enc, me, next(
+            a for a in A.legal(w, enc, me) if a.ref == heal and a.targets == (pal,)))
+
+    w, _enc, _me, pal = fight(-3)
+    surge = surge_value(w, pal)
+    w.need(pal, Health).hp = surge
+    D.forget()
+    up = T.output(w, pal)
+    down, low = seen(-3).get("healing_given", 0.0), seen(surge).get("healing_given", 0.0)
+    out.that(up > 0 and abs(down - up) < 1e-6,
+             "**a heal on one who is down is worth all it will do once it is up**",
+             f"{down:.2f}, {up:.2f}")
+    out.that(seen(-9).get("healing_given") == down, "however far below 0 it lies")
+    out.that(down >= low > 0, "and no less than the same heal on one still standing",
+             f"{down:.2f}, {low:.2f}")
+    whole = w.need(pal, Health).max_hp
+    out.that(not seen(whole).get("healing_given"), "THE CONTROL: on one unhurt it gives nothing")
+
+    # With one minor action's worth left and nothing to spare.
+    w, enc, me, pal = fight(-3)
+    w.need(me, Budget).move = 0
+    pol, done = D.DoctrinePolicy(), []
+    while (then := pol.act(w, enc, me, A.legal(w, enc, me))).kind != "end" and len(done) < 6:
+        done.append(then.ref or then.kind)
+        A.perform(w, enc, me, then)
+        T.keep_up(w)
+    out.that(heal in done and quarry not in done and w.need(pal, Health).hp > 0,
+             "**the last minor action brings the friend back, and names no quarry**", f"{done}")
+
+
 def an_attack_handed_to_an_ally_is_worth_what_the_ally_does(out: Result) -> None:
     """A power that lets an ally attack read as nothing, and was never used. #2020."""
     from combat_engine import chargen
@@ -219048,6 +219107,10 @@ DRIVERS = {
     "keeps_what_can_finish_it": (
         a_party_keeps_what_ends_a_foe_that_gets_up,
         "the only attack that can end a foe that gets up isn't thrown away (#2292)",
+    ),
+    "heal_brings_back": (
+        a_heal_that_brings_somebody_back_counts_as_that,
+        "a heal on somebody who is down is worth what it does once it is up (#324)",
     ),
     "lent_blows_priced": (
         an_attack_handed_to_an_ally_is_worth_what_the_ally_does,

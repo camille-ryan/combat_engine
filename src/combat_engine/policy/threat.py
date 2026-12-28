@@ -2667,7 +2667,16 @@ def rounds_left(world: Any, eid: int) -> float:
     return min(float(ROUNDS), _survives(world, eid))
 
 
-def _survives(world: Any, eid: int) -> float:
+def once_up(world: Any, eid: int, hp: float) -> float:
+    """What somebody who is down would still deal, back on its feet with `hp`. #324.
+
+    `output` says nothing for one who is down, so a heal that brought it back read as
+    worth nothing too.
+    """
+    return potential(world, eid) * min(float(ROUNDS), _survives(world, eid, hp))
+
+
+def _survives(world: Any, eid: int, hp: float | None = None) -> float:
     """Rounds `eid` has left before the other side kills it, capped at `ROUNDS`.
 
     `effective_hp` over what the other side can put into it in one round. The job is
@@ -2682,7 +2691,7 @@ def _survives(world: Any, eid: int) -> float:
     Cheap: `per_round` is memoised per creature per round, so this is a handful of
     dict hits after the first caller on each board.
     """
-    left = float(effective_hp(world, eid))
+    left = float(effective_hp(world, eid)) if hp is None else hp
     if left <= 0:
         return 0.0
     mine = world.get(eid, Side)
