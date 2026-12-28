@@ -158497,6 +158497,28 @@ def a_trait_is_laid_in_every_fight_and_gives_nothing_twice(out: Result) -> None:
     out.that(rested[0] == [False] * len(lent) and all(rested[1]),
              "THE CONTROL: and is, after a short one", f"{lent}: {rested}")
 
+    # -- nor a charge a row keeps for itself ---------------------------------
+    from combat_engine.content.features.warlock import FELL
+    from combat_engine.engine.actions import FEINT_USE, spot_failed
+    from combat_engine.engine.cast import Cast
+
+    def spend(world, eid) -> None:  # noqa: ANN001
+        for key in (FELL, "p15889:kept", "p15889", FEINT_USE, spot_failed(eid)):
+            Cast(world=world, me=eid, ref=key.rpartition(":")[0]).spend_charge(key)
+
+    def spent(world, eid) -> list[str]:  # noqa: ANN001
+        return sorted(k for k, n in world.need(eid, Powers).charges.items() if n)
+
+    mine = sorted((FELL, "p15889:kept", "p15889"))
+    kept = fights("warlock", spent, spend)
+    out.that(len(kept[0]) == 5 and kept[1:] == [mine, mine],
+             "a charge a row keeps stays spent without a rest, and what one "
+             "fight noted about hiding and feints ends with it", f"{kept}")
+    for rest in ("short", "night"):
+        fresh = fights("warlock", spent, spend, rest)
+        out.that(fresh[1:] == [[], []], f"THE CONTROL: and is back after a rest ({rest})",
+                 f"{fresh}")
+
 
 def a_lasting_cost_outlives_every_rest(out: Result) -> None:
     """A loss can take surges and powers until the adventure is over. #1948.

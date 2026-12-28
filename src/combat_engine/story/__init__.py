@@ -355,6 +355,8 @@ class Sheet:
     #: that outlives an encounter and is relieved by a specific event. A
     #: list because a sheet is written as JSON.
     vestiges_used: list[str] = field(default_factory=list)
+    #: What the hero's rows have used of `Powers.charges` since the last rest. #2141.
+    charges: dict[str, int] = field(default_factory=dict)
     #: Unspent action points. One at the start of a day; a milestone grants
     #: more, and `extended_rest` does not carry them over.
     action_points: int = 1
@@ -1163,6 +1165,7 @@ class Party:
             # ends this window exactly as an extended one does, so putting
             # it inside either branch would have been half the rule.
             sheet.vestiges_used.clear()
+            sheet.charges.clear()
             if extended:
                 sheet.spent = dict.fromkeys(sheet.kept_back, 0)
                 for held in sheet.packed.values():
@@ -1244,6 +1247,17 @@ def _always_on(ref: str) -> bool:
     row = get(ref)
     return (row is not None and row.action is ActionType.NONE
             and not row.triggers and row.usage is not Usage.DAILY)
+
+
+def _of_a_row(key: str) -> bool:
+    """Is this charge a row's own, `<ref>` or `<ref>:<what>`?
+
+    The rest of `Powers.charges` is notes about one fight: who was hidden, who
+    failed to spot whom by a number that means somebody else on the next board.
+    """
+    from combat_engine.engine.dsl import get
+
+    return get(key) is not None or get(key.rpartition(":")[0]) is not None
 
 
 def _as_they_came(world: World, eid: int, sheet: Sheet) -> None:
@@ -1417,6 +1431,7 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
         # thing bargained with, not a power in the hand -- so filtering it
         # through `powers.known` would empty it every fight.
         powers.vestiges_used[:] = list(sheet.vestiges_used)
+        powers.charges = dict(sheet.charges)
         # The day's allowances, unfiltered: a `per_day` count is keyed on the
         # row that *grants* the allowance, which for a class feature is not in
         # `powers.known` at all. Filtering it the way `spent` is filtered
@@ -1546,6 +1561,8 @@ def harvest(world: World, party: Party) -> None:
                 k: list(v) for k, v in powers.kept_rolls.items() if v
             }
             sheet.vestiges_used = list(powers.vestiges_used)   # `#1046`
+            sheet.charges = {k: n for k, n in powers.charges.items()
+                             if n and _of_a_row(k)}
         # **What the fight left in them.** `Afflictions` lives on a creature
         # in a `World` that does not outlive the encounter, and
         # `affliction.tick()` reads `Sheet.afflictions` at the extended
