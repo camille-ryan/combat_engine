@@ -146002,7 +146002,7 @@ def an_enchanted_item_is_named_after_the_base_it_is_on(out: Result) -> None:
     # three seeds field a different spread of armour every run -- it read
     # `10 of 16 substituted, bases seen: chain, cloth, hide, leather,
     # scale` -- so the tolerance was being compared against a denominator
-    # nothing controlled. This rule is about `_row_label` substituting the
+    # nothing controlled. This rule is about `row_label` substituting the
     # worn suit, not about who gets dealt.
     subbed, total, worn = 0, 0, set()
     for seed in (1, 2, 3):
@@ -146019,7 +146019,7 @@ def an_enchanted_item_is_named_after_the_base_it_is_on(out: Result) -> None:
                 if not whole or _item_categories().get(whole) != "Armor":
                     continue
                 total += 1
-                label = render._row_label(sess, eid, row)
+                label = render.row_label(sess, eid, row)
                 if label != sess.wire.item(row, slug=""):
                     subbed += 1
                     worn.add(gear.armour)
@@ -167634,7 +167634,7 @@ def a_free_attack_is_known_beforehand(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.types import Team, Window
+    from combat_engine.engine.types import ActionType, Team, Window
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import features
 
@@ -167730,9 +167730,24 @@ def a_free_attack_is_known_beforehand(out: Result) -> None:
         shot = next(a for a in legal(world, enc, me) if a.ref == "rba" and a.available)
         return world, enc, me, foe, shot
 
-    seen = {}
+    def page(world: Any, me: int, shot: Any) -> list[str]:
+        """What the page says beside the shot."""
+        from types import SimpleNamespace
+
+        from combat_engine.api import render
+
+        fight: Any = SimpleNamespace(
+            world=world, current=me, wire=SimpleNamespace(label=lambda e: f"foe {e}"))
+        return render._notes(fight, shot, dsl.get(shot.ref))
+
+    seen, says = {}, {}
     for safe in (True, False):
         world, enc, me, foe, shot = beside(safe)
+        says[safe] = page(world, me, shot)
+        if not safe:
+            enc.spend(foe, ActionType.OPPORTUNITY)
+            says["spent"] = page(world, me, shot)
+            world, enc, me, foe, shot = beside(safe)
         f, g = features(world, enc, me, shot), D.doctrine_features(world, enc, me, shot)
         opened: list[bool] = []
         world.bus.on(OpportunityWindow, lambda ev, o=opened: o.append(True),
@@ -167742,6 +167757,10 @@ def a_free_attack_is_known_beforehand(out: Result) -> None:
     out.that(seen[False] == (1.0, True, True),
              "THE CONTROL: an archer beside a foe expects a free attack, and draws one",
              str(seen[False]))
+    out.that(says[False] == [f"provokes an opportunity attack from foe {foe}"]
+             and says[True] == says["spent"] == [],
+             "the page warns of it, and of none that is held off or has nothing left to use",
+             str(says))
     out.that(seen[True] == (0.0, False, False),
              "**a hunter, whose page says the shot is safe, expects none and draws none**",
              str(seen[True]))
@@ -175124,6 +175143,121 @@ def every_choice_a_feat_offers_has_a_name(out: Result) -> None:
     told = [g.note for x in draft.steps for g in x.groups if asked in g.slots]
     out.that(not wire.show_names or told == [f"For your feat: {wire.power(picks.NEW_KIND)}."],
              "the question says which feat asks it", str(told))
+
+
+def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
+    """A power that answers something goes off, asks or stays quiet, as its hero was told,
+    and what the hero was told stays with them. #2447."""
+    import json
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import app, asks, render
+    from combat_engine.api import story as wire
+    from combat_engine.api.session import SESSIONS, Session
+    from combat_engine.engine.events import PowerUsed
+
+    # Seed 4: the fourth hero hits with their first blow, and has a power for a hit.
+    ref, line, pcs = "p12668", "attack.hit", ["ranger", "rogue", "cleric", "fighter"]
+
+    def struck(said: str = "", where: str = line) -> tuple[Any, bool, int, Any]:
+        fight = Session.create(seed=4, level=3, pcs=pcs)
+        hero = fight.current
+        if said:
+            asks.choose(fight, hero, ref, where, said)
+        policy = fight.policy
+        fight.act(fight.options().index(
+            policy.act(fight.world, fight.encounter, hero, fight.options())))
+        q = fight.gate.question
+        used = sum(isinstance(e, PowerUsed) and e.power == ref for e in fight.world.bus.log)
+        now = render.state(fight)
+        while fight.gate.question is not None:  # one left waiting holds up the next: #2470
+            fight.gate.answer(len(fight.gate.question.options) - 1)
+        return now, q is not None and q.kind == "trigger", used, fight
+
+    def lines(fight: Any) -> list[str]:
+        return [t[1] for t in fight.told]
+
+    now, stopped, used, fight = struck()
+    told = lines(fight)
+    out.that(stopped and not used and not told and now.pending.habit is not None
+             and (now.pending.habit.power, now.pending.habit.line.line,
+                  now.pending.habit.line.said, now.pending.habit.next)
+             == (ref, line, "ask", "I hit"),
+             "nobody has said, so it asks, and says which case this is", str(now.pending))
+    card = next((h for h in now.habits if h.power == ref), None)
+    out.that(card is not None and [[x.line for x in part.lines] for part in card.lists]
+             == [["attack.hit", "attack.crit"]],
+             "its card lists what can happen to an attack, and nothing it never meets", str(card))
+    _, stopped, used, fight = struck("use")
+    told = lines(fight)
+    out.that(not stopped and used == 1 and len(told) == 1 and "by itself: a hit" in told[0],
+             "told to, it goes off by itself, and the log says so", f"{stopped} {used} {told}")
+    _, stopped, used, fight = struck("leave")
+    told = lines(fight)
+    out.that(not stopped and not used and len(told) == 1 and "stayed quiet: a hit" in told[0],
+             "told to leave it, it stays quiet, and the log says that too",
+             f"{stopped} {used} {told}")
+    out.that(struck("use", "attack.crit")[1],
+             "what was said of a critical hit is not said of a hit")
+
+    asking, told = fight.told[-1][2], len(fight.told)
+    with patch.object(fight.world, "asking", engine_asks(fight, ref), create=True):
+        out.that(asks.settled(fight, fight.current, [ref, ""]) == "" and len(fight.told) == told,
+                 "the second time in a fight it is quiet without a word")
+    asks.choose(fight, fight.current, asking["power"], asking["line"], "ask")
+    out.that(not fight.habits(fight.current), "asked to ask again, nothing is left of it")
+
+    # A second roll has nothing to better once the first was good.
+    again = "p1450"
+    out.that([asks.usual(again, x) for x in ("attack.miss at-will", "attack.hit", "attack.crit")]
+             == ["ask", "leave", "leave"] and asks.usual(ref, "attack.hit") == "ask",
+             "a power that rolls again starts out quiet on a hit, and no other does")
+
+    mill = "scripts/fixtures/modules/sunken-mill.json"
+    with tempfile.TemporaryDirectory() as folder, patch.dict(SESSIONS), patch.dict(
+            wire.STORIES), patch.object(wire, "KEPT", Path(folder)):
+        story = wire.start(mill, seed=7)
+        story.campaign.scene, story.campaign.control = "cellar", ["human"] * 4
+        story.fights = "own"
+        wire.advance(story)
+        file = wire.KEPT / f"{story.id}.json"
+        before = json.loads(file.read_text())
+        fight = SESSIONS[story.gate.question.options[0]["id"]]
+        hero = next(iter(fight.mine))
+        slot, name = fight.seat.party.index(hero), fight.wire.id(hero)
+        # In the middle of a fight the sheet is ahead of the file.
+        story.campaign.party.sheets[slot].coins += 7
+
+        def say(actor: str, line: str = "me.bloodied", said: str = "use") -> int:
+            try:
+                app.habit(fight.id, app.Habit(actor=actor, power=ref, line=line, said=said))
+            except app.HTTPException as exc:
+                return exc.status_code
+            return 200
+
+        foe = next(e for e in fight.encounter.order if e not in fight.seat.party)
+        bad = [say(fight.wire.id(foe)), say(name, line="me.sad"), say(name, said="maybe")]
+        good = say(name)
+        after = json.loads(file.read_text())
+        kept = after["campaign"]["party"][slot].pop("habits")
+        before["campaign"]["party"][slot].pop("habits")
+        out.that(bad == [409] * 3 and good == 200, "only for the player's own, and a real choice",
+                 f"{bad} {good}")
+        out.that(kept == story.campaign.party.sheets[slot].habits == {ref: {"me.bloodied": "use"}},
+                 "a hero's choice is on their sheet and in the story's file", str(kept))
+        out.that(after == before, "and nothing else of an unfinished fight gets in there")
+        wire.say(story, "", "", 1)  # the computer plays the rest
+
+
+def engine_asks(fight: Any, ref: str) -> Any:
+    """What the engine says while it asks about a hit of the one whose turn it is."""
+    from types import SimpleNamespace
+
+    from combat_engine.engine.events import Hit
+
+    hit = next(e for e in reversed(fight.world.bus.log) if isinstance(e, Hit))
+    return SimpleNamespace(ref=ref, event=hit, wasted=False, branch=0, turns=None)
 
 
 def a_party_is_kept_for_another_story(out: Result) -> None:
@@ -221438,6 +221572,10 @@ DRIVERS = {
     "feat_choices_named": (
         every_choice_a_feat_offers_has_a_name,
         "each choice a feat asks for can be read and told from the others (#2448)",
+    ),
+    "when_to_ask": (
+        a_power_asks_when_the_player_wants_it_to,
+        "a power that answers something asks, goes off or stays quiet as told (#2447)",
     ),
     "keep_party": (
         a_party_is_kept_for_another_story,
