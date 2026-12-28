@@ -200096,12 +200096,15 @@ def an_adventure_opens_where_its_book_says(out: Result) -> None:
 
     def book(**swap: str) -> dict:
         foes = [{"name": "wolf", "words": []}]
-        scenes = [scene("sum", 1), scene("guilds", 2), scene("hall", 3), scene("slow", 6),
+        scenes = [scene("sum", 1), scene("guilds", 2), scene("night", 2, "rest"), scene("hall", 3),
+                  scene("early", 3, "rest"), scene("slow", 6),
                   scene("woods", 4),
                   scene("fight", 4, "combat", foes=foes), scene("again", 4, "combat", foes=foes),
+                  scene("sleep", 4, "rest"), scene("nap", 4, "rest"),
                   scene("late", 5)]
         for one, two in itertools.pairwise(scenes):
             one["exits"] = [two["id"]]
+        scenes.append(scene("guilds-if", 2, "combat", foes=foes, exits=["night"]))
         text = {n: swap.get(f"p{n}", t) for n, t in pages.items()}
         return meet.fill({"scenes": scenes}, lambda n: text[n], lambda n, _t, _b: met[n],
                          lambda _s: None)
@@ -200115,6 +200118,8 @@ def an_adventure_opens_where_its_book_says(out: Result) -> None:
     ids = [s["id"] for s in made["scenes"]]
     out.that(ids[0] == "hall" and [n["name"] for n in made["scenes"][0]["npcs"]] == ["Orla"],
              "whoever the opening words bring in is met there, and not before them", str(ids))
+    out.that([i for i in ids if i in ("night", "early", "sleep", "nap")] == ["sleep"],
+             "nobody rests before a fight, or twice after one", str(ids))
     tams = [s["id"] for s in made["scenes"] for n in s.get("npcs", ()) if n["name"] == "Tam"]
     out.that(len(tams) == 1 and ids.index(tams[0]) == ids.index("fight") + 1,
              "two scenes off one page have its talk once, after the first fight", f"{tams} {ids}")

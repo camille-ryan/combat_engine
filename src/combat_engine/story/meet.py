@@ -593,6 +593,16 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
             spare.add(scene["id"])
     if len(spare) == len(scenes):
         spare.clear()
+    # Whoever a rest was for may be out of the book by now, or before its beginning.
+    begun = tired = False
+    for s in scenes:
+        begun = begun or s["id"] == opening or not opening
+        if s["kind"] == "rest" and begun:
+            if not tired:
+                spare.add(s["id"])
+            tired = False
+        elif begun and s["id"] not in spare:
+            tired = tired or bool(s.get("foes")) or f"{s['id']}-if" in chain
     for sid in spare:
         on = chain[sid]["exits"]
         for s in scenes:
