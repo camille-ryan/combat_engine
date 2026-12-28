@@ -2312,6 +2312,9 @@ body.tabletop:not(.replay-page) .table-stage {
 .map-pin.map-here { border-color: #c8553d; box-shadow: 0 0 0 3px #fff8; }
 .map-plain .map-here { background: #c8553d; }
 .map-pin:hover, .map-pin[aria-pressed="true"] { box-shadow: 0 0 0 5px #ffd76a; }
+.map-plain .map-door { width: 1.35rem; height: 1.35rem; font: inherit; font-size: 0.85rem; font-weight: 700; line-height: 1; color: #fff; border-width: 2px; border-radius: 4px; z-index: 1; }
+.map-row.map-door { border-left-style: dashed; }
+.map-title { position: absolute; top: 0.4rem; left: 0.7rem; font-weight: 700; color: #55432f; }
 .map-name { position: absolute; top: 100%; left: 50%; width: max-content; max-width: 9rem; padding: 0.15rem 0.3rem; font-size: 0.9rem; font-weight: 700; color: #2c241d; background: #e4d5b7; border-radius: 4px; transform: translate(-50%, 0.3rem); }
 .map-card { min-height: 5rem; padding: 0.7rem 0.9rem; color: #2c241d; background: #f1e7d3; border-radius: 6px; }
 .map-card h3 { margin: 0 0 0.2rem; }

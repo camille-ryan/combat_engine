@@ -125,6 +125,7 @@ from . import falls as falls_mod
 from . import floors as floors_mod
 from . import formation as formation_mod
 from . import grip as grip_mod
+from . import plan as plan_mod
 from . import quake as quake_mod
 from . import table as table_mod
 from . import thrown as thrown_mod
@@ -6335,20 +6336,26 @@ def ways_on(campaign: Campaign, module: Module) -> tuple[doors_mod.Door, ...]:
 
 
 def town_map(campaign: Campaign, module: Module) -> dict[str, Any] | None:
-    """The party's own map of a town, or None while they have none. #1795.
+    """The party's own map of a town, or of the rooms it has been in where there are
+    doors to choose from. None while they have none. #1795.
 
     What they found out at a place is noted at it: the same words they were told.
     """
-    town = module.town
-    if town is None or (town.given_in or town.opens) not in campaign.visited:
-        return None
-    notes: dict[str, list[str]] = {}
-    for place in town.places:
-        for item in (f for s in place.scenes for f in module.scenes[s].finds):
+    found: dict[str, list[str]] = {}
+    for scene in module.scenes.values():
+        for item in scene.finds:
             held = campaign.told.find(item.about)
             if held and item.says in [f.text for f in held.facts]:
-                notes.setdefault(place.id, []).append(item.says)
-    here = campaign.visited[-1] if campaign.fork else campaign.scene
+                found.setdefault(scene.id, []).append(item.says)
+    here = campaign.visited[-1] if campaign.fork and campaign.visited else campaign.scene or ""
+    town = module.town
+    if town is None:
+        return plan_mod.shown(
+            module.plan, module.scenes, [*campaign.visited, here], ways_on(campaign, module),
+            here, _unfound(campaign, module), found)
+    if (town.given_in or town.opens) not in campaign.visited:
+        return None
+    notes = {p.id: [n for s in p.scenes for n in found.get(s, ())] for p in town.places}
     return town_mod.shown(town, campaign.visited, ways_on(campaign, module),
                           "" if campaign.bound else here, notes)
 

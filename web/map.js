@@ -3,7 +3,10 @@
 
 import { div } from "./dom.js";
 
-const been = (place) => (place.been ? "You've been here" : "Not visited yet");
+/** A way nobody has taken yet. Its words are its name: all of them are called the same. */
+const isDoor = (place) => place.kind === "door";
+const called = (place) => (isDoor(place) && place.looks) || place.name;
+const been = (place) => (isDoor(place) ? "Not taken yet" : place.been ? "You've been here" : "Not visited yet");
 
 /** The roads the party knows, for a sheet with no picture on it. */
 function roads(ways, at) {
@@ -26,15 +29,15 @@ function roads(ways, at) {
 function told(place, here, go) {
   const box = div("map-place");
   const name = document.createElement("h3");
-  name.textContent = place.name;
+  name.textContent = called(place);
   box.append(name, div("map-been", here ? "You are here." : `${been(place)}.`));
-  if (place.looks) box.append(div("map-looks", place.looks));
+  if (place.looks && !isDoor(place)) box.append(div("map-looks", place.looks));
   for (const note of place.notes) box.append(div("map-note", note));
   if (go && place.option !== null) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "map-go";
-    b.textContent = here ? "Stay here" : "Go here";
+    b.textContent = here ? "Stay here" : isDoor(place) ? "Go this way" : "Go here";
     b.addEventListener("click", () => {
       b.disabled = true;
       go(place.option);
@@ -62,7 +65,10 @@ export function drawMap(box, map, src, go = null) {
     img.src = src;
     img.alt = map.title || "The map you were given";
     sheet.append(img);
-  } else sheet.append(roads(map.ways, at));
+  } else {
+    if (map.title) sheet.append(div("map-title", map.title));
+    sheet.append(roads(map.ways, at));
+  }
   const list = div("map-list");
   const card = div("map-card");
   card.setAttribute("aria-live", "polite");
@@ -79,26 +85,30 @@ export function drawMap(box, map, src, go = null) {
     b.type = "button";
     b.className = cls;
     b.classList.toggle("been-done", place.been);
+    b.classList.toggle("map-door", isDoor(place));
     b.dataset.place = place.id;
     b.classList.toggle("map-here", place.id === map.here);
     b.classList.toggle("map-shut", Boolean(go) && place.option === null && place.id !== map.here);
     b.addEventListener("click", () => look(place.id));
     return b;
   };
-  for (const place of map.places) {
+  // Where they may go first, as that is what's asked. Otherwise the order they came in.
+  const first = (place) => Number(!isDoor(place));
+  for (const place of [...map.places].sort((a, b) => first(a) - first(b))) {
     if (at.has(place.id)) {
       const [x, y] = at.get(place.id);
       const pin = button("map-pin", place);
       pin.style.left = `${100 * x}%`;
       pin.style.top = `${100 * y}%`;
-      pin.setAttribute("aria-label", place.name);
-      if (map.picture) pin.title = place.name;
-      else pin.append(div("map-name", place.name));
+      pin.setAttribute("aria-label", called(place));
+      if (map.picture || isDoor(place)) pin.title = called(place);
+      if (isDoor(place)) pin.append("?");
+      else if (!map.picture) pin.append(div("map-name", place.name));
       sheet.append(pin);
     }
     const row = button("map-row", place);
     const name = document.createElement("b");
-    name.textContent = place.name;
+    name.textContent = called(place);
     row.append(name, div("", place.id === map.here ? "You are here" : been(place)));
     list.append(row);
   }
