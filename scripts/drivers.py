@@ -96073,6 +96073,84 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
              f"{twice} -> {later}")
 
 
+def a_background_gives_one_of_three_things(out: Result) -> None:
+    """+2 to a skill, one on the class's list, or a language: one of them. #2419."""
+    from dataclasses import replace
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.chargen import Character, class_training, skill_pool, spawn
+    from combat_engine.engine.components import Mods, Skills
+
+    cls = "fighter"
+    listed = set(skill_pool(cls)[0]) | set(chargen.given_skills(cls, ""))
+    ref, new = next((r, chargen.background_learnable(r, cls)[0])
+                    for r, _ in chargen._background_pool()
+                    if len(chargen.background_skills(r)) > 1
+                    and chargen.background_learnable(r, cls))
+    first, last = chargen.background_skills(ref)[0], chargen.background_skills(ref)[-1]
+    out.that(new not in listed and new in chargen.background_skills(ref)
+             and not any(listed & set(chargen.background_learnable(r, cls))
+                         for r in chargen.background_picks()),
+             "what it could add is a skill of its page the class does not have", f"{ref} {new}")
+
+    def seen(*pinned: str, level: int = 1, race: str = "") -> tuple[dict[str, int], frozenset[str]]:
+        """The +2s a hero with these picks holds, and what they are trained in."""
+        world = _board("m145a0")[0]
+        hero = spawn(world, Character(cls=cls, level=level, background=ref, race=race,
+                                      choices_pinned=frozenset(pinned)), (1, 1))
+        got = {m.what: m.value for m in world.need(hero, Mods).items
+               if m.kind == "background"}
+        return got, frozenset(world.need(hero, Skills).trained)
+
+    plain, trained = seen()
+    out.that(plain == {f"skill:{first}": 2}, "nobody asked is the +2, on the first", f"{plain}")
+    out.that(seen(f"background:{ref}:{last}")[0] == {f"skill:{last}": 2},
+             "a pick kept before this still gives its +2")
+    learn = f"background:{ref}:learn:{new}"
+    bonus, _ = seen(learn)
+    tongue, same = seen(f"background:{ref}:language")
+    out.that(bonus == {} and tongue == {} and same == trained,
+             "a class skill or a language comes instead of the +2", f"{bonus}, {tongue}")
+    out.that(chargen.background_gift(ref, (learn,)) == ("learn", new)
+             and chargen.background_gift(ref, (f"background:{ref}:language",))
+             == ("language", "")
+             and chargen.background_gift(ref, (f"background:x6_1:learn:{last}",))
+             == ("bonus", first),
+             "the pick says which, and another background's says nothing")
+
+    pool, picks = skill_pool(cls)
+    wider, still = skill_pool(cls, learned=new)
+    out.that(set(wider) - set(pool) == {new} and still == picks,
+             "the skill is one more to choose from, and no more to choose", f"{picks}, {still}")
+    out.that(skill_pool(cls, learned=pool[0]) == (pool, picks),
+             "one already on the list adds nothing")
+    # r7 picks one more from its class's list.
+    out.that(new in chargen.race_skill_pool(cls, "r7", "", new)
+             and new not in chargen.race_skill_pool(cls, "r7"),
+             "an ancestry that picks from the class's list may pick it too")
+    # A dealt hero may come out trained in it, and nobody else can.
+    drawn = [class_training(cls, "", Random(n), learned=new) for n in range(60)]
+    never = [class_training(cls, "", Random(n)) for n in range(60)]
+    out.that(any(new in d for d in drawn) and not any(new in d for d in never)
+             and {len(d) for d in drawn} == {len(d) for d in never},
+             "it can be trained, in place of another",
+             f"{sum(new in d for d in drawn)} of 60")
+    heroes = [(new in seen(learn, level=n)[1], new in seen(level=n)[1])
+              for n in range(1, 11)]
+    out.that((True, False) in heroes and (False, True) not in heroes,
+             "and a hero on the board can be, unasked", f"{heroes}")
+
+    # Later: at a new level it can be traded for, and traded away.
+    had = Character(cls=cls, level=2, background=ref, skills=(*pool[:picks],),
+                    choices_pinned=frozenset({learn}))
+    out.that(new in chargen.swaps_for(had, pool[0])
+             and new not in chargen.swaps_for(replace(had, choices_pinned=frozenset()), pool[0]),
+             "a skill may be traded for it at a new level")
+    holds = replace(had, skills=(new, *pool[: picks - 1]))
+    out.that(new in chargen.droppable(holds), "and it may be traded away")
+
+
 def a_background_asks_who_may_have_it(out: Result) -> None:
     """The printed prerequisite of a background is read, and holds. #2421, #2419.
 
@@ -205585,6 +205663,11 @@ DRIVERS = {
     "no_copied_feature": (
         a_hand_written_feature_does_not_double_a_printed_one,
         "no hero holds a hand-written copy of a printed feature (#2400, #2385)",
+    ),
+    "background_gift": (
+        a_background_gives_one_of_three_things,
+        "a background gives +2 to a skill, a skill on the class's list or a"
+        " language, and only one of them (#2419)",
     ),
     "background_needs": (
         a_background_asks_who_may_have_it,
