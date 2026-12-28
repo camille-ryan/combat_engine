@@ -170887,12 +170887,12 @@ def a_foe_leaves_a_beaten_party_alone(out: Result) -> None:
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install, take_turn
 
-    def scene(seed: int, *hps: int) -> tuple[Any, ...]:
+    def scene(seed: int, *hps: int, who: str = "wizard") -> tuple[Any, ...]:
         """A foe between two heroes, on its own turn, with more attacks than one."""
         D.forget()
         pol = D.DoctrinePolicy()
         world = World(Grid(16, 12), Rng(seed), Bus())
-        ours = [chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), at)
+        ours = [chargen.spawn(world, chargen.Character(who, 5, [], race="r7"), at)
                 for at in ((6, 5), (4, 5))]
         foe = loader.spawn(world, "m1000", (5, 5), team=Team.ENEMY)
         enc = Encounter(world)
@@ -170944,6 +170944,22 @@ def a_foe_leaves_a_beaten_party_alone(out: Result) -> None:
     world, enc, pol, foe, ours = scene(3, 20, -2)
     out.that(not hiding(ours[1]), "**it doesn't hide from somebody lying down**")
     out.that(hiding(ours[0]) and hiding(*ours), "THE CONTROL: from one who stands it does")
+
+    # `m5578a3` slides its target. `m2914a0` knocks it prone, which a second foe can use.
+    def gains(ref: str, hp: int) -> float:
+        # In mail, or a foe couldn't hit any more easily than it does.
+        world, enc, pol, foe, ours = scene(3, hp, 60, who="paladin")
+        if ref == "m2914a0":
+            loader.spawn(world, "m1000", (7, 5), team=Team.ENEMY)
+        D.forget()
+        got = pol.weighed(world, enc, foe, Action(
+            kind="power", cost=ActionType.STANDARD, ref=ref, targets=(ours[0],)))
+        return got.get("shoved_from_prey" if ref == "m5578a3" else "hp_swing", 0.0)
+
+    for ref, what in (("m5578a3", "a shove"), ("m2914a0", "a hold")):
+        up, down = gains(ref, 20), gains(ref, -1)
+        out.that(up != 0, f"THE CONTROL: {what} is worth something on one who stands", f"{up}")
+        out.that(down == 0, f"**and {what} is worth nothing on one who is down**", f"{down}")
 
 
 def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:

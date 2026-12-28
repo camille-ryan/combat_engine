@@ -2082,13 +2082,17 @@ def doctrine_features(
             # `enabled` sums the output of everyone *not* on the target's team. Same
             # call, correct sign on both sides, which is why handing an ally combat
             # advantage against itself now costs something.
-            if not blind:
+            # A foe who is down already isn't worth holding or shoving. Camille, #328:
+            # *"Enemies using attacks should not take downed PCs into their calculations
+            # at all."*
+            fallen = not ours and _is_down(world, t) and not _undying(world, t)
+            if not blind and not fallen:
                 got += T.enabled(world, t, laid)
             # **A shove is the one thing here that is signed by geometry, not side.**
             # See `shove_value`: the same push is good or bad depending on where the
             # creature it wants is standing, and `denial` scores both at zero.
             shoved = T.row_push(world, actor, action.ref, arm, sort)
-            if shoved:
+            if shoved and not fallen:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
             removed += -got if ours else got
