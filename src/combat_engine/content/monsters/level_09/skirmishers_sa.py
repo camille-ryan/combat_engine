@@ -140,6 +140,7 @@ from combat_engine.engine.query import (
     combatants,
     distance_between,
     has_combat_advantage,
+    squares,
     team,
 )
 from combat_engine.engine.triggers import (
@@ -946,7 +947,7 @@ def m1814a2(c: Cast) -> None:
     if dest is None:
         dest = square
     if dest is not None:
-        c.teleport(0, to=dest)
+        c.teleport(20, to=dest)
 
 
 @power(
@@ -1028,16 +1029,9 @@ def m1832a1(c: Cast) -> None:
     keywords=[Keyword.TELEPORTATION],
 )
 def m1832a2(c: Cast) -> None:
-    me = c.me
-    pool = [w for w in combatants(c.world) if w == me or c.bloodied(on=w)]
-    dest = None
-    for who in pool:
-        spot = c.here if who == me else _free_square_beside(c, who)
-        if spot is not None and distance(c.here, spot) <= 10:
-            dest = spot
-            break
-    if dest is not None:
-        c.teleport(0, to=dest)
+    hurt = {sq for w in combatants(c.world) if c.bloodied(on=w) for sq in squares(c.world, w)}
+    c.teleport(10, into=lambda sq: sq not in hurt
+               and any(distance(sq, at) == 1 for at in hurt))
 
 
 @power(

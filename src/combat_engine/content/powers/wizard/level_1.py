@@ -112,14 +112,10 @@ def _yours_to_end(c: Cast, zone: int) -> None:
     attack=Attack(INT, vs=REF),
 )
 def p1164(c: Cast) -> None:
-    """The zone is the one square the power covers, which is the square the
-    targets are standing in -- so it is built from there rather than from
-    `c.area()`."""
-    square = c.there
     if c.strike():
         c.damage("1d6", c.int_mod, dtype=DamageType.FORCE)
     if c.first:
-        _yours_to_end(c, c.hazard({square}, max(1, c.wis_mod), DamageType.FORCE,
+        _yours_to_end(c, c.hazard(c.area(), max(1, c.wis_mod), DamageType.FORCE,
                                   until=When.EONT, sustain=None))
 
 

@@ -112,12 +112,12 @@ class Question:
     suits: frozenset[str] = frozenset()
     #: What cannot be picked, though a reader may want to know it is there.
     refused: tuple[str, ...] = ()
+    #: And why not, said to whoever is picking.
+    refused_why: str = ""
     #: Feats that only the hero's god closes, and the gods who would open each. #2345.
     godless: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: Backgrounds this hero may not have, and what each is missing. #2421.
     barred: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    #: And why not, said to whoever is picking.
-    refused_why: str = ""
     #: Set by an answerer that means its answer, even where it is the default. A
     #: later draw may move a default and never one of these.
     meant: bool = False

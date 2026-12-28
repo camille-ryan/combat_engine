@@ -2999,16 +2999,11 @@ def m4471a4(c: Cast) -> None:
         c.hit()
         c.slide(1)
     if c.last:
-        area = c.area()
-        dest = next(
-            (
-                sq for sq in sorted(area)
-                if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
-            ),
-            None,
-        )
+        free = [sq for sq in sorted(c.area())
+                if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None]
+        dest = c.choose(free, f"{c.ref}: where it shifts", optional=True) if free else None
         if dest is not None:
-            c.teleport(0, to=dest)
+            c.shift(10, to=dest)
 
 
 @power(

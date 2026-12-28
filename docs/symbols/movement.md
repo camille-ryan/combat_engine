@@ -88,6 +88,8 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Walk on deep liquid as if it were solid ground.
 - `c.difficult_for(self, on: 'int | None' = None, *, zone: 'int | None' = None, until: 'When' = <When.EOTNT: "end of target's next turn">) -> 'Effect | None'`
   - Make ground cost double for **one creature**, nobody else.
+- `c.either_side(self, what: 'str', step: 'Callable[[], Any]', *, early: 'bool' = True) -> 'Iterator[None]'`
+  - "Before or after the attack, you shift 1 square." #2281.
 - `c.extend_every(self, kind: 'str', squares_: 'int', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - Lengthen **every move of a kind**. `c.extend_every("shift", 1)`.
 - `c.extend_move(self, ref: 'str', squares_: 'int', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None, one_target: 'bool' = False, mid_move: 'bool' = False) -> 'Effect | None'`
@@ -104,8 +106,12 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Cannot be pushed, pulled or slid. The counterpart of `c.no_provoke`.
 - `c.may_enter(self, *, sizes: 'Sequence[Size]' = (), side: 'str' = '', when: 'Callable[[dict[str, Any]], bool] | None' = None, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "Can enter enemies' spaces during its movement" -- the mover's
+- `c.most_trampled(self, ends: 'Iterable[Square]') -> 'list[Square]'`
+  - These places to end a trample, the line over the most enemies first.
 - `c.movement_tax(self, extra: 'int' = 1, *, toward: 'int | None' = None, on: 'int | None' = None, until: 'When' = <When.EOTNT: "end of target's next turn">, sustain: 'ActionType | None' = None) -> 'Effect | None'`
   - Charge a creature extra for every square it moves **closer**.
+- `c.must_close(self, on: 'int | None' = None) -> 'bool'`
+  - Is whoever this row is aimed at still too far to strike, before its printed
 - `c.no_charge(self, *, until: 'When' = <When.EONT: "end of source's next turn">, on: 'int | None' = None) -> 'Effect | None'`
   - "The target cannot charge." It may still walk, run and shift.
 - `c.no_walk(self, *, until: 'When' = <When.EONT: "end of source's next turn">, on: 'int | None' = None) -> 'Effect | None'`
