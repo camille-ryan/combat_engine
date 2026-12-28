@@ -148851,8 +148851,8 @@ def whoever_is_asked_rolls(out: Result) -> None:
             "Tolly, haggle with him": {2: "haggle with him"},
             "Mira I need you to calm him and tolly can u open it": {1: "calm him",
                                                                     2: "open it"},
-            "Can Tolly and Mira set some snares?": {1: "set some snares",
-                                                    2: "set some snares"},
+            "Can Tolly and Mira set some ropes?": {1: "set some ropes",
+                                                    2: "set some ropes"},
             "Tolly, take the rope and Mira, with care": {
                 2: "take the rope and Mira, with care"},
             "Mira, light the way while I climb; Tolly, pick the lock": {
@@ -174599,6 +174599,233 @@ def the_page_is_sent_the_board_and_no_more(out: Result) -> None:
              "and every one on the board is", f"{sorted(now.obscuring)}")
 
 
+def a_printed_challenge_is_a_scene(out: Result) -> None:
+    """**A challenge a page prints is played as one, by its own numbers.** #2500.
+
+    > *"for 4e adventures, I would just do what's written for the skill challenges"*
+    """
+    from pathlib import Path
+
+    from combat_engine import dc as dc_table
+    from combat_engine.story import module as mod
+    from combat_engine.story import printed_challenge as pc
+    from combat_engine.story import run
+
+    later = (
+        "THE MILLER'S BARGAIN\n(SKILL CHALLENGE)\nLevel: 2 (125 XP).\n"
+        "Complexity: 1 (4 successes before 3 failures).\n"
+        "Primary Skills: Athletics, Diplo\u00ad\nmacy, Insight.\n"
+        "Athletics (DC 13; maximum I success): The character turns the wheel by\n"
+        "hand. This counts double at night.\n"
+        "Diplomacy (DC 17): A character flatters the miller and grants a +2 bonus.\n"
+        "Dun8eoneeril1lJ (DC IS): The heroes shore up the cellar.\n"
+        "Intimidate: Use of this skill earns a failure.\n"
+        "Secondary Skills: Insight, Perception.\n"
+        "lmiBht (DC 12): The character understands that the miller is afraid.\n"
+        "A success cancels 1 failure.\n"
+        "Perception (DC 9): Rats run about. Give the players a hint.\n"
+        "THE MILL POND\nThe pond is cold.\n"
+        "Success: He hands over the flour.\n")
+    got = pc.read(later)
+    if got is None:
+        out.that(False, "a printed challenge reads")
+        return
+    out.that((got["complexity"], got.get("level"), "failures" in got) == (1, 2, False),
+             "as hard as it says", str(got)[:200])
+    first, second = ({r["skill"]: r for r in got[k]} for k in ("primary", "secondary"))
+    out.that({s: r["dc"] for s, r in first.items()} == {
+        "athletics": 13, "diplomacy": 17, "dungeoneering": 15},
+        "each skill has its own number, through a poor scan", str(first))
+    out.that({s: r["dc"] for s, r in second.items()} == {"insight": 12, "perception": 9},
+             "and one the scan has spoilt is the one missing from the list", str(second))
+    out.that(got.get("caps") == {"athletics": 1}, "as often as it says", str(got.get("caps")))
+    out.that("intimidate" not in first and "intimidate" not in second,
+             "a skill that only ever fails is not offered")
+    out.that(first["athletics"]["what"].endswith("turns the wheel by hand")
+             and first["athletics"]["win"] == "One of you turns the wheel by hand.",
+             "what they try is the page's, and how it counts is not told", str(first))
+    out.that(first["diplomacy"]["win"] == "One of you flatters the miller.",
+             "nor is a bonus", str(first["diplomacy"]))
+    out.that("afraid" not in second["insight"]["what"] and "afraid" in second["insight"]["win"],
+             "what they would learn is told once they have", str(second["insight"]))
+    out.that(second["insight"].get("grants") == "cancel" and "grants" not in second["perception"],
+             "one that takes a failure away does that")
+    out.that(second["perception"].get("win") == "Rats run about.",
+             "a word to the DM is not told, nor what stands under the next heading",
+             str(second["perception"]))
+
+    # What a page of the rulebooks showed, which no adventure had.
+    loose = pc.read(
+        "Complexity: 2 (6 successes before 4 failures).\nPrimary Skills: Nature, His\ufffe"
+        "tory,\nStealth.\nNature or History (moderate DC by level): They know\n"
+        "Some Book.indd 9 1/1/09\n",
+        "the woods.\nStealth (DC 14): They creep by. This can provide a maximum of 2 successes.\n"
+        "Success: Home.\nComplexity: 1 (4 successes before 3 failures).\n"
+        "Primary Skills: Heal.\nHeal (DC 10): They bind it.\n") or {"primary": []}
+    out.that([(r["skill"], r.get("dc")) for r in loose["primary"]] == [
+        ("nature", None), ("history", None), ("stealth", 14)]
+        and loose.get("failures") == 4 and loose.get("caps") == {"stealth": 2},
+        "two skills on a line, a number left to the party's level, a block that runs over "
+        "the page, and nothing of the one after it", str(loose)[:600])
+    out.that([r.get("win") for r in loose["primary"]][:1] == ["They know the woods."],
+             "nor the printer's own line", str(loose)[:300])
+    out.that(pc.read(later.replace("Athletics (DC 13", "Athletics (see below")) is None,
+             "with a listed skill nowhere to be found, it isn't read at all")
+    level = pc.read(later.replace("(DC 17)", "(hard DC)")) or {"primary": []}
+    out.that({r["skill"]: r.get("dc") for r in level["primary"]}.get("diplomacy")
+             == dc_table.dc(2, "hard"), "a hard one is hard for the level it prints")
+
+    older = (
+        "Complexity: Twelve successes before six failures.\n"
+        "Primary Skills: Arcana, History, Athletics.\n"
+        "Arcana or History: They talk of old mills. It takes a DC 22\ncheck with either.\n"
+        "Athletics: They lift a sack with a DC 18 Athletics check, and\n"
+        "gain no more than two successes in this way.\n"
+        "Other Skills: Bluff, Intimidate.\n"
+        "Bluff: It can be used in place of Diplomacy.\n"
+        "Intimidate: Using this skill results in an automatic\nfailure, at DC 10.\n"
+        "Failure: They leave.\n")
+    old = pc.read(older) or {}
+    out.that((old.get("complexity"), old.get("failures")) == (5, 6)
+             and {r["skill"]: r["dc"] for r in old.get("primary", ())} == {
+                 "arcana": 22, "history": 22, "athletics": 18}
+             and old.get("caps") == {"athletics": 2} and not old.get("secondary"),
+             "the older way of printing one reads as well", str(old)[:500])
+    for why, page in (("no number", later.replace("(DC 17)", "")),
+                      ("no list", later.replace("Primary Skills", "Skills")),
+                      ("one number missing", older.replace("DC 18", "hard")),
+                      ("no such length", older.replace("Twelve", "Eleven")),
+                      ("only the word", "The complexity 1 challenge is on the next page.")):
+        bad = pc.read(page)
+        out.that(bad is None or (why == "no number" and "diplomacy" not in {
+            r["skill"] for r in bad["primary"]}), f"nothing is made up: {why}", str(bad)[:200])
+
+    def book(kind: str = "roleplay", **more: Any) -> dict:
+        return {"id": "probeP", "party_level": 2, "party_size": 5, "start": "a", "scenes": [
+            {"id": "a", "kind": kind, "name": "The Mill", "_pages": "1-1", "sets": "A mill.",
+             "exits": ["b"], **more},
+            {"id": "a-if", "kind": "combat", "name": "The Mill", "_pages": "1-1",
+             "sets": "It comes to a fight.", "exits": ["b"], "foes": [
+                 {"count": 2, "name": "zz miller", "role": "brute", "level": 1}]},
+            {"id": "b", "kind": "roleplay", "name": "On", "_pages": "2-2", "sets": "A road.",
+             "exits": []}]}
+    ways = [{"id": "fight", "what": "attack him", "leads_to": "a-if"},
+            {"id": "on", "what": "walk by", "leads_to": "b"}]
+    npcs = [{"name": "Miller", "wants": "peace"}]
+    said: list[str] = []
+    raw = pc.put_in(book(npcs=npcs, affordances=ways), {1: later}.get, said.append)
+    by = {s["id"]: s for s in raw["scenes"]}
+    built = mod.parse(raw, Path("<driver>"))
+    ends = set()
+    for seed in range(1, 9):
+        campaign = run.begin(built, seed=seed)
+        campaign.scene, campaign.visited = "a-challenge", ["a"]
+        made = run.step(campaign, built, record=False)
+        ends.add(made.outcome)
+        if seed == 1:
+            out.that("A mill." not in [str(x) for x in made.lines]
+                     and any("flour" in str(x) or "/4" in str(x) for x in made.lines),
+                     "played, it doesn't open on the words the talk opened on",
+                     str([str(x) for x in made.lines])[:600])
+        out.that(campaign.scene == "b", f"and it leads on, seed {seed}", campaign.scene)
+    out.that(ends <= {"won", "lost"} and "won" in ends, "won or lost by its rolls", str(ends))
+    campaign = run.begin(built, seed=1)
+    campaign.scene = "a-challenge"
+    out.that("A mill." in [str(x) for x in run.step(campaign, built, record=False).lines],
+             "come to any other way, it says where they are")
+    leads = {a["id"]: a["leads_to"] for a in by["a"]["affordances"]}
+    out.that(by["a"]["exits"] == ["a-challenge"] and by["a-challenge"]["exits"] == ["b"]
+             and leads == {"fight": "a-if", "on": "a-challenge"} and by["a-if"]["exits"] == ["b"],
+             "it follows the talk on its page, and who draws on them fights instead",
+             f"{leads} {by['a']['exits']}")
+    alone = book()
+    alone["scenes"] = [{**alone["scenes"][0], "exits": []}]
+    raw = pc.put_in(alone, {1: later}.get, said.append)
+    out.that(raw["scenes"][0]["exits"] == ["a-challenge"], "with nothing after it as well")
+    raw = pc.put_in({**(full := book("combat", foes=[
+        {"count": 2, "name": "zz miller", "role": "brute", "level": 1}])),
+        "scenes": [s for s in full["scenes"] if s["id"] != "a-if"]},
+        {1: later}.get, said.append)
+    mod.parse(raw, Path("<driver>"))
+    out.that(raw["start"] == "a-challenge" and raw["scenes"][0]["exits"] == ["a"],
+             "and comes before a fight on that page")
+    raw = pc.put_in(book(affordances=ways), {
+        1: later.replace("(DC 17)", "(DC 17, standard action)"), 2: later}.get, said.append)
+    out.that(len(raw["scenes"]) == 4 and "b-challenge" in {s["id"] for s in raw["scenes"]}
+             and "left out" in said[-2], "one that costs actions belongs to a fight, and is said",
+             str(said[-2:]))
+
+
+def a_printed_check_is_rolled(out: Result) -> None:
+    """**What a page prints under "Perception Check" is there to be rolled for.** #2500."""
+    from collections import Counter
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import printed_checks as pc
+    from combat_engine.story import run
+
+    page = (
+        "THE OLD MILL\nPerception Check\nDC 12: You hear a wheel turn in the\n dark.\n"
+        "DC 2\n7: The characters hear wings. They also hear a bell.\n"
+        "Nothing of this is read out.\n"
+        "Insight Check\nDC 14: The miller is afraid of the dark.\n"
+        "DC 19: The characters gain a bonus.\n"
+        "Perception Check (character speaks bell)\nDC 9: It is a wheel.\n"
+        "Heal or Nature Check\nDC 8: It is a bell.\n"
+        "Perception Check\nDC 16: A zzorble turns.\n"
+        "He needs a DC 25 Perception check.\n")
+    words = ("you hear a wheel turn in the dark characters they also wings bell miller is "
+             "afraid of it turns gain bonus")
+    known = Counter({w: 9 for w in words.split()})
+    sure, unsure = pc.notices(page, known)
+    out.that([(n["dc"], n["says"]) for n in sure] == [
+        (12, "You hear a wheel turn in the dark."),
+        (27, "You hear wings. You also hear a bell.")],
+        "every number under the heading, with what it tells, told to the player", str(sure))
+    out.that(len(unsure) == 5 and any("zzorble" in x for x in unsure)
+             and sum("already met" in x for x in unsure) == 3,
+             "what isn't clear is named and left out", str(unsure))
+    told, _ = pc.facts(page, known)
+    out.that(told == [{"skill": "insight", "dc": 14, "fact": "The miller is afraid of the dark."}],
+             "in a talk it's what they read in him, and no note to the DM", str(told))
+
+    def book(*scenes: tuple[str, str, str]) -> dict:
+        return {"id": "probeC", "party_level": 1, "party_size": 5, "start": scenes[0][0],
+                "scenes": [{"id": i, "kind": kind, "name": i, "_pages": pages, "sets": "A mill.",
+                            "exits": [], **({"foes": [{"count": 2, "name": "zz miller",
+                                                       "role": "brute", "level": 1}]}
+                                            if kind == "combat" else {})}
+                           for i, kind, pages in scenes]}
+    pages = {1: page, 2: "", 3: page}
+    said: list[str] = []
+    raw = book(("a", "roleplay", "1-1"), ("b", "combat", "1-1"), ("b-if", "combat", "1-1"))
+    raw["scenes"][0]["exits"] = ["b", "b-if"]
+    raw = pc.put_in(raw, lambda n: pages.get(n, ""), known, said.append)
+    talk, fight, provoked = raw["scenes"]
+    out.that(talk.get("lore") == told and fight.get("notices") == sure
+             and not provoked.get("notices"),
+             "the talk has the one kind, the fight the other, and one they start none", str(raw))
+    out.that(any("zzorble" in x for x in said) and not any("already met" in x for x in said),
+             "and what is left out is said, unless the other scene has it", str(said))
+    built = mod.parse(raw, Path("<driver>"))
+    heard = 0
+    for seed in range(1, 9):
+        campaign = run.begin(built, seed=seed)
+        campaign.scene = "b"
+        heard += any("a wheel turn" in str(x) for x in run.step(
+            campaign, built, record=False, god=True).lines)
+    out.that(heard >= 6, "and a party of five mostly hears a DC 12 before the fight", str(heard))
+    raw = pc.put_in(book(("a", "combat", "1-1"), ("b", "combat", "1-3")), lambda n: pages.get(
+        n, ""), known, said.append)
+    out.that("notices" not in raw["scenes"][0] and [n["dc"] for n in raw["scenes"][1].get(
+        "notices", ())] == [12, 27], "a page two fights share is nobody's", str(raw)[:400])
+    raw = book(("a", "combat", "1-1"))
+    raw["scenes"][0]["notices"] = [{"skill": "perception", "dc": 3, "says": "Mine."}]
+    raw = pc.put_in(raw, lambda n: pages.get(n, ""), known, said.append)
+    out.that(len(raw["scenes"][0]["notices"]) == 1, "a scene that has some keeps its own")
+
+
 def a_trap_stands_where_the_map_has_it(out: Result) -> None:
     """A trap's letter, its plates, a rider with none, and where water ends. #2297."""
     import json
@@ -181843,6 +182070,210 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
            "a lever in the east": raw(obstacles=[{**LEVER, "position": "east"}])}
     out.that(all(refused(b) for b in bad.values()), "and what does not fit is refused",
              f"let through: {[k for k, b in bad.items() if not refused(b)]}")
+
+
+def a_gate_that_falls_on_the_pages_map(out: Result) -> None:
+    """The scene's `bars` are up until a hero steps on the stone that drops them. #2434."""
+    import copy
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Barrier, Position
+    from combat_engine.engine.movement import _clear, place
+    from combat_engine.engine.movement import step as walk
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["############",
+            "#pp..T..G.E#",
+            "#pp..T..G..#",
+            "#pp..T..G..#",
+            "#p...T.LG..#",
+            "############"]
+    KEY = {"E": "zz foe", "G": {"is": "bars"}, "T": {"sets_off": "bars"},
+           "L": {"is": "open", "what": "winch"}}
+    BARS = {"what": "an iron gate", "holds": "party", "says": "A gate drops.",
+            "broken": "It gives."}
+    WINCH = {"what": "the winch", "action": "minor", "position": "L", "opens": "Up it goes."}
+
+    def raw(**more: Any) -> dict:
+        return {"id": "probeD", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": [{"count": 1, "name": "zz foe", "role": "brute", "level": 6}],
+            "obstacles": [WINCH], "bars": BARS, "map": {"rows": ROWS, "key": KEY}, **more}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    saw: dict[str, Any] = {}
+    was = Encounter.start
+
+    def begun(self: Any, *a: Any, **k: Any) -> Any:
+        w = self.world
+
+        def gates() -> list[Any]:
+            return [e for e, _ in w.each(Barrier)]
+        if "first" in saw:
+            return was(self, *a, **k)
+        heroes = sorted(e for e, s in w.each(Side) if s.team is Team.PC)
+        foe = min(e for e, s in w.each(Side) if s.team is Team.ENEMY)
+        home = {e: w.need(e, Position).square for e in (*heroes[:3], foe)}
+        one, two, under = heroes[:3]
+        saw["first"] = gates(), _clear(w, one, {(8, 2)})
+        place(w, foe, (6, 3))
+        walk(w, foe, (5, 3))
+        saw["foe"] = gates()
+        place(w, foe, home[foe])
+        place(w, under, (8, 1))
+        place(w, one, (4, 1))
+        walk(w, one, (4, 2))
+        saw["near"] = gates()
+        walk(w, one, (5, 2))
+        saw["stands"] = [w.need(e, Position).squares for e in gates()]
+        saw["held"] = _clear(w, one, {(8, 2)}) or _clear(w, one, {(8, 1)})
+        saw["under"] = w.need(under, Position).square
+        place(w, two, (4, 3))
+        walk(w, two, (5, 3))
+        saw["again"] = len(gates())
+        for e, sq in home.items():
+            place(w, e, sq)
+        return was(self, *a, **k)
+
+    book = mod.parse(raw(), Path("<driver>"))
+    campaign = run.begin(book, seed=2)
+    campaign.control = ["ai"] * 5
+    with patch.object(Encounter, "start", begun):
+        step = run.step(campaign, book, record=False)
+    out.that(saw["first"] == ([], True), "the gate is up as the fight starts, and one walks "
+             "under it", str(saw["first"]))
+    out.that(saw["foe"] == saw["near"] == [], "a step beside the stone does nothing, and those "
+             "who live there know where not to tread", str(saw))
+    out.that(saw["stands"] == [frozenset((8, y) for y in range(1, 5))] and not saw["held"],
+             "a hero steps on the stone and it is down before their next step", str(saw))
+    out.that(saw["under"] in {(7, 1), (9, 1), (7, 2), (9, 2)},
+             "whoever is under it gets out", str(saw["under"]))
+    said = [ln.shown for ln in step.lines]
+    out.that(saw["again"] == 1 and said.count("A gate drops.") == 1,
+             "it falls once, and is told as it falls", f"{saw['again']} {said}")
+    out.that("Up it goes." in said and step.outcome in ("won", "lost"),
+             "the winch lifts it, and the fight has an end", f"{step.outcome} {said}")
+    book = mod.parse(raw(map={"rows": [r.replace("T", ".") for r in ROWS], "key": {
+        k: v for k, v in KEY.items() if k != "T"}}), Path("<driver>"))
+    campaign = run.begin(book, seed=2)
+    campaign.control = ["ai"] * 5
+    there: list[int] = []
+
+    def shut(self: Any, *a: Any, **k: Any) -> Any:
+        there.append(len(list(self.world.each(Barrier))))
+        return was(self, *a, **k)
+    with patch.object(Encounter, "start", shut):
+        run.step(campaign, book, record=False)
+    out.that(there[:1] == [1], "with no such stone it is down from the start", str(there))
+    bare = {k: v for k, v in raw()["scenes"][0].items() if k not in ("bars", "obstacles")}
+    none = raw()
+    none["scenes"] = [{**bare, "map": {"rows": [r.replace("G", ".").replace("L", ".")
+                                                for r in ROWS],
+                                       "key": {k: KEY[k] for k in "ET"}}}]
+    out.that("sets off the bars" in refused(none), "a stone needs a gate to drop",
+             refused(none))
+
+
+def a_curtain_on_the_pages_map(out: Result) -> None:
+    """Squares anybody walks through and nobody sees past. #2308.
+
+    The engine has -5 for that, as for a foe one can't see. It forbids no attack.
+    """
+    import copy
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.movement import _clear, reachable
+    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.types import Cover
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["############",
+            "#pp...C...E#",
+            "#pp...C....#",
+            "#pp...C....#",
+            "#..........#",
+            "#p....T....#",
+            "############"]
+    KEY = {"E": "zz foe", "C": {"is": "open", "what": "curtain", "hides": True},
+           "T": {"is": "rough", "what": "tapestry", "hides": True}}
+
+    def raw(**key: Any) -> dict:
+        return {"id": "probeV", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 1000, "foes": [{"count": 1, "name": "zz foe", "role": "brute", "level": 4}],
+            "map": {"rows": ROWS, "key": {**KEY, **key}}}]}
+
+    def refused(said: dict) -> bool:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError:
+            return True
+        return False
+
+    saw: dict[str, Any] = {}
+    was = Encounter.start
+
+    def begun(self: Any, *a: Any, **k: Any) -> Any:
+        w = self.world
+        if "past" in saw or (6, 5) not in w.difficult():
+            return was(self, *a, **k)
+        hero, foe = (min(e for e, s in w.each(Side) if s.team is t)
+                     for t in (Team.PC, Team.ENEMY))
+        home = {e: w.need(e, Position).square for e in (hero, foe)}
+        for e in home:
+            w.grid.lift(e)
+
+        def cover(a: tuple[int, int], b: tuple[int, int]) -> Any:
+            w.need(hero, Position).square, w.need(foe, Position).square = a, b
+            return cover_between(w, hero, foe, ctx={"attacker": hero, "target": foe})
+        saw["past"] = cover((3, 2), (9, 2)), cover((3, 5), (9, 5))
+        saw["beside"] = cover((3, 4), (9, 4))
+        saw["in"] = cover((3, 2), (6, 2))
+        saw["walk"] = [_clear(w, e, {sq}) for e in home for sq in ((6, 2), (6, 5))]
+        w.need(hero, Position).square = (5, 2)
+        saw["cost"] = [(7, 2) in reachable(w, hero, 2)]
+        w.need(hero, Position).square = (5, 5)
+        saw["hard"] = sorted(sq for sq in w.difficult() if sq[0] == 6)
+        for e, sq in home.items():
+            w.need(e, Position).square = sq
+            w.grid.place(e, w.need(e, Position).squares)
+        return was(self, *a, **k)
+
+    ends = set()
+    for seed in range(1, 5):
+        built = mod.parse(raw(), Path("<driver>"))
+        campaign = run.begin(built, seed=seed)
+        campaign.control = ["ai"] * 5
+        with patch.object(Encounter, "start", begun):
+            ends.add(run.step(campaign, built, record=False).outcome)
+    if "past" not in saw:
+        out.that(False, "the curtain is on the board")
+        return
+    out.that(saw["past"] == (Cover.SUPERIOR, Cover.PARTIAL) and saw["beside"] is Cover.NONE,
+             "behind a curtain they are as hard to hit as unseen, behind a narrow one less, "
+             "and past its end not at all", str(saw))
+    out.that(saw["in"] is Cover.NONE, "whoever stands in it is seen", str(saw["in"]))
+    out.that(all(saw["walk"]) and saw["cost"] == [True],
+             "both sides walk through, at no price", str(saw))
+    out.that(saw["hard"] == [(6, 5)], "and slowly where the page says so", str(saw["hard"]))
+    out.that(ends <= {"won", "lost"} and "won" in ends, "and it is fought to an end", str(ends))
+    out.that(refused(raw(C={**KEY["C"], "hides": 1.5})) and refused(raw(
+        C={"is": "solid", "what": "wall", "hides": True})) and refused(raw(
+            T={"is": "rough", "what": "tapestry"})),
+        "a wall hides anyhow, and hard going we can't draw is still refused")
 
 
 def a_cage_on_the_pages_map(out: Result) -> None:
@@ -213753,7 +214184,9 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
             few = unscan.pages(Path(tmp), "b", 3, 3)[0]
             kept = unscan.scenes({"id": "b", "scenes": [{"id": "s", "sets": "One finaer.", "npcs": [
                 {"name": "Finaer", "knows": ["a finaer"], "hides": [], "wants": "a finaer"}]},
-                {"id": "t"}]}, Path(tmp))["scenes"]
+                {"id": "t", "notices": [{"says": "a finaer"}], "lore": [{"fact": "a finaer"}],
+                 "primary": [{"skill": "heal", "what": "a finaer", "dc": 9}]}]},
+                Path(tmp))["scenes"]
             left = unscan.odd(got, Path(tmp), badly=unscan.badly(Path(tmp), "b"))
             calm = unscan.odd(got, Path(tmp), badly=unscan.badly(Path(tmp), "c"))
         unscan._shelf.cache_clear()
@@ -213764,7 +214197,11 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
                  "one slip from one word the books often use, and that is a word at all", few)
         out.that(kept[0]["sets"] == "One finger." and kept[0]["npcs"][0] == {
             "name": "Finaer", "knows": ["a finger"], "hides": [], "wants": "a finger"}
-            and kept[1] == {"id": "t"}, "an answer kept from before is mended as it is read",
+            and kept[1] == {
+                "id": "t", "notices": [{"says": "a finger"}], "lore": [{"fact": "a finger"}],
+                "primary": [
+                {"skill": "heal", "what": "a finger", "dc": 9}]},
+            "an answer kept from before is mended as it is read",
             str(kept))
         out.that(left == ["zorbling"] and not calm,
                  "a small word nobody knows is named in a bad scan only", f"{left} {calm}")
@@ -223418,6 +223855,14 @@ DRIVERS = {
         "a foe is as big as its page says, and an ally may have a letter on the map "
         "(#2481, #2482)",
     ),
+    "gate_that_falls": (
+        a_gate_that_falls_on_the_pages_map,
+        "a gate on a map can hang until a hero steps on the stone that drops it (#2434)",
+    ),
+    "curtain_on_a_map": (
+        a_curtain_on_the_pages_map,
+        "a curtain drawn on a map hides whoever is behind it and stops nobody walking (#2308)",
+    ),
     "cage_on_a_map": (
         a_cage_on_the_pages_map,
         "a cage or railing drawn on a map stops everybody walking and nobody seeing (#2475)",
@@ -223479,6 +223924,14 @@ DRIVERS = {
     "battle_map": (
         a_fight_on_the_pages_own_map,
         "a fight is fought on the map its page draws, letter for letter (#2297)",
+    ),
+    "checks_printed": (
+        a_printed_check_is_rolled,
+        "what a page prints under a skill check's heading can be rolled for (#2500)",
+    ),
+    "challenge_printed": (
+        a_printed_challenge_is_a_scene,
+        "a skill challenge a page prints is a scene with its own numbers (#2500)",
     ),
     "map_traps": (
         a_trap_stands_where_the_map_has_it,

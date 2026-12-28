@@ -20,10 +20,13 @@ obstacle's `position` may be a letter too. A pillar that burns whoever stands `b
 is `{"foe": "the miller", "on": "b"}`. `{"ally": "the guard"}` is where one of the scene's
 allies stands; those without a letter stand by the party. `{"is": "fence", "what": "cage
 bars"}` nobody walks through and everybody shoots through, and a map may have many.
+`{"is": "open", "what": "curtain", "hides": true}` is the other way about: nobody sees past
+it and anybody walks through, slowly if it is `rough`. #2308.
 
 `{"trap": "the arrow slits"}` is where a trap of the scene's stands, once for each square;
 with `"wall": true` it is built into one, and nobody walks there. `{"sets_off": "the arrow
-slits"}` is floor that looks like any other and wakes all of them. With `"whole": true`
+slits"}` is floor that looks like any other and wakes all of them, and `{"sets_off":
+"bars"}` brings down the scene's `bars`, which are up until a hero steps there. With `"whole": true`
 its squares that touch are one trap, which strikes whoever is on any of them, once; and
 with `"slow": "ice"` they are hard going too. #2480.
 
@@ -68,6 +71,8 @@ class Ground:
     cover: str = ""
     #: Lightly obscured: somebody can hide there.
     dim: bool = False
+    #: Nobody sees past it, and whoever stands in it sees and is seen.
+    hides: bool = False
 
 
 @dataclass(frozen=True)
@@ -203,7 +208,7 @@ class Plan:
             world.zones.create(
                 0, ground.what, squares, When.ENCOUNTER,
                 difficult=ground.what if ground.kind == SLOW else False,
-                obscured="dim" if ground.dim else "")
+                obscured="dim" if ground.dim else "", blocks_sight=ground.hides)
             if ground.cover:
                 _covers(world, squares, ground.cover)
 
@@ -277,6 +282,14 @@ class Plan:
         mine = {sq for sqs in own.values() for sq in sqs}
         rest = [sq for sq in near if sq not in mine]
         return [(own[name] or rest).pop(0) for name in called if own[name] or rest]
+
+    def clear(self, world: World) -> None:
+        """Whoever is where the bars come down gets out from under them, unhurt."""
+        for eid in sorted({eid for sq in self.gate for eid in world.grid.bodies(sq)}):
+            to = next((sq for sq in self._open([world.need(eid, Position).square])
+                       if _fits(world, eid, sq)), None)
+            if to is not None:
+                place(world, eid, to)
 
     def beside_party(self, world: World, many: int) -> list[Square]:
         by, shut = self.at(PARTY), self.shut | self.ways
@@ -423,7 +436,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                       "if they are hard going, or it 'sets_off' one")
             elif "slow" in said and not label(str(said["slow"])):
                 wrong(f"{letter!r}: {said['slow']!r} is no sort of rough ground we know")
-            elif where_of not in many_traps:
+            elif where_of not in many_traps and said != {"sets_off": BARS}:
                 wrong(f"{letter!r} is of {where_of!r}, and no trap here is called that")
             else:
                 (set_up if "trap" in said else plates).append((letter, where_of))
@@ -450,20 +463,24 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
             else:
                 leaves.append((letter, leaf))
         elif (not isinstance(said, dict)
-              or set(said) - {"is", "what", "cover", "dim", *([HARM] * (said.get("is") == SOLID))}
+              or set(said) - {"is", "what", "cover", "dim", "hides",
+                              *([HARM] * (said.get("is") == SOLID))}
               or said.get(HARM, True) is not True
               or said.get("is") not in KINDS or not str(said.get("what", "")).strip()
               or said.get("cover", IN) not in COVERS
+              or said.get("hides", True) is not True
               or not isinstance(said.get("dim", False), bool)):
             wrong(f"{letter!r} is a foe's name, or 'is' ({', '.join(KINDS)}) and "
-                  "'what', with 'cover' ({', '.join(COVERS)}) and 'dim' if the page says so")
+                  "'what', with 'cover' ({', '.join(COVERS)}) and 'dim' if the page says so, "
+                  "or 'hides' (true) if nobody sees past it")
         elif said["is"] == SOLID and set(said) - {"is", "what", HARM}:
             wrong(f"{letter!r} is solid, so nobody stands in it")
-        elif said["is"] == SLOW and not label(said["what"]):
+        elif said["is"] == SLOW and "hides" not in said and not label(said["what"]):
             wrong(f"{letter!r}: {said['what']!r} is no sort of rough ground we know")
         else:
             ground.append((letter, Ground(said["is"], said["what"].strip(),
-                                          said.get("cover", ""), said.get("dim", False))))
+                                          said.get("cover", ""), said.get("dim", False),
+                                          "hides" in said)))
             harms += [letter] * (HARM in said)
     hard = {k for k, g in ground if g.kind == SOLID}
     stood = {ROUGH, *harms, *(k for k, _ in ground), *(k for k, _ in whole)} - hard
@@ -485,6 +502,8 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
         if not (found := len(plan.trap_bodies(name))) or found % many:
             wrong(f"{many} of the trap {name!r} are here, and it has {found} "
                   f"{'places' if plan.whole else 'squares'}")
+    if plan.of_trap(BARS, plates=True) and not plan.gate:
+        wrong("something sets off the bars, and there are none")
     if len(_touching(plan.gate)) > 1:
         wrong("the bars are one gate, so their squares touch")
     if not plan.at(PARTY):

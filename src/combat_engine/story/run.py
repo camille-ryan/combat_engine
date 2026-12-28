@@ -67,6 +67,7 @@ from combat_engine.engine.events import (
     Event,
     Hit,
     InitiativeRolled,
+    Moved,
     MoveEnd,
     TurnEnd,
 )
@@ -1091,8 +1092,9 @@ def _fight(
     calls = {ref: wave.name or wave.flavour.name
              for wave in dressed.waves for ref in wave.refs} | named
     gap = sorted(plan.gate) if plan else ways_through(room)[0] if room.kind == "gated" else []
-    if scene.bars is not None and gap:
-        kept = scene.bars
+
+    def bar(kept: bars_mod.Bars) -> None:
+        nonlocal shut
         shut = bars_mod.lay(
             world, kept, gap,
             lambda: step.say(f"Broken: {kept.what}.", "scene", kept.broken),
@@ -1101,6 +1103,23 @@ def _fight(
                  kept.says)
         if seat is not None:
             seat.called(shut, kept.what)
+
+    def dropped(ev: Moved) -> None:
+        """A hero on the wrong stone, and the gate is down before their next step. #2434."""
+        side = world.get(ev.actor, Side)
+        if (shut or scene.bars is None or plan is None or side is None
+                or side.team is not Team.PC
+                or not {*world.need(ev.actor, Position).squares} & plates):
+            return
+        plan.clear(world)
+        bar(scene.bars)
+
+    plates = frozenset(plan.of_trap("bars", plates=True)) if plan else frozenset()
+    if scene.bars is not None and gap:
+        if plates:
+            world.bus.on(Moved, dropped, late=True)
+        else:
+            bar(scene.bars)
     if scene.dangers:
         for one in danger_mod.lay(world, scene.dangers, board_seed,
                                   danger_mod.ref_name(calls, world),
@@ -6585,8 +6604,13 @@ def step(
     # several paragraphs and `importer.read_aloud` keeps the breaks, so
     # saying it as a single line puts a bare newline in the middle of an
     # indented block and loses the indent for everything after it.
+    # A challenge cut out of the talk before it opens on the same words, which the DM still
+    # needs and the player has just read. #2500.
+    last = campaign.visited[-1] if campaign.visited else ""
+    shown = module.scenes[last].seen.split("\n\n") if (
+        scene.kind == "skill_challenge" and last in module.scenes) else []
     for paragraph in scene.seen.split("\n\n"):
-        if paragraph.strip():
+        if paragraph.strip() and paragraph not in shown:
             made.say(paragraph.strip(), "scene")
 
     stake(scene, made)
