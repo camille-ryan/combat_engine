@@ -202645,6 +202645,60 @@ def a_quote_is_looked_for_piece_by_piece(out: Result) -> None:
              str(got))
 
 
+def nobody_tells_a_note_about_themselves(out: Result) -> None:
+    """A page mixes what somebody knows with how the DM is to play them. #2353."""
+    from combat_engine.story import scrub
+
+    notes = (
+        "Orla smiles at the guards.", "She is wary of strangers.", "When she sees you, she assumes "
+        "the worst.", "Orla\u2019s no friend of the guards.", "She'll leave the others behind.",
+        "She isn't happy about the bell.", "In time, she currently wears a mask.",
+        "The bell ringer fights until she drops.", "The guards cover their retreat with smoke.",
+        "Orla expects the PCs to agree.", "If any of you are bell ringers, she is glad.",
+        "Assume that they are at the well.", "There is nothing here that you can roll for.",
+        "But remember that the bell is cracked.", "It could be fun to ring it twice.",
+        "The best thing for them to do is ring it.", "In no case does the bell ring.",
+        "The bell is guaranteed to be heard.", "The guards only know the most common tales.",
+        "Two stand by the arch (at points 1a and 1b).", "Orla will soon contact you.",
+        "In this portion of the adventure, the bell rings.",
+        "\u2014 A ringer, late at night", "WORDS ABOUT A BELL AND A WELL")
+    left = [x for x in notes if scrub.told("Orla", [x])[0]]
+    out.that(not left, "how they behave and what the DM is told are not theirs to tell", str(left))
+    news = (
+        "Orla wants the bell back.", "She knows who took it.", "He rang it for forty years.",
+        "Orla is a ringer from the coast.", "She is looking for the thief.", "She has two sons.",
+        "She's from the coast.", "Orla possesses the old key.", "The bell weighs a ton.",
+        "Tam smiles at the guards.", "\"She smiles at everybody,\" they say.",
+        "If asked, she tells you that the bell is cracked.", "Orla doubts that it will hold.",
+        "The bell is cracked \u2014 a thief did it.")
+    lost = [x for x in news if scrub.told("Orla", [x]) != ([x], [])]
+    out.that(not lost, "CONTROL: what they know, want, did and are stays, and so do others",
+             str(lost))
+    forced = "If Orla is captured, she tells you that she took the bell."
+    out.that(scrub.told("Orla", [forced]) == ([], [forced]),
+             "what has to be forced out of them is kept back", str(scrub.told("Orla", [forced])))
+    out.that(scrub.told("Orla", ["If pressed, she tells you who took it."])[0] != [],
+             "CONTROL: and asking twice is not force")
+    trimmed = scrub.told("Orla", [
+        "One guard (Pl/F/3/N) saw it.", "One guard [Pl/F/3/N] saw it.",
+        "I know your guild (the PCs' guild) well.", "It fell in spring. \u2014 A Ringer",
+        "It fell (so they say) in spring."])[0]
+    out.that(trimmed == ["One guard saw it.", "One guard saw it.", "I know your guild well.",
+                         "It fell in spring.", "It fell (so they say) in spring."],
+             "a code, a word to the DM and a credit go, and the rest of the line stays",
+             str(trimmed))
+    who = {"name": "Orla", "wants": "peace", "hides": ["The key is lost."],
+           "knows": [notes[0], news[0], forced]}
+    raw = {"start": "a", "scenes": [{
+        "id": "a", "kind": "roleplay", "name": "A", "exits": [], "sets": "Orla is here.",
+        "npcs": [who], "to_tell": [["Orla", notes[0]], ["Orla", news[1]]]}]}
+    scrub.scrub(raw, lambda _x: None)
+    out.that((who["knows"], who["hides"]) == ([news[0]], ["The key is lost.", forced]),
+             "and an imported scene comes out that way", str(who))
+    out.that(raw["scenes"][0]["to_tell"] == [["Orla", news[1]]],
+             "with what the DM tells in between", str(raw["scenes"][0]["to_tell"]))
+
+
 def an_imported_scene_reads_out_no_rules(out: Result) -> None:
     """`story/scrub.py`: light, dice, squares and who is listed are for the DM. #2353."""
     from combat_engine.story import scrub
@@ -208157,6 +208211,10 @@ DRIVERS = {
     "opens_where_told": (
         an_adventure_opens_where_its_book_says,
         "an imported adventure opens where its book says it begins (#2353)",
+    ),
+    "theirs_to_tell": (
+        nobody_tells_a_note_about_themselves,
+        "somebody in an imported scene tells what they know, and no note about them (#2353)",
     ),
     "no_rules_read_out": (
         an_imported_scene_reads_out_no_rules,
