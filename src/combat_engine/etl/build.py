@@ -38,6 +38,7 @@ from combat_engine.db import (
     SOURCE,
     book_names,
     localisation,
+    sealed,
 )
 
 from . import feat, item, sanitise, wields
@@ -1779,6 +1780,12 @@ def connect() -> sqlite3.Connection:
 
 
 def build() -> Report:
+    """Make `game.db` and `names.json` anew, reading nothing of the last build."""
+    with sealed():
+        return _build()
+
+
+def _build() -> Report:
     # **Before anything is opened or deleted.** `#1654`: the sanitiser
     # decides what counts as a printed name against the system word
     # lists, and it used to skip a missing one silently -- so on a
