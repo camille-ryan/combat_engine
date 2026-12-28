@@ -173643,8 +173643,38 @@ def a_fight_in_town_can_be_gone_round(out: Result) -> None:
         return "yard" in campaign.looted
     plain = book()
     won, asked, _, _ = play(plain, [], [])
-    out.that(asked == [("yard", ("in", "past", "back"))],
-             "at a place with a fight they are asked once: in, past, or back", str(asked))
+    out.that(asked == [("yard", ("in", "up", "lure", "past", "back"))],
+             "at a place with a fight they are asked once how they go about it", str(asked))
+    for does, fools in (("up", "creep_up"), ("lure", "draw_out")):
+        for luck in (True, False):
+            with patch.object(run, fools, lambda *_a, luck=luck: luck):
+                sprung = play(plain, [does], [], heard=not luck)[3]
+            out.that(sprung[:1] == [2 * luck], f"{does}: "
+                     + ("they are surprised, all of them" if luck else "and if not, a fair fight"),
+                     str(sprung))
+    # Against whoever of them is hardest to fool.
+    wise, felt = [], []
+
+    def told_wise(*args: Any) -> bool:
+        wise.append(args[-1])
+        return True
+
+    def reading(world: Any, eid: int, skill: str) -> int:
+        felt.append(skill)
+        return passive(world, eid, skill) + 7 * (skill == "insight")
+    passive = run.passive
+    with patch.object(run, "draw_out", told_wise), patch.object(run, "passive", reading):
+        play(plain, ["lure"], [])
+    out.that("insight" in felt and 7 < wise[0] < 40, "against their passive Insight",
+             f"{wise} {set(felt)}")
+    # The real roll, by who is asked for it and what it is against.
+    said = [str(x) for step in play(plain, ["lure"], [])[2] for x in step.lines
+            if "Bluff" in str(x)]
+    table = run.table_mod.lay(run.begin(plain, seed=1).party)
+    best = max(range(len(table.eids)), key=lambda s: table.modifier(s, "bluff"))
+    out.that(len(said) == 1 and (run.begin(plain, seed=1).persona(best).name
+                                 or run.begin(plain, seed=1).party.sheets[best].cls.title())
+             in said[0], "the best at Bluff draws them out", str(said))
     out.that("yard" in won.won and coins(won), "CONTROL: gone in, fought, and the coins found",
              f"{won.won} {won.looted}")
     by, _, steps, fought = play(plain, ["past"], [])
@@ -173682,8 +173712,16 @@ def a_fight_in_town_can_be_gone_round(out: Result) -> None:
     no = {"what they came for": book("yard"), "what they were asked to do": book(quests=[task]),
           "those who lie in wait": book(ambush={"dc": 12})}
     got = {k: may(b) for k, b in no.items()}
-    out.that(all(m == ("in", "back") for m in got.values()),
+    out.that(all("past" not in m and {"in", "back"} <= {*m} for m in got.values()),
              "nobody creeps past what they came for, their task, or an ambush", str(got))
+    out.that(got["those who lie in wait"] == ("in", "back")
+             and "lure" in got["what they came for"], "nor surprises those who lie in wait, "
+             "though any others they may", str(got))
+    sly = {k: may(book(**v)) for k, v in (
+        ("quiet by the page", {"sneak": True}), ("asleep", {"readiness": "asleep"}))}
+    out.that("up" not in sly["quiet by the page"] and "lure" in sly["quiet by the page"]
+             and not {"up", "lure"} & {*sly["asleep"]},
+             "where the page has it already, it is not offered again", str(sly))
     for word, was in (("left", ["yard"]), ("put_off", "well")):
         c = run.begin(plain, seed=1)
         c.visited, c.scene = ["gate"], "yard"
@@ -173691,11 +173729,11 @@ def a_fight_in_town_can_be_gone_round(out: Result) -> None:
         got[word] = run._near(c, plain, plain.scene("yard"))
     out.that((got["left"], got["put_off"]) == (("in", "back"), ()),
              "nor past those they ran from; and in the night there is no going back", str(got))
-    one = book("yard", told_by=["yard"])
+    one = book("yard", told_by=["yard"], readiness="asleep")
     out.that(may(one) is None, "with nothing but the fight open to them they are not asked",
              str(may(one)))
     last = play(plain, [], ["well", "yard"])
-    out.that(last[1][0][1] == ("in", "past", "back"),
+    out.that(last[1][0][1] == ("in", "up", "lure", "past", "back"),
              "with the way out open they can turn back from the last place too", str(last[1]))
     met = play(plain, [], [], meets=1)[1]
     out.that([s for s, _ in met] == ["yard"], "what finds them on the way asks nothing", str(met))

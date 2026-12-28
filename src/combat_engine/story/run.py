@@ -657,12 +657,13 @@ def _win(scene: Scene, step: Step) -> None:
 def _fight(
     campaign: Campaign, module: Module, scene: Scene, step: Step,
     *, record: bool = True, seat: Seat | None = None,
-    leave: away_mod.Ask | None = None, past: bool = False,
+    leave: away_mod.Ask | None = None, does: str = town_mod.IN,
 ) -> None:
     """Field a combat scene, dress it, play it out, and harvest the wear.
 
-    `past` is a party that tries to creep by: unheard, there is no fight, and the
-    outcome is `"past"`. Heard, it is fought, and nobody is surprised.
+    `does` is how the party goes about it, a word of `town.SAYS`. One that creeps past
+    unheard has no fight, and the outcome is `"past"`. Heard, it is fought, and nobody is
+    surprised.
 
     `record` writes a transcript per fight into git-ignored `logs/`, the way
     `api/session.py` already does for a fight played over HTTP. It was not
@@ -1001,7 +1002,7 @@ def _fight(
             "not the page's")
 
     sharp = max((passive(world, eid, "perception") for eid in _enemy_eids(world)), default=0)
-    if past and creep_up(campaign, module, scene, step, sharp):
+    if does == town_mod.PAST and creep_up(campaign, module, scene, step, sharp):
         step.enemies, step.outcome = dressed.refs[:own], "past"
         step.say("The party gets past, and nobody has heard a thing.", "scene")
         return
@@ -1157,10 +1158,15 @@ def _fight(
     # **A free round is a real swing in a fight the budget sized for a fair
     # start**, so it is printed rather than applied quietly: this is a
     # balance lever as much as a narrative one.
-    crept = not past and scene.sneak and creep_up(campaign, module, scene, step, sharp)
+    crept = drawn = False
+    if does == town_mod.LURE:
+        drawn = draw_out(campaign, scene, step, max(
+            (passive(world, eid, "insight") for eid in _enemy_eids(world)), default=0))
+    elif does == town_mod.UP or (scene.sneak and does == town_mod.IN):
+        crept = creep_up(campaign, module, scene, step, sharp)
     caught = (
         [eid for eid in _enemy_eids(world)]
-        if scene.readiness in CAUGHT or step.turned or crept else []
+        if scene.readiness in CAUGHT or step.turned or crept or drawn else []
     )
     # Party slots, read back the way a borrowed board does it. #1947.
     party = table_mod.characters(world)
@@ -1182,6 +1188,10 @@ def _fight(
             f"Ambush turned: {step.surprised} creature(s) are surprised and "
             "lose the first round.", "note",
             "The party notices them first, and gets to act before they do.")
+    elif step.surprised and drawn:
+        step.say(
+            f"Drawn out: {step.surprised} creature(s) are surprised and lose the first "
+            "round.", "note", "They come to see, and the party is waiting for them.")
     elif step.surprised and crept:
         step.say(
             f"Crept up on: {step.surprised} creature(s) are surprised and "
@@ -3511,6 +3521,26 @@ def creep_up(campaign: Campaign, module: Module, scene: Scene, step: Step,
         f"  The party tries to come up quietly. {who} is the loudest."
         + ("" if got >= sharp else " They are heard."))
     return got >= sharp
+
+
+def draw_out(campaign: Campaign, scene: Scene, step: Step, wise: int) -> bool:
+    """Do they come out to where the party lies in wait? `wise` is who is hardest to fool.
+
+    A false noise, a call for help: the best at Bluff, against a passive Insight. On a
+    scratch board, as `creep_up`. #2404.
+    """
+    table = table_mod.lay(campaign.party, seed=seed_for(campaign, scene, "draw out"))
+    up = [slot for slot, sheet in enumerate(campaign.party.sheets)
+          if sheet.hp is None or sheet.hp > 0]
+    if not up:
+        return False
+    slot = max(up, key=lambda s: passive(table.world, table.eids[s], "bluff"))
+    got = table.check(slot, "bluff", wise).total
+    who = campaign.persona(slot).name or campaign.party.sheets[slot].cls.title()
+    step.say(f"  {who} draws them out: Bluff {got} against {wise}.", "roll",
+             f"  {who} tries to draw them out." + ("" if got >= wise else
+                                                  " They see through it."))
+    return got >= wise
 
 
 def _spot(world: World, position: str, plan: Plan | None) -> frozenset[tuple[int, int]]:
@@ -6332,7 +6362,11 @@ def _near(campaign: Campaign, module: Module, scene: Scene) -> tuple[str, ...]:
     here = module.scenes[campaign.visited[-1]]
     back = len(module.ways(here, campaign.visited, _unfound(campaign, module))) > 1
     past = not known and not scene.ambush
-    return (town_mod.IN, *([town_mod.PAST] * past), *([town_mod.BACK] * back))
+    # Those who lie in wait, or have seen the party run, are ready for it. Where the page
+    # has it come up quietly anyway, that is what going in is.
+    plan = not scene.ambush and scene.id not in campaign.left and scene.readiness not in CAUGHT
+    return (town_mod.IN, *([town_mod.UP] * (plan and not scene.sneak)),
+            *([town_mod.LURE] * plan), *([town_mod.PAST] * past), *([town_mod.BACK] * back))
 
 
 def _on_the_way(campaign: Campaign, module: Module, made: Step) -> None:
@@ -6525,7 +6559,7 @@ def step(
             _win(scene, made)
         else:
             _fight(campaign, module, scene, made, record=record, seat=seat, leave=leave,
-                   past=does == town_mod.PAST and does in may)
+                   does=does if does in may else town_mod.IN)
         if made.outcome == "past":
             # What lies there is still with those who were not beaten.
             scene = replace(scene, treasure=None, finds=(), grants=())
