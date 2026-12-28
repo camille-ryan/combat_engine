@@ -217203,6 +217203,8 @@ def a_books_checks_are_read_off_the_page_or_left_to_a_person(out: Result) -> Non
     import tempfile
     from pathlib import Path
 
+    from combat_engine.story import printed_checks
+
     checks = importlib.import_module("checks")
     fight = (
         "Encounter 1: The Low Hall\n"
@@ -217245,7 +217247,7 @@ def a_books_checks_are_read_off_the_page_or_left_to_a_person(out: Result) -> Non
         finally:
             sys.argv = old
 
-    english = checks.ENGLISH
+    english = printed_checks.ENGLISH
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         pages = root / "low" / "pages"
@@ -217258,7 +217260,7 @@ def a_books_checks_are_read_off_the_page_or_left_to_a_person(out: Result) -> Non
         path = root / "low" / "module.json"
         path.write_text(json.dumps(raw))
         before = path.read_text()
-        checks.ENGLISH = root / "no-word-list"
+        printed_checks.ENGLISH = root / "no-word-list"
         try:
             ranges = checks.converted.reached.ranges_for(root / "low")
             code, shown = run(root)
@@ -217268,7 +217270,7 @@ def a_books_checks_are_read_off_the_page_or_left_to_a_person(out: Result) -> Non
             kept = path.with_name("module.json.before-checks").read_text()
             _code, again = run(root)
         finally:
-            checks.ENGLISH = english
+            printed_checks.ENGLISH = english
 
     hall, talk = made["scenes"]
     out.that({s["id"] for s in raw["scenes"]} <= set(ranges), "THE CONTROL: both scenes have "
