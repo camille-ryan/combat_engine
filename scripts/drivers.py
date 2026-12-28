@@ -178559,6 +178559,124 @@ def a_hero_picks_which_weapon_to_shoot(out: Result) -> None:
              "and thrown beside a foe it gives a free swing, where a stab does not")
 
 
+def floor_that_opens_in_a_fight(out: Result) -> None:
+    """A pit was open from the first round. The page had it hold everybody up until an
+    earthquake stopped, and then not. #2434."""
+    import contextlib
+    import copy
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import dangers as cards
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import RoundStart
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.movement import step as walk
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.types import Condition
+    from combat_engine.engine.zones import Zone
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    PIT = {"name": "the pit", "says": "A pit, and something clear across it.", "position": "P",
+           "when": ["enter"], "damage": "40", "prone": True, "told": "Nothing holds you up."}
+    QUAKE = {"says": "All shakes.", "attack": 0, "against": "reflex", "damage": "0",
+             "lasts": 8, "again": 0}
+
+    def raw(opens: str, **more: Any) -> dict:
+        return {"id": "probeP", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": [{"count": 1, "name": "zz foe", "role": "brute", "level": 6}],
+            "dangers": [{**PIT, "opens": opens}],
+            "map": {"rows": ["############", "#pp..PPP..E#", "#pp..PPP...#", "#pp..PPP...#",
+                             "############"],
+                    "key": {"E": "zz foe", "P": {"is": "danger"}}}, **more}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    class Enough(Exception):
+        pass
+
+    def fight(said: dict, seed: int) -> dict[str, Any]:
+        """Three heroes: one on it as it opens, one beside it, one who comes later."""
+        saw: dict[str, Any] = {"by_round": []}
+
+        def begun(self: Any, *_a: Any, **_k: Any) -> None:
+            w = self.world
+            on, by, late = sorted(e for e, s in w.each(Side) if s.team is Team.PC)[:3]
+            full = {on: 0, by: 0, late: 0}
+            for e in full:
+                w.need(e, Health).hp = w.need(e, Health).max_hp = full[e] = 300
+
+            def hurt() -> list[int]:
+                return [full[e] - w.need(e, Health).hp for e in full]
+            place(w, by, (3, 3))
+            place(w, late, (4, 1))
+            place(w, on, (4, 2))
+            walk(w, on, (5, 2))
+            saw["shut"] = hurt(), is_(w, on, Condition.PRONE)
+            saw["cards"] = [(z.label, z.hindering, len(z.squares)) for _, z in w.each(Zone)]
+            for n in range(1, 13):
+                w.bus.emit(RoundStart(round=n))
+                saw["by_round"].append(hurt()[0])
+            saw["open"] = hurt(), is_(w, on, Condition.PRONE)
+            saw["cards"] += [(z.label, z.hindering, len(z.squares)) for _, z in w.each(Zone)]
+            walk(w, late, (5, 1))
+            saw["late"] = hurt()[2]
+            raise Enough
+        book = mod.parse(said, Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        campaign.control = ["ai"] * 5
+        lines: list[str] = []
+        says = run.Step.say
+
+        def heard(self: Any, *a: Any, **k: Any) -> Any:
+            got = says(self, *a, **k)
+            lines.append(self.lines[-1].shown)
+            return got
+        with (patch.object(Encounter, "start", begun), patch.object(run.Step, "say", heard),
+              contextlib.suppress(Enough)):
+            run.step(campaign, book, record=False)
+        return {**saw, "lines": lines}
+
+    got = fight(raw("round 4"), 1)
+    out.that(got["shut"] == ([0, 0, 0], False), "until it opens one walks out onto it "
+             "unhurt", str(got["shut"]))
+    out.that(got["by_round"] == [0, 0, 0] + [40] * 9,
+             "it opens in its round, under whoever is there, and takes them once",
+             str(got["by_round"]))
+    out.that(got["open"][0][1] == 0 and got["open"][1], "they lie at the bottom, and "
+             "whoever stands beside it is unhurt", str(got["open"]))
+    out.that(got["late"] == 40, "after that it takes whoever walks in", str(got["late"]))
+    out.that(got["lines"].count("Nothing holds you up.") == 1, "it is told once",
+             str(got["lines"]))
+    out.that(got["cards"] == [("the pit, covered", "", 9), ("the pit", "40", 9)],
+             "while it is shut nothing on the board says that it hurts", str(got["cards"]))
+    shook = [fight(raw("quake", quake=QUAKE), seed) for seed in range(1, 9)]
+    ends = []
+    for one in shook:
+        told = [ln for ln in one["lines"] if ln in ("All shakes.", "Nothing holds you up.")]
+        n = told.count("All shakes.")
+        ends.append(n if told == ["All shakes."] * n + ["Nothing holds you up."]
+                    and one["by_round"] == [0] * (n - 1) + [40] * (13 - n) else -1)
+    out.that(min(ends) == 1 < max(ends), "or it opens as the earthquake stops, however long "
+             "that shakes", str(ends))
+    for said, why in ((raw("quake"), "there is none"), (raw("later"), "not 'quake'"),
+                      (raw("round 1"), "not 'quake'"),
+                      (raw("round 3", dangers=[{**PIT}]), "go together"),
+                      (raw("x", dangers=[{**PIT, "opens": "round 3", "when": ["start"]}]),
+                       "takes whoever enters")):
+        out.that(why in refused(said), f"one that can't is refused: {why}", refused(said))
+    danger = mod.parse(raw("round 4"), Path("<driver>")).scenes["f"].dangers[0]
+    out.that(cards.made_of(danger) == "hole", "and open it is drawn as a hole")
+
+
 def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
     """The AI walked everybody through fires in plain sight. #2153.
 
@@ -223300,6 +223418,10 @@ DRIVERS = {
     "foe_apart": (
         a_foe_can_be_on_nobodys_side,
         "a foe can be on nobody's side, and the fight waits for it (#2393)",
+    ),
+    "floor_opens": (
+        floor_that_opens_in_a_fight,
+        "a pit on a map can hold everybody up until it opens (#2434)",
     ),
     "gate_that_falls": (
         a_gate_that_falls_on_the_pages_map,

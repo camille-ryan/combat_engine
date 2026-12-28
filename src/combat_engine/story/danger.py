@@ -27,7 +27,14 @@ from combat_engine.engine.components import Ident, Movement, Position, Side
 from combat_engine.engine.dsl import get, keywords_of
 from combat_engine.engine.durations import When
 from combat_engine.engine.ecs import World
-from combat_engine.engine.events import EnterSquare, PowerUsed, TurnEnd, TurnStart, ZoneEntered
+from combat_engine.engine.events import (
+    EnterSquare,
+    PowerUsed,
+    RoundStart,
+    TurnEnd,
+    TurnStart,
+    ZoneEntered,
+)
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.movement import forced, place
 from combat_engine.engine.query import alive, combatants, kinds_of, squares
@@ -130,10 +137,16 @@ class Danger:
     #: more to enter. Swimmers wade through water and fliers over anything for
     #: nothing, and so does whoever is in `spares`. #2228.
     slow: str = ""
+    #: Harmless until then: "quake", as the scene's earthquake first stops, or "round 3".
+    #: Whoever stands on it as it opens is in it. `told` is what the players read. #2434.
+    opens: str = ""
+    told: str = ""
 
 
+#: What such a one is called while it is shut, so that its card tells nothing.
+SHUT = ", covered"
 _WORDS = ("name", "says", "position", "against", "damage", "type", "until", "follows",
-          "skill", "toward", "falls", "lit", "slow")
+          "skill", "toward", "falls", "lit", "slow", "opens", "told")
 _FLAGS = ("half", "prone", "once", "hidden", "quenched", "smokes", "inward")
 _COUNTS = ("size", "count", "beside", "ongoing", "push", "near",
            "dc", "drift")
@@ -157,7 +170,7 @@ def read(raw: Any, where: str, problems: list[str],
     for key in _WORDS:
         if key in raw:
             got[key] = str(raw[key]).strip()
-            if key not in ("name", "says"):
+            if key not in ("name", "says", "told"):
                 got[key] = got[key].lower()
     for key in _FLAGS:
         got[key] = raw.get(key, False)
@@ -250,6 +263,14 @@ def read(raw: Any, where: str, problems: list[str],
             "start, and nothing here puts it out")
     if made.slow and (made.hidden or made.lit or made.follows):
         bad("slow ground is seen from the start and stays where it is")
+    if bool(made.opens) != bool(made.told):
+        bad("'opens' and 'told', what is read as it does, go together")
+    if made.opens and not re.fullmatch(r"quake|round ([2-9]|[1-9]\d+)", made.opens):
+        bad(f"opens {made.opens!r} is not 'quake' or a later round, as in 'round 3'")
+    if made.opens and (made.hidden or made.lit or made.follows or made.quenched
+                       or ENTER not in made.when):
+        bad("one that 'opens' stays where it is, takes whoever enters it, and nothing "
+            "else hides it, lights it or puts it out")
     if made.inward and made.position not in WAYS:
         bad(f"'inward' goes from a side of the floor: {', '.join(WAYS)}")
     if made.hidden and made.smokes:
@@ -309,10 +330,13 @@ def _spots(world: World, danger: Danger, pick: Random,
 
 def lay(world: World, dangers: tuple[Danger, ...], seed: int,
         named: Callable[[int], str] = lambda _eid: "",
-        at: Callable[[str], Iterable[tuple[int, int]]] | None = None) -> list[int]:
+        at: Callable[[str], Iterable[tuple[int, int]]] | None = None,
+        tell: Callable[[Danger], None] = lambda _danger: None,
+        after_quake: list[Callable[[], None]] | None = None) -> list[int]:
     """Put a scene's dangers on the floor. Returns each one, and may be short.
 
-    `at` is where a letter is, on the page's map.
+    `at` is where a letter is, on the page's map. `after_quake` is given what is to
+    happen when the earthquake stops, and `tell` is called with each that opens.
     """
     pick = Random(f"{seed}:dangers")
     # On the page's map it lies where the letter is, whoever stands in it. #2471.
@@ -328,11 +352,39 @@ def lay(world: World, dangers: tuple[Danger, ...], seed: int,
         for thing, spot in spots:
             if not spot:
                 continue
+            if danger.opens:
+                out.append(_shut(world, danger, spot, named, tell, after_quake))
+                continue
             out.append(_wait(world, danger, thing, spot, named) if danger.lit
                        else _arm(world, danger, spot, named))
             if carry:
                 _spreads(world, danger, out[-1], named, pick)
     return out
+
+
+def _shut(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
+          named: Callable[[int], str], tell: Callable[[Danger], None],
+          after_quake: list[Callable[[], None]] | None) -> int:
+    """Floor that holds, until it opens under whoever is on it. #2434."""
+    zone = world.zones.create(0, danger.name + SHUT, spot, When.ENCOUNTER)
+
+    def open_() -> None:
+        if world.get(zone, Zone) is None:
+            return
+        world.zones.end(zone)
+        tell(danger)
+        now = _arm(world, danger, spot, named)
+        # They were there before it was, so nobody has come into it yet.
+        world.zones.inside.pop(now, None)
+        world.zones.refresh()
+
+    if danger.opens == "quake":
+        if after_quake is not None:
+            after_quake.append(open_)
+    else:
+        world.bus.on(RoundStart, lambda ev: open_() if ev.round >= int(
+            danger.opens.split()[1]) else None)
+    return zone
 
 
 def _wait(world: World, danger: Danger, thing: frozenset[tuple[int, int]],

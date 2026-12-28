@@ -1125,11 +1125,15 @@ def _fight(
             world.bus.on(Moved, dropped, late=True)
         else:
             bar(scene.bars)
+    after_quake: list[Callable[[], None]] = []
     if scene.dangers:
         for one in danger_mod.lay(world, scene.dangers, board_seed,
                                   danger_mod.ref_name(calls, world),
-                                  plan.at if plan and not plan.made else None):
-            step.dangers.append(world.need(one, Ident).ref.removeprefix("z:"))
+                                  plan.at if plan and not plan.made else None,
+                                  lambda d: step.say(f"Opens: {d.name}.", "scene", d.told),
+                                  after_quake):
+            step.dangers.append(world.need(one, Ident).ref.removeprefix("z:")
+                                .removesuffix(danger_mod.SHUT))
             quench += [one] * any(d.quenched and d.name == step.dangers[-1]
                                   for d in scene.dangers)
         for danger in scene.dangers:
@@ -1151,7 +1155,7 @@ def _fight(
     if scene.quake is not None:
         shakes = scene.quake
         quake_mod.lay(world, shakes, board_seed, lambda n: step.say(
-            f"The ground shakes, in round {n}.", "scene", shakes.says))
+            f"The ground shakes, in round {n}.", "scene", shakes.says), after_quake)
     watch = watcher(world, scene.objective, len(campaign.party.sheets),
                     named=named)
     # **How many milestones the party brings in.** A fact about the day, so

@@ -4532,6 +4532,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         if d.follows and d.follows not in {f.name.lower() for f in foes}:
             problems.append(f"{where}: {d.name} follows {d.follows!r}, and no "
                             "foe here is called that")
+        if d.opens == "quake" and quake is None:
+            problems.append(f"{where}: {d.name} opens after a 'quake', and there is none")
         if d.quenched and not in_combat:
             problems.append(f"{where}: {d.name} goes out when this fight's own "
                             "challenge is won, and it has none")
