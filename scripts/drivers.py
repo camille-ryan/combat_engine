@@ -9356,6 +9356,83 @@ def a_shift_is_priced_as_safe(out: Result) -> None:
              " are, when some of them cost a swing", f"{away}")
 
 
+def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
+    """The AI never used a power that does nothing but move its user. #2407."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import Grid, distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def posed(cls: str, level: int, lender: str, at: tuple[int, int],
+              wall: bool = False) -> tuple[World, Encounter, int, int]:
+        """The hero has used `lender` on the foe, who stands at `at` and is whole."""
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character(cls, level, [], race="r7"), (2, 5))
+        w.need(me, Powers).known.append(lender)
+        foe = loader.spawn(w, "m75", at, team=Team.ENEMY)
+        fight = Encounter(w)
+        fight.start()
+        while w.turn != me:
+            fight.advance()
+        get(lender).body(Cast(world=w, me=me, ref=lender, target=foe, targets=[foe]))
+        place(w, me, (2, 5))
+        place(w, foe, at)
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp
+        if wall:
+            w.grid.blocking.update((8, y) for y in range(12))
+        D.forget()
+        return w, fight, me, foe
+
+    def row(w: World, fight: Encounter, me: int, ref: str) -> Any:
+        return next(a for a in legal(w, fight, me) if a.ref == ref and a.available)
+
+    # A wall across the board, and a teleport to beside the foe behind it.
+    mind, ref = D.DoctrinePolicy(), "p3922:teleport"
+    w, fight, me, foe = posed("swordmage", 5, "p3922", (11, 5), wall=True)
+    jump = row(w, fight, me, ref)
+    told, held, dice = len(w.bus.log), len(w.effects.live), len(w.rng.rolls)
+    step = mind.landing(w, fight, me, jump)
+    out.that((told, held, dice) == (len(w.bus.log), len(w.effects.live), len(w.rng.rolls))
+             and w.need(me, Position).square == (2, 5),
+             "asking where a power could take its user changes nothing in the fight")
+    out.that(step is not None and distance(step.dest, (11, 5)) == 1,
+             "a teleport that must end beside a foe is weighed as a step to there",
+             f"{step}")
+    out.that(mind.weighed(w, fight, me, jump).get("reach_gained", 0) > 0
+             and not mind.weighed(w, fight, me, jump).get("inert_wastes_action"),
+             "it is worth what can be done from there, and is no wasted action")
+    chosen = mind.act(w, fight, me, legal(w, fight, me))
+    out.that(chosen.ref == ref, "**cut off by a wall, the hero jumps over it**", f"{chosen}")
+    w.decider = lambda who, kind, options, prompt: mind.decide(w, who, kind, options, prompt)
+    if chosen.ref == ref and step is not None:
+        perform(w, fight, me, chosen)
+        out.that(w.need(me, Position).square == step.dest,
+                 "and lands on the square it was weighed at",
+                 f"{w.need(me, Position).square} for {step.dest}")
+
+    # A shift beside a bloodied foe. The board it is tried on has a whole foe first.
+    w, fight, me, foe = posed("barbarian", 5, "p10059", (5, 5))
+    out.that(T.goes_first(w, me, "p10059:shift") == "shift",
+             "a shift that needs a bloodied foe is known for a shift")
+    w.need(foe, Health).hp = w.need(foe, Health).max_hp // 2 - 1
+    D.forget()
+    near = mind.landing(w, fight, me, row(w, fight, me, "p10059:shift"))
+    out.that(near is not None and near.kind == "shift" and distance(near.dest, (5, 5)) == 1,
+             "and is weighed as one", f"{near}")
+
+    # What does something before it moves is not run on the real board.
+    out.that(T.goes_first(w, me, "p10059") == "" and T.goes_first(w, me, "second_wind") == "",
+             "THE CONTROL: a power that first does something else is not taken for a step")
+
+
 def a_power_that_hurts_its_user_costs_it(out: Result) -> None:
     """The hit points a power takes from its own user were free to the AI. #2406."""
     from combat_engine import chargen
@@ -211198,6 +211275,10 @@ DRIVERS = {
     "a_power_that_hurts_its_user_costs_it": (
         a_power_that_hurts_its_user_costs_it,
         "the AI takes the hit points a power costs its user off that power's worth",
+    ),
+    "a_power_that_moves_its_user_is_a_step": (
+        a_power_that_moves_its_user_is_a_step,
+        "the AI weighs a power that only moves its user as the best step it gives",
     ),
     "a_heal_is_worth_what_it_gives": (
         a_heal_is_worth_what_it_gives,
