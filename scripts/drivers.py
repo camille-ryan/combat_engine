@@ -9415,7 +9415,8 @@ def a_shot_that_spreads_sees_who_stands_there(out: Result) -> None:
              "THE CONTROL: nor is a flank from across the target taken for a spread")
 
     # Camille, #328: *"Party members using burst attacks should NEVER risk hitting a
-    # downed PC."* The friend has fallen beside one of two foes.
+    # downed PC."* This card says "creatures adjacent to the target", which is read here as
+    # a burst: that part is not in the ruling. The friend has fallen beside one of two foes.
     worth(pal=(9, 4))
     w.need(pal, Health).hp = -1
     D.forget()

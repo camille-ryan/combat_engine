@@ -657,6 +657,8 @@ def _hits_a_downed_ally(world: Any, encounter: Any, actor: int,
     # branch, which is why it ran green on the same code.
     if features(world, encounter, actor, action).get("allies_down_caught", 0.0) > 0.0:
         return True
+    # The ruling says bursts. Some of these cards print one round the target, and others say
+    # "each creature adjacent to it". Taking those for the same is a reading of it. #2430.
     return any(_is_down(world, who) and alive(world, who) and who not in foes(world, actor)
                for who, _ in splashed(world, actor, action))
 
