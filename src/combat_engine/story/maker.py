@@ -312,7 +312,8 @@ def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
                    show: int | None, chassis: str = "",
                    who: chargen.Character | None = None) -> str:
-    """Where a hero comes from, and which of its skills gets the +2. #1762.
+    """Where a hero comes from, and what it gives: +2 to one of its skills, or one of them
+    on the class's list. #1762, #2419.
 
     `who` is the hero so far: what they may not have is told apart, never offered. #2421.
     """
@@ -329,9 +330,10 @@ def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
     ref = options[answer(Question(
         key="background", prompt="Where do you come from?", options=options,
         default=_index_of(options, dealt), barred=barred))].ref
-    if len(pool[ref]) > 1:
-        options = [Option(ref=s) for s in pool[ref]]
-        question = Question(key="knack", prompt="Which skill did it leave you good at?",
+    options = [Option(ref=s) for s in pool[ref]] + [
+        Option(ref=f"learn:{s}") for s in chargen.background_learnable(ref, cls, chassis)]
+    if len(options) > 1:
+        question = Question(key="knack", prompt="What did it leave you with?",
                             options=options, default=0)
         took = options[answer(question)].ref
         if question.meant:
@@ -490,16 +492,17 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
 
 
 def ask_skills(answer: Answerer, cls: str, race: str, chassis: str,
-               dealt: Iterable[str]) -> frozenset[str]:
-    """The skills a hero is trained in before any feat: given, and picked."""
-    pool, picks = chargen.skill_pool(cls, chassis)
+               dealt: Iterable[str], learned: tuple[str, ...] = ()) -> frozenset[str]:
+    """The skills a hero is trained in before any feat: given, and picked. `learned` is
+    what a background put on the class's list. #2419."""
+    pool, picks = chargen.skill_pool(cls, chassis, learned)
     granted = set(chargen.given_skills(cls, race, chassis))
     want = [s for s in sorted(dealt) if s in pool and s not in granted][:picks]
     # An ancestry that picks one more may pick from this same list, so what is over
     # is that pick.
     extra = set(dealt) - granted - set(want)
     picked: list[str] = []
-    more = chargen.race_skill_pool(cls, race, chassis)
+    more = chargen.race_skill_pool(cls, race, chassis, learned)
     owed = next((s for s in sorted(extra) if s in more), "")
     extra.discard(owed)
     if owed and more == pool:
@@ -684,9 +687,10 @@ def interview(
     # Before the powers, as on the page: some powers and feats ask for one. #2026.
     # The default is the dealer's own pick, slot by slot.
     stream = Random(f"{seed}:{cls}:skills")
+    learned = chargen.background_learned(history, records)
     before = ask_skills(
         answer, cls, race, chassis,
-        chargen.class_training(cls, race, stream, chassis=chassis))
+        chargen.class_training(cls, race, stream, chassis=chassis, learned=learned), learned)
     theme = ask_theme(answer, show, chargen.deal_theme(
         Random(f"{seed}:{cls}:theme"), race, cls, build, sorted(before), level)
         if themed else "")

@@ -182,6 +182,9 @@ class _Asked:
         self.chassis = ""
         self.build = ""
         self.race = ""
+        #: The background, and the skills it put on the class's list. #2419.
+        self.past = ""
+        self.learned: tuple[str, ...] = ()
 
     def _leg(self) -> chargen.Build:
         return chargen.build_of(self.of, self.build, self.chassis)
@@ -199,7 +202,7 @@ class _Asked:
         raised = line.taken(leg) if line is not None else []
         return (chargen.scores_for(chargen.CLASSES[self.of], leg)[ability]
                 + 2 * (ability in raised)
-                + 10 * (skill in {
+                + 10 * (skill in self.learned or skill in {
                     s.lower() for s in chargen.skill_pool(self.of, self.chassis)[0]}))
 
     def _best(self, q: maker.Question, kind: str, slot: str) -> int:
@@ -236,7 +239,8 @@ class _Asked:
                       if at != slot and at.startswith("language:")}
             return next((i for i, o in enumerate(q.options) if o.ref not in others), 0)
         if q.key == "knack":
-            return max(range(len(refs)), key=lambda i: self._skilled(refs[i]))
+            return max((i for i, ref in enumerate(refs) if ref in SKILLS),
+                       key=lambda i: self._skilled(refs[i]))
         if q.key == "opens":
             return q.default if themes.asks(q.kind) else 0
         if q.key == "fork" and PLAIN in refs:
@@ -289,6 +293,10 @@ class _Asked:
             self.of = refs[took]
         elif q.key in ("chassis", "build", "race"):
             setattr(self, q.key, refs[took])
+        elif q.key in ("background", "knack"):
+            self.past = refs[took] if q.key == "background" else self.past
+            self.learned = chargen.background_learned(
+                self.past, [f"background:{self.past}:{refs[took]}"] if q.key == "knack" else [])
         self.slots.append((slot, q, took, first))
         return took
 
@@ -641,12 +649,22 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     elif q.key == "language":
         label = _tongue(ref, wire)
         facts = f"{SPOKEN[ref]} kinds of foe up to level 10 speak it." if ref in SPOKEN else ""
-    elif q.key in ("skill", "knack"):
+    elif q.key == "knack":
+        label = _knack(ref)
+        facts = ("You can pick it with your trained skills. It is not trained by itself."
+                 if ref not in SKILLS else "")
+    elif q.key == "skill":
         label = _title(ref)
+        if ref in chargen.background_learned(sheet.background, sheet.choices):
+            facts = "On your class's list because of your background."
     elif q.key == "background":
         label = wire.power(ref).rpartition(" - ")[2]
-        text, facts = _past(ref)
-        more["brief"], more["wants"] = facts, _wants(ref)
+        text, more["brief"] = _past(ref)
+        learns = chargen.background_learnable(ref, sheet.cls, sheet.chassis)
+        facts = more["brief"] + (
+            f", or {_either([_title(s) for s in learns])} as a class skill"
+            if learns and more["brief"].startswith("+2") else "")
+        more["wants"] = _wants(ref)
         more["shelf"], *more["shelves"] = _past_shelves(ref)
     elif q.key == "fork":
         label, text = _fork(ref, wire)
@@ -742,11 +760,25 @@ def _past(ref: str) -> tuple[str, str]:
     words, _, rest = after.partition("Associated Skills:")
     own = "Benefit" + rest.partition("Benefit")[2] if "Benefit" in rest else ""
     text = "\n".join(filter(None, (part.strip() for part in (before, words, own))))
-    skills = [_title(s) for s in chargen.background_skills(ref)]
-    if not skills:
-        return text, "What it gives is not in the game yet."
-    more = ". The benefit on its page is not in the game yet." if "Benefit:" in text else ""
-    return text, f"+2 to {_either(skills)}{more}"
+    own = chargen.background_benefit(ref)
+    gives = [f"+{n} to {'initiative' if what == 'initiative' else _title(what)}"
+             for what, n in own.bonus.items()]
+    if own.learns:
+        gives.append(f"{_either([_title(s) for s in own.learns], 'and')} as "
+                     + ("class skills" if len(own.learns) > 1 else "a class skill"))
+    if skills := [_title(s) for s in chargen.background_skills(ref)]:
+        gives.insert(0, f"+2 to {_either(skills)}")
+    said = "; ".join(gives)
+    if own.owed or not gives:
+        what = "The language" if own.owed == ("language",) else "The rest" if gives else "What"
+        said += f"{'. ' if gives else ''}{what} it gives is not in the game yet."
+    return text, said
+
+
+def _knack(ref: str) -> str:
+    """What a background can leave a hero with: +2 to a skill, or a class skill."""
+    return f"+2 to {_title(ref)}" if ref in SKILLS else (
+        f"{_title(ref.removeprefix('learn:'))} as a class skill")
 
 
 @cache
@@ -864,8 +896,8 @@ def _wants(ref: str) -> str:
     return str((row or {}).get("prerequisite") or "").strip()
 
 
-def _either(words: list[str]) -> str:
-    return " or ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
+def _either(words: list[str], how: str = "or") -> str:
+    return f" {how} ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
 
 
 # ---------------------------------------------------------------- the hero
@@ -1402,6 +1434,8 @@ def _said(slot: str, ref: str, wire: Wire) -> str:
         return "buying your scores" if ref == maker.BOUGHT else "the six numbers"
     if key == "god" and ref == maker.NONE:
         return "No god"
+    if key == "knack":
+        return _knack(ref)
     if key in ("power", "known", "ready", "feat", "race", "trait", "borrow", "background",
                "god", "theme") or (key in ("out", "in", "opens") and get(ref) is not None):
         return _trait_name(ref) or wire.power(ref)

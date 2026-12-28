@@ -109337,7 +109337,7 @@ def every_background_is_there_and_some_are_shut(out: Result) -> None:
 
     general = [ref for ref, _ in chargen._background_pool()]
     odd, godly, both, mine = general[:4]
-    bare = next(ref for ref, skills in chargen.background_picks().items() if not skills)
+    bare = "x6_3"       # its own benefit is all it gives, and none of it is written
     god, other = sorted(chargen._all_deities())[:2]
     needs = {odd: {"all": [{"class": "sorcerer"}]}, godly: {"all": [{"deity": god}]},
              both: {"all": [{"deity": god}, {"any": [{"race": "r1"}, {"race": "r2"}]}]},
@@ -109389,6 +109389,63 @@ def every_background_is_there_and_some_are_shut(out: Result) -> None:
                  odd in seen and seen[odd].shelf == "Zz Land"
                  and "Zz Land" not in plain[mine].shelf),
                  "one of a published setting is on that setting's shelf", str(seen.get(odd)))
+
+
+def a_background_gives_a_number_or_a_class_skill(out: Result) -> None:
+    """A background gives +2 to one of its skills, or puts one on the class's list, and the
+    player picks which. One that prints its own benefit gives that. #2419."""
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.story import Party
+
+    def draft(past: str, **more: str) -> tuple[Any, dict[str, Any]]:
+        got = page.draft(1, 3, "", {"class:0": "warlord", "race:0": "r3", "background:0": past,
+                                    **{f"{k}:0": v for k, v in more.items()}}, Party())
+        return got, {s.id: s for x in got.steps for g in x.groups for s in g.slots}
+
+    def listed(slots: dict[str, Any], id_: str) -> dict[str, Any]:
+        return {o.ref: o for o in slots[id_].options} if id_ in slots else {}
+
+    trains = set(chargen.skill_pool("warlord")[0])
+    past, own = "x6_147", "x6_74"       # athletics or stealth; one with its own benefit
+    _, plain = draft(past)
+    gifts = listed(plain, "knack:0")
+    out.that([*gifts] == ["athletics", "stealth", "learn:stealth"] and "athletics" in trains
+             and "stealth" not in trains and gifts["athletics"].label == "+2 to Athletics"
+             and gifts["learn:stealth"].label == "Stealth as a class skill"
+             and plain["knack:0"].suggested == "athletics",
+             "it is asked: +2 to either, or the one the class doesn't have on its list",
+             f"{[*gifts]} {plain['knack:0'].suggested if 'knack:0' in plain else ''}")
+    _, taught = draft(past, knack="learn:stealth")
+    skills = listed(taught, "skill:0")
+    out.that("stealth" not in listed(plain, "skill:0") and "stealth" in skills
+             and "background" in skills["stealth"].facts and not skills["athletics"].facts,
+             "the class skill is one to pick from then, and says where it comes from",
+             str([*skills]))
+    want = {"class:0": "warlord", "race:0": "r3", "background:0": past}
+    learnt = page.made(1, 3, Party(), {**want, "knack:0": "learn:stealth",
+                                       "skill:0": "stealth"}, "A")[0]
+    bonus = page.made(1, 3, Party(), {**want, "knack:0": "stealth"}, "A")[0]
+    given = [(chargen.background_skill(s.background, s.choices),
+              "stealth" in s.skills) for s in (learnt, bonus)]
+    out.that(given == [("", True), ("stealth", False)],
+             "a hero has the one or the other, and never both", str(given))
+    moved, _ = draft(past, knack="learn:stealth", **{"class": "rogue"})
+    out.that("knack:0" not in moved.answers and "Stealth as a class skill" in moved.undone,
+             "a class that has the skill already undoes it, and the page says so",
+             str(moved.undone))
+    _, printed = draft(own)
+    card = listed(printed, "background:0")[own].facts
+    with patch.object(chargen, "BENEFITS", {own: chargen.Benefit(("stealth",), {}, ("other",))}):
+        half = listed(draft(own)[1], "background:0")[own].facts
+    out.that("History as a class skill" in card and "+1 to initiative" in card
+             and "not in the game" not in card and "knack:0" not in printed
+             and "background" in listed(printed, "skill:0")["history"].facts
+             and half == "Stealth as a class skill. The rest it gives is not in the game yet.",
+             "one with its own benefit gives that, unasked, and says what doesn't work yet",
+             f"{card} / {half}")
 
 
 def no_two_of_a_party_share_a_name(out: Result) -> None:
@@ -210207,6 +210264,10 @@ DRIVERS = {
     "all_backgrounds": (
         every_background_is_there_and_some_are_shut,
         "a player sees every background, and why some are shut (#2419, #2421)",
+    ),
+    "background_choice": (
+        a_background_gives_a_number_or_a_class_skill,
+        "a background gives +2 to a skill or a class skill (#2419)",
     ),
     "names_apart": (
         no_two_of_a_party_share_a_name,

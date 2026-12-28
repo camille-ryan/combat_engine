@@ -2949,10 +2949,14 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that(many > 20, "a word finds the shelf they stand on as well", str(many))
     find.fill("enforcer")
     pick(page.locator(".pick.small").first.get_attribute("data-ref") or "")
-    knack = page.locator(".hero-group", has_text="Which skill")
-    check.that(page.locator(".pick.small").count() == 1 and knack.locator(".pick").count() == 2,
-               "a background that helps two skills asks which one")
-    pick(knack.locator(".pick").nth(1).get_attribute("data-ref") or "", "Which skill")
+    knack = page.locator(".hero-group", has_text="What did it leave you with")
+    kinds = [r.startswith("learn:") for r in knack.locator(".pick").evaluate_all(
+        "(all) => all.map((e) => e.dataset.ref)")]
+    check.that(page.locator(".pick.small").count() == 1 and kinds.count(False) == 2
+               and kinds == sorted(kinds),
+               "a background that helps two skills asks which one, or for a class skill",
+               str(kinds))
+    pick(knack.locator(".pick").nth(1).get_attribute("data-ref") or "", "What did it leave")
     check.that(knack.locator(".pick").nth(1).get_attribute("aria-pressed") == "true",
                "and either can be picked")
     step("Theme")
