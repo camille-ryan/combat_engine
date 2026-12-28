@@ -209783,8 +209783,8 @@ def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
     scene drew *different* creatures and the subtraction matched nothing:
 
     ```
-    gatehouse         m150, m5147
-    gatehouse-again   m1050, m5308     <- nothing to subtract
+    stockyard         m150, m5147
+    stockyard-again   m1050, m5308     <- nothing to subtract
     cleared           all four, under two keys
     ```
 
@@ -209802,23 +209802,23 @@ def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
     def played(place: str) -> tuple[list[tuple[str, int]], dict[str, int]]:
         """Fight, leave, come back as a different scene."""
         first: dict[str, Any] = {
-            "id": "gatehouse", "name": "The Gatehouse", "kind": "combat",
-            "brief": "Orcs hold the gatehouse.",
+            "id": "stockyard", "name": "The Stockyard", "kind": "combat",
+            "brief": "Orcs hold the stockyard.",
             "foes": [{"count": 2, "name": "x", "rank": "standard"}],
             "exits": ["road"]}
         second: dict[str, Any] = {
-            "id": "gatehouse-again", "name": "The Gatehouse",
-            "kind": "combat", "brief": "Orcs hold the gatehouse.",
+            "id": "stockyard-again", "name": "The Stockyard",
+            "kind": "combat", "brief": "Orcs hold the stockyard.",
             "foes": [{"count": 2, "name": "x", "rank": "standard"}],
             "exits": []}
         if place:
             first["place"] = second["place"] = place
         raw = {"id": "revisit", "title": "Revisit", "party_level": 3,
-               "start": "gatehouse",
+               "start": "stockyard",
                "scenes": [first,
                           {"id": "road", "name": "The Road",
                            "kind": "roleplay", "sets": "The road is quiet.",
-                           "max_beats": 1, "exits": ["gatehouse-again"]},
+                           "max_beats": 1, "exits": ["stockyard-again"]},
                           second]}
         with tempfile.TemporaryDirectory() as tmp:
             where = Path(tmp) / "m.json"
@@ -209837,18 +209837,18 @@ def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
                       for k, v in campaign.cleared.items()}
 
     loose, loose_cleared = played("")
-    shared, shared_cleared = played("the-gatehouse")
+    shared, shared_cleared = played("the-stockyard")
 
     def fielded(rows: list[tuple[str, int]], sid: str) -> int:
         return next((n for s, n in rows if s == sid), -1)
 
-    out.that(fielded(loose, "gatehouse") == 2
-             and fielded(shared, "gatehouse") == 2,
+    out.that(fielded(loose, "stockyard") == 2
+             and fielded(shared, "stockyard") == 2,
              "the first visit fields the module's two creatures either way, "
              "so the arms differ in the revisit and not in the setup",
              f"loose={loose}, shared={shared}")
 
-    out.that(fielded(loose, "gatehouse-again") == 2,
+    out.that(fielded(loose, "stockyard-again") == 2,
              "**with no `place`, the revisit fields a full roster again** "
              "-- the dead stand up, which is what `#1814` reported and what "
              "a module written Camille's way does today",
@@ -209858,7 +209858,7 @@ def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
              "could have matched even if the draw had agreed",
              f"{loose_cleared}")
 
-    out.that(fielded(shared, "gatehouse-again") == 0,
+    out.that(fielded(shared, "stockyard-again") == 0,
              "**naming the same `place` on both keeps them dead** -- the "
              "revisit fields nothing, which is the DMG's *'it stays dead'* "
              "holding across a revisit the module wrote as a second scene",
@@ -209979,7 +209979,7 @@ def a_heading_the_summary_repeats_becomes_one_scene(out: Result) -> None:
 
     # -- THE SECOND CONTROL: distinct headings are all kept
     plain = built(
-        [(SUMMARY, "The Gatehouse", "scene", "roleplay"),
+        [(SUMMARY, "The Stockyard", "scene", "roleplay"),
          (REAL, "The Cellar", "scene", "roleplay"),
          (LATER, "The Last Door", "scene", "roleplay")],
         {SUMMARY: "roleplay", REAL: "roleplay", LATER: "roleplay"})
