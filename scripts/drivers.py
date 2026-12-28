@@ -110800,9 +110800,27 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
         actor=foe, roll="attack", by=answer, old=15, new=4, die=4),
                  TempHP(source=hero, target=hero, amount=2, swallowed=True),
                  TempHP(source=hero, target=hero, amount=3), over(hero, answer))
-    out.that(lines == [f"{she} uses {wire.power(answer)}, {he} rolls again: 4,"
-                       f" {she} gains 3 temporary hit points"],
+    out.that(lines == [f"{she} uses {wire.power(answer)}, {he} rolls again: 15, then 4,"
+                       f" and the 4 counts, {she} gains 3 temporary hit points"],
              "a die thrown again is told, and hit points that added nothing are not", str(lines))
+
+    def thrown(roll: str, new: int, die: int, replaced: bool = False) -> list[str]:
+        """Told on its own, so the line has not named the power yet."""
+        ev = Rerolled(actor=hero, roll=roll, by=answer, old=15, new=new, die=die)
+        ev.replaced = replaced
+        return told(ev)
+
+    lines = [*thrown("attack", 15, 4), *thrown("save", 18, 18), *thrown("check", 15, 2)]
+    out.that(lines == [
+        f"{she} rolls again ({wire.power(answer)}): 15, then 4, and the 15 counts",
+        f"{she} rolls the save again ({wire.power(answer)}): 15, then 18, and the 18 counts",
+        f"{she} rolls the check again ({wire.power(answer)}): 15, then 2, and the 15 counts"],
+        "both dice are told, which one counts, what was rolled and by which power", str(lines))
+    whose = wire.possessive(hero)
+    lines = [*thrown("attack", 20, 20, True), *thrown("crit_damage", 16, 16, True)]
+    out.that(lines == [f"{whose} roll of 15 becomes 20 ({wire.power(answer)})",
+                       f"{whose} damage die of 15 becomes 16 ({wire.power(answer)})"],
+             "a die swapped for another number is not called a second roll", str(lines))
     # A trait is switched on as the fight begins, and set off by something later on.
     watch, begin = "p7419", EffectApplied(source=hero, target=hero, duration="", label="")
     lines = [told(PowerUsed(actor=hero, power=watch, targets=[], trigger=by), begin,

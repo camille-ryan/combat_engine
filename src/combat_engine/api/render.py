@@ -57,6 +57,7 @@ from combat_engine.engine.events import (
     Event,
     PowerResolved,
     PowerUsed,
+    Rerolled,
     SavingThrow,
     TrapSprung,
 )
@@ -2052,6 +2053,21 @@ def _ends_once(lines: list[str]) -> list[str]:
     return out
 
 
+#: What was rolled a second time, where a plain "rolls again" would not say.
+AGAIN = {"save": "the save ", "check": "the check ", "initiative": "initiative "}
+
+
+def _again(session: Session, ev: Rerolled, used: set[str]) -> str:
+    """Both dice and the one that counts: a power that keeps the better one can show
+    the first number twice. #2451. `used`: the powers this line has named already."""
+    why = f" ({session.wire.power(ev.by)})" if ev.by and ev.by not in used else ""
+    if ev.replaced:
+        what = "damage die" if ev.roll == "crit_damage" else "roll"
+        return f"{_whose(session, ev.actor)} {what} of {ev.old} becomes {ev.new}{why}"
+    return (f"{_name(session, ev.actor)} rolls {AGAIN.get(ev.roll, '')}again{why}: "
+            f"{ev.old}, then {ev.die}, and the {ev.new} counts")
+
+
 def narrate_span(session: Session, events: list[Event],
                  within: Whose | None = None) -> str:
     """One sentence for one thing that happened. `within` is whose power goes on in it,
@@ -2106,8 +2122,9 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "Boosted" and d["amount"]:
             lines.append(f"{_whose(session, d['rolled_by'])} roll goes "
                          f"{'up' if d['amount'] > 0 else 'down'} by {abs(d['amount'])}")
-        elif kind == "Rerolled" and d["roll"] in ("attack", "save"):
-            lines.append(f"{_name(session, d['actor'])} rolls again: {d['new']}")
+        elif isinstance(event, Rerolled):
+            lines.append(_again(session, event, {
+                e.power for e in events if isinstance(e, PowerUsed)}))
         elif kind == "TrapSprung":
             lines.append(f"{_name(session, d['trap'])} goes off")
         elif kind == "AttackRolled":
