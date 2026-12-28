@@ -1113,6 +1113,16 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
             paid.clear()
             out = _expect(w, me, ref, foe, burns=kinds, paths=paths, paid=paid, **kw)
+        elif paid and (p := get(ref)) is not None and (
+                p.reach_of(arm[1] if arm is not None else 0).kind in ("ranged", "area_burst")):
+            # The board's foe is beside the shooter, who gets hurt by what spreads from it.
+            # From further off, only what the row takes from its user is left. #2406.
+            _afresh(w, me, foe)
+            _pose_the_feature(w, me, ref)
+            _pose_the_sort(w, me, foe, sort)
+            place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
+            paid.clear()
+            _expect(w, me, ref, foe, paid=paid, **kw)
     except Exception:
         out, paths, paid = 0.0, [], []
     store[key] = out

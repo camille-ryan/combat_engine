@@ -9402,6 +9402,17 @@ def a_power_that_hurts_its_user_costs_it(out: Result) -> None:
     out.that(more > plain and min(abs(price - n * chance) for n in (10, 11)) < 0.02,
              "a miss that a bonus made into a hit costs nothing", f"{price} at {chance}")
 
+    # A bolt that spreads to all beside its target, and a shot that takes its user's blood.
+    # Both are shot from afar. The board they are tried on has the foe beside the shooter.
+    spreads, bleeds = "p11034", "p11618"
+    far = chargen.spawn(theirs, chargen.Character("wizard", 5, [], race="r7"), (5, 9))
+    theirs.need(far, Powers).known += [spreads, bleeds]
+    out.that(T.row_damage(theirs, far, spreads) > 0 and T.own_price(theirs, far, spreads) == 0,
+             "a bolt that spreads from its target costs a caster who stands far off nothing",
+             f"{T.own_price(theirs, far, spreads)}")
+    out.that(T.own_price(theirs, far, bleeds) > 0,
+             "THE CONTROL: what a row takes from its user is a price wherever they stand")
+
     body, mind = w.need(me, Health), D.DoctrinePolicy()
     real = T.own_price
 
