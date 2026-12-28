@@ -1761,10 +1761,9 @@ def p16083(c: Cast) -> None:
     **The two halves are a flat resist and a gated one, which is not
     arithmetic on one number.** `Defences.resist` is a flat value per type
     and resistances of a type do not stack -- the larger applies -- so
-    `c.resist(2)` twice would still shrug off 2. `resolve.damage` reads the
-    gated form through `_mods` *after* the flat one and **adds** it, so the
-    pair comes to 2 normally and 4 while bloodied. Measured on a board: 10
-    damage lands as 8 and as 6.
+    `c.resist(2)` twice would still shrug off 2. "This resistance increases"
+    is `more=True`, which adds, so the pair comes to 2 normally and 4 while
+    bloodied. Measured on a board: 10 damage lands as 8 and as 6.
 
     The condition is read off the creature at the moment the damage is
     totalled rather than from the context, which carries no such key --
@@ -1777,10 +1776,8 @@ def p16083(c: Cast) -> None:
     than quoting its own. `p16083` is the one that could be quoted.
     """
     c.resist(2, until=When.ENCOUNTER, on=c.me)
-    # The printed "increases by 2", which is a second gated resist rather
-    # than a larger flat one -- see the docstring.
     c.resist(
-        2, until=When.ENCOUNTER, on=c.me,
+        2, until=When.ENCOUNTER, on=c.me, more=True,
         when=lambda ctx: c.bloodied(on=c.me),
     )
 

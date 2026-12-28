@@ -1090,15 +1090,14 @@ def f2197(c: Cast) -> None:
     """Resist 5 fire while you have temporary hit points.
 
     Gated, so it goes in as a modifier rather than onto `Defences` --
-    `c.resist` routes a `when=` through `c.bonus` and `resolve.damage`
-    reads it after the flat pool, which adds. That is also the second
-    printed sentence: "if you already have fire resistance, add 5 to
-    your resistance" is the same arithmetic this already does.
+    `c.resist` routes a `when=` through `c.bonus`. `more=True` is the second
+    printed sentence, "if you already have fire resistance, add 5 to your
+    resistance"; with none to add to, it is resist 5.
     """
     me = c.me
     c.resist(
         5, DamageType.FIRE, on=me, until=When.ENCOUNTER,
-        when=lambda ctx: _has_temp_hp(c, me),
+        when=lambda ctx: _has_temp_hp(c, me), more=True,
     )
 
 

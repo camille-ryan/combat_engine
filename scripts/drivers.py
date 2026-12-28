@@ -20584,18 +20584,13 @@ def a_feature_sized_resistance(out: Result) -> None:
     2** at heroic tier, and its 11th and 21st lines are past
     `etl.MAX_POWER_LEVEL`.
 
-    **The two halves are a flat resist and a gated one, and that is the
-    structural claim.** `Defences.resist` is a flat value per type and
-    resistances of a type do **not** stack -- the larger applies -- so
-    `c.resist(2)` written twice would still shrug off 2 and the printed
-    "increases by 2" would be lost. `resolve.damage` reads the gated form
-    through `_mods` after the flat one and adds it, which is why the pair
-    comes to 4. Asserted as damage actually taken rather than as the
-    numbers on the component, because the component cannot show the
-    addition.
+    Resistances do **not** stack -- the highest applies -- so `c.resist(2)`
+    written twice would still shrug off 2 and the printed "increases by 2"
+    would be lost. `c.resist(more=True)` adds, which is why the pair comes
+    to 4. Asserted as damage actually taken.
     """
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Mods
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.types import DamageType
 
@@ -20603,6 +20598,9 @@ def a_feature_sized_resistance(out: Result) -> None:
         """20 damage, minus whatever is shrugged off."""
         world, me, _ = _board("p16083", 1)
         health = must(world.get(me, Health), "the caster has Health")
+        # The class resistance this hero is dealt is higher, and only the highest counts.
+        mods = must(world.get(me, Mods), "the caster carries modifiers")
+        mods.items = [m for m in mods.items if m.what != "resist"]
         if run_row:
             REGISTRY["p16083"].body(Cast(world=world, me=me, ref="p16083"))
         health.hp = (health.max_hp // 2) if bloodied else health.max_hp
@@ -20610,13 +20608,7 @@ def a_feature_sized_resistance(out: Result) -> None:
         world.damage(me, me, 20, DamageType.UNTYPED, detail="probe")
         return before - health.hp
 
-    # **Deltas against a no-row baseline on the same board, not absolutes.**
-    # Two drafts asserted the damage taken outright and both failed on the
-    # premise: `_board` deals a character already shrugging off 10 of 20
-    # through a class feature, and that resistance is a **gated** `Mods`
-    # entry rather than `Defences.resist`, so clearing the component did not
-    # remove it either. The row's own contribution is the difference, and it
-    # is the thing the card is about.
+    # Against a board where the row was not run, not outright: this is its own part.
     whole = took(False, run_row=False) - took(False)
     hurt = took(True, run_row=False) - took(True)
     out.that(took(False, run_row=False) > 0,
@@ -20629,9 +20621,8 @@ def a_feature_sized_resistance(out: Result) -> None:
              f"{whole}")
     out.that(hurt == 4,
              'and 4 while bloodied, which is the printed "increases by 2".'
-             " A flat resist plus a gated one: two flat resists of a type do"
-             " not stack, so writing `c.resist(2)` twice would still shrug"
-             " off 2 and this assertion is what tells the two apart",
+             " Two resistances do not stack, so without `more=True` this would"
+             " still be 2",
              f"{hurt}")
     out.that(hurt > whole,
              "so being bloodied shrugs off strictly more, which is the"
@@ -206722,35 +206713,90 @@ def a_summoned_body_fits_the_square_it_is_given(out: Result) -> None:
              f"fired {ran.fired}, silent {ran.silent}")
 
 
+def only_the_highest_resistance_counts(out: Result) -> None:
+    """"If you have resist 5 cold and then gain resist 2 to all damage, you still have
+    resist 5 cold, not resist 7 cold." With a condition on it or without. #2455."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Grid, Rng, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import DamageType, Team
+
+    cold, fire = DamageType.COLD, DamageType.FIRE
+
+    def yes(ctx: dict[str, Any]) -> bool:
+        return True
+
+    def takes(*held: tuple[int, dict[str, Any]], dtype: Any = cold, blow: int = 30,
+              **how: Any) -> int:
+        """How much of a blow is shrugged off. Each resistance is from another row."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = dummy.spawn(world, 10, (4, 6), team=Team.PC)
+        foe = dummy.spawn(world, 10, (5, 6))
+        for n, (much, more) in enumerate(held):
+            Cast(world=world, me=me, ref=f"drivers:r{n}").resist(much, on=me, **more)
+        body = world.need(me, Health)
+        body.hp = body.max_hp = 200
+        deal_damage(world, foe, me, blow, dtype, **how)
+        return blow - (200 - body.hp)
+
+    if_so = {"when": yes}
+    for held, want, why in (
+            ([(5, {"dtype": cold}), (2, {})], 5, "the page's own example"),
+            ([(3, if_so), (3, if_so)], 3, "two with a condition, from two rows"),
+            ([(5, if_so), (2, if_so)], 5, "a higher and a lower with a condition"),
+            ([(5, {"dtype": cold}), (8, if_so)], 8, "a plain one and a higher conditional one"),
+            ([(8, {"dtype": cold}), (5, if_so)], 8, "a higher plain one and a conditional one"),
+            ([(5, if_so), (7, {"dtype": cold, **if_so})], 7, "to all and to cold"),
+            ([(5, {"dtype": cold}), (4, {"more": True, **if_so})], 9, "one that adds"),
+            ([(4, {"more": True})], 4, "one that adds, with nothing to add to"),
+            ([(5, {"dtype": fire, **if_so})], 0, "the wrong type"),
+            ([(5, {"when": lambda ctx: False})], 0, "a condition that is not met")):
+        got = takes(*held)
+        out.that(got == want, f"{why}: {want} off", f"{got}")
+    both = (cold, fire)
+    out.that(takes((9, {"dtype": cold}), (4, {"dtype": fire, **if_so}), dtypes=both) == 4,
+             "a blow of two types: the weaker of the two")
+    out.that(takes((9, {"dtype": cold}), (4, if_so), unpreventable=True) == 0,
+             "damage that cannot be reduced is not, by either kind")
+
+    def row(ref: str, start: dict[Any, int]) -> int:
+        """What this row takes off 30 fire damage on top of what is there."""
+        from combat_engine.engine.components import Defences
+
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = dummy.spawn(world, 10, (4, 6), team=Team.PC)
+        foe = dummy.spawn(world, 10, (5, 6))
+        shield = world.get(me, Defences) or world.add(me, Defences())
+        shield.resist.update(start)
+        body = world.need(me, Health)
+        body.hp, body.max_hp, body.temp = 200, 200, 0
+        c = Cast(world=world, me=me, ref=ref, target=me, targets=[me])
+        must(REGISTRY[ref], ref).body(c)
+        c.temp_hp(1, on=me)
+        c.conceal(until=When.ENCOUNTER, on=me)
+        world.damage(foe, me, 30, fire)
+        return 30 - 1 - (200 - body.hp)
+
+    for ref in ("f2197", "p14219"):
+        got = row(ref, {}), row(ref, {fire: 10})
+        out.that(got == (5, 15), f"{ref}: resist 5 fire, or 5 more than there was", f"{got}")
+
+
 def ignoring_resistance_is_spent_once(out: Result) -> None:
-    """An ignore-resistance modifier is spent once across both resistance
-    arms. `#1237`.
+    """What an attacker ignores comes off the target's resistance once. `#1237`.
 
-    `resolve.deal_damage` read `_ignored_resist` in **both** of its
-    resistance arms -- the flat one reducing `resist`, the gated one
-    reducing `amount` -- so a creature holding a flat and a gated
-    resistance of one type lost it twice.
+    30 cold damage. Of the two resistances only the higher counts (#2455), so an
+    ignore of 5 against 5 and 15 leaves 10:
 
-    The table, measured on a live board with 30 cold damage. Only the
-    split case was ever wrong, which is why it stayed hidden:
-
-        flat gated ignore   before   right
-          5    15     0       10      10    control
-          5    15     5     * 20 *    15    the bug
-          0    20     5       15      15    control, all gated
-         20     0     5       15      15    control, all flat
-          5    15    20       30      30    control, fully ignored
-
-    **Carried, not precomputed.** The two arms are structurally different
-    -- the second has its own per-type `min` -- so subtracting one smaller
-    number in both places is the same bug with different numbers. The flat
-    arm spends what it can and hands the remainder on.
-
-    And the remainder is `None` rather than `0` when the flat arm never
-    looked: that block is conditional on the target having `Defences` and
-    the blow being preventable, and `0` would silently read as *"all of it
-    was spent"* and take the ignore away from every target with no flat
-    resistance of the type.
+        flat gated ignore   taken
+          5    15     0      15
+          5    15     5      20
+          0    20     5      15
+         20     0     5      15
+          5    15    20      30
     """
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
@@ -206776,17 +206822,15 @@ def ignoring_resistance_is_spent_once(out: Result) -> None:
         return before - hp.hp
 
     # The case the issue is about.
-    out.that(took(5, 15, 5) == 15,
-             "a split resistance spends the ignore ONCE -- flat 5 + gated"
-             " 15 against an ignore of 5 leaves 15 standing, where it used"
-             " to take 20",
+    out.that(took(5, 15, 5) == 20,
+             "resist 5 and resist 15 against an ignore of 5 leaves 10",
              f"{took(5, 15, 5)}")
 
     # The three controls from the issue, each of which was already right
     # and so each of which catches a fix that moved the ignore to the
     # wrong arm.
     for flat, gated, ignore, want, why in (
-        (5, 15, 0, 10, "no ignore at all"),
+        (5, 15, 0, 15, "no ignore at all"),
         (0, 20, 5, 15, "all gated"),
         (20, 0, 5, 15, "all flat"),
         (5, 15, 20, 30, "fully ignored"),
@@ -206798,19 +206842,14 @@ def ignoring_resistance_is_spent_once(out: Result) -> None:
 
     # Two the issue does not name, and both are about the carry itself.
     out.that(took(0, 0, 5) == 30,
-             "a target with NO resistance of the type takes everything --"
-             " the flat arm never spends, so the remainder must not read"
-             " as zero",
+             "a target with NO resistance of the type takes everything",
              f"{took(0, 0, 5)}")
     out.that(took(10, 10, 25) == 30,
              "and an ignore larger than the whole resistance does not go"
              " negative and start adding damage",
              f"{took(10, 10, 25)}")
 
-    # **A target with NO `Defences` component at all**, which is the case
-    # the `None` remainder exists for and the one a plain `0` default
-    # breaks. The flat block is conditional on that component, so it never
-    # runs here and the gated arm has to read the modifier itself.
+    # **A target with NO `Defences` component at all.**
     #
     # Reachable rather than theoretical: three creatures on this board
     # carry `Health` and no `Defences`.
@@ -206833,8 +206872,7 @@ def ignoring_resistance_is_spent_once(out: Result) -> None:
     world.damage(me, foe, 30, DamageType.COLD)
     out.that(before - hp.hp == 15,
              "gated 20 against an ignore of 5 on a target with no"
-             " `Defences` takes 15 -- the flat arm never ran, so a"
-             " remainder defaulting to 0 would hand it the full 20",
+             " `Defences` takes 15",
              f"{before - hp.hp}")
 
 
@@ -221325,6 +221363,8 @@ DRIVERS = {
                      "a cloud or fire a monster leaves as it dies stays"),
     "shared_option": (two_builds_with_one_option_share_its_riders,
                       "two builds that are one printed option share its riders"),
+    "resist_highest": (only_the_highest_resistance_counts,
+                       "of several resistances only the highest counts (#2455)"),
     "asked_at_the_hit": (what_a_card_asks_of_the_hit_is_asked_at_the_hit,
                          "what a card asks of the hit is asked at the hit"),
     "monster_notes": (a_monsters_note_said_it_could_not,

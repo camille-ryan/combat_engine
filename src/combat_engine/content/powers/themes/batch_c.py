@@ -770,16 +770,13 @@ def p14218(c: Cast) -> None:
        keywords=[Keyword.ARCANE, Keyword.FIRE, Keyword.STANCE],
        narrative=("skill:stealth",))
 def p14219(c: Cast) -> None:
-    """"If you already have fire resistance, increase it by 5" is a delta,
-    because resistances of one type do not stack -- the larger wins -- so
-    the row hands over the finished number.
+    """"If you already have fire resistance, increase it by 5" is `more=True`;
+    with none to increase, it is the printed resist 5.
 
     The Stealth half is a bonus while concealed, and no board rolls a
     Stealth check for hiding in shadow, so it has nowhere to go."""
     c.stance(on=c.me)
-    have = c.resistances(on=c.me).get(DamageType.FIRE, 0)
-    c.resist(have + 5 if have else 5, DamageType.FIRE, until=When.STANCE,
-             on=c.me,
+    c.resist(5, DamageType.FIRE, until=When.STANCE, on=c.me, more=True,
              when=lambda ctx: int(query.concealment_of(c.world, c.me, ctx)) > 0)
     if c.knows("cf:warlock-f1s3") != c.me:
         return

@@ -11448,8 +11448,13 @@ class Cast:
         on: int | None = None,
         when: Callable[[dict[str, Any]], bool] | None = None,
         onto: Effect | None = None,
+        more: bool = False,
     ) -> Effect | None:
         """Shrugs off `amount` of every hit, or of one damage type.
+
+        Of several, only the highest counts, with a condition or without. #2455.
+        `more=True` adds instead, for the card that says so: "increase that
+        resistance by 5", "the damage is reduced by your modifier".
 
         The mirror of `c.vulnerable`, which existed on its own -- so a row
         printing "gains resist 10 to the triggering damage type" had to
@@ -11467,8 +11472,13 @@ class Cast:
         from .components import Defences
 
         who = on if on is not None else self.me
-        if when is not None:
-            what = "resist" if dtype is None else f"resist {dtype.value}"
+        if when is not None or more:
+            what = "resist more" if more else "resist"
+            if dtype is not None:
+                what = f"{what} {dtype.value}"
+            # One kind for all that count as resistance, so the highest wins. What
+            # adds is kept apart by the row it came from.
+            kind = f"{self.ref} resist" if more else "resist"
             # **The gated form is already a `Mod`, so `onto` is a pass-through
             # to the door `c.bonus` opened** -- and `until` must go with it,
             # because `c.bonus(onto=)` refuses a duration it would then be
@@ -11481,12 +11491,10 @@ class Cast:
             # is correct. Written out, there is nothing to infer.
             if onto is not None:
                 return self.bonus(
-                    what, amount, on=who, kind=f"{self.ref} resist",
-                    when=when, onto=onto,
+                    what, amount, on=who, kind=kind, when=when, onto=onto,
                 )
             return self.bonus(
-                what, amount, on=who, until=until,
-                kind=f"{self.ref} resist", when=when,
+                what, amount, on=who, until=until, kind=kind, when=when,
             )
         kinds = [dtype] if dtype is not None else list(DamageType)
         defences = self.world.get(who, Defences) or self.world.add(who, Defences())

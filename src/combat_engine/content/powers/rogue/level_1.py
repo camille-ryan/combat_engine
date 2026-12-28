@@ -569,7 +569,7 @@ def p971(c: Cast) -> None:
             with c.credit("f973"):
                 walking.append(True)
                 c.resist(
-                    c.con_mod, on=c.me, until=When.EOT,
+                    c.con_mod, on=c.me, until=When.EOT, more=True,
                     when=lambda ctx: bool(walking and ctx.get("opportunity")),
                 )
         # **`f1307`'s clause on this row** (#550): *"rather than moving 2
