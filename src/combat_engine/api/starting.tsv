@@ -1,0 +1,39 @@
+ardent	-	p10273
+artificer	-	p4128 p7635
+assassin	-	p14399 p9400 p9401 p9402
+assassin	executioner	p13793 p13794 p13795 p13806 p13813
+avenger	-	p3069 p5330 p5331
+barbarian	berserker	p12660 p15848
+bard	-	p2339 p2887
+bard	skald	p15849
+battlemind	-	p10438 p10439 p10440
+cleric	templar	p14292 p7885
+cleric	warpriest	p12601 p12608 p12614
+druid	-	p5032
+druid	protector	p15852 p15853 p15855 p15857 p15858
+druid	sentinel	p13506 p13524 p13540
+fighter	knight	p12660 p12661 p12663 p12664
+fighter	slayer	p12689 p12692
+fighter	weaponmaster	p10469
+invoker	-	cf:invoker-f1c0 cf:invoker-f1c1 p5186
+paladin	-	p13744 p1746 p1747 p805
+paladin	blackguard	p13815 p13816 p13819
+paladin	cavalier	p12660 p13553 p13554 p13555
+paladin	original	p7240
+ranger	hunter	p13585 p13586 p13587 p13588 p13595 p13596
+ranger	original	cf:ranger-f1
+ranger	scout	p13594 p13596 p13619
+rogue	thief	p12710 p12711 p12712 p12722
+runepriest	-	p11353
+seeker	-	p9501
+shaman	-	p3773 p3775 p6515
+sorcerer	elementalist	p16222
+swordmage	-	cf:swordmage-f0
+warden	-	p5093 p5094
+warlock	original	cf:warlock-f4
+warlord	-	p1590
+wizard	arcanist	cf:wizard-arcanist-f0 cf:wizard-arcanist-f0c0 cf:wizard-arcanist-f0c1 cf:wizard-arcanist-f0c2 cf:wizard-arcanist-f0c3 p1217 p1225 p1227 p16273
+wizard	bladesinger	p1217 p12731 p14285 p1930
+wizard	mage	p1217 p1227 p12731
+wizard	sha-ir	p1217 p13970 p15851 p16272
+wizard	witch	p1225 p13971 p15850 p16273

@@ -85,18 +85,25 @@ function letters(label) {
   return words.map((w) => w[0].toUpperCase()).join("").slice(0, 3);
 }
 
+/** The skin a power gives for now. */
+const COATS = {
+  ice: "#bfe0f0", fire: "#ef7a22", storm: "#8d9fcb", sand: "#d9b878",
+  stone: "#8d9096", bark: "#7a5a3a", leaf: "#7f9f5a", mist: "#c3ccd4",
+  shadow: "#4a4160", blood: "#a8433f", silver: "#b9c4cf", hell: "#a83a2c", spirit: "#5aa9e6", scales: "#4f6f4a", shark: "#7f93a3",
+};
+
 const BRASSY = ["#c79a4b", "#b98a52"];
 
 /** The main colour of a creature that is not dressed. */
 const COAT = {
-  ape: FUR, wolf: FUR, bear: FUR, boar: FUR, horse: FUR, bull: FUR, rat: FUR,
+  ape: FUR, wolf: FUR, bear: FUR, boar: FUR, horse: FUR, deer: FUR, bull: FUR, rat: FUR,
   cat: SKIN.cat, bat: ["#4a3d44", "#5a4636"], bird: SKIN.bird, "winged-beast": SKIN.cat,
   lizard: SCALE, raptor: SCALE, snake: SCALE, turtle: SCALE, hydra: SCALE, frog: SKIN.frog,
   dragon: CLOTH, drake: SCALE, fish: SKIN.fish, squid: SKIN.squid, worm: ["#a8746a", "#8a6f86"],
   spider: ["#4b4650", "#6a4a35"], scorpion: ["#7a4a2c", "#3f3a40"], insect: ["#4f5f3a", "#6a3f2c", "#3a4a5a"],
   crab: ["#b5583a", "#5f7f94"], eyeball: ["#9a6f86", "#7f8f5a"], ooze: ["#6f9a4a", "#b3812f", "#4f8f8d"],
   swarm: ["#4b4650", "#5a4636"], tree: ["#6d5236"], vine: ["#4c7440"], mushroom: ["#b5583a", "#8d6f9e"],
-  flame: ["#ef7a22"], whirl: ["#a9bccb"], wave: ["#4a90b8"], rock: ["#8a8078"], object: ["#8a8f98"],
+  flame: ["#ef7a22"], whirl: ["#a9bccb"], cloud: ["#c3ccd4"], wave: ["#4a90b8"], rock: ["#8a8078"], object: ["#8a8f98"],
   "cog-ball": BRASSY, "cog-box": BRASSY, "cog-wedge": BRASSY, "cog-star": BRASSY,
 };
 
@@ -131,8 +138,10 @@ function poseOf({ role, mini }, hero) {
  * The server's recipe with its colours filled in. When nobody knows the shape it is a
  * lettered counter instead: that is honest, and a wrong picture is not.
  */
-export function recipeFor(actor) {
-  const mini = actor.mini;
+export function recipeFor(actor, beast) {
+  const beasts = actor.mini?.beasts || [];
+  const animal = beasts.includes(beast) ? beast : "wolf";
+  const mini = actor.mini?.shape === "beast" ? { ...actor.mini, shape: animal } : actor.mini;
   if (!mini || !DRAW[mini.shape]) return { letters: letters(actor.label), side: actor.side };
   // By label and not id, less its number: three of one monster look like a set.
   // The side they came in on, which is in the id. One who changes sides keeps their clothes.
@@ -150,22 +159,28 @@ export function recipeFor(actor) {
     beard: mini.head === "dwarf" || (mini.head === "human" && roll() < 0.3),
     skin: pick(COAT[mini.shape] || SKIN[mini.head] || PEOPLE),
     ...(hero ? {} : hueOf(String(actor.label), mini.shape)),
+    ...(mini.coat ? { skin: COATS[mini.coat] } : {}),
+    ...(beasts.length ? { beast: animal } : {}),
   };
 }
 
 /** Every look a player may pick for a hero, the rolled ones and a few more. */
 export function choicesFor(mini) {
+  const beast = mini.beasts || [];
+  // Nothing but which animal shows on one who is an animal now.
+  if (mini.shape !== "person") return { skin: [], hair: [], cloth: [], trim: [], style: [], beard: [], beast };
   const hairy = hasHair(mini.head);
   const cloths = [...CLOTH, "#33323c", "#ddd6c4"];
   // A cloak, a shield, a hood or a crest: nothing else on a hero is in this colour.
   const trimmed = mini.cloak || mini.shield || mini.armour === "leather" || !hairy;
   return {
-    skin: SKIN[mini.head] || PEOPLE,
+    skin: mini.coat ? [] : SKIN[mini.head] || PEOPLE,
     hair: hairy ? [...HAIR, "#ece7da", "#3f78b5", "#3f8f5f", "#b0508f"] : [],
     cloth: cloths,
     trim: trimmed ? cloths : [],
     style: hairy ? [0, 1, 2] : [],
     beard: hairy ? [true, false] : [],
+    beast,
   };
 }
 
@@ -548,7 +563,7 @@ function person(p, m, lower) {
     }
     if (m.head === "horned") p.limb(m.skin, [[112, 226], [44, 262], [52, 204]], 8);
     if (m.head === "lizard" || m.head === "rat") p.bend(m.skin, [[112, 222], [66, 292], [26, 262]], m.head === "rat" ? 5 : 13);
-    if (m.head === "bird") for (const d of [0, 14]) p.poly(m.skin, [[104, 122], [40 - d, 104 + d], [26 + d, 176 + d], [58, 214], [100, 190]], { soft: 8 });
+    if (m.head === "bird" || m.head === "winged") for (const d of [0, 14]) p.poly(m.head === "winged" ? "#a5793f" : m.skin, [[104, 122], [40 - d, 104 + d], [26 + d, 176 + d], [58, 214], [100, 190]], { soft: 8 });
     if (m.cloak) p.poly(m.trim, [[L + 6, 116], [R - 6, 116], [R + 14, 268], [128, 256], [L - 24, 270]], { soft: 12 });
 
     if (!twoHands && !reaching) offArm();
@@ -634,7 +649,22 @@ function person(p, m, lower) {
     const upright = main && /staff|spear|polearm|bow$/.test(`${main.group} ${main.slug}`);
     const long = twoHands || (main && /two/.test(main.hands || ""));
     const turn = upright ? (m.pose ? Math.min(pose.turn, LONGEST_TIP) * 0.6 : 0.08) : long ? Math.min(pose.turn, 0.5) - (pose.sink ? 0.4 : 0) : pose.turn;
-    const grip = [hand[0] - 26 * Math.sin(turn), hand[1] + 26 * Math.cos(turn)];
+    // Everybody faces right and shows their right side. So of two hands on a weapon, the near
+    // one comes across the chest to the lower grip, over the weapon, and the far one is behind
+    // it. #2339. On a bow the near one has the string, and on a crossbow the trigger.
+    const on = (x, y, by = turn) => [hand[0] + x * Math.cos(by) - y * Math.sin(by), hand[1] + x * Math.sin(by) + y * Math.cos(by)];
+    const kind = twoHands ? main.group : "";
+    const front = kind === "bow" ? on(14, 0) : kind === "crossbow" ? on(0, -26, turn + 1.1) : hand;
+    const frontArm = () => {
+      p.limb(sleeve, [[R - 6, 132], [pose.elbow[0] + spread * 2, pose.elbow[1]], front], thin);
+      p.oval(m.skin, ...front, blocky ? 17 : 11);
+    };
+    // The shoulder plate is that arm's, so it goes behind as well.
+    const plate = () => metal && !blocky && p.oval(metal, R - 2, 126, 17, 14);
+    if (twoHands) {
+      frontArm();
+      plate();
+    }
     if (mainArt) {
       c.save();
       c.translate(...hand);
@@ -642,13 +672,14 @@ function person(p, m, lower) {
       mainArt(p);
       c.restore();
     }
-    if (twoHands) p.limb(sleeve, [[L + 10, 134], [(L + grip[0]) / 2 - 4, Math.max(grip[1], 150) + 14], grip], thin);
-    p.limb(sleeve, [[R - 6, 132], [pose.elbow[0] + spread * 2, pose.elbow[1]], hand], thin);
-    p.oval(m.skin, ...hand, blocky ? 17 : 11);
+    if (twoHands) {
+      const near = kind === "bow" ? on(-10, 4) : kind === "crossbow" ? hand : on(0, 26);
+      p.limb(sleeve, [[L + 10, 134], [(L + near[0]) / 2 - 4, Math.max(near[1], 150) + 14], near], thin);
+      p.oval(m.skin, ...near, 11);
+    } else frontArm();
     // `plain` may be a bow its card forgot to list, so only the walking dead are given a lump for it.
     if (m.throws && !m.held?.length && THROWN[m.role] && (m.throws !== "plain" || m.pose === "shamble")) THROWN[m.role](p, ELEMENT[m.throws] || ELEMENT.plain, m, hand);
-    if (twoHands) p.oval(m.skin, ...grip, 11);
-    if (metal && !blocky) p.oval(metal, R - 2, 126, 17, 14);
+    if (!twoHands) plate();
   });
   c.restore();
 }
@@ -846,6 +877,41 @@ const FACES = {
     p.oval("#17121a", x + 8, y + 2, 24, 29, { line: 3 });
     for (const d of [2, 18]) p.oval("#ffd75e", x + d, y - 1, 4, 4, { line: 0 });
   },
+  ram(p, m, x, y) {
+    FACES.muzzle(p, m, x, y, { long: 0.5, ears: "" });
+    for (const d of [-20, 12]) {
+      for (const [ink, w] of [[INK, 19], ["#d8c49a", 12]]) {
+        p.c.beginPath();
+        p.c.arc(x + d, y - 10, 21, -1.2, 3.6, true);
+        p.c.strokeStyle = ink;
+        p.c.lineWidth = w;
+        p.c.stroke();
+      }
+      for (const t of [-2, -2.8, -3.6, -4.4, -5.2]) p.line([[x + d + 16 * Math.cos(t), y - 10 + 16 * Math.sin(t)], [x + d + 26 * Math.cos(t), y - 10 + 26 * Math.sin(t)]], 2);
+    }
+  },
+  elephant(p, m, x, y) {
+    p.oval(m.skin, x - 30, y + 2, 24, 32);
+    p.oval(m.skin, x + 2, y - 4, 32, 34);
+    p.bend(m.skin, [[x + 22, y + 6], [x + 46, y + 40], [x + 20, y + 62]], 14);
+    for (const d of [2, 14]) p.bend("#fff6df", [[x + d, y + 20], [x + d + 22, y + 40], [x + d + 38, y + 18]], 6);
+    eyes(p, x, y - 6, { size: 4 });
+  },
+  frost(p, m, x, y) {
+    for (const [d, h] of [[-26, 30], [-13, 44], [2, 56], [17, 44], [30, 30]]) p.poly("#eaf7fd", [[x + d - 9, y - 18], [x + d, y - 18 - h], [x + d + 9, y - 18]], { soft: 1, line: 3 });
+    FACES.plain(p, m, x, y);
+  },
+  flame(p, m, x, y) {
+    p.poly("#d8432b", [[x - 38, y + 20], [x - 46, y - 24], [x - 28, y - 14], [x - 26, y - 62], [x - 4, y - 38], [x + 12, y - 76], [x + 22, y - 38], [x + 42, y - 50], [x + 38, y + 20], [x, y + 40]], { soft: 6 });
+    p.poly("#ffcf5a", [[x - 24, y + 18], [x - 26, y - 18], [x - 8, y - 14], [x + 8, y - 44], [x + 18, y - 14], [x + 28, y - 18], [x + 26, y + 18], [x, y + 32]], { soft: 6, line: 0 });
+    eyes(p, x - 6, y + 2, { size: 6 });
+    p.line([[x - 4, y + 18], [x + 18, y + 17]], 4);
+  },
+  storm(p, m, x, y) {
+    for (const [a, b, r] of [[-24, -20, 20], [0, -32, 24], [26, -20, 19]]) p.oval("#5d6a90", x + a, y + b, r, r * 0.8);
+    FACES.plain(p, m, x, y);
+    for (const d of [-34, 40]) p.poly("#ffe36b", [[x + d, y - 12], [x + d - 12, y + 14], [x + d - 2, y + 12], [x + d - 10, y + 38], [x + d + 12, y + 6], [x + d + 2, y + 8]], { soft: 1, line: 3 });
+  },
   stone(p, m, x, y) {
     p.poly(m.skin, [[x - 30, y - 30], [x + 30, y - 30], [x + 30, y + 30], [x - 30, y + 30]], { soft: 6 });
     p.poly("#ffcf5a", [[x - 8, y - 8], [x + 24, y - 8], [x + 24, y + 2], [x - 8, y + 2]], { soft: 2, line: 3 });
@@ -926,6 +992,12 @@ function fourLegs(p, m, o) {
   }
   p.oval("#ffd75e", x + 8, y - 6, 5, 5, { line: 3 });
   if (o.tusks) for (const d of [16, 26]) p.bend("#fff6df", [[x + d, y + 18], [x + d + 14, y + 22], [x + d + 14, y + 2]], 4);
+  if (o.antlers) {
+    for (const d of [-6, 8]) {
+      p.bend("#e8dcc0", [[x + d, y - 16], [x + d - 22, y - 44], [x + d - 4, y - 74]], 5);
+      for (const [a, b] of [[-11, -38], [-10, -56]]) p.limb("#e8dcc0", [[x + d + a, y + b], [x + d + a + 18, y + b - 12]], 4);
+    }
+  }
   if (o.horns) for (const d of [-8, 8]) p.bend("#e8dcc0", [[x + d, y - 20], [x + d + 26, y - 30], [x + d + 28, y - 54]], 7);
   if (o.stripes) for (const d of [-40, -18, 4, 26]) p.line([[122 + d, high - deep * 0.9], [116 + d, high - deep * 0.2]], 5);
   if (o.ridge) for (let d = -52; d < 50; d += 17) p.poly(m.hair, [[114 + d, high - deep + 8], [118 + d, high - deep - 16], [132 + d, high - deep + 8]], { soft: 1, line: 3 });
@@ -965,6 +1037,7 @@ const CREATURES = {
   bear: (p, m) => fourLegs(p, m, { high: 182, deep: 60, long: 84, leg: 29, neck: [202, 136], skull: 34, muzzle: 22, ears: "round", tail: "" }),
   boar: (p, m) => fourLegs(p, m, { high: 208, deep: 48, long: 78, leg: 16, neck: [198, 194], skull: 31, muzzle: 28, tusks: true, ridge: true, tail: "tuft", hoof: true }),
   horse: (p, m) => fourLegs(p, m, { high: 184, deep: 37, long: 74, leg: 14, neck: [198, 88], skull: 21, muzzle: 38, mane: true, tail: "hair", hoof: true }),
+  deer: (p, m) => fourLegs(p, m, { high: 184, deep: 36, long: 72, leg: 11, neck: [198, 96], skull: 20, muzzle: 28, antlers: true, tail: "", hoof: true }),
   bull: (p, m) => fourLegs(p, m, { high: 184, deep: 57, long: 84, leg: 23, neck: [204, 160], skull: 32, muzzle: 24, ears: "", horns: true, tail: "tuft", hoof: true }),
   rat: (p, m) => fourLegs(p, m, { high: 234, deep: 37, long: 72, leg: 11, neck: [196, 222], skull: 23, muzzle: 34, ears: "round", tail: "long" }),
   lizard(p, m) {
@@ -1205,6 +1278,14 @@ const CREATURES = {
     p.poly("#fff3b0", [[104, FOOT], [100, 258], [126, 220], [154, 258], [150, FOOT]], { soft: 12, line: 0 });
     for (const x of [112, 148]) p.poly(INK, [[x - 10, 204], [x + 10, 208], [x + 4, 222], [x - 8, 218]], { soft: 3, line: 0 });
   },
+  cloud(p, m) {
+    for (const [x, y, r] of [[58, 206, 34], [204, 200, 36], [90, 150, 44], [170, 146, 48], [128, 116, 46], [130, 200, 62]]) p.oval(m.skin, x, y, r, r * 0.86);
+    p.oval(m.skin, 130, 176, 74, 52, { line: 0 });
+    for (const [x, y, w] of [[70, 262, 44], [150, 274, 60], [206, 254, 26]]) p.oval(m.skin, x, y, w, 9);
+    for (const line of [[[84, 192], [104, 204], [128, 198]], [[152, 214], [176, 218], [196, 206]], [[96, 118], [112, 106], [130, 104]]]) p.line(line, 3);
+    for (const x of [112, 152]) p.oval("#fff6df", x, 160, 10, 12, { line: 3 });
+    for (const x of [115, 155]) p.oval(INK, x, 162, 4, 6, { line: 0 });
+  },
   whirl(p, m) {
     for (const [y, r] of [[286, 22], [262, 36], [232, 54], [196, 72], [156, 88], [112, 98]]) p.oval(m.skin, 128 + Math.sin(y) * 9, y, r, r * 0.27);
     p.oval("#e8f0f6", 128, 100, 64, 13, { line: 3 });
@@ -1257,7 +1338,7 @@ function spider(p, m) {
 }
 
 function ooze(p, m) {
-  p.poly(m.trim, [[34, FOOT], [44, 230], [80, 190], [108, 150], [150, 158], [178, 196], [214, 236], [224, FOOT]], { soft: 22 });
+  p.poly(m.coat ? m.skin : m.trim, [[34, FOOT], [44, 230], [80, 190], [108, 150], [150, 158], [178, 196], [214, 236], [224, FOOT]], { soft: 22 });
   p.oval("#ffffff55", 104, 196, 14, 22, { line: 0, turn: 0.5 });
   for (const [x, y, r] of [[142, 208, 13], [170, 232, 9], [118, 244, 8]]) {
     p.oval("#fff8e0", x, y, r);
@@ -1401,7 +1482,8 @@ export function paintMini(recipe, { bloodied = false } = {}) {
   if (bloodied) splatter(f, seedOf(JSON.stringify(recipe)));
 
   const [card, c] = canvas();
-  const white = silhouette(figure, "#fbf7ec");
+  // A skin a power gave may hide under armor and helm, so the edge of the paper has it too.
+  const white = silhouette(figure, COATS[recipe.coat] || "#fbf7ec");
   for (let i = 0; i < 28; i++) {
     const turn = (i / 28) * Math.PI * 2;
     c.drawImage(white, Math.cos(turn) * EDGE, Math.sin(turn) * EDGE, W, H);

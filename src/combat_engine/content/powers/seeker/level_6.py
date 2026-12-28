@@ -122,22 +122,11 @@ def _granted_by_the_feature(world: World, me: int, ev: Any) -> bool:
     shooting on its own turn would hand itself a second shot every time.
 
     A granted swing is a use running *inside* the use that granted it, and
-    `dsl.running_below` is the one way to see that from here. The stack is
-    walked rather than peeked at: the swing is one use down and the feature
-    is the next, and an interrupt between them would add a third.
+    `world.running` is the stack of them, the newest last: the swing is one use down
+    and the feature is the next, and an interrupt between them would add a third.
     """
-    from combat_engine.engine.dsl import running_below
-
-    if getattr(ev, "attacker", None) != me:
-        return False
-    seen = None
-    while True:
-        below = running_below(seen)
-        if below is None or below is seen:
-            return False
-        if below.ref == _THE_FEATURE:
-            return True
-        seen = below
+    return getattr(ev, "attacker", None) == me and any(
+        one.ref == _THE_FEATURE for one in world.running)
 
 
 @power(

@@ -107,6 +107,13 @@ EXTRAS = (
     Extra("any", "Somebody here can cure a disease, or raise the dead (`raises`), for what "
           "the ritual costs. `heal` is what they add to a Heal check, and only for a cure.",
           {"healer": {"who": "Mother Ash", "heal": 9, "raises": True}}),
+    Extra("any", "Somebody is here only if they fought beside the party in an earlier "
+          "fight and lived. `arrives` is read out then, and a choice with their name as "
+          "`who` is there only then.",
+          {"npcs": [{"name": "Tam", "wants": "to go home", "lived": "guard-room",
+                     "arrives": "Tam limps in after you."}],
+           "affordances": [{"id": "thank", "what": "thank him", "win": "He nods.",
+                            "who": "Tam"}]}),
     Extra("any", "What is read depends on how the quests went. Use `done`, `undone`, or "
           "`among` with `least` or `most`.",
           {"read_if": [{"done": ["hold-the-gate"], "says": "The gate still stands."},
@@ -120,12 +127,19 @@ EXTRAS = (
     Extra("combat", "The page has a map with squares: draw it, one letter a square. `#` is "
           "wall, `.` floor, `:` rubble, `p` where the party starts. The key says the rest: a "
           "foe's name, or ground that `is` solid, rough or open. `cover` is `in` for whoever "
-          "stands there, `both` if it helps against them too, and `dim` ground hides people. "
+          "stands there, `both` if it helps against them too, `past` for a low thing that "
+          "hides whoever is behind it, and `dim` ground hides people. `{\"is\": \"bars\"}` is "
+          "where the scene's `bars` are, and `{\"is\": \"danger\"}` where a danger is whose "
+          "`position` is that letter. "
+          "`+` is a shut door, and a door the page says more about has a letter: `locked`, "
+          "`stuck` and `breaks` are its numbers, `barred`, `open` and `theirs` (the foes "
+          "have the key) are true. "
           "`floor` is what is underfoot, one word, or rows and a key of its own.",
           {"map": {"floor": "stone",
                    "rows": ["##########", "#p......M#", "#p..bb...#", "#p..bb.oo#",
                             "#p.......#", "##########"],
-                   "key": {"M": "the miller", "o": {"is": "solid", "what": "millstone"},
+                   "key": {"M": {"foe": "the miller", "on": ":"},
+                           "o": {"is": "solid", "what": "millstone"},
                            "b": {"is": "rough", "what": "debris", "cover": "both",
                                  "dim": True}}}}),
     Extra("combat", "Traps the page lists beside its creatures, by the page's name.",
@@ -177,7 +191,8 @@ EXTRAS = (
                         "position": "middle", "slow": "water", "when": ["end"], "drift": 3,
                         "toward": "east", "falls": "2d10"}]}),
     Extra("combat", "A gate keeps the foes, or the party, out until it breaks. It needs a "
-          "`gated` room.",
+          "`gated` room. Give all four numbers as printed, or none: then only an obstacle that "
+          "`opens` it does.",
           {"room": {"width": 14, "height": 10, "kind": "gated"},
            "bars": {"what": "the gate", "holds": "party", "hp": 40, "ac": 5,
                     "fortitude": 10, "reflex": 5, "says": "An iron gate shuts the way.",
@@ -267,6 +282,9 @@ EXTRAS = (
                        "says": "Nobody comes after you. Somebody laughs."}}),
     Extra("combat", "Nobody can leave this fight, and why. It is read to the players.",
           {"leaving": {"shut": "The door has fallen shut behind you."}}),
+    Extra("combat", "The page says where heroes are taken who all fall here. `nights` long "
+          "rests are gone by then, and without it 1d6. Without `beaten` the story ends.",
+          {"beaten": {"to": "guard-room", "nights": 1, "says": "You wake on cold stone."}}),
     Extra("combat", "The page's own ending, if nobody lives through this.",
           {"if_wiped": "By spring the village has a new lord."}),
     Extra("foe", "It runs or gives up. The first of `when` that is so: `bloodied`, `hp`, "
@@ -286,8 +304,12 @@ EXTRAS = (
           "last round. `worth` false pays no XP.",
           {"at": 2, "every": 1, "until": 5, "worth": False, "says": "More climb the wall."}),
     Extra("foe", "Something other than a round brings it: `hit_by` (a ref), `fallen`, "
-          "`bloodied_heroes`, or `roll` (a d20, this or higher).",
+          "`bloodied_heroes`, `roll` (a d20, this or higher), or `acted`: these others have "
+          "all had a turn, and it goes right after them from then on.",
           {"when": {"bloodied_heroes": 2}}),
+    Extra("foe", "On a drawn map: it comes in once a hero has come onto a square of this "
+          "letter. Any ground will do. For plain floor, give it a letter that `is` open.",
+          {"when": {"reached": "c"}, "spot": "c"}),
     Extra("foe", "It only comes if somebody else is up to let it in.",
           {"at": 3, "needs": {"the miller": 1}}),
     Extra("foe", "The page's own hit points. `hurt` is what it has left as it comes in, and "
@@ -298,6 +320,13 @@ EXTRAS = (
           {"stands": {"beside": "the miller"}}),
     Extra("foe", "It does nothing until some others here have acted, and then always goes right "
           "after them.", {"goes_after": "the miller"}),
+    Extra("foe", "It starts on the back of one of these, who are larger and here from the "
+          "start.", {"rides": "the miller"}),
+    Extra("foe", "On a map, one in another room comes when it sees the party or hears the "
+          "fight. `sees`: only if it sees them. `start`: it is in the fight at once.",
+          {"joins": "sees"}),
+    Extra("foe", "On a map, the letter it starts at, or comes in at. For two lines of one "
+          "name that come from two sides.", {"spot": "c"}),
     Extra("foe", "A power the page adds to it, by ref.", {"powers": ["m1a2"]}),
     Extra("foe", "The level the page prints for it.", {"level": 4}),
     Extra("ally", "No more of them than there are heroes, and only those who lived through "
@@ -345,6 +374,7 @@ OWN = {
     "pages": "written as `_pages`", "tries": "read off `primary` and `secondary`",
     "more": "a buyer who was found by asking around",
     "does": "written straight into `throws`",
+    "to_tell": "cut out of `sets`",
 }
 
 

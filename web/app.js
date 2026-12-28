@@ -41,6 +41,8 @@ import {
   withNames,
 } from "./board.js";
 import { clear, div, refusal } from "./dom.js";
+import { onFeedback } from "./feedback.js";
+import { drawHands } from "./hands.js";
 import { kept, onRestart, putBack } from "./restart.js";
 import { createStage } from "./stage.js";
 
@@ -502,6 +504,18 @@ function renderFreeform(s) {
       if (priced(s, i)) b.appendChild(div("option-cost", priced(s, i)));
       el.actions.appendChild(b);
     }
+  } else {
+    for (const { label, squares, onPick } of otherWays(s)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "option other-way";
+      b.textContent = label;
+      b.disabled = settling();
+      b.addEventListener("mouseenter", () => highlightSquares(squares));
+      b.addEventListener("mouseleave", relight);
+      b.addEventListener("click", onPick);
+      el.actions.appendChild(b);
+    }
   }
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   if (ending) el.actions.appendChild(optionButton(s, ending));
@@ -578,7 +592,7 @@ function freeformPower(s, p) {
   b.type = "button";
   b.disabled = p.affordable === false || settling();
   if (p.affordable === false) b.classList.add("unaffordable");
-  if (i === aiming) b.classList.add("aiming");
+  if (i === aiming || i === aiming?.power) b.classList.add("aiming");
 
   const line = div("option-line");
   line.appendChild(div("option-label", p.name));
@@ -1005,6 +1019,7 @@ function priced(s, i) {
 /** What to ask when a click could mean several things. */
 function askWhich(s) {
   if (offered.every((i) => priced(s, i) && s.options[i].label === s.options[offered[0]].label)) return "Which action pays for it?";
+  if (offered.length === 1) return "Are you sure?";
   const arms = new Set(offered.map((i) => s.options[i].weapon));
   return arms.size > 1 ? "Which weapon?" : "Which way?";
 }
@@ -1033,8 +1048,9 @@ function lightOptions(indices) {
 
 /** What is picked, and what to click for it. The names of the lit are the server's options. */
 function aimWords(s, entries) {
-  const name = entries.find(isPicked)?.name;
-  if (!name) return "";
+  const picked = entries.find(isPicked)?.name;
+  if (!picked) return "";
+  const name = aiming.doing ? `${picked}, ${aiming.doing}` : picked;
   let who = [];
   if (typeof aiming === "number") {
     const power = s.roster[aiming];
@@ -1049,14 +1065,44 @@ function aimWords(s, entries) {
   if (!lit.length) return `${name}: click a lit square.`;
   if (lit.length === 1 && lit[0] === me) return `${name}: click yourself to use it.`;
   const foes = lit.filter((a) => a.side !== me.side).length;
-  if (foes === lit.length) return `${name}: click a lit enemy.`;
+  const cost = warned(who.map((i) => s.options[i])).slice(2);
+  if (foes === lit.length) return `${name}: click a lit enemy.${cost && ` It ${cost}.`}`;
   if (foes) return `${name}: click anybody lit.`;
   return `${name}: click a lit ally${ids.has(me.id) ? ", or yourself" : ""}.`;
 }
 
+/**
+ * The other way to use what is picked: throwing what would stab. One answer for each, with
+ * what it costs. A click on somebody in reach is always the stab. #2338.
+ */
+function otherWays(s) {
+  const from = aiming?.power ?? aiming;
+  const power = typeof from === "number" ? s.roster[from] : null;
+  if (!power?.two_ways) return [];
+  const usable = power.option_indices.map((i) => s.options[i]).filter((o) => o.affordable !== false);
+  if (typeof aiming === "number" && !usable.some((o) => o.way === "melee")) return [];
+  const byWay = new Map();
+  for (const o of usable) if ((o.way === "melee") === (typeof aiming === "object")) byWay.set(o.doing, [...(byWay.get(o.doing) || []), o]);
+  return [...byWay].map(([doing, options]) => ({
+    label: `${doing[0].toUpperCase()}${doing.slice(1)} instead${warned(options)}`,
+    squares: options.flatMap(affectedSquares),
+    onPick() {
+      aiming = options[0].way === "melee" ? from : { options: options.map((o) => o.index), power: from, doing };
+      render();
+      relight();
+    },
+  }));
+}
+
+/** What all of these cost beyond the action, to go on the end of a button. */
+function warned(options) {
+  const notes = options.length ? (options[0].notes || []).filter((n) => options.every((o) => (o.notes || []).includes(n))) : [];
+  return notes.length ? `: ${notes.join(", ")}` : "";
+}
+
 function isPicked({ pick: p }) {
   if (p.mode) return aiming === p.mode;
-  if (p.power !== undefined) return aiming === p.power;
+  if (p.power !== undefined) return aiming === p.power || aiming?.power === p.power;
   return Boolean(aiming && aiming.options && p.options.length && aiming.options[0] === p.options[0]);
 }
 
@@ -1093,12 +1139,18 @@ function press(entry, byKey) {
   relight();
 }
 
+const ONE_ACTION = [
+  "Surprise round: one action.", "Surprise round: your one action is used.",
+];
+
 /** Why there is nothing to do but end the turn. A bar of grey icons alone looks broken. */
 function whyStopped(s) {
   const me = (s.actors || []).find((a) => a.id === s.current);
   const why = me && ["surprised", "stunned", "unconscious", "dying", "dominated"]
     .find((c) => (me.conditions || []).includes(c));
-  return why ? `${me.label} is ${why} and can do nothing this turn. End the turn to go on.` : "";
+  if (why) return `${me.label} is ${why} and can do nothing this turn. End the turn to go on.`;
+  return me && s.economy?.surprise
+    ? `${me.label} has used the one action of a surprise round. End the turn to go on.` : "";
 }
 
 function renderBar(s) {
@@ -1113,9 +1165,9 @@ function renderBar(s) {
   if (s.pending) {
     const answers = s.pending.answers || [];
     // A question about the map is answered on the map.
-    const onMap = answers.length > MANY_ANSWERS && answers.every((a) => (a.squares || []).length === 1);
+    const onMap = answers.length > MANY_ANSWERS && answers.every((a) => !a.actor && (a.squares || []).length === 1);
     choices = {
-      prompt: withNames(s.pending.prompt).replace(/([^.?!])$/, onMap ? "$1." : "$1") + (onMap ? " Click a lit square." : ""),
+      prompt: withNames(s.pending.prompt).replace(/([^.?!])$/, onMap ? "$1." : "$1") + (onMap ? " Click a lit square." : answers.some((a) => a.actor) ? " Pick here or on the map." : ""),
       answers: (onMap ? [] : answers).map((a) => ({
         label: withNames(a.label), squares: litBy(a), onPick: () => answer(s.pending.chooser, a.index),
       })),
@@ -1125,7 +1177,7 @@ function renderBar(s) {
     choices = {
       prompt: askWhich(s),
       answers: offered.map((i) => ({
-        label: s.options[i].label + (priced(s, i) && `, ${priced(s, i)}`) + odds(s.options[i]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
+        label: s.options[i].label + (priced(s, i) && `, ${priced(s, i)}`) + odds(s.options[i]) + warned([s.options[i]]), squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
       })),
     };
   }
@@ -1136,6 +1188,10 @@ function renderBar(s) {
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   const stopped = mine && !choices && ending && s.options.length === 1 && whyStopped(s);
   if (stopped) choices = { prompt: stopped, answers: [] };
+  const others = mine && !choices ? otherWays(s) : [];
+  // Free actions may be left once the one action is used.
+  const surprise = mine && !choices && economy.surprise ? ONE_ACTION[Number((economy.spent || []).length > 2)] : "";
+  if (others.length || surprise) choices = { prompt: surprise, answers: others };
   drawBar(el.bar, {
     who: s.current,
     entries,
@@ -1438,10 +1494,20 @@ function maybeCommit() {
   // snapshot waits for the stream to reach the seq it was taken at.
   const behind = anim.stepMs() > 0 && animatedThrough < (pendingState.seq ?? 0);
   if (behind) {
-    if (catchUp === null) catchUp = setTimeout(force, CATCH_UP_MS);
+    if (catchUp === null) waitFor(lastSeq);
     return;
   }
   force();
+}
+
+/** Give the events that long again, for as long as more of them come. The first of a stream
+ *  may take longer: the server has the whole fight to tell. */
+function waitFor(had, more = 6) {
+  catchUp = setTimeout(() => {
+    if (lastSeq > had) waitFor(lastSeq);
+    else if (lastSeq < 0 && more) waitFor(had, more - 1);
+    else force();
+  }, CATCH_UP_MS);
 }
 
 function force() {
@@ -1473,6 +1539,8 @@ function takeBoard() {
   if (!same) aiming = null;
   state = pendingState;
   pendingState = null;
+  // What this board already shows is not acted out on top of it, however late it is told.
+  animatedThrough = Math.max(animatedThrough, state.seq ?? 0);
   render();
 }
 
@@ -1830,38 +1898,58 @@ async function readGroups() {
   syncConfig();
 }
 
-/** Open one encounter — a standalone fight, or one leg of a day. */
-async function openEncounter(encounterId) {
-  say("Loading the encounter…");
-  const mine = ++starts;
-  try {
-    const fresh = await getJSON(`/api/encounter/${encounterId}`);
-    if (mine !== starts) return;
-    state = fresh;
-  } catch (e) {
-    if (mine !== starts) return;
-    say(`Could not read the encounter: ${e.message}`, "bad");
-    return;
-  }
+/**
+ * Show a fight whose board stands at `now`. The server has already played the turns before
+ * the player's, so a new fight is shown as it began, the log acts those turns out, and `now`
+ * takes the board when they are done. One that was opened before is shown as it stands, and
+ * so is any fight when nothing is acted out. #2384.
+ */
+async function show(now, mine) {
+  const first = anim.stepMs() > 0 ? await postJSON(`/api/encounter/${now.id}/open`) : now;
+  if (mine !== starts) return;
+  state = first.seq < now.seq ? first : now;
   lastSeq = -1;
   lastNarration = lastTold = -1;
   shownRound = null;
   held = [];
-  // Everything already in the log happened before the player was looking.
+  pendingState = null;
+  // Everything up to this board happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one
   // step at a time, before it will accept a click.
   animatedThrough = state.seq ?? -1;
   clear(el.log);
   render();
   say("");
+  if (state !== now) {
+    // A table that came in the middle of a turn would drop the rest of it.
+    await stageReady;
+    if (mine !== starts) return;
+  }
   connect();
+  if (state === now) return;
+  skipButton.hidden = false;
+  commit(now);
+}
+
+/** Open one encounter — a standalone fight, or one leg of a day. */
+async function openEncounter(encounterId) {
+  say("Loading the encounter…");
+  const mine = ++starts;
+  try {
+    const now = await getJSON(`/api/encounter/${encounterId}`);
+    if (mine !== starts) return;
+    await show(now, mine);
+  } catch (e) {
+    if (mine !== starts) return;
+    say(`Could not read the encounter: ${e.message}`, "bad");
+  }
 }
 
 /** A fight that belongs to a story: which one, and the way back to it. #2161. */
 const asked = new URLSearchParams(location.search);
 const tale = asked.get("fight") && asked.get("story")
   ? { fight: asked.get("fight"), story: asked.get("story") } : null;
-const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-auto", "story-back"]
+const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-who", "story-hands", "story-auto", "story-back"]
   .map((id) => [id.slice(6), document.getElementById(id)]));
 
 const toStory = () => { location.href = `./story.html?story=${tale.story}`; };
@@ -1880,6 +1968,9 @@ function renderStoryBar(s) {
   storyBar.run.title = run?.why_not || "";
   if (storyBar.run.hidden || run.why_not) runWays = false;
   drawRunWays(run);
+  storyBar.who.hidden = over || !s.hands;
+  storyBar.hands.hidden = storyBar.who.hidden || storyBar.who.getAttribute("aria-expanded") !== "true";
+  if (s.hands) drawHands(storyBar.hands, s.hands.who, s.hands.each, changeHands);
   storyBar.back.textContent = over ? "Go on with the story" : "Back to the story";
 }
 
@@ -1913,14 +2004,30 @@ function drawRunWays(run) {
   box.append(stay);
 }
 
-async function runAway(how) {
-  if (busy) return;
+storyBar.who.addEventListener("click", () => {
+  const open = storyBar.who.getAttribute("aria-expanded") !== "true";
+  storyBar.who.setAttribute("aria-expanded", String(open));
+  storyBar.hands.hidden = !open;
+});
+
+const changeHands = ({ who, one, plays }) => {
+  delete storyBar.hands.dataset.now; // refused or not, it shows what is so
+  return tellFight("hands", one ? { actor_id: one.id, plays } : { who });
+};
+
+const runAway = (how) => {
   runWays = false;
+  return tellFight("run", { how });
+};
+
+/** Tell a story's fight something that is no move on the board. */
+async function tellFight(what, body) {
+  if (busy) return;
   busy = true;
   render();
   say("");
   try {
-    commit(await postJSON(`/api/encounter/${state.id}/run`, { how }));
+    commit(await postJSON(`/api/encounter/${state.id}/${what}`, body));
   } catch (e) {
     say(e.message, "bad");
   } finally {
@@ -1989,24 +2096,11 @@ async function start(again = null) {
   try {
     const fresh = await postJSON("/api/encounter", { ...encounterBody(), ...again });
     if (mine !== starts) return;
-    state = fresh;
+    await show(fresh, mine);
   } catch (e) {
     if (mine !== starts) return;
     say(`Could not start an encounter: ${e.message}`, "bad");
-    return;
   }
-  lastSeq = -1;
-  lastNarration = lastTold = -1;
-  shownRound = null;
-  held = [];
-  // Everything already in the log happened before the player was looking.
-  // Without this the page opens by replaying the whole fight so far, one
-  // step at a time, before it will accept a click.
-  animatedThrough = state.seq ?? -1;
-  clear(el.log);
-  render();
-  say("");
-  connect();
 }
 
 // ----------------------------------------------------------------- settings
@@ -2105,10 +2199,11 @@ function pick([x, y]) {
   // four of them and working out which four is a rule — so this is a lookup
   // and not a reading of the board.
   if (state.pending) {
-    const found = (state.pending.answers || []).find((a) =>
+    const found = (state.pending.answers || []).filter((a) =>
       (a.squares || []).some((s) => s[0] === x && s[1] === y),
     );
-    if (found) answer(state.pending.chooser, found.index);
+    if (found.length > 1) say("More than one is on that square. Pick by name.", "warn");
+    else if (found.length) answer(state.pending.chooser, found[0].index);
     else say("Nothing to choose on that square.", "warn");
     return;
   }
@@ -2152,8 +2247,15 @@ function pick([x, y]) {
   } else if (power && here(power.squares)) {
     // One click can fit several ways of using it: with more power points, or on a pair.
     const fits = distinct(power.option_indices.filter((i) => reaches(state.options[i], square)));
-    if (fits.length > 1) settle(fits);
-    else aimAt(square, aiming);
+    // Up close if that will do. From afar has to be asked for, where it costs something.
+    const close = fits.filter((i) => state.options[i].way === "melee");
+    const ways = close.length ? close : fits;
+    if (ways.length > 1) settle(ways);
+    else if (ways.length && power.two_ways && warned([state.options[ways[0]]])) {
+      offered = ways;
+      render();
+      relight();
+    } else aimAt(square, aiming);
   }
   else say("That power cannot be aimed there.", "warn");
 }
@@ -2187,7 +2289,7 @@ el.board.addEventListener("mouseleave", () => point(null));
 //: One at a time, so the last look picked is the one kept.
 let sending = Promise.resolve();
 
-createStage({
+const stageReady = createStage({
   onLook(actor) {
     if (!actor.looks) return; // not a saved hero: this browser keeps it
     const [url, body] = [`/api/encounter/${state.id}/looks`, { actor_id: actor.id, looks: actor.looks }];
@@ -2224,6 +2326,19 @@ cfg.form.addEventListener("submit", (ev) => {
   start();
 });
 
+onFeedback(() => ({
+  fight: state?.id,
+  story: tale?.story,
+  day: day?.id,
+  seed: state?.seed,
+  seq: state?.seq,
+  round: state?.round,
+  turn: state?.actors?.find((a) => a.id === state.current)?.label,
+  picked: typeof aiming === "number" ? state?.roster?.[aiming]?.name : aiming,
+  offered: offered?.map((i) => state.options[i]?.label),
+  asked: state?.pending && { prompt: state.pending.prompt, answers: state.pending.answers?.map((a) => a.label) },
+  table: el.table?.dataset && { ...el.table.dataset },
+}));
 onRestart({
   loses: () => {
     if (day && !day.finished) return "You are in a day of fights. It would start over from the first one.";

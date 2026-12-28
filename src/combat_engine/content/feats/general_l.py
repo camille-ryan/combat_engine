@@ -1875,7 +1875,7 @@ def f2841(c: Cast) -> None:
         if ev.actor == me and getattr(ev, "kind_", "") == "shift":
             with c.credit("f651"):
                 c.bonus(
-                    "damage", 2, on=me, until=When.EOT, dtype=DamageType.FIRE
+                    "damage", 2, on=me, until=When.EOYT, dtype=DamageType.FIRE
                 )
 
     c.watch(Moved, shifted, on=me, until=When.ENCOUNTER)

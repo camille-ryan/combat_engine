@@ -16,13 +16,14 @@ consumer defines the contract.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -30,10 +31,10 @@ from combat_engine.engine.events import RoundStart
 from combat_engine.story import Party, llm, tavern
 from combat_engine.story import beat as beat_mod
 from combat_engine.story.module import ModuleError
-from combat_engine.story.save import SaveError
+from combat_engine.story.save import Campaign, Persona, SaveError
 
 from . import day as day_mode
-from . import dto, render, replay, restart
+from . import dto, feedback, render, replay, restart, whose
 from . import hero as hero_mode
 from . import looks as looks_mode
 from . import story as story_mode
@@ -46,6 +47,7 @@ WEB = Path(__file__).resolve().parents[3] / "web"
 
 app = FastAPI(title="combat-engine")
 app.include_router(restart.router)
+app.include_router(feedback.router)
 
 
 class NewRecording(BaseModel):
@@ -126,6 +128,13 @@ def _session(encounter_id: str) -> Session:
     return found
 
 
+def _moving(encounter_id: str) -> Session:
+    """The fight the player is about to do something in. Its beginning is over. #2384."""
+    session = _session(encounter_id)
+    session.opening = None
+    return session
+
+
 @app.get("/api/health")
 async def health() -> dict[str, bool | str]:
     return {"ok": True, "names": names_enabled()}
@@ -147,6 +156,14 @@ def _group(name: str) -> tuple[Party, list[str], int]:
     party.rest(extended=True)
     names = [p.name for p in save.load_personas(name)]
     return party, names, round(sum(s.level for s in party.sheets) / len(party.sheets))
+
+
+def _people(group: str, party: Party) -> list[Persona]:
+    """Who each hero of a saved group is. An older file may leave some out."""
+    from combat_engine.story import save
+
+    known = Campaign(module="", party=party, personas=save.load_personas(group))
+    return [known.persona(at) for at in range(len(party.sheets))]
 
 
 def _classes(names: list[str] | None) -> list[str] | None:
@@ -188,6 +205,16 @@ def read_encounter(encounter_id: str) -> dto.EncounterStateDTO:
     return render.state(session)
 
 
+@app.post("/api/encounter/{encounter_id}/open")
+def open_encounter(encounter_id: str) -> dto.EncounterStateDTO:
+    """The board to show first: as the fight began, the first time it is asked for, and
+    after that as it stands. #2384."""
+    session = _session(encounter_id)
+    session.settled()
+    opening, session.opening = session.opening, None
+    return opening or render.state(session)
+
+
 # Declared `def`, not `async def`, and deliberately. Everything below this
 # line runs a slice of the fight, which is ordinary blocking Python --
 # `async def` would run it *on* the event loop, and while it ran the event
@@ -196,7 +223,7 @@ def read_encounter(encounter_id: str) -> dto.EncounterStateDTO:
 # FastAPI gives a plain `def` a worker thread, which is what this wants.
 @app.post("/api/encounter/{encounter_id}/act")
 def act(encounter_id: str, body: ActRequest) -> dto.EncounterStateDTO:
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     if not session.awaiting:
         raise HTTPException(409, "not waiting for a decision")
     try:
@@ -227,7 +254,7 @@ def dress(encounter_id: str, body: NewLooks) -> dict[str, bool]:
 @app.post("/api/encounter/{encounter_id}/decide")
 def decide(encounter_id: str, body: DecideRequest) -> dto.EncounterStateDTO:
     """Answer a question a power asked while it was resolving."""
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     if session.gate.question is None:
         raise HTTPException(409, "nothing to decide")
     session.answer(body.answer_index)
@@ -244,7 +271,7 @@ def aim(encounter_id: str, body: AimRequest) -> dto.EncounterStateDTO:
     one of those options and takes it, rather than being a preview: the two
     modes differ in what a player is shown, never in what the engine accepts.
     """
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     if not session.awaiting:
         raise HTTPException(409, "not waiting for a decision")
     square = tuple(body.square)
@@ -260,8 +287,33 @@ def aim(encounter_id: str, body: AimRequest) -> dto.EncounterStateDTO:
 
 @app.post("/api/encounter/{encounter_id}/end")
 def end_turn(encounter_id: str) -> dto.EncounterStateDTO:
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     session.end_turn()
+    return render.state(session)
+
+
+class Hands(BaseModel):
+    """The same from inside a fight: `who` for everybody, or one of them by `actor_id`."""
+
+    who: whose.Who | None = None
+    actor_id: str = ""
+    plays: bool = False
+
+
+@app.post("/api/encounter/{encounter_id}/hands")
+def hands(encounter_id: str, body: Hands) -> dto.EncounterStateDTO:
+    """Take a hero over, or hand one to the computer, in the middle of a fight. #2399."""
+    session = _moving(encounter_id)
+    if not isinstance(session, StoryFight) or session.seat is None or session.over:
+        raise HTTPException(409, "Only in a story's fight, and while it lasts.")
+    try:
+        if body.who is not None:
+            whose.choose(session.seat.story, body.who)
+        else:
+            eid = session.wire.eid(body.actor_id)
+            session.seat.take(-1 if eid is None else eid, body.plays)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return render.state(session)
 
 
@@ -274,7 +326,7 @@ class Running(BaseModel):
 @app.post("/api/encounter/{encounter_id}/run")
 def run_away(encounter_id: str, body: Running) -> dto.EncounterStateDTO:
     """The party runs from a story's fight. #2245."""
-    session = _session(encounter_id)
+    session = _moving(encounter_id)
     if not isinstance(session, StoryFight):
         raise HTTPException(409, "Only a story's fight can be run from.")
     try:
@@ -486,7 +538,17 @@ def saved_parties() -> dto.SavedPartiesDTO:
     """
     from combat_engine.story import save
 
-    return dto.SavedPartiesDTO(names=save.party_names())
+    names, groups = save.party_names(), []
+    for name in names:
+        # One that can't be read, or has nobody in it, is no group to play with.
+        with contextlib.suppress(HTTPException, ValueError, KeyError, TypeError):
+            party, _, _ = _group(name)
+            groups.append(dto.SavedGroupDTO(name=name, heroes=[
+                dto.SavedHeroDTO(name=who.name, what=story_mode.what(sheet), level=sheet.level,
+                                 mini=hero_mode.face(sheet), looks=sheet.looks)
+                for sheet, who in zip(party.sheets, _people(name, party), strict=True)]))
+    return dto.SavedPartiesDTO(names=names, groups=groups,
+                               inns=[dto.InnDTO(**inn) for inn in story_mode.inns()])
 
 
 @app.get("/api/party/{name}/swaps")
@@ -832,8 +894,9 @@ class NewStory(BaseModel):
     #: yet, filled up at the inn. #1768.
     heroes: Literal["ready", "own"] = "ready"
     group: str = ""
-    #: The player plays their own heroes in a fight, on the board. #2161.
-    fights: bool = False
+    #: Whom the player plays in a fight, on the board. A page from before the choice
+    #: sends yes or no. #2161, #2399.
+    fights: whose.Who | bool = ""
     #: When the player's last hero dies: the story ends, or they go on as a companion. #2198.
     on_death: Literal["end", "companion"] = "end"
 
@@ -904,8 +967,30 @@ class Said(BaseModel):
 
     speech: str = ""
     doing: str = ""
+    #: The same as the player typed it, to be read here: `how` is `say` or `do` where they
+    #: said which, and empty where they left it to us. #2352.
+    line: str = Field("", max_length=4000)
+    how: Literal["", "say", "do"] = ""
+    #: The player tries it themselves, whoever the line asks. #2381.
+    mine: bool = False
     #: Which of the choices offered, where the question had some.
     pick: int | None = None
+
+
+class Typed(BaseModel):
+    line: str = Field("", max_length=4000)
+    how: Literal["", "say", "do"] = ""
+    #: The story it is typed in, for who would try it.
+    story: str = ""
+
+
+@app.post("/api/heard")
+def heard_line(body: Typed) -> dict[str, str | list[str]]:
+    """How a typed line would be taken, and which companions it asks to try something, for
+    the page to show before it is sent. #2352, #2381."""
+    speech, doing = story_mode.heard_as(body.line, body.how)
+    asked = story_mode.who_tries(_story(body.story), body.line) if body.story else []
+    return {"speech": speech, "doing": doing, "who": asked}
 
 
 def _story(story_id: str) -> story_mode.Story:
@@ -942,7 +1027,8 @@ def create_story(body: NewStory | None = None) -> dict:
     try:
         made = story_mode.start(ask.module, seed=ask.seed, god=ask.god,
                                 heroes=ask.heroes, group=ask.group,
-                                scripted=ask.scripted, fights=ask.fights,
+                                scripted=ask.scripted,
+                                fights=ask.fights,
                                 on_death=ask.on_death)
     except (OSError, ModuleError, SaveError) as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -952,6 +1038,35 @@ def create_story(body: NewStory | None = None) -> dict:
 @app.get("/api/story/{story_id}")
 def read_story(story_id: str) -> dict:
     return story_mode.state(_story(story_id))
+
+
+@app.post("/api/story/{story_id}/wake", status_code=204)
+def wake_story(story_id: str) -> None:
+    """The page is open, or somebody is typing: have the storyteller ready. #2369."""
+    made = _story(story_id)
+    story_mode.wake(made, _director(made).roles)
+
+
+class Whose(BaseModel):
+    """Who plays in the fights: everybody at once by `who`, or one hero by `slot`."""
+
+    who: whose.Who | None = None
+    slot: int = -1
+    plays: bool = False
+
+
+@app.post("/api/story/{story_id}/hands")
+def hands_story(story_id: str, body: Whose) -> dict:
+    """Change who plays whom in the fights, at any time. #2399."""
+    made = _story(story_id)
+    try:
+        if body.who is not None:
+            whose.choose(made, body.who)
+        else:
+            whose.hand(made, body.slot, body.plays)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
 
 
 @app.post("/api/story/{story_id}/advance")
@@ -1154,12 +1269,30 @@ def say_story(story_id: str, body: Said) -> dict:
     asked = made.gate.question
     if asked is None or asked.kind == "hero":
         raise HTTPException(409, "nothing is waiting for a line")
-    picks = asked.kind in ("choose", "try", "fight", "door", "heir", "raise")
+    picks = asked.kind in ("choose", "try", "fight", "door", "heir", "raise", "near")
     ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
     if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")
-    story_mode.say(made, body.speech, body.doing, body.pick)
+    speech, doing = body.speech, body.doing
+    if body.line.strip():
+        # Only a scene has things to do in it. A riddle and the inn want the words.
+        speech, doing = (story_mode.heard_as(body.line, body.how) if asked.kind == "say"
+                         else (body.line.strip(), ""))
+    story_mode.say(made, speech, doing, body.pick, mine=body.mine)
     return story_mode.state(made)
+
+
+@app.get("/api/story/{story_id}/map")
+def story_map(story_id: str) -> FileResponse:
+    """The picture of the map the party holds: only the one the story names just now. It is
+    a printed page, so it is not served where printed names are off. #1795."""
+    made = _story(story_id)
+    name = ((story_mode.state(made).get("map") or {}).get("picture") or "")
+    file = Path(made.path).parent / name
+    if (not names_enabled() or Path(name).name != name or not file.is_file()
+            or file.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp")):
+        raise HTTPException(404, "the party has no such map")
+    return FileResponse(file, headers={"cache-control": "no-store"})
 
 
 class HeroDraft(BaseModel):
@@ -1178,15 +1311,33 @@ class HeroDraft(BaseModel):
 class NewHero(HeroDraft):
     name: str = ""
     looks: dict[str, str | int | bool] = Field(default_factory=dict)
+    #: Instead of a new hero, this one of the saved `group`. Only at an inn. #2427.
+    slot: int | None = Field(None, ge=0)
 
 
 def _awaited(story_id: str) -> tuple[story_mode.Story, int]:
     """The story waiting for a hero, and the level it wants."""
     made = _story(story_id)
-    level = story_mode.hero_wanted(made)
+    level = story_mode.inn_level(made)
     if not level:
         raise HTTPException(409, "that story is not waiting for a hero")
     return made, level
+
+
+def _brought(body: NewHero, made: story_mode.Story, level: int) -> tavern.Comer:
+    """A hero of a saved group, as they were when they were last kept. The file stays."""
+    party, _, _ = _group(body.group)
+    if body.slot is None or body.slot >= len(party.sheets):
+        raise HTTPException(404, f"{body.group} has no such hero")
+    sheet = party.sheets[body.slot]
+    who = _people(body.group, party)[body.slot]
+    if sheet.level != level:
+        raise HTTPException(409, f"{who.name} is level {sheet.level}. This party is level {level}.")
+    there = made.campaign
+    if taken := tavern.clash(who.name, {
+            there.persona(i).name for i in range(len(there.party.sheets))}):
+        raise HTTPException(409, f"{taken} is in this party already.")
+    return tavern.Comer(sheet, who)
 
 
 @app.post("/api/story/{story_id}/hero")
@@ -1203,10 +1354,17 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
         return story_mode.state(made)
     made, level = _awaited(story_id)
     came = None
-    if body is not None:
-        came = tavern.Comer(*hero_mode.made(
-            level, body.seed, made.campaign.party, body.answers, body.name, body.looks))
-    made.gate.answer_free(came)
+    if body is not None and body.slot is not None:
+        came = _brought(body, made, level)
+    elif body is not None:
+        campaign = made.campaign
+        names = [campaign.persona(i).name for i in range(len(campaign.party.sheets))]
+        try:
+            came = tavern.Comer(*hero_mode.made(
+                level, body.seed, campaign.party, body.answers, body.name, body.looks, names))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    story_mode.come_in(made, came)
     return story_mode.state(made)
 
 
@@ -1218,7 +1376,9 @@ def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
             campaign = _story(body.story).campaign
             return hero_mode.level_draft(
                 campaign.party.sheets[slot].before, campaign.persona(slot).name,
-                campaign.seed, body.answers)
+                campaign.seed, body.answers, campaign.party,
+                tuple(campaign.persona(i).name for i in range(len(campaign.party.sheets))),
+                slot)
         made, level = _awaited(body.story)
         return hero_mode.draft(level, body.seed, "", body.answers, made.campaign.party,
                                tuple(p.name for p in made.campaign.personas))
@@ -1229,8 +1389,11 @@ def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
 def save_hero(body: NewHero) -> dict[str, object]:
     if not body.group.strip():
         raise HTTPException(400, "say which group to save the hero in")
-    return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name,
-                          body.looks)
+    try:
+        return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name,
+                              body.looks)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 class Pages(StaticFiles):

@@ -128,6 +128,11 @@ class Role:
     #: leaves the model its own habit. Qwen3 thinks unless told not to, and
     #: that spends `max_tokens` before the answer starts.
     think: bool | None = None
+    #: How hard a hosted model thinks. It always does, and it is paid for.
+    effort: str = "medium"
+    #: Text a hosted model gets ahead of everything else, the same each time, so
+    #: that most of its price is paid once: the pages of the adventure. #2397.
+    book: str = ""
 
     @property
     def local(self) -> bool:
@@ -191,9 +196,9 @@ def warm(role: Role) -> float:
     One token, so this measures the load and not the model.
     """
     started = time.monotonic()
-    chat(Role(model=role.model, base_url=role.base_url, max_tokens=1,
-              temperature=0.0), [{"role": "user", "content": "hi"}],
-         tag="warm")
+    # The role's own size with it: asked for another one, the host loads it again. #2379.
+    chat(replace(role, max_tokens=1, temperature=0.0),
+         [{"role": "user", "content": "hi"}], tag="warm")
     return time.monotonic() - started
 
 
@@ -357,32 +362,55 @@ def _ollama(role: Role, messages: list[dict], schema: dict | None,
     return text
 
 
+#: Room for a hosted model to think in, on top of the reply. Thinking counts
+#: against the cap there, so a cap of three sentences bought no answer at all. #2397.
+THINKING = 8000
+
+#: What each call to a hosted model used: `(model, tokens in, tokens out, tokens
+#: kept for the next call, tokens read back)`. A trial with a limit on its cost
+#: reads this. "In" leaves the last two out: each has its own price.
+USED: list[tuple[str, int, int, int, int]] = []
+
+
 def _anthropic(role: Role, messages: list[dict], schema: dict | None) -> str:
-    """The same turn against the API, for the role somebody upgrades."""
+    """The same turn against the API, for the role somebody upgrades. #2397."""
     try:
         import anthropic
     except ImportError:
         raise NoModel(
             "the anthropic backend needs its SDK: uv sync --extra dm"
         ) from None
-    system = [m["content"] for m in messages if m["role"] == "system"]
+    system = [{"type": "text", "text": m["content"]}
+              for m in messages if m["role"] == "system"]
+    if role.book:
+        system.insert(0, {"type": "text", "text": role.book,
+                          "cache_control": {"type": "ephemeral"}})
     rest = [m for m in messages if m["role"] != "system"]
-    output: dict[str, Any] = {}
+    output: dict[str, Any] = {"effort": role.effort}
     if schema is not None:
-        output["format"] = {"type": "json_schema", "schema": schema}
+        # Takes out what the service won't have, like `maxItems`, and shuts each object.
+        output["format"] = {"type": "json_schema",
+                            "schema": anthropic.transform_schema(schema)}
+    said: dict[str, Any] = {"output_config": output, "messages": rest}
+    if system:
+        said["system"] = system
     try:
         got = anthropic.Anthropic().messages.create(
             model=role.model,
-            max_tokens=role.max_tokens,
-            system="\n\n".join(system) or anthropic.NOT_GIVEN,
-            output_config=output or anthropic.NOT_GIVEN,
-            messages=rest,
+            max_tokens=role.max_tokens + THINKING,
+            **said,
         )
     except Exception as exc:  # several SDK error shapes
         raise NoModel(f"the API refused: {type(exc).__name__}: {exc}") from exc
+    USED.append((role.model, got.usage.input_tokens, got.usage.output_tokens,
+                 got.usage.cache_creation_input_tokens or 0,
+                 got.usage.cache_read_input_tokens or 0))
     if got.stop_reason == "refusal":
         raise NoModel("the model declined this one")
-    return next((b.text for b in got.content if b.type == "text"), "")
+    if got.stop_reason != "end_turn":
+        # Cut short, or it never fitted the form: what is there may be half an answer.
+        raise NoModel(f"the model stopped early: {got.stop_reason}")
+    return next((b.text for b in reversed(got.content) if b.type == "text"), "")
 
 
 #: The two phases a streamed reply arrives in, in order. ollama's own

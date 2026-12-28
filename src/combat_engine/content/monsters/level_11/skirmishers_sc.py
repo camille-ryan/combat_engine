@@ -1946,7 +1946,7 @@ def m4322a3(c: Cast) -> None:
         if distance_between(c.world, me, made) > 20:
             here = c.world.get(me, Position)
             if here is not None:
-                c.teleport(0, who=made, to=here.square)
+                c.teleport(0, who=made, to=here.square, share=True)
 
     c.watch(MoveEnd, leashed, until=When.ENCOUNTER, on=me, label=f"{c.ref} leash")
 

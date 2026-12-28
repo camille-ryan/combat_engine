@@ -10257,7 +10257,9 @@ class Cast:
         Without it the destination goes through the decider, which with no
         decider installed takes the lowest-sorted square -- fine for a player
         being asked, useless for a row whose printed line says exactly where
-        it arrives.
+        it arrives. **0 with `to` is "to that very square", however far**: the
+        row has asked about the distance already, or its line prints none. The
+        square still has to be free. #2479.
 
         `toward` names a creature to arrive near instead of the square to
         arrive in, for "it teleports 5 squares before each attack": a row that
@@ -10279,9 +10281,14 @@ class Cast:
         zone, and its own docstring counts 13 rows waiting on it. The
         predicate is theirs to write; this is the door. #685.
         """
+        from .grid import distance as _apart
+
         mover = self.me if who is None else who
         # See `c.shift`: the print before anything lengthens it, so the
         # arrival can say how much of the extra was actually used.
+        origin = squares(self.world, mover)
+        if to is not None and squares_ == 0:
+            squares_ = min((_apart(at, to) for at in origin), default=0)
         printed = squares_
         # **The reach is asked per candidate square, not once.** An
         # unconditional extension is added here as before; a
@@ -10294,7 +10301,6 @@ class Cast:
         flat = self._extra_every(mover, "teleport")
         squares_ += flat
         reach = printed + self._extra_every_most(mover, "teleport")
-        origin = squares(self.world, mover)
         # Filtered by the mover's whole footprint, not by the one square.
         # `movement.step` requires every square a Large creature covers to
         # be clear, so offering it a destination that only checks the
@@ -10313,8 +10319,6 @@ class Cast:
                 and (share or self.world.grid.occupant(s) in (None, mover))
                 for s in covered
             )
-
-        from .grid import distance as _apart
 
         def allowed(sq: Square) -> bool:
             """Is this square inside the reach THIS square is allowed?"""
@@ -20354,7 +20358,7 @@ class Cast:
         there is nowhere beside the mount to step into.
         """
         from .grid import neighbours
-        from .movement import step
+        from .movement import cuts_corner, step
         from .query import squares as occupies
 
         if from_ is not None:
@@ -20367,8 +20371,9 @@ class Cast:
         spots = sorted(
             sq for here in occupies(self.world, beast)
             for sq in neighbours(here)
-            if self.world.grid.inside(sq)
+            if self.world.grid.passable(sq)
             and self.world.grid.occupant(sq) is None
+            and not cuts_corner(self.world, self.me, occupies(self.world, self.me), {sq})
         )
         if not spots:
             return False
@@ -20569,7 +20574,7 @@ class Cast:
         was never the publishing, it was asking the question without
         reading the answer.
 
-        **`query._IN_FLIGHT` is what makes it askable, and it was already
+        **`world.weighing_advantage` is what makes it askable, and it was already
         there.** The marker's note said the question cannot be asked
         without reading the answer -- the gate consults the same
         `grants_ca_to` bucket `c.grants_advantage(when=)` writes. Measured,
@@ -28871,6 +28876,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         effect.latch = (
             until in (When.EONT, When.EOTNT, When.EOTAN)
             and self.world.turn == effect.clock
+            # As `Effects.apply`: that turn's end may have been gone through. #2333.
+            and effect.clock != self.world.effects._gone_by
         )
         # **Re-clocking TO `EOTAN` grants the extra end, and re-clocking
         # away from it takes it back.** Without the second half a hold

@@ -71,6 +71,7 @@ from combat_engine.chargen.picks import (
 )
 from combat_engine.engine.query import conjurable_weapons
 from combat_engine.engine.skills import SKILLS
+from combat_engine.engine.types import Ability
 
 from . import Sheet, xp
 
@@ -113,6 +114,10 @@ class Question:
     refused: tuple[str, ...] = ()
     #: And why not, said to whoever is picking.
     refused_why: str = ""
+    #: Feats that only the hero's god closes, and the gods who would open each. #2345.
+    godless: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Backgrounds this hero may not have, and what each is missing. #2421.
+    barred: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: Set by an answerer that means its answer, even where it is the default. A
     #: later draw may move a default and never one of these.
     meant: bool = False
@@ -127,6 +132,9 @@ class Question:
 #: A mage's lists of two for the book, of which one is ready.
 BOOKS = frozenset(f"cf:wizard-mage-f{n}" for n in (9, 10, *range(13, 20)))
 
+
+#: The two ways to come by ability scores. #2347.
+DEALT, BOUGHT = "dealt", "bought"
 
 #: `(question) -> index into question.options`.
 Answerer = Callable[[Question], int]
@@ -317,26 +325,67 @@ def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
 
 
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
-                   show: int | None, chassis: str = "") -> str:
-    """Where a hero comes from, and which of its skills gets the +2. #1762."""
-    pool = dict(chargen._background_pool())
+                   show: int | None, chassis: str = "",
+                   who: chargen.Character | None = None) -> str:
+    """Where a hero comes from, and what it gives: +2 to one of its skills, or one of them
+    on the class's list. #1762, #2419.
+
+    `who` is the hero so far: what they may not have is told apart, never offered. #2421.
+    """
+    pool = chargen.background_picks()
     if not pool:
         return dealt
+    barred = {ref: lacks for ref in pool
+              if who is not None and (lacks := chargen.background_lacks(ref, who))}
+    pool = {ref: skills for ref, skills in pool.items() if ref not in barred}
     # First those with a skill the class trains in: the +2 adds to the training.
     mine = {s.lower() for s in chargen.skill_pool(cls, chassis)[0]}
     refs = sorted(pool, key=lambda r: (not mine & set(pool[r]), r))[:show]
     options = [Option(ref=r) for r in ([] if dealt in refs else [dealt]) + refs]
     ref = options[answer(Question(
         key="background", prompt="Where do you come from?", options=options,
-        default=_index_of(options, dealt)))].ref
-    if len(pool[ref]) > 1:
-        options = [Option(ref=s) for s in pool[ref]]
-        question = Question(key="knack", prompt="Which skill did it leave you good at?",
+        default=_index_of(options, dealt), barred=barred))].ref
+    options = [Option(ref=s) for s in pool[ref]] + [
+        Option(ref=f"learn:{s}") for s in chargen.background_learnable(ref, cls, chassis)]
+    if len(options) > 1:
+        question = Question(key="knack", prompt="What did it leave you with?",
                             options=options, default=0)
         took = options[answer(question)].ref
         if question.meant:
             records.add(f"background:{ref}:{took}")
     return ref
+
+
+def buy_scores(answer: Answerer, dealt: dict[Ability, int]) -> dict[str, int]:
+    """Six scores bought with points, before the ancestry's +2s. #2347."""
+    chose: dict[str, int] = {}
+    for ability in Ability:
+        offer = [v for v in sorted(chargen.SCORE_COST, reverse=True)
+                 if chargen.can_buy([*chose.values(), v])]
+        # As near the dealt score as there are points for.
+        near = min(range(len(offer)), key=lambda i: abs(offer[i] - dealt[ability]))
+        options = [Option(ref=str(v)) for v in offer]
+        chose[ability.value] = offer[answer(Question(
+            key="buy", kind=ability.value, prompt=f"What is your {ability.value}?",
+            options=options, default=near))]
+    return chose
+
+
+def ask_god(answer: Answerer, cls: str, chassis: str, dealt: str) -> str:
+    """Which god a hero follows, or none. #2345.
+
+    A divine hero's page always names one, but for the cavalier's: "others follow no
+    specific religion".
+    """
+    gods = sorted(chargen._all_deities())
+    if not gods:
+        return dealt
+    must = chargen.power_source(cls) == "divine" and chassis != "cavalier"
+    options = [Option(ref=r) for r in ([] if must else [NONE]) + gods]
+    ref = options[answer(Question(
+        key="god", prompt="Which god do you follow?", options=options,
+        default=_index_of(options, dealt)))].ref
+    return "" if ref == NONE else ref
 
 
 def ask_first_card(answer: Answerer, theme: str, hand: list[str]) -> list[str]:
@@ -479,16 +528,17 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
 
 
 def ask_skills(answer: Answerer, cls: str, race: str, chassis: str,
-               dealt: Iterable[str]) -> frozenset[str]:
-    """The skills a hero is trained in before any feat: given, and picked."""
-    pool, picks = chargen.skill_pool(cls, chassis)
+               dealt: Iterable[str], learned: tuple[str, ...] = ()) -> frozenset[str]:
+    """The skills a hero is trained in before any feat: given, and picked. `learned` is
+    what a background put on the class's list. #2419."""
+    pool, picks = chargen.skill_pool(cls, chassis, learned)
     granted = set(chargen.given_skills(cls, race, chassis))
     want = [s for s in sorted(dealt) if s in pool and s not in granted][:picks]
     # An ancestry that picks one more may pick from this same list, so what is over
     # is that pick.
     extra = set(dealt) - granted - set(want)
     picked: list[str] = []
-    more = chargen.race_skill_pool(cls, race, chassis)
+    more = chargen.race_skill_pool(cls, race, chassis, learned)
     owed = next((s for s in sorted(extra) if s in more), "")
     extra.discard(owed)
     if owed and more == pool:
@@ -673,11 +723,14 @@ def interview(
     race_up, records, leg = ask_people(answer, cls, build, race, f"{seed}:{cls}", chassis)
     records |= beast
     # Dealt on its own key, so asking moves no other draw. #1156, #1762.
+    # The god first: some backgrounds ask for one. #2421.
+    god = ask_god(answer, cls, chassis, chargen.deal_deity(
+        Random(f"{seed}:{cls}:deity"), cls) if chargen.DEAL_DEITY else "")
+    so_far = chargen.Character(cls=cls, level=level, build=build.name, race=race,
+                               chassis=chassis, worships=god)
     history = ask_background(
-        answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background")),
-        records, show, chassis)
-    god = (chargen.deal_deity(Random(f"{seed}:{cls}:deity"), cls)
-           if chargen.DEAL_DEITY else "")
+        answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background"), so_far),
+        records, show, chassis, so_far)
     race2, race2_power = chargen.deal_second_race(
         Random(f"{seed}:{cls}:second-race"), race, cls, build)
 
@@ -685,9 +738,10 @@ def interview(
     # Before the powers, as on the page: some powers and feats ask for one. #2026.
     # The default is the dealer's own pick, slot by slot.
     stream = Random(f"{seed}:{cls}:skills")
+    learned = chargen.background_learned(history, records)
     before = ask_skills(
         answer, cls, race, chassis,
-        chargen.class_training(cls, race, stream, chassis=chassis))
+        chargen.class_training(cls, race, stream, chassis=chassis, learned=learned), learned)
     theme = ask_theme(answer, show, chargen.deal_theme(
         Random(f"{seed}:{cls}:theme"), race, cls, build, sorted(before), level)
         if themed else "")
@@ -753,8 +807,12 @@ def interview(
         build)
     order = sorted(dealt_scores, key=lambda a: (-dealt_scores[a], a.value))
     left = list(order)
-    chose: dict[str, int] = {}
-    for slot, ability in enumerate(order):
+    ways = [Option(ref=DEALT), Option(ref=BOUGHT)]
+    bought = ways[answer(Question(
+        key="way", prompt="Use the six numbers, or buy your own?",
+        options=ways))].ref == BOUGHT
+    chose: dict[str, int] = buy_scores(answer, dealt_scores) if bought else {}
+    for slot, ability in enumerate([] if bought else order):
         value = dealt_scores[ability]
         offer = [Option(ref=a.value) for a in left]
         question = Question(
@@ -771,13 +829,16 @@ def interview(
                              chassis=chassis, scores=chose, race_up=race_up,
                              choices_pinned=tuple(beast))
 
+    # The dealer draws its feats without a look at the god, so `like` names none.
+    faithful = chargen.replace(like, worships=god, skills=tuple(sorted(before)))
+
     # -- feats -------------------------------------------------------------
     meant_feats: list[str] = []
 
     def pick_the_feat(slot: int, want: str, held: list[str]) -> str:
         """A player may take any feat the hero can have by now, dealt or not."""
         legal = ranking.legal_feats(cls, level, build, race, held,
-                                    skills=sorted(before), like=like)
+                                    skills=sorted(before), like=faithful)
         broke = chargen.cannot_pay(legal, hand, held[len(hand):], cls)
         legal = [f for f in legal if f not in broke]
         found = ranking.feat_options(legal, cls, build, list(hand),
@@ -800,6 +861,8 @@ def interview(
             many=True,
             suits=fitting,
             refused=tuple(sorted(broke)),
+            # A player's page only: it says why a feat is shut.
+            godless=ranking.shut_by_god(faithful, held) if show is None else {},
         )
         took = ranked[answer(question)].ref
         if question.meant:
@@ -1147,7 +1210,8 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
         refs = list(dict.fromkeys([*([usual] if usual else []), *ranked, *legal]))
         return refs[answer(Question(
             key="feat", prompt="Which feat do you take?", options=[Option(ref=r) for r in refs],
-            suits=frozenset([*onward, *ranked])))] if refs else ""
+            suits=frozenset([*onward, *ranked]),
+            godless=ranking.shut_by_god(soon, [*who.powers, *who.feats])))] if refs else ""
 
     who = chargen.replace(who, choices_pinned=tuple(sorted(records)))
     up = chargen.advance(who, seed=seed, power=power, feat=feat, trade=ask_trades(answer))

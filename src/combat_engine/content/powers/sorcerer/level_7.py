@@ -38,6 +38,7 @@ from combat_engine.engine import (
     When,
     power,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.query import squares
 
 from .knives import dagger
@@ -55,7 +56,7 @@ _SIX_TYPES = (
 )
 
 #: p5278 pairs up whoever it hit, and the body runs once per target.
-_struck: list[int] = []
+_struck: PerFight[list[int]] = PerFight(list)
 
 
 @power(
@@ -273,14 +274,14 @@ def p5278(c: Cast) -> None:
     and paid out on the last one. Everyone is moved once: the list is walked
     two at a time."""
     if c.first:
-        _struck.clear()
+        _struck(c.world).clear()
     if c.strike():
         c.damage("2d6", c.cha_mod, dtype=DamageType.LIGHTNING)
         if c.target is not None:
-            _struck.append(c.target)
+            _struck(c.world).append(c.target)
     if not c.last:
         return
-    for a, b in zip(_struck[::2], _struck[1::2], strict=False):
+    for a, b in zip(_struck(c.world)[::2], _struck(c.world)[1::2], strict=False):
         c.swap(b, who=a)
 
 

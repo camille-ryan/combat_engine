@@ -502,7 +502,8 @@ def _free_beside(c: Cast, who: int) -> list[Any]:
     here = _square_of(c, who)
     if here is None:
         return []
-    return [s for s in spread({here}, 1) if s != here and not c.in_squares([s])]
+    return [s for s in spread({here}, 1)
+            if s != here and c.world.grid.passable(s) and not c.in_squares([s])]
 
 
 def _raise_ongoing(c: Cast, who: int, extra: int) -> bool:
@@ -5890,7 +5891,7 @@ def _hit_twice(world: World, ev: Any) -> int | None:
 
     How the walk works: back to the `PowerUsed` that opened the use, which
     is announced before the body. A row cannot nest inside itself
-    (`dsl._IN_FLIGHT`), so the first one found walking back is this use's.
+    (`world.in_flight`), so the first one found walking back is this use's.
 
     The property beside this tallies hits by hand across `Hit`s and a
     turn, which is the same conclusion reached from the other end -- but

@@ -103,6 +103,7 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     AttackDeclared,
     Bloodied,
@@ -360,7 +361,7 @@ def _revives_once(c: Cast, hp: int, *excluded: DamageType, delayed: bool = False
         c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 
-_M6614_AURA: dict[int, int] = {}
+_M6614_AURA: PerFight[dict[int, int]] = PerFight(dict)
 
 
 def _m6614_make_aura(c: Cast, radius: int) -> None:
@@ -378,7 +379,7 @@ def _lightning_or_thunder(world: World, me: int, ev: Any) -> bool:
     return ev.target == me and bool({DamageType.LIGHTNING, DamageType.THUNDER} & set(ev.types()))
 
 
-_M5638_RUNES: dict[int, int] = {}
+_M5638_RUNES: PerFight[dict[int, int]] = PerFight(dict)
 
 
 # ==========================================================================
@@ -715,11 +716,11 @@ _M1828_BLOODIED_NEARBY = "an enemy within 6 squares is bloodied"
 def m1828a2(c: Cast) -> None:
     foe = _triggering_enemy(c)
     if foe is not None:
-        _M1828_CHARGE_TARGET[c.me] = foe
+        _M1828_CHARGE_TARGET(c.world)[c.me] = foe
         c.charge_at(foe, "m1828a0")
 
 
-_M1828_CHARGE_TARGET: dict[int, int] = {}
+_M1828_CHARGE_TARGET: PerFight[dict[int, int]] = PerFight(dict)
 
 
 @power(
@@ -740,7 +741,7 @@ def m1828a3(c: Cast) -> None:
     def gate(ctx: dict[str, Any]) -> bool:
         if ctx.get("move_kind") != "charge":
             return False
-        foe = _M1828_CHARGE_TARGET.get(me)
+        foe = _M1828_CHARGE_TARGET(c.world).get(me)
         return foe is not None and c.bloodied(on=foe)
 
     c.no_provoke(on=me, until=When.ENCOUNTER, when=gate)
@@ -2402,12 +2403,12 @@ def m5625a4(c: Cast) -> None:
 )
 def m5638a0(c: Cast) -> None:
     me = c.me
-    _M5638_RUNES[me] = 1
+    _M5638_RUNES(c.world)[me] = 1
 
     def extra(ev: Hit) -> None:
         if ev.attacker != me:
             return
-        n = _M5638_RUNES.get(me, 1) - 1
+        n = _M5638_RUNES(c.world).get(me, 1) - 1
         if n > 0:
             c.flat(c.roll(f"{n}d12"), on=ev.target)
 
@@ -2449,8 +2450,8 @@ _M5638_DOWN = "it drops to 0 hit points"
 def m5638a2(c: Cast) -> None:
     me = c.me
     for mate in c.allies():
-        if mate in _M5638_RUNES and distance_between(c.world, me, mate) <= 5:
-            _M5638_RUNES[mate] += 1
+        if mate in _M5638_RUNES(c.world) and distance_between(c.world, me, mate) <= 5:
+            _M5638_RUNES(c.world)[mate] += 1
 
 
 # ==========================================================================
@@ -3302,7 +3303,7 @@ def m6614a0(c: Cast) -> None:
     membership changes. The terrain half has nowhere to live -- `c.zone`
     takes `difficult=` and an aura does not, so there is no difficult
     ground to go with it."""
-    _M6614_AURA[c.me] = 1
+    _M6614_AURA(c.world)[c.me] = 1
     _m6614_make_aura(c, 1)
 
 
@@ -3371,18 +3372,18 @@ def m6614a3(c: Cast) -> None:
 )
 def m6614a4(c: Cast) -> None:
     me = c.me
-    current = _M6614_AURA.get(me, 1)
+    current = _M6614_AURA(c.world).get(me, 1)
     if current < 5:
 
         def tick(ev: TurnStart) -> None:
-            if not ev.ghost and ev.actor == me and _M6614_AURA.get(me, 1) < 5:
+            if not ev.ghost and ev.actor == me and _M6614_AURA(c.world).get(me, 1) < 5:
                 c.restore_use(c.ref, on=me)
 
         c.watch(TurnStart, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} recharge")
     if current >= 5:
         return
     grown = current + 2
-    _M6614_AURA[me] = grown
+    _M6614_AURA(c.world)[me] = grown
     _m6614_make_aura(c, grown)
 
 
@@ -3402,7 +3403,7 @@ def m6614a5(c: Cast) -> None:
     me = c.me
 
     def tick(ev: TurnStart) -> None:
-        if not ev.ghost and ev.actor == me and _M6614_AURA.get(me, 1) >= 5:
+        if not ev.ghost and ev.actor == me and _M6614_AURA(c.world).get(me, 1) >= 5:
             c.restore_use(c.ref, on=me)
 
     c.watch(TurnStart, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} recharge")
@@ -3411,7 +3412,7 @@ def m6614a5(c: Cast) -> None:
         c.ongoing(5, DamageType.LIGHTNING)
         c.slide(2)
     if c.first:
-        _M6614_AURA[me] = 1
+        _M6614_AURA(c.world)[me] = 1
         _m6614_make_aura(c, 1)
 
 

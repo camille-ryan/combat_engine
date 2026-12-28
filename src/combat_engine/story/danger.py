@@ -18,7 +18,7 @@ knows only one timing and no attack roll.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from random import Random
 from typing import Any
@@ -140,7 +140,8 @@ _COUNTS = ("size", "count", "beside", "ongoing", "push", "near",
 _LISTS = ("when", "leaves", "spares")
 
 
-def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
+def read(raw: Any, where: str, problems: list[str],
+         letters: Collection[str] = ()) -> Danger | None:
     """One danger off the page, or `None` with the reason in `problems`."""
     before = len(problems)
 
@@ -179,6 +180,8 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
         bad("attack is the printed bonus")
     if len(problems) > before:
         return None
+    if raw.get("position") in letters:      # a letter on the page's map, as it is
+        got["position"] = raw["position"]
 
     said_: dict[str, Any] = {"name": "", "says": "", **got}
     made = Danger(**said_)
@@ -194,7 +197,7 @@ def read(raw: Any, where: str, problems: list[str]) -> Danger | None:
     for word, known, what in (
             *((w, MOMENTS, "when") for w in made.when),
             *((w, LEAVES, "leaves") for w in made.leaves),
-            (made.position, (*POSITIONS, MIDDLE, EVERYWHERE), "position"),
+            (made.position, (*POSITIONS, MIDDLE, EVERYWHERE, *letters), "position"),
             (made.until, tuple(UNTIL), "until")):
         if word not in known:
             bad(f"{what} {word!r} is not one of {', '.join(known)}")
@@ -265,18 +268,20 @@ def _inward(world: World, side: str) -> frozenset[tuple[int, int]]:
 
 def _spots(world: World, danger: Danger, pick: Random,
            taken: set[tuple[int, int]],
+           at: Callable[[str], Iterable[tuple[int, int]]] | None = None,
            ) -> list[tuple[frozenset[tuple[int, int]], frozenset[tuple[int, int]]]]:
     """Each one: its own squares, and those it reaches. Off everybody and each other."""
     wide, high = world.grid.width, world.grid.height
     floor = frozenset((x, y) for x in range(wide) for y in range(high)
                       ) - world.grid.blocking
     strip = high // 2 - BAND // 2
-    room = floor if danger.position == EVERYWHERE else frozenset(
+    room = floor if danger.position == EVERYWHERE else floor & frozenset(
+        at(danger.position)) if at else frozenset(
         sq for sq in floor if strip <= sq[1] < strip + BAND
     ) if danger.position == MIDDLE else area(world, danger.position) & floor
     if danger.inward:
         room |= _inward(world, danger.position) & floor
-    if danger.drift or (danger.slow and danger.position != EVERYWHERE):
+    if at is None and (danger.drift or (danger.slow and danger.position != EVERYWHERE)):
         # A party comes to a river on its bank or its bridge. #2227.
         room -= spread({sq for eid in combatants(world)
                         if world.need(eid, Side).team is Team.PC
@@ -299,8 +304,12 @@ def _spots(world: World, danger: Danger, pick: Random,
 
 
 def lay(world: World, dangers: tuple[Danger, ...], seed: int,
-        named: Callable[[int], str] = lambda _eid: "") -> list[int]:
-    """Put a scene's dangers on the floor. Returns each one, and may be short."""
+        named: Callable[[int], str] = lambda _eid: "",
+        at: Callable[[str], Iterable[tuple[int, int]]] | None = None) -> list[int]:
+    """Put a scene's dangers on the floor. Returns each one, and may be short.
+
+    `at` is where a letter is, on the page's map.
+    """
     pick = Random(f"{seed}:dangers")
     taken = {sq for eid in combatants(world) for sq in squares(world, eid)}
     out = []
@@ -310,7 +319,7 @@ def lay(world: World, dangers: tuple[Danger, ...], seed: int,
             under = frozenset(sq for e in carry for sq in squares(world, e))
             spots = [(under, under)]
         else:
-            carry, spots = [], _spots(world, danger, pick, taken)
+            carry, spots = [], _spots(world, danger, pick, taken, at)
         for thing, spot in spots:
             if not spot:
                 continue
@@ -488,7 +497,9 @@ def _carry(world: World, danger: Danger, zone: int, who: int,
             x, y = world.need(who, Position).square
             ahead = (x + dx, y + dy)
             if ahead not in spot:
-                return bool(danger.falls)
+                # Its lower end is the falls. A bank or a bridge on the way is neither.
+                return bool(danger.falls) and dx * x + dy * y == max(
+                    dx * a + dy * b for a, b in spot)
             if not forced(world, zone, who, Forced.SLIDE, 1, to=ahead,
                           power=danger.name):
                 break

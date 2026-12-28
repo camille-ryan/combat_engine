@@ -39,7 +39,7 @@ def p12424(c: Cast) -> None:
     me = c.me
 
     def landed(ev: Hit) -> None:
-        spent = spent_on(me, ev.power)
+        spent = spent_on(c.world, me, ev.power)
         if ev.attacker == me and spent:
             c.temp_hp(spent, on=me)
 

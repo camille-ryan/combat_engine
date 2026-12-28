@@ -324,6 +324,9 @@ class Campaign:
     #: docstring claimed otherwise. Whether a character knows a thing is not
     #: re-decided by walking back into the room.
     recalled: list[str] = field(default_factory=list)
+    #: Who has told the party their name. `"*"` is everybody, for a story from before
+    #: this was kept. #2353.
+    met: list[str] = field(default_factory=list)
     #: One line per scene played, for a recap. Not a transcript: a fight's
     #: blow-by-blow goes to `logs/` and is re-runnable from its seed.
     log: list[str] = field(default_factory=list)
@@ -370,6 +373,9 @@ class Campaign:
     wants_rest: str = ""
     #: The players have been told somebody needs a night. A night clears it.
     told_worn: bool = False
+    #: What a player has to be told about a hero the rules have changed since the
+    #: last time, once: who, and what. #2400, #2385.
+    changed: list[str] = field(default_factory=list)
     #: The place they were last warned not to sleep in, by scene id. #2029.
     uneasy: str = ""
     #: What each of the module's `unquiet` tables has thrown. #2029.
@@ -378,6 +384,8 @@ class Campaign:
     due: dict[str, int] = field(default_factory=dict)
     #: The scene a broken rest put off, while what broke it is played.
     put_off: str = ""
+    #: Where in a town the party was going, while what found it on the way is played.
+    bound: str = ""
     #: The room the party was lying in, while the next to be played is one whose
     #: creatures are coming to them there. `unquiet.Calls`.
     called: str = ""
@@ -604,6 +612,47 @@ def _sheet(raw: dict) -> Sheet:
     return sheet
 
 
+#: What a player is told of each made-up feature a saved hero may hold: the printed row
+#: some builds have for it, the line for them, and the line for everybody else.
+_GONE = {
+    "cf:avenger-oath": (
+        "p3069", "{who} swears the oath as the book has it now: a minor action, once a "
+        "fight, and once more each time that foe drops.", ""),
+    "cf:barbarian-aura": (
+        "cf:barbarian-berserker-f1",
+        "{who}'s aura isn't up from the start of a fight any more. Raising it takes a minor "
+        "action, as the book has it.",
+        "{who} no longer has an aura. The book gives it to another kind of barbarian."),
+    "cf:rogue-tactic-stealth": (
+        "cf:rogue-scoundrel-f1s2",
+        "{who} can hide at the end of a move only with cover, or where it's hard to see, "
+        "as the book has it.",
+        "{who} no longer gets a free try at hiding after a move. The book gives it to "
+        "another kind of rogue."),
+    "cf:rogue-tactic-club": (
+        "cf:rogue-scoundrel-f1s3",
+        "{who} adds their Strength once to a rattling blow with a club or a mace, and not "
+        "twice.",
+        "{who} no longer has the trick with clubs and maces. The book gives it to another "
+        "kind of rogue."),
+}
+
+
+def _changed(raw: dict) -> list[str]:
+    """What to tell the player of each hero `_catch_up` takes something from."""
+    out = []
+    names = [str(p.get("name", "")) for p in raw.get("personas", ())]
+    for n, one in enumerate(raw.get("party", ())):
+        if not (gone := [ref for ref in _GONE if ref in one.get("powers", ())]):
+            continue
+        hand = _sheet(one).powers
+        who = (names[n] if n < len(names) else "") or f"The {one.get('cls', 'hero')}"
+        for ref in gone:
+            printed, theirs, others = _GONE[ref]
+            out.append((theirs if printed in hand else others).format(who=who))
+    return out
+
+
 def _dead(raw: dict) -> Dead:
     kept: dict[str, Any] = {**raw, "sheet": _sheet(raw["sheet"]),
                             "who": Persona(**raw["who"])}
@@ -620,6 +669,8 @@ def _catch_up(sheet: Sheet) -> None:
     from .maker import train
 
     # A theme's features, and the usual answer to a choice on one. #2011.
+    sheet.powers = chargen.mended(
+        sheet.cls, sheet.character.chosen.name, sheet.powers)
     sheet.powers = themes.caught_up(sheet.theme, sheet.level, sheet.powers)
     who = sheet.character
     open_ = [p for p in sheet.powers if themes.asks(p)
@@ -645,6 +696,7 @@ def to_dict(campaign: Campaign) -> dict:
         "flags": dict(campaign.flags),
         "log": list(campaign.log),
         "recalled": list(campaign.recalled),
+        "met": list(campaign.met),
         "party": [asdict(s) for s in campaign.party.sheets],
         "personas": [asdict(p) for p in campaign.personas],
         "control": list(campaign.control),
@@ -658,12 +710,14 @@ def to_dict(campaign: Campaign) -> dict:
         "camps": [list(c) for c in campaign.camps],
         "wants_rest": campaign.wants_rest,
         "told_worn": campaign.told_worn,
+        "changed": list(campaign.changed),
         "uneasy": campaign.uneasy,
         "unquiet": campaign.unquiet,
         "due": campaign.due,
         "put_off": campaign.put_off,
         "called": campaign.called,
         "fork": campaign.fork,
+        "bound": campaign.bound,
         # **The one field that was missing, and it was the whole class above
         # rather than a near miss**: `without` was declared, read and written
         # by `deprive`, and in neither direction here, so a party three days
@@ -760,6 +814,7 @@ def from_dict(raw: dict) -> Campaign:
         flags={str(k): int(v) for k, v in (raw.get("flags") or {}).items()},
         log=[str(line) for line in raw.get("log", ())],
         recalled=[str(k) for k in raw.get("recalled", ())],
+        met=[str(k) for k in raw.get("met", ["*"] if raw.get("visited") else ())],
         party=_fitted(Party(sheets=[_sheet(s) for s in raw.get("party", ())]),
                       int(raw.get("seed", 0))),
         told=(graph_mod.from_dict(raw["told"]) if raw.get("told")
@@ -802,12 +857,14 @@ def from_dict(raw: dict) -> Campaign:
         camps=[[int(n) for n in c] for c in raw.get("camps") or []],
         wants_rest=str(raw.get("wants_rest", "")),
         told_worn=bool(raw.get("told_worn", False)),
+        changed=[*raw.get("changed", ()), *_changed(raw)],
         uneasy=str(raw.get("uneasy", "")),
         unquiet={str(k): dict(v) for k, v in (raw.get("unquiet") or {}).items()},
         due={str(k): int(v) for k, v in (raw.get("due") or {}).items()},
         put_off=str(raw.get("put_off", "")),
         called=str(raw.get("called", "")),
         fork=str(raw.get("fork", "")),
+        bound=str(raw.get("bound", "")),
         behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},
         harder={str(k): int(v) for k, v in (raw.get("harder") or {}).items()},
         quests={str(k): str(v)

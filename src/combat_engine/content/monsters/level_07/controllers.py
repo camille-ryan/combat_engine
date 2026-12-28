@@ -926,11 +926,9 @@ def m406a2(c: Cast) -> None:
     premise expires: nothing about the engine change would have named this
     row, and the clause would have gone quietly wrong.
 
-    **Concealment** is the -2 that concealment is, gated on the *target*
-    being in the aura -- so it moves as the aura moves and as people walk in
-    and out of it. It sits on each enemy, because a modifier to an attack
-    roll is read off the attacker. `blocks_sight` is the near neighbour and
-    the wrong one here: `cover_between` deliberately excludes the squares
+    **Concealment** is on her and on each shadow creature, of either side,
+    for as long as it stands in the aura. `blocks_sight` is the near
+    neighbour and the wrong one here: `cover_between` deliberately excludes the squares
     either party is standing in, so a zone of darkness shelters what is
     behind it and never what is inside it.
 
@@ -973,12 +971,6 @@ def m406a2(c: Cast) -> None:
         if not ev.ghost and ev.actor in c.world.zones.occupants(ring):
             bite(ev.actor)
 
-    def concealed(ctx: dict[str, Any]) -> bool:
-        who = ctx.get("target")
-        if who is None or who not in c.world.zones.occupants(ring):
-            return False
-        return who == me or c.is_kind("shadow", on=who)
-
     walked = {"steps": 0}
 
     def stepped(ev: Moved) -> None:
@@ -996,12 +988,14 @@ def m406a2(c: Cast) -> None:
     hold.subs.append(c.world.bus.on(TurnStart, on_start, owner=me))
     hold.subs.append(c.world.bus.on(Moved, stepped, owner=me))
     hold.subs.append(c.world.bus.on(TurnStart, fresh, owner=me))
-    for foe in c.enemies():
-        veil = c.penalty("attack", 2, on=foe, until=When.ENCOUNTER, when=concealed)
-        if veil is not None:
-            hold.on_end.append(
-                lambda v=veil: c.world.effects.end(v, "the shadows lifted")
-            )
+    for who in (me, *c.allies(), *c.enemies()):
+        if who == me or c.is_kind("shadow", on=who):
+            veil = c.conceal(
+                on=who, until=When.ENCOUNTER,
+                when=lambda ctx, w=who: w in c.world.zones.occupants(ring))
+            if veil is not None:
+                hold.on_end.append(
+                    lambda v=veil: c.world.effects.end(v, "the shadows lifted"))
 
 
 @power(

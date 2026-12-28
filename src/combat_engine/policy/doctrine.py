@@ -239,7 +239,6 @@ from combat_engine.engine.dsl import (
 )
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
-from combat_engine.engine.movement import _SAFE
 from combat_engine.engine.query import (
     alive,
     can_answer,
@@ -252,6 +251,7 @@ from combat_engine.engine.query import (
     notices,
     speed,
     squares,
+    surge_value,
 )
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType, Condition, Keyword, Team, Usage
@@ -736,13 +736,6 @@ BEST = "best"
 #: Cover from the nearest enemy, per (round, creature, square). 29,798 calls
 #: for 3.6 seconds, and `Grid.cover` traces corner to corner each time.
 COVER = "cover"
-#: The actions with a square that give no opening. **It lists the safe ones**, so a new way
-#: of going is dangerous until somebody adds it here. First `movement`'s own, then those
-#: where somebody or something else goes, and last those where nobody does. #2390.
-NO_OPENING = _SAFE | {
-    "move_companion", "move_conjuration", "send", "pull_grabbed", "slide_grabbed",
-    "slide_subject", "door", "force_door", "open_lock",
-}
 #: Who may swing at a creature as it moves, and from where, per (round, creature).
 OPENERS = "openers"
 T.PLACED |= {FOES, BEST, COVER, OPENERS}
@@ -1086,13 +1079,7 @@ def _square_of(world: Any, eid: int) -> Any:
 
 
 def provoked(world: Any, actor: int, action: Action) -> list[int]:
-    """Everybody who gets an opening from this move, by `movement.step`'s own test.
-
-    Nobody, for a shift or a teleport. It priced those as a walk, so stepping back with
-    care cost as much as turning one's back. #2390.
-    """
-    if action.kind in NO_OPENING:
-        return []
+    """Everybody who gets an opening from this move, by `movement.step`'s own test."""
     from combat_engine.engine.movement import provoked_along, threats_to
     from combat_engine.engine.query import can_answer
 
@@ -2055,9 +2042,6 @@ def doctrine_features(
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
             removed += -got if ours else got
-        # What it pays out of its own hit points, as if a foe had taken them. #2406.
-        if not blind and (own := T.own_price(world, actor, action.ref, arm)):
-            removed -= T.risked(world, actor, own)
     if removed:
         f["hp_swing"] = removed
     if worse_off:
@@ -2246,9 +2230,10 @@ def doctrine_features(
         # wanted, and for the right reason: it is the output behind the hit points
         # that differs, not the pool they belong to.
         #
-        # `h` is what the row gives when it is tried. Capped by the room available, so a
-        # top-up on a healthy creature is worth what it actually restores and not what
-        # the row could do.
+        # `h` is a surge's worth, which is what nearly every such row grants and the
+        # only figure available without running the row -- `heals()` is a body grep,
+        # not a damage line. Capped by the room available, so a top-up on a healthy
+        # creature is worth what it actually restores and not what the row could do.
         for t in action.targets:
             health = world.get(t, Health)
             if health is None:
@@ -2257,13 +2242,10 @@ def doctrine_features(
             if mine is not None and theirs is not None and theirs.team is not mine.team:
                 continue
             missing = max(0, health.max_hp - health.hp)
-            mends, soaks = T.gives_back(world, actor, action.ref, t, arm)
-            # Temporary ones need nobody hurt, and don't add up. #2424.
-            more = min(missing, mends) + max(0.0, soaks - health.temp)
-            if more <= 0:
+            if missing == 0:
                 wasted += 1.0
                 continue
-            given += T.risked(world, t, more)
+            given += T.risked(world, t, float(min(missing, surge_value(world, t))))
             if health.hp <= 0 or health.bloodied:
                 dying += 1.0
         if given:
@@ -2388,8 +2370,6 @@ HALVES = frozenset({"sheathe", "let_go", "shield_off", "shield_on"})
 #: How many destinations survive pruning. 16 against the ~210 `legal` offers, which
 #: is where the cost of a turn actually is.
 KEEP = 16
-#: And how many that give nobody a swing are weighed beside them. #2390.
-SAFE = 3
 
 #: More squares than any reach, for an enemy behind a wall.
 FAR = 1000
@@ -2667,35 +2647,18 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     # one `legal` offers. Otherwise the same squares in reverse chose differently. #2127.
     # Which squares are best to keep is #2060.
     keep = sorted(first or second, key=lambda a: (_STEPS.index(a.kind), a.dest, str(a))) or third
-    # A shift gives nobody a swing, and it came last here, so the cut took it first.
-    shifts = [a for a in keep[KEEP:] if a.kind == "shift"]
     if not keep:
         # No tier matched, so close the distance instead. For a ranged creature with
         # nothing in range this is the same thing: get in range.
         ranked.sort(key=lambda t: (t[0], t[1]))
         keep = [a for _, _, a in ranked[:KEEP]]
-    # Where getting there gives somebody a swing, the nearest squares that cost nothing
-    # are weighed too: with the attack spent, standing beside a foe may not be worth one.
-    kept = set(map(id, keep[:KEEP]))
-    safe = []
-    if any(provoked(world, actor, a) for a in keep[:KEEP]):
-        ranked.sort(key=lambda t: (t[0], t[1]))
-        free = (a for _, _, a in ranked
-                if id(a) not in kept and not provoked(world, actor, a))
-        safe = [a for a, _ in zip(free, range(SAFE), strict=False)]
     health = world.get(actor, Health)
     if health is not None and health.hp < health.max_hp * 0.35:
         ranked.sort(key=lambda t: (-t[0], t[1]))
         for _, _, a in ranked[:3]:
             if a not in keep:
                 keep.append(a)
-    chosen = keep[:KEEP + 3]
-    had = set(map(id, chosen))
-    for a in (*shifts, *safe):
-        if id(a) not in had:
-            had.add(id(a))
-            chosen.append(a)
-    return chosen
+    return keep[:KEEP + 3]
 
 
 @dataclass

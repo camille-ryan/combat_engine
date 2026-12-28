@@ -56,6 +56,7 @@ def lines(scene: Scene) -> Iterator[Line]:
                         else f"{row.skill} roll", row.fact,
                         row.certain and not row.after)
     for npc in scene.npcs:
+        yield from line(f"read aloud, if {npc.name} lived", npc.arrives)
         for k in npc.knows:
             yield from line(f"if they ask {npc.name}", k)
     for a in scene.affordances:

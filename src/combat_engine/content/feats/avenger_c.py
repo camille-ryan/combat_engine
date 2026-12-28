@@ -340,7 +340,7 @@ def f2927(c: Cast) -> None:
 
     def on_hit(ev: Hit) -> None:
         if _longsword(c, ev):
-            c.mode("climb", max(c.speed_of(me) - 2, 0), on=me, until=When.EOT)
+            c.mode("climb", max(c.speed_of(me) - 2, 0), on=me, until=When.EOYT)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label=f"{c.ref} riders")
     c.bonus("skill:athletics", 2, on=me, until=When.ENCOUNTER, kind="feat")
@@ -403,7 +403,7 @@ def f2929(c: Cast) -> None:
 
     def on_hit(ev: Hit) -> None:
         if _longsword(c, ev):
-            c.ignores_difficult(on=me, until=When.EOT, when="shift")
+            c.ignores_difficult(on=me, until=When.EOYT, when="shift")
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label=f"{c.ref} riders")
     c.bonus("skill:acrobatics", 2, on=me, until=When.ENCOUNTER, kind="feat")

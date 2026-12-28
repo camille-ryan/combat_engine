@@ -318,6 +318,7 @@ sizes where a win rate is still noise.
 | `symbols.py` | the authoring vocabulary, sorted into categories and written to `docs/`. Verifies the committed files; `--write` |
 | `parity.py` | is every row the compendium prints accounted for in `game.db` — a reasoning error rather than a bug, so it is asked rather than assumed |
 | `gist.py` | runs `story/gist.py` over a converted module with a local model. `--score` checks it against a key and needs none. Not in `check.py`: needs `modules/` |
+| `openings.py` | what an import lost against its own pages: a talk with nobody in it, nothing to see on arriving, a quest or a rank that differs, surprise left out; `--arm v4`. A new kind of loss gets a check here. Not in `check.py`: needs `modules/` |
 | `one_fight.py` | plays one fight of an adventure many times, fresh party, **at the level the pages before it add up to**; `--against` a second copy, same seeds. Use it, not a script of your own: `run.begin` deals the adventure's first level. Not in `check.py`: needs `modules/` |
 | `shelf.py` | which pages of an imported book are adventure and which are setting; `--all`. Not in `check.py`: needs `modules/` |
 | `clues.py` | how many clues point to each thing an adventure's players must work out; `--lines` lists all they can be shown. Not in `check.py`: needs `modules/` |
@@ -341,6 +342,7 @@ sizes where a win rate is still noise.
 | `api_smoke.py` | play an encounter over HTTP |
 | `browser.py` | drive the real page in headless Chromium |
 | `restart.py` | restarts the running game by asking first: every open page counts down and can say not now. `--why`, `--port`. Use it for any restart of a game somebody may be playing |
+| `feedback.py` | what players said with the feedback button and nobody has filed; `--filed <note> <issue>`. **The words and pictures hold printed names**: never in an issue. Not a gate |
 | `spec.py` | the sanitised brief handed to an author |
 | `shapes.py` | what each monster looks like and how that is known; `--find` searches your books for the weak ones. Not in `check.py`: run it when books are added |
 | `vocab.py` | the generated `Cast` surface — the authority on what exists; `--find` searches docstrings |

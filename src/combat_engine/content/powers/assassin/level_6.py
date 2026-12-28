@@ -155,7 +155,7 @@ def p9428(c: Cast) -> None:
 
     def slipped_out(ev: ZoneExited) -> None:
         if ev.zone == patch and ev.actor == c.me:
-            c.invisible(on=c.me, until=When.EOT)
+            c.invisible(on=c.me, until=When.EOYT)
 
     c.watch(ZoneExited, slipped_out, until=When.EONT)
 

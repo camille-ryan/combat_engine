@@ -251,7 +251,7 @@ function show(i) {
     traits: (shown.cast || {})[a.id] || [],
   }));
   renderBoard({ board: frame.board, actors });
-  if (table) table.show({ board: frame.board, actors });
+  if (table) table.show({ id: shown.name, board: frame.board, actors });
   renderOrder({ actors });
   renderTimeline();
   renderDecision(frame);

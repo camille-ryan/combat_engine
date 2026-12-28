@@ -41,6 +41,8 @@ from combat_engine.engine.dsl import (
     area_of,
     candidates,
     keywords_of,
+    provokes_for,
+    reach_of,
     unmet_requirement,
 )
 from combat_engine.engine.durations import When
@@ -73,10 +75,10 @@ from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
 from combat_engine.story.seat import Way
 
-from . import dangers, dto
+from . import dangers, dto, terms
 from .mini import mini
 from .session import Session
-from .wire import Wire, printed_rules
+from .wire import Wire, _spec_lines, part_of, printed_rules
 
 RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
@@ -123,7 +125,8 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
     session.wire.refresh(session.world)
     world, wire = session.world, session.wire
     actor = session.current
-    options = session.options()
+    # On a creature's turn these would be what it may do, which is nobody's to press.
+    options = session.options() if session.awaiting else []
 
     return dto.EncounterStateDTO(
         id=session.id,
@@ -143,6 +146,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         movement=movement(session, options),
         pending=pending(session),
         run=dto.RunDTO.model_validate(run) if (run := session.running()) else None,
+        hands=dto.HandsDTO.model_validate(who) if (who := session.hands()) else None,
         seq=len(world.bus.log),
         scaling=world.scaling.describe(),
     )
@@ -196,7 +200,7 @@ def board(session: Session) -> dto.BoardDTO:
         doors=[dto.DoorDTO(
             squares=sorted(door.squares), shut=door.shut, stuck=door.stuck > 0,
             locked=any(sq in world.grid.locked for sq in door.squares), barred=door.barred,
-            does=_door_says(world, door),
+            does=terms.door(world, door),
         ) for door in world.grid.doors if not door.broken],
         difficult=_on(world, world.difficult()),
         # **The rule existed for nine days before anything served it.**
@@ -222,8 +226,10 @@ def board(session: Session) -> dto.BoardDTO:
                 owner=wire.id(zone.owner),
                 squares=_on(world, zone.squares),
                 label=wire.power(zone.label),
-                does=(session.dangers.get(zone.label)
-                      or printed_rules(zone.label.removesuffix(" aura"))),
+                does=[t for t in session.dangers[zone.label]
+                      if not (zone.hindering and t.startswith(dangers.UNLIT))]
+                if zone.label in session.dangers
+                else terms.zone(world, zone, printed_rules(zone.label.removesuffix(" aura"))),
                 made_of=session.made_of.get(zone.label, ""),
                 prop=stand[zone.label][0] if zone.label in stand else "",
                 prop_at=stand[zone.label][1](zone.squares, floor)
@@ -238,6 +244,10 @@ def board(session: Session) -> dto.BoardDTO:
             if (who, when) == (session.current, world.round)
         ],
         things=_things(session) + _land(session),
+        ground=[dto.GroundDTO(label=what, does=says, squares=squares)
+                for what, says, squares in terms.ground(world, {
+                    sq for door in world.grid.doors if not door.broken for sq in door.squares
+                } | {sq for _what, squares in land for sq in squares})],
         floors=[dto.FloorDTO(of=word, squares=sorted(squares))
                 for word, squares in (session.plan.floors if session.plan else ())],
         water=dangers.water(swim_dc(world)) if _wet(world) else "",
@@ -298,36 +308,12 @@ def _door_line(who: str, moved: dict) -> str:
     return f"{who} {how} a door"
 
 
-def _door_says(world, door) -> str:  # noqa: ANN001
-    if not door.shut:
-        return "Open. Anybody can walk through."
-    if door.stuck:
-        return "Shut and stuck. Somebody strong can force it, as a standard action."
-    locked = any(sq in world.grid.locked for sq in door.squares)
-    if door.keys is Team.PC and (door.barred or locked):
-        return ("Shut, with a bar on your side. " if door.barred else
-                "Locked, but your side has the key. ") + (
-            "Whoever of you stands beside it can open it, as a minor action.")
-    if door.barred:
-        return "Shut, with a bar across it. It has to be broken down."
-    if locked:
-        return "Shut and locked. The lock can be picked, or the door broken down."
-    return "Shut. Whoever stands beside it can open it, as a minor action."
-
-
 def _land(session: Session) -> list[dto.ThingDTO]:
     """What a scene's own map has on it, each patch by itself. #2297."""
     plan, out = session.plan, []
     if plan is None:
         return []
     for letter, ground in plan.ground:
-        says = {"solid": "Nobody can walk or shoot through it.",
-                "rough": "Slow going: each square of it costs two."}.get(ground.kind, "")
-        if ground.cover:
-            says += " Whoever is in it is harder to hit" + (
-                ", and so is anybody they attack from there." if ground.cover == "both" else ".")
-        if ground.dim:
-            says += " Good to hide in."
         left = set(plan.at(letter))
         while left:
             patch, edge = set(), {min(left)}
@@ -338,7 +324,8 @@ def _land(session: Session) -> list[dto.ThingDTO]:
             left -= patch
             out.append(dto.ThingDTO(
                 id=f"land_{letter}{min(patch)[0]}_{min(patch)[1]}", kind="scenery", land=True,
-                squares=sorted(patch), label=ground.what, does=says.strip()))
+                squares=sorted(patch), label=ground.what,
+                does=terms.land(session.world, ground, patch)))
     return out
 
 
@@ -385,7 +372,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
     one is hidden by construction, and shipping every trap's square would
     tell the player something no character has discovered.
     """
-    from combat_engine.engine.components import Conjuration, Scenery, Trap
+    from combat_engine.engine.components import Barrier, Conjuration, Scenery, Trap
 
     world, wire = session.world, session.wire
     out: list[dto.ThingDTO] = []
@@ -412,9 +399,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             id=wire.thing(eid), kind="scenery",
             squares=sorted(pos.squares) if pos else [],
             label=prop.kind or "object",
-            does="Nobody can walk through it."
-            if pos and any(world.grid.occupant(sq) == eid for sq in pos.squares)
-            else "Anybody can walk through it.",
+            does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
     for eid, conj in world.each(Conjuration):
         pos = world.get(eid, Position)
@@ -422,7 +407,14 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             id=wire.thing(eid), kind="conjuration",
             squares=sorted(pos.squares) if pos else [],
             label=wire.power(conj.ref),
+            does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
+    for eid, bar in world.each(Barrier):
+        # A row's wall is a zone already. With hit points either is an actor.
+        if world.get(eid, Health) is None and world.need(eid, Ident).ref == "bars:":
+            out.append(dto.ThingDTO(
+                id=wire.thing(eid), kind="gate", squares=sorted(bar.squares),
+                label=wire.labels.get(wire.thing(eid), "gate"), does=session.bars))
     return out
 
 
@@ -440,7 +432,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         id=wire.id(eid) or str(eid),
         label=wire.label(eid),
         calling=wire.callings.get(wire.id(eid) or "", ""),
-        does=session.bars if eid in wire.built else "",
+        does=session.bars if eid in wire.built else [],
         side="pc" if side and side.team is Team.PC else "npc",
         square=pos.square,
         squares=sorted(pos.squares),
@@ -607,6 +599,7 @@ def _duration_text(session: Session, effect) -> str:  # noqa: ANN001
     who = _whose(session, effect.clock)
     return {
         When.EOT: f"end of {who} turn",
+        When.EOYT: f"end of {who} turn",
         When.EONT: f"end of {who} next turn",
         When.EOTAN: f"end of {who} turn after next",
         When.SONT: f"start of {who} next turn",
@@ -707,6 +700,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
                     source=action.source or None)
         )
 
+    way, doing = _way(session, action, p, actor)
     return dto.OptionDTO(
         index=index,
         kind=action.kind,
@@ -716,6 +710,8 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         dest=action.dest,
         origin=action.origin,
         weapon=_weapon_word(session, actor, action.weapon) if action.weapon and actor else "",
+        way=way,
+        doing=doing,
         affected=affected,
         path=list(action.path),
         forecast=_forecast(session, action, p),
@@ -738,9 +734,11 @@ def _notes(session: Session, action: Action, p) -> list[str]:  # noqa: ANN001
     """
     from combat_engine.engine.query import adjacent, alive
 
-    if p is None or not p.provokes:
-        return []
     actor = session.current
+    # Of the half this option uses: a stab does not provoke and a throw does. #2338.
+    if p is None or actor is None or not provokes_for(
+            session.world, actor, p, action.branch, action.augment):
+        return []
     close = [
         e
         for e in session.world.entities
@@ -753,6 +751,35 @@ def _notes(session: Session, action: Action, p) -> list[str]:  # noqa: ANN001
         return []
     who = ", ".join(session.wire.label(e) for e in close)
     return [f"provokes an opportunity attack from {who}"]
+
+
+def two_ways(world: World, actor: int, p) -> bool:  # noqa: ANN001
+    """Whether this can be used up close and from afar, by this creature."""
+    kinds = {reach_of(world, actor, p, b).kind for b in p.branches}
+    return {"melee", "ranged"} <= kinds
+
+
+def _way(session: Session, action: Action, p, actor: int | None) -> tuple[str, str]:  # noqa: ANN001
+    """How an attack on somebody is made, as one word and as a button says it. #2338."""
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.types import Keyword
+
+    if p is None or actor is None or action.kind != "power" or not p.is_attack_at(action.augment):
+        return "", ""
+    kind = reach_of(session.world, actor, p, action.branch, action.augment).kind
+    if kind not in ("melee", "ranged"):
+        return "", ""
+    gear = session.world.get(actor, Gear)
+    arm = None
+    if gear is not None and Keyword.WEAPON in p.keywords:
+        arm = next((w for w in gear.weapons if w.ref == action.weapon), None) or (
+            gear.main if kind == "melee" else gear.aimed)
+    if arm is None:
+        return kind, "from up close" if kind == "melee" else "from afar"
+    word = _weapon_word(session, actor, arm.ref)
+    if kind == "melee":
+        return kind, f"{'stab' if arm.group in ('light blade', 'spear') else 'hit'} with the {word}"
+    return ("shoot", f"shoot the {word}") if arm.ranged else ("throw", f"throw the {word}")
 
 
 def _weapon_word(session: Session, actor: int, ref: str) -> str:
@@ -893,8 +920,10 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
     wire = session.wire
     if action.kind == "power":
         name = wire.power(action.ref)
-        if action.weapon:
-            name += f" with the {_weapon_word(session, actor, action.weapon)}"
+        way, doing = _way(session, action, p, actor)
+        # Said where it could have been done another way, or is not what one would think.
+        if doing and (action.weapon or way == "throw" or two_ways(session.world, actor, p)):
+            name += f", {doing}"
         who = ", ".join(_name(session, t) for t in action.targets)
         if action.origin is not None:
             spot = f"at {tuple(action.origin)}"
@@ -1155,8 +1184,11 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 in_fight=not p.out_of_combat,
                 basic=ref in (MELEE, RANGED),
                 item=ref.startswith("i"),
+                given=bool(part_of(ref)),
+                own_doing=_own_doing(p),
+                unready=not indices and unmet_requirement(world, actor, p) and _own_doing(p),
                 waits=not indices and (
-                    unmet_requirement(world, actor, p)
+                    (unmet_requirement(world, actor, p) and not _own_doing(p))
                     or (bool(p.trigger or p.triggers) and not p.also_chosen)
                 ),
                 shows=sorted(
@@ -1164,6 +1196,7 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 ),
                 footprints=_footprints(world, actor, p, aims_at),
                 aimed=[],
+                two_ways=two_ways(world, actor, p),
                 option_index=indices[0] if indices else None,
                 option_indices=indices,
                 option_label=" or ".join(
@@ -1175,6 +1208,22 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
             )
         )
     return out
+
+
+#: What a hero can bring about on their own turn, as a card's Requirement says it. Told by
+#: its words: a row only answers yes or no. What isn't here needs other gear or somebody
+#: else's move, and waits in its tray. #2378.
+_OWN_DOING = re.compile(
+    r"during this turn|\b(beast|guardian) form|spirit companion must be present|be hidden"
+    r"|be flanking|be prone|a creature grabbed|(have|in) (cover|concealment|dim light)"
+    r"|adjacent to (a creature|an enemy|the same enemy)|squares of at least"
+    r"|used your second wind|must be active", re.IGNORECASE)
+
+
+def _own_doing(p) -> bool:  # noqa: ANN001
+    """Can the hero's own turn make this one ready?"""
+    asks = _spec_lines(p.ref).get("requirement") or p.requires_text or ""
+    return bool(p.requires) and bool(_OWN_DOING.search(asks))
 
 
 def _clickable(world, actor: int, p, branch: int = 0) -> list:  # noqa: ANN001
@@ -1380,7 +1429,7 @@ def economy(session: Session) -> dto.EconomyDTO:
         buys["move"] = "move or minor"
     if budget.minor > 0:
         buys["minor"] = "minor"
-    return dto.EconomyDTO(spent=spent, buys=buys)
+    return dto.EconomyDTO(spent=spent, buys=buys, surprise=session.encounter.surprise_round)
 
 
 def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
@@ -1596,9 +1645,9 @@ def pending(session: Session) -> dto.PendingDTO | None:
             word = _weapon_word(session, q.chooser, option)
             answers.append(dto.PendingAnswerDTO(index=i, label=word[:1].upper() + word[1:]))
         elif isinstance(option, int) and not isinstance(option, bool) and q.kind != "amount":
-            answers.append(
-                dto.PendingAnswerDTO(index=i, label=_name(session, option), actor=wire.id(option))
-            )
+            answers.append(dto.PendingAnswerDTO(
+                index=i, label=_name(session, option), actor=wire.id(option),
+                squares=squares_of(session, option)))
         elif isinstance(option, tuple) and len(option) == 2:
             answers.append(
                 dto.PendingAnswerDTO(index=i, label=f"{option}", squares=[option])
@@ -1680,6 +1729,14 @@ def _less(d: dict) -> str:
                       *([f"{resisted} resisted"] if resisted else [])])
 
 
+def _soaked(d: dict) -> str:
+    """`_less`, and what temporary hit points took."""
+    if not d["amount"] and not d["absorbed"]:
+        return "all of it resisted" if d.get("resisted") else _less(d)
+    spare = f"{d['absorbed']} off temporary hit points" if d["absorbed"] else ""
+    return ", ".join(filter(None, (_less(d), spare)))
+
+
 def event_dto(session: Session, event: Event) -> dto.EventDTO:
     wire = session.wire
     data = event.wire()
@@ -1694,6 +1751,9 @@ def event_dto(session: Session, event: Event) -> dto.EventDTO:
         payload["dice"] = thrown
     if event.kind == "DamageApplied" and (less := _less(data)):
         payload["less"] = less
+    if changed := session.minis.after.get(event.seq):
+        payload["minis"] = {wire.id(eid): new.model_dump() for eid, new in changed.items()
+                            if wire.id(eid)}
     return dto.EventDTO(
         # One-based on the wire. The page treats `from` as exclusive and only
         # animates events newer than its cursor, which starts at zero -- so a
@@ -1831,7 +1891,8 @@ def _moved(d: dict) -> str:
 #: A class's edge over everybody who has not acted yet. It ends for each as they
 #: act, a line for every creature in the fight, and nobody was told it began.
 #: And what lasts only for this turn is over with it, or as soon as it has been of use.
-_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]|, end of this turn\]$")
+_SLOW = re.compile(r"\[cf:\S+ advantage, start of target's next turn\]"
+                   r"|, end of (?:this|source's) turn\]$")
 #: What damage that comes back every turn is called, in `DamageApplied.detail`.
 _ONGOING = re.compile(r", ongoing \d+ (\w+)\]$")
 
@@ -1854,6 +1915,8 @@ def _effect_name(session: Session, what: str) -> str:
     if not found:
         return wire.in_text(what)
     label = found[1]
+    if label in ("mba", "rba"):
+        return wire.power(label)
     if label.replace("-", "").isalpha():
         # It can be several words, up to how long the effect lasts.
         words = re.match(rf"e\d+\[(.+?), (?:{_WHENS})\b", what)
@@ -1918,6 +1981,44 @@ def _saved_first(events: list[Event]) -> list[Event]:
                      and (e.actor, e.what) == (save.actor, save.against)]:
             out.remove(over)
             out.insert(out.index(save) + 1, over)
+    return out
+
+
+class _End(str):
+    """A line about something that is over: `what`, for `who`, or for nobody."""
+
+    who: str
+    what: str
+
+
+def _an_end(who: str, what: str) -> _End:
+    line = _End(f"{who}: {what} ends" if who else f"{what} ends")
+    line.who, line.what = who, what
+    return line
+
+
+def _ends_once(lines: list[str]) -> list[str]:
+    """One thing that ends for several in a row is one line, and an aura that is gone with
+    it is not said to end by itself."""
+    ending = {line.what for line in lines if isinstance(line, _End) and line.who}
+    out: list[str] = []
+    run: dict[str, list[str]] = {}
+
+    def flush() -> None:
+        for what, who in run.items():
+            out.append(_an_end("".join(who), what) if len(who) < 2 else
+                       f"{what} ends for {', '.join(who[:-1])} and {who[-1]}")
+        run.clear()
+
+    for line in lines:
+        if not isinstance(line, _End):
+            flush()
+            out.append(line)
+        elif line.who:
+            run.setdefault(line.what, []).append(line.who)
+        elif line.what not in ending:
+            run.setdefault(line.what, [])
+    flush()
     return out
 
 
@@ -1989,12 +2090,12 @@ def narrate_span(session: Session, events: list[Event],
             result("critical hit!" if d.get("critical") else "hit")
         elif kind == "Miss":
             result("miss")
-        elif kind == "DamageApplied" and d["amount"]:
+        elif kind == "DamageApplied" and (d["amount"] or d["absorbed"] or _less(d)):
             if d["target"] not in at:
                 at[d["target"]] = len(lines)
                 lines.append("")
             damage[d["target"]] = damage.get(d["target"], 0) + d["amount"]
-            less.setdefault(d["target"], []).append(_less(d))
+            less.setdefault(d["target"], []).append(_soaked(d))
             floor = d.get("detail", "")
             if (lasting := _ONGOING.search(floor)) is not None:
                 floor = f"ongoing {'damage' if lasting[1] == 'untyped' else lasting[1]}"
@@ -2060,7 +2161,7 @@ def narrate_span(session: Session, events: list[Event],
             who = _name(session, d["actor"])
             what = re.sub(r"^zone (?=.)", "", _effect_name(session, d["what"]))
             # A conjured thing or a zone is off the board by now, and has no name left.
-            line = f"{who}: {what} ends" if who != "?" else f"{what} ends"
+            line = _an_end(who if who != "?" else "", what)
             if d["why"] == "stood up":
                 line = f"{who} stands up"
             if line not in lines and line != "zone ends":
@@ -2076,8 +2177,9 @@ def narrate_span(session: Session, events: list[Event],
         why = (whys[0] if len(whys) == 1 else
                "each halved: insubstantial" if all("insubstantial" in w for w in whys) else "")
         floor = "" if "" in by[who] else " and ".join(by[who])
-        lines[at[who]] = (f"{_name(session, who)} takes {amount}"
+        lines[at[who]] = (f"{_name(session, who)} takes {amount or 'no damage'}"
                           + (f" from {floor}" if floor else "") + (f" ({why})" if why else ""))
+    lines = _ends_once(lines)
     if lines and within is not None:
         whose, which = _name(session, within[0]), wire.power(within[1])
         # A class's own rule can have no printed name, and its ref is no word to read.

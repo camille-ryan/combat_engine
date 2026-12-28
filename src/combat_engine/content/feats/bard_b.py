@@ -203,7 +203,7 @@ def f2972(c: Cast) -> None:
     author -- but the author does not have to be on the event, because
     `movement.teleport` emits them **synchronously inside the body that
     called it**. So the use that did the teleporting is still on
-    `dsl._RUNNING` when the watcher runs, and `dsl.running_below` hands it
+    `world.running` when the watcher runs, and `dsl.running_below` hands it
     back: a watcher's own `Cast` is long off the stack, so that function
     falls through to the innermost use running *now*, which is exactly the
     power doing the blinking. `items/implement_a.py` states and relies on

@@ -38,6 +38,8 @@ ROOT = Path(__file__).resolve().parents[1]
 #: The stories played here, away from the ones somebody is playing.
 STORIES = tempfile.mkdtemp(prefix="browser-stories-")
 atexit.register(shutil.rmtree, STORIES, ignore_errors=True)
+#: What the feedback button keeps here, away from what a player said. #2348.
+NOTES = STORIES + "/notes"
 
 
 def free_port() -> int:
@@ -66,7 +68,7 @@ class Server:
              + ("" if self.localised else "db.NAMES = pathlib.Path('no-such-file')\n")
              + f"{self.before}\nuvicorn.run('combat_engine.api.app:app', port={self.port}, "
              "log_level='warning')"],
-            cwd=ROOT, env={**os.environ, "CE_OPEN": STORIES,
+            cwd=ROOT, env={**os.environ, "CE_OPEN": STORIES, "CE_FEEDBACK": NOTES,
                            **({} if self.names else {"CE_NAMES": "off"})},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             # **Its own process group, so teardown can reach the server.**
@@ -239,7 +241,7 @@ def main() -> int:
         served: list[dict] = []
 
         def remember(response) -> None:  # noqa: ANN001
-            if "/api/encounter" in response.url and response.request.method in ("POST", "GET"):
+            if _board_now(response.url):
                 with contextlib.suppress(Exception):
                     body = response.json()
                     if isinstance(body, dict) and "board" in body:
@@ -302,10 +304,15 @@ def main() -> int:
 
         _check_hero(server.base, browser, check)
         _check_languages(server.base, browser, check)
+        _check_god(server.base, browser, check)
+        _check_beast(server.base, browser, check)
+        _check_buying(server.base, browser, check)
         _check_full_bars(server.base, browser, check)
+        _check_from_start(server.base, browser, check)
 
         _check_swing_doors(browser, check)
         _check_inn(server.base, browser, check)
+        _check_joining(server.base, browser, check)
         _check_level(server.base, browser, check)
 
         if args.shot:
@@ -630,7 +637,7 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     _open_more(page)
     page.check("#opt-scripted")
     page.uncheck("#opt-god")
-    page.check("#opt-fights")
+    page.select_option("#opt-fights", "own")
     page.fill("#opt-seed", "7")
     page.select_option("#opt-heroes", "ready")
     page.click("#start")
@@ -674,6 +681,7 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
                "going back to the story leaves the fight as it is")
     offer.click()
     _became(page, bar.is_visible, 20000)
+    _check_who_plays(page, check, offer)
     page.click("#story-auto")
     # The next scene, or the end: either way the fight is told and nothing hangs.
     told = page.locator(".line", has_text="rounds")
@@ -696,8 +704,9 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: page.locator(".line").count() > 0),
                    "and goes on from there", page.url)
         page.click("#settings-open")
-        check.that(_became(page, lambda: page.locator("#kept-list a").count() > 0)
-                   and link.count() == 0, "and is not offered while it is open")
+        # The list from before it was opened may still be there for a moment.
+        check.that(_became(page, lambda: page.locator("#kept-list a").count() > 0
+                           and link.count() == 0), "and is not offered while it is open")
         shut = page.locator("#settings-close")
         could = shut.is_visible()
         page.goto(base + "/story.html")
@@ -717,6 +726,8 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.click("#start")
     _became(page, lambda: len(sent) == 1)
     page.select_option("#opt-death", "companion")
+    # The page has one adventure of its own until the server's list is in.
+    _became(page, lambda: page.locator("#opt-module option").count() > 1)
     shelf = page.locator("#opt-module option").all_inner_texts()
     if any(s.startswith("Toll road") for s in shelf):
         page.select_option("#opt-module", "scripts/fixtures/modules/toll-road.json")
@@ -752,6 +763,60 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.evaluate("localStorage.removeItem('dnd4e.death')")
 
 
+def _check_who_plays(page, check: Checks, offer) -> None:  # noqa: ANN001
+    """Who plays whom is changed inside the fight and beside the story. #2399."""
+    turn, who = page.locator("#turn"), page.locator("#story-who")
+    box, says = page.locator("#story-hands"), page.locator("#who-plays-sum")
+
+    def ticked(where: str) -> list[bool]:
+        return [t.is_checked() for t in page.locator(f"{where} input").all()]
+
+    _became(page, lambda: page.locator("#story-hands input").count() == 4, 20000)
+    folded = box.is_hidden()
+    who.click()
+    check.that(folded and box.is_visible() and ticked("#story-hands") == [True] + [False] * 3
+               and box.locator("select").input_value() == "own",
+               "the fight shows who plays whom, when asked", f"{folded} {ticked('#story-hands')}")
+    mate = box.locator("label").nth(2).inner_text().strip()
+    box.locator("input").nth(2).click()
+    took = _became(page, lambda: ticked("#story-hands") == [True, False, True, False], 20000)
+    theirs = f"Your turn \u2014 {mate}"
+    # The turns between are not this check's: they are ended without the page.
+    fight = re.search(r"^(.*)/index\.html\?fight=([0-9a-f]+)", page.url)
+    at = f"{fight[1]}/api/encounter/{fight[2]}" if fight else ""
+    for _ in range(60):
+        now = page.request.get(at).json()
+        label = next((a["label"] for a in now["actors"] if a["id"] == now["current"]), "")
+        ask = now["pending"]
+        if now["status"] == "finished" or (label == mate and not ask):
+            break
+        if ask:
+            page.request.post(f"{at}/decide", data={
+                "actor_id": ask["chooser"], "answer_index": len(ask["answers"]) - 1})
+        else:
+            page.request.post(f"{at}/end")
+    page.reload()
+    _became(page, lambda: turn.inner_text() == theirs, 20000)
+    check.that(took and turn.inner_text() == theirs,
+               "a companion who is taken over has their turn on the board",
+               f"{took} {turn.inner_text()} {theirs}")
+    page.click("#story-back")
+    _became(page, lambda: offer.count() == 1, 20000)
+    both = says.inner_text()
+    many = page.locator("#choosing-prompt").inner_text()
+    says.click()
+    page.locator("#who-plays-list select").select_option("all")
+    whole = _became(page, lambda: "whole party" in says.inner_text(), 20000)
+    page.locator("#who-plays-list select").select_option("own")
+    alone = _became(page, lambda: ticked("#who-plays-list") == [True] + [False] * 3, 20000)
+    check.that(mate in both and "Your heroes are" in many and whole and alone
+               and "Your hero is" in page.locator("#choosing-prompt").inner_text(),
+               "and it can be changed beside the story, for all or for one",
+               f"{both} | {many} | {whole} {alone} {says.inner_text()}")
+    offer.click()
+    _became(page, page.locator("#story-bar").is_visible, 20000)
+
+
 def _bar_room(page, wide: int) -> tuple[int, int]:  # noqa: ANN001
     """How many rows the action bar has in a window this wide, and how far it lies over
     the table. #2283."""
@@ -773,7 +838,7 @@ def _check_full_bars(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     want: dict = {}
     page.route("**/api/encounter", lambda r: r.continue_(post_data=json.dumps(want))
                if r.request.method == "POST" else r.continue_())
-    got, many, size = {}, {}, {}
+    got, many, size, bigger = {}, {}, {}, {}
     for cls in ("wizard", "avenger", "fighter"):
         want.update(seed=3, level=10, pcs=[cls] * 3)
         page.goto(base)
@@ -789,13 +854,26 @@ def _check_full_bars(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         for wide in (1280, 1900):
             _bar_room(page, wide)
             size[cls][wide] = round((icons.first.bounding_box() or {"width": 0})["width"])
+            # One step up from the size it took: does that still make one row?
+            bigger[cls, wide] = page.evaluate("""() => {
+                const bar = document.getElementById("bar"), took = Number(bar.dataset.fit);
+                if (!took) return 0;
+                bar.dataset.fit = took - 1;
+                const feet = [...bar.querySelector(".bar-strip").children]
+                    .filter((e) => e.offsetHeight).map((e) => e.offsetTop + e.offsetHeight);
+                bar.dataset.fit = took;
+                return Math.max(...feet) - Math.min(...feet);
+            }""")
     check.that(many["wizard"] >= 12 and many["avenger"] >= 9 and all(
                    rows == 1 and over <= 0 for one in got.values() for rows, over in one.values()),
                "the fullest bars take one row, at any width", f"{many} {got}")
     small = [size[cls][1280] for cls in ("wizard", "avenger", "fighter")]
-    check.that(30 <= small[0] < small[1] < small[2] and len(
-                   {one[1900] for one in size.values()}) == 1 and size["wizard"][1900] == small[2],
-               "and the icons are no smaller than that takes", str(size))
+    tight = [v for (_, wide), v in bigger.items() if wide == 1280]
+    check.that(30 <= small[0] < small[2] and len(
+                   {one[1900] for one in size.values()}) == 1 and size["wizard"][1900] == small[2]
+               and sum(v > 0 for v in tight) == 2
+               and all(v == 0 or v > 20 for v in bigger.values()),
+               "and the icons are no smaller than that takes", f"{size} {bigger}")
     page.close()
 
 
@@ -816,9 +894,13 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
                                       "level": 3}],
                 "room": {"width": 16, "height": 12, "kind": kind},
                 **({} if kind != "gated" else {"bars": {
-                    "what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
-                    "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
-                    "broken": "The gate comes down."}})}]}))
+                    "what": "an iron gate", "holds": "foes",
+                    **({"hp": hp, "ac": 5, "fortitude": 5, "reflex": 5} if hp else {}),
+                    "says": "An iron gate is shut.", "broken": "The gate comes down."}}),
+                **({} if hp else {"obstacles": [{
+                    "what": "the lock", "skill": "thievery", "dc": 60, "action": "standard",
+                    "opens": "The gate goes up."}]}),
+                }]}))
         made = _begun(page, base, {
             "module": str(path), "seed": 5, "scripted": True, "fights": True})
         page.goto(f"{base}/story.html?story={made}")
@@ -864,6 +946,25 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         page.set_viewport_size(before)
         page.locator("#tabletop").uncheck()
 
+        fight = gated(tmp, 0, 3)
+        now = page.request.get(f"{base}/api/encounter/{fight}").json()
+        gate = next((t for t in now["board"]["things"] if t["kind"] == "gate"), None)
+        stood = ";".join(",".join(map(str, sq)) for sq in gate["squares"]) if gate else "none"
+        check.that(gate is not None and len(gate["squares"]) == 3
+                   and _table(page).get("gates") == stood
+                   and _table(page).get("barriers") == ""
+                   and int(_table(page)["stands"]) == len(now["actors"]),
+                   "one nobody can attack stands there as well, and is no actor",
+                   f"{gate} {_table(page).get('gates')}")
+        found = _point_until(page, set(stood.split(";")) if gate else set())
+        said = page.locator("#card").inner_text()
+        check.that(bool(found) and said.startswith("Iron gate")
+                   and "Cannot be attacked or broken" in said,
+                   "and its card says it cannot be broken", said[:200])
+        page.locator("#tabletop").uncheck()
+        check.that(page.locator("#board .thing-gate").count() == 3,
+                   "and it is on the flat board")
+
         fight = gated(tmp, 1, 3, "divided")
         room = page.request.get(f"{base}/api/encounter/{fight}").json()["board"]
         ways = [tuple(sq) for way in room["doorways"] for sq in way]
@@ -905,11 +1006,11 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
     """A fight on a map of its own: rocks are rocks, and brush is walked into. #2297."""
     base = page.url.split("/story.html")[0]
     rows = ["##############",
-            "#pbpb.......A#",
+            "#pbpb..ww.c.A#",
             "#bpbpb......A#",
             "#pbbbb...oo..#",
             "#bbbbb...oo..#",
-            "#......z.....#",
+            "#......z.P.S.#",
             "#........#####",
             "##############"]
     under = ["g" * 14] * 5 + ["r" * 14] * 3
@@ -926,6 +1027,10 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                 "map": {"rows": rows, "key": {
                     "A": "zz first", "o": {"is": "solid", "what": "boulders"},
                     "z": {"is": "solid", "what": "zz lump"},
+                    "P": {"is": "solid", "what": "pillar"},
+                    "S": {"is": "solid", "what": "statue"},
+                    "w": {"is": "open", "what": "low wall", "cover": "past"},
+                    "c": {"is": "open", "what": "crates", "cover": "past"},
                     "b": {"is": "rough", "what": "underbrush", "cover": "both", "dim": True}},
                     "floor": {"rows": under, "key": {"g": "grass", "r": "road"}}}}]}))
         made = _begun(page, base, {
@@ -960,6 +1065,18 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
         check.that("inset" in brush[1] and "inset" not in grass[1] and brush[0] == grass[0],
                    "and slow ground is still marked on them", str(brush))
 
+        card, says = page.locator("#card"), ["Blocks movement", "Blocks line of effect",
+                                             "Provides partial cover"]
+        flat = page.locator("#board .tile")
+        flat.nth(0).dispatch_event("mouseenter")
+        listed = card.locator(".card-does li").all_inner_texts()
+        named = card.locator(".card-name").inner_text()
+        flat.nth(0).dispatch_event("mouseleave")
+        flat.nth(14 + 6).dispatch_event("mouseenter")
+        check.that(named == "Wall" and listed == says and not card.is_visible(),
+                   "a wall's card is a list of game terms, and bare floor has no card",
+                   f"{named} {listed} {card.is_visible()}")
+
         page.locator("#tabletop").check()
         _set_speed(page, "instant")
         end = page.locator("#bar:not(.busy) .bar-end:enabled")
@@ -970,17 +1087,24 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                    and many == len(at("b")),
                    "rocks and brush stand on the table, and a word it doesn't know too",
                    now["land"])
+        check.that(now["unknown"] == "zz lump" and "low wall:2" in now["land"],
+                   "a pillar, a statue, a low wall and crates have a shape of their own",
+                   f"{now['unknown']} | {now['land']}")
         check.that(set(now["bricks"].split()) == at("#") and now["rough"] == "",
                    "a rock is no brick wall, and brush no loose stones",
                    f"{now['bricks'][:80]} | {now['rough'][:80]}")
         page.locator("#recentre").click()
+        found = _point_until(page, at("#"))
+        listed = card.locator(".card-does li").all_inner_texts() if found else []
+        check.that(listed == says and card.locator(".card-name").inner_text() == "Wall",
+                   "and pointing at a wall on the table gives the same", str(listed))
         found = _point_until(page, at("o"))
         said = page.locator("#card").inner_text() if found else ""
-        check.that("boulders" in said and "Nobody can walk or shoot through it" in said,
+        check.that("boulders" in said and "Blocks line of effect" in said,
                    "a rock's card says what it is and does", said[:120])
         found = _point_until(page, at("b") - {f"{x},{y}" for x in range(5) for y in range(3)})
         said = page.locator("#card").inner_text() if found else ""
-        check.that("underbrush" in said and "costs two" in said, "and so does the brush's",
+        check.that("underbrush" in said and "Difficult terrain" in said, "and so does the brush's",
                    said[:120])
 
         def board() -> dict:
@@ -989,8 +1113,11 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
         def standing() -> set[str]:
             return {f"{x},{y}" for a in board()["actors"] for x, y in a["squares"]}
 
-        check.that(set(_table(page)["pressed"].split()) == at("b") & standing(),
-                   "brush is up where nobody stands", _table(page)["pressed"])
+        lies = at("b") | at("w") | at("c")
+
+        check.that(set(_table(page)["pressed"].split()) == lies & standing(),
+                   "brush, crates and a low wall are up where nobody stands",
+                   _table(page)["pressed"])
         reach = {",".join(map(str, o["dest"])) for o in board()["options"]
                  if o["kind"] == "move"} & at("b")
         page.locator('#bar .bar-icon[aria-label="Move"]').click()
@@ -999,7 +1126,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
             page.mouse.click(*spot[:2])
         went = bool(spot) and _became(
             page, lambda: spot[2] in standing() and spot[2] in _table(page)["pressed"].split())
-        check.that(went and set(_table(page)["pressed"].split()) == at("b") & standing(),
+        check.that(went and set(_table(page)["pressed"].split()) == lies & standing(),
                    "and pressed down where somebody walks into it",
                    f"{spot} {_table(page)['pressed']} of {sorted(reach)[:6]}")
         page.locator("#tabletop").uncheck()
@@ -2022,6 +2149,14 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     last = page.locator(".line").last.inner_text()
     check.that(last == "It is dark \u2014 and cold.", "two hyphens are drawn as a dash", last)
     page.unroute(working)
+    _open_story(page, page.url.split("/story.html")[0])
+    _check_names(page, check)
+    _check_who_acts(page, check)
+    _check_hint(page, check)
+    _check_town_map(page, check)
+    _check_waking(page, check)
+    _check_skills(page, check)
+    _open_story(page, page.url.split("/story.html")[0])
     _check_own_fight(page, check)
     _check_gate(page, check)
     _check_land(page, check)
@@ -2213,6 +2348,96 @@ def _check_restart(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     context.close()
 
 
+def _check_joining(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A hero made on the hero page can join the party waiting at an inn, and a saved one
+    can be brought along. #2427."""
+    from combat_engine.story import save
+
+    group = "browser-joins"
+    save.party_path(group).unlink(missing_ok=True)
+    context = browser.new_context(viewport={"width": 1200, "height": 900})
+    inn, page = context.new_page(), context.new_page()
+    wrong: list[str] = []
+    for each in (inn, page):
+        each.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def naming(level: int) -> list[str]:
+        page.goto(f"{base}/hero.html?level={level}")
+        page.wait_for_selector("#steps button")
+        ready()
+        page.click("#rest")
+        page.wait_for_selector("#hero-group")
+        page.wait_for_timeout(300)
+        return page.locator(".join").all_inner_texts()
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    def heroes(count: int) -> list[str]:
+        inn.wait_for_function(f"document.querySelectorAll('.hero').length === {count}")
+        return [b.split(",")[0] for b in inn.locator(".hero b").all_inner_texts()]
+
+    inn.goto(f"{base}/story.html")
+    _open_more(inn)
+    inn.check("#opt-scripted")
+    inn.check("#opt-god")
+    inn.fill("#opt-seed", "4")
+    inn.click("#start")
+    inn.wait_for_selector(".choice-button")
+    check.that("?story=" in (inn.locator("#make-hero").get_attribute("href") or ""),
+               "the link to make a hero goes to the inn's own way while the party gathers")
+    first = naming(1)
+    check.that(first[0].startswith("Be the first hero at the inn") and "level 2" in first[0]
+               and page.locator(".join[aria-pressed=true]").count() == 0,
+               "the hero page offers the inn first, and picks nobody by itself", str(first))
+    page.fill("#hero-name", "Wren")
+    page.locator(".join").first.click()
+    ready()
+    check.that(page.locator("#level").input_value() == "2" and page.locator("#level").is_disabled()
+               and "They are level 2" in page.locator("#undone").inner_text()
+               and page.locator("#next").inner_text() == "Join the story",
+               "whoever joins them is of their level, and is told",
+               page.locator("#undone").inner_text())
+    page.fill("#hero-group", "x")
+    freed = page.locator("#level").is_enabled() if _became(
+        page, lambda: page.locator("#next").inner_text() == "Save this hero") else False
+    page.locator(".join").first.click()
+    ready()
+    page.click("#next")
+    page.wait_for_url("**/story.html*")
+    check.that(freed and heroes(1) == ["Wren"],
+               "typing a group's name takes that back, and the hero who joins is at the inn",
+               f"{freed} {heroes(1)}")
+    listed = naming(2)
+    page.fill("#hero-name", "Bryn")
+    page.fill("#hero-group", group)
+    page.click("#next")
+    page.wait_for_selector(".saved")
+    now = page.locator(".join[aria-pressed=true]").all_inner_texts()
+    check.that(listed[0].startswith("Join Wren at the inn") and len(now) == 1
+               and now[0].startswith(group) and "Bryn" in now[0],
+               "the party is called by who is in it, and a group by its name and heroes",
+               f"{listed[:1]} {now}")
+    inn.reload()
+    inn.locator(".choice-button", has_text="Bring a hero you saved").click()
+    mine = inn.locator(".choice-button", has_text=f"From {group}")
+    mine.first.wait_for()
+    drawn = mine.locator("canvas").count()
+    mine.first.click()
+    came = heroes(2)
+    inn.locator(".choice-button", has_text="Bring a hero you saved").click()
+    mine.first.click()
+    inn.wait_for_function(
+        "document.querySelector('#choosing-prompt').innerText.includes('already')")
+    inn.locator(".choice-button", has_text="Back").click()
+    inn.wait_for_selector(".choice-button:has-text('Set out')")
+    check.that(drawn == 1 and came == ["Wren", "Bryn"] == heroes(2),
+               "a saved hero comes along once, and a second time says why not", str(came))
+    check.that(not wrong, "no script errors in joining a party", "; ".join(wrong[:3]))
+    save.party_path(group).unlink(missing_ok=True)
+    context.close()
+
+
 def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     """The player makes one hero, finds the rest at an inn, and sets out. #1768."""
     page = browser.new_page(viewport={"width": 1200, "height": 850})
@@ -2221,7 +2446,9 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
 
     def buttons() -> list[str]:
         page.wait_for_selector(".choice-button:not(:disabled)", timeout=30000)
-        return page.locator(".choice-button b").all_inner_texts()
+        # Whoever has saved groups on this machine is offered one more. #2427.
+        return [b for b in page.locator(".choice-button b").all_inner_texts()
+                if b != "Bring a hero you saved"]
 
     def press(word: str) -> None:
         page.locator(".choice-button", has_text=word).first.click()
@@ -2252,6 +2479,8 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.wait_for_selector(".pick", timeout=30000)
     page.locator(".pick[data-ref=ranger]").click()
     page.wait_for_function("!document.body.classList.contains('busy')")
+    check.that(not page.locator("#skills").is_visible(),
+               "a hero with nobody beside them gets no list of the party's skills")
     page.click("#rest")
     page.fill("#hero-name", "Wren")
     page.click("#next")
@@ -2279,8 +2508,25 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.wait_for_selector("#speech:visible")
     check.that("Who are they" in page.locator("#asking-prompt").inner_text(),
                "a friend is described in words")
+    check.that(not page.locator("#how").is_visible(),
+               "with no Say or Do where only words are wanted")
     page.fill("#speech", "my friend Bezabel, an old wizard")
     page.click("#send")
+    page.wait_for_selector(".choice-button:has-text('Yes, that is who I mean')")
+    asks = page.locator("#choosing-prompt").inner_text()
+    check.that("Bezabel" in asks and buttons() == [
+        "Yes, that is who I mean", "Describe them again", "Another name", "Another ancestry",
+        "Another class", "Nobody after all"] and page.locator(".hero").count() == 1
+        and page.locator(".choice-button canvas").count() == 1,
+        "whoever you describe is shown to you before they join", f"{asks} {buttons()}")
+    press("Another ancestry")
+    page.wait_for_selector(".choice-button:has-text('None of these')")
+    folk = buttons()
+    check.that(len(folk) > 30 and all(re.match(r"An? \w|None of", b) for b in folk),
+               "another ancestry is picked by its name", str(folk[:4]))
+    press("None of these")
+    page.wait_for_selector(".choice-button:has-text('Yes, that is')")
+    press("Yes, that is")
     page.wait_for_function("document.querySelectorAll('.hero').length === 2")
     buttons()
     press("Ask ")
@@ -2289,18 +2535,142 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     asked = first[0].removeprefix("Ask ").split(" to join you")[0]
     check.that(who[1] == "Bezabel, wizard" and who[2].startswith(asked + ","),
                "the friend described and the one asked both come along", str(who))
+    listed = buttons()
+    away = page.locator(".hero-leave")
+    beside = page.locator(".hero .hero-says").all_inner_texts()
+    check.that(away.count() == 2 and page.locator(".hero").first.locator(".hero-leave").count() == 0
+               and not any("leave" in b or "end away" in b for b in listed)
+               and beside[1].endswith("wizard") and len(beside[1].split()) > 2,
+               "each companion has a button to send them away, with their ancestry and class,"
+               " and you have none", f"{away.count()} {listed} {beside}")
+    page.locator(".hero", has_text=asked).locator(".hero-leave").click()
+    page.wait_for_function("document.querySelectorAll('.hero').length === 2")
+    check.that(f"Ask {asked} to join you" in buttons()
+               and page.locator(".hero b").all_inner_texts() == who[:2],
+               "somebody sent away is gone, and can be asked again", str(buttons()))
+    page.locator("#skills-sum").click()
+
+    def skill(name: str) -> str:
+        return page.locator(f"#skills-list .skill[data-skill={name}]").inner_text()
+
+    offer = page.locator(".choice-button", has_text=f"Ask {asked}").inner_text()
+    better = re.findall(r"([A-Z]\w+) (\+\d+) \((\d+) better\)", offer)
+    before_them = {s.lower(): skill(s.lower()) for s, _, _ in better}
+    short = page.locator("#skills-list .skill:has(.skill-gap)").count()
+    lacks = page.locator("#lacks").inner_text()
+    press(f"Ask {asked}")
+    page.wait_for_function("document.querySelectorAll('.hero').length === 3")
     buttons()
+    grew = {s: (int(n), int(by), int(re.findall(r"[+\u2212]\d+", before_them[s.lower()])[0]
+                                     .replace("\u2212", "-")), skill(s.lower()))
+            for s, n, by in better}
+    check.that(bool(grew) and all(n - by == was and f"{asked} +{n}" in now
+                                  for n, by, was, now in grew.values()),
+               "each companion says what they raise and by how much, and it comes true", str(grew))
+    check.that(0 < page.locator("#skills-list .skill:has(.skill-gap)").count() < short,
+               "what nobody is trained in stands out, and gets less as they join", str(short))
+    fuller = page.locator("#lacks").inner_text()
+    check.that(lacks.startswith("Your party has nobody ") and len(fuller) < len(lacks),
+               "and so does what the party has nobody for", f"{lacks} | {fuller}")
     press("Set out")
     page.wait_for_selector("#advance:visible")
     check.that("You set out" in told() and page.locator(".choice-button:visible").count() == 0,
                "and setting out ends the evening")
+    check.that(not page.locator("#skills").is_visible(), "and puts the list of skills away")
     before = len(told())
     page.click("#advance")
     page.wait_for_selector("#speech:visible", timeout=30000)
     check.that(len(told()) > before and page.locator("#asking-prompt").inner_text()
                == "What would you like to do?", "after which the adventure starts")
+    check.that(page.locator(".hero-leave").count() == 0,
+               "and nobody can be sent away once you have set out")
+    _check_heard(page, check, told)
     check.that(not wrong, "the inn raised no error", str(wrong[:2]))
     page.close()
+
+
+def _check_who_tries(page, check: Checks, sent: list[dict]) -> None:  # noqa: ANN001
+    """Which companion will try what a line asks, before it is sent. #2381."""
+    row, says = page.locator("#who-tries"), page.locator("#who-tries-says")
+    others = [b.split(",")[0] for b in page.locator(".hero b").all_inner_texts()
+              if "(you)" not in b]
+    asks = f"{others[0]}, look for tracks"
+
+    def reads(line: str, want: str) -> bool:
+        page.fill("#speech", line)
+        return _became(page, lambda: (says.inner_text() if row.is_visible() else "") == want
+                       and page.locator("#heard").is_visible())
+
+    both = f"{' or '.join(others)} will try this, whoever is best at it."
+    check.that(reads("I look for tracks", "") and reads(asks, f"{others[0]} will try this.")
+               and reads("can somebody look for tracks?", both)
+               and reads("I look for tracks", ""),
+               "a line that asks a companion says who will try it", says.inner_text())
+    reads(asks, f"{others[0]} will try this.")
+    page.click("#try-myself")
+    own = _became(page, lambda: says.inner_text() == "You will try this yourself.")
+    page.click("#try-myself")
+    back = _became(page, lambda: says.inner_text() == f"{others[0]} will try this.")
+    page.click("#try-myself")
+    page.click("#send")
+    page.wait_for_selector("#speech:visible", timeout=30000)
+    next_one = reads(asks, f"{others[0]} will try this.")
+    page.click("#send")
+    page.wait_for_selector("#speech:visible", timeout=30000)
+    check.that(own and back and next_one
+               and [one.get("mine") for one in sent[-2:]] == [True, False],
+               "one press makes it the player's own try, for that line only",
+               f"{own} {back} {next_one} {sent[-2:]}")
+
+
+def _check_heard(page, check: Checks, told) -> None:  # noqa: ANN001
+    """A typed line is shown as said or done before it is sent, and the player can turn it
+    round. #2352."""
+    sent: list[dict] = []
+
+    def note(request) -> None:  # noqa: ANN001
+        if request.method == "POST" and request.url.endswith("/say"):
+            sent.append(request.post_data_json)
+
+    page.on("request", note)
+
+    def on() -> list[str]:
+        return page.locator("#how button[aria-pressed=true]").all_inner_texts()
+
+    def reads(line: str, want: list[str]) -> bool:
+        page.fill("#speech", line)
+        return _became(page, lambda: on() == want and page.locator("#heard").is_visible())
+
+    follow = "Follow him and let him speak"
+    seen = [(line, on()) for line, want in (
+        (follow, ["Do"]), ("Where did you last see it?", ["Say"]),
+        ('I draw my sword. "Stay back!"', ["Say", "Do"])) if not reads(line, want)]
+    check.that(not seen, "a typed line is shown as something said, done or both", str(seen))
+    reads(follow, ["Do"])
+    page.click("#how-say")
+    turned = _became(page, lambda: on() == ["Say"])
+    words = page.locator("#heard").inner_text()
+    page.click("#how-say")
+    back = _became(page, lambda: on() == ["Do"])
+    check.that(turned and follow in words and back and not sent,
+               "and one press turns it round", f"{words} {sent}")
+    before = told()
+    page.locator("#speech").press("Enter")
+    came = _became(page, lambda: f"({follow})" in told()[len(before):], 20000)
+    check.that(came and f"\u201c{follow}" not in told() and f'"{follow}' not in told(),
+               "what is done is not put in the hero's mouth", told()[len(before):][:300])
+    page.wait_for_selector("#speech:visible", timeout=30000)
+    _check_who_tries(page, check, sent)
+    # Sent before the page has heard how it reads, it is still read.
+    before = told()
+    page.evaluate("""() => { const box = document.getElementById('speech');
+        box.value = 'I sit down by the fire'; document.getElementById('send').click(); }""")
+    came = _became(page, lambda: "(I sit down by the fire)" in told()[len(before):]
+                   or "(sit down by the fire)" in told()[len(before):], 20000)
+    check.that(came and len(sent) == 4, "a line sent in a hurry is read as well",
+               told()[len(before):][:300])
+    page.remove_listener("request", note)
+    page.wait_for_selector("#speech:visible", timeout=30000)
 
 
 def _level_story(base: str, page, level: int, answers: dict[str, str]) -> tuple[str, dict]:  # noqa: ANN001
@@ -2369,6 +2739,21 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and page.locator(".pick[aria-pressed=true]").count() == 0
                and page.locator(".pick .pick-tag").count() == 2,
                "abilities start unpicked, with two suggested")
+    def numbers() -> dict[str, int]:
+        return {r.get_attribute("data-skill"): int(re.findall(
+            r"This hero ([+\u2212]\d+)", r.inner_text())[0].replace("\u2212", "-"))
+            for r in page.locator("#skills-list .skill").all()}
+
+    # Dexterity is odd here, so one more point of it shows.
+    was = numbers()
+    pick("dex")
+    now = numbers()
+    pick("dex")
+    check.that(len(was) > 15 and page.locator("#skills").is_visible()
+               and {s for s in was if now[s] == was[s] + 1} == {"acrobatics", "stealth", "thievery"}
+               and numbers() == was,
+               "their skills are listed beside the party's, and follow each choice",
+               f"{was} {now}")
     pick("con")
     pick("wis")
     check.that(page.locator(".pick[data-ref=str]").get_attribute("aria-disabled") == "true"
@@ -2538,6 +2923,13 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and set(marked) == set(refs[-2:]),
                "a knight picks two stances out of seven", f"{refs} {marked}")
     step("Class")
+    page.locator(".pick[data-ref=warden]").hover()
+    page.wait_for_timeout(250)
+    check.that(page.locator(".pick.small canvas").count() == page.locator(".pick").count() > 20
+               and page.locator("#detail .pick-power .band").count() == 2
+               and "Target" in page.locator("#detail .pick-power").first.inner_text(),
+               "pointing at a class shows the powers it starts with, in full",
+               page.locator("#detail").inner_text()[:300])
     pick("assassin")
     step("Build")
     pick("executioner")
@@ -2690,15 +3082,41 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
 
     # A background, which skill it helps, and a theme or none.
     step("Background")
-    check.that("302" in page.locator(".sum").inner_text()
+    check.that("817" in page.locator(".sum").inner_text()
                and page.locator(".pick[aria-pressed=true]").count() == 0,
                "every background is there, with none picked", page.locator(".sum").inner_text())
-    page.locator(".hero-group input[type=search]").first.fill("enforcer")
+    find = page.locator(".hero-group input[type=search]").first
+    shut = "These ask for something this hero is not:"
+    if page.locator(".pick.small.grey").count() or page.locator(".more").count():
+        page.locator(".more", has_text="Show all").click()
+    grey = page.locator(".pick.small.grey")
+    if grey.count():
+        names = page.locator(".pick.small").evaluate_all(
+            "(all) => all.map((e) => e.classList.contains('grey'))")
+        ref = grey.first.get_attribute("data-ref")
+        grey.first.click(force=True)
+        page.wait_for_timeout(300)
+        check.that(names == sorted(names) and shut in page.locator(".picks").first.inner_text()
+                   and page.locator(f".pick[data-ref={ref}][aria-pressed=true]").count() == 0
+                   and "nly for" in page.locator("#detail").inner_text(),
+                   "one this hero can't have is grey, after the rest, says why and isn't taken",
+                   f"{names == sorted(names)} {page.locator('.picks-rest').all_inner_texts()} "
+                   f"{page.locator('#detail').inner_text()[:200]}")
+    else:
+        check.skip("a background this hero can't have is grey", "game.db is older than #2421")
+    find.fill("occupation")
+    many = page.locator(".pick.small").count()
+    check.that(many > 20, "a word finds the shelf they stand on as well", str(many))
+    find.fill("enforcer")
     pick(page.locator(".pick.small").first.get_attribute("data-ref") or "")
-    knack = page.locator(".hero-group", has_text="Which skill")
-    check.that(page.locator(".pick.small").count() == 1 and knack.locator(".pick").count() == 2,
-               "a background that helps two skills asks which one")
-    pick(knack.locator(".pick").nth(1).get_attribute("data-ref") or "", "Which skill")
+    knack = page.locator(".hero-group", has_text="What did it leave you with")
+    kinds = [r.startswith("learn:") for r in knack.locator(".pick").evaluate_all(
+        "(all) => all.map((e) => e.dataset.ref)")]
+    check.that(page.locator(".pick.small").count() == 1 and kinds.count(False) == 2
+               and kinds == sorted(kinds),
+               "a background that helps two skills asks which one, or for a class skill",
+               str(kinds))
+    pick(knack.locator(".pick").nth(1).get_attribute("data-ref") or "", "What did it leave")
     check.that(knack.locator(".pick").nth(1).get_attribute("aria-pressed") == "true",
                "and either can be picked")
     step("Theme")
@@ -2941,7 +3359,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "a hero can be given a name, and another", first)
     page.fill("#hero-name", "Wren")
     page.click("#next")
-    check.that("group" in page.locator("#undone").inner_text() and not
+    check.that("Say who they join" in page.locator("#undone").inner_text() and not
                save.party_path(group).exists(), "a hero with no group is not saved")
     page.click("#hero-looks")
     dye = page.locator(".look-swatch[data-part=skin][aria-pressed=false]").last
@@ -3026,7 +3444,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that(not wrong, "the hero page raised no error", str(wrong[:2]))
     page.close()
 
-    ref_word = re.compile(r"^(?:(?:[ifpr]|x[67]_)\d+\w*|No theme)$")
+    ref_word = re.compile(r"^(?:(?:[ifpr]|x[167]_)\d+\w*|No theme|No god)$")
     for why, server in (("no names on the machine", Server(localised=False)),
                         ("names switched off", Server(names=False))):
         with server as bare:
@@ -3038,10 +3456,10 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                 other.locator("#steps button").nth(i).click()
                 said += other.locator(".pick, .score").count()
                 bad += other.locator(".pick-text").all_inner_texts()
-                if i in (3, 4, 8, 9):
+                if i in (3, 4, 5, 9, 10):
                     said_line = other.locator(".small-line").all_inner_texts()
                     bad += [t for t in said_line if len(t) > 120]
-                if i in (2, 3, 4, 8, 9):
+                if i in (2, 3, 4, 5, 9, 10):
                     bad += [t for t in other.locator(
                                 ".small-name, .band" if i == 3  # a skill is the game's own word
                                 else ".pick-head, .small-name, .band").all_inner_texts()
@@ -3049,6 +3467,601 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
             other.close()
         check.that(said > 50 and not bad, f"every step still works with {why},"
                    " and prints none of the books' words", f"{said} cards; {bad[:3]}")
+
+
+def _check_god(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A feat shut for want of a god says so, and a press follows one and takes it. #2345."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    def step(title: str) -> None:
+        page.locator("#steps button", has_text=title).first.click()
+
+    def find(ref: str) -> None:
+        """Bring one card of a long list up, whole, in the panel."""
+        page.locator(".picks .more").last.click()
+        card = page.locator(f".pick[data-ref={ref}]")
+        card.scroll_into_view_if_needed()
+        card.click(force=True)
+        page.wait_for_selector(f"#detail-card [data-ref={ref}]")
+
+    page.goto(f"{base}/hero.html?seed=3")
+    page.wait_for_selector(".pick", timeout=30000)
+    ready()
+    page.locator(".pick[data-ref=cleric]").first.click()
+    ready()
+    step("Feats")
+    find("f1461")
+    said = page.locator("#detail-card .pick-why").inner_text()
+    ways = page.locator("#detail-card .fix").all_inner_texts()
+    check.that("skill domain" in said and len(ways) > 1
+               and all(w.startswith("Follow ") for w in ways)
+               and page.locator("#detail-pick").is_disabled()
+               and page.locator("#hero-god").inner_text() == "",
+               "a feat that needs another god says which kind, and offers some",
+               f"{said} {ways}")
+    page.locator("#detail-card .fix").first.click()
+    ready()
+    god = ways[0].removeprefix("Follow ")
+    check.that(_became(page, lambda: page.locator("#hero-god").inner_text() == f"Follows {god}")
+               and page.locator(".pick[data-ref=f1461][aria-pressed=true]").count() == 1,
+               "one press follows the god and takes the feat, and the sheet names the god",
+               page.locator("#hero-god").inner_text())
+    step("God")
+    shelves = page.locator(".shelves .chip").all_inner_texts()
+    on = page.locator(".pick[aria-pressed=true]").all_inner_texts()
+    check.that({"Good", "Unaligned", "Evil"} <= set(shelves) and len(on) == 1 and god in on[0]
+               and "Skill" in on[0] and page.locator("input[type=search]").count() == 1,
+               "the gods can be searched, are sorted by alignment, and show their domains",
+               f"{shelves} {on}")
+    page.locator(".pick[data-ref=x1_1]").click()
+    ready()
+    check.that(_became(page, lambda: page.locator("#undone").is_visible())
+               and not page.locator("#hero-god").inner_text().endswith(god),
+               "another god lets go of the feat, and the page says so",
+               page.locator("#undone").inner_text())
+    check.that(not wrong, "picking a god raised no error", str(wrong[:2]))
+    page.close()
+
+
+def _check_beast(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A ranger with a beast picks which, by its numbers, and the sheet names it. #2440."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def pick(ref: str) -> None:
+        page.locator(f".pick[data-ref='{ref}']").first.click()
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    page.goto(f"{base}/hero.html?seed=3")
+    page.wait_for_selector(".pick", timeout=30000)
+    page.wait_for_function("!document.body.classList.contains('busy')")
+    pick("ranger")
+    page.locator("#steps button", has_text="Build").first.click()
+    pick("original")
+    pick("companion")
+    cards = page.locator(".pick[data-ref^='comp:']")
+    said = cards.all_inner_texts()
+    line = page.locator("#hero-beast")
+    check.that(len(said) > 8 and all("hit points" in s and "Speed" in s and "Attack +" in s
+                                     for s in said) and line.inner_text() == "",
+               "the build step lists the beasts, each with its numbers", str(said[:2]))
+    pick("comp:8")
+    check.that(_became(page, lambda: line.inner_text().startswith("Goes with a "))
+               and page.locator(".pick[data-ref='comp:8'][aria-pressed=true]").count() == 1,
+               "and the one picked is on the hero's sheet", line.inner_text())
+    check.that(not wrong, "picking a beast raised no error", str(wrong[:2]))
+    page.close()
+
+
+def _check_skills(page, check: Checks) -> None:  # noqa: ANN001
+    """A challenge's list of skills, closed by default; pressing one starts a line. #2402."""
+    where, says = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/say$")
+
+    def row(ref: str, *each: tuple, why: str = "") -> dict:
+        told = [{"slot": i, "who": who, "bonus": n, "why": no} for i, who, n, no in each]
+        may = [one for one in told if not one["why"]]
+        return {"ref": ref, "each": told, "why": why,
+                "best": [one for one in may if one["bonus"] == may[0]["bonus"]]}
+
+    skills = [row("arcana", (0, "Ada", 7, ""), (1, "Bo", -1, "")),
+              row("nature", (1, "Bo", 5, ""), (0, "Ada", 2, "")),
+              row("stealth", (1, "Bo", 4, ""), (0, "Ada", 4, "")),
+              row("bluff", (0, "Ada", 6, "It went wrong."), (1, "Bo", 1, "It went wrong."),
+                  why="It went wrong.")]
+    now, sent = {"skills": skills}, []
+
+    def answer(route) -> None:  # noqa: ANN001
+        real = route.fetch().json()
+        heroes = [{**h, "yours": i == 0} for i, h in enumerate(real["heroes"])]
+        route.fulfill(json={**real, "heroes": heroes, "over": False, "working": False, **now,
+                            "asking": {"kind": "say", "prompt": "", "options": []}})
+
+    def heard(route) -> None:  # noqa: ANN001
+        sent.append(1)
+        route.abort()
+
+    box, rows = page.locator("#skills"), page.locator("#skills-list .skill")
+    page.route(where, answer)
+    page.route(says, heard)
+    page.reload()
+    there = _became(page, box.is_visible, 20000)
+    check.that(there and not rows.first.is_visible(),
+               "a challenge has a list of skills that starts closed")
+    if not there:
+        return
+    page.click("#skills summary")
+    told = [t.split("\n") for t in rows.all_inner_texts()]
+    check.that([t[-1] for t in told] == ["Ada +7", "Bo +5", "Bo and Ada +4", "It went wrong."]
+               and [t[0] for t in told] == ["Arcana", "Nature", "Stealth", "Bluff"],
+               "each names who is best at it and their score, or why it is out", str(told))
+    rows.nth(0).hover()
+    card = page.locator("#card")
+    check.that(_became(page, card.is_visible) and "Ada +7" in card.inner_text()
+               and "Bo \u22121" in card.inner_text(), "pointing at one shows everybody's",
+               card.inner_text() if card.is_visible() else "no card")
+    line, starts = page.locator("#speech"), []
+    for n in range(4):
+        line.fill("")
+        rows.nth(n).click(force=True)
+        starts.append(line.input_value().strip())
+    check.that(starts == ["I use arcana to", "Bo, use nature to", "I use stealth to", ""]
+               and [r.get_attribute("aria-disabled") for r in rows.all()]
+               == ["false"] * 3 + ["true"]
+               and not sent,
+               "pressing one starts a line for whoever is best, and sends nothing",
+               f"{starts} {sent}")
+    page.wait_for_timeout(1600)
+    check.that(rows.first.is_visible(), "and it stays open while the page is told more")
+    now["skills"] = []
+    check.that(_became(page, box.is_hidden), "outside a challenge there is none")
+    page.unroute(says)
+    page.unroute(where)
+    page.reload()
+
+
+def _check_waking(page, check: Checks) -> None:  # noqa: ANN001
+    """The page asks for the model on opening, and says when an answer waits for it. #2369."""
+    where, asks = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/wake$")
+    now, sent = {"waking": True, "working": True}, []
+
+    def answer(route) -> None:  # noqa: ANN001
+        route.fulfill(json={**route.fetch().json(), "asking": None, "over": False, **now})
+
+    def woke(route) -> None:  # noqa: ANN001
+        sent.append(route.request.method)
+        route.fulfill(status=204)
+
+    said = page.locator("#waiting")
+    page.route(where, answer)
+    page.route(asks, woke)
+    page.reload()
+    told = _became(page, lambda: said.is_visible() and "getting ready" in said.inner_text(), 20000)
+    opened = len(sent)
+    now["working"] = False
+    reads = _became(page, said.is_hidden, 5000)
+    now.update(working=True, waking=False)
+    after = _became(page, lambda: said.is_visible() and "getting ready" not in said.inner_text(),
+                    5000)
+    page.unroute(asks)
+    page.route(asks, woke)
+    sent.clear()
+    page.add_init_script(
+        "if (sessionStorage.away) Object.defineProperty(document, 'hidden',"
+        " {get: () => 'away' in sessionStorage})")
+    page.evaluate("sessionStorage.away = 1")
+    page.reload()
+    _became(page, said.is_visible, 20000)
+    away = len(sent)
+    page.evaluate("sessionStorage.removeItem('away');"
+                  " document.dispatchEvent(new Event('visibilitychange'))")
+    back = _became(page, lambda: len(sent) == 1, 5000)
+    page.unroute(asks)
+    page.unroute(where)
+    check.that(away == 0 and back, "a tab in the background asks once somebody looks at it",
+               f"{away} {len(sent)}")
+    check.that(told and opened == 1 and reads and after,
+               "a story's model is asked for on opening, and the page says when it waits for that",
+               f"{told} {opened} {reads} {after}")
+    page.reload()
+
+
+def _check_hint(page, check: Checks) -> None:  # noqa: ANN001
+    """In a challenge played by typing, a button asks what could help. #2363.
+
+    Put in on the way to the page: with no model a challenge is played from buttons.
+    """
+    from combat_engine.story.heard import asks_hint
+
+    where, says = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/say$")
+    kind, sent = ["roleplay"], []
+
+    def answer(route) -> None:  # noqa: ANN001
+        now = route.fetch().json()
+        route.fulfill(json={**now, "scene_kind": kind[0], "over": False, "working": False,
+                            "asking": {"kind": "say", "prompt": "", "options": []}})
+
+    def heard(route) -> None:  # noqa: ANN001
+        sent.append(route.request.post_data_json)
+        route.abort()
+
+    ask, box = page.locator("#hint"), page.locator("#asking")
+    page.route(where, answer)
+    page.route(says, heard)
+    page.reload()
+    talk = _became(page, box.is_visible, 20000) and ask.is_hidden()
+    kind[0] = "skill_challenge"
+    page.reload()
+    there = _became(page, ask.is_visible, 20000)
+    page.fill("#speech", "Half a thought")
+    if there:
+        ask.click()
+    _became(page, lambda: bool(sent), 5000)
+    page.unroute(says)
+    page.unroute(where)
+    check.that(talk and there and len(sent) == 1 and asks_hint(sent[0].get("line") or "")
+               and page.input_value("#speech") == "Half a thought",
+               "in a challenge, and nowhere else, a button asks what could help",
+               f"{talk} {there} {sent}")
+
+
+def _check_town_map(page, check: Checks) -> None:  # noqa: ANN001
+    """The map the party was given: what is known of each place, and a button to go there
+    while the story asks where to. #1795. Put in on the way to the page."""
+    where, says = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/say$")
+    picture = re.compile(r"/api/story/[0-9a-f]+/map")
+    plain = {"at": None, "known": True, "been": False, "looks": "", "notes": [],
+             "option": None, "why": "", "kind": "place"}
+    places = [
+        {**plain, "id": "a", "name": "The Yard", "at": [0.25, 0.75], "been": True},
+        {**plain, "id": "b", "name": "The Mill", "at": [0.75, 0.5], "option": 1,
+         "notes": ["Nobody has ground here for years."]},
+        {**plain, "id": "c", "name": "The Vault", "at": [0.5, 0.25], "why": "The way is barred."},
+        {**plain, "id": "d", "name": "The Well", "looks": "A low ring of stones.", "option": 0}]
+    held: dict = {"map": None, "asks": "door",
+                  "options": ["to the well", "to the mill", "down the old road"]}
+    sent: list = []
+
+    def answer(route) -> None:  # noqa: ANN001
+        asking = {"kind": held["asks"], "prompt": "Where do you go?", "options": [
+            {"says": n, "back": False}
+            for n in held["options"]]}
+        route.fulfill(json={**route.fetch().json(), "over": False, "working": False,
+                            "scene_name": "The Cellar", "dressing": False,
+                            "map": held["map"], "asking": asking})
+
+    def heard(route) -> None:  # noqa: ANN001
+        sent.append(route.request.post_data_json)
+        route.abort()
+
+    def look(name: str) -> str:
+        box.locator(f".map-row:has-text('{name}')").click()
+        return box.locator(".map-card").inner_text()
+
+    box, go = page.locator("#map"), page.locator("#map .map-go")
+    page.route(where, answer)
+    page.route(says, heard)
+    page.route(picture, lambda r: r.fulfill(
+        content_type="image/svg+xml",
+        body="<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200'/>"))
+    page.reload()
+    page.locator("#choices button").first.wait_for()
+    none = box.is_hidden()
+    held["map"] = {"title": "", "picture": "town.png", "size": [400, 200], "here": "a",
+                   "places": places, "ways": [["a", "b"]]}
+    page.reload()
+    there = _became(page, lambda: box.locator(".map-pin").count() == 3, 20000)
+    check.that(none and there and box.locator(".map-row").count() == 4
+               and box.locator(".map-card").is_visible(),
+               "a party with a map sees it when asked where to go, one without does not",
+               f"{none} {there}")
+    ways = page.locator("#choices button").all_inner_texts()
+    check.that(ways == ["Down the old road"],
+               "a way that is on the map is picked there, and any other keeps its button",
+               str(ways))
+    if not there:
+        page.unroute(where)
+        page.unroute(says)
+        page.unroute(picture)
+        return
+    sheet = box.locator(".map-sheet").bounding_box() or {}
+    pin = box.locator(".map-pin[data-place=b]").bounding_box() or {}
+    at = [round((pin.get(k, 0) + pin.get(w, 0) / 2 - sheet.get(k, 0)) / sheet.get(w, 1), 2)
+          for k, w in (("x", "width"), ("y", "height"))]
+    check.that(abs(at[0] - 0.75) < 0.03 and abs(at[1] - 0.5) < 0.03,
+               "a pin is where the place is on the picture", str(at))
+    here, shut = look("The Yard"), look("The Vault")
+    closed = go.count()
+    told, mill = look("The Well"), look("The Mill")
+    check.that("You are here" in here and "The way is barred." in shut and not closed
+               and "low ring of stones" in told and "Nobody has ground here for years." in mill,
+               "it says what is known of a place, and why the party cannot go there",
+               f"{here!r} {shut!r} {closed} {told!r} {mill!r}")
+    if go.count():
+        go.click()
+    _became(page, lambda: bool(sent), 5000)
+    check.that([s.get("pick") for s in sent] == [1], "Go here answers the question", str(sent))
+    ahead = page.locator("#scene-line").inner_text()
+    held["map"] = {**held["map"], "picture": "", "size": [0, 0],
+                   "places": [{**p, "at": None} for p in places]}
+    page.reload()
+    listed = _became(page, lambda: box.locator(".map-row").count() == 4, 20000)
+    check.that(listed and not box.locator(".map-sheet, .map-pin").count()
+               and "Low" not in look("The Yard") and "low ring" in look("The Well"),
+               "with no picture and no spots the places are a list, and none is made up")
+    held["asks"], held["options"] = "near", ["Go in.", "Turn back."]
+    page.reload()
+    page.locator("#choices button", has_text="Turn back").wait_for()
+    near = page.locator("#choices button").all_inner_texts()
+    sent.clear()
+    page.locator("#choices button", has_text="Turn back").click()
+    _became(page, lambda: bool(sent), 5000)
+    check.that(near == ["Go in.", "Turn back."] and [s.get("pick") for s in sent] == [1],
+               "at a fight in town they may go in or turn back", f"{near} {sent}")
+    held["asks"] = "say"
+    page.reload()
+    page.locator("#asking").wait_for()
+    if not box.get_attribute("open"):
+        page.locator("#map summary").click()
+    check.that(ahead == "" and "Cellar" in page.locator("#scene-line").inner_text(),
+               "the next scene isn't named before the party has picked where to go", ahead)
+    check.that("Nobody has ground here" in look("The Mill") and not go.count(),
+               "at any other time it is only for looking")
+    page.unroute(where)
+    page.unroute(says)
+    page.unroute(picture)
+
+
+def _check_who_acts(page, check: Checks) -> None:  # noqa: ANN001
+    """Each hero of the player's own has a bar to talk in, and one Send gives every line to
+    whom it is for. #2444. The story's answers are ours: it asks hero by hero, as the
+    game does, and sends a line back when told to."""
+    where = re.compile(r"/api/story/[0-9a-f]+(/say)?$")
+    names = ("Ash, rogue", "warlord", "Birch, wizard")
+    held: dict = {"kind": "say", "slot": 0, "theirs": (), "ways": [], "refuse": "", "said": [],
+                  "extra": []}
+
+    def answer(route) -> None:  # noqa: ANN001
+        if route.request.method == "POST":
+            sent = route.request.post_data_json
+            line = sent.get("line", "")
+            held["said"].append((held["slot"], line, sent.get("how", ""), sent.get("mine", False)))
+            if line and line == held["refuse"]:
+                held["extra"] += [{"kind": "mine", "text": line},
+                                  {"kind": "note", "text": "That skill is used up."},
+                                  {"kind": "note", "text": "Try another."}]
+            else:
+                held["slot"] = (held["slot"] + 1) % 3
+            now = json.loads(held["last"])
+        else:
+            now = route.fetch().json()
+            held["last"] = json.dumps(now)
+        kin = {**now["heroes"][0], "dead": False}
+        heroes = [{**kin, "name": n, "yours": n not in held["theirs"]} for n in names]
+        route.fulfill(json={**now, "heroes": heroes, "over": False, "working": False,
+                            "lines": [*now["lines"], *held["extra"]],
+                            "asking": {"kind": held["kind"], "slot": held["slot"],
+                                       "prompt": "What has roots?", "options": held["ways"]}})
+
+    def fresh(**what: object) -> None:
+        held.update({"kind": "say", "slot": 0, "theirs": (), "ways": [], "said": [], **what})
+        page.reload()
+        page.locator("#asking").wait_for()
+
+    page.route(where, answer)
+    box = page.locator(".bar-of-hero input")
+    fresh()
+    labels = page.locator(".bar-of-hero label").all_inner_texts()
+    empty = page.locator("#send").inner_text()
+    check.that(labels == ["Ash, rogue", "Warlord", "Birch, wizard"] and empty != "Send"
+               and page.locator("#asking-prompt").inner_text() == "What do your heroes do?"
+               and not page.locator("#speech").is_visible()
+               and not page.locator("#listen").is_visible(),
+               "with several heroes of one's own each has a bar with their name",
+               f"{labels} {empty}")
+    box.nth(0).fill("Who goes there?")
+    page.locator(".bar-of-hero").nth(2).get_by_role("button", name="Do").click()
+    box.nth(2).fill("light a torch")
+    box.nth(2).press("Enter")
+    _became(page, lambda: len(held["said"]) == 3 and page.locator("#asking").is_visible())
+    page.wait_for_timeout(300)
+    check.that([s[:2] for s in held["said"]]
+               == [(0, "Who goes there?"), (1, ""), (2, "light a torch")]
+               and [box.nth(n).input_value() for n in range(3)] == ["", "", ""],
+               "one Send gives each line to its own hero, and an empty bar listens",
+               str(held["said"]))
+    # A line that asks a companion says so in its own bar, and there it can be taken back. #2381.
+    page.route("**/api/heard", lambda route: route.fulfill(json={
+        "speech": "", "doing": route.request.post_data_json["line"],
+        "who": ["moss"] if "Moss" in route.request.post_data_json["line"]
+        and route.request.post_data_json["story"] else []}))
+    fresh()
+    tries = page.locator(".bar-of-hero .tries-this")
+    for n, line in enumerate(("Moss, climb up", "I wait", "Moss, look round")):
+        box.nth(n).fill(line)
+    _became(page, lambda: tries.nth(2).is_visible())
+    told = [t.inner_text() if t.is_visible() else "" for t in tries.all()]
+    if told[2]:
+        tries.nth(2).get_by_role("button").click()
+    _became(page, lambda: "Birch will try this." in tries.nth(2).inner_text())
+    after = tries.nth(2).inner_text()
+    page.locator("#send").click()
+    _became(page, lambda: len(held["said"]) == 3 and page.locator("#asking").is_visible())
+    check.that(told[1] == "" and all(told[n].startswith("Moss will try this.") for n in (0, 2))
+               and after.startswith("Birch will try this.")
+               and [s[3] for s in held["said"]] == [False, False, True],
+               "each bar says which companion will try its line, and can keep the try",
+               f"{told} {after} {held['said']}")
+    page.unroute("**/api/heard")
+    fresh(refuse="pick the lock")
+    for n, line in enumerate(("Hello.", "pick the lock", "Goodbye.")):
+        box.nth(n).fill(line)
+    page.locator("#send").click()
+    why = page.locator(".bar-of-hero").nth(1).locator(".bar-why")
+    _became(page, lambda: why.is_visible())
+    kept = [box.nth(n).input_value() for n in range(3)]
+    check.that(why.is_visible() and why.inner_text() == "That skill is used up. Try another."
+               and kept == ["", "pick the lock", "Goodbye."] and box.nth(0).is_disabled()
+               and [s[0] for s in held["said"]] == [0, 1],
+               "a line sent back is in its bar with the reason, and the next ones wait",
+               f"{kept} {held['said']}")
+    page.wait_for_timeout(200)
+    page.keyboard.type("knock")
+    page.locator("#send").click()
+    _became(page, lambda: len(held["said"]) == 4 and page.locator("#asking").is_visible())
+    page.wait_for_timeout(300)
+    check.that([s[:2] for s in held["said"]][2:] == [(1, "knock"), (2, "Goodbye.")]
+               and box.nth(0).is_enabled() and box.nth(2).input_value() == "",
+               "the next Send goes on from there, and asks nobody twice", str(held["said"]))
+    fresh(theirs=("warlord", "Birch, wizard"))
+    check.that(not page.locator("#bars").is_visible() and page.locator("#speech").is_visible()
+               and page.locator("#asking-prompt").inner_text() == "What would you like to do?"
+               and page.locator("#send").inner_text() == "Send",
+               "with one hero of one's own the page stays as it was")
+    fresh(kind="puzzle", slot=1)
+    on = page.locator("#party-line .hero-acts[aria-current=true] b").all_inner_texts()
+    check.that(on == ["Warlord (you)"] and page.locator("#speech").is_visible()
+               and not page.locator("#bars").is_visible(),
+               "a riddle is asked of one of them, who is marked", str(on))
+    page.unroute(where)
+    page.reload()
+    page.locator("#asking").wait_for()
+
+
+def _check_names(page, check: Checks) -> None:  # noqa: ANN001
+    """Names stand out in the DM's text, and each has a card. #2357."""
+    text = "Osk Pellam waits -- by the Bell. Osk Pellam (the elder) nods to Wrenna."
+    cards = {
+        "osk pellam": {"kind": "person", "says": ["He keeps the ferry."], "first": "The Yard",
+                       "rolls": [{"slot": 1, "skill": "history", "result": "hard",
+                                  "says": ["He was a soldier once."]},
+                                 {"slot": 0, "skill": "history", "result": "nothing"}]},
+        "bell": {"kind": "", "says": [], "first": "",
+                 "rolls": [{"slot": 0, "skill": "arcana", "result": "nothing"}]},
+        "wrenna": {"kind": "hero", "says": ["Rogue, level 2."], "rolls": [], "first": ""}}
+    names = [{"word": "Osk Pellam", "key": "osk pellam"}, {"word": "Bell", "key": "bell"},
+             {"word": "Wrenna", "key": "wrenna"}]
+    where = re.compile(r"/api/story/[0-9a-f]+$")
+    more = [{"kind": "scene", "text": f"Line {n}."} for n in range(40)]
+    asked: list[str] = []
+
+    def answer(route) -> None:  # noqa: ANN001
+        now = route.fetch().json()
+        asked.append(route.request.url)
+        lines = [*now["lines"], *more, {"kind": "dm", "text": text, "names": names}]
+        route.fulfill(json={**now, "lines": lines, "cards": cards, "asking": None,
+                            "over": False, "working": True})
+
+    page.route(where, answer)
+    line = page.locator(".line", has_text="Osk Pellam waits")
+    line.wait_for()
+    marks = line.locator(".named")
+    looks = marks.evaluate_all("all => all.map((e) => getComputedStyle(e).color)")
+    check.that(marks.all_inner_texts() == ["Osk Pellam", "Bell", "Wrenna"]
+               and line.inner_text() == text.replace("--", "\u2014") and len(set(looks)) == 3,
+               "the first of each name in a line stands out, and the words stay as they were",
+               f"{marks.all_inner_texts()} {looks}")
+    card = page.locator("#card")
+    marks.first.hover()
+    said = card.inner_text().split("\n") if card.is_visible() else []
+    who = page.locator("#party-line .hero").nth(1).inner_text().splitlines()[0].split(",")[0]
+    check.that(said == ["Osk Pellam", "A person", "He keeps the ferry.",
+                        f"{who} knew this, with a hard history roll:", "He was a soldier once.",
+                        "First named in: The Yard"],
+               "pointing at one says who it is, and who knew more by which roll", str(said))
+    page.mouse.move(5, 5)
+    gone = card.is_hidden()
+    marks.nth(1).focus()
+    said = card.inner_text().split("\n") if card.is_visible() else []
+    page.keyboard.press("Escape")
+    check.that(gone and said == ["Bell", "Nobody knew more."] and card.is_hidden(),
+               "the keyboard does it too, and it says when nobody knew more", f"{gone} {said}")
+    box = page.locator("#transcript")
+    box.evaluate("(e) => { e.scrollTop = 10; }")
+    polls = len(asked)
+    _became(page, lambda: len(asked) > polls + 1)
+    top = box.evaluate("(e) => e.scrollTop")
+    check.that(len(asked) > polls + 1 and top == 10,
+               "and reading back stays where it is while the page asks for news",
+               f"{len(asked) - polls} polls, at {top}")
+    page.unroute(where)
+
+
+def _check_buying(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """Ability scores bought with a plus and a minus, and back to the six numbers. #2347."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    def row(slot: str):  # noqa: ANN202
+        return page.locator(f".score[data-slot='buy:{slot}:0']")
+
+    def press(slot: str, name: str) -> None:
+        row(slot).get_by_role("button", name=name).click()
+        ready()
+
+    def values() -> list[str]:
+        return page.locator(".buying .score-value").all_inner_texts()
+
+    page.goto(f"{base}/hero.html?seed=3")
+    page.wait_for_selector(".pick", timeout=30000)
+    ready()
+    page.locator(".pick[data-ref=fighter]").first.click()
+    ready()
+    page.locator("#steps button", has_text="Ability").click()
+    ways = page.locator(".ways button")
+    check.that(ways.count() == 2 and ways.first.get_attribute("aria-pressed") == "true"
+               and page.locator(".buying").count() == 0
+               and page.locator(".score-value").all_inner_texts()[:1] == ["16"],
+               "the page gives six numbers to place, and offers to buy instead",
+               str(ways.all_inner_texts()))
+    # Move the 16 first: going over to buying keeps it where it was put.
+    page.locator(".score").first.locator("button[data-ref=cha]").click()
+    ready()
+    ways.last.click()
+    ready()
+    note = page.locator(".buying .group-count")
+    ups = page.locator(".buying button[aria-label^=Raise]")
+    check.that(row("cha").locator(".score-value").inner_text() == "16"
+               and note.inner_text().startswith("All 24 points are spent.")
+               and all(ups.nth(i).is_disabled() for i in range(6)),
+               "buying opens on the scores as they stood, with nothing left to spend",
+               f"{values()} {note.inner_text()}")
+    press("cha", "Lower")
+    check.that(row("cha").locator(".score-value").inner_text() == "15"
+               and note.inner_text().startswith("2 of 24 points left to spend.")
+               and "Next costs 2" in row("cha").inner_text()
+               and "2 points left" in page.locator("#warnings").inner_text(),
+               "a minus gives points back, and the page says they are not spent",
+               f"{values()} {note.inner_text()} {page.locator('#warnings').inner_text()}")
+    note.get_by_role("button", name="Start over").click()
+    ready()
+    for _ in range(8):
+        press("str", "Raise")
+    top = row("str").get_by_role("button", name="Raise")
+    check.that(sorted(values()) == ["10"] * 4 + ["18", "8"] and top.is_disabled()
+               and "18 is the most" in (top.get_attribute("title") or "")
+               and note.inner_text().startswith("8 of 24"),
+               "started over, one score goes up to 18 and no further", f"{values()}")
+    low = page.locator(".buying button[aria-label^=Lower]")
+    shut = [low.nth(i).is_disabled() for i in range(6)]
+    check.that(shut.count(True) == 5, "and only one score may be under 10", str(shut))
+    ways.first.click()
+    ready()
+    check.that(page.locator(".buying").count() == 0
+               and page.locator(".score-value").all_inner_texts()[:1] == ["16"]
+               and not page.locator("#undone").is_visible(),
+               "and the six numbers can be had back", page.locator("#undone").inner_text())
+    check.that(not wrong, "buying scores raised no error", str(wrong[:2]))
+    page.close()
 
 
 def _check_languages(base: str, browser, check: Checks) -> None:  # noqa: ANN001
@@ -3671,9 +4684,9 @@ def _check_animation(page, check: Checks) -> None:  # noqa: ANN001
 
 
 ANIM_SEED = 4
-#: Its opening turn throws two damage dice for one blow, which a fight of single dice
-#: cannot show going wrong.
-DICE_SEED = 41
+#: Its second turn throws two damage dice for one blow, which a fight of single dice
+#: cannot show going wrong. The first is played with the dice off.
+DICE_SEED = 46
 #: A trap goes off in its first turns: an attack with no mini behind it.
 SPRUNG_SEED = 2
 
@@ -4168,7 +5181,7 @@ def _check_things(page, check: Checks, state: dict | None) -> None:  # noqa: ANN
     )
     lit = page.locator("#highlights > .hl-reach")
     check.that(
-        bool(trap["covers"]) and trap["does"] in card.inner_text()
+        bool(trap["covers"]) and all(one in card.inner_text() for one in trap["does"])
         and _became(page, lambda: lit.count() == len(trap["covers"])),
         f"it says what it does, and lights the {len(trap['covers'])} squares not safe to be on",
         f"{lit.count()} lit; card read: {card.inner_text()[:200]!r}",
@@ -4296,7 +5309,7 @@ BLAST_SEED = 5
 #: burst with nothing to point at. Pinned for the same
 #: reason every other seed here is: whether such a row is in the kit is
 #: otherwise a coin toss, and a check that skips itself is not a check.
-AIMLESS_SEED = 7
+AIMLESS_SEED = 12
 
 #: A fight whose board carries a trap the party's passive Perception is good
 #: enough to spot, and which has not gone off. Pinned because whether a trap
@@ -4325,12 +5338,19 @@ AURA_SEED = 7
 #: any change to chargen or the dealer deals them a different fight. Pick another then;
 #: do not leave the skip standing.
 START_SEED = 4
+#: Here some creatures go before the first hero.
+OTHERS_FIRST_SEED = 3
 
 # An uncommon belt, worth 900 gold to a dealer.
 RARE = "i2659"
 
 #: A hero whose shift can be paid for by the move action or by a minor one. #2172.
 PRICES_SEED = 6
+
+
+def _board_now(url: str) -> bool:
+    """Does this answer hold the board as it stands? `/open` gives it as the fight began."""
+    return "/api/encounter" in url and not url.endswith("/open")
 
 
 def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa: ANN001
@@ -4356,6 +5376,11 @@ def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa
         page.click("#restart")
     fight = answer.value.json()["id"]
     _settled(page, "#board .token", TOKENS_DRAWN)
+    # At any speed but `instant` the turns before the player's are played out first. #2384.
+    _became(page, lambda: page.locator("#skip-ahead").is_visible(), 1500)
+    # In one step: the turns may be over between a look at it and a click.
+    page.eval_on_selector("#skip-ahead", "(e) => { if (!e.hidden) e.click(); }")
+    _became(page, lambda: page.locator("#skip-ahead").is_hidden(), 20000)
     if served is not None:
         deadline = time.monotonic() + 15
         while (not served or served[-1]["id"] != fight) and time.monotonic() < deadline:
@@ -4607,6 +5632,25 @@ def _point_until(page, wanted: set[str]):  # noqa: ANN001, ANN202
     return None
 
 
+def _no_dice_unless_asked(page, check: Checks, end, quiet: int) -> int:  # noqa: ANN001
+    """A turn played as the page comes, and then with the dice ticked, in the same fight.
+    Returns the last roll that came before the tick. #2329."""
+    box = page.locator("#dice")
+    check.that(not box.is_checked() and page.evaluate("localStorage.getItem('dnd4e.dice')") is None,
+               "dice are off until somebody ticks them")
+    end.first.click()
+    page.wait_for_timeout(300)
+    _became(page, lambda: not _table(page).get("playing") and end.first.is_enabled(), 60000)
+    seen = [seq for seq in _rolls(page) if seq > quiet]
+    check.that(bool(seen) and not _table(page).get("dice"),
+               "without the tick no die is on the table, and the log has the rolls",
+               f"{len(seen)} rolled, on the table {_table(page).get('dice')!r}")
+    box.check()
+    check.that(page.evaluate("localStorage.getItem('dnd4e.dice')") == "on",
+               "and the tick is kept for the next visit")
+    return max([quiet, *seen])
+
+
 def _check_top_bar(page, check: Checks) -> None:  # noqa: ANN001
     """The settings button is an icon and no wider: a panel elsewhere once shared its class."""
     wide = page.locator("#settings-btn").bounding_box()["width"]
@@ -4688,6 +5732,62 @@ def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
     check.that(worn == value, "and a pick is still there after a reload", f"{worn} vs {value}")
     cards.first.get_by_text("Reset", exact=True).click()
     page.locator("#looks-panel").get_by_text("Done", exact=True).click()
+
+
+def _check_forms(page, check: Checks) -> None:  # noqa: ANN001
+    """Every shape a power can give is drawn, and a hero's player picks their animal. #2331."""
+    looks = sorted({tuple("" if word == "-" else word for word in line.split("\t")[2:5])
+                    for line in (ROOT / "src/combat_engine/api/forms.tsv").read_text().splitlines()
+                    if line and not line.startswith("#")})
+    odd = page.evaluate("""async (looks) => {
+      const { recipeFor, sketch } = await import('/minis.js');
+      const base = { shape: 'person', head: 'human', armour: 'hide', shield: 1, coat: '',
+        held: [], stowed: [], beasts: [] };
+      const face = (mini) => {
+        const r = recipeFor({ side: 'pc', id: 'pc_1', label: 'Drv', mini });
+        return r.letters ? 'letters' : sketch(r);
+      };
+      const seen = new Map([[face(base), 'nobody changed'], ['letters', 'a counter']]), out = [];
+      for (const [shape, head, coat] of looks) {
+        if (shape === 'beast') continue;
+        const now = face({ ...base, shape: shape || 'person', head: head || 'human', coat });
+        if (seen.has(now)) out.push(`${shape} ${head} ${coat} is drawn as ${seen.get(now)}`);
+        seen.set(now, `${shape} ${head} ${coat}`);
+      }
+      return out;
+    }""", looks)
+    check.that(len(looks) > 40 and not odd,
+               f"each of the {len(looks)} looks a power can give has its own picture", f"{odd}")
+    got = page.evaluate("""async () => {
+      const { openLooks, dressed } = await import('/looks.js');
+      const { choicesFor, sketch } = await import('/minis.js');
+      const mini = { shape: 'person', head: 'human', armour: 'hide', shield: 0, coat: '',
+        held: [], stowed: [], beasts: ['wolf', 'cat', 'bear'] };
+      const hero = { side: 'pc', id: 'pc_1', label: 'Drv', looks: {}, mini };
+      const changed = { ...hero, mini: { ...mini, shape: 'beast' } };
+      const box = document.createElement('dialog');
+      document.body.append(box);
+      let told = 0;
+      openLooks(box, [hero], () => { told += 1; });
+      const row = () => [...box.querySelectorAll('[data-part=beast]')];
+      const on = () => row().filter(b => b.getAttribute('aria-pressed') === 'true')
+        .map(b => b.dataset.value);
+      const first = [row().map(b => b.dataset.value), on(), dressed(changed).shape];
+      const plain = sketch(dressed(hero));
+      row()[2].click();
+      changed.looks = hero.looks;
+      const now = on();
+      box.remove();
+      return { first, then: [now, dressed(changed).shape, told],
+        same: plain === sketch(dressed(hero)),
+        nobody: choicesFor({ ...mini, beasts: [] }).beast };
+    }""")
+    check.that(got["first"] == [["wolf", "cat", "bear"], ["wolf"], "wolf"],
+               "who can turn into any animal is offered some, and is a wolf until they pick",
+               f"{got['first']}")
+    check.that(got["then"] == [["bear"], "bear", 1] and got["same"] and got["nobody"] == [],
+               "a picked animal is drawn only while they are one, and nobody else is asked",
+               f"{got}")
 
 
 def _check_glass(page, check: Checks, state: dict) -> None:  # noqa: ANN001
@@ -4889,12 +5989,16 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
                "End turn on the bar ends it", f"still {who}")
     _check_bar_unnamed(page, check, state)
     _check_weapons(page, check, served)
+    _check_stab(page, check, served)
     _check_second_move(page, check, served)
     _check_two_prices(page, check, served)
     _check_changes_sides(page, check, served)
+    _check_surprise_round(page, check, served)
     _check_plain_words(page, check, served)
     _check_shown(page, check, served)
+    _check_who(page, check, served)
     _check_bar_waits(page, check, served)
+    _check_bar_ready(page, check)
     page.locator("#show-list").check()
     _set_freeform(page, True)
 
@@ -4916,9 +6020,12 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
             by_foe: dict[tuple, list[dict]] = {}
             for o in state["options"]:
                 if o["weapon"] and len(o["targets"]) == 1:
-                    name = o["label"].split(" with the ")[0]
+                    name = re.split(", (?:throw|shoot|stab|hit) ", o["label"])[0]
                     by_foe.setdefault((name, o["targets"][0]), []).append(o)
-            both = {k: v for k, v in by_foe.items() if len(v) == 2}
+            # Beside a foe a click is the stab, and the others are asked for by name. #2338.
+            near = {(re.split(", (?:throw|shoot|stab|hit) ", o["label"])[0], t)
+                    for o in state["options"] if o["way"] == "melee" for t in o["targets"]}
+            both = {k: v for k, v in by_foe.items() if len(v) == 2 and k not in near}
             if both:
                 break
         where = "3D table" if table else "flat board"
@@ -4942,11 +6049,11 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
             page.locator("#actions .option", has_text=name).first.click()
             page.locator(f'#board .token[data-actor="{foe}"]').click(force=True)
             asked, answers = page.locator("#actions .pending-prompt"), page.locator(
-                "#actions .pending-prompt ~ .option", has_text=" with the ")
+                "#actions .pending-prompt ~ .option", has_text=" the ")
         came = _became(page, lambda: asked.count() == 1 and answers.count() == 2)
         said = answers.all_inner_texts()
         check.that(came and asked.inner_text() == "Which weapon?"
-                   and all(any(f"with the {o['weapon']}" in s and o["forecast"]["summary"] in s
+                   and all(any(f"{o['doing']} -> " in s and o["forecast"]["summary"] in s
                                for s in said) for o in ways),
                    f"two weapons are two answers on the {where}, each with its odds",
                    f"{name} {said}")
@@ -4962,6 +6069,140 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
     page.fill("#party", "")
     page.fill("#level", "1")
     page.locator("#tabletop").set_checked(True)
+
+
+#: A level 5 rogue beside two foes, with an attack that stabs, throws or shoots.
+STAB_SEED = 32
+
+
+def _check_stab(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """Beside a foe a click stabs. The throw is its own button, which says that it draws a
+    free attack; and a foe out of reach is not thrown at without that being said. #2338."""
+    page.fill("#party", ", ".join(["Rogue"] * 4))
+    page.fill("#level", "5")
+    page.locator("#tabletop").set_checked(True)
+    _set_freeform(page, False)
+    choices = page.locator("#bar .bar-choice")
+
+    def begin() -> tuple[dict, dict, str, str]:
+        _restart(page, STAB_SEED, served)
+        state = served[-1]
+        power = next(p for p in state["roster"] if p["two_ways"] and p["available"])
+        ways = [state["options"][i] for i in power["option_indices"]]
+        near = next(o["targets"][0] for o in ways if o["way"] == "melee")
+        close = {t for o in ways if o["way"] == "melee" for t in o["targets"]}
+        far = next(t for o in ways for t in o["targets"] if t not in close)
+        # The icon is there before the page has taken the new fight in, and does nothing yet.
+        _became(page, lambda: page.evaluate("""(name) => {
+            const icon = [...document.querySelectorAll('#bar .bar-icon')]
+                .find((e) => e.getAttribute('aria-label') === name);
+            if (icon?.classList.contains('picked')) return true;
+            if (icon?.getAttribute('aria-disabled') === 'false') icon.click();
+            return false;
+        }""", power["name"]))
+        return state, power, near, far
+
+    def click(state: dict, who: str) -> None:
+        spots = {f"{x},{y}" for a in state["actors"] if a["id"] == who for x, y in a["squares"]}
+        spot = _point_until(page, spots)
+        if spot:
+            page.mouse.click(spot[0], spot[1])
+
+    def used(sent: list[dict], state: dict) -> list[dict]:
+        """The options that were really taken, whichever way they were asked for."""
+        return [state["options"][b["action_index"]] for b in sent if "action_index" in b]
+
+    sent: list[dict] = []
+
+    def note(request) -> None:  # noqa: ANN001
+        if request.method == "POST" and request.url.endswith(("/aim", "/act")):
+            sent.append(request.post_data_json)
+
+    page.on("request", note)
+    try:
+        state, power, near, far = begin()
+        ways = [state["options"][i] for i in power["option_indices"]]
+        _became(page, lambda: choices.count() > 0)
+        said = choices.all_inner_texts()
+        doing = {o["doing"] for o in ways if o["way"] != "melee"}
+        check.that(len(said) == len(doing) and all(
+            any(s.lower().startswith(d) and "opportunity attack" in s for s in said)
+            for d in doing), "the throw and the shot each have a button that says what it costs",
+            str(said))
+        log = page.locator("#log .narration")
+        seen = log.count()
+        click(state, near)
+        _became(page, lambda: any(power["name"] in t for t in log.all_inner_texts()[seen:]), 15000)
+        new = log.all_inner_texts()[seen:]
+        check.that(len(sent) == 1 and "square" in sent[0] and any(power["name"] in t for t in new)
+                   and not any("opportunity attack" in t for t in new),
+                   "a click on a foe in reach attacks at once, and draws nothing",
+                   f"{sent} {new}")
+
+        sent.clear()
+        state, power, near, far = begin()
+        _became(page, lambda: choices.count() > 0)
+        throw = choices.filter(has_text="Throw").first
+        throw.click()
+        hint = page.locator("#aim-hint")
+        check.that(_became(page, lambda: "throw the" in hint.inner_text()
+                           and "opportunity attack" in hint.inner_text()) and not sent,
+                   "asking for the throw says so, and costs nothing yet", hint.inner_text())
+        click(state, near)
+        _became(page, lambda: bool(sent), 5000)
+        took = used(sent, state)
+        check.that(len(took) == 1 and took[0]["way"] == "throw" and near in took[0]["targets"],
+                   "and then a click throws", f"{sent} {[o['label'] for o in took]}")
+
+        sent.clear()
+        state, power, near, far = begin()
+        click(state, far)
+        _became(page, lambda: page.locator("#bar .bar-prompt").count() > 0)
+        said = choices.all_inner_texts()
+        check.that(bool(said) and not sent and all("opportunity attack" in s for s in said),
+                   "a foe out of reach is not thrown at before the cost is said",
+                   f"{said} {sent}")
+
+        # The same with nothing to shoot, so that there is one way and nothing to choose.
+        def disarm(route) -> None:  # noqa: ANN001
+            answer = route.fetch()
+            now = answer.json()
+            for p in now.get("roster") or []:
+                p["option_indices"] = [i for i in p["option_indices"]
+                                       if now["options"][i]["way"] != "shoot"]
+            route.fulfill(response=answer, json=now)
+
+        page.route("**/api/encounter", disarm)
+        state, power, near, far = begin()
+        click(state, far)
+        _became(page, lambda: page.locator("#bar .bar-prompt").count() > 0)
+        said = choices.all_inner_texts()
+        check.that(len(said) == 1 and "throw the" in said[0] and "opportunity attack" in said[0]
+                   and not sent, "nor with only one weapon to throw", f"{said} {sent}")
+        page.unroute("**/api/encounter")
+
+        # The flat board has no bar to put the button on.
+        page.locator("#tabletop").set_checked(False)
+        _set_freeform(page, True)
+        _restart(page, STAB_SEED, served)
+        page.locator("#actions .option", has_text=power["name"]).first.click()
+        others = page.locator("#actions .other-way")
+        _became(page, lambda: others.count() > 0)
+        said = others.all_inner_texts()
+        if said:
+            others.filter(has_text="Throw").first.click()
+            page.locator(f'#board .token[data-actor="{near}"]').click(force=True)
+            _became(page, lambda: bool(sent), 5000)
+        took = used(sent, state)
+        check.that(all("opportunity attack" in s for s in said)
+                   and [o["way"] for o in took] == ["throw"],
+                   "the throw can be asked for on the flat board too", f"{said} {sent}")
+    finally:
+        page.remove_listener("request", note)
+        _set_freeform(page, False)
+        page.locator("#tabletop").set_checked(True)
+        page.fill("#party", "")
+        page.fill("#level", "1")
 
 
 def _check_shown(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
@@ -5002,6 +6243,92 @@ def _check_shown(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
                f"{before} {during} {lit.count()} {heard} {sent}")
 
 
+def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """Asked which creature, a player may press its name or the creature, on either board.
+    #2367."""
+    foes: list[dict] = []
+
+    def asks(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        foes[:] = [a for a in now["actors"] if a["side"] != "pc"][:2]
+        now["pending"] = {"kind": "choose", "chooser": now["current"], "prompt": "Who?",
+                          "default": 0, "answers": [
+                              {"index": i, "label": foe["label"], "squares": foe["squares"],
+                               "actor": foe["id"], "shows": []} for i, foe in enumerate(foes)]}
+        route.fulfill(response=answer, json=now)
+
+    sent: list[dict] = []
+
+    def heard(route) -> None:  # noqa: ANN001
+        sent.append(route.request.post_data_json)
+        # The board as it was: refused, the browser would log an error of its own.
+        route.fulfill(json=served[-1])
+
+    makes, says = re.compile(r"/api/encounter$"), re.compile(r"/decide$")
+    ways, lit = page.locator("#bar .bar-choice"), page.locator("#highlights .hl-affected")
+    page.route(says, heard)
+    try:
+        for table in (True, False):
+            where = "the table" if table else "the flat board"
+            page.locator("#tabletop").set_checked(table)
+            page.route(makes, asks)
+            _restart(page, START_SEED, served)
+            page.unroute(makes)
+            rows = ways if table else page.locator("#actions .pending-answer")
+            _became(page, lambda rows=rows: rows.count() == 2 and rows.first.is_enabled())
+            rows.nth(1).dispatch_event("mouseenter")
+            during = lit.count()
+            rows.nth(1).dispatch_event("mouseleave")
+            check.that([during, lit.count()] == [len(foes[1]["squares"]), 0],
+                       f"on {where} pointing at a name lights whoever has it",
+                       f"{during} {lit.count()}")
+            sent.clear()
+            if table:
+                if spot := _point_until(page, {f"{x},{y}" for x, y in foes[1]["squares"]}):
+                    page.mouse.click(spot[0], spot[1])
+            else:
+                page.locator(f'#board .token[data-actor="{foes[1]["id"]}"]').click(force=True)
+            _became(page, lambda: bool(sent), 5000)
+            check.that([s["answer_index"] for s in sent] == [1],
+                       f"and on {where} pressing the creature picks it", f"{sent}")
+    finally:
+        page.unroute(says)
+        page.locator("#tabletop").set_checked(True)
+
+
+def _check_surprise_round(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """A surprise round has one action, and the bar says so before and after it. #1954.
+    Put in on the way to the page."""
+    now: dict = {}
+
+    def caught(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        said = answer.json()
+        said["economy"] = {**said["economy"], "surprise": True, **now.get("economy", {})}
+        if now.get("ends"):
+            said["options"] = [o for o in said["options"] if o["kind"] == "end"]
+        route.fulfill(response=answer, json=said)
+
+    prompt, seen = page.locator("#bar .bar-prompt"), []
+    makes = re.compile(r"/api/encounter$")
+    for turn in ({}, {"economy": {"spent": ["standard", "move", "minor"], "buys": {}}},
+                 {"economy": {"spent": ["standard", "move", "minor"], "buys": {}}, "ends": True}):
+        now.clear()
+        now.update(turn)
+        page.route(makes, caught)
+        _restart(page, START_SEED, served)
+        page.unroute(makes)
+        _became(page, lambda: prompt.count() == 1)
+        seen.append((" ".join(prompt.all_inner_texts()), page.locator("#bar .spent").count()))
+    _restart(page, START_SEED, served)
+    check.that(seen[0] == ("Surprise round: one action.", 0)
+               and seen[1] == ("Surprise round: your one action is used.", 3)
+               and "used the one action of a surprise round" in seen[2][0]
+               and not prompt.count(),
+               "a surprise round says it has one action, and when it is used", str(seen))
+
+
 def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """A hero who can do nothing is told why, one who is down is not shown as dead, and
     one with only a plain attack finds it on the bar. Put in on the way to the page: no
@@ -5023,7 +6350,7 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
         now["actors"].append(
             {**foes[1], "id": "npc_99", "label": "Odd Beast (Night Kind) 3"})
         now["board"]["zones"] = [{"id": "zone_90", "owner": None, "squares": [[0, 0]],
-                                  "label": "the pit", "does": "Whoever comes in here falls."}]
+                                  "label": "the pit", "does": ["On entering: knocked prone"]}]
         now["board"]["water"] = "Deep water, all of it."
         now["options"] = [o for o in now["options"] if o["kind"] == "end"]
         now["roster"] = [p for p in now["roster"] if p["basic"]]
@@ -5043,7 +6370,7 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
          getComputedStyle(e.querySelector('.unit-name')).textDecorationLine])""")
     page.locator("#board .zone").first.dispatch_event("mouseenter")
     card = page.locator("#card").inner_text()
-    check.that("Whoever comes in here falls." in card and "zone_" not in card,
+    check.that("On entering: knocked prone" in card and "zone_" not in card,
                "a zone's card says what it does, and no inner name", card)
     page.locator("#order .unit", has_text="TG11").dispatch_event("mouseenter")
     card = page.locator("#card").inner_text()
@@ -5072,6 +6399,116 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
             prompt: "Attack?", answers: [{ label: "Yes" }, { label: "No" }] } });
         return [...box.children].map(n => n.className); }""")
     check.that(drawn == ["bar-choices"], "under a question there is no empty box", str(drawn))
+
+
+def _check_from_start(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A new fight is played from its start; one opened again is where it stands. #2384."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.add_init_script("localStorage.setItem('dnd4e.speed', 'normal')")
+    now = page.request.post(f"{base}/api/encounter", data={"seed": OTHERS_FIRST_SEED}).json()
+    squares = {a["id"]: a["square"] for a in now["actors"]}
+    first: list[dict] = []
+    page.on("response", lambda r: first.append(r.json()) if r.url.endswith("/open") else None)
+    turn, skip = page.locator("#turn"), page.locator("#skip-ahead")
+    told = page.locator("#log .narration")
+    ends = page.locator("#bar .bar-end:enabled")
+    where = f"{base}/index.html?fight={now['id']}&story=none"
+    # A busy server is slow to tell the fight, and the board may not run ahead of it.
+    slow = re.compile(r"/events\?")
+
+    def late(route) -> None:  # noqa: ANN001
+        time.sleep(2.5)
+        route.continue_()
+
+    page.route(slow, late)
+    page.goto(where)
+    began = _became(page, lambda: bool(first) and skip.is_visible(), 30000) and not told.count()
+    page.unroute(slow)
+    acts, early = "is acting" in turn.inner_text(), ends.count()
+    if not first or first[0]["seq"] >= now["seq"]:
+        check.skip("a fight is played from its start", "nobody goes before the heroes")
+        page.close()
+        return
+    check.that(began and acts and early == 0,
+               "a new fight opens on somebody else's turn, with nothing to press",
+               f"{turn.inner_text()} {early}")
+    seen: set[str] = set()
+
+    def ours() -> bool:
+        seen.add(turn.inner_text())
+        return turn.inner_text().startswith("Your turn")
+
+    came = _became(page, ours, 90000)
+    others = [a for a in first[0]["actors"] if a["square"] != squares[a["id"]]]
+    acting = [w for w in seen if "is acting" in w]
+    check.that(came and told.count() > 2 and len(acting) > 1 and bool(others)
+               and ends.count() == 1 and skip.is_hidden(),
+               "the others' turns are acted out, and then it is the player's",
+               f"{came} {told.count()} {seen} {len(others)}")
+    page.goto(where)
+    check.that(_became(page, lambda: turn.inner_text().startswith("Your turn"), 20000)
+               and first[1]["seq"] == now["seq"] and skip.is_hidden(),
+               "opened again, it is where it stands", turn.inner_text())
+
+    # The way the page itself begins one, and the button that hurries it.
+    page.route(re.compile(r"/api/encounter$"), lambda r: r.continue_(
+        post_data=json.dumps({"seed": OTHERS_FIRST_SEED})))
+    page.goto(base)
+    began = _became(page, lambda: len(first) == 3 and skip.is_visible(), 30000)
+    acts = "is acting" in turn.inner_text()
+    skip.click()
+    check.that(began and acts
+               and _became(page, lambda: turn.inner_text().startswith("Your turn"), 1500),
+               "one press goes on to the player's turn", turn.inner_text())
+    page.close()
+
+
+def _check_bar_ready(page, check: Checks) -> None:  # noqa: ANN001
+    """What the bar keeps out, and how one stands out as the hero makes it ready. #2378, #2387.
+
+    The bar is drawn alone, with a kit made up here: no hero of one class has all of these.
+    """
+    got = page.evaluate("""async () => {
+        const { drawBar, entriesOf } = await import("./bar.js");
+        const row = (name, more) => ({ name, cost: "standard", action: "standard", usage: "at-will",
+            keywords: [], attack_text: "+5 vs. AC", available: true, affordable: true, reason: null,
+            in_fight: true, squares: [], option_indices: [], ...more });
+        const off = { available: false, reason: "not yet" };
+        const host = document.createElement("div");
+        document.body.append(host);
+        const kit = (follow) => entriesOf({ actors: [], current: "a", options: [], roster: [
+            row("blow"), row("follow-up", follow),
+            row("with a bow", { ...off, waits: true }),
+            row("feast", { ...off, attack_text: null, own_doing: true, unready: true }),
+            row("ward", { attack_text: null, action: "minor", cost: "minor" }),
+            row("rage: push", { attack_text: null, action: "minor", cost: "minor", given: true }),
+        ] }, []);
+        const draw = (entries, who, busy = false) => {
+            drawBar(host, { who, entries, busy, spent: [], isPicked: () => false,
+                            onPress() {}, onPeek() {}, onLight() {}, end: null });
+            return [...host.querySelectorAll(".bar-icons > .bar-icon")].map((b) =>
+                [b.getAttribute("aria-label"), b.classList.contains("ready")]);
+        };
+        const waiting = kit({ ...off, unready: true });
+        const told = { first: draw(waiting, "a"), rolling: draw(kit({}), "a", true),
+                       made: draw(kit({}), "a"), again: draw(kit({}), "a") };
+        draw(waiting, "a");
+        told.other = draw(kit({}), "b");
+        await new Promise((r) => setTimeout(r, 2300));
+        draw(waiting, "a"); draw(kit({}), "a");
+        await new Promise((r) => setTimeout(r, 2300));
+        told.later = draw(kit({}), "a");
+        host.remove();
+        return told;
+    }""")
+    out = [name for name, _ in got["first"]]
+    check.that(out == ["blow", "follow-up: not yet", "feast: not yet", "rage: push"],
+               "the bar keeps out what this turn can make ready, and what another power gives",
+               str(out))
+    lit = {when: [name for name, on in icons if on] for when, icons in got.items()}
+    check.that(lit == {"first": [], "rolling": [], "made": ["follow-up"], "again": ["follow-up"],
+                       "other": [], "later": []},
+               "one stands out for a moment when it is made ready", str(lit))
 
 
 def _check_bar_waits(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
@@ -5208,7 +6645,7 @@ def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN00
         got: list[dict] = []
 
         def keep(r) -> None:  # noqa: ANN001
-            if "/api/encounter" in r.url:
+            if _board_now(r.url):
                 with contextlib.suppress(Exception):
                     if "board" in (body := r.json()):
                         got.append(body)
@@ -5259,6 +6696,293 @@ def _check_counters(page, check: Checks, served: list[dict]) -> None:  # noqa: A
         f"a condition is a counter by the mini ({', '.join(sorted(set().union(*want.values())))})",
         f"{laid()} on the table, {want} on the wire",
     )
+
+
+def _check_hands(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """A mini drops its weapon when that is told, not when the whole run of turns is over;
+    and in a real fight a hero who puts one away stands with an empty hand. #2330.
+
+    Not at the instant speed, which plays no steps and shows only where things end."""
+    speed = page.eval_on_selector("#speed", "el => el.value")
+    _set_speed(page, "fast")
+    _restart(page, START_SEED, served)
+    seen = page.evaluate("""async (snapshot) => {
+      const { createTable } = await import('./table.js');
+      const host = document.createElement('div');
+      host.style.cssText = 'width:300px;height:200px;position:absolute;left:0;top:0';
+      document.body.append(host);
+      const table = createTable(host), who = snapshot.actors.find((a) => a.mini.held.length);
+      table.show(snapshot);
+      const now = () => ` ${host.dataset.held || ''}`.includes(` ${who.id}:`);
+      const out = [now()];
+      const bare = { ...who.mini, held: [], stowed: who.mini.held };
+      const run = table.play([
+        { seq: 1, kind: 'WeaponHeld', actor: who.id, data: { minis: { [who.id]: bare } } },
+        { seq: 2, kind: 'turn_start', actor: who.id, data: {} }]);
+      out.push(now());
+      await run;
+      table.show(snapshot);
+      out.push(now());
+      host.remove();
+      return out;
+    }""", served[-1])
+    check.that(seen == [True, False, True],
+               "a mini's hand is empty as soon as the weapon has left it", str(seen))
+    _set_speed(page, speed)
+
+    mine = next(a for a in served[-1]["actors"] if a["is_current"])
+    held = lambda: next((w for w in _table(page).get("held", "").split()  # noqa: E731
+                         if w.startswith(f"{mine['id']}:")), "")
+    _became(page, lambda: held() != "")
+    was = held()
+    away = next((o for o in served[-1]["options"] if o["kind"] in ("sheathe", "let_go")), None)
+    if away is None:
+        check.skip("putting a weapon away empties the hand on the table", "nothing to put away")
+        return
+    count = len(served)
+    page.locator(f"#actions button[data-kind={away['kind']}]").first.click()
+    check.that(_became(page, lambda: len(served) > count and held() != was, 8000),
+               "putting a weapon away empties the hand on the table", f"{was} -> {held()}")
+
+
+def _check_between(page, check: Checks) -> None:  # noqa: ANN001
+    """A weapon in two hands runs between them: over the far fist, which it cuts in two,
+    and under the near one, which stays whole. Everybody shows their right side, so the
+    near one is the lower. #2339."""
+    got = page.evaluate("""async () => {
+      const { paintMini } = await import('./minis.js');
+      const pieces = (group, hands) => {
+        const { face } = paintMini({ shape: 'person', head: 'human', armour: 'plate',
+          skin: '#ff00ff', cloth: '#205080', hair: '#303030', trim: '#208050',
+          held: [{ slug: group, group, hands }], stowed: [] });
+        const { width: w, height: h } = face;
+        const px = face.getContext('2d').getImageData(0, 0, w, h).data;
+        const skin = (i) => px[i * 4] > 230 && px[i * 4 + 1] < 40 && px[i * 4 + 2] > 230;
+        const seen = new Set(), sizes = [];
+        // Below the face: there the only skin is the two fists.
+        for (let i = Math.floor(h * 0.5) * w; i < w * h; i++) {
+          if (seen.has(i) || !skin(i)) continue;
+          const todo = [i];
+          let size = 0, down = 0;
+          seen.add(i);
+          while (todo.length) {
+            const at = todo.pop();
+            size += 1;
+            down += Math.floor(at / w);
+            for (const to of [at - 1, at + 1, at - w, at + w]) {
+              if (to < 0 || to >= w * h || seen.has(to) || !skin(to)) continue;
+              seen.add(to);
+              todo.push(to);
+            }
+          }
+          if (size > 3) sizes.push([size, down / size]);
+        }
+        return sizes.sort((a, b) => b[0] - a[0]);
+      };
+      const out = {};
+      for (const group of ['axe', 'hammer', 'polearm', 'staff', 'spear']) {
+        out[group] = pieces(group, 'two-handed');
+      }
+      out.one = pieces('axe', 'one-handed');
+      return out;
+    }""")
+    whole = [size for size, _ in got.pop("one")]
+    check.that(len(whole) == 2 and min(whole) > max(whole) * 0.8,
+               "with a weapon in one hand both fists are whole", str(whole))
+    check.that(all(len(v) == 3 and abs(v[0][0] - whole[0]) < whole[0] * 0.1
+                   and v[1][0] + v[2][0] < whole[0] and v[0][1] > max(v[1][1], v[2][1])
+                   for v in got.values()),
+               "a weapon in two hands runs between them, with the lower fist in front",
+               f"{got} against {whole}")
+
+
+def _check_feedback(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """The feedback button takes the screen as it was, with the table in it, keeps it with
+    the words and the fight, and costs the player nothing they had picked. #2348."""
+    home = page.url
+    _restart(page, START_SEED, served)
+    page.locator("#tabletop").set_checked(True)
+    fight = served[-1]["id"]
+    picked = page.locator("#bar .bar-icon.picked")
+    _became(page, lambda: page.evaluate("""() => {
+        if (document.querySelector('#bar .bar-icon.picked')) return true;
+        [...document.querySelectorAll('#bar .bar-icon')]
+          .find((e) => e.getAttribute('aria-label') === 'Move')?.click();
+        return false; }"""))
+    sent: list[str] = []
+
+    def note(request) -> None:  # noqa: ANN001
+        if request.method == "POST" and "/api/encounter" in request.url:
+            sent.append(request.url)
+
+    page.on("request", note)
+    before = page.locator(".aim-hint").inner_text()
+    # Opened, thought better of, and opened again.
+    page.locator("body").press("Shift+F")
+    shot = page.locator("#feedback-box img")
+    _became(page, shot.is_visible, 15000)
+    page.locator("#feedback-box button", has_text="Cancel").press("Escape")
+    page.locator("body").press("Shift+F")
+    came = _became(page, shot.is_visible, 15000)
+    # How many colours there are where the table is, and at the pillar of the page around it.
+    colours = page.evaluate("""async () => {
+      const img = document.querySelector('#feedback-box img');
+      if (!img.src.startsWith('data:image/png')) return [0, 0, 0];
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const d = c.getContext('2d');
+      d.drawImage(img, 0, 0);
+      const r = document.querySelector('#table canvas').getBoundingClientRect();
+      const seen = new Set();
+      const px = d.getImageData(r.left + r.width * 0.3, r.top + r.height * 0.3,
+                                r.width * 0.4, r.height * 0.4).data;
+      for (let i = 0; i < px.length; i += 4) seen.add(px[i] << 16 | px[i + 1] << 8 | px[i + 2]);
+      return [seen.size, c.width - innerWidth, c.height - innerHeight];
+    }""")
+    check.that(came and colours[0] > 300 and colours[1:] == [0, 0],
+               "the feedback picture is the screen, with the 3D table in it", str(colours))
+    page.locator("#feedback-box textarea").press_sequentially("F 1 the axe is wrong")
+    page.locator("#feedback-box button", has_text="Send").click()
+    closed = _became(page, lambda: not page.locator("#feedback-box").evaluate("(e) => e.open"))
+    check.that(closed and picked.count() == 1 and not sent
+               and page.locator(".aim-hint").inner_text() == before,
+               "and what was picked is still picked, with no move made", f"{before} {sent}")
+    kept = sorted(Path(NOTES).glob("*.json"))
+    said = json.loads(kept[-1].read_text()) if kept else {}
+    files = [Path(NOTES) / f for f in (said.get("picture"), *said.get("copies", [])) if f]
+    check.that(said.get("words") == "F 1 the axe is wrong" and said["about"]["fight"] == fight
+               and said["about"]["picked"] == "walk" and said["issue"] is None
+               and len(files) == 2 and all(f.stat().st_size > 1000 for f in files),
+               "the words, the picture, the fight and its log are kept together",
+               f"{ {k: said.get(k) for k in ('words', 'picture', 'copies', 'errors')} }")
+    page.remove_listener("request", note)
+
+    without, covered, blank = [], [], []
+    pages = sorted(p.name for p in (ROOT / "web").glob("*.html"))
+    for name in pages:
+        page.goto(home.split("?")[0].rsplit("/", 1)[0] + f"/{name}", wait_until="networkidle")
+        got = page.evaluate("""() => {
+          const b = document.getElementById('feedback')?.getBoundingClientRect();
+          if (!b) return null;
+          return [...document.querySelectorAll('button, a, input, select')].filter((e) => {
+            const r = e.getBoundingClientRect();
+            return e.id !== 'feedback' && r.width && r.left < b.right && b.left < r.right
+              && r.top < b.bottom && b.top < r.bottom; }).length; }""")
+        if got is None:
+            without.append(name)
+            continue
+        if got:
+            covered.append(name)
+        page.locator("#feedback").click()
+        _became(page, shot.is_visible, 15000)
+        if not (shot.get_attribute("src") or "").startswith("data:image/png"):
+            blank.append(name)
+    check.that(len(pages) > 4 and not without and not covered and not blank,
+               "every page has the feedback button, in nobody's way, and its picture",
+               f"none on {without}, in the way on {covered}, no picture of {blank}")
+    page.goto(home, wait_until="networkidle")
+
+
+def _check_opening(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """On a big board a fight opens on whoever is fighting, large enough to tell apart, and
+    one press shows the whole board. An ordinary room opens whole, as before. #2334."""
+    got = page.evaluate("""async (snapshot) => {
+      const { createTable } = await import('./table.js');
+      const look = async (width, height, put, act) => {
+        const host = document.createElement('div');
+        host.style.cssText = 'width:1000px;height:460px;position:fixed;left:0;top:0;z-index:99';
+        document.body.append(host);
+        const table = createTable(host);
+        const shot = (n) => {
+          const actors = snapshot.actors.slice(0, 6).map((a, i) => {
+            const at = put(i, n);
+            return { ...a, squares: [at], square: at, size: 'medium' };
+          });
+          const board = { ...snapshot.board, width, height, blocking: [], things: [],
+            zones: [], doors: [], doorways: [], difficult: [], obscuring: [], floors: [] };
+          return { ...snapshot, id: 'f' + n, board, actors };
+        };
+        table.show(shot(0));
+        // The page tells the table how big it is a moment later.
+        await new Promise((r) => setTimeout(r, 300));
+        const dots = () => Number(host.dataset.dots);
+        const sees = (n) => {
+          const c = host.querySelector('canvas'), seen = new Set();
+          for (let y = 4; y < 460; y += 8) for (let x = 4; x < 1000; x += 8) {
+            c.dispatchEvent(new PointerEvent('pointermove',
+              { bubbles: true, clientX: x, clientY: y, button: -1 }));
+            seen.add(host.dataset.over);
+          }
+          return shot(n).actors.every((a) => seen.has(a.square.join()));
+        };
+        const out = act({ table, dots, sees, shot, host });
+        host.remove();
+        return out;
+      };
+      const near = (i, n) => [4 + n * 18 + (i % 3) * 2, 4 + n * 9 + (i > 2 ? 4 : 0)];
+      const far = (i) => [i % 2 ? 1 : 28, 2 + 3 * i];
+      const wheel = (host) => host.querySelector('canvas').dispatchEvent(
+        new WheelEvent('wheel', { bubbles: true, deltaY: -300, clientX: 500, clientY: 230 }));
+      return {
+        big: await look(30, 21, near, ({ table, dots, sees, shot, host }) => {
+          const out = { opens: dots(), all: sees(0) };
+          table.recentre();
+          out.whole = dots();
+          table.recentre();
+          out.back = dots();
+          wheel(host);
+          out.own = dots();
+          table.show(shot(0));
+          out.kept = dots();
+          table.show(shot(1));
+          out.next = sees(1) && dots();
+          return out;
+        }),
+        spread: await look(30, 21, far, ({ dots, sees }) => ({ opens: dots(), all: sees(0) })),
+        room: await look(16, 12, near, ({ table, dots }) => {
+          const opens = dots();
+          table.recentre();
+          return { opens, whole: dots() };
+        }),
+      };
+    }""", served[-1])
+    big, spread, room = got["big"], got["spread"], got["room"]
+    check.that(big["opens"] > 1.6 * big["whole"] and big["all"],
+               "a fight on a big board opens near, with everybody in sight", str(big))
+    check.that(big["back"] == big["opens"], "the button shows it all, and goes back", str(big))
+    check.that(big["kept"] == big["own"] != big["back"] and big["next"] == big["opens"],
+               "a view the player chose stays, until the next fight", str(big))
+    check.that(spread["all"], "people far apart are all in sight as well", str(spread))
+    check.that(room["opens"] == room["whole"], "an ordinary room opens whole", str(room))
+
+
+def _check_veiled(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """A tree is seen through while somebody is behind it, as a wall is."""
+    got = page.evaluate("""async (snapshot) => {
+      const { createTable } = await import('./table.js');
+      const host = document.createElement('div');
+      host.style.cssText = 'width:900px;height:500px;position:fixed;left:0;top:0;z-index:99';
+      document.body.append(host);
+      const table = createTable(host);
+      const show = (...at) => {
+        const actors = snapshot.actors.slice(0, at.length).map((a, i) => (
+          { ...a, squares: [at[i]], square: at[i], size: 'medium' }));
+        table.show({ ...snapshot, id: 'veil', actors,
+          // Two trees, and a statue too low to hide more than somebody's base.
+          board: { ...snapshot.board, width: 12, height: 10, blocking: [], zones: [], doors: [],
+            doorways: [], difficult: [], obscuring: [], floors: [], things: [
+              { kind: 'scenery', label: 'statue', squares: [[5, 5]] },
+              { kind: 'scenery', label: 'tree', squares: [[9, 4], [3, 8]], land: true }] } });
+        return host.dataset.veiled;
+      };
+      // The table opens looking from where x and y are largest.
+      const out = { behind: show([4, 4], [8, 3]), before: show([6, 6], [10, 5]),
+                    other: show([4, 4], [2, 7]) };
+      host.remove();
+      return out;
+    }""", served[-1])
+    check.that(got == {"behind": "9,4", "before": "", "other": "3,8"},
+               "a tree is seen through while it hides somebody, and only then", str(got))
 
 
 def _check_throws(page, check: Checks) -> None:  # noqa: ANN001
@@ -5374,8 +7098,8 @@ def _check_trap_lit(page, check: Checks, served: list[dict]) -> None:  # noqa: A
                f"{here} on the wire, {drawn} on the table")
     found = _point_until(page, {",".join(map(str, plants[0]["squares"][0]))} if plants else set())
     said = page.locator("#card").inner_text()
-    check.that(bool(found) and "Anybody can walk through it" in said,
-               "and its card says anybody can walk through it", said[:120])
+    check.that(bool(found) and "Does not block movement" in said,
+               "and its card says it is not in the way", said[:120])
 
 
 #: A wall beside whoever starts, with a door two squares wide by them, and three more.
@@ -5408,7 +7132,7 @@ def _check_swing_doors(browser, check: Checks) -> None:  # noqa: ANN001
         page.on("pageerror", lambda e: bad.append(str(e)))
 
         def remember(response) -> None:  # noqa: ANN001
-            if "/api/encounter" in response.url:
+            if _board_now(response.url):
                 with contextlib.suppress(Exception):
                     body = response.json()
                     if isinstance(body, dict) and "board" in body:
@@ -5872,7 +7596,13 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     page.set_viewport_size(before)
 
     _check_looks(page, check, served)
+    _check_forms(page, check)
     _check_counters(page, check, served)
+    _check_hands(page, check, served)
+    _check_between(page, check)
+    _check_opening(page, check, served)
+    _check_veiled(page, check, served)
+    _check_feedback(page, check, served)
     _check_trap_lit(page, check, served)
 
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
@@ -5886,6 +7616,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         quiet = max([0, *_rolls(page)])
         # The table keeps its list of dice from the last fight, whose numbers overlap.
         page.evaluate("delete document.getElementById('table').dataset.dice")
+        if seed == DICE_SEED:
+            quiet = _no_dice_unless_asked(page, check, end, quiet)
         for _ in range(4):
             began, seen = _where(page), []
             end.first.click()
