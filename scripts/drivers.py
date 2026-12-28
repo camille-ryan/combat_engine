@@ -171497,6 +171497,7 @@ def a_door_opens_and_shuts(out: Result) -> None:
     from combat_engine.engine.actions import door_odds, legal, perform
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.components import Movement as _Movement
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import DoorMoved, SkillCheck
     from combat_engine.engine.types import ActionType, Team
@@ -171618,10 +171619,11 @@ def a_door_opens_and_shuts(out: Result) -> None:
 
     # -- the AI ------------------------------------------------------------
     def turns(who: str = "m1007", *, monster: bool = False, at: tuple[int, int] = (4, 5),
-              **door: Any) -> tuple[int, list[str]]:
+              able: bool | None = None, **door: Any) -> tuple[int, list[str]]:
         """The round it first attacks in, 0 for never in six, and what it did to doors."""
         w, enc, hero, foe, _ = board(at=at, who=who, **door)
         one, pol, did = (foe if monster else hero), D.DoctrinePolicy(), []
+        must(w.get(one, _Movement), "it moves").opens_doors = able
         for _ in range(30):
             if w.round > 6:
                 break
@@ -171640,9 +171642,12 @@ def a_door_opens_and_shuts(out: Result) -> None:
         return 0, did
 
     for what, got in (("a hero", turns()), ("a monster", turns(monster=True)),
-                      ("a mindless one", turns("m5448", monster=True))):
+                      ("a mindless one a scene lets open doors",
+                       turns("m5448", monster=True, able=True))):
         out.that(0 < got[0] <= 4 and got[1] == ["open"],
                  f"**{what} played by the AI opens it once, goes through and attacks**", f"{got}")
+    got = turns("m5448", monster=True)
+    out.that(got == (0, []), "**and a mindless one stays behind it** (#2309)", f"{got}")
     w, enc, hero, _, _ = board()
     D.T.keep_up(w)
     before = D.best_from(w, hero, (6, 5))
