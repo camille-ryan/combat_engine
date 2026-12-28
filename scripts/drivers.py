@@ -39098,7 +39098,7 @@ def a_feat_waives_only_ordinary_concealment(out: Result) -> None:
     that measured the caster would pass with the side word wrong.
     """
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.components import Mods, Position, Powers
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.query import allies, enemies, squares
     from combat_engine.engine.resolve import situational_attack
@@ -39115,6 +39115,9 @@ def a_feat_waives_only_ordinary_concealment(out: Result) -> None:
             known = world.get(caster, Powers)
             if known is not None and "f1832" not in known.known:
                 known.known.append("f1832")
+        # Its own eyes may see in dim light.
+        for mod in [m for m in world.need(mate, Mods).items if m.what == "low_light"]:
+            world.need(mate, Mods).items.remove(mod)
         # Stand the ally next to the caster so it is inside the aura 5.
         here = world.need(caster, Position).square
         world.need(mate, Position).square = (here[0] + 1, here[1])
@@ -65360,6 +65363,9 @@ def the_marshals_two_choices(out: Result) -> None:
         # the next two, which is the shape of a harness reading state it
         # did not set.
         known.forbidden.discard(_RALLY_ROW)
+        # The same for the bonus to initiative: two of one kind do not add.
+        if (had := world.get(me, Initiative)) is not None:
+            had.kinds.clear()
         # **`rolled`, not `bonus`.** `Encounter.adjust_initiative` moves a
         # number the d20 has already produced -- `Initiative.bonus` is read
         # *before* the roll, which its own docstring says is why this
@@ -97334,9 +97340,12 @@ def a_hero_holds_only_the_powers_of_the_choice_it_made(out: Result) -> None:
                     for fork, (stem, rungs) in later.items():
                         took_n = [c[-1] for c in chose
                                   if c.startswith(f"option:{fork}:")]
+                        # The list at 3rd level leaves out the fourth domain. #2107.
                         extra = [a for a in held & every_ref for n in rungs
                                  if a.startswith(f"{stem}{n}s")
-                                 and a[-1] not in took_n]
+                                 and str(int(a[-1]) + (
+                                     f"{stem}{n}" == "cf:cleric-warpriest-f3"
+                                     and a[-1] >= "3")) not in took_n]
                         if extra:
                             wrong.append(f"seed {seed}: {sorted(extra)}")
                     if mine - held:
@@ -99400,9 +99409,14 @@ def a_defect_marker_the_compendium_disproves(out: Result) -> None:
     off = []
     for parent in picks:
         want = levels.level_of(parent)
+        # "The powers must be of 3rd level or lower" says its own.
+        says = re.search(r"of (\d+)(?:st|nd|rd|th) level or lower", g.execute(
+            "select spec from class_feature where ref = ?", (parent,)).fetchone()[0] or "")
         for o in chargen.options_for(parent):
             row = g.execute("select level from power where ref = ?",
                             (o,)).fetchone()
+            if says and row and row[0] <= int(says[1]):
+                continue
             if row and row[0] not in (want, 0):
                 off.append((parent, o, want, row[0]))
     out.that(not off,
@@ -150279,8 +150293,11 @@ def a_once_per_board_latch_dies_with_the_board(out: Result) -> None:
     address collision is not, and it is the one a module-level store of any
     kind fails however it is keyed.
     """
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.dsl import use
-    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Team
 
     def watches(world: Any, me: int) -> list[str]:
         """The watches `p9400` installs, by their own label."""
@@ -150288,10 +150305,13 @@ def a_once_per_board_latch_dies_with_the_board(out: Result) -> None:
                       if str(e.label).startswith("p9400"))
 
     def arm(seed: int) -> tuple[Any, int, list[str], list[str], int]:
-        world, me, _start = _board("p9400", seed)
+        # Bare: the audit's board has this class hang a shroud while it is set up, and
+        # the start of a fight arms the two watches for the feature. #2504.
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+        me = chargen.spawn(world, chargen.Character("assassin", 1, []), (4, 6))
+        foe = dummy.spawn(world, 1, (5, 6), team=Team.ENEMY)
         world.turn = me
         started_with = len(world.latches)
-        foe = sorted(enemies(world, me))[0]
         use(world, me, "p9400", targets=[foe], spend=False)
         once = watches(world, me)
         use(world, me, "p9400", targets=[foe], spend=False)
@@ -162022,8 +162042,8 @@ def a_lasting_cost_outlives_every_rest(out: Result) -> None:
     # A daily that a feat or a feature hands over once the fight begins is spent for
     # the day as well.
     again, days = [], 0
-    for cls in ("cleric", "paladin", "wizard"):
-        one = Party.of([cls], level=8, seed=1)
+    for cls, seed in ((c, n) for c in ("cleric", "paladin", "wizard") for n in (1, 2, 3)):
+        one = Party.of([cls], level=8, seed=seed)
         there, [has] = hands(one)
         early = set(has.known)
         Encounter(there).start()
@@ -181774,7 +181794,6 @@ def an_attack_on_up_to_two_takes_the_best_two(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine.actions import legal
-    from combat_engine.engine.components import Health
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Team
@@ -181784,7 +181803,7 @@ def an_attack_on_up_to_two_takes_the_best_two(out: Result) -> None:
     pol = D.DoctrinePolicy()
     world = World(Grid(30, 12), Rng(3), Bus())
     heroes = [chargen.spawn(world, chargen.Character(cls, 5, [], race="r7"), at)
-              for cls, at in (("wizard", (4, 4)), ("cleric", (4, 5)), ("fighter", (4, 6)))]
+              for cls, at in (("cleric", (4, 4)), ("fighter", (4, 5)), ("wizard", (4, 6)))]
     foe = loader.spawn(world, "m78", (5, 5), team=Team.ENEMY)
     enc = Encounter(world)
     install(world, enc, {}, default=pol)
@@ -181794,16 +181813,13 @@ def an_attack_on_up_to_two_takes_the_best_two(out: Result) -> None:
             break
         enc.end_turn()
         enc.advance()
-    last = world.need(heroes[2], Health)
-    last.hp = 6
-    world.bus.log.append(world.bus.log[-1])     # `keep_up` looks when something happened
     menu = [a for a in legal(world, enc, foe) if a.ref == "m78a1" and a.available]
     out.that(world.turn == foe and len(menu) == 1 and menu[0].targets == tuple(heroes[:2]),
              "THE CONTROL: three are in reach, and the menu offers the first two",
              str(menu))
     worth = {h: pol.score(world, enc, foe, replace(menu[0], targets=(h,))) for h in heroes}
     best = set(sorted(heroes, key=lambda h: -worth[h])[:2])
-    out.that(heroes[2] in best, "THE CONTROL: the nearly dead third is among the best two",
+    out.that(heroes[2] in best, "THE CONTROL: the third is among the best two",
              str(worth))
     went = pol.act(world, enc, foe, menu)
     out.that(set(went.targets) == best and len(went.targets) == 2,
