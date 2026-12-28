@@ -183706,6 +183706,16 @@ def a_fight_on_the_pages_own_map(out: Result) -> None:
              "steps are called steps, and are the uneven stone a card may speak of",
              f"{going} {shown}")
 
+    # -- which way stairs climb ---------------------------------------------
+    def climbs(way: str) -> dict:
+        return raw(key={**KEY, "n": {"is": "open", "what": "stairs", "up": way}})
+    read = [dict(mod.parse(climbs(way), Path("<driver>")).scenes["f"].map.ground)["n"].up
+            for way in ("west", "north or south")]
+    plain = dict(mod.parse(raw(), Path("<driver>")).scenes["f"].map.ground)["n"].up
+    out.that(read == ["west", "north or south"] and plain == "",
+             "stairs keep the way they climb, or only their line, and nothing is made up",
+             f"{read} {plain!r}")
+
     # -- behind a low thing, and on top of something ------------------------
     low = [*ROWS[:6], "#....s...#####", ROWS[7]]
     on = {**KEY, "s": {"is": "open", "what": "slab", "cover": "past"},
@@ -183779,6 +183789,8 @@ def a_fight_on_the_pages_own_map(out: Result) -> None:
             b={"is": "rough", "what": "steps", "slow": "jelly"})),
         "a slow word on plain floor": raw(key=key(
             n={"is": "open", "what": "steps", "slow": "stone"})),
+        "stairs up to nowhere": climbs("left"),
+        "a boulder that climbs": raw(key=key(o={"is": "solid", "what": "x", "up": "west"})),
         "cover in a boulder": raw(key=key(o={"is": "solid", "what": "x", "cover": "in"})),
         "a floor too small": {**raw(), "scenes": [{**raw()["scenes"][0], "map": {
             "rows": ROWS, "key": KEY, "floor": {"rows": ["gg"], "key": {"g": "grass"}}}}]},
