@@ -1138,6 +1138,7 @@ function relight() {
   else {
     clear(el.movement);
     highlight(null);
+    renderPendingSquares(state.pending);
     if (aiming) lightOptions(aiming.options);
   }
 }

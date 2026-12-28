@@ -1611,6 +1611,21 @@ def _surge(session: Session, who: int) -> str:
             f"{health.max_hp} hit points{left}. A surge is worth {worth}.")
 
 
+#: The word of a question that stands for a creature, the plainest first.
+_IT = (re.compile(r"\bthe target\b"), re.compile(r"\b(it|them)\b"), re.compile(r"\bits\b"))
+
+
+def _named(session: Session, asks: str, about: int) -> str:
+    """The question with the creature's name for its first "it". #2264."""
+    found = next(((word, m) for word in _IT if (m := word.search(asks))), None)
+    if found is None:
+        return f"{_name(session, about)}: {asks}"
+    name = session.wire.possessive(about) if found[0] is _IT[-1] else _name(session, about)
+    # "Slide Goblin 1 1 square" is hard to read.
+    after = re.sub(r"^ (?=\d)", " by ", asks[found[1].end():])
+    return asks[:found[1].start()] + name + after
+
+
 def _asks(session: Session, q: Any) -> str:
     """The question in words. Which weapon is asked with only the power's ref. #2160."""
     if q.kind == "weapon":
@@ -1619,14 +1634,17 @@ def _asks(session: Session, q: Any) -> str:
         return _triggered(session, q)
     if q.kind == "may" and q.prompt == "mark it":
         # Asked as the roll lands, so the last one this hero made is the one it is about.
-        foe = next((e.target for e in reversed(session.world.bus.log)
-                    if isinstance(e, AttackRolled) and e.attacker == q.chooser), None)
+        foe = session.world.about if session.world.about is not None else next(
+            (e.target for e in reversed(session.world.bus.log)
+             if isinstance(e, AttackRolled) and e.attacker == q.chooser), None)
         if foe is not None:
             return (f"Mark {_name(session, foe)}? It is then worse at hitting anybody but"
                     f" {_name(session, q.chooser)}.")
     if q.kind == "may" and q.prompt in ("spend a healing surge", "spend a surge"):
         return _surge(session, q.chooser)
     said = session.wire.in_text(q.prompt)
+    if q.kind == "may" and session.world.about is not None:
+        said = _named(session, said, session.world.about)
     # "spend a healing surge" alone reads as an order.
     asks = q.kind == "may" or said.lower().startswith(("who ", "which ", "what ", "where "))
     ends = "?" if asks and said[-1:] not in "?.!" else ""
@@ -1702,6 +1720,8 @@ def pending(session: Session) -> dto.PendingDTO | None:
         chooser=wire.id(q.chooser) or str(q.chooser),
         prompt=_asks(session, q),
         answers=answers,
+        about=squares_of(session, session.world.about)
+        if q.kind == "may" and session.world.about is not None else [],
         # No answer is the engine's pick where the story only offers something.
         default=-1 if q.kind == "way" else 0,
         habit=asks.of_question(session) if q.kind == "trigger" else None,

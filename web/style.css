@@ -453,6 +453,12 @@ main {
   box-shadow: inset 0 0 0 1px rgba(126, 178, 255, 0.75);
 }
 
+/* Whom a question is about: there to see, not to click. */
+.mv-about {
+  background: rgba(255, 210, 63, .4);
+  box-shadow: inset 0 0 0 2px #ffd23f;
+}
+
 .tile {
   position: absolute;
   border-right: 1px solid #262b35;

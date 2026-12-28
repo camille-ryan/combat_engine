@@ -98540,6 +98540,51 @@ def a_choice_stands_with_what_brings_it(out: Result) -> None:
         == ["For your ancestry", "For your item"], "each says whose it is", str(said))
 
 
+def the_page_names_the_one_a_question_is_about(out: Result) -> None:
+    """A question in the middle of a power has the creature's name where the row says "it",
+    and where they stand to light. #2264."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.types import Defense
+
+    fight = Session.create(seed=4)
+    me = must(fight.current, "a turn")
+    one, foe = [e for e, s in fight.world.each(Side) if s.team is not Team.PC][:2]
+    # The last roll was at another: a guess from the log would say that one.
+    fight.world.bus.log.append(AttackRolled(
+        attacker=me, target=one, power="mba", vs=Defense.AC, natural=9, bonus=4, total=13,
+        defence=15, advantage=False))
+
+    def asked(words: str, on: int | None) -> tuple[str, list]:
+        cast = Cast(world=fight.world, me=me, ref="mba", target=one)
+        fight.gate.run(lambda: cast.may(words, who=me, on=on))
+        q = must(render.pending(fight), words)
+        fight.gate.answer(0)
+        return q.prompt, q.about
+
+    name, whose = render._name(fight, foe), fight.wire.possessive(foe)
+    stands = render.squares_of(fight, foe)
+    want = {"slide the target 1 square": f"Slide {name} by 1 square?",
+            "knock the target prone instead of sliding it":
+                f"Knock {name} prone instead of sliding it?",
+            "push it a square": f"Push {name} a square?",
+            "forgo a die of the rider for -2 to its attacks":
+                f"Forgo a die of the rider for -2 to {whose} attacks?",
+            "swing again": f"{name}: swing again?"}
+    got = {words: asked(words, foe) for words in want}
+    out.that({w: said for w, (said, _) in got.items()} == want,
+             "a question has the name in place of \"it\"", str(got))
+    out.that(all(where == stands for _, where in got.values()), "and says where they stand",
+             str(got))
+    out.that(asked("shake it off", None) == ("Shake it off?", []),
+             "one about nobody else stays as it is", str(asked("shake it off", None)))
+    marks = asked("mark it", foe)[0]
+    out.that(marks.startswith(f"Mark {name}?"), "a mark names whom the engine says", marks)
+
+
 def a_bladesinger_keeps_the_book_it_chose(out: Result) -> None:
     """*"You add two 1st-level wizard encounter attack powers of your choice to your
     spellbook"*, and two more at 5th and 9th. The player chooses, and the sheet keeps
@@ -225362,6 +225407,10 @@ DRIVERS = {
     "all_asked": (
         a_choice_on_the_sheet_was_asked,
         "a choice a card, an ancestry or an item leaves open is asked for (#2441)",
+    ),
+    "asks_about": (
+        the_page_names_the_one_a_question_is_about,
+        "a question in the middle of a power names whom it is about (#2264)",
     ),
     "choice_beside": (
         a_choice_stands_with_what_brings_it,

@@ -438,6 +438,8 @@ class PendingDTO(BaseModel):
     chooser: str
     prompt: str
     answers: list[PendingAnswerDTO]
+    #: Where the one it is about stands, to light and not to click. #2264.
+    about: list[Square] = Field(default_factory=list)
     default: int = 0
     step: int = 1
     steps: int = 1

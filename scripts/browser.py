@@ -6665,7 +6665,7 @@ def _check_shown(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
         now = answer.json()
         foe.update(next(a for a in now["actors"] if a["side"] != "pc"))
         now["pending"] = {"kind": "way", "chooser": now["current"], "prompt": "Fire it?",
-                          "default": -1, "answers": [
+                          "about": foe["squares"], "default": -1, "answers": [
                               {"index": 0, "label": "Fire", "squares": [], "actor": None,
                                "shows": foe["squares"]},
                               {"index": 1, "label": "Not this turn", "squares": [],
@@ -6692,6 +6692,11 @@ def _check_shown(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
                and heard and not sent,
                "pointing at an answer lights whom it strikes, and clicking them is no answer",
                f"{before} {during} {lit.count()} {heard} {sent}")
+    drawn = page.locator("#movement .mv-about").evaluate_all(
+        "(all) => all.map((e) => e.dataset.sq)")
+    check.that(sorted(drawn) == sorted(f"{x},{y}" for x, y in foe["squares"])
+               and f"mv-about:{len(foe['squares'])}" in _table(page).get("lit", ""),
+               "whom a question is about is lit on both boards", f"{drawn} {_table(page)['lit']}")
 
 
 def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
@@ -6734,6 +6739,9 @@ def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
             check.that([during, lit.count()] == [len(foes[1]["squares"]), 0],
                        f"on {where} pointing at a name lights whoever has it",
                        f"{during} {lit.count()}")
+            left = page.locator("#movement .mv-answer").count()
+            check.that(left == sum(len(f["squares"]) for f in foes),
+                       f"and on {where} those to pick from stay lit after", str(left))
             sent.clear()
             if table:
                 if spot := _point_until(page, {f"{x},{y}" for x, y in foes[1]["squares"]}):

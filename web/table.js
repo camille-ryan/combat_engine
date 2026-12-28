@@ -64,6 +64,7 @@ const TONES = {
   "mv-free": { colour: "#35c46f", fill: 0.3, lift: 0.05, pick: true },
   "mv-risky": { colour: "#f0b429", fill: 0.38, lift: 0.05, pick: true },
   "mv-answer": { colour: "#4b8dff", fill: 0.42, lift: 0.05, pick: true },
+  "mv-about": { colour: "#ffd23f", fill: 0.6, lift: 0.05 },
   "hl-affected": { colour: "#ff5a5a", fill: 0.36, lift: 0.056, pick: true },
   "hl-target": { colour: "#ffd23f", fill: 0.6, lift: 0.059, pick: true },
   "hl-reach": { colour: "#ff8a3c", fill: 0.34, lift: 0.054 },
