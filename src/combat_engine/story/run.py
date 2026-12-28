@@ -805,7 +805,8 @@ def _fight(
         Shape(*scene.room) if scene.room else FLOOR)
     everybody = [*dressed.refs, *dressed.allies,
                  *(ref for wave in dressed.waves for ref in wave.refs)]
-    if room.kind in WALLED and biggest(everybody) > WAY:
+    largest = biggest(everybody, [f.size for f in (*scene.foes, *scene.allies)])
+    if room.kind in WALLED and largest > WAY:
         room = Shape(room.width, room.height)
         step.notes.append(
             f"{scene.id}: somebody here is too big for a way through a wall, "
@@ -813,7 +814,7 @@ def _fight(
     pillars = None
     if scene.solid:
         asked = sum(many for _, many in scene.solid)
-        pillars = pillars_of(room, asked, board_seed, biggest(everybody))
+        pillars = pillars_of(room, asked, board_seed, largest)
         step.pillars = pillars
         step.notes.append(
             f"{scene.id}: {len(pillars)} of the page's {asked} solid things "
@@ -4014,9 +4015,9 @@ def field_allies(world: World, dressed: Dressed,
     if not dressed.allies:
         return stood
     many = len(dressed.allies)
-    spots = plan.beside_party(world, many) if plan else arrival_squares(
-        world, many, party=True)
     called = dressed.ally_names or [""] * len(dressed.allies)
+    spots = plan.for_allies(world, called) if plan else arrival_squares(
+        world, many, party=True)
     for ref, flavour, square, name in zip(
             dressed.allies, dressed.ally_flavours, spots, called, strict=False):
         eid = loader.spawn(world, ref, square, team=Team.PC)

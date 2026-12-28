@@ -200,9 +200,9 @@ def _facts(ref: str) -> tuple[int, int, frozenset[str], str, str]:
     )
 
 
-def biggest(refs: Iterable[str]) -> int:
-    """How many squares across the largest of these is. #2056."""
-    across = 1
+def biggest(refs: Iterable[str], said: Iterable[str] = ()) -> int:
+    """How many squares across the largest of these is, or of the sizes `said`. #2056."""
+    across = max((Size(size).squares for size in said if size), default=1)
     for ref in refs:
         row = game().execute(
             "SELECT size FROM monster WHERE ref = ?", (ref,)).fetchone()
@@ -692,6 +692,8 @@ def _draw_for(
         flavour = replace(flavour, levels=moved)
     if spec.hp or spec.hurt or spec.spent:
         flavour = replace(flavour, hp=spec.hp, hurt=spec.hurt, spent=spec.spent)
+    if spec.size:
+        flavour = replace(flavour, size=spec.size)
     if spec.surges:
         flavour = replace(flavour, surges=spec.surges)
     if spec.quits:

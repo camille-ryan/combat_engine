@@ -176263,6 +176263,113 @@ def a_foe_line_names_its_letter_on_the_map(out: Result) -> None:
              refused(pair)[:200])
 
 
+def a_foe_is_as_big_as_its_page_and_an_ally_has_a_letter(out: Result) -> None:
+    """`size` on a foe's line, and `{"ally": name}` in a map's key. #2481, #2482."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.engine import Encounter, Ident, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.query import squares
+    from combat_engine.engine.types import Size
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["################", "#...pp.......###", "#...pp.......###", "#...p........###",
+            "#..........B.###", "#...........####", "#G.............#", "#G.............#",
+            "################"]
+
+    def raw(foe: dict | None = None, ally: dict | None = None, key: dict | None = None,
+            drawn: bool = True) -> dict:
+        scene: dict[str, Any] = {
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.", "xp": 2000,
+            "foes": [{"name": "zz ox", "role": "brute", "level": 3, "words": ["beast"],
+                      "count": 1, **(foe or {})}],
+            "allies": [{"name": "zz guard", "role": "soldier", "rank": "minion", "level": 1,
+                        "words": ["human"], "count": 2, **(ally or {})}]}
+        if drawn:
+            scene["map"] = {"rows": ROWS, "key": key or {"B": "zz ox", "G": {"ally": "zz guard"}}}
+        return {"id": "probeZ", "party_level": 3, "party_size": 5, "start": "f",
+                "scenes": [scene]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def fought(said: dict, seed: int = 1) -> tuple[list, list, set]:
+        """Each foe and each ally at the start as (size, its squares), and the walls."""
+        foes: list[Any] = []
+        mates: list[Any] = []
+        shut: set[Any] = set()
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            w = self.world
+            if not foes and w.grid.width == (16 if "map" in said["scenes"][0] else w.grid.width):
+                for e, s in w.each(Side):
+                    row = (w.need(e, Position).size, squares(w, e))
+                    if s.team is Team.ENEMY:
+                        foes.append(row)
+                    elif not w.need(e, Ident).ref.startswith("c:"):
+                        mates.append(row)
+                shut.update((x, y) for x in range(w.grid.width) for y in range(w.grid.height)
+                            if not w.grid.passable((x, y)))
+            return was(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        Encounter.start = begun  # ty: ignore[invalid-assignment]
+        try:
+            run.step(run.begin(book, seed=seed), book, record=False)
+        finally:
+            Encounter.start = was
+        return foes, mates, shut
+
+    letter = {(1, 6), (1, 7)}
+    plain, mates, _ = fought(raw())
+    out.that({sq for _, sqs in mates for sq in sqs} == letter, "an ally stands at its letter",
+             str(mates))
+    huge, _, shut = fought(raw({"size": "huge"}))
+    out.that(len(plain) == 1 and plain[0][0] is not Size.HUGE, "CONTROL: it is no such size here")
+    out.that(len(huge) == 1 and huge[0][0] is Size.HUGE and len(huge[0][1]) == 9
+             and not huge[0][1] & shut, "a foe whose page says huge fills nine squares of floor",
+             str(huge))
+    more = [sqs for _, sqs in fought(raw(ally={"count": 4}))[1]]
+    here = {sq for sqs in more for sq in sqs}
+    out.that(len(here) == 4 and letter < here and all(
+        x >= 3 and y <= 4 for x, y in here - letter),
+        "and those there are no squares for stand by the party", str(more))
+    bare = fought(raw({"size": "huge"}, drawn=False))
+    out.that([len(sqs) for _, sqs in bare[0]] == [9], "it is as big in a room without a map",
+             str(bare[0]))
+    narrow = raw({"size": "huge"}, key={"B": "zz ox", "G": {"ally": "zz guard"}})
+    narrow["scenes"][0]["map"]["rows"] = [
+        "################", "#pppppp.......B#", "#pp......GG....#", "################",
+        "################"]
+    out.that([(size, len(sqs)) for size, sqs in fought(narrow)[0]]
+             == [(size, len(sqs)) for size, sqs in plain],
+             "where there is no room for its size it keeps its own", str(fought(narrow)[0]))
+    two = raw(ally={"count": 1})
+    scene = two["scenes"][0]
+    scene["map"]["rows"] = [ROWS[0], "#..Gpp.......###", *ROWS[2:6], "#..............#",
+                            "#..............#", ROWS[8]]
+    scene["allies"].insert(0, {**scene["allies"][0], "name": "zz scout"})
+    first, second = (sqs for _, sqs in fought(two)[1])
+    out.that(second == {(3, 1)} and first != second,
+             "one without a letter leaves it to whose it is", f"{first} {second}")
+    out.that("size" in refused(raw({"size": "vast"})) and not refused(raw({"size": "Huge"})),
+             "a size there is none of is refused")
+    wrong = {"B": "zz ox", "G": {"ally": "zz nobody"}}
+    out.that("no ally" in refused(raw(key=wrong)), "and so is a letter for no ally here",
+             refused(raw(key=wrong))[:120])
+    foe = {"B": "zz ox", "G": {"ally": "zz ox"}}
+    out.that("no ally" in refused(raw(key=foe)), "a foe is no ally")
+    walled = raw()
+    walled["scenes"][0]["map"]["rows"][5] = "################"
+    out.that("nobody can walk" in refused(walled), "nor may one be shut in")
+
+
 def a_saved_hero_is_put_right_and_the_player_told(out: Result) -> None:
     """A hero saved with a feature no book has. Opened, told once, and played. #2400, #2385."""
     import json
@@ -216883,6 +216990,11 @@ DRIVERS = {
     "deadline": (
         sleeping_past_a_deadline,
         "a page's hours to reach a scene are counted in nights, and can be lost (#2206)",
+    ),
+    "sizes_and_allies": (
+        a_foe_is_as_big_as_its_page_and_an_ally_has_a_letter,
+        "a foe is as big as its page says, and an ally may have a letter on the map "
+        "(#2481, #2482)",
     ),
     "gate_on_a_map": (
         a_gate_and_a_lever_on_the_pages_map,
