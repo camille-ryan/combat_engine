@@ -50,6 +50,7 @@ worth and the clamp should not fire at all.
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from collections.abc import Iterable
@@ -57,7 +58,7 @@ from dataclasses import replace
 from functools import lru_cache
 from random import Random
 
-from combat_engine.content import loader
+from combat_engine.content import declared, loader
 from combat_engine.db import game, localisation
 from combat_engine.engine.monster_math import LEVEL_REACH
 from combat_engine.engine.types import Size
@@ -167,6 +168,26 @@ def find_by_name(name: str) -> str:
             if ref:
                 return ref
     return ""
+
+
+@lru_cache(maxsize=1)
+def _calls() -> dict[str, frozenset[str]]:
+    """Creature -> the others its own rows bring onto the board, read off their code."""
+    out: dict[str, set[str]] = {}
+    for ref, row in declared().items():
+        if row.body is None or not (who := re.match(r"m\d+", ref)):
+            continue
+        body = inspect.unwrap(row.body)
+        for said in re.findall(r"\.summon\(\s*([\w\"]+)", inspect.getsource(body)):
+            whom = said.strip('"') if said[0] == '"' else body.__globals__.get(said)
+            if isinstance(whom, str) and whom != who.group() and re.fullmatch(r"m\d+", whom):
+                out.setdefault(who.group(), set()).add(whom)
+    return {ref: frozenset(whom) for ref, whom in out.items()}
+
+
+def calls(ref: str) -> frozenset[str]:
+    """Whom this creature brings into a fight by itself. #2031."""
+    return _calls().get(ref, frozenset())
 
 
 def _kind_of(spec: FoeSpec) -> str:
@@ -369,6 +390,37 @@ def _by_the_head(out: Dressed, scene: Scene, heads: int, stated: int) -> None:
            if left() > most * 1.5 else ""))
 
 
+def _spare(out: Dressed) -> str | None:
+    """Whom a party one short does not meet: the lowest level that is no minion, and of
+    those one there are more of. The leader never, nor the only one there at the start, so
+    there may be nobody. #2528."""
+    if len(out.refs) < 2:
+        return None
+    every = [*out.refs, *(r for w in out.waves for r in w.refs)]
+
+    def big(ref: str) -> tuple[float, int]:
+        _xp, level, _words, _role, rank = _facts(ref)
+        return WORTH.get(rank, 1.0), level
+
+    full = [r for r in out.refs if _facts(r)[4] != "minion"]
+    lead = max(full, key=big, default="")
+    may = [r for r in full if every.count(r) > 1 or r != lead]
+    return min(may, key=lambda r: (_facts(r)[1], every.count(r) == 1), default=None)
+
+
+def _spare_later(out: Dressed) -> str:
+    """The same of those who come after the start, taken out of `out`. "" for nobody."""
+    late = [(n, r) for n, w in enumerate(out.waves) if not w.every for r in w.refs
+            if _facts(r)[4] != "minion"]
+    if not late:
+        return ""
+    n, ref = min(late, key=lambda x: _facts(x[1])[1])
+    left = list(out.waves[n].refs)
+    left.remove(ref)
+    out.waves[n:n + 1] = [replace(out.waves[n], refs=tuple(left))] if left else []
+    return ref
+
+
 def _for_party_size(
     out: Dressed, scene: Scene, party_level: int,
     party_size: int, stated_size: int,
@@ -430,26 +482,27 @@ def _for_party_size(
         return
 
     if int(party_size) < int(stated_size):
-        drop = min(bulk, key=lambda pair: (pair[1], out.refs.index(pair[0])))
-        if len(out.refs) <= 1:
+        drop = _spare(out)
+        if drop is None:
+            late = _spare_later(out)
             out.notes.append(
                 f"{scene.id}: the party is {int(party_size)} against the "
-                f"module's {int(stated_size)}, and the only creature in "
-                "this fight is the one the rule would remove -- fielded "
-                "as printed instead"
-            )
+                f"module's {int(stated_size)}, and the only one here the rule "
+                "could remove leads the fight -- "
+                + (f"so one who comes later stays away, {late}" if late
+                   else "fielded as printed instead"))
             return
         # **By index, because `flavours` runs parallel to `refs`.** A bare
         # `refs.remove` leaves the two lists one apart and every creature
         # after the removed one is dressed as its neighbour.
-        gone = out.refs.index(drop[0])
+        gone = out.refs.index(drop)
         del out.refs[gone]
         if gone < len(out.flavours):
             del out.flavours[gone]
         out.notes.append(
             f"{scene.id}: a weak party ({int(party_size)} against the "
             f"module's {int(stated_size)}), so the adventure's rule drops "
-            f"one non-minion -- {drop[0]}, the lowest level at {drop[1]}. "
+            f"one non-minion -- {drop}, the lowest level at {_facts(drop)[1]}. "
             "'Least important' is the page's other word for it and is not "
             "modelled"
         )
