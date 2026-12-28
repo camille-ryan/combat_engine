@@ -9844,7 +9844,8 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
             doer.flat(1, dtype=_Dtype.PSYCHIC, on=whom)
 
         for foe in foes:
-            _deeds = [lambda f=foe, w=w: _hurt(f, w) for w in (caster, *_friends)]
+            _deeds: list[Callable[[], object]] = [
+                lambda f=foe, w=w: _hurt(f, w) for w in (caster, *_friends)]
             _deeds += [lambda f=foe, w=w: _hurt(w, f) for w in (caster, *_friends)]
             _deeds += [lambda f=foe, w=w: (_room_to_charge(world, w, f),
                                            Cast(world=world, me=w, ref="audit:room").charge_at(f))

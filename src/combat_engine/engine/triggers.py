@@ -1057,7 +1057,8 @@ def enemy_within(squares: int) -> Callable[[World, int, Event], bool]:
 
     def check(world: World, me: int, ev: Event) -> bool:
         who = getattr(ev, "actor", getattr(ev, "attacker", None))
-        return _against(world, me, who) and distance_between(world, me, who) <= squares
+        return (who is not None and _against(world, me, who)
+                and distance_between(world, me, who) <= squares)
 
     return check
 
@@ -1487,7 +1488,7 @@ def _wasted(world: World, eid: int, ref: str, ev: Event, window: Window) -> bool
         if isinstance(ev, SavingThrow):
             return ev.saved or ev.natural + ev.bonus + adds < 10
         got = getattr(ev, "result", None)
-        if got is None or ev.target == eid:
+        if got is None or getattr(ev, "target", None) == eid:
             return False
         short = got.target_defence - got.total
         return short <= 0 if got.hit else got.natural == 1 or short > adds

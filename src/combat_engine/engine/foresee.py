@@ -135,7 +135,7 @@ class _Foreseen(Cast):
         return Cast.companion(self, *a, **kw) or self.trigger.target
 
     def grant_attack(self, who: int, *, on: int | None = None, ref: str = "",
-                     **_kw: Any) -> None:
+                     **_kw: Any) -> bool:
         """Only for a row that hands over a power which makes no attack."""
         from .dsl import get
 
@@ -143,6 +143,7 @@ class _Foreseen(Cast):
         if row is None or row.attack is not None or who != self.me:
             raise _Stop("grant_attack")
         row.body(self)
+        return True
 
 
 def turns(world: World, me: int, ref: str, ev: Event, *, branch: int = 0,
@@ -258,7 +259,7 @@ def _bare_board() -> tuple[Any, int, int, int]:
     from .types import Ability
 
     world = World(grid=Grid(5, 5), rng=Rng(0), bus=Bus())
-    made = []
+    made: list[int] = []
     for x, side in ((1, Team.PC), (2, Team.PC), (3, Team.ENEMY)):
         eid = world.spawn(
             Ident(ref="dummy"), Position(square=(x, 2)), Side(team=side),
@@ -267,4 +268,5 @@ def _bare_board() -> tuple[Any, int, int, int]:
             Powers(), Gear())
         place(world, eid, (x, 2))
         made.append(eid)
-    return (world, *made)
+    me, friend, foe = made
+    return world, me, friend, foe
