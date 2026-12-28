@@ -199,7 +199,7 @@ _KEY: dict[str, dict[str, Any]] = {
     "w": {"is": "open", "what": "low wall", "cover": "past"},
 }
 _MAKERS: dict[str, tuple[Callable[[Random], list[list[str]]], str]] = {
-    CAVE: (_cave, "rock"), ROOMS: (_rooms, "stone"), STREET: (_street, "cobbles"),
+    CAVE: (_cave, "packed earth"), ROOMS: (_rooms, "stone"), STREET: (_street, "cobbles"),
     WOODS: (_woods, "grass"), OPEN: (_open, "grass")}
 
 
@@ -300,7 +300,7 @@ def lay(plan: battlemap.Plan, seed: int, level: int, traps: int,
     the fight has left to pay for."""
     def put(world: World) -> None:
         plan.lay(world)
-        world.grid.ground = "earth" if plan.floors[0][0] == "grass" else "stone"
+        world.grid.ground = "earth" if plan.floors[0][0] in ("grass", "packed earth") else "stone"
         pick = Random(f"{seed}:traps")
         clear = {sq for sq in plan.at(battlemap.FLOOR) if 4 <= sq[0] < plan.width - 4}
         chosen = pick.sample(sorted(clear), min(traps, pick.choice((0, 1, 1, 2))))
