@@ -199994,8 +199994,8 @@ def a_quote_is_looked_for_piece_by_piece(out: Result) -> None:
 
 
 def an_imported_scene_reads_out_no_rules(out: Result) -> None:
-    """`story/plain.py`: light, dice, squares and who is listed are for the DM. #2353."""
-    from combat_engine.story import plain
+    """`story/scrub.py`: light, dice, squares and who is listed are for the DM. #2353."""
+    from combat_engine.story import scrub
 
     dull = ("Illumination: Bright light.", "Doors: All doors are unlocked.",
             "Tables: A creature can climb on a table.", "2d6 + 3 fire damage.",
@@ -200006,25 +200006,25 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
               "Tam wants the bell so she can ring it.", "Two of the dogs are asleep.",
               "The level of the water is rising.",
               "10 feet up the Hollow Tree hangs a bell.")
-    left = [x for x in dull if plain.seen(x)]
+    left = [x for x in dull if scrub.seen(x)]
     out.that(not left, "nothing about the game is seen", str(left))
-    lost = [x for x in (*bright[:2], *bright[3:]) if plain.seen(x) != x]
+    lost = [x for x in (*bright[:2], *bright[3:]) if scrub.seen(x) != x]
     out.that(not lost, "CONTROL: what is there to see stays", str(lost))
-    out.that(not plain.rules(bright[2]), "CONTROL: a plan somebody has is no rule")
+    out.that(not scrub.rules(bright[2]), "CONTROL: a plan somebody has is no rule")
     mixed = ("Orla, bell ringer 2 old dogs (D) The adventurers come in by the gate. Light: Dim.\n\n"
              "Beds: Straw covers the beds.")
-    out.that(plain.seen(mixed) == "You come in by the gate.\n\nStraw covers the beds.",
+    out.that(scrub.seen(mixed) == "You come in by the gate.\n\nStraw covers the beds.",
              "a list, a label and the word for the party go, and the rest is read out",
-             plain.seen(mixed))
+             scrub.seen(mixed))
 
-    two = plain.seen("Orla, bell ringer Tam, old thief 2 dogs While you look about, they find a "
+    two = scrub.seen("Orla, bell ringer Tam, old thief 2 dogs While you look about, they find a "
                      "bell. As you go, they shout.")
     out.that(two == "While you look about, you find a bell. As you go, they shout.",
              "a list of several names goes too, and whoever looks is whoever finds", two)
-    out.that(plain.seen("This opening is for a new party. The bar is full.") == "The bar is full.",
+    out.that(scrub.seen("This opening is for a new party. The bar is full.") == "The bar is full.",
              "nor what the book says of itself")
-    late = plain.seen("Orla, bell ringer 2 old dogs you come in as you like. They see a bell.")
-    out.that((late, plain.seen("They see a bell. They see a dog."))
+    late = scrub.seen("Orla, bell ringer 2 old dogs you come in as you like. They see a bell.")
+    out.that((late, scrub.seen("They see a bell. They see a dog."))
              == ("You come in as you like. They see a bell.", "You see a bell. They see a dog."),
              "nor a list with no stop after it, and the first to see is the party", late)
 
@@ -200046,7 +200046,7 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
          "sets": "Orla is here.", "npcs": [person("Orla")]},
         {"id": "d", "kind": "roleplay", "name": "Meeting Tam", "_pages": "4-4", "exits": [],
          "sets": "Tam is here.", "npcs": [person("Tam")]}]}
-    plain.scrub(raw, lambda _x: None)
+    scrub.scrub(raw, lambda _x: None)
     here = raw["scenes"][0]
     out.that(here["npcs"][0]["knows"] == ["The bell fell last spring."],
              "nobody tells dice, or what the heroes have just seen", str(here["npcs"][0]))
@@ -200071,7 +200071,7 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
                                                                             foes=foes[:1]),
         bare("e", "f"), bare("f", "g", "rest"),
         bare("g", "", affordances=[{"id": "dig"}])]}
-    plain.scrub(raw, lambda _x: None)
+    scrub.scrub(raw, lambda _x: None)
     left = {s["id"]: s for s in raw["scenes"]}
     out.that([left[i]["sets"] for i in "bcd"]
              == ["Rat and Crow are here.", "Tam is here.", "Rat is here."],

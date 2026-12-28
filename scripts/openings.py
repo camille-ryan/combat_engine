@@ -45,8 +45,8 @@ from combat_engine.story import (
     importer,
     intake,
     meet,
-    plain,
     printed,
+    scrub,
     sight,
     titles,
     unscan,
@@ -144,9 +144,9 @@ def faults(module: module_mod.Module, met: dict[int, meet.Meeting]) -> Found:
                 importer.MODULES, badly=unscan.badly(importer.MODULES, module.id))]
     for s in module.scenes.values():
         out += [("rules told", f"{s.name[:20]}: {x[:70]}") for x in re.split(
-            r"(?<=[.!?])\s+", s.seen) if plain.a_note(x)]
+            r"(?<=[.!?])\s+", s.seen) if scrub.a_note(x)]
         out += [("rules told", f"{n.name[:20]}: {k[:70]}") for n in s.npcs
-                for k in (*n.knows, *n.hides, n.wants) if plain.rules(k)]
+                for k in (*n.knows, *n.hides, n.wants) if scrub.rules(k)]
     seated = [_stems(n.name) for s in module.scenes.values() for n in s.npcs]
     for page, m in met.items():
         out += [("talk lost", f"p{page}: {p['name']}") for p in m.people
