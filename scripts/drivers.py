@@ -199954,6 +199954,59 @@ def a_scene_whose_heading_was_lost_still_has_a_name(out: Result) -> None:
                  f"named by who or what is there: {want}", s["name"])
 
 
+def an_imported_scene_reads_out_no_rules(out: Result) -> None:
+    """`story/plain.py`: light, dice, squares and who is listed are for the DM. #2353."""
+    from combat_engine.story import plain
+
+    dull = ("Illumination: Bright light.", "Doors: All doors are unlocked.",
+            "Tables: A creature can climb on a table.", "2d6 + 3 fire damage.",
+            "Slam + At-Will", "It is 4 squares wide.", "The posts provide cover.",
+            "A DC 15 Perception check finds it.", "Tam stays close to the well so he can drink.",
+            "The hall is filled with rats and should.", "3 grey rats 2 big dogs")
+    bright = ("A brass bell hangs over the door.", "The road is 30 feet wide and 20 feet tall.",
+              "Tam wants the bell so she can ring it.", "Two of the dogs are asleep.",
+              "The level of the water is rising.",
+              "10 feet up the Hollow Tree hangs a bell.")
+    left = [x for x in dull if plain.seen(x)]
+    out.that(not left, "nothing about the game is seen", str(left))
+    lost = [x for x in (*bright[:2], *bright[3:]) if plain.seen(x) != x]
+    out.that(not lost, "CONTROL: what is there to see stays", str(lost))
+    out.that(not plain.rules(bright[2]), "CONTROL: a plan somebody has is no rule")
+    mixed = ("Orla, bell ringer 2 old dogs (D) The adventurers come in by the gate. Light: Dim.\n\n"
+             "Beds: Straw covers the beds.")
+    out.that(plain.seen(mixed) == "You come in by the gate.\n\nStraw covers the beds.",
+             "a list, a label and the word for the party go, and the rest is read out",
+             plain.seen(mixed))
+
+    def person(name: str, wants: str = "peace", *knows: str) -> dict:
+        return {"name": name, "wants": wants, **({"knows": list(knows)} if knows else {})}
+    orla = person("Orla", "peace", "The bell fell last spring.", "1d8 + 2 damage.",
+                  "A brass bel1 hangs over the door.")
+    raw = {"start": "a", "scenes": [
+        {"id": "a", "kind": "roleplay", "name": "A", "_pages": "3-3", "exits": ["b"],
+         "sets": "A brass bell hangs over the door. Light: Dim.",
+         "npcs": [orla, person("Dog", "to attack the heroes"),
+                  person("Cook", "to kill the rats"),
+                  person("Thief", "to rob and attack the party", "The gate is open.")]},
+        {"id": "b", "kind": "roleplay", "name": "Meeting Orla", "_pages": "3-3", "exits": ["c"],
+         "sets": "Orla is here.", "npcs": [person("Orla", "peace", "The bell fell last spring.")]},
+        {"id": "c", "kind": "roleplay", "name": "Meeting Orla", "_pages": "4-4", "exits": ["d"],
+         "sets": "Orla is here.", "npcs": [person("Orla")]},
+        {"id": "d", "kind": "roleplay", "name": "Meeting Tam", "_pages": "4-4", "exits": [],
+         "sets": "Tam is here.", "npcs": [person("Tam")]}]}
+    plain.scrub(raw, lambda _x: None)
+    here = raw["scenes"][0]
+    out.that(here["npcs"][0]["knows"] == ["The bell fell last spring."],
+             "nobody tells dice, or what the heroes have just seen", str(here["npcs"][0]))
+    out.that([n["name"] for n in here["npcs"]] == ["Orla", "Cook", "Thief"],
+             "who only wants a fight is nobody to talk with",
+             str([n["name"] for n in here["npcs"]]))
+    out.that([(s["id"], s["exits"]) for s in raw["scenes"]] == [
+        ("a", ["c"]), ("c", ["d"]), ("d", [])],
+        "nobody is met twice on one page, and the way on is whole",
+        str([(s["id"], s["exits"]) for s in raw["scenes"]]))
+
+
 def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     """Who the party meets, how a scene opens, and what the scanner misread. #2353.
 
@@ -200012,6 +200065,25 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
         for word in ("of the tower", "of a king", "of Keld", "off work", "bystand", "withstand",
                      "inForm", "young", "growling", "reflects", "glimmering"):
             out.that(word in got, f"run together, or a sloping g: {word}", got)
+        # A second book, badly read, with one slip all through it.
+        poor = Path(tmp) / "b" / "pages"
+        poor.mkdir(parents=True)
+        (poor / "0001.txt").write_text(
+            "The bel1 ran8 and we saw a growlina beast by a drellow, wi8h it. " * 40)
+        (poor / "0002.txt").write_text("A growlina drellow took the pa8e to room B12a, zorbling.")
+        clean = Path(tmp) / "c" / "pages"
+        clean.mkdir(parents=True)
+        (clean / "0001.txt").write_text("The page took us to a room we saw. " * 70)
+        with patch.object(unscan, "ENGLISH", words):
+            got = unscan.pages(Path(tmp), "b", 2, 2)[0]
+            left = unscan.odd(got, Path(tmp), badly=unscan.badly(Path(tmp), "b"))
+            calm = unscan.odd(got, Path(tmp), badly=unscan.badly(Path(tmp), "c"))
+        unscan._shelf.cache_clear()
+        unscan._book.cache_clear()
+        out.that("growling drellow" in got and "the page to room B12a" in got,
+                 "a slip made all through a bad scan is still a slip, and its own words stay", got)
+        out.that(left == ["zorbling"] and not calm,
+                 "a small word nobody knows is named in a bad scan only", f"{left} {calm}")
 
     # One page at a time.
     prompts: list[str] = []
@@ -205171,6 +205243,10 @@ DRIVERS = {
     "found_after": (
         the_party_finds_the_letter_when_the_fight_is_won,
         "a letter or a map is found once the fight is won, and kept (#1964)",
+    ),
+    "no_rules_read_out": (
+        an_imported_scene_reads_out_no_rules,
+        "an imported scene shows and tells the world, and none of the rules (#2353)",
     ),
     "scene_titles": (
         a_scene_whose_heading_was_lost_still_has_a_name,

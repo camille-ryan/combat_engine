@@ -21,6 +21,7 @@ gets and counts the ones that cannot. It asks no model.
 | `rank` | fight something as weaker or stronger than the page has it |
 | `surprise` | creep up on nobody, or never be ambushed, where the page has it |
 | `light` | see worse or better in a fight than its page says |
+| `rules told` | hear dice, squares or how a room is lit read out as if it were talk |
 | `no name` | come to a place called by half a sentence, or "Setup" |
 | `misread` | read what the scanner made of a word |
 | `before its fight` | have the talk the page puts after a fight, first |
@@ -40,7 +41,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import importer, intake, meet, printed, sight, titles, unscan
+from combat_engine.story import (
+    importer,
+    intake,
+    meet,
+    plain,
+    printed,
+    sight,
+    titles,
+    unscan,
+)
 from combat_engine.story import module as module_mod
 from combat_engine.story.gist import _stems
 
@@ -130,7 +140,13 @@ def faults(module: module_mod.Module, met: dict[int, meet.Meeting]) -> Found:
     out += [("no name", s.name[:60]) for s in way if titles.poor(s.name)]
     out += [("misread", s.id) for s in module.scenes.values()
             if unscan.odd(" ".join(
-                [s.seen, *(k for n in s.npcs for k in n.knows)]), importer.MODULES)]
+                [s.seen, *(k for n in s.npcs for k in (*n.knows, n.wants))]),
+                importer.MODULES, badly=unscan.badly(importer.MODULES, module.id))]
+    for s in module.scenes.values():
+        out += [("rules told", f"{s.name[:20]}: {x[:70]}") for x in re.split(
+            r"(?<=[.!?])\s+", s.seen) if plain.a_note(x)]
+        out += [("rules told", f"{n.name[:20]}: {k[:70]}") for n in s.npcs
+                for k in (*n.knows, *n.hides, n.wants) if plain.rules(k)]
     seated = [_stems(n.name) for s in module.scenes.values() for n in s.npcs]
     for page, m in met.items():
         out += [("talk lost", f"p{page}: {p['name']}") for p in m.people
