@@ -33,8 +33,10 @@ def _and(things: list[str], last: str = "and") -> str:
 
 
 def made_of(danger: Danger) -> str:
-    """What to paint it as on the map: water, a sort of damage, or a hole. `""` where the
-    page's numbers don't say."""
+    """What to paint it as on the map: water, blood, a sort of damage, or a hole. `""` where
+    the page doesn't say."""
+    if danger.name.lower().endswith(("blood", "blood pool")):
+        return "blood"
     if danger.drift or danger.slow == "water":
         return "water"
     if danger.type:

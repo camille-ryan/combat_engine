@@ -53,6 +53,7 @@ const ZONES = ["#8f6bff", "#39c0a5", "#ffb02e", "#ff5f9e"];
 const STUFF = {
   water: "#2f8fe0", fire: "#ff5a1f", cold: "#9be4ff", acid: "#c3e02a", poison: "#4fae3a", lightning: "#ffe14a",
   thunder: "#7f8bd0", radiant: "#fff0a0", necrotic: "#4a2f5c", psychic: "#e06ad0", force: "#8f6bff", hole: "#1c1410",
+  blood: "#a3161a",
   task: "#ffd23f",
 };
 const TALL = { tiny: 1.05, small: 1.4, medium: 1.8, large: 2.8, huge: 3.8, gargantuan: 4.8 };
@@ -153,7 +154,7 @@ function battleMat(width, height, rough, floors, shaded, lying) {
       }
     }
     const land = paintFloors(c, floors, px, roll);
-    paintFloors(c, lying, px, roll, true);
+    paintFloors(c, lying, px, roll, floors);
     for (const [x, y] of rough) {
       c.fillStyle = "rgba(96,72,44,.5)";
       c.fillRect(x * px, y * px, px, px);
@@ -1191,6 +1192,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     models = [];
     const named = [];
     const spots = [];
+    const faint = [];
     const taken = standing.flatMap((a) => (a.squares?.length ? a.squares : [a.square]));
     // Clear plastic templates, laid on the map.
     // Two braziers are one sort of thing, and share a colour. Two auras are not.
@@ -1201,10 +1203,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       const colour = STUFF[zone.made_of] || ZONES[sorts.indexOf(sort(zone)) % ZONES.length];
       // One that takes most of the room would hide the map. Its rim and its card are enough.
       // A flood is what the floor is, and has to look it.
-      const vast = zone.made_of !== "water" && squares.length * 2 > board.width * board.height;
+      const flood = ["water", "blood"].includes(zone.made_of) || /\b(pool|pond|lake)\b/i.test(zone.label || "");
+      const vast = !flood && squares.length * 2 > board.width * board.height;
       const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: vast ? 0.05 : STUFF[zone.made_of] && zone.made_of !== "task" ? 0.45 : 0.24, roughness: 0.2, depthWrite: false });
       const rim = new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.5 });
       const lift = 0.012 + i * 0.006;
+      if (vast) faint.push(zone.label);
       for (const sq of squares) {
         const { x, z } = squaresToWorld([sq]);
         const tile = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sheet);
@@ -1238,6 +1242,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     });
     host.dataset.named = named.join("|");
     host.dataset.namedAt = spots.join("|");
+    host.dataset.faint = faint.join("|");
     // One nobody can attack has no hit points to show, and is no actor.
     const gates = (board.things || []).filter((t) => t.kind === "gate");
     for (const thing of gates) {

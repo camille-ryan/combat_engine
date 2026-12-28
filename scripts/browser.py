@@ -8394,6 +8394,27 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                "one that has a model stands on its square, and steps aside for whoever is there",
                str(models))
 
+    # A pool is what the floor is, however big. Anything else as big is faint. #2532.
+    def everywhere(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        if route.request.method == "POST" and now.get("board"):
+            wide, high = now["board"]["width"], now["board"]["height"]
+            now["board"]["zones"] += [
+                {"id": f"zone_{910 + n}", "owner": None, "label": label, "made_of": made,
+                 "squares": [[x, y] for x in range(wide) for y in range(high)]}
+                for n, (label, made) in enumerate((
+                    ("a blood pool", "blood"), ("a sour pool", "poison"), ("embers", "fire")))]
+        route.fulfill(response=answer, json=now)
+
+    page.route(makes, everywhere)
+    _restart(page, AURA_SEED, served)
+    page.unroute(makes)
+    check.that(_became(page, lambda: len(pits()) == 3) and pits()[0] == "a blood pool #a3161a"
+               and _table(page).get("faint") == "embers",
+               "a pool over the whole floor is painted, and blood is red",
+               f"{pits()} {_table(page).get('faint')}")
+
     page.locator("#tabletop").uncheck()
     check.that(
         page.locator("#table").is_hidden() and page.locator("#board .token").count() > 0

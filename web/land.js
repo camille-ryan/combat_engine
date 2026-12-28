@@ -38,15 +38,17 @@ export function floorColour(word) {
 
 /**
  * Paint the floors of a map, `px` to a square. The first covers the most ground and lies
- * under the others, whose edges are soft: a road is no row of tiles. `over` floors already
- * painted, all of them are.
+ * under the others, whose edges are soft: a road is no row of tiles. `over` are floors
+ * already painted: what lies on one is blotches on it, unless it is water.
  */
-export function paintFloors(c, floors, px, roll, over = false) {
+export function paintFloors(c, floors, px, roll, over = null) {
+  const under = new Set((over || []).filter((f) => floorOf(f.of.toLowerCase())).flatMap((f) => f.squares.map(String)));
   const known = floors.map((f) => ({ ...f, look: floorOf(f.of.toLowerCase()) })).filter((f) => f.look)
     .sort((a, b) => b.squares.length - a.squares.length);
-  known.forEach(({ look, squares }, n) => {
+  known.forEach(({ look, squares, of }, n) => {
+    const thin = (sq) => under.has(String(sq)) && !/water|river|pool/.test(of.toLowerCase());
     const [hue, sat, light] = look.tone;
-    for (const [x, y] of squares) {
+    for (const [x, y] of squares.filter((sq) => !thin(sq))) {
       const at = [(x + 0.5) * px, (y + 0.5) * px];
       const shade = (a) => `hsla(${hue}, ${sat}%, ${light}%, ${a})`;
       if (n === 0 && !over) {
@@ -80,7 +82,7 @@ export function paintFloors(c, floors, px, roll, over = false) {
         c.lineTo(a + (roll() - 0.5) * px * 0.07, b - px * (0.05 + roll() * 0.08));
         c.stroke();
       }
-      for (let i = 0; i < 12 && look.specks; i++) {
+      for (let i = 0; i < 12 && look.specks && !thin([x, y]); i++) {
         c.fillStyle = look.specks;
         c.beginPath();
         c.arc((x + roll()) * px, (y + roll()) * px, px * (0.012 + roll() * 0.025), 0, 7);
@@ -212,7 +214,7 @@ const GROWS = [
       k.leaf(r, `hsl(${100 + roll() * 20}, 36%, ${26 + roll() * 9}%)`, [x, y, z]);
     }
   } }],
-  [/pillar|column/, { high: 1.35, build(k, roll) {
+  [/pillar|column|monolith|\bposts?\b|standing stone/, { high: 1.35, build(k, roll) {
     const tone = pale(roll);
     k.box([0.74, 0.12, 0.74], tone, [0, 0.06, 0]);
     k.rod(0.27, 1.12, tone, [0, 0.66, 0]);

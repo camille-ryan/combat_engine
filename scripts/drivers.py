@@ -114058,9 +114058,12 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
              put(made_of, when=[], slow="water"), put(made_of, when=[], slow="stone"),
              put(made_of, when=["enter"], damage="5", type="fire", prone=True),
              put(made_of, when=["enter"], damage="5", prone=True),
-             put(made_of, when=["start"], damage="5", prone=True)]
-    out.that(paint == ["water", "water", "", "fire", "hole", ""],
-             "water, a sort of damage, or a hole, and nothing where the page doesn't say",
+             put(made_of, when=["start"], damage="5", prone=True),
+             put(made_of, name="a pool of blood", when=["start"], damage="5", type="poison"),
+             put(made_of, name="a blood pool", when=["start"], damage="5", type="poison"),
+             put(made_of, name="a blood rune", when=["start"], damage="5", type="poison")]
+    out.that(paint == ["water", "water", "", "fire", "hole", "", "blood", "blood", "poison"],
+             "water, blood, a sort of damage, or a hole, and nothing where the page doesn't say",
              str(paint))
     out.that(does.pop("the pit", []) == ["On entering: 2d10 damage, knocked prone",
                                          "No effect on Big X"]
