@@ -31594,13 +31594,11 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
     from combat_engine.engine.events import Bloodied, Dropped
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import bloodied, can_act, enemies, is_
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType, Condition
 
     # -- the offer, which belongs to everybody ----------------------------
     world, _, _ = _board("p16005", 1)
-    world.encounter = enc = Encounter(world)
-    enc.start()
+    enc = must(world.encounter, "the fight `_board` began")
     actor = must(world.turn, "the creature whose turn it is")
     foes = sorted(enemies(world, actor))
     out.that(bool(foes), "the board deals the turn-holder an enemy",
@@ -31633,8 +31631,7 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
     # -- the rule itself, sampled -----------------------------------------
     def attempt(seed: int) -> dict | None:
         w, _, _ = _board("p16005", seed)
-        w.encounter = e = Encounter(w)
-        e.start()
+        e = must(w.encounter, "the fight `_board` began")
         act = must(w.turn, "the creature whose turn it is")
         them = sorted(enemies(w, act))
         if not them:
@@ -31712,8 +31709,7 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
     # -- `p16005` grants the timing and nothing else -----------------------
     def by_the_card(seed: int, *, dropped: bool) -> dict | None:
         w, mine, _ = _board("p16005", seed)
-        w.encounter = e = Encounter(w)
-        e.start()
+        e = must(w.encounter, "the fight `_board` began")
         them = sorted(enemies(w, mine))
         spot = w.get(mine, Position)
         if not them or spot is None:
@@ -32103,7 +32099,6 @@ def a_card_may_print_a_second_way_of_being_used(out: Result) -> None:
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import PowerUsed, SavingThrow, TurnStart
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType
 
     row = REGISTRY["p16497"]
@@ -32132,8 +32127,6 @@ def a_card_may_print_a_second_way_of_being_used(out: Result) -> None:
             return None
         if "p16497" not in known.all:
             known.known.append("p16497")
-        world.encounter = enc = Encounter(world)
-        enc.start()
         if dominate != "none":
             foe = next(iter(sorted(enemies(world, me))), -1)
             if foe < 0:
@@ -32293,7 +32286,6 @@ def a_printed_effect_can_run_before_the_row_aims(out: Result) -> None:
     from combat_engine.engine.grid import distance
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
 
     row = REGISTRY["p12236"]
     out.that(row.effect_before is not None and row.target is not None
@@ -32324,8 +32316,6 @@ def a_printed_effect_can_run_before_the_row_aims(out: Result) -> None:
             return None
         if "p12236" not in known.all:
             known.known.append("p12236")
-        world.encounter = Encounter(world)
-        world.encounter.start()
         foes = sorted(enemies(world, me))
         if len(foes) < 2:
             return None
@@ -32554,10 +32544,9 @@ def an_ally_may_spend_its_action_to_free_a_row(out: Result) -> None:
     never built. Four of twelve seeds pose this at all.
     """
     from combat_engine.engine import actions
-    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.components import Budget, Health, Position, Powers
     from combat_engine.engine.events import SurgeSpent
     from combat_engine.engine.query import allies
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType
 
     def pose(seed: int, *, apart: bool = False) -> dict | None:
@@ -32571,13 +32560,14 @@ def an_ally_may_spend_its_action_to_free_a_row(out: Result) -> None:
             return None
         if "p11546" not in known.all:
             known.known.append("p11546")
-        world.encounter = enc = Encounter(world)
-        enc.start()
+        enc = must(world.encounter, "the fight `_board` began")
         mates = [a for a in sorted(allies(world, owner)) if a != owner]
         if not mates:
             return None
         # The turn-holder, because the offer costs a standard action.
-        helper = world.turn if world.turn in mates else mates[0]
+        helper = mates[0]
+        world.turn = helper
+        world.add(helper, Budget())
         spot = world.get(owner, Position)
         if spot is None:
             return None
@@ -32729,7 +32719,6 @@ def a_miss_can_land_on_the_creature_you_ride(out: Result) -> None:
     from combat_engine.engine.events import Miss as _Miss
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
 
     def ride(seed: int, *, swinger_is_victim: bool,
              kinds: tuple[str, ...] | None = None) -> dict | None:
@@ -32743,8 +32732,6 @@ def a_miss_can_land_on_the_creature_you_ride(out: Result) -> None:
         would pass for the wrong reason.
         """
         world, me, _ = _board("p9433", seed)
-        world.encounter = Encounter(world)
-        world.encounter.start()
         foes = sorted(enemies(world, me))
         if len(foes) < 2:
             return None
@@ -32919,13 +32906,12 @@ def a_second_action_cost_carries_the_row_alone(out: Result) -> None:
     """
     from combat_engine.engine import actions
     from combat_engine.engine.dsl import get
-    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.query import enemies
     from combat_engine.engine.types import ActionType
 
     for ref in ("m1171a1", "m1178a1"):
         world, me, _ = _board(ref, 1)
-        world.encounter = enc = Encounter(world)
-        enc.start()
+        enc = must(world.encounter, "the fight `_board` began")
         p = must(get(ref), f"a declared row named {ref}")
         out.that(p.branches == (0, 1),
                  f"`{ref}` declares two branches -- one melee line, two"
@@ -32939,6 +32925,7 @@ def a_second_action_cost_carries_the_row_alone(out: Result) -> None:
                  " *'standard or opportunity'*, in that order",
                  f"{p.action_of(0).value} / {p.action_of(1).value}")
 
+        world.turn = min(enemies(world, me))
         # **The pair that matters.** The board hands the turn to somebody
         # else, so the monster's standard is gone and its opportunity
         # action is not. A row whose only cost is a standard is simply
@@ -33230,12 +33217,10 @@ def a_minor_buys_a_refusal_instead_of_a_penalty(out: Result) -> None:
     from combat_engine.engine.components import Mods
     from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Condition
 
     def arm(enhanced: bool) -> dict:
         world, me, _ = _board("p12340", 1)
-        world.encounter = Encounter(world)
         victim = sorted(enemies(world, me))[0]
         c = Cast(world=world, me=me, ref="p12340")
         c.target, c.index = victim, 0
@@ -42993,11 +42978,9 @@ def a_readied_attack_waits_for_reach_and_is_spent_either_way(out: Result) -> Non
     from combat_engine.engine.events import AttackDeclared
     from combat_engine.engine.movement import step
     from combat_engine.engine.query import alive, enemies
-    from combat_engine.engine.turns import Encounter
 
     world, me, _ = _board("f2743", 1)
-    enc = Encounter(world)
-    enc.start()
+    enc = must(world.encounter, "the fight `_board` began")
     foe = next(f for f in enemies(world, me) if alive(world, f))
     mine = world.need(me, Position).square
 
@@ -43132,8 +43115,7 @@ def a_readied_attack_waits_for_reach_and_is_spent_either_way(out: Result) -> Non
     # trigger doesn't occur or you choose to ignore it, you can't use your
     # readied action"* -- so it needs a hold that never fires at all.
     world2, me2, _ = _board("f2743", 1)
-    enc2 = Encounter(world2)
-    enc2.start()
+    enc2 = must(world2.encounter, "the fight `_board` began")
     foe2 = next(f for f in enemies(world2, me2) if alive(world2, f))
     mine2 = world2.need(me2, Position).square
     for dx in range(1, 5):
@@ -43913,7 +43895,6 @@ def a_vestige_bargain_selects_one_remnant(out: Result) -> None:
       start mid-bargain.
     """
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.turns import Encounter
 
     world, me, _ = _board("f1028", 1)
     c = Cast(world=world, me=me, ref="cf:warlock-f1c12")
@@ -43978,8 +43959,7 @@ def a_vestige_bargain_selects_one_remnant(out: Result) -> None:
     # wrong reason. Measured -- planting `When.EOT` was green until this
     # walked the order properly, which is the third control in this file to
     # need it.
-    enc = Encounter(world)
-    enc.start()
+    enc = must(world.encounter, "the fight `_board` began")
     walked = []
     for _ in range(24):
         nxt = enc.advance()
@@ -66193,7 +66173,6 @@ def a_power_that_fires_when_you_die(out: Result) -> None:
     from combat_engine.engine.dsl import use
     from combat_engine.engine.events import Died, Dropped
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType
 
     def hurt(world: World, foes: list[int]) -> list[int]:
@@ -66209,8 +66188,7 @@ def a_power_that_fires_when_you_die(out: Result) -> None:
         " arm below depends on",
         "the caster does not know p16654",
     )
-    enc = Encounter(world)
-    enc.start()
+    enc = must(world.encounter, "the fight `_board` began")
     offered = [
         a for a in actions.legal(world, enc, me, include_blocked=True)
         if a.kind == "power" and a.ref == "p16654"
