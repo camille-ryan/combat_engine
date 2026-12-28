@@ -12878,12 +12878,13 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
         )
 
     def staged() -> tuple[World, Cast, int]:
-        """A foe four squares back, so a run-up exists to be offered."""
+        """A foe four squares up the board, so a run-up exists to be offered. Along
+        the row it would stand against a pillar, with no first step that brings it closer."""
         world, caster, _ = _board("p15984", 1)
         hand = Cast(world=world, me=caster, ref="drivers:no_charge")
         foe = sorted(hand.enemies())[0]
         here = must(world.get(caster, Position), "Position").square
-        place(world, foe, (here[0] + 4, here[1]))
+        place(world, foe, (here[0], here[1] - 4))
         return world, hand, foe
 
     world, hand, foe = staged()
@@ -99333,12 +99334,13 @@ def an_egg_variety_grants_its_own_minor_action(out: Result) -> None:
     # **Placed on the grid, not just assigned.** `Position.square` alone
     # leaves the grid index holding the old squares, so anything measuring
     # from the index disagrees with anything measuring from the component.
-    for who, off in ((near, 1), (far, 4)):
+    # The far one stands up the board: the shared board has a pillar along the row.
+    for who, off in ((near, (1, 0)), (far, (0, -4))):
         # **`lift` first.** `Grid.place` only ADDS -- its docstring says it
         # never overwrites somebody else -- so placing without lifting
         # leaves the creature indexed in its old square AND its new one.
         world.grid.lift(who)
-        world.get(who, Position).square = (centre[0] + off, centre[1])
+        world.get(who, Position).square = (centre[0] + off[0], centre[1] + off[1])
         world.grid.place(who, frozenset(squares_of(world, who)))
     out.that(c.distance(near) >= 0 and world.get(near, Position).square
              == (centre[0] + 1, centre[1]),
@@ -99366,7 +99368,7 @@ def an_egg_variety_grants_its_own_minor_action(out: Result) -> None:
              f" ForcedMove asked={asked.get(near)},"
              f" at {world.get(near, Position).square}")
     pulled = world.get(far, Position).square
-    was_far = max(abs(centre[0] + 4 - centre[0]), 0) or 4
+    was_far = 4
     now_far = max(abs(pulled[0] - centre[0]), abs(pulled[1] - centre[1]))
     out.that(asked.get(far) == 2,
              "the row ASKS for two squares, which is the printed number --"
@@ -146618,9 +146620,12 @@ def a_combat_scene_is_judged_on_the_objective_its_module_states(
 
     # -- each objective, met and missed ------------------------------------
     # On a seed whose fight goes on for longer when nobody is counting.
-    long = next((n for n in range(1, 61) if play(None, seed=n).rounds > 3), 0)
+    # Four on hard: two on easy were beaten by round 3 on 59 seeds of 60, then on all.
+    many = [{"count": 4, "role": "soldier", "rank": "standard"}]
+    long = next((n for n in range(1, 61)
+                 if play(None, many, "hard", seed=n).rounds > 3), 0)
     out.that(long > 0, "one of 60 plain fights is still on after round 3", "none is")
-    quick = play({"kind": "survive", "rounds": 2}, seed=long or 5)
+    quick = play({"kind": "survive", "rounds": 2}, many, "hard", seed=long or 5)
     out.that(
         quick.outcome == "won" and quick.rounds == 2,
         "survive ends the fight the round its duration runs out",
