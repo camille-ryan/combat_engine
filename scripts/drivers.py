@@ -89747,6 +89747,41 @@ def one_save_ends_both(out: Result) -> None:
                  f"{got}")
 
 
+def a_rogues_missile_power_asks_for_a_missile_weapon(out: Result) -> None:
+    """`p163` prints "Requirement: You must be wielding a crossbow, a light thrown
+    weapon, or a sling". It asked for a light blade, so a rogue with a sling was
+    refused and one with a short sword was not. #2164.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.types import Team
+
+    def offered(arm: Any, ref: str = "p163") -> bool:
+        world = World(Grid(30, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("rogue", 5, [], race="r7"), (5, 5))
+        loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+        world.add(me, Gear(weapons=[arm]))
+        known = world.need(me, Powers).known
+        if ref not in known:
+            known.append(ref)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        return any(a.ref == ref and a.available for a in legal(world, enc, me))
+
+    for arm in (chargen.CROSSBOW, chargen.HAND_CROSSBOW, chargen.SLING, chargen.DAGGER):
+        out.that(offered(arm), f"**p163 may be used with {arm.ref}**")
+    for arm in (chargen.SHORTSWORD, chargen.MACE):
+        out.that(not offered(arm), f"**and not with {arm.ref}**")
+    out.that(offered(chargen.SHORTSWORD, "p971"),
+             "THE CONTROL: on that board a power for a light blade is offered")
+
+
 def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
     """#1326. Ongoing damage of one type does not stack -- the highest
     applies -- and the hold **carrying** it is not what gets superseded.
@@ -218118,6 +218153,10 @@ DRIVERS = {
         " put them, instead of on a Hit it can never emit (#1409)",
     ),
     "riders_in_their_host": (
+    "rogue_missile_weapon": (
+        a_rogues_missile_power_asks_for_a_missile_weapon,
+        "p163 wants a crossbow, a light thrown weapon or a sling in hand (#2164)",
+    ),
         five_more_riders_pay_out_through_their_host,
         "f203, f2011, f1665 and f3499 pay out through their host power,"
         " and f1856 waits on the ref its card names (#1409)",
