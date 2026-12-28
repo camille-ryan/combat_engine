@@ -97475,6 +97475,267 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
              f"{twice} -> {later}")
 
 
+def a_background_gives_one_of_three_things(out: Result) -> None:
+    """+2 to a skill, one on the class's list, or a language: one of them. #2419."""
+    from dataclasses import replace
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.chargen import Character, class_training, skill_pool, spawn
+    from combat_engine.engine.components import Mods, Skills
+
+    cls = "fighter"
+    listed = set(skill_pool(cls)[0]) | set(chargen.given_skills(cls, ""))
+    ref, new = next((r, chargen.background_learnable(r, cls)[0])
+                    for r, _ in chargen._background_pool()
+                    if len(chargen.background_skills(r)) > 1
+                    and chargen.background_learnable(r, cls))
+    first, last = chargen.background_skills(ref)[0], chargen.background_skills(ref)[-1]
+    out.that(new not in listed and new in chargen.background_skills(ref)
+             and not any(listed & set(chargen.background_learnable(r, cls))
+                         for r in chargen.background_picks()),
+             "what it could add is a skill of its page the class does not have", f"{ref} {new}")
+
+    def seen(*pinned: str, level: int = 1, race: str = "") -> tuple[dict[str, int], frozenset[str]]:
+        """The +2s a hero with these picks holds, and what they are trained in."""
+        world = _board("m145a0")[0]
+        hero = spawn(world, Character(cls=cls, level=level, background=ref, race=race,
+                                      choices_pinned=frozenset(pinned)), (1, 1))
+        got = {m.what: m.value for m in world.need(hero, Mods).items
+               if m.kind == "background"}
+        return got, frozenset(world.need(hero, Skills).trained)
+
+    plain, trained = seen()
+    out.that(plain == {f"skill:{first}": 2}, "nobody asked is the +2, on the first", f"{plain}")
+    out.that(seen(f"background:{ref}:{last}")[0] == {f"skill:{last}": 2},
+             "a pick kept before this still gives its +2")
+    learn = f"background:{ref}:learn:{new}"
+    bonus, _ = seen(learn)
+    tongue, same = seen(f"background:{ref}:language")
+    out.that(bonus == {} and tongue == {} and same == trained,
+             "a class skill or a language comes instead of the +2", f"{bonus}, {tongue}")
+    out.that(chargen.background_gift(ref, (learn,)) == ("learn", new)
+             and chargen.background_gift(ref, (f"background:{ref}:language",))
+             == ("language", "")
+             and chargen.background_gift(ref, (f"background:x6_1:learn:{last}",))
+             == ("bonus", first),
+             "the pick says which, and another background's says nothing")
+
+    pool, picks = skill_pool(cls)
+    wider, still = skill_pool(cls, learned=(new,))
+    out.that(set(wider) - set(pool) == {new} and still == picks,
+             "the skill is one more to choose from, and no more to choose", f"{picks}, {still}")
+    out.that(skill_pool(cls, learned=(pool[0],)) == (pool, picks),
+             "one already on the list adds nothing")
+    # r7 picks one more from its class's list.
+    out.that(new in chargen.race_skill_pool(cls, "r7", "", (new,))
+             and new not in chargen.race_skill_pool(cls, "r7"),
+             "an ancestry that picks from the class's list may pick it too")
+    # A dealt hero may come out trained in it, and nobody else can.
+    drawn = [class_training(cls, "", Random(n), learned=(new,)) for n in range(60)]
+    never = [class_training(cls, "", Random(n)) for n in range(60)]
+    out.that(any(new in d for d in drawn) and not any(new in d for d in never)
+             and {len(d) for d in drawn} == {len(d) for d in never},
+             "it can be trained, in place of another",
+             f"{sum(new in d for d in drawn)} of 60")
+    heroes = [(new in seen(learn, level=n)[1], new in seen(level=n)[1])
+              for n in range(1, 11)]
+    out.that((True, False) in heroes and (False, True) not in heroes,
+             "and a hero on the board can be, unasked", f"{heroes}")
+
+    # Later: at a new level it can be traded for, and traded away.
+    had = Character(cls=cls, level=2, background=ref, skills=(*pool[:picks],),
+                    choices_pinned=frozenset({learn}))
+    out.that(new in chargen.swaps_for(had, pool[0])
+             and new not in chargen.swaps_for(replace(had, choices_pinned=frozenset()), pool[0]),
+             "a skill may be traded for it at a new level")
+    holds = replace(had, skills=(new, *pool[: picks - 1]))
+    out.that(new in chargen.droppable(holds), "and it may be traded away")
+
+
+def a_background_pays_its_own_benefit(out: Result) -> None:
+    """A page with a "Benefit:" of its own is held against what is written. #2419."""
+    import re as _re
+
+    from combat_engine import chargen, db
+    from combat_engine.chargen import Character, spawn
+    from combat_engine.chargen.backgrounds import BENEFITS
+    from combat_engine.engine.components import Initiative, Mods
+    from combat_engine.engine.skills import SKILLS
+
+    book = db.game().execute("SELECT ref FROM background").fetchall()
+    out.that(set(BENEFITS) <= {r["ref"] for r in book}, "every one written is a background")
+    out.that({w for b in BENEFITS.values() for w in (*b.learns, *b.bonus)}
+             <= {*SKILLS, "initiative"} and
+             all(set(b.owed) <= {"language", "other"} for b in BENEFITS.values()),
+             "and names real skills")
+
+    # The page read a second way, by its sentences, where the words are here to read.
+    names = db.localisation()
+    if names:
+        said = {k: v["rules_text"].split("Benefit:", 1)[1]
+                for k, v in names.items()
+                if k.startswith("x6_") and "Benefit:" in v.get("rules_text", "")}
+        out.that(set(said) == set(BENEFITS), "each page that prints one is there, and no other",
+                 f"{len(said)} pages; {sorted(set(said) ^ set(BENEFITS))}")
+        word = "|".join(SKILLS)
+        wrong = []
+        for ref, text in said.items():
+            low = text.lower()
+            learns: set[str] = set()
+            bonus: dict[str, int] = {}
+            for line in low.replace(" in addition to", ". ").split("."):
+                always = not _re.search(r"\b(when|while)\b", line)
+                for bit in line.split(","):
+                    if "class skill" in bit:
+                        learns |= set(_re.findall(word, bit))
+                    # One that holds always has nothing after the word "checks".
+                    got = _re.search(rf"\+(\d) bonus (?:to|on) (?:all )?((?:(?:{word}|initiative)"
+                                     r"(?: checks?)?(?: and )?)+)\s*$", bit)
+                    if got and always:
+                        for skill in _re.findall(word + "|initiative", got[2]):
+                            bonus[skill] = int(got[1])
+            have = BENEFITS[ref]
+            tongue = bool(_re.search(r"languages?\b", low))
+            if (learns, bonus, tongue) != (set(have.learns), have.bonus,
+                                           "language" in have.owed):
+                wrong.append((ref, learns, bonus, tongue))
+        out.that(not wrong, "and what is written is what the page says", f"{wrong}")
+
+    def seen(ref: str) -> tuple[int, dict[str, int]]:
+        world = _board("m145a0")[0]
+        hero = spawn(world, Character(cls="fighter", level=1, background=ref), (1, 1))
+        return world.need(hero, Initiative).bonus, {
+            m.what: m.value for m in world.need(hero, Mods).items if m.kind == "background"}
+
+    base, none = seen("x6_3")
+    out.that(none == {}, "one that does not work yet gives nothing, and says so",
+             f"{chargen.background_benefit('x6_3').owed}")
+    out.that(seen("x6_74") == (base + 1, {"skill:history": 1}),
+             "x6_74 gives +1 to initiative and to History", f"{seen('x6_74')}, was {base}")
+    out.that(seen("x6_19") == (base, {"skill:stealth": 1, "skill:thievery": 1}),
+             "x6_19 gives +1 to two skills")
+    pool, picks = chargen.skill_pool("fighter")
+    wider, still = chargen.skill_pool("fighter", learned=chargen.background_learned("x6_19"))
+    out.that(set(wider) - set(pool) == {"stealth", "thievery"} and still == picks,
+             "and both are on the class's list")
+    out.that(all(chargen.background_benefit(r) == chargen.Benefit() for r in ("", "x6_100")),
+             "one that prints none gives none")
+    dealt = {r for r, _ in chargen._background_pool()}
+    out.that(all(not BENEFITS[r].bonus and not BENEFITS[r].learns for r in dealt & set(BENEFITS)),
+             "nobody dealt a background changes", f"{sorted(dealt & set(BENEFITS))}")
+
+
+def a_background_asks_who_may_have_it(out: Result) -> None:
+    """The printed prerequisite of a background is read, and holds. #2421, #2419.
+
+    Read off the pages here by the importer's own code, onto a copy in memory,
+    so this says the same whether or not the database has the column yet.
+    """
+    import json as _json
+    import sqlite3
+    from random import Random
+
+    from combat_engine import chargen, db
+    from combat_engine.chargen import Character, background_lacks
+    from combat_engine.etl import feat as etl
+
+    copy = sqlite3.connect(":memory:")
+    db.game().backup(copy)
+    if "prereq" not in {row[1] for row in copy.execute("PRAGMA table_info(background)")}:
+        copy.execute("ALTER TABLE background ADD COLUMN prereq TEXT")
+    copy.execute("UPDATE background SET prereq = NULL")
+    pages = sqlite3.connect(f"file:{db.SOURCE}?mode=ro", uri=True)
+    pages.row_factory = sqlite3.Row
+    names = _json.loads(db.NAMES.read_text())
+    wrote = etl.background_needs(pages, copy, names)
+    needs = {ref: _json.loads(tree) for ref, tree in copy.execute(
+        "SELECT ref, prereq FROM background WHERE prereq IS NOT NULL")}
+    said = sum("rerequisite" in (text or "") for (text,) in pages.execute(
+        "SELECT PlainTxt FROM Background"))
+    out.that(wrote == said == len(needs) > 300,
+             "every page that prints a prerequisite has it as a tree",
+             f"{said} pages, {wrote} trees")
+    out.that(not [r for r, tree in needs.items() if "term" in _json.dumps(tree)],
+             "and no clause was left unread")
+    racial = [ref for (ref,) in copy.execute("SELECT ref FROM background WHERE kind='Racial'")]
+    other = [r for r in racial if not ('"race"' in _json.dumps(needs.get(r))
+                                       or '"ref"' in _json.dumps(needs.get(r)))]
+    out.that(len(racial) > 200 and other == ["x6_760"],
+             "every racial one asks for a race, or for the feat that makes one;"
+             " x6_760 prints a god and no more", f"{other}")
+
+    was = chargen._background_needs
+    chargen._background_needs = lambda: needs  # ty: ignore[invalid-assignment]
+    try:
+        def lacks(ref: str, **who: Any) -> tuple[str, ...]:
+            return background_lacks(ref, Character(**{"cls": "warlord", "level": 1, **who}))
+
+        # x6_707 is the one Camille was offered as a warlord.
+        out.that(lacks("x6_707") == ("class",) and lacks("x6_707", cls="sorcerer") == (),
+                 "x6_707 is a sorcerer's and not a warlord's", f"{lacks('x6_707')}")
+
+        def one(*kinds: str) -> str:
+            """The first whose tree asks for just these kinds, two races at least."""
+            for ref, tree in needs.items():
+                parts = tree["all"]
+                have = [next(iter(p.get("any", [p])[0])) for p in parts]
+                if have == list(kinds) and (kinds != ("race",) or "any" in parts[0]):
+                    return ref
+            raise LookupError(kinds)
+
+        either = one("race")
+        races = [n["race"] for n in needs[either]["all"][0]["any"]]
+        out.that(len(races) > 1 and all(lacks(either, race=r) == () for r in races)
+                 and lacks(either, race="r1") == ("race",),
+                 f"{either}: a line naming several races takes any of them", f"{races}")
+        both = one("race", "source")
+        race = needs[both]["all"][0].get("race") or needs[both]["all"][0]["any"][0]["race"]
+        out.that(lacks(both, race=race, cls="psion") == ()
+                 and lacks(both, race=race) == ("source",)
+                 and lacks(both, race="", cls="psion") == ("race",)
+                 and lacks(both) == ("race", "source"),
+                 f"{both}: a line naming a race and a power source wants both",
+                 f"{lacks(both)}")
+        god = one("deity")
+        ref = needs[god]["all"][0]["deity"]
+        out.that(lacks(god) == ("deity",) and lacks(god, worships=ref) == (),
+                 f"{god}: a follower's asks for that god", f"{lacks(god)}")
+        heir = one("ref")
+        out.that(lacks(heir) == ("feat",)
+                 and lacks(heir, feats=(needs[heir]["all"][0]["ref"],)) == (),
+                 f"{heir}: one asks for a feat", f"{lacks(heir)}")
+
+        picks = chargen.background_picks()
+        pool = {ref for ref, _ in chargen._background_pool()}
+        out.that(len(picks) == 817 and len(pool) == 302 and pool < set(picks),
+                 "a player may look at all 817, and dealing keeps its 302",
+                 f"{len(picks)}, {len(pool)}")
+        out.that(len(chargen.background_skills(racial[0])) > 0,
+                 "one that is never dealt still knows its skills", racial[0])
+
+        # Dealing: the same as ever where it fits, and never one that does not.
+        who = Character(cls="warlord", level=1, race="r7")
+        free = [chargen.deal_background(Random(n)) for n in range(400)]
+        fair = [chargen.deal_background(Random(n), who) for n in range(400)]
+        amiss = [r for r in free if background_lacks(r, who)]
+        out.that(len(amiss) > 40 and not [r for r in fair if background_lacks(r, who)],
+                 "nobody is dealt one they may not have",
+                 f"{len(amiss)} of 400 would have been amiss")
+        out.that(all(a == b for a, b in zip(free, fair, strict=True)
+                     if not background_lacks(a, who)),
+                 "and a seed that dealt a fitting one deals it still")
+
+    finally:
+        chargen._background_needs = was
+
+    # The database this machine has: whole, or built before the column was.
+    chargen._background_needs.cache_clear()
+    held = chargen._background_needs()
+    out.that(held in ({}, needs), "the built table holds the same trees, or has no column yet",
+             f"{len(held)} held")
+
+
 def nobody_drops_twice(out: Result) -> None:
     """A creature already at 0 or fewer does not drop again. #2414.
 
@@ -117332,8 +117593,8 @@ def a_party_keeps_its_training_between_fights(out: Result) -> None:
         seen: list[str] = []
         real = _cg.deal_background
 
-        def recorder(rng: _Random) -> str:
-            got = real(rng)
+        def recorder(rng: _Random, who: Any = None) -> str:
+            got = real(rng, who)
             seen.append(got)
             return got
 
@@ -209227,6 +209488,21 @@ DRIVERS = {
     "no_copied_feature": (
         a_hand_written_feature_does_not_double_a_printed_one,
         "no hero holds a hand-written copy of a printed feature (#2400, #2385)",
+    ),
+    "background_gift": (
+        a_background_gives_one_of_three_things,
+        "a background gives +2 to a skill, a skill on the class's list or a"
+        " language, and only one of them (#2419)",
+    ),
+    "background_benefit": (
+        a_background_pays_its_own_benefit,
+        "a background with a benefit of its own gives what its page says, and"
+        " what does not work yet is listed (#2419)",
+    ),
+    "background_needs": (
+        a_background_asks_who_may_have_it,
+        "a background's printed prerequisite is read whole, and nobody is dealt"
+        " one they may not have (#2421)",
     ),
     "drops_once": (
         nobody_drops_twice,

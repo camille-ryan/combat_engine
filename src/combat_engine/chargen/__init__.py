@@ -61,6 +61,7 @@ from combat_engine.engine.movement import place
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
+from .backgrounds import BENEFITS, Benefit
 from .themes import deal_theme, gives, later
 
 #: The printed armour table lives **below** chargen now, in
@@ -5793,7 +5794,9 @@ BACKGROUND_BONUS = 2
 
 @cache
 def _background_pool() -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """Backgrounds a character with no setting may be dealt, with skills.
+    """Backgrounds a character with no setting may be **dealt**, with skills.
+
+    A player picks from `background_picks`, which has them all. #2419.
 
     Camille's ruling on `#456` is *"drawn at random from **valid options
     for the character**"*, and three filters are what "valid" can honestly
@@ -5834,7 +5837,59 @@ def _background_pool() -> tuple[tuple[str, tuple[str, ...]], ...]:
     return tuple(got)
 
 
-def deal_background(rng: Random) -> str:
+@cache
+def background_picks() -> dict[str, tuple[str, ...]]:
+    """Every background a player may look at, with the skills it lists. #2419.
+
+    All 817: the ones of a setting, the ones of a race, and the few that list
+    no skill the engine has. `background_lacks` says which a hero may have.
+    """
+    import json as _json
+
+    from combat_engine import db as _db
+
+    return {
+        row["ref"]: tuple(_json.loads(row["skills"] or "[]"))
+        for row in _db.game().execute("SELECT ref, skills FROM background ORDER BY id")
+    }
+
+
+@cache
+def _background_needs() -> dict[str, dict]:
+    """Who may take each, for those that say. #2421.
+
+    Empty on a table built before the column was.
+    """
+    import json as _json
+
+    from combat_engine import db as _db
+
+    table = _db.game()
+    if "prereq" not in {row[1] for row in table.execute("PRAGMA table_info(background)")}:
+        return {}
+    return {
+        row["ref"]: _json.loads(row["prereq"]) for row in table.execute(
+            "SELECT ref, prereq FROM background WHERE prereq IS NOT NULL")
+    }
+
+
+def background_lacks(ref: str, who: Character) -> tuple[str, ...]:
+    """What this hero is missing for a background; empty when it may be theirs.
+
+    Any of `race`, `class`, `source`, `deity` and `feat`. The words for it are the
+    page's own line, `prerequisite` in the localisation. For a pick or a deal:
+    a hero who already has one keeps it, whatever this says. #2421.
+    """
+    wants = _background_needs().get(ref, {}).get("all", ())
+    missing = []
+    for node in wants:
+        if not meets(node, who, list(who.feats)):
+            kind = next(iter(node.get("any", (node,))[0]))
+            missing.append("feat" if kind == "ref" else kind)
+    return tuple(missing)
+
+
+def deal_background(rng: Random, who: Character | None = None) -> str:
     """Pick a background for a character that has none. `#1078`.
 
     Uniform over `_background_pool`, which is the honest default for the
@@ -5844,32 +5899,70 @@ def deal_background(rng: Random) -> str:
 
     Ordered by ref inside the pool, so the same seed deals the same
     background twice.
+
+    `who` is the hero it is for. One they may not have is drawn again, so a
+    seed that dealt a fitting one deals it still. #2421.
     """
     pool = _background_pool()
-    return rng.choice(pool)[0] if pool else ""
+    if not pool:
+        return ""
+    ref = rng.choice(pool)[0]
+    while who is not None and background_lacks(ref, who):
+        ref = rng.choice(pool)[0]
+    return ref
 
 
 def background_skills(ref: str) -> tuple[str, ...]:
     """The skills a background's page lists, any one of which gets the +2."""
-    return dict(_background_pool()).get(ref, ())
+    return background_picks().get(ref, ())
+
+
+def background_gift(ref: str, pinned: Iterable[str] = ()) -> tuple[str, str]:
+    """Which of the book's gifts a background gives, and the skill it is about.
+
+    One of three, the player's pick, kept in `pinned`. #1762, #2419.
+
+    * `background:<ref>:<skill>`: `("bonus", skill)`, +2 to it.
+    * `background:<ref>:learn:<skill>`: `("learn", skill)`, on the class's list
+      before the trained skills are picked.
+    * `background:<ref>:language`: `("language", "")`. Which one is kept with the
+      hero's other languages.
+
+    Nobody asked is the +2, on the first skill printed: reproducible, and it
+    needs no scoring. `("", "")` for a page that lists no skill.
+    """
+    skills = background_skills(ref)
+    for said in pinned:
+        if said == f"background:{ref}:language":
+            return "language", ""
+        if said.startswith(f"background:{ref}:"):
+            _, _, *how, skill = said.split(":")
+            if skill in skills:
+                return "learn" if how == ["learn"] else "bonus", skill
+    return ("bonus", skills[0]) if skills else ("", "")
 
 
 def background_skill(ref: str, pinned: Iterable[str] = ()) -> str:
-    """The associated skill the +2 lands on, or `""`.
+    """The skill the background's +2 lands on, or `""`."""
+    gift, skill = background_gift(ref, pinned)
+    return skill if gift == "bonus" else ""
 
-    A player's own pick is `background:<ref>:<skill>` in `pinned`. #1762.
 
-    **The first printed, which is `_build_options`' precedent and the same
-    reasoning**: the card says *"a skill associated with your
-    background"*, so it is a choice among the two the page lists, and
-    taking the first is reproducible and needs no scoring. Choosing the
-    better of the two is a draw change of its own and would move every
-    character holding a background, so it is not smuggled in here.
-    """
-    skills = background_skills(ref)
-    said = next((c.rsplit(":", 1)[1] for c in pinned
-                 if c.startswith(f"background:{ref}:")), "")
-    return said if said in skills else next(iter(skills), "")
+def background_learned(ref: str, pinned: Iterable[str] = ()) -> tuple[str, ...]:
+    """The skills the background puts on the class's list: picked, and printed."""
+    gift, skill = background_gift(ref, pinned)
+    return (*((skill,) if gift == "learn" else ()), *background_benefit(ref).learns)
+
+
+def background_benefit(ref: str) -> Benefit:
+    """What the page's own "Benefit:" gives, and what of it does not work yet."""
+    return BENEFITS.get(ref) or Benefit()
+
+
+def background_learnable(ref: str, cls: str, chassis: str = "") -> tuple[str, ...]:
+    """The skills it could add: those the class does not have on its list yet."""
+    has = {r["skill"] for r in _skill_rows(cls.strip().lower(), chassis)}
+    return tuple(s for s in background_skills(ref) if s not in has)
 
 
 @cache
@@ -6532,7 +6625,8 @@ def given_skills(cls: str, race: str = "", chassis: str = "") -> frozenset[str]:
     return frozenset(out)
 
 
-def skill_pool(cls: str, chassis: str = "") -> tuple[tuple[str, ...], int]:
+def skill_pool(cls: str, chassis: str = "", learned: Iterable[str] = ()
+               ) -> tuple[tuple[str, ...], int]:
     """The skills this class may **choose** between, and how many it takes.
 
     The other half of `given_skills`, and it exists for the same reason:
@@ -6550,6 +6644,8 @@ def skill_pool(cls: str, chassis: str = "") -> tuple[tuple[str, ...], int]:
     Returns the pool **sorted and with the granted skills removed**, which
     is the set `rng.sample` is taken from, so a caller offering it offers
     exactly the dealer's options in the dealer's order.
+
+    `learned` is what a background put on the list. #2419.
     """
     from combat_engine.db import game
 
@@ -6563,7 +6659,7 @@ def skill_pool(cls: str, chassis: str = "") -> tuple[tuple[str, ...], int]:
     ).fetchone()
     picks = int((row["skill_choices"] if row else 0) or 0)
     given = {r["skill"] for r in rows if r["granted"]}
-    pool = sorted({r["skill"] for r in rows if not r["granted"]} - given)
+    pool = sorted(({r["skill"] for r in rows if not r["granted"]} | set(learned)) - given)
     return tuple(pool), picks
 
 
@@ -10766,10 +10862,14 @@ def _power_swaps(who: Character, seed: int | str) -> dict[str, list[str]]:
         for mine in who.powers if mine in found}
 
 
+def _learned(who: Character) -> tuple[str, ...]:
+    return background_learned(who.background, who.choices_pinned)
+
+
 def droppable(who: Character, *, seed: int | str = 0) -> list[str]:
     """What this character picked and could trade: feats, powers, skills. #1951."""
     given = {s.lower() for s in given_skills(who.cls, who.race, who.chassis)}
-    pool = {s.lower() for s in skill_pool(who.cls, who.chassis)[0]}
+    pool = {s.lower() for s in skill_pool(who.cls, who.chassis, _learned(who))[0]}
     refs, words = _needed_by(who, _refs_named), _needed_by(who, _skills_named)
     return [
         *(f for f in who.feats if f not in refs),
@@ -10789,7 +10889,7 @@ def swaps_for(who: Character, drop: str, *, seed: int | str = 0) -> list[str]:
                 if f not in who.feats]
     if drop in who.skills:
         given = set(given_skills(who.cls, who.race, who.chassis))
-        return [s for s in skill_pool(who.cls, who.chassis)[0]
+        return [s for s in skill_pool(who.cls, who.chassis, _learned(who))[0]
                 if s not in who.skills and s not in given]
     return _power_swaps(who, seed).get(drop, [])
 
@@ -12260,7 +12360,7 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
                     race: str = "",
                     wanted: Sequence[str] = (),
                     features: Sequence[str] = (),
-                    chassis: str = "") -> frozenset[str]:
+                    chassis: str = "", learned: Iterable[str] = ()) -> frozenset[str]:
     """Which skills this character is trained in: the given, plus the chosen.
 
     Off `class_skill`, which `etl/build.py` fills from the two sentences
@@ -12334,7 +12434,7 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
     # Drawn through the same helper `spawn` calls before it picks the
     # feats, so the two cannot disagree about what the pool handed out:
     # same key, same stream, same prefix of draws.
-    before = class_training(cls, race, rng, chassis=chassis)
+    before = class_training(cls, race, rng, chassis=chassis, learned=learned)
     # A feat training a skill the class also offers is one training, not
     # two -- the set does that for free -- and it does **not** buy a free
     # pick in exchange, which is the printed rule and is why the union
@@ -12499,8 +12599,10 @@ def _skill_rows(cls: str, chassis: str = "") -> list[sqlite3.Row]:
 
 def class_training(cls: str, race: str, rng: Random,
                    db: sqlite3.Connection | None = None,
-                   chassis: str = "") -> frozenset[str]:
+                   chassis: str = "", learned: Iterable[str] = ()) -> frozenset[str]:
     """The skills a character has **before it picks a feat**. #1135.
+
+    `learned` is what a background put on the class's list. #2419.
 
     Steps 2 and 4 of building a character: what the race trains it in, what
     the class grants outright, and what it chooses from the class's own
@@ -12551,12 +12653,12 @@ def class_training(cls: str, race: str, rng: Random,
     ).fetchone()
     picks = int((row["skill_choices"] if row else 0) or 0)
     given = {r["skill"] for r in rows if r["granted"]}
-    pool = sorted({r["skill"] for r in rows if not r["granted"]} - given)
+    pool = sorted(({r["skill"] for r in rows if not r["granted"]} | set(learned)) - given)
     chosen = set(rng.sample(pool, min(picks, len(pool))))
     # **The race last within this half**, which is `_plus_race`'s own first
     # reason and still holds: a draw taken before `rng.sample` would shift
     # the class picks.
-    return frozenset(_plus_race(db, cls, race, given | chosen, rng, chassis))
+    return frozenset(_plus_race(db, cls, race, given | chosen, rng, chassis, learned))
 
 
 @cache
@@ -12590,7 +12692,8 @@ def _race_skills(race: str) -> frozenset[str]:
 
 
 def _plus_race(db: sqlite3.Connection, cls: str, race: str,
-               already: set[str], rng: Random, chassis: str = "") -> set[str]:
+               already: set[str], rng: Random, chassis: str = "",
+               learned: Iterable[str] = ()) -> set[str]:
     """Add the race's printed training to a set already holding the rest.
 
     The same three branches `_trained_skills` reads a feat with, because
@@ -12643,13 +12746,16 @@ def _plus_race(db: sqlite3.Connection, cls: str, race: str,
         offered = sorted(_class_skill_pool(db, printed))
         if got["trains_from"] == "class" and chassis:
             offered = sorted({r["skill"] for r in _skill_rows(cls, chassis)})
+        if got["trains_from"] == "class":
+            offered = sorted({*offered, *learned})
     left = sorted(set(offered) - out)
     if left:
         out.add(rng.choice(left))
     return out
 
 
-def race_skill_pool(cls: str, race: str, chassis: str = "") -> tuple[str, ...]:
+def race_skill_pool(cls: str, race: str, chassis: str = "", learned: Iterable[str] = ()
+                    ) -> tuple[str, ...]:
     """The skills a race lets a player pick one more from, or `()`."""
     from combat_engine.db import game
 
@@ -12658,7 +12764,7 @@ def race_skill_pool(cls: str, race: str, chassis: str = "") -> tuple[str, ...]:
     if got is None:
         return ()
     if got["trains_from"]:
-        return skill_pool(cls, chassis)[0]
+        return skill_pool(cls, chassis, learned)[0]
     return tuple(sorted(s for s in (got["trains_choice"] or "").split(",") if s))
 
 
@@ -12747,7 +12853,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         who = replace(
             who,
             background=deal_background(
-                Random(f"{world.rng.seed}:{who.cls}:{build.name}:background"),
+                Random(f"{world.rng.seed}:{who.cls}:{build.name}:background"), who,
             ),
         )
     race = RACES.get(who.race)
@@ -12794,7 +12900,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     skills_key = f"{world.rng.seed}:{who.ref}:{who.level}:skills"
     before_feats = who.skills or sorted(
         class_training(who.cls, who.race, Random(skills_key),
-                       chassis=getattr(who, "chassis", ""))
+                       chassis=getattr(who, "chassis", ""),
+                       learned=_learned(who))
     )
     # An empty power list means "deal me a hand", which is what both callers
     # want and what neither of them used to do: each kept its own list of
@@ -13218,6 +13325,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # Level term via scaling.
         Initiative(
             bonus=modifier(scores[DEX]) + (race.initiative if race is not None else 0)
+            + background_benefit(who.background).bonus.get("initiative", 0)
         ),
         Conditions(),
         Mods(),
@@ -13344,6 +13452,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 # base class's -- a blackguard could never draw four of its
                 # printed skills and could draw three it never had. #1423.
                 chassis=getattr(who, "chassis", ""),
+                learned=_learned(who),
             )
         ),
         Gear(
@@ -13560,6 +13669,11 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 _Mod(what=f"skill:{skill}", value=BACKGROUND_BONUS,
                      kind="background", label=who.background)
             )
+        for what, value in background_benefit(who.background).bonus.items():
+            if what != "initiative":  # That one is on `Initiative`, above.
+                world.need(eid, Mods).items.append(
+                    _Mod(what=f"skill:{what}", value=value,
+                         kind="background", label=who.background))
     # **What a multiclass swap paid or cost.** `power_swap` records
     # `points:<feat>:<delta>` for the two cards that print one --
     # `f2698` gains by the at-will's level band, `f2732` loses by the
