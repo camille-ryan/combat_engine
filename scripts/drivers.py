@@ -201379,6 +201379,22 @@ def a_label_every_chapter_has_is_not_a_place(out: Result) -> None:
                                        say=False)
             silent = propose.adjudicate("label-probe", list(pages), rule=rule,
                                         same=lambda _places: "", say=False)
+            # A server that lets some batches go by, or never answers at all.
+            tries: list[list[int]] = []
+
+            def slow(batch: list, *, deaf: tuple[int, ...]) -> list[dict]:
+                tries.append([c.page for c in batch])
+                return [] if len(tries) in deaf else rule(batch)
+
+            def heard(*deaf: int) -> tuple[propose.Ruled, list[list[int]]]:
+                tries.clear()
+                return propose.adjudicate(
+                    "label-probe", list(pages), rule=lambda b: slow(b, deaf=deaf),
+                    per=3, say=False), list(tries)
+
+            late, late_asked = heard(2)
+            lost, _ = heard(2, 5)
+            none, none_asked = heard(*range(1, 20))
     finally:
         propose.candidates, propose.page_text = real
 
@@ -201403,6 +201419,14 @@ def a_label_every_chapter_has_is_not_a_place(out: Result) -> None:
     out.that(silent.scenes == alone.scenes and not silent.parts,
              "with no model the pass is what it was",
              f"{sorted(silent.scenes)}")
+    out.that(late.scenes == alone.scenes and not late.unruled and not any(
+        "no ruling" in why for *_x, why in late.refused) and late_asked[-1] == [4, 5, 6],
+        "a batch that got no answer is asked about once more", f"{late_asked}")
+    out.that(lost.unruled == 3 and [p for p, _t, why in lost.refused
+                                    if "asked twice" in why] == [4, 5, 6],
+             "and written down as lost when it still gets none", f"{lost.refused}")
+    out.that(len(none_asked) == 4 and none.unruled == 11,
+             "a server that answers nothing is not asked it all again", f"{none_asked}")
     out.that(3 in first.scenes and 11 not in first.scenes,
              "a short heading on a line of its own is on the page, and one "
              "only spoken of in a sentence",
