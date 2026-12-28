@@ -30,6 +30,7 @@ import { dressed } from "./looks.js";
 import { paintMini } from "./minis.js";
 import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
+import { drawMap } from "./map.js";
 import { drawSkillList, signed } from "./skills.js";
 
 const POLL_MS = 700;
@@ -243,7 +244,7 @@ function drawChoices(asked) {
   const on = Boolean(asked) && (hero || level || check || fight || door || heir || raise || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
-  const now = on ? JSON.stringify([asked, state.fight, state.few]) : "";
+  const now = on ? JSON.stringify([asked, state.fight, state.few, [...(state.mapped || [])]]) : "";
   if (now === state.choices) return;
   state.choices = now;
   if (!on) return;
@@ -281,7 +282,8 @@ function drawChoices(asked) {
     return;
   }
   if (door) {
-    const ways = (back) => asked.options.map((o, i) => [o, i]).filter(([o]) => o.back === back)
+    // What is on the party's map is picked there. #1795.
+    const ways = (back) => asked.options.map((o, i) => [o, i]).filter(([o, i]) => o.back === back && !state.mapped.has(i))
       .map(([o, i]) => button(o.says[0].toUpperCase() + o.says.slice(1), "", () => answer({ pick: i })));
     const behind = ways(true);
     if (behind.length) {
@@ -291,7 +293,7 @@ function drawChoices(asked) {
     }
     const hint = document.createElement("p");
     hint.className = "choices-hint";
-    hint.textContent = "Pick first. You can still rest, or stop for the night, before you go in.";
+    hint.textContent = `${state.mapped.size ? "Pick a place on the map" : "Pick"} first. You can still rest, or stop for the night, before you go in.`;
     $("choices").replaceChildren(...ways(false), ...behind, hint);
     return;
   }
@@ -433,6 +435,17 @@ function drawWho(st) {
     delete $("who-plays-list").dataset.now;
     await go("hands", one ? { slot: one.slot, plays } : { who });
   });
+}
+
+/** The map the party was given. It opens by itself when they're asked where to go. #1795. */
+function drawTown(map, asked) {
+  $("map").hidden = !map;
+  if (!map) return;
+  $("map-sum").textContent = map.title ? `The map: ${map.title}` : "The map";
+  if (asked && !state.asking) $("map").open = true;
+  state.asking = asked;
+  drawMap($("map-box"), map, `/api/story/${state.id}/map?of=${encodeURIComponent(map.picture)}`,
+    asked ? (option) => answer({ pick: option }) : null);
 }
 
 /** The party's skills in a challenge, closed until asked for. Pressing one only starts a
@@ -613,7 +626,8 @@ function draw(st) {
   $("module-name").textContent = bookName(st.module || "Story");
   // Between scenes the server is on the next one already, and its name gives it away. The
   // book's own number for it is no help to a player.
-  $("scene-line").textContent = st.dressing ? ""
+  const between = st.dressing || st.gathering || ["door", "level", "heir", "raise"].includes(st.asking?.kind);
+  $("scene-line").textContent = between ? ""
     : (st.scene_name || "").replace(/^(encounter|session)\s[\w-]+:\s*/i, "");
   // Drawn only when it changes: a poll must not swap a button under a click.
   // Who can still be sent away: "send away NAME, a such-and-such". #2344.
@@ -636,6 +650,8 @@ function draw(st) {
   drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
   drawWho(st);
+  state.mapped = new Set((st.map?.places || []).map((p) => p.option).filter((o) => o !== null));
+  drawTown(st.map, st.asking?.kind === "door");
   drawChoices(st.asking);
   drawFinds(st.finds || []);
   drawRests(st.rests, st.raisable || [], st.ill || [], st.unread || [], st.selling);

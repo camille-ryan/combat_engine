@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -1274,6 +1274,19 @@ def say_story(story_id: str, body: Said) -> dict:
                          else (body.line.strip(), ""))
     story_mode.say(made, speech, doing, body.pick)
     return story_mode.state(made)
+
+
+@app.get("/api/story/{story_id}/map")
+def story_map(story_id: str) -> FileResponse:
+    """The picture of the map the party holds: only the one the story names just now. It is
+    a printed page, so it is not served where printed names are off. #1795."""
+    made = _story(story_id)
+    name = ((story_mode.state(made).get("map") or {}).get("picture") or "")
+    file = Path(made.path).parent / name
+    if (not names_enabled() or Path(name).name != name or not file.is_file()
+            or file.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp")):
+        raise HTTPException(404, "the party has no such map")
+    return FileResponse(file, headers={"cache-control": "no-store"})
 
 
 class HeroDraft(BaseModel):

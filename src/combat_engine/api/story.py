@@ -1483,6 +1483,12 @@ def wake(story: Story, roles: dict[str, llm.Role]) -> None:
     warming.wake(story.voices)
 
 
+def _map(story: Story) -> dict[str, Any] | None:
+    """The party's map of a town. Its picture is a printed page: none with names off. #1795."""
+    held = run_mod.town_map(story.campaign, story.module)
+    return held if held is None or names_enabled() else held | {"picture": "", "size": [0, 0]}
+
+
 def state(story: Story) -> dict[str, Any]:
     """What the page needs to draw. The hand-maintained wire contract."""
     # **`.scenes.get` rather than `.scene()`**, which is a bare dict index
@@ -1538,6 +1544,7 @@ def state(story: Story) -> dict[str, Any]:
         "challenge": story.challenge,
         "skills": story.skills,
         "moment": story.moment,
+        "map": _map(story),
         "fight": _fight_now(question),
         # Set when the worker is parked waiting for the person to speak.
         "asking": (

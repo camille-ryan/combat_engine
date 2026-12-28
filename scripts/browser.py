@@ -2139,6 +2139,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _open_story(page, page.url.split("/story.html")[0])
     _check_names(page, check)
     _check_hint(page, check)
+    _check_town_map(page, check)
     _check_waking(page, check)
     _check_skills(page, check)
     _open_story(page, page.url.split("/story.html")[0])
@@ -3623,6 +3624,96 @@ def _check_hint(page, check: Checks) -> None:  # noqa: ANN001
                and page.input_value("#speech") == "Half a thought",
                "in a challenge, and nowhere else, a button asks what could help",
                f"{talk} {there} {sent}")
+
+
+def _check_town_map(page, check: Checks) -> None:  # noqa: ANN001
+    """The map the party was given: what is known of each place, and a button to go there
+    while the story asks where to. #1795. Put in on the way to the page."""
+    where, says = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/say$")
+    picture = re.compile(r"/api/story/[0-9a-f]+/map")
+    plain = {"at": None, "known": True, "been": False, "looks": "", "notes": [],
+             "option": None, "why": "", "kind": "place"}
+    places = [
+        {**plain, "id": "a", "name": "The Yard", "at": [0.25, 0.75], "been": True},
+        {**plain, "id": "b", "name": "The Mill", "at": [0.75, 0.5], "option": 1,
+         "notes": ["Nobody has ground here for years."]},
+        {**plain, "id": "c", "name": "The Vault", "at": [0.5, 0.25], "why": "The way is barred."},
+        {**plain, "id": "d", "name": "The Well", "looks": "A low ring of stones.", "option": 0}]
+    held: dict = {"map": None, "asks": "door"}
+    sent: list = []
+
+    def answer(route) -> None:  # noqa: ANN001
+        asking = {"kind": held["asks"], "prompt": "Where do you go?", "options": [
+            {"says": n, "back": False}
+            for n in ("to the well", "to the mill", "down the old road")]}
+        route.fulfill(json={**route.fetch().json(), "over": False, "working": False,
+                            "scene_name": "The Cellar", "dressing": False,
+                            "map": held["map"], "asking": asking})
+
+    def heard(route) -> None:  # noqa: ANN001
+        sent.append(route.request.post_data_json)
+        route.abort()
+
+    def look(name: str) -> str:
+        box.locator(f".map-row:has-text('{name}')").click()
+        return box.locator(".map-card").inner_text()
+
+    box, go = page.locator("#map"), page.locator("#map .map-go")
+    page.route(where, answer)
+    page.route(says, heard)
+    page.route(picture, lambda r: r.fulfill(
+        content_type="image/svg+xml",
+        body="<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200'/>"))
+    page.reload()
+    page.locator("#choices button").first.wait_for()
+    none = box.is_hidden()
+    held["map"] = {"title": "", "picture": "town.png", "size": [400, 200], "here": "a",
+                   "places": places, "ways": [["a", "b"]]}
+    page.reload()
+    there = _became(page, lambda: box.locator(".map-pin").count() == 3, 20000)
+    check.that(none and there and box.locator(".map-row").count() == 4
+               and box.locator(".map-card").is_visible(),
+               "a party with a map sees it when asked where to go, one without does not",
+               f"{none} {there}")
+    ways = page.locator("#choices button").all_inner_texts()
+    check.that(ways == ["Down the old road"],
+               "a way that is on the map is picked there, and any other keeps its button",
+               str(ways))
+    if not there:
+        page.unroute(where)
+        page.unroute(says)
+        page.unroute(picture)
+        return
+    sheet = box.locator(".map-sheet").bounding_box() or {}
+    pin = box.locator(".map-pin[data-place=b]").bounding_box() or {}
+    at = [round((pin.get(k, 0) + pin.get(w, 0) / 2 - sheet.get(k, 0)) / sheet.get(w, 1), 2)
+          for k, w in (("x", "width"), ("y", "height"))]
+    check.that(abs(at[0] - 0.75) < 0.03 and abs(at[1] - 0.5) < 0.03,
+               "a pin is where the place is on the picture", str(at))
+    here, shut = look("The Yard"), look("The Vault")
+    closed = go.count()
+    told, mill = look("The Well"), look("The Mill")
+    check.that("You are here" in here and "The way is barred." in shut and not closed
+               and "low ring of stones" in told and "Nobody has ground here for years." in mill,
+               "it says what is known of a place, and why the party cannot go there",
+               f"{here!r} {shut!r} {closed} {told!r} {mill!r}")
+    if go.count():
+        go.click()
+    _became(page, lambda: bool(sent), 5000)
+    check.that([s.get("pick") for s in sent] == [1], "Go here answers the question", str(sent))
+    ahead = page.locator("#scene-line").inner_text()
+    held["asks"] = "say"
+    page.reload()
+    page.locator("#asking").wait_for()
+    if not box.get_attribute("open"):
+        page.locator("#map summary").click()
+    check.that(ahead == "" and "Cellar" in page.locator("#scene-line").inner_text(),
+               "the next scene isn't named before the party has picked where to go", ahead)
+    check.that("Nobody has ground here" in look("The Mill") and not go.count(),
+               "at any other time it is only for looking")
+    page.unroute(where)
+    page.unroute(says)
+    page.unroute(picture)
 
 
 def _check_names(page, check: Checks) -> None:  # noqa: ANN001

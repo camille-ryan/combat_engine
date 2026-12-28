@@ -109573,6 +109573,99 @@ def no_two_of_a_party_share_a_name(out: Result) -> None:
              "at the inn too, and the inn goes on waiting", str([g.status_code for g in got]))
 
 
+def only_the_map_the_party_holds_is_served(out: Result) -> None:
+    """The page gets the picture the story names, and no other file of the book. #1795."""
+    import os
+    import tempfile
+    from unittest.mock import patch
+
+    from fastapi.testclient import TestClient
+
+    from combat_engine.api import app as wire_app
+
+    page = TestClient(wire_app.app)
+    ident = wire_app.create_story(wire_app.NewStory(scripted=True, god=True, seed=4))["id"]
+    story = wire_app._story(ident)
+    real = wire_app.story_mode.state
+    with tempfile.TemporaryDirectory() as above:
+        tmp = Path(above) / "book"
+        tmp.mkdir()
+        (Path(above) / "above.png").write_bytes(b"another book's")
+        (tmp / "town.png").write_bytes(b"the town")
+        (tmp / "secret.png").write_bytes(b"the DM's")
+        (tmp / "module.json").write_text("{}")
+
+        def asked(picture: str | None, names: str = "on") -> tuple[int, bytes]:
+            given = None if picture is None else {"picture": picture}
+            with (patch.object(wire_app.story_mode, "state", lambda s: real(s) | {"map": given}),
+                  patch.object(story, "path", f"{tmp}/module.json"),
+                  patch.dict(os.environ, {"CE_NAMES": names})):
+                got = page.get(f"/api/story/{ident}/map?of=secret.png")
+            return got.status_code, got.content
+
+        out.that(asked("town.png") == (200, b"the town"), "the map they hold is served, "
+                 "whatever else is asked for", str(asked("town.png")))
+        out.that([asked(p)[0] for p in (None, "", "gone.png", "../above.png", "module.json", "..")]
+                 == [404] * 6, "no map, one that is missing and a way out of the folder are not")
+        out.that(asked("town.png", "off")[0] == 404, "nor any printed page with names off")
+
+
+def the_map_answers_where_to_go(out: Result) -> None:
+    """In a town the party's map comes with the story, and a place picked on it is where
+    they go. #1795."""
+    import json
+    import os
+    import tempfile
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import town as town_mod
+
+    on = {"inn": ["hut"], "hut": ["well"], "well": ["road"], "road": []}
+    book = {"id": "probeM", "party_level": 1, "party_size": 4, "start": "inn", "scenes": [
+        {"id": s, "kind": "roleplay", "name": s, "sets": f"Here is {s}.", "exits": e}
+        for s, e in on.items()], "town": {
+            "name": "Ford", "opens": "inn", "out": "road", "out_says": "Leave.",
+            "needs": ["well"], "picture": "ford.png", "size": [40, 30], "places": [
+                {"id": "1", "name": "the row", "looks": "Low roofs.", "scenes": ["hut"]},
+                {"id": "2", "name": "the well", "looks": "A well.", "scenes": ["well"],
+                 "at": [0.5, 0.25]}]}}
+    with (tempfile.TemporaryDirectory() as tmp, patch.object(wire, "KEPT", Path(tmp)),
+          patch.object(town_mod, "MEETS", 0)):
+        (Path(tmp) / "book.json").write_text(json.dumps(book))
+        story = wire.start(f"{tmp}/book.json", seed=2, god=True, scripted=True)
+        before = wire.state(story)["map"]
+
+        def asked() -> dict[str, Any]:
+            for _ in range(20):
+                if (now := wire.state(story))["asking"] and now["asking"]["kind"] == "door":
+                    return now
+                wire.advance(story)
+            return wire.state(story)
+
+        now = asked()
+        held = now["map"] or {"places": []}
+        ways = [o["says"] for o in (now["asking"] or {"options": []})["options"]]
+        fits = [(p["name"], ways[p["option"]].split(".")[0]) for p in held["places"]
+                if p["option"] is not None]
+        out.that(before is None and fits == [("the row", "the row"), ("the well", "the well")]
+                 and held["picture"] == "ford.png",
+                 "the map comes when the town opens, and each place answers with its own way",
+                 f"{before} {fits} {ways}")
+        with patch.dict(os.environ, {"CE_NAMES": "off"}):
+            bare = wire.state(story)["map"]
+        out.that(bare is not None and bare["picture"] == "" and len(bare["places"]) == 2,
+                 "with names off it is a plain sheet", str(bare))
+        well = next((p["option"] for p in held["places"] if p["id"] == "2"), None)
+        wire.say(story, "", "", well)
+        after = asked()["map"] or {"places": [], "here": ""}
+        been = {p["id"]: p["been"] for p in after["places"]}
+        out.that(story.campaign.visited[:2] == ["inn", "well"] and been == {"1": False, "2": True}
+                 and after["here"] == "2",
+                 "the party goes to the place that was picked, and the map says so",
+                 f"{story.campaign.visited} {been} {after['here']}")
+
+
 def a_given_action_says_whose_it_is(out: Result) -> None:
     """An action a power gives while it lasts has that power's name on it, and its card says
     what the power's card says of it. With names off it says neither. #2387."""
@@ -210559,6 +210652,14 @@ DRIVERS = {
     "skills_beside": (
         a_hero_is_measured_beside_the_party,
         "a new hero's skills are shown beside the party's best (#2403)",
+    ),
+    "party_map": (
+        only_the_map_the_party_holds_is_served,
+        "only the map the party holds is served (#1795)",
+    ),
+    "map_answers": (
+        the_map_answers_where_to_go,
+        "a place picked on the map is where the party goes (#1795)",
     ),
     "given_action": (
         a_given_action_says_whose_it_is,
