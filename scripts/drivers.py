@@ -111310,8 +111310,10 @@ def the_player_plays_whom_they_like(out: Result) -> None:
          "allies": [{"count": 1, "name": "the old warden", "rank": "standard"}]},
         {"id": "b", "kind": "roleplay", "exits": []}]}
 
-    def begin(fights: Any = "") -> Any:
-        return wire.start(str(path), seed=5, scripted=True, fights=fights)
+    def begin(fights: Any = "", seed: int = 5) -> Any:
+        # On seed 7 three of the four die in this fight, since a fight with no map of its
+        # own has a floor that fits its place (#2297). That one is played further down.
+        return wire.start(str(path), seed=seed, scripted=True, fights=fights)
 
     def fight_of(story: Any) -> Any:
         asked = story.gate.question
@@ -111341,8 +111343,8 @@ def the_player_plays_whom_they_like(out: Result) -> None:
                 # Some choices leave a turn as it was: no more than a few of them.
                 if whom[-6:].count(whom[-1]) > 5:
                     choice = next(o for o in options if o.kind == "end")
-                # The computer aims "up to N" at whom it likes. The page can too, and the
-                # menu lists such a power once.
+                # The computer aims "up to N" at whom it likes, and the menu lists one pair.
+                # A person cannot do this on the page yet: #2461.
                 if choice in options:
                     fight.act(options.index(choice))
                 else:
@@ -111440,6 +111442,31 @@ def the_player_plays_whom_they_like(out: Result) -> None:
                  and refused(lambda: wire_app.hands_story(
                      story.id, wire_app.Whose(slot=9, plays=True))),
                  "nobody plays a foe, or somebody who is not there")
+        # Somebody dies in the middle of a fight: they are off the lists, and asked nothing.
+        grim = begin("all", 7)
+        field = opened(grim)
+        four = list(grim.seat.party)
+        ids = {eid: field.wire.id(eid) for eid in four}
+
+        def dead() -> set[int]:
+            return {e for e in four if field.world.need(e, Health).hp
+                    <= field.world.need(e, Health).dying_at}
+
+        late: list[int | None] = []
+        while not field.over and len(late) < 400 and not dead():
+            late += on(field, until=1)
+        gone = dead()
+        listed = {h.id for h in shown_hands(field).each if not h.ally}
+        rest = on(field)
+        out.that(0 < len(gone) < 4 and bool(rest) and not gone & set(rest)
+                 and listed == {ids[e] for e in four if e not in gone},
+                 "a hero who dies in the middle of it is off the list and asked nothing more",
+                 f"{gone} {listed} {sorted({w for w in rest if w is not None})}")
+        if grim.gate.question is not None and grim.gate.question.kind == "fight":
+            wire.say(grim, "", "", 0)  # back from the board
+        out.that(len(said(grim)) == 4 - len(grim.campaign.dead) < 4 and all(said(grim)),
+                 "and after the fight the story lists those who live, still the player's",
+                 f"{said(grim)} dead {len(grim.campaign.dead)}")
         # Everybody handed over: the computer ends the fight, and the story waits there.
         tell(actor_id=ally.id, plays=False)
         tell(who="")
@@ -111720,8 +111747,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                 # `take_turn` gives the computer a dozen.
                 choice = (policy.act(world, fight.encounter, fight.current, options)
                           if tries <= 12 else next(o for o in options if o.kind == "end"))
-                # The computer aims "up to N" at whom it likes. The page can too, and the
-                # menu lists such a power once.
+                # The computer aims "up to N" at whom it likes, and the menu lists one pair.
+                # A person cannot do this on the page yet: #2461.
                 if choice in options:
                     fight.act(options.index(choice))
                 else:
