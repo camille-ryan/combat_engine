@@ -655,9 +655,12 @@ def _win(scene: Scene, step: Step) -> None:
 def _fight(
     campaign: Campaign, module: Module, scene: Scene, step: Step,
     *, record: bool = True, seat: Seat | None = None,
-    leave: away_mod.Ask | None = None,
+    leave: away_mod.Ask | None = None, past: bool = False,
 ) -> None:
     """Field a combat scene, dress it, play it out, and harvest the wear.
+
+    `past` is a party that tries to creep by: unheard, there is no fight, and the
+    outcome is `"past"`. Heard, it is fought, and nobody is surprised.
 
     `record` writes a transcript per fight into git-ignored `logs/`, the way
     `api/session.py` already does for a fight played over HTTP. It was not
@@ -985,6 +988,11 @@ def _fight(
             f"{scene.id}: a wall crosses this room; where it stands is ours, "
             "not the page's")
 
+    sharp = max((passive(world, eid, "perception") for eid in _enemy_eids(world)), default=0)
+    if past and creep_up(campaign, module, scene, step, sharp):
+        step.enemies, step.outcome = dressed.refs[:own], "past"
+        step.say("The party gets past, and nobody has heard a thing.", "scene")
+        return
     written = None
     if record:
         from combat_engine.transcript import Transcript
@@ -1132,9 +1140,7 @@ def _fight(
     # **A free round is a real swing in a fight the budget sized for a fair
     # start**, so it is printed rather than applied quietly: this is a
     # balance lever as much as a narrative one.
-    crept = scene.sneak and creep_up(campaign, module, scene, step, max(
-        (passive(world, eid, "perception") for eid in _enemy_eids(world)),
-        default=0))
+    crept = not past and scene.sneak and creep_up(campaign, module, scene, step, sharp)
     caught = (
         [eid for eid in _enemy_eids(world)]
         if scene.readiness in CAUGHT or step.turned or crept else []
@@ -4335,7 +4341,8 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     level = scene.level or module.party_level
     earned: list[xp_mod.Award] = []
 
-    if scene.kind == "combat" and made.outcome == "won" and made.enemies:
+    # Crept past at a risk is overcome too. #1795.
+    if scene.kind == "combat" and made.outcome in ("won", "past") and made.enemies:
         # **Reinforcements the module says are worth something, and only
         # those.** The adventure states its own cutoff, counting only
         # its earliest waves toward the reward, and that is what keeps a
@@ -6272,11 +6279,30 @@ def town_map(campaign: Campaign, module: Module) -> dict[str, Any] | None:
                           "" if campaign.bound else here, notes)
 
 
+def _near(campaign: Campaign, module: Module, scene: Scene) -> tuple[str, ...]:
+    """In a town, what is open to a party that has come to a fight, or (). #1795.
+
+    There is no creeping past what they came for, what somebody asked them to do there,
+    those who lie in wait, or a room they have run from.
+    """
+    town = module.town
+    if (town is None or town.of(scene.id) is None or not town.open(campaign.visited)
+            or campaign.called or campaign.put_off
+            or not campaign.party.sheets):
+        return ()
+    known = scene.id in {*town.needs, *campaign.left, *(q.done_when for q in module.quests)}
+    here = module.scenes[campaign.visited[-1]]
+    back = len(module.ways(here, campaign.visited, _unfound(campaign, module))) > 1
+    past = not known and not scene.ambush
+    return (town_mod.IN, *([town_mod.PAST] * past), *([town_mod.BACK] * back))
+
+
 def _on_the_way(campaign: Campaign, module: Module, made: Step) -> None:
     """In a town, one of its `roaming` fights may find the party as it goes. #1795."""
     town = module.town
     place = town.of(campaign.scene) if town and town.open(campaign.visited) else None
-    if town is None or place is None or not campaign.party.sheets:
+    if (town is None or place is None or not campaign.party.sheets
+            or campaign.scene in town.follow):
         return
     dice = _stream(campaign, module.scenes[campaign.scene], f"way:{len(campaign.visited)}")
     about = [s for s in town.roaming if s not in campaign.visited]
@@ -6338,8 +6364,12 @@ def step(
     whither: doors_mod.Ask | None = None,
     later: bool = False,
     leave: away_mod.Ask | None = None,
+    near: town_mod.Near | None = None,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
+
+    `near` is asked before a fight at a place in a town: in, past it, or back.
+    None goes in. #1795.
 
     `leave` is asked at the top of every turn of a fight whether the party runs from
     it. None is a party that fights to the end. #2245.
@@ -6444,11 +6474,23 @@ def step(
         _roleplay(campaign, module, scene, made, director, ask_human,
                   may_end=may_end)
     elif scene.kind == "combat":
+        may = _near(campaign, module, scene) if near is not None else ()
+        does = near(may) if near is not None and len(may) > 1 else town_mod.IN
+        if does == town_mod.BACK and does in may:
+            # Not over and not lost: it is there when they come again.
+            made.outcome, made.next_id = "back", scene.id
+            made.say("The party turns back.", "scene")
+            campaign.fork = campaign.visited[-1]
+            return _onward(campaign, module, scene, made, whither, record=record, owe=owe)
         look_round(campaign, module, scene, made)
         if god:
             _win(scene, made)
         else:
-            _fight(campaign, module, scene, made, record=record, seat=seat, leave=leave)
+            _fight(campaign, module, scene, made, record=record, seat=seat, leave=leave,
+                   past=does == town_mod.PAST and does in may)
+        if made.outcome == "past":
+            # What lies there is still with those who were not beaten.
+            scene = replace(scene, treasure=None, finds=(), grants=())
         if made.leaving is not None:
             return _ran(campaign, module, scene, made, choose=choose, director=director,
                         ask_human=ask_human, record=record,
@@ -6640,7 +6682,8 @@ def step(
         # And the party goes on as it was. #2029.
         made.next_id, campaign.put_off = campaign.put_off, ""
         free = False
-    elif campaign.bound:
+    elif campaign.bound and not (module.town and module.town.goes_on(
+            scene, campaign.visited)):
         # What found the party on its way through town is over.
         made.next_id, campaign.bound = campaign.bound, ""
         free = False

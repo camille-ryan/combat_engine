@@ -39,8 +39,10 @@ from combat_engine.story import (
     meet,
     printed,
     propose,
+    scrub,
     sight,
     titles,
+    townread,
     unscan,
 )
 from combat_engine.story import module as module_mod
@@ -154,7 +156,8 @@ def main() -> int:
                                  "gist": asdict(got)}) + "\n")
         return got
 
-    ask_meet = meet.reader(role, lambda t: unscan.odd(t, importer.MODULES))
+    ask_meet = meet.reader(role, lambda t: unscan.odd(
+        t, importer.MODULES, badly=unscan.badly(importer.MODULES, args.module)))
     met_at = into / "meets.jsonl"
     met: dict[int, meet.Meeting] = {}
     if met_at.exists():
@@ -183,7 +186,12 @@ def main() -> int:
     raw = printed.put_right(raw, lambda n: intake.page_text(args.module, n, n)
                               if n in wanted else "",
                               say=lambda line: print("  " + line, flush=True))
+    raw = scrub.scrub(raw, lambda line: print("  " + line, flush=True))
     raw = titles.named(raw, lambda line: print("  " + line, flush=True))
+    raw = townread.towned(
+        raw, {n: intake.page_text(args.module, n, n) for n in wanted},
+        json.loads((importer.MODULES / args.module / "outline.json").read_text()),
+        lambda line: print("  " + line, flush=True))
     raw["_arm"] = ARM
     view = into / "module.view.json"
     module_mod.parse(raw, view)
