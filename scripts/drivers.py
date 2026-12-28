@@ -107656,6 +107656,66 @@ def the_curse_goes_on_the_nearest_you_can_see(out: Result) -> None:
              "and a shot still leaves an opening")
 
 
+def a_card_with_a_choice_of_ability_uses_the_best(out: Result) -> None:
+    """"Strength, Constitution, or Dexterity vs. AC", and the same for damage. #2458."""
+    import re
+    import sqlite3
+
+    from combat_engine import chargen, db
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers, Stats
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import DamageRolled
+    from combat_engine.engine.types import Ability
+
+    words = {a.name: a for a in Ability}
+    held = sqlite3.connect(f"file:{db.GAME}?mode=ro", uri=True)
+    cards: dict[str, tuple[set[Any], str]] = {}
+    for ref, spec in held.execute("select ref, spec from power where class glob 'r[0-9]*'"):
+        line = re.search(r"^Attack: (.*)$", spec or "", re.M)
+        said = {words[w[:3].upper()] for w in re.findall(
+            r"Strength|Constitution|Dexterity|Intelligence|Wisdom|Charisma",
+            line[1] if line else "")}
+        row = REGISTRY.get(ref)
+        if len(said) > 1 and row is not None and row.attack is not None and not row.unfinished:
+            hit = re.search(r"^Hit: (.*)$", spec, re.M)
+            cards[ref] = said, hit[1] if hit else ""
+
+    def dealt(ref: str, strong: Any, seed: int) -> list[int]:
+        """The damage of this power from a hero good at one thing only."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(seed))
+        me = chargen.spawn(world, chargen.Character("fighter", 1, []), (4, 6))
+        foe = dummy.spawn(world, level=1, square=(8 if REGISTRY[ref].is_charge else 5, 6))
+        Encounter(world).start()
+        world.need(me, Stats).scores = {
+            a: 24 if a is strong else 10 for a in Ability}
+        world.need(me, Powers).known.append(ref)
+        rolled: list[int] = []
+        world.bus.on(DamageRolled, lambda ev: rolled.append(ev.amount))
+        use(world, me, ref, targets=[foe])
+        return rolled
+
+    narrow, uneven, played, unseen = [], [], [], []
+    for ref, (said, hit) in sorted(cards.items()):
+        ability = REGISTRY[ref].attack.ability
+        if set(ability if isinstance(ability, tuple) else (ability,)) != said:
+            narrow.append(ref)
+        if all(a.name[:3].lower() in hit.lower() for a in said):
+            for seed in range(12):
+                got = [dealt(ref, a, seed) for a in sorted(said, key=lambda a: a.name)]
+                if all(got):
+                    break
+            (played if all(got) else unseen).append(ref)
+            if any(g != got[0] for g in got):
+                uneven.append(f"{ref} {got}")
+    out.that(len(cards) >= 9, f"{len(cards)} racial cards print a choice of ability")
+    out.that(not narrow, "each attacks with whichever the hero is best at", str(narrow))
+    out.that(not uneven and "p2480" in played,
+             f"and the damage is from the same one (seen for {played}, never landed for {unseen})",
+             str(uneven))
+
+
 def one_action_point_pays_once(out: Result) -> None:
     """A chosen option pays for itself, and the heading over it does not pay too. #2450.
 
@@ -208536,6 +208596,10 @@ DRIVERS = {
     "curse_nearest": (
         the_curse_goes_on_the_nearest_you_can_see,
         "a row that names only sight reaches the nearest anywhere, and draws no attack (#2457)",
+    ),
+    "ability_choice": (
+        a_card_with_a_choice_of_ability_uses_the_best,
+        "a racial attack that names two or three abilities uses the best of them (#2458)",
     ),
     "feats_ask_all": (
         every_feat_that_chooses_asks,
