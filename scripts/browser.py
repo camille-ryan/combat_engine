@@ -1026,7 +1026,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
             "#pbbbb...oo..#",
             "#bbbbbCCCoo..#",
             "#.f....z.P.S.#",
-            "#fffmtHq.#####",
+            "#fffmtHq.#s###",
             "##############"]
     under = ["g" * 14] * 5 + ["r" * 14] * 3
 
@@ -1049,6 +1049,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                     "t": {"is": "open", "what": "table"},
                     "H": {"is": "solid", "what": "house"},
                     "q": {"is": "open", "what": "zz mark"},
+                    "s": {"is": "open", "what": "stairs"},
                     "C": {"is": "open", "what": "curtain", "hides": True},
                     "w": {"is": "open", "what": "low wall", "cover": "past"},
                     "c": {"is": "open", "what": "crates", "cover": "past"},
@@ -1116,6 +1117,9 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                    and "house:1" in now["land"],
                    "a word it doesn't know lies flat where one walks, and a table stands",
                    f"{now['lying']} | {now['land']}")
+        check.that(now["climbs"] in ("10,6:0,-1", "10,6:0,1"),
+                   "stairs climb between their walls, not into one",
+                   now["climbs"])
         check.that(set(now["bricks"].split()) == at("#") and now["rough"] == "",
                    "a rock is no brick wall, and brush no loose stones",
                    f"{now['bricks'][:80]} | {now['rough'][:80]}")

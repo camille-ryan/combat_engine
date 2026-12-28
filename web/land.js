@@ -96,6 +96,35 @@ export function paintFloors(c, floors, px, roll, over = null) {
 /** Any word at all. */
 const ANY = /./;
 
+/** Stairs, and the ways the map has a word for. */
+const STAIRS = /\bstairs?\b|staircase|\bsteps\b|ladder/;
+const UP = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
+
+/**
+ * The way a whole staircase climbs, as an [x, y] step; nothing for what is no stairs. The map's
+ * own word `up` counts first. Without one: between walls on both sides, never into one, and
+ * where no walls say, the short way over, as wide steps go. #2536.
+ */
+export function climbOf(word, squares, solid, up = "") {
+  if (!STAIRS.test(word.toLowerCase())) return null;
+  // "north or south" is the line alone: either end will do.
+  const told = UP[up.split(" ")[0]];
+  if (told) return told;
+  const mine = new Set(squares.map(String));
+  const shut = ([a, b]) => {
+    const next = squares.map(([x, y]) => `${x + a},${y + b}`).filter((sq) => !mine.has(sq));
+    return next.filter((sq) => solid.has(sq)).length / next.length;
+  };
+  const { north, south, west, east } = UP;
+  const [tall, wide] = [Math.min(shut(west), shut(east)), Math.min(shut(north), shut(south))];
+  const long = (n) => new Set(squares.map((sq) => sq[n])).size;
+  const alone = squares.length === 1 && Object.values(UP).find((way) => shut(way));
+  if (tall === wide && alone) return alone;
+  const upright = tall === wide ? long(1) <= long(0) : tall > wide;
+  const [one, other] = upright ? [north, south] : [east, west];
+  return shut(other) > shut(one) ? other : one;
+}
+
 /** The middle and the size of one square's part of a thing that runs on into the next. */
 function part(beside, edge) {
   const to = (a, b) => (beside.some(([x, y]) => x === a && y === b) ? 0.5 : edge);
@@ -114,12 +143,13 @@ const GROWS = [
       k.rock(r, `hsl(34, 12%, ${38 + roll() * 20}%)`, [spread(roll, 0.8), r * 0.5, spread(roll, 0.8)]);
     }
   } }],
-  [/\bstairs?\b|staircase|\bsteps\b|ladder/, { high: 0.06, build(k, roll, beside, walls) {
-    // Treads across the way up, almost flat: whoever stands there stands on the floor.
-    const [a] = walls[0] || beside[0] || [0, 1];
+  [STAIRS, { high: 0.06, build(k, roll, beside, walls, word, { way: [a, b], at, of, said }) {
+    // Treads across the way up, almost flat: whoever stands there stands on the floor. They
+    // get lighter to the top of the whole staircase, where the map says which end that is.
     for (let i = 0; i < 4; i++) {
-      const [off, tall] = [-0.375 + i * 0.25, 0.015 + i * 0.012];
-      k.box(a ? [0.23, tall, 0.96] : [0.96, tall, 0.23], `hsl(36, 9%, ${44 + i * 9}%)`, a ? [off, tall / 2, 0] : [0, tall / 2, off]);
+      const [off, tall] = [-0.375 + i * 0.25, said ? 0.015 + i * 0.012 : 0.03];
+      const light = said ? 40 + (42 * (at * 4 + i)) / (of * 4 - 1) : 50 + (i % 2) * 16;
+      k.box(a ? [0.23, tall, 0.96] : [0.96, tall, 0.23], `hsl(36, 9%, ${light}%)`, [a * off, tall / 2, b * off]);
     }
   } }],
   [/\b(pit|hole|chasm|oubliette|drop|abyss)\b(?! (slope|bottom))/, { high: 0.03, build(k, roll, beside) {
@@ -343,9 +373,10 @@ const stone = (roll) => `hsl(${210 + roll() * 20}, 5%, ${50 + roll() * 16}%)`;
  * One square of it. `low` in what comes back says it is pressed down where somebody
  * stands, for a mini in the brush has to be seen. `beside` are the ways, as [x, y] steps,
  * to the squares next to it with the same on them, and `walls` to those with a wall.
+ * `climb` is for stairs: the `way` up, and which row this is `at` `of` them all.
  * `flat` is the server's word that one walks over it and gets no cover; `shut` that nobody does.
  */
-export function makeLand(THREE, word, roll, { beside = [], walls = [], flat = false, shut = false, brick = null } = {}) {
+export function makeLand(THREE, word, roll, { beside = [], walls = [], flat = false, shut = false, brick = null, climb = { way: [0, -1], at: 0, of: 1, said: false } } = {}) {
   const said = word.toLowerCase();
   const { look, known } = drawingOf(said, { flat, shut });
   const { high, low, build } = look;
@@ -379,6 +410,6 @@ export function makeLand(THREE, word, roll, { beside = [], walls = [], flat = fa
     rock: (wide, color, at) => put(new THREE.DodecahedronGeometry(wide, 0), color, at).rotation.set(roll() * 3, roll() * 3, 0),
     leaf: (wide, color, at) => put(new THREE.IcosahedronGeometry(wide, 1), color, at).rotation.set(roll() * 3, roll() * 3, 0),
     cone: (above, below, tall, color, at) => put(new THREE.CylinderGeometry(above, below, tall, 12), color, at),
-  }, roll, beside, walls, said);
+  }, roll, beside, walls, said, climb);
   return { model, high, low: Boolean(low), known, lying: look === FLAT };
 }

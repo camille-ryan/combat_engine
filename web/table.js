@@ -38,7 +38,7 @@ import { countersFor, paintCounter } from "./counters.js";
 import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, MINI_HEIGHT, paintMini, seedOf } from "./minis.js";
-import { isFloor, makeLand, paintFloors } from "./land.js";
+import { climbOf, isFloor, makeLand, paintFloors } from "./land.js";
 import { makeProp } from "./props.js";
 
 const TILT = 0.66;
@@ -1059,15 +1059,21 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const wooden = new Set((board.doors || []).flatMap((d) => d.squares.map(String)));
     const solid = new Set((board.blocking || []).map(String).filter((k) => !wooden.has(k)));
     grown = [];
-    const [unknown, lies] = [new Set(), new Set()];
+    const [unknown, lies, climbs] = [new Set(), new Set(), []];
     for (const thing of land) {
       const same = new Set(thing.squares.map(String));
+      const way = climbOf(thing.label, thing.squares, solid, thing.up);
+      const along = way ? thing.squares.map(([x, y]) => x * way[0] + y * way[1]) : [0];
+      const foot = Math.min(...along);
+      const of = Math.max(...along) - foot + 1;
+      if (way) climbs.push(`${thing.squares[0]}:${way}`);
       for (const sq of thing.squares) {
         const next = (all) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => all.has(`${sq[0] + a},${sq[1] + b}`));
         const { x, z } = squaresToWorld([sq]);
         const shut = solid.has(String(sq));
         const { model, high, low, known, lying } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)),
-          { beside: next(same), walls: next(solid), flat: thing.flat, shut, brick });
+          { beside: next(same), walls: next(solid), flat: thing.flat, shut, brick,
+            ...(way && { climb: { way, of, said: Boolean(thing.up) && !thing.up.includes(" or "), at: sq[0] * way[0] + sq[1] * way[1] - foot } }) });
         model.position.set(x, 0, z);
         model.traverse((o) => Object.assign(o.userData, { thing, ...(shut && o.isMesh && { wall: String(sq) }) }));
         ground.add(model);
@@ -1077,6 +1083,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       }
     }
     host.dataset.unknown = [...unknown].join(", ");
+    host.dataset.climbs = climbs.join(" ");
     host.dataset.lying = [...lies].join(", ");
     host.dataset.land = land.map((t) => `${t.label}:${t.squares.length}`).join(" ");
     const bricks = (board.blocking || []).filter((sq) => !drawn.has(String(sq)) && !wooden.has(String(sq)));

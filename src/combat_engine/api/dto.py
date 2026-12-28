@@ -60,6 +60,9 @@ class ThingDTO(BaseModel):
     land: bool = False
     #: Land only: walked on, and no cover from it, so nothing need stand there. #2532.
     flat: bool = False
+    #: Land only: the way stairs climb, `north` being the top row. `north or south` is the
+    #: line and no end, and `""` is that nobody said. #2536.
+    up: str = ""
     #: Scenery only: a cage, a railing or a grate, seen and shot through. #2475.
     fence: bool = False
     #: Trap only: it has fired and not reset. A sprung trap is still drawn --
