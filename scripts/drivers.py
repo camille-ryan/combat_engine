@@ -116637,6 +116637,72 @@ def the_player_plays_whom_they_like(out: Result) -> None:
                  f"{ways}")
 
 
+def a_price_is_the_same_whenever_it_is_asked(out: Result) -> None:
+    """A power's worth is measured on a practice board, where it is always round 1. A copy
+    of a hero whose extra dice had paid in round 1 of the fight had paid there too, and was
+    worth less for the whole fight: p10165 3.4 for 11.3. Every class is asked. #2527."""
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.policy import threat as T
+
+    seen: set[str] = set()
+    real = Cast.latch
+
+    def noted(self: Cast, label: str, **kw: Any) -> None:
+        seen.add(label)
+        real(self, label, **kw)
+
+    pays: list[str] = []
+    kinds = [(cls, "", "") for cls in chargen.CLASSES] + [
+        ("ranger", "two-blade", "original"), ("rogue", "", "thief"),
+        ("assassin", "", "executioner"),
+        ("warlock", "", "original"), ("warlock", "", "hexblade"), ("warlock", "", "binder")]
+    for cls, build, leg in kinds:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        me = chargen.spawn(
+            w, chargen.Character(cls, 1, [], build=build, chassis=leg), (4, 6))
+        w.encounter = Encounter(w)
+        w.encounter.start()
+        known = w.need(me, Powers)
+
+        def worth(who: int = me, w: Any = w) -> dict[str, float]:
+            T.clear()
+            # Aimed at its own quarry or its own curse, which it has the edge on.
+            sort = frozenset({T.OPEN, *(
+                T.MARKED + r for r in w.need(who, Powers).all if T.is_mark(r))})
+            return {ref: T.row_damage(w, who, ref, sort=sort) for ref in T.swings(w, who)}
+
+        seen.clear()
+        with patch.object(Cast, "latch", noted):
+            fresh = worth()
+        if not seen:
+            continue
+        pays.append(f"{cls} {build or leg}".strip())
+        bad = {}
+        # Paid this round, and in the first or the second turn of it.
+        for window in (1, (1, 0), (1, 1)):
+            known.latched.update(dict.fromkeys(seen, window))
+            late = worth()
+            bad.update({ref: (fresh[ref], late[ref]) for ref in fresh
+                        if fresh[ref] != late[ref]})
+        known.latched.clear()
+        known.last_round.update(dict.fromkeys(known.all, 1))
+        known.last_turn.update(dict.fromkeys(known.all, (1, 0)))
+        tired = w.need(me, Budget)
+        tired.standard = tired.move = tired.minor = 0
+        tired.immediate_round, tired.opportunity_turn = 1, 1
+        late = worth()
+        bad.update({ref: (fresh[ref], late[ref]) for ref in fresh if fresh[ref] != late[ref]})
+        out.that(not bad, f"**{cls} {build or leg}: worth the same once its extra has paid**",
+                 f"{sorted(seen)} {bad}")
+    out.that({"rogue", "ranger two-blade", "warlock original"} <= set(pays),
+             "the strikers were asked with their extra damage counted: the premise", str(pays))
+
+
 def a_fight_opens_where_it_began(out: Result) -> None:
     """A new fight is given to the page as it was before anybody's turn, once, and keeping
     that board changes nothing in the fight. #2384."""
@@ -222444,6 +222510,10 @@ DRIVERS = {
     "who_plays": (
         the_player_plays_whom_they_like,
         "the player plays nobody, their own hero or the whole party, by choice (#2399)",
+    ),
+    "same_price_later": (
+        a_price_is_the_same_whenever_it_is_asked,
+        "a striker's powers are worth the same after its extra dice have paid (#2527)",
     ),
     "fight_opens": (
         a_fight_opens_where_it_began,
