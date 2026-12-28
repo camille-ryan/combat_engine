@@ -191,9 +191,9 @@ def warm(role: Role) -> float:
     One token, so this measures the load and not the model.
     """
     started = time.monotonic()
-    chat(Role(model=role.model, base_url=role.base_url, max_tokens=1,
-              temperature=0.0), [{"role": "user", "content": "hi"}],
-         tag="warm")
+    # The role's own size with it: asked for another one, the host loads it again. #2379.
+    chat(replace(role, max_tokens=1, temperature=0.0),
+         [{"role": "user", "content": "hi"}], tag="warm")
     return time.monotonic() - started
 
 

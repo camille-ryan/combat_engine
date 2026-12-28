@@ -30,12 +30,8 @@ disagree with it anyway (m2615a3 repeats the base, m2615a4 goes *down* by
 one), which is what settles that they are the card re-totalling rather than a
 rule.
 
-**"All creatures have concealment against the target"** is the opposite
-direction from `c.conceal`, which gives concealment *to* a creature. Nothing
-makes a creature's own attacks treat everybody as concealed, so that clause is
-`dropped=("c.conceal(against=)",)`. m1505a1 six levels down marked the same
-sentence `c.conceal_in()`, which is a *zone*-bounded grant and would not close
-this gap when it lands -- see the report.
+**"All creatures have concealment against the target"** is `sight.sees_badly`:
+concealment laid on everybody else, which only the target's attacks read.
 
 **Forest walk is `Movement.ignores`.** The engine has no movement mode called
 that; what forest walk *does* is cross woodland's rough ground for nothing,
@@ -90,6 +86,7 @@ from combat_engine.content.monsters.level_11.controllers import (
     _ends_its_turn_in,
     _held_and_softened,
 )
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -702,39 +699,13 @@ def m1565a0(c: Cast) -> None:
 
 )
 def m1565a1(c: Cast) -> None:
-    """*"Ongoing 5 damage and all creatures have concealment against the
-    target (save ends both)."*
-
-    **Both halves written, on `m1505a1`'s model** -- a level-5 row in the
-    same family that is unmarked and prints the identical sentence. The
-    marker here said "no verb says that" while the answer was already in
-    the tree.
-
-    The direction is the whole of it: *"all creatures have concealment
-    against the target"* makes the **target's own** swings the hard ones,
-    which is the opposite of `c.conceal` -- that grants concealment *to* a
-    creature and is read off whoever is being attacked. The engine holds no
-    concealment state and needs none: all concealment does is take two off
-    whoever is looking, so an ungated attack penalty on the target says it
-    exactly. `level_12.lurkers_sa._total_concealment_from` states the same
-    model for the -5 version.
-
-    What a penalty is not is concealment, so this adds to real cover where
-    the printed rule would take the larger of the two.
-
-    *"(Save ends both)"* is **one** saving throw, so the penalty hangs on
-    the encounter clock and the burn's hold takes it off when it goes --
-    laid save-ends itself it would give the creature two chances to shake
-    off half of one sentence. #1221.
-    """
+    """"(Save ends both)" is one saving throw, so the concealment hangs on the burn."""
     if not c.strike():
         return
     c.hit()
-    victim = c.target
-    burn = c.condition(until=When.SAVE_ENDS, ongoing=(5, DamageType.UNTYPED))
-    blind = c.penalty("attack", 2, on=victim, until=When.ENCOUNTER)
-    if burn is not None and blind is not None:
-        burn.on_end.append(lambda: c.world.effects.end(blind, "saved"))
+    if c.target is not None:
+        burn = c.condition(until=When.SAVE_ENDS, ongoing=(5, DamageType.UNTYPED))
+        sees_badly(c, c.target, burn, until=When.SAVE_ENDS)
 
 
 @power(
@@ -2538,32 +2509,18 @@ def m4460a1(c: Cast) -> None:
 
 )
 def m4460a2(c: Cast) -> None:
-    """*"Ongoing 10 poison damage, and all creatures have concealment
-    against the target (save ends both)."*
+    """"Recharges when bloodied" is a sentence on top of the die the database files, and
+    the two only ever agree to make the row available sooner.
 
-    "Recharges when bloodied" is a sentence on top of the die the database
-    files, and the two only ever agree to make the row available sooner.
-
-    **The concealment half is written, on `m1505a1`'s model** -- an ungated
-    attack penalty on the target, because the printed sentence makes the
-    *target's* own attacks the hard ones rather than granting anybody
-    concealment. `m1565a1` above has the full reading. The marker said
-    nothing makes a creature's own attacks treat everybody as concealed; a
-    penalty does exactly that. #1221.
-
-    One saving throw for both clauses, so the penalty rides the encounter
-    clock and the burn's hold ends it.
+    One saving throw for both clauses, so the concealment hangs on the burn. #1221.
     """
     me = c.me
     _recharge_on(c, Bloodied, lambda ev: ev.actor == me)
     if not c.strike():
         return
     c.hit()
-    victim = c.target
-    burn = c.ongoing(10, DamageType.POISON)
-    blind = c.penalty("attack", 2, on=victim, until=When.ENCOUNTER)
-    if burn is not None and blind is not None:
-        burn.on_end.append(lambda: c.world.effects.end(blind, "saved"))
+    if c.target is not None:
+        sees_badly(c, c.target, c.ongoing(10, DamageType.POISON), until=When.SAVE_ENDS)
 
 
 _M4460_STRUCK = "it is hit by an attack"

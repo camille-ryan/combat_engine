@@ -1,0 +1,308 @@
+"""Who answers, what they do and what they say: the DM's reply, a line a person. #2354.
+
+The DM used to write one free paragraph about everybody at once. It gave lines to the
+wrong people, had one man come down the stairs three times and let him deny what the
+page says he wants. Now it fills in a form: who (only somebody who is here), what they
+do, what they say. The code puts the sentence together, and reads each line first.
+
+Nothing in here asks a model.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Sequence
+from typing import Any
+
+from .heard import read_line
+
+#: **A verbatim literal**, measured on 30 talks with a 7B.
+SYSTEM = """\
+You play the people the party is talking to. Fill in one line for each person
+under WHO ANSWERS.
+
+"does": what their hands or face do while they speak, in three to eight words.
+The first word is a verb that ends in "s". It fits this person, this place and
+what was just said, and it is new each time. Nobody arrives, leaves or goes
+anywhere. Leave it empty if there is nothing to show.
+
+"says": the words out of their mouth, in their own voice, as "I". One or two
+short sentences that answer what the party has just said or done, and nothing
+more. No quotation marks and nobody else's words.
+
+They know what is under THE SCENE and what is under their own name, and never
+say that they do not. Nothing they say goes against it. They make up no names,
+places or numbers.
+
+They do not speak or act for anybody in the party."""
+
+
+#: A verbatim literal too. Where nobody in the place answers: a challenge, an empty
+#: room. #2364.
+PLACE = """\
+You tell a player what comes of what their hero has just done. Write two short
+sentences in "happens".
+
+The first sentence shows the deed under WHAT WAS TRIED while it is done, and
+whether it works or fails, as told there. Say it to the player, as "you", and in
+other words than theirs. The second sentence is what is different around them
+now because of it.
+
+The party is at the place under WHERE THEY ARE, or where the deed has taken
+them from there. Everything you write about is there already: nobody finds a
+thing, a door or a way that you have not been told of. Do not name anybody in
+the party, and do not write what they say, think or feel. Do not say that they
+are through, or that it is over. Make up no names and no new places."""
+
+HAPPENS = {
+    "type": "object", "properties": {"happens": {"type": "string"}},
+    "required": ["happens"], "additionalProperties": False,
+}
+
+#: Parts of a place, one line for each kind. A reply may only have a kind that the
+#: scene, its ways through or the talk so far has.
+_PARTS = tuple(frozenset(line.split()) for line in """
+room chamber hall hallway parlour bedroom
+corridor passage passageway hallway tunnel
+stair stairs staircase stairway stairwell steps
+door doors doorway doorways gate gates
+ceiling rafters beams
+cellar basement
+cave cavern caverns caves grotto
+crypt tomb catacomb catacombs
+forest woods wood trees tree undergrowth
+river stream creek brook
+road street streets alley alleys lane path trail
+field fields meadow farmland farm
+hill hills slope ridge cliff valley mountain mountains
+market square plaza
+fireplace hearth
+ship deck dock harbour
+bridge
+window windows
+tower battlements
+rain storm
+snow
+""".strip().splitlines())
+
+
+#: Said of other things too: "steps forward", "a path to peace", "carved of wood".
+_OFTEN = frozenset(("steps", "path", "wood", "tower", "deck"))
+
+
+def elsewhere(text: str, place: str) -> str:
+    """The first part of a place in `text` that `place` has not got, or `""`."""
+    have, seen = set(_words(place)), _words(text)
+    return next((w for w in seen if w not in _OFTEN and (kinds := [p for p in _PARTS if w in p])
+                 and not any(p & have for p in kinds)), "")
+
+
+def new_only(text: str, before: Iterable[str]) -> str:
+    """`text` without the sentences that say again what `before` has said."""
+    return " ".join(x for x in re.findall(r"[^.!?]+[.!?]*", text)
+                    if not any(_runs(b, x, 7) for b in before)).replace("  ", " ").strip()
+
+
+def amiss(happens: str, *, place: str, party: Iterable[str], kinds: Iterable[str],
+          notes: str, typed: Iterable[str]) -> str:
+    """What is wrong with a reply about the place, or `""`."""
+    if not happens.strip():
+        return "it said nothing new"
+    if other := elsewhere(happens, place):
+        return f"there is no {other} where they are"
+    for name in party:
+        if re.search(rf"\b{re.escape(name.split()[0])}\b", happens):
+            return f"it wrote about {name}, who is in the party"
+    for what in kinds:
+        if re.search(rf"\bthe {re.escape(what.split()[-1])}\b", happens, re.I):
+            return f"it wrote about the {what.split()[-1]}, who is in the party"
+    if re.search(r'["\u201c]', happens):
+        return "somebody spoke in it"
+    if _runs(notes, happens, 5):
+        return "it read out its instructions"
+    # A deed is shown in some of the same words. Those and nothing else is an echo.
+    if any(_runs(x, happens, 5) for x in typed) and len(
+            _roots(happens) - _roots(" ".join(typed))) < 4:
+        return "it said the player's own words back"
+    return ""
+
+
+def sound(happens: str, **known: Any) -> str:
+    """The sentences of a refused reply that have nothing wrong with them. #2377."""
+    return " ".join(x.strip() for x in re.findall(r"[^.!?]+[.!?]+", happens)
+                    if len(_words(x)) > 3 and not amiss(x, **known))
+
+
+def schema(names: Sequence[str]) -> dict[str, Any]:
+    """The form. Only somebody who is answering can be named in it."""
+    return {
+        "type": "object",
+        "properties": {"lines": {
+            "type": "array", "minItems": 1, "maxItems": len(names),
+            "items": {
+                "type": "object",
+                "properties": {
+                    "who": {"type": "string", "enum": list(names)},
+                    "does": {"type": "string"},
+                    "says": {"type": "string"},
+                },
+                "required": ["who", "does", "says"],
+                "additionalProperties": False,
+            }}},
+        "required": ["lines"], "additionalProperties": False,
+    }
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z']+", text.lower().replace("\u2019", "'"))
+
+
+#: Small words, and the ones a talk is full of whoever is talking.
+_SMALL = frozenset(re.findall(r"\w+", """
+    the a an of to in on at by for and or but with from that this these those there here it
+    its is are was were be been has have had do does did not no nor so as if than then he
+    she they them his her their him i me my we us our you your who what which where when why
+    how any all some one two such speak spoken about know knew known heard hear never
+    nothing anything something thing things tell told say said"""))
+
+
+def _roots(text: str) -> set[str]:
+    return {w.removesuffix("'s").rstrip("s") for w in _words(text)
+            if w not in _SMALL and len(w) > 2}
+
+
+_DENIES = re.compile(
+    r"\b(?:(?:have|has|'ve|had) (?:never|not) (?:heard|seen|known)(?: of| about)?|"
+    r"never (?:heard|knew)(?: of| about)?|"
+    r"(?:know|knew|heard) (?:nothing|little|naught)(?: of| about)?|"
+    r"(?:do not|don't|did not|didn't) know(?: of| about| anything about)|"
+    r"(?:am|'m) not (?:aware|familiar)(?: of| with)?|"
+    r"(?:have|'ve) no (?:idea|knowledge)(?: of| about| what)|"
+    r"what (?:is|are)(?= (?:this|that|these|those)\b))\b([^.!?;]*)", re.I)
+#: Coming into a place or going out of it, about the one who does it.
+_MOVES = re.compile(
+    r"\b(?:arrives?|enters?|appears?|emerges?|descends?|departs?|leaves(?! (?:a|the|his|her|"
+    r"their|it) )|(?:comes?|steps?|walks?|strides?|hurries|runs?|climbs?|goes|heads?|rushes|"
+    r"moves?|leads? (?:them|you|the party|everyone))\s+(?:\w+ly\s+)?"
+    r"(?:in|into|inside|out|outside|down|up|off|away|through|towards? the (?:door|stairs|"
+    r"tower|gate|road))\b)", re.I)
+#: "Name nods", "Name is", said of somebody other than the one whose line it is.
+_VERB = r"\s+(?:\w+ly\s+)?(?!as\b|his\b|this\b|is\b\s*$)[a-z]+s\b"
+
+
+def _calls(text: str, name: str) -> list[str]:
+    """What stands behind a name as what that person is: "Asmiel, the elf avenger"."""
+    return re.findall(rf"\b{re.escape(name)},?\s+(?:the|an?|our)\s+([^,.!?;\"]+)", text)
+
+
+def wrong(who: str, does: str, says: str, *, knows: str, here: Iterable[str],
+          party: dict[str, str], sorts: Iterable[str], voice: str = "",
+          before: Iterable[str] = (), typed: Iterable[str] = ()) -> str:
+    """What is wrong with one person's line, for the writer to read, or `""`.
+
+    `knows` is the scene and all this person may say. `party` is every hero's name and
+    what they are, `sorts` every class and ancestry there is, `before` what has been
+    said in this scene and `typed` what the player wrote.
+    """
+    line = f"{does}. {says}"
+    if not says.strip() and not does.strip():
+        return "it was empty"
+    known = _roots(knows)
+    for said in _DENIES.findall(says):
+        if _roots(said) & known or re.match(
+                r"\s*(?:it|this|that|them|such|you mean)\b", said, re.I):
+            return f"{who} knows about that, and said that they do not"
+    if _MOVES.search(does):
+        return f"{who} is already here and stays here"
+    others = [n for n in (*here, *party) if n != who]
+    first = [re.escape(n.split()[0]) for n in others if n]
+    if first and re.search(rf"\b(?:{'|'.join(first)}){_VERB}", does):
+        return "it said what somebody else does"
+    if re.match(rf"\s*(?:{re.escape(who.split()[0])}|he|she){_VERB}", says):
+        return f"{who} spoke of themselves as somebody else"
+    kinds = {s.lower() for s in sorts if s}
+    for name, what in party.items():
+        for called in _calls(line, name.split()[0]):
+            if any(w in kinds and w not in _words(what) for w in _words(called)):
+                return f"{name} is {what}"
+    met = {w for what in party.values() for w in _words(what)} | set(_words(knows))
+    if stray := [w for w in _words(line) if w in kinds and w not in met]:
+        return f"there is no {stray[0]} here"
+    if voice and _runs(voice, says, 4):
+        return "it read out how they speak"
+    if any(_runs(x, says, 6) for x in before):
+        return "they have said that already"
+    if any(_runs(x, line, 5) for x in typed):
+        return "it said the player's own words back"
+    return ""
+
+
+def _runs(one: str, two: str, n: int) -> bool:
+    """`n` words running of the one in the other."""
+    a, b = _words(one), f" {' '.join(_words(two))} "
+    return any(f" {' '.join(a[i:i + n])} " in b for i in range(len(a) - n + 1))
+
+
+#: What can stand by itself after a name. "Name stirs." cannot.
+_ALONE = frozenset(("nods", "shrugs", "smiles", "frowns", "sighs", "bows", "laughs", "winks"))
+
+
+_WHERE = "away|back|around|down|up|forward|again|closer|aside|over|him|her|them|once|twice"
+
+
+def clean(who: str, does: str, says: str) -> tuple[str, str]:
+    """The two halves without quote marks, the speaker's own name or a full stop."""
+    says = " ".join(re.sub(r'["\u201c\u201d*]', " ", says).split())
+    says = re.sub(rf"^(?:{re.escape(who)}|{re.escape(who.split()[0])})"
+                  r"(?:\s+says)?\s*[:,]\s*", "", says)
+    does = " ".join(re.sub(r'["\u201c\u201d*]', " ", does).split()).strip(" .")
+    does = re.sub(rf"^(?:{re.escape(who)}|{re.escape(who.split()[0])}|he|she|they|I)\s+",
+                  "", does, flags=re.I)
+    if says and says[-1] not in ".!?":
+        says += "."
+    # A verb in the form it has beside a name, or it is not used at all.
+    if does and not re.match(
+            r"(?:\w+ly )?(?!his\b|this\b|as\b)[a-z]+s\b", does[:1].lower() + does[1:]):
+        does = ""
+    words = does.lower().split()
+    if len(words) == 1 and words[0] not in _ALONE:
+        does = ""
+    if len(words) == 2 and not re.search(rf"ly$|^(?:{_WHERE})$", words[1]):
+        does = ""       # "strokes beard"
+    return does[:1].lower() + does[1:], says
+
+
+def aloud(speech: str) -> str:
+    """A companion's words without what they do meanwhile: "I nod. We should go."."""
+    said = read_line(re.sub(r"(?<!\w)'([^']{12,})'", r"\1", speech)).speech
+    said = re.sub(r"\s*['\u2019]\s*\.?$", "", said)
+    # "With a careful gaze." is how it was said and no part of it.
+    return re.sub(r"(?:^|(?<=[.!?] ))With (?:a|an|my) [^,.!?]*\.\s*", "", said).strip()
+
+
+def shown(who: str, does: str, says: str) -> str:
+    """One person's line as the player reads it."""
+    if says and does:
+        return f'{who} {does}. "{says}"'
+    return f'{who} says, "{says}"' if says else f"{who} {does}."
+
+
+def told_it(note: str, says: str) -> bool:
+    """Does what they said have the news in it? Half of the words that matter."""
+    want = {w[:5] for w in _roots(note)}
+    return len(want & {w[:5] for w in _roots(says)}) >= 0.5 * len(want)
+
+
+def did(does: str, before: str) -> bool:
+    """Have they done this already? Told apart by the words that matter."""
+    now = _roots(does)
+    return any(len(now & _roots(x)) >= max(2, 0.6 * len(now))
+               for x in re.findall(r"[^.!?\n]+", before))
+
+
+def named_in(text: str, names: Sequence[str]) -> str:
+    """The one person a player's line is about or put to, or `""`."""
+    hit = [n for n in names if any(
+        re.search(rf"\b{re.escape(part)}\b", text, re.I)
+        for part in (n, *n.split()) if len(part) > 2 and part[:1].isupper())]
+    return hit[0] if len(hit) == 1 else ""

@@ -19,7 +19,7 @@ of 11 pages; asked to check its own text it caught 1 planted secret in 4. So:
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -144,3 +144,52 @@ def reader(role: llm.Role) -> Callable[[str], str | None]:
         return in_plain_view(told.get("plain", []), page)
 
     return read
+
+
+_TELLS = (r"(?:\w+ly )?(?:says?|tells?|explains?|adds?|warns?|asks?|believes?|thinks?|offers?|"
+          r"knows?|wants?|admits?|promises?)\b")
+
+
+#: A sentence that points back at the one before.
+_LEANS = re.compile(r"(?:But|And|So|Yet|This|That|It)\b|(?:\w+ ){1,3}(?:it|this|that one)\b")
+
+
+def told_later(sets: str, names: Sequence[str]) -> tuple[str, dict[str, tuple[str, ...]]]:
+    """What the players see on arriving, and what somebody there tells them later. #2353.
+
+    An import writes both into one text: the light in a tower, and then what its owner
+    has to say, before anybody has come to the door. From the first sentence where one
+    of `names` tells something, the rest of that paragraph is theirs to tell. Quoted
+    words stay where they are: that is the page's own way to let somebody speak.
+    """
+    seen: list[str] = []
+    told: dict[str, tuple[str, ...]] = {}
+    for paragraph in sets.split("\n\n"):
+        lines = re.findall(r"[^.!?]+[.!?]*(?:[\"\u201d]|\s|$)", paragraph) or [paragraph]
+        cut, who = len(lines), ""
+        for n, line in enumerate(lines):
+            who = next((x for x in names if re.match(
+                rf"\s*(?:{re.escape(x)}|{re.escape(x.split()[0])}) {_TELLS}", line)), "")
+            if who and not re.search(r"[\"\u201c\u201d]", paragraph):
+                cut = n
+                break
+        if cut < len(lines):
+            for x in (" ".join(x.split()) for x in lines[cut:] if x.strip()):
+                before = told.get(who, ())
+                # "He let it fall himself" is nothing without the line ahead of it.
+                told[who] = ((*before[:-1], f"{before[-1]} {x}") if before
+                             and _LEANS.match(x) else (*before, x))
+        if left := "".join(lines[:cut]).strip():
+            seen.append(left)
+    # Nothing left to see is worse than hearing it early.
+    return ("\n\n".join(seen), told) if seen else (sets, {})
+
+
+def as_note(line: str, who: str) -> str:
+    """One of those lines as something they know: "Oda says that it is shut" -> "It is shut"."""
+    said = re.sub(rf"^(?:{re.escape(who)}|{re.escape(who.split()[0])}) (?:\w+ly )?"
+                  r"(?:says?|explains?|adds?|tells? (?:you|the party|them))(?: that)? ",
+                  "", line)
+    said = re.sub(r",? (?:he|she) (?:says|adds|explains)\b,?", "", said)
+    said = re.sub(r"^(?:But|And|Also,?) ", "", said)
+    return said[:1].upper() + said[1:]

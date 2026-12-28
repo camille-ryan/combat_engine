@@ -719,14 +719,10 @@ def p16150b(c: Cast) -> None:
     keywords=[Keyword.FIRE, Keyword.ELEMENTAL, Keyword.FULL_DISCIPLINE, Keyword.PSIONIC],
 )
 def p16152b(c: Cast) -> None:
-    """Partial concealment is written as the +2 it is worth to the monk's
-    defences, for the length of the movement it is printed on."""
-    holds = [
-        c.bonus(defence, 2, on=c.me, until=When.EOT, kind="concealment")
-        for defence in (AC, FORT, REF, WILL)
-    ]
+    """Partial concealment, for the length of the movement it is printed on."""
+    veil = c.conceal(until=When.EOT)
     c.move(c.speed_of() + 2)
-    _drop(c, holds)
+    _drop(c, [veil])
 
 
 @power(

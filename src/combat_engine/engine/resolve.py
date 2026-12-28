@@ -46,6 +46,7 @@ from .events import (
 )
 from .grid import Square
 from .query import (
+    CONCEALED_FROM_AREA,
     alive,
     attack_penalty,
     can_act,
@@ -234,6 +235,10 @@ def forecast_ctx(world: World, attacker: int, target: int, row: Any, vs: Defense
     }
 
 
+#: `dsl.AREA_OR_CLOSE`, which this file cannot import at its top.
+_BY_AREA = frozenset({"close_burst", "close_blast", "area_burst", "wall"})
+
+
 def situational_attack(
     world: World,
     attacker: int,
@@ -279,7 +284,10 @@ def situational_attack(
         # argument to one `c.strike`.
         from_cover = int(cover_between(
             world, attacker, target,
-            ranged=_is_ranged(power, branch, world, attacker), ctx=ctx))
+            ranged=_is_ranged(power, branch, world, attacker), ctx=ctx,
+            melee=ctx.get("reach") == "melee",
+            centre=(ctx.get("origin") or frozenset())
+            if ctx.get("reach") == "area_burst" else frozenset()))
         # **Standing somewhere badly lit** is a fact about the square and
         # about who is looking, so it cannot be a modifier the target
         # carries the way `concealment_of` is. Reads `Grid.light`, which is
@@ -287,10 +295,17 @@ def situational_attack(
         # until then. `query.light_concealment` cancels it for darkvision,
         # low-light vision, blindsight and tremorsense. It is concealment,
         # so the concealment waiver answers for it.
-        from_concealment = max(
-            int(concealment_of(world, target, ctx)),
-            int(light_concealment(world, attacker, target)),
-        )
+        #
+        # Only a melee or a ranged attack pays for it. An area or a close one pays when
+        # the card that conceals says so. #2321.
+        if ctx.get("reach") in _BY_AREA:
+            from_concealment = int(concealment_of(
+                world, target, ctx, what=CONCEALED_FROM_AREA))
+        else:
+            from_concealment = max(
+                int(concealment_of(world, target, ctx)),
+                int(light_concealment(world, attacker, target)),
+            )
         if from_cover <= cover_waived(world, attacker, target, ctx):
             from_cover = 0
         if from_concealment <= concealment_waived(

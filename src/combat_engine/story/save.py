@@ -324,6 +324,9 @@ class Campaign:
     #: docstring claimed otherwise. Whether a character knows a thing is not
     #: re-decided by walking back into the room.
     recalled: list[str] = field(default_factory=list)
+    #: Who has told the party their name. `"*"` is everybody, for a story from before
+    #: this was kept. #2353.
+    met: list[str] = field(default_factory=list)
     #: One line per scene played, for a recap. Not a transcript: a fight's
     #: blow-by-blow goes to `logs/` and is re-runnable from its seed.
     log: list[str] = field(default_factory=list)
@@ -645,6 +648,7 @@ def to_dict(campaign: Campaign) -> dict:
         "flags": dict(campaign.flags),
         "log": list(campaign.log),
         "recalled": list(campaign.recalled),
+        "met": list(campaign.met),
         "party": [asdict(s) for s in campaign.party.sheets],
         "personas": [asdict(p) for p in campaign.personas],
         "control": list(campaign.control),
@@ -760,6 +764,7 @@ def from_dict(raw: dict) -> Campaign:
         flags={str(k): int(v) for k, v in (raw.get("flags") or {}).items()},
         log=[str(line) for line in raw.get("log", ())],
         recalled=[str(k) for k in raw.get("recalled", ())],
+        met=[str(k) for k in raw.get("met", ["*"] if raw.get("visited") else ())],
         party=_fitted(Party(sheets=[_sheet(s) for s in raw.get("party", ())]),
                       int(raw.get("seed", 0))),
         told=(graph_mod.from_dict(raw["told"]) if raw.get("told")

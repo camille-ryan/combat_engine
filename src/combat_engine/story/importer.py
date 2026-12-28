@@ -1008,9 +1008,12 @@ there before you leave a thing the page says in `brief`.
 **Every scene** -- two descriptions, and getting them the wrong way round is
 the most expensive mistake available in this file.
 
-* `sets` is **what a character standing there can see, hear and be told.**
-  This is the one that gets printed and the one the party's own companions
-  are given.
+* `sets` is **what a character sees and hears on arriving there, and how the
+  party comes to be there.** This is the one that gets printed and the one the
+  party's own companions are given. What somebody there tells them is not in it:
+  that goes in the person's `knows`, one line for each thing, and comes out in
+  the talk. If the page has a road, a door or a fight before the talk, that is
+  its own scene and comes first.
 
   **Look in `read-aloud.json` before writing a word of it.** An adventure
   sets its player-facing boxed text in italics, and the import pulls every
@@ -1120,18 +1123,19 @@ refused rather than quietly preferring one, which is how a recurring
 character used to drift between appearances.
 
 What stays on the scene is what depends on where you meet them: `knows`,
-`hides` and `unseen`. Somebody who appears in one scene only needs no cast
-entry.
+`hides`, `unseen` and `comes`. Somebody who appears in one scene only needs no
+cast entry. `comes` is for somebody who is not there at first and joins the talk:
+how they come in, as what follows their name -- *"comes down the stairs to join
+them"*. Leave it out for everybody who is there from the start.
 
 **`details`, for a roleplay scene: the sensory notes a scene can spend.**
 A list of short lines -- a sound, a smell, something moving at the edge of
-the room. The scene's own text is read to the DM **once**, on the opening
-beat; after that it draws one of these per beat and each is used at most
-once.
+the room. The scene's own text says where they are and goes to the DM every
+time; after the opening it draws one of these per beat, each used at most once.
 
 So put a one-time thing in `details` rather than in `sets`: an offer
-written into the scene text was being re-made every beat, because the text
-was in every prompt. This is the book's own shape -- *"you don't need to
+written into the scene text can be made again and again, because the text
+is in every prompt. This is the book's own shape -- *"you don't need to
 pile atmospheric details into your very first description [...] break them
 out to add some flair to your narratives as the adventure progresses."*
 

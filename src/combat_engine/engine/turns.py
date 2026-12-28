@@ -224,6 +224,8 @@ class Encounter:
         self.index = 0
         self.started = False
         self.finished = False
+        #: How many actions are under way, one inside another. `actions.perform`.
+        self.acting = 0
         #: Whether round 1 is a surprise round. See `start`.
         self._surprise = False
         world.bus.on(TurnEnd, self._death_saves)
