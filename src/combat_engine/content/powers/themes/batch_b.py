@@ -2206,13 +2206,12 @@ def p16092(c: Cast) -> None:
     which is adjacent to its own square, and the list is taken before the
     damage so a creature dropping out of it mid-sweep is still caught.
     """
-    area = c.area()
-    zone = c.zone(area, label=f"{c.ref} trap", until=When.ENCOUNTER)
+    zone = c.zone(c.area(), label=f"{c.ref} trap", until=When.ENCOUNTER)
 
     def sprung(ev: ZoneEntered) -> None:
         if ev.zone != zone or ev.actor not in c.enemies():
             return
-        caught = set(c.in_squares(spread(frozenset(area), 1)))
+        caught = set(c.in_squares(spread(c.zone_area(zone), 1)))
         c.dispel(zone)
         for who in sorted(caught):
             c.flat(5, on=who)

@@ -186,11 +186,10 @@ def p11122(c: Cast) -> None:
     """Neither `c.resist` nor `c.bonus` takes a sustain cost, so the hold owns
     the sustain and re-lays them. `c.save` picks an effect by label fragment and
     labels are refs, so the extra save is against whatever is standing."""
-    area = spread({c.here}, 3)
-    c.zone(area, until=When.SUSTAIN, sustain=MINOR)
+    zone = c.zone(spread({c.here}, 3), until=When.SUSTAIN, sustain=MINOR)
 
     def shelter() -> None:
-        for who in c.in_squares(area, side="ally"):
+        for who in c.in_squares(c.zone_area(zone), side="ally"):
             c.resist(10, DamageType.PSYCHIC, on=who, until=When.EONT)
             c.bonus(WILL, 4, on=who, until=When.EONT, kind="power")
             for d in (AC, FORT, REF):
@@ -201,7 +200,7 @@ def p11122(c: Cast) -> None:
     c.on_sustain(hold, shelter)
 
     def tick(ev: TurnStart) -> None:
-        if ev.actor != c.me and ev.actor in c.in_squares(area, side="ally"):
+        if ev.actor != c.me and ev.actor in c.in_squares(c.zone_area(zone), side="ally"):
             c.save(on=ev.actor)
 
     c.watch(TurnStart, tick, until=When.ENCOUNTER)

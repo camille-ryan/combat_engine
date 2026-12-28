@@ -5322,6 +5322,59 @@ def a_defence_bonus_another_row_laid_can_be_raised(out: Result) -> None:
              f"the ally contributed {ally}")
 
 
+def a_staff_adds_squares_to_a_zone(out: Result) -> None:
+    """`i526x1`: *"Add squares equal to the enhancement bonus of this staff to the area of a
+    zone or a wall cast with this staff."* +2 made a burst 1 a burst 3: 49 squares. #2524."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Weapon
+    from combat_engine.engine.dsl import REGISTRY, area_of, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Team
+
+    def laid(ref: str, *, item: str = "", plus: int = 0) -> tuple[frozenset[Any], int]:
+        world, me, _ = _board(ref, 1)
+        for eid in world.zones.all():
+            world.zones.end(eid[0], "drivers")
+        world.need(me, Gear).weapons[:] = [
+            Weapon(ref="w3611", group="implement", item=item, enhancement=plus)]
+        if item:
+            REGISTRY["i526x1"].body(Cast(world=world, me=me, ref="i526x1", target=me))
+        was = {i for i, _ in world.zones.all()}
+        use(world, me, ref, spend=False)
+        made = [z.squares for i, z in world.zones.all() if i not in was]
+        return (frozenset(made[0]) if made else frozenset()), len(area_of(world, me, REGISTRY[ref]))
+
+    for ref in ("p259", "p3216"):
+        bare, aim = laid(ref)
+        out.that(len(bare) >= 9, f"{ref} lays a zone -- the premise", str(len(bare)))
+        for plus in (1, 2):
+            got, wide = laid(ref, item="i526", plus=plus)
+            out.that(len(got) == len(bare) + plus,
+                     f"**{ref}, staff +{plus}: {plus} more square(s), not a bigger burst**",
+                     f"{len(bare)} -> {len(got)}")
+            out.that(wide == aim, f"{ref}, staff +{plus}: the attack is no wider",
+                     f"{aim} -> {wide}")
+        other, _ = laid(ref, item="i999", plus=2)
+        out.that(len(other) == len(bare), f"THE CONTROL: {ref} through another implement",
+                 f"{len(bare)} -> {len(other)}")
+
+    # Who picks, and that every square touches the zone; and a row asks the zone it laid.
+    world, me, _ = _board("p1164", 1)
+    c = Cast(world=world, me=me, ref="p1164", target=me)
+    c.bonus("zone_squares", 2, on=me, until=When.ENCOUNTER)
+    foe = dummy.spawn(world, 1, (17, 3), team=Team.ENEMY)
+    turns.arm_traits(world, foe)
+    zone = c.zone({(15, 3), (16, 3)}, until=When.EONT)
+    got = c.zone_area(zone)
+    out.that(len(got) == 4 and (17, 3) in got, "the engine's own pick takes in an enemy", str(got))
+    out.that(all(any(max(abs(a[0] - b[0]), abs(a[1] - b[1])) == 1 for b in got if b != a)
+                 for a in got), "each square touches the zone", str(got))
+    world.zones.end(zone, "drivers")
+    out.that(not c.zone_area(zone), "a zone that is gone covers nothing")
+
+
 def a_wall_can_be_lengthened_where_a_burst_is_widened(out: Result) -> None:
     """`i526x1`: *"the area of a zone **or a wall** cast with this staff"*.
 
@@ -75025,7 +75078,7 @@ def a_clause_said_impossible_is_there(out: Result) -> None:
     out.that(light_level(world, (7, 7)) is Light.DIM and nearer == 2 and off == 1 and near == 1,
              "**p16239 costs extra only towards you, and hides who is in it**",
              f"{near} {off} {nearer}")
-    # This hero's staff makes the zone bigger, so it is a long way out.
+    # This hero's staff adds squares to the zone, so it is a long way out.
     walk(world, foe, [(8, 8), (9, 9), (10, 10)], kind="walk")
     out.that(world.crossing(foe, "walk")((10, 10), (9, 9)) == 1, "and nothing once out of it")
 
@@ -223873,6 +223926,10 @@ DRIVERS = {
     "one_guard_one_blow": (
         a_guard_is_against_one_attack,
         "a bonus against the attack is met by that attack and no other (#2514)",
+    ),
+    "staff_zone_squares": (
+        a_staff_adds_squares_to_a_zone,
+        "a staff adds squares to a zone, and does not widen the burst (#2524)",
     ),
     "extra_on_the_blow": (
         extra_damage_is_on_the_blow,

@@ -188,8 +188,7 @@ def p11403(c: Cast) -> None:
         c.push(1)
     if not c.first:
         return
-    area = c.area()
-    zid = c.zone(area, until=When.EONT, sustain=MINOR)
+    zid = c.zone(c.area(), until=When.EONT, sustain=MINOR)
     def shielded(ctx: dict[str, Any], who: int, z: int = zid) -> bool:
         """A close or area attack, landing on somebody still in the zone."""
         if who not in c.world.zones.occupants(z):
@@ -200,7 +199,7 @@ def p11403(c: Cast) -> None:
         # `lint.py` caught it -- seventeen files already import this.
         return dealt is not None and dealt.reach.kind in AREA_OR_CLOSE
 
-    for who in [c.me, *c.in_squares(area, side="ally")]:
+    for who in [c.me, *c.in_squares(c.zone_area(zid), side="ally")]:
         c.bonus(AC, 2, on=who, until=When.EONT, kind="power")
         c.resist(
             5, None, on=who, until=When.EONT,

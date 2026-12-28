@@ -462,7 +462,7 @@ def p5850(c: Cast) -> None:
         if who in c.enemies():
             c.grants_advantage(on=who, to="team", until=When.EONT)
 
-    for foe in c.in_squares(area, side="enemy"):
+    for foe in c.in_squares(c.zone_area(light), side="enemy"):
         expose(foe)
 
     def walked_in(ev: ZoneEntered) -> None:

@@ -444,8 +444,7 @@ def p9997(c: Cast) -> None:
     this moment would freeze the answer.
     """
     me = c.me
-    area = c.area()
-    zone = c.zone(area, label=c.ref, until=When.ENCOUNTER)
+    zone = c.zone(c.area(), label=c.ref, until=When.ENCOUNTER)
 
     def offer(ev: AttackDeclared) -> None:
         if ev.attacker != me:
@@ -454,7 +453,7 @@ def p9997(c: Cast) -> None:
             c.grants_advantage(on=ev.target, to=me, until=When.EOT)
 
     def wandered(ev: MoveEnd) -> None:
-        if ev.actor == me and not (squares_of(c.world, me) & area):
+        if ev.actor == me and not (squares_of(c.world, me) & c.zone_area(zone)):
             c.world.zones.end(zone, "left the zone")
 
     c.watch(

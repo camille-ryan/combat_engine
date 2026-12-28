@@ -771,8 +771,7 @@ def p14136(c: Cast) -> None:
     separate reading of one sentence and is left as it stands rather than
     changed from under a row nobody asked about.
     """
-    area = c.area()
-    ring = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    ring = c.zone(c.area(), label=c.ref, until=When.SUSTAIN, sustain=MINOR)
     for d in DEFENCES:
         c.grants_in(ring, d, 2, side="team", kind="untyped")
     c.grants_in(ring, "surge_value", 5, side="ally", kind="untyped")
@@ -782,7 +781,7 @@ def p14136(c: Cast) -> None:
             return
         if not c.is_kind("undead", on=ev.actor):
             return
-        if query.squares(c.world, ev.actor) & area:
+        if query.squares(c.world, ev.actor) & c.zone_area(ring):
             c.flat(5, dtype=DamageType.RADIANT, on=ev.actor)
 
     c.watch(TurnEnd, sear, until=When.ENCOUNTER, label=f"{c.ref} light")
