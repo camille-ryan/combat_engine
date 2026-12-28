@@ -171197,7 +171197,7 @@ def a_shape_lands_on_its_target(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Position, Powers
     from combat_engine.engine.resolve import AttackResult
-    from combat_engine.engine.types import Size, Team
+    from combat_engine.engine.types import ActionType, Size, Team
 
     def hit(self: Any, **_kw: Any) -> AttackResult:
         self.result = AttackResult(hit=True, target=self.target)
@@ -171290,7 +171290,8 @@ def a_shape_lands_on_its_target(out: Result) -> None:
         Cast(world=world, me=me, ref=ref, target=on, targets=[on]).flat(1)
         out.that(not any(e.label == ref for e in world.effects.of(on))
                  and world.need(on, Position).size is not Size.TINY
-                 and not world.need(on, Powers).forbidden,
+                 and not world.need(on, Powers).forbidden
+                 and not world.need(on, Powers).only_actions,
                  f"**any damage ends {ref}, and its size and its bars with it**")
 
     for how in ("dropped", "lapsed", "sustained"):
@@ -171314,6 +171315,17 @@ def a_shape_lands_on_its_target(out: Result) -> None:
                 if how == "lapsed":     # one is kept by itself while a minor action is left
                     mine = world.need(me, Budget)
                     mine.standard = mine.move = mine.minor = 0
+        if cls:
+            # "The only actions it can take are to move its speed or shift". #2372.
+            while world.turn != on:
+                enc.end_turn()
+                enc.advance()
+            world.need(on, Budget).minor = 1
+            paid = {a.kind for a in legal(world, enc, on)
+                    if a.available and a.cost not in (ActionType.FREE, ActionType.NONE)}
+            out.that(paid == {"move", "shift"},
+                     f"**in the shape of {ref} it may move or shift, and nothing else**",
+                     str(sorted(paid)))
         left = {e.label for e in world.effects.of(on) if e.source == me}
         out.that(bool(left) is (how == "sustained"),
                  f"**{how}, p12875 {'is still there' if how == 'sustained' else 'is all gone'}**",
