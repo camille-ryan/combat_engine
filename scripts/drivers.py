@@ -172526,6 +172526,59 @@ def a_variant_has_its_own_traits_in_place_of_its_parents(out: Result) -> None:
              "its parent acts on the roll")
 
 
+def a_magic_arm_goes_on_the_arm_its_page_names(out: Result) -> None:
+    """A magic orb is an orb, "any weapon" is a weapon, and an instrument is an
+    implement for the one class its page names. #2218.
+
+    An item whose base line is empty went on anything, so a rogue's dagger was a
+    magic `i2002`, and `"any"` weapon went on a holy symbol.
+    """
+    from combat_engine import chargen
+    from combat_engine.db import game
+    from combat_engine.story import Party
+
+    rows = {r["ref"]: r for r in game().execute(
+        "SELECT * FROM item WHERE enh_to = 'attack_damage'")}
+
+    def fits(ref: str, arm: Any, cls: str) -> bool:
+        return chargen.goes_on(rows[ref], arm, "", cls)
+
+    tools, dagger = chargen.IMPLEMENTS, chargen.DAGGER
+    took = {k for k, arm in tools.items() if fits("i2002", arm, "wizard")}
+    out.that({"w:orb", "w:rod", "w:staff", "w:wand"} <= took
+             and not took & {"w:holy-symbol", "w:totem", "w:tome", "w:ki-focus"}
+             and not fits("i2002", dagger, "rogue"),
+             "i2002 is an orb, a rod, a staff or a wand, and never a dagger", f"{sorted(took)}")
+    anything = [r for r, row in rows.items() if row["base"] == '["any"]']
+    out.that(len(anything) > 30 and all(fits(r, dagger, "rogue") for r in anything)
+             and not any(fits(r, arm, "cleric") for r in anything for arm in tools.values()),
+             f"each of {len(anything)} cards for any weapon goes on a dagger and on no implement")
+    horns = [r for r, row in rows.items() if row["slot"] == "wondrous"]
+    owner = {r: [c for c in ("bard", "wizard", "cleric", "fighter")
+                 if fits(r, tools["w:wand"], c)] for r in horns}
+    out.that(len(horns) == 7 and owner.pop("i2843") == ["wizard"]
+             and all(who == ["bard"] for who in owner.values()),
+             "an instrument is a bard's implement, and the one fan a wizard's", f"{owner}")
+    out.that(not any(fits(r, dagger, "bard") for r in horns),
+             "and none is the magic on a dagger")
+
+    odd, seen = [], 0
+    for seed in range(1, 7):
+        for sheet in Party.of(["rogue", "fighter", "cleric", "wizard", "bard"], 4,
+                              seed=seed).sheets:
+            for one in sheet.kit:
+                if one["slot"] not in ("weapon", "implement", "wondrous"):
+                    continue
+                seen += 1
+                row = rows[one["ref"]]
+                cast = one["slot"] == "implement"
+                if (row["slot"] == "implement" and not cast) or (
+                        cast and row["base"] == '["any"]'):
+                    odd.append((sheet.cls, seed, one["ref"]))
+    out.that(seen > 30 and not odd,
+             f"of {seen} magic arms dealt, none is on the wrong kind of arm", f"{odd[:5]}")
+
+
 def a_feat_asks_which_weapon_made_the_attack(out: Result) -> None:
     """"When you attack with a light blade", "attack rolls using axes and hammers",
     "weapon attacks that you make with a weapon from that group": the weapon that
@@ -221902,6 +221955,10 @@ DRIVERS = {
     "variant_swaps": (
         a_variant_has_its_own_traits_in_place_of_its_parents,
         "a variant race swaps the traits its page names, and keeps the rest (#1979)",
+    ),
+    "magic_goes_on": (
+        a_magic_arm_goes_on_the_arm_its_page_names,
+        "a magic item goes only on the kind of arm its page names (#2218)",
     ),
     "struck_with_it": (
         a_feat_asks_which_weapon_made_the_attack,

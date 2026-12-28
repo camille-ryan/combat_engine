@@ -11641,7 +11641,7 @@ def treasure(who: Character, rng: Random, *,
                 "ORDER BY i.ref",
                 (enh_to, plus, rung),
             )
-            if _fits_base(row["base"], arm, who.line.armour)
+            if goes_on(row, arm, who.line.armour, who.cls)
             and _has_trait(who, row["requires_trait"])
         ]
         if not pool:
@@ -11832,6 +11832,36 @@ def _shapes(arm: Weapon) -> set[str]:
     if not arm.ranged and arm.reach < 2:
         said.add("any melee except reach weapon")
     return said
+
+
+#: What an item of no weapon or implement kind is cast through by, off its page: *"Bards
+#: can use this item as an implement for bard powers."* In anybody else's hands it is no
+#: magic arm at all. #2218.
+CAST_BY: dict[str, str] = {
+    **dict.fromkeys(("i1107", "i1328", "i1768", "i2996", "i2998", "i3557"), "bard"),
+    "i2843": "wizard",
+}
+
+#: The one implement whose kinds are on its Requirement line, so its `base` is empty.
+_REQUIRES: dict[str, str] = {"i2002": '["orb", "rod", "staff", "wand"]'}
+
+
+def goes_on(row: Any, arm: Weapon | None, armour: str, cls: str) -> bool:
+    """May this magic item be the magic on that arm, or on that armour? #2218.
+
+    `_fits_base` takes an empty line for "anything", and "any" weapon for any arm. So
+    a rogue's dagger was a magic orb, and a holy symbol a magic sword.
+    """
+    base = _REQUIRES.get(row["ref"], row["base"])
+    if arm is not None:
+        cast = arm.group == "implement"
+        if row["slot"] == "wondrous":
+            return cast and CAST_BY.get(row["ref"]) == class_word(cls)
+        if row["slot"] == "ammunition":
+            return False
+        if row["slot"] == "weapon" and cast and '"any"' in base:
+            return False
+    return _fits_base(base, arm, armour)
 
 
 def _fits_base(printed: str, arm: Weapon | None, armour: str) -> bool:
