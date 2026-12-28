@@ -1524,6 +1524,8 @@ class Report:
     #: copy. 12 runs, 28 occurrences -- and a 220x over-report before the
     #: capitalised run was confined to one line. #929.
     unindexed: int = 0
+    short_names: int = 0
+    guarded: int = 0
     #: How many `common_word` rows `sanitise` could actually see while the
     #: build was running. **Expected to be 0 today**, and that is the point:
     #: `vocabulary()` reads the census back through its own connection, so it
@@ -1646,6 +1648,8 @@ class Report:
             f"(print a modifier; the rest state one in words or not at all)",
             f"counter-meas  {self.countermeasures:6d}  "
             f"(skill + DC pairs a trap prints, across 16 of 17 skills)",
+            f"short names   {self.short_names:6d}  cards naming their own creature in part\n"
+            f"guarded names {self.guarded:6d}  held one ({len(sanitise.guarded())} on the list)\n"
             f"unindexed     {self.unindexed:6d}  "
             f"(proper names with no ref anywhere, given an opaque token)",
             f"trap hp       {self.trap_hp:6d}  "
@@ -1757,6 +1761,11 @@ def _grp(found: re.Match[str] | None, n: int) -> str:
     return found.group(n) if found is not None else ""
 
 
+#: Where a build writes, and where the database it replaced goes.
+BUILDING = GAME.with_name("game.building.db")
+BEFORE = GAME.with_name("game.before.db")
+
+
 def connect() -> sqlite3.Connection:
     if not SOURCE.exists():
         raise SystemExit(
@@ -1786,7 +1795,7 @@ def build() -> Report:
     # see its subject says so. The build is where an empty set has a
     # consequence, so the build is where it stops.
     #
-    # First line of the function, before `GAME.unlink`, so a refused
+    # First line of the function, before anything is written, so a refused
     # build leaves the previous database intact.
     from .sanitise import require_word_lists
 
@@ -1825,9 +1834,16 @@ def build() -> Report:
     source = connect()
     GAME.parent.mkdir(parents=True, exist_ok=True)
     NAMES.parent.mkdir(parents=True, exist_ok=True)
-    GAME.unlink(missing_ok=True)
+    # **Beside the old one, and swapped in at the end.** A build that is
+    # stopped halfway leaves the old database whole, and the old one is kept
+    # as `BEFORE` so `scripts/moved.py` can name what moved. #1758.
+    BUILDING.unlink(missing_ok=True)
 
-    out = sqlite3.connect(GAME)
+    out = sqlite3.connect(BUILDING)
+    # The file is made from scratch every time, so a crash loses nothing that
+    # matters. Waiting for the disk after every small write did: on the
+    # desktop the schema alone took over a minute.
+    out.execute("PRAGMA synchronous = OFF")
     out.executescript(SCHEMA)
     report = Report()
     names: dict[str, dict[str, str]] = {}
@@ -1955,6 +1971,8 @@ def build() -> Report:
     # ability ref standing in a stat-block header is the one place
     # that ref is certainly meant.
     report.crossed += _opaque_in_a_header(out, names)
+    report.short_names = _short_self_names(out, names)
+    report.guarded = _guarded_names(out, names)
     report.links_found, report.links_total = _links_resolve(source, out)
     # **Last, and it has to be.** The vocabulary is the `weapon` table and the
     # text is `power.spec`, so this runs once both are finished; earlier it would
@@ -1995,6 +2013,9 @@ def build() -> Report:
 
     report.inflected = _inflect(names)
     NAMES.write_text(json.dumps(names, indent=1, sort_keys=True))
+    if GAME.exists():
+        GAME.replace(BEFORE)
+    BUILDING.replace(GAME)
     localisation.cache_clear()
     report.names = len(names)
     return report
@@ -11248,7 +11269,7 @@ def _common_words(
         if n >= COMMON_IN and w not in cited_not_common
     ]
     report.cited_names = len(cited_not_common & {w for w, n in seen.items() if n >= COMMON_IN})
-    out.executemany("INSERT INTO common_word VALUES (?, ?)", rows)
+    out.executemany("INSERT INTO common_word VALUES (?, ?)", sorted(rows))
     report.common = len(rows)
     return frozenset(w for w, _ in rows)
 
@@ -11303,6 +11324,129 @@ def _inside(other: str, ref: str) -> bool:
     if other == ref:
         return True
     return other.startswith(ref) and not other[len(ref):len(ref) + 1].isdigit()
+
+
+#: The row a spec is about, off its own ref: `m4854a0` is about `m4854`.
+_SUBJECT = re.compile(r"m\d+(?=a\d)|comp:\d+|x10_\d+")
+
+
+def _mechanical_words(out: sqlite3.Connection) -> set[str]:
+    """Words a card says as rules even when they are in a creature's name.
+
+    Read out of the monster table, so a new role or keyword is covered. Not
+    `RULES_TERMS`: that holds sword, shield and head, and "the sword shifts 1
+    square" is a creature. All 66 places were read, and every one is itself.
+    """
+    words = {
+        "fire", "cold", "acid", "lightning", "thunder", "poison", "necrotic",
+        "radiant", "psychic", "force", "attack", "target", "blast", "burst",
+        "zone", "aura", "wall",
+    }
+    for column in ("role", "size", "origin", "kind", "keywords"):
+        for (value,) in out.execute(f"SELECT DISTINCT {column} FROM monster"):
+            words |= set(re.findall(r"[a-z]+", (value or "").lower()))
+    return words
+
+
+def _short_self_names(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]]
+) -> int:
+    """A creature called "the <part of its own name>" on its own card. #1754.
+
+    `scrub` swaps the whole name and left the short form, so one sentence
+    held both. **"the" is the signal**: "a <word>" can be somebody else.
+    Monsters' cards only. A trap or a summoned animal keeps its word, which
+    is plainer to read than its ref.
+    """
+    mechanical = _mechanical_words(out)
+    changed = 0
+    for ref, spec in out.execute("SELECT ref, spec FROM monster_power").fetchall():
+        subject = _SUBJECT.match(ref)
+        if not spec or not subject:
+            continue
+        own = subject.group(0)
+        words = re.findall(r"[a-z]+", ((names.get(own) or {}).get("name") or "").lower())
+        if len(words) < 2:
+            continue
+        runs = {
+            " ".join(words[i:j])
+            for i in range(len(words)) for j in range(i + 1, len(words) + 1)
+            if words[i] not in sanitise.STOPWORDS
+            and words[j - 1] not in sanitise.STOPWORDS
+        }
+        # A creature named in the plural says "the <one of them>" too.
+        runs |= {r[:-1] for r in runs if r.endswith("s") and not r.endswith("ss")}
+        fixed = spec
+        for run in sorted(runs, key=lambda r: (-len(r), r)):
+            if len(run) < 4 or run in mechanical:
+                continue
+            spelt = r"\s+".join(run.split())
+            # "the blade m962": `scrub` got the rest of the name already.
+            fixed = re.sub(
+                rf"\b(the\s+){spelt}\b(?:\s+{own}\b)?",
+                rf"\g<1>{own}", fixed, flags=re.I)
+        if fixed != spec:
+            out.execute("UPDATE monster_power SET spec = ? WHERE ref = ?", (fixed, ref))
+            changed += 1
+    return changed
+
+
+def _guarded_names(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]]
+) -> int:
+    """No creature name from the guarded list stays in any spec. #1753.
+
+    `identifies` waives a name made of two ordinary words, and the gate's
+    list (`sanitise.guarded`) says which of those are names all the same.
+
+    "the <name>" on a creature's own card is that creature, so it gets the
+    row's own ref. Everywhere else -- a trap that speaks of a creature
+    beside it, a crystal cut like one -- it is **not** the row, and gets the
+    `x_` token of a creature so named.
+
+    A creature's one-word name with an apostrophe inside it is made up, so it
+    counts as listed. Cards print the curly one, and the index the straight.
+    """
+    changed = 0
+    creatures = sorted(
+        (len(e.get("name") or ""), int(r[1:]), r, (e.get("name") or "").lower())
+        for r, e in names.items() if re.fullmatch(r"m\d+", r))
+    beasts = {
+        _low(e.get("name") or ""): r for r, e in sorted(names.items())
+        if re.fullmatch(r"comp:\d+", r)}
+    odd = {n for n in beasts if re.fullmatch(r"[a-z]+'[a-z]{2,}", n)}
+    for term in sorted({*sanitise.guarded(), *odd}, key=lambda t: (-len(t), t)):
+        spelt = r"\s+".join(re.escape(w) for w in term.split())
+        spelt = spelt.replace("'", "['\u2019]")
+        found = re.compile(rf"(\bthe\s+)?\b{spelt}s?\b(?:\s+(m\d+)\b)?", re.I)
+        holder = next(
+            (r for _n, _i, r, low in creatures if re.search(rf"\b{spelt}\b", low)), "")
+        for table in SPEC_TABLES:
+            for ref, spec in out.execute(f"SELECT ref, spec FROM {table}").fetchall():
+                subject = _SUBJECT.match(ref)
+                own = subject.group(0) if subject else ""
+
+                def swap(
+                    m: re.Match, own: str = own, holder: str = holder,
+                    beast: str = beasts.get(term, ""),
+                ) -> str:
+                    the, after = m.group(1) or "", m.group(2) or ""
+                    if after and after == own:
+                        return the + own
+                    if the and own:
+                        return the + own + (f" {after}" if after else "")
+                    if beast:
+                        return the + beast + (f" {after}" if after else "")
+                    if not holder:
+                        return m.group(0)
+                    names.setdefault(f"x_{holder}", {"name": names[holder]["name"]})
+                    return the + f"x_{holder}" + (f" {after}" if after else "")
+
+                fixed = found.sub(swap, spec or "")
+                if spec and fixed != spec:
+                    out.execute(f"UPDATE {table} SET spec = ? WHERE ref = ?", (fixed, ref))
+                    changed += 1
+    return changed
 
 
 def _own_forms(name: str, ref: str) -> dict[str, str]:

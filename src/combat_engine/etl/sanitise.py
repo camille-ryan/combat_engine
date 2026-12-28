@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import re
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 from .html import labelled, paragraphs, text
@@ -111,6 +111,9 @@ RULES_TERMS = {
     "target", "trigger", "effect", "attack", "damage", "heal", "push",
     "pull", "slide", "teleport", "prone", "move", "turn", "split", "level",
     "speed", "range", "hit", "miss", "special", "requirement", "sustain",
+    # A weapon category of the rules, and one monster's ability is called it.
+    # Six cards said `x_m6475a0` where they meant the category. #1239.
+    "improvised weapon", "improvised weapons",
     # Equipment. A sword is a sword; several monsters have an ability named
     # after the one they are holding, which does not make the word theirs.
     "short sword", "shortsword", "long sword", "longsword", "greatsword",
@@ -334,10 +337,15 @@ def scrub(
     """
     out = body
     kept = {w.lower() for w in (keep or set())} | _NOISE | _MECHANICAL_WORDS()
+    # **The names on this card first, and everything else after.** The index is
+    # thousands of names and a card holds a handful, so asking that before the
+    # rest, and sorting only those, is most of what a build used to wait for.
+    here = _straight(out.lower())
     usable: dict[str, str] = {
         name: ref
         for name, ref in replacements.items()
-        if name and len(name) > 2 and name.lower() not in kept
+        if name and len(name) > 2
+        and _lowered(name) in here and name.lower() not in kept
     }
     for name, ref in (by_word or {}).items():
         if not name:
@@ -483,7 +491,6 @@ def scrub(
     # want of a ref it could have had. The pre-filter and the pattern both
     # have to be flexible or the cheap test rejects it before the regex
     # ever runs.
-    here = _straight(out.lower())
     # **A hyphenated token first, then longest.** Longest alone is not
     # enough, and the case that proves it is why #541's fault 1 had a
     # residual -- `m1819`, whose name is `<Personal>, <A>-<b> <C>`. The
@@ -501,11 +508,17 @@ def scrub(
     # it. Found by logging the substitutions rather than by reading: three
     # readings of this loop all concluded that longest-first was sufficient.
     for name in sorted(usable, key=lambda n: ("-" in n, len(n)), reverse=True):
-        if _straight(name.lower()) not in here:
+        if _lowered(name) not in here:
             continue
         out = re.sub(_apostrophes(name), usable[name], out, flags=re.I)
         here = _straight(out.lower())
     return out
+
+
+@cache
+def _lowered(name: str) -> str:
+    """A name as `scrub` looks for it. Kept, since every card asks for them all."""
+    return _straight(name.lower())
 
 
 def _straight(text: str) -> str:
@@ -1850,6 +1863,24 @@ def cited(
         # two-content-word clause is load-bearing. #340.
         return len(words) >= 2 and any(w not in STOPWORDS for w in words)
     return len([w for w in words if w not in STOPWORDS]) >= 2
+
+
+@lru_cache(maxsize=1)
+def guarded() -> tuple[str, ...]:
+    """Creature names that stay names however ordinary their words are.
+
+    `identifies` waives a name made of two ordinary words. These are the ones
+    it must not. The list is itself made of names, so it is git-ignored and
+    lies beside `names.json`; on a clone without it this is empty, and both
+    the build's report and `leaks.py` say so. #1753.
+    """
+    from combat_engine.db import NAMES
+
+    path = NAMES.parent / "product_identity.txt"
+    if not path.exists():
+        return ()
+    terms = (line.strip().lower() for line in path.read_text().splitlines())
+    return tuple(t for t in terms if t and not t.startswith("#"))
 
 
 def _stem(word: str) -> str:
