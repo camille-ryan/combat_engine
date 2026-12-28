@@ -164135,14 +164135,18 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     It measured in a straight line, so both sides stood at the wall until the fight
     ran out of rounds. Only the one asked about moves here: the other stands still.
     """
+    import random
+
     from combat_engine import chargen
     from combat_engine.content import loader
-    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, movement
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance, footprint
     from combat_engine.engine.types import Size, Team
     from combat_engine.policy import around
     from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
 
     wall = {(7, y) for y in range(10)}
 
@@ -164190,7 +164194,9 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     out.that(around.walled_off(w, hero, (6, 2), foe)
              and D._in_area(w, hero, (6, 2), "mba") == 0,
              "a square with the wall in between is none to attack from")
-    out.that(around.extra(w, hero, (6, 11), foe) == 0, "past the end of the wall nothing is added")
+    ends = [around.extra(w, hero, sq, foe) for sq in ((7, 11), (6, 11))]
+    out.that(ends == [0, 1], "below the end of the wall nothing is added, and beside it the"
+             " one step its corner costs", f"{ends}")
     long = around.extra(w, hero, (6, 2), foe)
     out.that(1 in around.detours(w, hero, foe).values(),
              "beside a wall a single step farther counts")
@@ -164217,6 +164223,53 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
     odd = [sq for sq in ((x, y) for x in range(15) for y in range(12))
            if around.extra(w, hero, sq, foe)]
     out.that(not odd, "a pillar on its own adds nothing", f"{odd}")
+
+    # -- the corner of a wall, which nobody cuts. #2478 ---------------------
+    # The search is the policy's own, so it is held against the engine's.
+    dice, tried, wrong = random.Random(2478), 0, []
+    for size in (Size.MEDIUM, Size.LARGE):
+        for _ in range(10):
+            solid = {(dice.randrange(1, 14), dice.randrange(1, 11)) for _ in range(28)}
+            solid -= {(x, y) for x in (6, 7) for y in (2, 3)}
+            goal = dice.choice([(x, y) for x in range(9, 15) for y in range(12)
+                                if (x, y) not in solid])
+            w, _, hero, foe = board(solid, "m1007")
+            movement.place(w, foe, goal)
+            w.need(hero, Position).size = size
+            movement.place(w, hero, (6, 2))
+            store: dict[Any, Any] = {}
+            said = around._steps(w, store, goal, size.squares)
+            walks = movement.reachable(w, hero, 40)
+            for sq in [(6, 2), *walks]:
+                body = footprint(sq, size)
+                if min(distance(b, goal) for b in body) != 1:
+                    continue
+                tried += 1
+                if said.get(sq) != 1:
+                    wrong.append(("beside", sq, goal))
+            ends = [len(way) for sq, way in walks.items()
+                    if min(distance(b, goal) for b in footprint(sq, size)) == 1]
+            tried += 1
+            if ends and said.get((6, 2)) != 1 + min(ends):
+                wrong.append((size, goal, said.get((6, 2)), min(ends), sorted(solid)))
+    out.that(tried > 60 and not wrong,
+             "**the AI counts as many steps as it takes to walk**, big or small",
+             f"{tried} {wrong[:2]}")
+
+    door = frozenset({(7, 5), (7, 6)})
+    line = {(7, y) for y in range(12)}
+    shut, _, _, _ = board(line, "m1007")
+    open_, _, _, _ = board(line - door, "m1007")
+    out.that(around._steps(shut, {}, (9, 7), 1, door) == around._steps(open_, {}, (9, 7), 1),
+             "a door it could open has no corner of its own", "")
+
+    ends_at = []
+    for solid in (set(), {(9, 2)}):
+        w, _, hero, foe = board(solid, "m1007")
+        movement.place(w, hero, (7, 1))
+        ends_at.append(T.landing(w, foe, 2))
+    out.that(ends_at == [(10, 4), (8, 2)], "a shove it counts on stops at a wall's corner too",
+             f"{ends_at}")
 
 
 def a_door_opens_and_shuts(out: Result) -> None:

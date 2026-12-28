@@ -2106,7 +2106,8 @@ def landing(world: Any, target: int, pushed: int) -> Any:
     away from whichever of our creatures is closest to it. Clamped to a square that
     can be stood in, because a shove into a wall stops at the wall.
     """
-    from combat_engine.engine.grid import distance
+    from combat_engine.engine.grid import distance, footprint
+    from combat_engine.engine.movement import cuts_corner
 
     me = world.get(target, Position)
     mine = world.get(target, Side)
@@ -2126,7 +2127,9 @@ def landing(world: Any, target: int, pushed: int) -> Any:
     out = me.square
     for step in range(1, pushed + 1):
         sq = (me.square[0] + dx * step, me.square[1] + dy * step)
-        if not world.grid.passable(sq) or world.grid.occupant(sq) not in (None, target):
+        if (not world.grid.passable(sq) or world.grid.occupant(sq) not in (None, target)
+                or cuts_corner(world, target, footprint(out, me.size),
+                               footprint(sq, me.size))):
             break
         out = sq
     return out

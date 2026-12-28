@@ -24,9 +24,9 @@ from . import threat as T
 
 Square = tuple[int, int]
 
-#: What one pillar on the exact diagonal costs. Where nothing costs more there is no
-#: wall, so it is left out and an ordinary room plays as it did.
-PILLAR = 1
+#: The most one pillar costs a body one square wide, now that nobody cuts its corner.
+#: Where nothing costs more there is no wall, so it is left out.
+PILLAR = 2
 
 NONE: frozenset[Square] = frozenset()
 
@@ -67,6 +67,12 @@ def _off(at: int, goal: int, side: int) -> int:
     return max(goal - side + 1 - at, at - goal, 0)
 
 
+def _cut(solid: set[Square], x: int, y: int, to_x: int, to_y: int, side: int) -> bool:
+    """Is one of the two squares solid that a body passes over on this diagonal? #2478."""
+    return ((x + side if to_x > x else to_x, y if to_y > y else y + side - 1) in solid
+            or (x if to_x > x else x + side - 1, y + side if to_y > y else to_y) in solid)
+
+
 def _steps(world: Any, store: dict, goal: Square, side: int,
            ways: frozenset[Square] = NONE) -> dict[Square, int]:
     """Steps from every square a body `side` squares wide fits in, to covering `goal`.
@@ -85,6 +91,7 @@ def _steps(world: Any, store: dict, goal: Square, side: int,
         fits = store[side, ways] = free if side == 1 else {
             (x, y) for x, y in free
             if all((x + i, y + j) in free for i in range(side) for j in range(side))}
+    solid = grid.blocking - grid.bridged - ways
     x, y = goal
     edge = [(x - i, y - j) for i in range(side) for j in range(side)]
     got = store[key] = dict.fromkeys(edge, 0)
@@ -96,6 +103,11 @@ def _steps(world: Any, store: dict, goal: Square, side: int,
             for sq in ((x - 1, y - 1), (x, y - 1), (x + 1, y - 1), (x - 1, y),
                        (x + 1, y), (x - 1, y + 1), (x, y + 1), (x + 1, y + 1)):
                 if sq not in got and sq in fits:
+                    # Nobody passes the corner of a wall (`movement.cuts_corner`), but
+                    # the last step is a blow and not a step: it goes past one.
+                    if (solid and far > 1 and sq[0] != x and sq[1] != y
+                            and _cut(solid, x, y, sq[0], sq[1], side)):
+                        continue
                     got[sq] = far
                     after.append(sq)
         edge = after
