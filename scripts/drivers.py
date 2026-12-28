@@ -176312,6 +176312,49 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
              f"let through: {[k for k, b in bad.items() if not refused(b)]}")
 
 
+def a_companion_knows_their_own_magic(out: Result) -> None:
+    """What a caster is told they can do outside a fight is what their cards do. #1787.
+
+    What the model does with it isn't asked here: that was read by eye, on the issue.
+    """
+    from pathlib import Path
+
+    from combat_engine.db import game
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, small_magic
+
+    kinds = {ref: row for ref in small_magic.DOES if (row := game().execute(
+        "SELECT kind, keywords FROM power WHERE ref = ?", (ref,)).fetchone())}
+    out.that(len(kinds) == len(small_magic.DOES) and all(
+        "Utility" in kind and any(f'"{s}"' in words for s in small_magic.SOURCES)
+        for kind, words in kinds.values()),
+        "every card in the table is there, is magic, and is none to fight with",
+        f"{sorted({*small_magic.DOES} - {*kinds})}")
+    book = mod.parse({"id": "probeM", "party_level": 1, "party_size": 5, "start": "a",
+                      "scenes": [{"id": "a", "kind": "roleplay", "name": "A", "sets": "A hall.",
+                                  "exits": []}]}, Path("<driver>"))
+    campaign = run.begin(book, seed=3)
+    sheets = campaign.party.sheets
+    strike = {want: next(ref for ref, in game().execute(
+        "SELECT ref FROM power WHERE kind = 'Attack' AND keywords LIKE ? "
+        "AND keywords NOT LIKE ? ORDER BY ref", (f'%"{want}"%', f'%"{other}"%')))
+        for want, other in (("arcane", "martial"), ("divine", "martial"), ("martial", "arcane"))}
+    for sheet, powers in zip(sheets, (
+            ["p1217", "p1227", strike["arcane"]], [strike["divine"]], [strike["martial"]],
+            ["p1225", "p1225"], ["p13590"]), strict=True):
+        sheet.powers = powers
+    told = [a.sheet for a in run.actors_for(campaign)]
+    out.that("noise" in told[0] and "floating hand" in told[0] and "only magic" in told[0]
+             and "shine" not in told[0], "a caster is told what each small spell of theirs does, "
+             "and that there is no other", told[0])
+    out.that("none" in told[1] and "for fighting" in told[1],
+             "one with spells for a fight alone is told so", told[1])
+    out.that(not any("agic" in t for t in (told[2], told[4])),
+             "and somebody with none, or a stance for a fight, is told nothing of it",
+             f"{told[2]} / {told[4]}")
+    out.that(told[3].count("shine") == 1, "nothing is said twice", told[3])
+
+
 def a_gate_that_falls_on_the_pages_map(out: Result) -> None:
     """The scene's `bars` are up until a hero steps on the stone that drops them. #2434."""
     import copy
@@ -217846,6 +217889,10 @@ DRIVERS = {
         a_foe_is_as_big_as_its_page_and_an_ally_has_a_letter,
         "a foe is as big as its page says, and an ally may have a letter on the map "
         "(#2481, #2482)",
+    ),
+    "companion_magic": (
+        a_companion_knows_their_own_magic,
+        "a companion is told what magic they have outside a fight, and no more (#1787)",
     ),
     "gate_that_falls": (
         a_gate_that_falls_on_the_pages_map,

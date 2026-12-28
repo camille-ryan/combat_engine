@@ -110,6 +110,7 @@ from . import (
     sale,
     shop,
     sight,
+    small_magic,
     tension,
     treasure,
     ways_through,
@@ -2034,12 +2035,13 @@ def sheet_line(sheet: Sheet, who: Persona) -> str:
     nothing to say leaves the prompt byte-identical to the one that was
     measured. `Actor.sheet` says why that matters.
 
-    Three things go in and the choice of three is the whole design:
+    Four things go in, and the choice of them is the whole design:
 
     * **trained skills**, which say what a character is good at and are the
       one thing asked for that is genuinely on the sheet;
     * **race**, as its printed word -- the only sheet field that says who
       somebody is rather than what they can do;
+    * **what magic they have in a talk**, or a wizard makes some up (#1787);
     * **temperament**, from `Persona.personality`, because `chargen` models
       none of it and `Sheet.background` is a ref with no prose behind it.
 
@@ -2061,6 +2063,8 @@ def sheet_line(sheet: Sheet, who: Persona) -> str:
         bits.append(f"You are {race}.")
     elif trained:
         bits.append(f"You are trained in {_and_list(trained)}.")
+    if magic := small_magic.line(sheet.powers):
+        bits.append(magic)
     if who.personality:
         bits.append(who.personality)
     if who.tie:
