@@ -645,7 +645,8 @@ class Triggers:
         before = self.world.asking
         self.world.asking = Asking(
             ref, ev, wasted=wasted, branch=branch,
-            turns=foresee.turns(self.world, eid, ref, ev, branch=branch,
+            turns=None if self.world.decider is None or not foresee.may_turn(ref)
+            else foresee.turns(self.world, eid, ref, ev, branch=branch,
                                 targets=self._at(p, eid, ev)))
         try:
             taken = self.world.decide(eid, "trigger", options, printed)

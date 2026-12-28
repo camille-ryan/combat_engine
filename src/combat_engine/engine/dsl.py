@@ -6817,6 +6817,10 @@ def _steps_first(world: World, actor: int, p: Power, augment: int) -> frozenset[
             sq for sq in spread(squares(world, actor), far)
             if all(world.grid.passable(s) and world.grid.occupant(s) in (None, actor)
                    for s in footprint(sq, stood.size)))
+    from .query import can_shift, can_walk
+
+    if not (can_shift if how == "shift" else can_walk)(world, actor):
+        return frozenset()
     if how == "shift":
         return frozenset(world.reachable_paths(
             actor, far, kind="shift", by=p.ref, granted_by=actor))

@@ -87,6 +87,11 @@ class _Look:
             raise _Stop(name)
         return getattr(self._real, name)
 
+    @property
+    def kept(self) -> Any:
+        """What rows remember for the fight: reading it here could write to it."""
+        raise _Stop("kept")
+
 
 #: `Cast` verbs that may run as they are: they read, or lay what `_Laid` keeps.
 _RUNS = frozenset({
