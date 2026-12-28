@@ -110433,6 +110433,28 @@ def wire_session() -> Any:
     return Session.create(seed=3, level=1, pcs=["fighter", "cleric"])
 
 
+def the_page_knows_a_surprise_round(out: Result) -> None:
+    """The page is told that a turn has one action, and that nothing is left after it. #1954."""
+    from combat_engine.api import render
+    from combat_engine.engine.types import ActionType
+
+    def left(*, caught: bool) -> list[tuple[bool, list[str], list[str]]]:
+        fight = wire_session()
+        # `Session.create` has no way to begin with somebody surprised.
+        fight.encounter._surprise = caught
+        seen = [render.economy(fight)]
+        fight.encounter.spend(fight.current, ActionType.MINOR)
+        seen.append(render.economy(fight))
+        return [(e.surprise, e.spent, sorted(e.buys)) for e in seen]
+
+    out.that(left(caught=True) == [(True, [], ["minor", "move", "standard"]),
+                                   (True, ["standard", "move", "minor"], [])],
+             "one action uses up the turn, and the page is told", str(left(caught=True)))
+    out.that(left(caught=False) == [(False, [], ["minor", "move", "standard"]),
+                                    (False, ["minor"], ["move", "standard"])],
+             "CONTROL: in any other round the rest is left", str(left(caught=False)))
+
+
 def a_turn_can_make_a_power_ready(out: Result) -> None:
     """A power the hero's own turn can make ready stays on the bar, grey. One that needs
     other gear or somebody else's move is kept in its tray. #2378."""
@@ -213341,6 +213363,10 @@ DRIVERS = {
     "run_button": (
         the_fight_page_has_a_way_to_run,
         "a player runs from a story's fight, on its page (#2245)",
+    ),
+    "surprise_shown": (
+        the_page_knows_a_surprise_round,
+        "the page is told that a surprise round has one action (#1954)",
     ),
     "own_doing": (
         a_turn_can_make_a_power_ready,

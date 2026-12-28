@@ -375,6 +375,8 @@ class MovementDTO(BaseModel):
 class EconomyDTO(BaseModel):
     spent: list[str] = Field(default_factory=list)
     buys: dict[str, str] = Field(default_factory=dict)
+    #: One action is all there is in a surprise round. #1954.
+    surprise: bool = False
 
 
 class PendingAnswerDTO(BaseModel):

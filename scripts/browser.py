@@ -1113,7 +1113,8 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
         lies = at("b") | at("w") | at("c")
 
         check.that(set(_table(page)["pressed"].split()) == lies & standing(),
-                   "brush, crates and a low wall are up where nobody stands", _table(page)["pressed"])
+                   "brush, crates and a low wall are up where nobody stands",
+                   _table(page)["pressed"])
         reach = {",".join(map(str, o["dest"])) for o in board()["options"]
                  if o["kind"] == "move"} & at("b")
         page.locator('#bar .bar-icon[aria-label="Move"]').click()
@@ -5802,6 +5803,7 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     _check_second_move(page, check, served)
     _check_two_prices(page, check, served)
     _check_changes_sides(page, check, served)
+    _check_surprise_round(page, check, served)
     _check_plain_words(page, check, served)
     _check_shown(page, check, served)
     _check_who(page, check, served)
@@ -6102,6 +6104,38 @@ def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     finally:
         page.unroute(says)
         page.locator("#tabletop").set_checked(True)
+
+
+def _check_surprise_round(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """A surprise round has one action, and the bar says so before and after it. #1954.
+    Put in on the way to the page."""
+    now: dict = {}
+
+    def caught(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        said = answer.json()
+        said["economy"] = {**said["economy"], "surprise": True, **now.get("economy", {})}
+        if now.get("ends"):
+            said["options"] = [o for o in said["options"] if o["kind"] == "end"]
+        route.fulfill(response=answer, json=said)
+
+    prompt, seen = page.locator("#bar .bar-prompt"), []
+    makes = re.compile(r"/api/encounter$")
+    for turn in ({}, {"economy": {"spent": ["standard", "move", "minor"], "buys": {}}},
+                 {"economy": {"spent": ["standard", "move", "minor"], "buys": {}}, "ends": True}):
+        now.clear()
+        now.update(turn)
+        page.route(makes, caught)
+        _restart(page, START_SEED, served)
+        page.unroute(makes)
+        _became(page, lambda: prompt.count() == 1)
+        seen.append((" ".join(prompt.all_inner_texts()), page.locator("#bar .spent").count()))
+    _restart(page, START_SEED, served)
+    check.that(seen[0] == ("Surprise round: one action.", 0)
+               and seen[1] == ("Surprise round: your one action is used.", 3)
+               and "used the one action of a surprise round" in seen[2][0]
+               and not prompt.count(),
+               "a surprise round says it has one action, and when it is used", str(seen))
 
 
 def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
