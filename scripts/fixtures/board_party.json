@@ -283,7 +283,7 @@
   {
    "ally": {
     "_known_after_arming": 18,
-    "background": "x6_669",
+    "background": "x6_493",
     "cls": "cleric",
     "feats": [
      "f652"
