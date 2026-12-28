@@ -635,29 +635,18 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return prints.get(key);
   }
 
-  /**
-   * A gate, or a wall that can be hit: no figure and no base, only the thing itself across
-   * its squares and a bar on top for its hit points. A wall's bricks are on the ground
-   * already. It answers to all a mini does, but stands still, and sinks when it breaks.
-   */
-  function makeBarrier(actor, at) {
-    const gate = actor.mini.shape === "gate";
-    const spots = actor.squares.map((sq) => squaresToWorld([sq]));
-    const [x, y] = actor.squares[0];
+  /** The bars of a gate, or the bare top of a wall, across these squares. */
+  function across(squares, gate) {
+    const spots = squares.map((sq) => squaresToWorld([sq]));
+    const [x, y] = squares[0];
     const beside = walls.some(([a, b]) => a === x && Math.abs(b - y) === 1);
     const deep = spots.some((p) => p.z !== spots[0].z) || (spots.length === 1 && beside);
     const long = spots.length;
     const solid = walls.some(([a, b]) => a === x && b === y);
     const tall = gate ? 1.05 : solid ? 0.92 : 0.1;
-    const root = new THREE.Group();
-    const yaw = new THREE.Group();
-    const tip = new THREE.Group();
     // Built along x, then turned the way it runs.
     const run = new THREE.Group();
     run.rotation.y = deep ? Math.PI / 2 : 0;
-    root.add(yaw);
-    yaw.add(tip);
-    tip.add(run);
     const put = (shape, material, px, py) => {
       const mesh = new THREE.Mesh(shape, material);
       mesh.position.set(px, py, 0);
@@ -672,6 +661,22 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       for (const up of [0.2, 0.6, 1]) put(new THREE.BoxGeometry(long, 0.06, 0.09), iron, 0, up);
     }
     put(new THREE.BoxGeometry(long * 0.94, 0.05, 0.16), new THREE.MeshStandardMaterial({ color: "#1d1a1c" }), 0, tall + 0.05);
+    return { run, put, tall, long };
+  }
+
+  /**
+   * A gate, or a wall that can be hit: no figure and no base, only the thing itself across
+   * its squares and a bar on top for its hit points. A wall's bricks are on the ground
+   * already. It answers to all a mini does, but stands still, and sinks when it breaks.
+   */
+  function makeBarrier(actor, at) {
+    const { run, put, tall, long } = across(actor.squares, actor.mini.shape === "gate");
+    const root = new THREE.Group();
+    const yaw = new THREE.Group();
+    const tip = new THREE.Group();
+    root.add(yaw);
+    yaw.add(tip);
+    tip.add(run);
     const health = put(new THREE.BoxGeometry(1, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: SIDE[actor.side] || SIDE.npc }), 0, tall + 0.08);
     const glow = new THREE.Group();
     const tray = new THREE.Group();
@@ -1172,7 +1177,17 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     });
     host.dataset.named = named.join("|");
     host.dataset.namedAt = spots.join("|");
-    for (const thing of (board.things || []).filter((t) => !t.land)) {
+    // One nobody can attack has no hit points to show, and is no actor.
+    const gates = (board.things || []).filter((t) => t.kind === "gate");
+    for (const thing of gates) {
+      const { run } = across(thing.squares, true);
+      const { x, z } = squaresToWorld(thing.squares);
+      run.position.set(x, 0, z);
+      run.traverse((o) => { o.userData.thing = thing; });
+      overlay.add(run);
+    }
+    host.dataset.gates = gates.map((t) => t.squares.join(";")).join(" ");
+    for (const thing of (board.things || []).filter((t) => !t.land && t.kind !== "gate")) {
       for (const sq of thing.squares || []) {
         const { x, z } = squaresToWorld([sq]);
         const model = thing.kind === "scenery" && makeProp(THREE, thing.label, "");

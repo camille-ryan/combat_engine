@@ -372,7 +372,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
     one is hidden by construction, and shipping every trap's square would
     tell the player something no character has discovered.
     """
-    from combat_engine.engine.components import Conjuration, Scenery, Trap
+    from combat_engine.engine.components import Barrier, Conjuration, Scenery, Trap
 
     world, wire = session.world, session.wire
     out: list[dto.ThingDTO] = []
@@ -409,6 +409,12 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             label=wire.power(conj.ref),
             does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
+    for eid, bar in world.each(Barrier):
+        # A row's wall is a zone already. With hit points either is an actor.
+        if world.get(eid, Health) is None and world.need(eid, Ident).ref == "bars:":
+            out.append(dto.ThingDTO(
+                id=wire.thing(eid), kind="gate", squares=sorted(bar.squares),
+                label=wire.labels.get(wire.thing(eid), "gate"), does=session.bars))
     return out
 
 

@@ -51,7 +51,8 @@ class ThingDTO(BaseModel):
     """
 
     id: str
-    #: `trap`, `scenery` or `conjuration`.
+    #: `trap`, `scenery` or `conjuration`, or `gate` for bars nobody can attack: any other
+    #: gate has hit points, and comes as an actor.
     kind: str
     squares: list[Square]
     label: str

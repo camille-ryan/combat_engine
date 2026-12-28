@@ -227,8 +227,9 @@ class Wire:
             self.known_as(eid, name.strip())
 
     def known_as(self, eid: int, name: str) -> None:
-        """What an adventure calls a creature. Names off still shows the id."""
-        wid = self.id(eid)
+        """What an adventure calls a creature, or a gate nobody can attack. Names off still
+        shows the id."""
+        wid = self.id(eid) or self.thing(eid)
         if wid and self.show_names:
             self.labels[wid] = name
             # The table's own form belongs to the printed name.
