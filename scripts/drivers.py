@@ -200017,6 +200017,8 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
              "a list, a label and the word for the party go, and the rest is read out",
              plain.seen(mixed))
 
+    out.that(plain.seen("This opening is for a new party. The bar is full.") == "The bar is full.",
+             "nor what the book says of itself")
     late = plain.seen("Orla, bell ringer 2 old dogs you come in as you like. They see a bell.")
     out.that((late, plain.seen("They see a bell. They see a dog."))
              == ("You come in as you like. They see a bell.", "You see a bell. They see a dog."),
@@ -200025,6 +200027,7 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
     def person(name: str, wants: str = "peace", *knows: str) -> dict:
         return {"name": name, "wants": wants, **({"knows": list(knows)} if knows else {})}
     orla = person("Orla", "peace", "The bell fell last spring.", "1d8 + 2 damage.",
+                  "(False; Tam took it.)",
                   "A brass bel1 hangs over the door.")
     raw = {"start": "a", "scenes": [
         {"id": "a", "kind": "roleplay", "name": "A", "_pages": "3-3", "exits": ["b"],
@@ -200035,6 +200038,7 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
         {"id": "b", "kind": "roleplay", "name": "Meeting Orla", "_pages": "3-3", "exits": ["c"],
          "sets": "Orla is here.", "npcs": [person("Orla", "peace", "The bell fell last spring.")]},
         {"id": "c", "kind": "roleplay", "name": "Meeting Orla", "_pages": "4-4", "exits": ["d"],
+         "to_tell": [["Orla", "(True.)"], ["Orla", "(So they say) it fell."]],
          "sets": "Orla is here.", "npcs": [person("Orla")]},
         {"id": "d", "kind": "roleplay", "name": "Meeting Tam", "_pages": "4-4", "exits": [],
          "sets": "Tam is here.", "npcs": [person("Tam")]}]}
@@ -200042,6 +200046,8 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
     here = raw["scenes"][0]
     out.that(here["npcs"][0]["knows"] == ["The bell fell last spring."],
              "nobody tells dice, or what the heroes have just seen", str(here["npcs"][0]))
+    out.that(raw["scenes"][1]["to_tell"] == [["Orla", "(So they say) it fell."]],
+             "nor what is said of it to the DM in brackets", str(raw["scenes"][1]["to_tell"]))
     out.that([n["name"] for n in here["npcs"]] == ["Orla", "Cook", "Thief"],
              "who only wants a fight is nobody to talk with",
              str([n["name"] for n in here["npcs"]]))

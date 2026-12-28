@@ -28,7 +28,10 @@ _LABEL = re.compile(r"^(?:[A-Z][a-z]+(?: (?:and |of )?[A-Za-z]+)?) ?: +(?=[A-Z])
 _NOTE = re.compile(
     r"^(?:illumination|light|ceiling|treasure|tactics|setup|development|terrain)\b ?:"
     r"|^(?:all |the |these )*\w+ (?:is|are) (?:un)?locked\b|\bso (?:that )?(?:he|she|it|they) can\b"
-    r"|\bcounts? as\b|\bstays? close to\b", re.I)
+    r"|\bcounts? as\b|\bstays? close to\b"
+    r"|\b(?:this|the) (?:adventure|opening|encounter|scenario|chapter|session)\b", re.I)
+#: In brackets from end to end: what the DM is told about what was just said.
+_ASIDE = re.compile(r"^\W*\([^()]+\)\W*$")
 #: "5 goblin cutters 3 grey oozes": who is there, as the page lists them.
 _UNITS = r"(?!(?:feet|foot|and|or|to|by|miles?|yards?|years?|days?|hours?|minutes?|gp|sp)\b)"
 _ROSTER = re.compile(
@@ -94,13 +97,15 @@ def scrub(raw: dict[str, Any], say: Any = print) -> dict[str, Any]:
         for who in scene.get("npcs", ()):
             for key in ("knows", "hides"):
                 if key in who:
-                    who[key] = [x for x in who[key] if not rules(x) and not _alike(x, shown)]
+                    who[key] = [x for x in who[key] if not (
+                        rules(x) or _ASIDE.search(x) or _alike(x, shown))]
                     if not who[key]:
                         del who[key]
         if "npcs" in scene:
             scene["npcs"] = [n for n in scene["npcs"]
                              if n.get("knows") or not _TO_FIGHT.search(n.get("wants") or "")]
-        told = [[n, x] for n, x in scene.get("to_tell", ()) if not rules(x)]
+        told = [[n, x] for n, x in scene.get("to_tell", ())
+                if not (rules(x) or _ASIDE.search(x))]
         if "to_tell" in scene:
             scene["to_tell"] = told
     for scene in list(scenes):
