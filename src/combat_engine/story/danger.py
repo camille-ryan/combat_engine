@@ -311,7 +311,8 @@ def lay(world: World, dangers: tuple[Danger, ...], seed: int,
     `at` is where a letter is, on the page's map.
     """
     pick = Random(f"{seed}:dangers")
-    taken = {sq for eid in combatants(world) for sq in squares(world, eid)}
+    # On the page's map it lies where the letter is, whoever stands in it. #2471.
+    taken = set() if at else {sq for eid in combatants(world) for sq in squares(world, eid)}
     out = []
     for danger in dangers:
         if danger.follows:
