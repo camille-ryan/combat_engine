@@ -1667,6 +1667,7 @@ body.tabletop:not(.replay-page) main {
 .hero-bar { height: .3rem; background: #333; border-radius: .2rem; overflow: hidden; }
 .hero-bar > i { display: block; height: 100%; background: #6fae6a; }
 .hero-dead { opacity: .5; }
+.hero-acts { outline: 2px solid #e0b252; outline-offset: .3rem; border-radius: .1rem; }
 
 .transcript { margin: 1rem 0; max-height: 60vh; overflow-y: auto; }
 .line { white-space: pre-wrap; margin: .35rem 0; line-height: 1.45; }

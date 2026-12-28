@@ -2149,6 +2149,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     page.unroute(working)
     _open_story(page, page.url.split("/story.html")[0])
     _check_names(page, check)
+    _check_who_acts(page, check)
     _check_hint(page, check)
     _check_town_map(page, check)
     _check_waking(page, check)
@@ -3773,6 +3774,49 @@ def _check_town_map(page, check: Checks) -> None:  # noqa: ANN001
     page.unroute(where)
     page.unroute(says)
     page.unroute(picture)
+
+
+def _check_who_acts(page, check: Checks) -> None:  # noqa: ANN001
+    """With more than one hero of the player's own, the page says which is asked. #2444."""
+    where = re.compile(r"/api/story/[0-9a-f]+$")
+    held: dict = {}
+
+    def answer(route) -> None:  # noqa: ANN001
+        now = route.fetch().json()
+        kin = {**now["heroes"][0], "dead": False, "yours": True}
+        heroes = [{**kin, "name": name, "dead": name in held["dead"],
+                   "yours": name not in held["theirs"]}
+                  for name in ("Ash, rogue", "warlord", "Birch, wizard")]
+        route.fulfill(json={**now, "heroes": heroes, "over": False, "working": False,
+                            "asking": {"kind": held["kind"], "slot": held["slot"],
+                                       "prompt": "What has roots?", "options": held["ways"]}})
+
+    def seen(slot: int, kind: str = "say", ways: tuple = (), dead: tuple = (),
+             theirs: tuple = ()) -> tuple[str, list[str], str]:
+        held.update(slot=slot, kind=kind, ways=list(ways), dead=dead, theirs=theirs)
+        page.reload()
+        page.locator("#asking").wait_for()
+        on = page.locator("#party-line .hero-acts[aria-current=true] b").all_inner_texts()
+        listen = page.locator("#listen")
+        return (page.locator("#asking-prompt").inner_text(), on,
+                listen.inner_text() if listen.is_visible() else "")
+
+    held.update(slot=0, kind="say", ways=[], dead=(), theirs=())
+    page.route(where, answer)
+    got = [seen(0), seen(1), seen(2, ways=({"ref": "end"},))]
+    check.that(got == [
+        ("What does Ash the rogue do?", ["Ash, rogue (you)"], "Ash just listens"),
+        ("What does the warlord do?", ["Warlord (you)"], "The warlord just listens"),
+        ("You may end the scene here, or go on. What does Birch the wizard do?",
+         ["Birch, wizard (you)"], "Birch just listens")],
+        "with several heroes of one's own the page says whose turn it is, and marks them",
+        str(got))
+    alone = [seen(0, dead=("warlord", "Birch, wizard")),
+             seen(0, theirs=("warlord", "Birch, wizard"))]
+    check.that(alone == [("What would you like to do?", [], "Just listen")] * 2,
+               "with one, the words stay as they are", str(alone))
+    page.unroute(where)
+    page.reload()
 
 
 def _check_names(page, check: Checks) -> None:  # noqa: ANN001

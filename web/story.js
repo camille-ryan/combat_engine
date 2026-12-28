@@ -628,6 +628,18 @@ function drawShop(says, slot, waits) {
   $("shop").replaceChildren(...(says ? [b, line] : []), ...(waits ? [look, has] : []));
 }
 
+/** Which of the player's heroes a question is for: `{ slot, name, of }`, or null with only
+ * one of them standing. #2444. */
+function whoActs(st) {
+  if (!["say", "puzzle"].includes(st.asking?.kind)) return null;
+  const hero = st.heroes?.[st.asking.slot];
+  if (!hero?.yours || st.heroes.filter((h) => h.yours && !h.dead).length < 2) return null;
+  // "Ash, warlord", or the class alone for one nobody named.
+  const at = hero.name.lastIndexOf(", ");
+  return at < 0 ? { slot: st.asking.slot, name: `the ${hero.name}`, of: "" }
+    : { slot: st.asking.slot, name: hero.name.slice(0, at), of: ` the ${hero.name.slice(at + 2)}` };
+}
+
 function draw(st) {
   $("module-name").textContent = bookName(st.module || "Story");
   // Between scenes the server is on the next one already, and its name gives it away. The
@@ -645,6 +657,13 @@ function draw(st) {
     $("party-line").replaceChildren(...(st.heroes || []).map((hero, slot) =>
       heroChip(hero, st.dressing && !hero.dead && (() => openGear(st.id, slot)), leaves.get(slot))));
   }
+  const acts = whoActs(st);
+  [...$("party-line").children].forEach((chip, slot) => {
+    const on = slot === acts?.slot;
+    chip.classList.toggle("hero-acts", on);
+    if (on) chip.setAttribute("aria-current", "true");
+    else chip.removeAttribute("aria-current");
+  });
   state.cards = st.cards || {};
   addLines(st.lines || []);
 
@@ -679,16 +698,18 @@ function draw(st) {
   // A riddle and the inn want the words. Only in a scene is there anything to do.
   $("how").hidden = !typing || st.asking.kind !== "say";
   if ($("how").hidden) showHeard({ speech: "", doing: "" });
-  $("speech").placeholder = puzzle ? "say it in your own words" : "say something, or describe what you do";
-  $("asking-prompt").textContent = puzzle ? (fresh ? "What is your answer?" : st.asking.prompt)
-    : asking && st.asking.kind === "tell" ? st.asking.prompt : mayEnd ? "You may end the scene here, or go on. What would you like to do?"
-      : "What would you like to do?";
+  $("speech").placeholder = puzzle ? "say it in your own words" : acts ? `say something as ${acts.name}, or describe what they do` : "say something, or describe what you do";
+  const what = acts ? `What does ${acts.name}${acts.of} do?` : "What would you like to do?";
+  $("asking-prompt").textContent = puzzle ? (!fresh ? st.asking.prompt : acts ? `What does ${acts.name}${acts.of} answer?` : "What is your answer?")
+    : asking && st.asking.kind === "tell" ? st.asking.prompt : mayEnd ? `You may end the scene here, or go on. ${what}`
+      : what;
   $("end-scene").hidden = !mayEnd;
   const theirs = typing && st.asking.kind === "say" ? st.moment || [] : [];
   $("moment").hidden = !theirs.length;
   $("moment").textContent = `This is a moment for ${theirs.join(" and ")}. Speak first, or let them go on.`;
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || st.asking.kind !== "say";
+  $("listen").textContent = acts ? `${capital(acts.name)} just listens` : "Just listen";
   // Said anywhere else, it goes to the people who are there. #2363.
   $("hint").hidden = !typing || st.asking.kind !== "say" || st.scene_kind !== "skill_challenge";
   $("give-up").hidden = $("tries").hidden = !puzzle;
