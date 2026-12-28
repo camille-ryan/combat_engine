@@ -20,6 +20,8 @@ obstacle's `position` may be a letter too. A pillar that burns whoever stands `b
 is `{"foe": "the miller", "on": "b"}`. `{"ally": "the guard"}` is where one of the scene's
 allies stands; those without a letter stand by the party. `{"is": "fence", "what": "cage
 bars"}` nobody walks through and everybody shoots through, and a map may have many.
+`{"is": "open", "what": "curtain", "hides": true}` is the other way about: nobody sees past
+it and anybody walks through, slowly if it is `rough`. #2308.
 
 `{"trap": "the arrow slits"}` is where a trap of the scene's stands, once for each square;
 with `"wall": true` it is built into one, and nobody walks there. `{"sets_off": "the arrow
@@ -68,6 +70,8 @@ class Ground:
     cover: str = ""
     #: Lightly obscured: somebody can hide there.
     dim: bool = False
+    #: Nobody sees past it, and whoever stands in it sees and is seen.
+    hides: bool = False
 
 
 @dataclass(frozen=True)
@@ -203,7 +207,7 @@ class Plan:
             world.zones.create(
                 0, ground.what, squares, When.ENCOUNTER,
                 difficult=ground.what if ground.kind == SLOW else False,
-                obscured="dim" if ground.dim else "")
+                obscured="dim" if ground.dim else "", blocks_sight=ground.hides)
             if ground.cover:
                 _covers(world, squares, ground.cover)
 
@@ -450,20 +454,24 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
             else:
                 leaves.append((letter, leaf))
         elif (not isinstance(said, dict)
-              or set(said) - {"is", "what", "cover", "dim", *([HARM] * (said.get("is") == SOLID))}
+              or set(said) - {"is", "what", "cover", "dim", "hides",
+                              *([HARM] * (said.get("is") == SOLID))}
               or said.get(HARM, True) is not True
               or said.get("is") not in KINDS or not str(said.get("what", "")).strip()
               or said.get("cover", IN) not in COVERS
+              or said.get("hides", True) is not True
               or not isinstance(said.get("dim", False), bool)):
             wrong(f"{letter!r} is a foe's name, or 'is' ({', '.join(KINDS)}) and "
-                  "'what', with 'cover' ({', '.join(COVERS)}) and 'dim' if the page says so")
+                  "'what', with 'cover' ({', '.join(COVERS)}) and 'dim' if the page says so, "
+                  "or 'hides' (true) if nobody sees past it")
         elif said["is"] == SOLID and set(said) - {"is", "what", HARM}:
             wrong(f"{letter!r} is solid, so nobody stands in it")
-        elif said["is"] == SLOW and not label(said["what"]):
+        elif said["is"] == SLOW and "hides" not in said and not label(said["what"]):
             wrong(f"{letter!r}: {said['what']!r} is no sort of rough ground we know")
         else:
             ground.append((letter, Ground(said["is"], said["what"].strip(),
-                                          said.get("cover", ""), said.get("dim", False))))
+                                          said.get("cover", ""), said.get("dim", False),
+                                          "hides" in said)))
             harms += [letter] * (HARM in said)
     hard = {k for k, g in ground if g.kind == SOLID}
     stood = {ROUGH, *harms, *(k for k, _ in ground), *(k for k, _ in whole)} - hard

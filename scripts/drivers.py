@@ -176312,6 +176312,99 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
              f"let through: {[k for k, b in bad.items() if not refused(b)]}")
 
 
+def a_curtain_on_the_pages_map(out: Result) -> None:
+    """Squares anybody walks through and nobody sees past. #2308.
+
+    The engine has -5 for that, as for a foe one can't see. It forbids no attack.
+    """
+    import copy
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.movement import _clear, reachable
+    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.types import Cover
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["############",
+            "#pp...C...E#",
+            "#pp...C....#",
+            "#pp...C....#",
+            "#..........#",
+            "#p....T....#",
+            "############"]
+    KEY = {"E": "zz foe", "C": {"is": "open", "what": "curtain", "hides": True},
+           "T": {"is": "rough", "what": "tapestry", "hides": True}}
+
+    def raw(**key: Any) -> dict:
+        return {"id": "probeV", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 1000, "foes": [{"count": 1, "name": "zz foe", "role": "brute", "level": 4}],
+            "map": {"rows": ROWS, "key": {**KEY, **key}}}]}
+
+    def refused(said: dict) -> bool:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError:
+            return True
+        return False
+
+    saw: dict[str, Any] = {}
+    was = Encounter.start
+
+    def begun(self: Any, *a: Any, **k: Any) -> Any:
+        w = self.world
+        if "past" in saw or (6, 5) not in w.difficult():
+            return was(self, *a, **k)
+        hero, foe = (min(e for e, s in w.each(Side) if s.team is t)
+                     for t in (Team.PC, Team.ENEMY))
+        home = {e: w.need(e, Position).square for e in (hero, foe)}
+        for e in home:
+            w.grid.lift(e)
+
+        def cover(a: tuple[int, int], b: tuple[int, int]) -> Any:
+            w.need(hero, Position).square, w.need(foe, Position).square = a, b
+            return cover_between(w, hero, foe, ctx={"attacker": hero, "target": foe})
+        saw["past"] = cover((3, 2), (9, 2)), cover((3, 5), (9, 5))
+        saw["beside"] = cover((3, 4), (9, 4))
+        saw["in"] = cover((3, 2), (6, 2))
+        saw["walk"] = [_clear(w, e, {sq}) for e in home for sq in ((6, 2), (6, 5))]
+        w.need(hero, Position).square = (5, 2)
+        saw["cost"] = [(7, 2) in reachable(w, hero, 2)]
+        w.need(hero, Position).square = (5, 5)
+        saw["hard"] = sorted(sq for sq in w.difficult() if sq[0] == 6)
+        for e, sq in home.items():
+            w.need(e, Position).square = sq
+            w.grid.place(e, w.need(e, Position).squares)
+        return was(self, *a, **k)
+
+    ends = set()
+    for seed in range(1, 5):
+        built = mod.parse(raw(), Path("<driver>"))
+        campaign = run.begin(built, seed=seed)
+        campaign.control = ["ai"] * 5
+        with patch.object(Encounter, "start", begun):
+            ends.add(run.step(campaign, built, record=False).outcome)
+    if "past" not in saw:
+        out.that(False, "the curtain is on the board")
+        return
+    out.that(saw["past"] == (Cover.SUPERIOR, Cover.PARTIAL) and saw["beside"] is Cover.NONE,
+             "behind a curtain they are as hard to hit as unseen, behind a narrow one less, "
+             "and past its end not at all", str(saw))
+    out.that(saw["in"] is Cover.NONE, "whoever stands in it is seen", str(saw["in"]))
+    out.that(all(saw["walk"]) and saw["cost"] == [True],
+             "both sides walk through, at no price", str(saw))
+    out.that(saw["hard"] == [(6, 5)], "and slowly where the page says so", str(saw["hard"]))
+    out.that(ends <= {"won", "lost"} and "won" in ends, "and it is fought to an end", str(ends))
+    out.that(refused(raw(C={**KEY["C"], "hides": 1.5})) and refused(raw(
+        C={"is": "solid", "what": "wall", "hides": True})) and refused(raw(
+            T={"is": "rough", "what": "tapestry"})),
+        "a wall hides anyhow, and hard going we can't draw is still refused")
+
+
 def a_cage_on_the_pages_map(out: Result) -> None:
     """Squares nobody walks through and everybody shoots through. #2475.
 
@@ -217642,6 +217735,10 @@ DRIVERS = {
         a_foe_is_as_big_as_its_page_and_an_ally_has_a_letter,
         "a foe is as big as its page says, and an ally may have a letter on the map "
         "(#2481, #2482)",
+    ),
+    "curtain_on_a_map": (
+        a_curtain_on_the_pages_map,
+        "a curtain drawn on a map hides whoever is behind it and stops nobody walking (#2308)",
     ),
     "cage_on_a_map": (
         a_cage_on_the_pages_map,
