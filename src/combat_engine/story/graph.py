@@ -32,6 +32,8 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from . import resolve
+
 #: Where a fact came from. The whole point of the field is that these are
 #: never confusable, so they are a closed set and an unknown one is refused
 #: at load rather than carried.
@@ -540,6 +542,54 @@ def reconcile(graph: Graph) -> list[tuple[str, str]]:
                 merged.append((short.name, long.name))
                 break
     return merged
+
+
+def one_name(graph: Graph) -> list[tuple[str, str]]:
+    """Put together the entries that are one name printed two ways. #1822.
+
+    A book writes "the Reeve" in a sentence and "Reeve (R)" on its map, and "guard" where
+    it means "guards". Each was filed by itself, often as two kinds of thing, so whoever
+    asked got half of what is known. The **looks** of the two names decide and the kind
+    does not. A letter on the map still keeps two of one name apart, as the page does.
+
+    For a graph about to be read. The file keeps every entry as it was found.
+    """
+    alike: dict[str, list[Entity]] = {}
+    for entity in graph.entities.values():
+        if fold := resolve.undecorated(entity.name):
+            alike.setdefault(fold, []).append(entity)
+    into: dict[str, str] = {}
+    folded: list[tuple[str, str]] = []
+    for same in alike.values():
+        kept: list[list[Entity]] = []
+        # The one most is known of first, and of two the plainer name.
+        for one in sorted(same, key=lambda e: (-len(e.facts), len(e.name))):
+            for group in kept:
+                if not any(resolve.keyed_apart(one.name, other.name)
+                           or resolve.contrasted(one.name, other.name) for other in group):
+                    group.append(one)
+                    break
+            else:
+                kept.append([one])
+        for group in kept:
+            first, *others = group
+            plain = min((e.name for e in group), key=len)
+            for one in others:
+                first.facts += [f for f in one.facts if f not in first.facts]
+                first.aliases = tuple(dict.fromkeys((*first.aliases, *one.names())))
+                first.links += one.links
+                into[one.id] = first.id
+                del graph.entities[one.id]
+                folded.append((one.name, plain))
+            first.aliases = tuple(n for n in dict.fromkeys((first.name, *first.aliases))
+                                  if n != plain)
+            first.name = plain
+    graph.index = {k: into.get(v, v) for k, v in graph.index.items()}
+    for entity in graph.entities.values() if into else ():
+        entity.links = tuple(dict.fromkeys(
+            (word, to) for word, there in entity.links
+            if (to := into.get(there, there)) != entity.id))
+    return folded
 
 
 def _slug(name: str) -> str:
