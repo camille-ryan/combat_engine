@@ -172831,6 +172831,46 @@ def a_saved_hero_is_put_right_and_the_player_told(out: Result) -> None:
     out.that(save.from_dict(clean).changed == [], "CONTROL: nobody else is told anything")
 
 
+def a_towns_places_are_read_off_its_key(out: Result) -> None:
+    """`places.listed`: a numbered list of places, as a book prints it. #1795."""
+    from combat_engine.story.places import listed
+
+    def got(*pages: str) -> list[list[tuple[int, str, str, int]]]:
+        return [[(p.number, p.name, p.other, p.page) for p in one]
+                for one in listed(dict(enumerate(pages, 4)))]
+    one = ("The town lies on a hill. It has 12 Towers and 3. no more.\n"
+           "1. RUSTY GATE\n(NORTH GATE)\nTwo guards sleep here.\n1. Knock on it.\n"
+           "2 More sleep behind the wall\n"
+           "2. T he Mill\nIt grinds.\n")
+    two = ("3. Reeds and\nRushes\nA shop.\nS. Fish Steps\nSlippery.\n"
+           "Z. Bell Tower\nIt rings.\n7. Long Barn\nFull of hay.\n")
+    town = [(1, "RUSTY GATE", "NORTH GATE", 4), (2, "The Mill", "", 4),
+            (3, "Reeds and Rushes", "", 5)]
+    clean = two.replace("S.", "4.").replace("Z.", "5.").replace("7.", "6.")
+    out.that(got(one, clean) == [[*town, (4, "Fish Steps", "", 5), (5, "Bell Tower", "", 5),
+                                  (6, "Long Barn", "", 5)]],
+             "every place, by its number, over two pages", str(got(one, clean)))
+    scan = two.replace("S.", "4.").replace("Z.", "Z2.").replace("7.", "6.")
+    out.that([p[0] for p in got(one, scan)[0]] == [1, 2, 3, 4, 6],
+             "one heading lost to the scan doesn't end the list", str(got(one, scan)))
+    sevens = one + "3. Barn\nHay.\n4. Well\nWet.\n5. Yard\nMud.\n6. Hall\nCold.\nZ. Shed\nDark.\n"
+    out.that(got(sevens)[0][-1] == (7, "Shed", "", 4), "a 7 the scan read as a Z is a 7",
+             str(got(sevens)))
+    first = listed({4: sevens})[0][0]
+    out.that(first.text
+             == "Two guards sleep here.\n1. Knock on it.\n2 More sleep behind the wall",
+             "each has the text under it, and a numbered step in it is no place", first.text)
+    out.that(len(got(one, "A drawing.", clean)[0]) == 6, "a picture may stand between")
+    out.that(got(one, "A drawing.", "And talk.", clean) == [] == got(one),
+             "too few in a row is not a town, nor are two halves far apart",
+             str(got(one, "A drawing.", "And talk.", clean)))
+    table = sevens + "8. Go to the Barn\n9. Go to the Well\n10. Go to the Hall\nAll 100 gold.\n"
+    out.that([p[0] for p in got(table)[0]] == [1, 2, 3, 4, 5, 6, 7],
+             "the rows of a table after it are not places", str(got(table)))
+    foes = "".join(f"{n}. Grey Hound Level {n} Brute\nBites.\n" for n in range(1, 8))
+    out.that(got(foes) == [], "nor are creatures", str(got(foes)))
+
+
 def a_town_is_explored_in_any_order(out: Result) -> None:
     """`Module.town`: places picked by the party, and what finds it on the way. #1795."""
     import copy
@@ -212180,6 +212220,10 @@ DRIVERS = {
     "saved_hero_mended": (
         a_saved_hero_is_put_right_and_the_player_told,
         "a hero saved with a feature no book has is put right, and the player told once (#2400)",
+    ),
+    "town_key": (
+        a_towns_places_are_read_off_its_key,
+        "a town's numbered places are read off the pages that list them (#1795)",
     ),
     "town_explored": (
         a_town_is_explored_in_any_order,
