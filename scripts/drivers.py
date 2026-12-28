@@ -53672,6 +53672,43 @@ def a_reroll_floor_can_be_narrowed_by_the_victim(out: Result) -> None:
              "and the read passes the three keys the family turns on",
              f"{seen}")
 
+    # **As it is really rolled**: the feature has no target of its own, and says who
+    # is hurt with `on=`. #2467.
+    from combat_engine.engine import When
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import DamageRolled
+
+    rolling.target = None
+
+    def lowest(who: int, *, halved: bool = False) -> int:
+        since = len(world.bus.log)
+        for _ in range(60):
+            hurt = world.need(who, Health)
+            hurt.max_hp = hurt.hp = 500
+            if halved:
+                rolling.half_damage("1d6", 6, on=who)
+            else:
+                rolling.damage("1d6", on=who)
+        return min(e.amount for e in world.bus.log[since:] if isinstance(e, DamageRolled)
+                   and e.target == who)
+
+    world.rng.loaded = None
+    low = lowest(near), lowest(far)
+    out.that(low[0] == low[1] + 1, "**rolled with no target of its own, the dice against the"
+             " adjacent one never show a 1, and against the other they do**", str(low))
+    low = lowest(near, halved=True), lowest(far, halved=True)
+    out.that(low[0] == low[1] + 1, "and so do dice that deal half damage", str(low))
+    Cast(world=world, me=me, ref="drivers:m").floor_damage_dice(
+        5, ref=sneak, on=me, until=When.ENCOUNTER, when=lambda ctx: ctx.get("target") == far)
+    low = lowest(far), lowest(near)
+    out.that(low[0] == low[1] + 3, "and a die counted as higher asks who is hurt too", str(low))
+    twice = Cast(world=world, me=me, ref="drivers:p")
+    twice.reroll_ones(below=6, pick=1, ref="drivers:p", on=me, until=When.ENCOUNTER,
+                      when=lambda ctx: ctx.get("target") == near)
+    mean = [sum(twice._roll_damage_dice("1d6", who)[0] for _ in range(600)) / 600
+            for who in (near, far)]
+    out.that(mean[0] > mean[1] + 0.4, "and so does one die picked to be rolled again", str(mean))
+
     # -- the other two rows the parameter finished --------------------
     #
     # Four rows carried this symbol. Three wanted the victim narrowed and
