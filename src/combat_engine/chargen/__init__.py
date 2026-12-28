@@ -10715,9 +10715,12 @@ def advance(who: Character, *, seed: int | str = 0,
         hands_over(f) or (trade is not None and getattr(REGISTRY.get(f), "swap", None)))]
     if trades:
         held = powers
-        powers = power_swap(powers, trades, record=paid, **({} if trade is None else {
-            "cls": who.cls, "level": at, "choose": trade,
-            "multiclass": who.multiclass or multiclass_from(feats)}))
+        if trade is None:
+            powers = power_swap(powers, trades, record=paid)
+        else:
+            powers = power_swap(
+                powers, trades, record=paid, cls=who.cls, level=at, choose=trade,
+                multiclass=who.multiclass or multiclass_from(feats))
         powers = keep_swapped(held, powers, paid)
     buys = [f for f in feats if f in REGISTRY and (grant := REGISTRY[f].power_choice)
             and (f not in who.feats or grant.at == at)]

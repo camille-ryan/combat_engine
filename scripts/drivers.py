@@ -107717,7 +107717,7 @@ def a_card_with_a_choice_of_ability_uses_the_best(out: Result) -> None:
 
     narrow, uneven, played, unseen = [], [], [], []
     for ref, (said, hit) in sorted(cards.items()):
-        ability = REGISTRY[ref].attack.ability
+        ability = must(REGISTRY[ref].attack, f"{ref}'s attack").ability
         if set(ability if isinstance(ability, tuple) else (ability,)) != said:
             narrow.append(ref)
         if all(a.name[:3].lower() in hit.lower() for a in said):
@@ -108135,7 +108135,7 @@ def a_page_fixes_an_at_will(out: Result) -> None:
              f"{wrong}")
 
     def beast(ref: str) -> bool:
-        return Keyword.BEAST_FORM in get(ref).keywords
+        return Keyword.BEAST_FORM in must(get(ref), ref).keywords
 
     got = {}
     for how, first in (("as dealt", None), ("all beasts", beast),
