@@ -876,7 +876,7 @@ def _asks_the_edge(ref: str) -> bool:
     return p is not None and p.body is not None and _code_asks(p.body, _reads_the_edge)
 
 
-def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
+def minds_the_edge(world: Any, eid: int, ref: str) -> bool:
     """Is this row worth more, by `eid`, than its better odds against an enemy it has
     the edge on? By the row, by a feature that listens, or by a bonus that asks."""
     if _asks_the_edge(ref):
@@ -953,7 +953,7 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
 
     sort = sort_of(world, ref, target) | _marks(world, eid, target) | _coats(
         world, eid, target)
-    if not _minds_the_edge(world, eid, ref):
+    if not minds_the_edge(world, eid, ref):
         return sort
     store = memo(world, CHANCE)
     key = (getattr(world, "round", 0), eid, target, ref, OPEN)

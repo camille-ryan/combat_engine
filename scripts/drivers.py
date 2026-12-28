@@ -9508,6 +9508,90 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
              f"{before:.2f}, {after:.2f}")
 
 
+def a_rogue_steps_into_the_flank_first(out: Result) -> None:
+    """A rogue does about twice as much from a flank. The AI gave that square the same flat
+    as anybody's, struck first, and stepped after or not at all. #2502."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import actions as A
+    from combat_engine.engine.components import Budget, Health, Powers
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import has_combat_advantage
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    stab, swing = "p2248", "mba"
+
+    def fight(cls: str, ref: str, friend: tuple[int, int],
+              more: tuple[tuple[int, int], ...] = ()) -> tuple[Any, ...]:
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character(cls, 5, [], race="r7"), (5, 5))
+        has = w.need(me, Powers)
+        # What its class gives stays: that is what pays from a flank.
+        has.known = [r for r in has.known if r.startswith("cf:rogue")] + (
+            [ref] if ref != "mba" else [])
+        foes = [loader.spawn(w, "m75", sq, team=Team.ENEMY) for sq in ((6, 5), *more)]
+        pal = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), friend)
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        for who, sq in ((me, (5, 5)), (pal, friend), *zip(foes, ((6, 5), *more), strict=True)):
+            place(w, who, sq)
+        D.forget()
+        return w, enc, me, foes[0]
+
+    def pick(w: World, enc: Encounter, me: int) -> Any:
+        D.forget()
+        return D.DoctrinePolicy().act(w, enc, me, A.legal(w, enc, me))
+
+    # The friend is north of the foe, so one careful step puts the rogue south of it.
+    w, enc, me, foe = fight("rogue", stab, (6, 4))
+    here, there = D.best_from(w, me, (5, 5)), D.best_from(w, me, (6, 6))
+    out.that(there > here * 1.4 > 0, "**a square that flanks is worth the blow it gives**",
+             f"{here:.1f}, {there:.1f}")
+    first = pick(w, enc, me)
+    out.that(first.kind == "shift" and D._would_flank(w, me, first.dest, foe),
+             "**the rogue steps into the flank before it strikes**", f"{first}")
+    A.perform(w, enc, me, first)
+    then = pick(w, enc, me)
+    out.that(then.ref == stab and then.targets == (foe,)
+             and has_combat_advantage(w, me, foe, stab, mode="melee"),
+             "and strikes from there, with the edge", f"{then}")
+
+    w, enc, me, foe = fight("rogue", stab, (6, 4))
+    w.need(me, Budget).move = 0
+    first = pick(w, enc, me)
+    out.that(first.ref == stab, "THE CONTROL: with its move gone it strikes from where it is",
+             f"{first}")
+
+    w, enc, me, foe = fight("fighter", swing, (6, 4))
+    first = pick(w, enc, me)
+    out.that(D.best_from(w, me, (5, 5)) == D.best_from(w, me, (6, 6)) > 0
+             and first.ref == swing,
+             "one who only lands more often from a flank strikes at once", f"{first}")
+
+    # The friend is behind the rogue: the flank is two squares off, past the foe.
+    w, enc, me, foe = fight("rogue", stab, (5, 4))
+    w.need(me, Health).hp, w.need(me, Health).surges = 3, 0
+    first = pick(w, enc, me)
+    dear = [a for a in A.legal(w, enc, me) if a.kind == "move" and a.available
+            and D._would_flank(w, me, a.dest, foe)]
+    out.that(bool(dear) and all(D.provoked(w, me, a) for a in dear)
+             and not D.provoked(w, me, first),
+             "nearly dead, it doesn't turn its back to get there", f"{first}")
+
+    # More squares than are weighed: those that flank are among the ones kept.
+    w, enc, me, foe = fight("rogue", stab, (10, 4), ((10, 5), (3, 2), (3, 8)))
+    steps = [a for a in A.legal(w, enc, me)
+             if a.kind in D._STEPS and a.dest is not None and a.available]
+    good = {a.dest for a in steps if a.kind == "move"
+            and D._would_flank(w, me, a.dest, foe + 1)}
+    kept = {a.dest for a in D.worth_standing(w, me, steps)}
+    out.that(len(steps) > 5 * D.KEEP and good and good <= kept,
+             "and a square that flanks is never cut unweighed", f"{sorted(good - kept)}")
+
+
 def a_shift_is_priced_as_safe(out: Result) -> None:
     """A shift provokes nothing, and the AI charged it for the swings a walk to the same
     square would give. The cut to a few squares then dropped it unseen. #2390."""
@@ -221647,6 +221731,10 @@ DRIVERS = {
     "a_mark_comes_before_the_blow": (
         a_mark_comes_before_the_blow,
         "a quarry, a curse or an oath is laid before the blow, where it helps, and counted",
+    ),
+    "step_to_the_flank": (
+        a_rogue_steps_into_the_flank_first,
+        "one who does more from a flank steps there before the blow, if it pays (#2502)",
     ),
     "a_shift_is_priced_as_safe": (
         a_shift_is_priced_as_safe,

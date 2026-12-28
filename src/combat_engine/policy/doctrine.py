@@ -1406,6 +1406,17 @@ def conceded(world: Any, actor: int, foes: list[int]) -> float:
     return T.risked(world, actor, incoming)
 
 
+def still_up(world: Any, actor: int, foes: list[int]) -> float:
+    """The chance that none of these swings drops `actor`, each hit an average one."""
+    left, stands = T.effective_hp(world, actor), 1.0
+    for foe in foes:
+        ref = _basic_of(world, foe)
+        lands = T.chance(world, foe, actor, get(ref)) or 0.0
+        if lands and T.expected_vs(world, foe, ref, actor) / lands >= left:
+            stands *= 1.0 - lands
+    return stands
+
+
 def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
     """How many living enemies a row fired from `origin` would catch.
 
@@ -1518,7 +1529,13 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
         caught = _in_area(world, actor, origin, ref)
         if not caught:
             continue
-        best = max(best, T.row_damage(world, actor, ref) * caught)
+        hit = T.row_damage(world, actor, ref)
+        if get(ref).reach.kind == "melee" and T.minds_the_edge(world, actor, ref) \
+                and any(_flanked_from(world, actor, origin, foe)
+                        for foe in foes(world, actor)):
+            # A rogue deals about twice as much from a flank. #2502.
+            hit = max(hit, T.row_damage(world, actor, ref, sort=frozenset({T.OPEN})))
+        best = max(best, hit * caught)
     # The charge, if this square is one it could charge from. Its damage is the
     # basic attack's, since that is what a charge swings.
     span = charge_reach(world, actor)
@@ -1582,6 +1599,22 @@ def fights_in_melee(world: Any, actor: int) -> bool:
     hit = T.row_damage(world, actor, known.basic) if known.basic else 0.0
     return hit > 0 and all(
         hit >= T.row_damage(world, actor, r) for r in T.swings(world, actor))
+
+
+def edge_in_melee(world: Any, actor: int) -> bool:
+    """Has it a melee blow that does more to somebody it flanks than land more often?"""
+    return any(get(ref).reach.kind == "melee" and T.minds_the_edge(world, actor, ref)
+               for ref in T.swings(world, actor)
+               if get(ref) is not None and get(ref).reach is not None)
+
+
+def _flanked_from(world: Any, actor: int, origin: Any, target: int) -> bool:
+    """`_would_flank`, asked once a round for each square."""
+    store = T.memo(world, BEST)
+    key = (_round(world), actor, origin, target, "flank")
+    if key not in store:
+        store[key] = _would_flank(world, actor, origin, target)
+    return store[key]
 
 
 def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
@@ -2751,7 +2784,11 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     # The cut below keeps the front of the list, so the list is put in one order, the
     # one `legal` offers. Otherwise the same squares in reverse chose differently. #2127.
     # Which squares are best to keep is #2060.
-    keep = sorted(first or second, key=lambda a: (_STEPS.index(a.kind), a.dest, str(a))) or third
+    # Squares that flank come first for one who does more from there. #2502.
+    edge = edge_in_melee(world, actor)
+    keep = sorted(first or second, key=lambda a: (
+        not (edge and any(_flanked_from(world, actor, a.dest, f) for f in near)),
+        _STEPS.index(a.kind), a.dest, str(a))) or third
     # A shift gives nobody a swing, and it came last here, so the cut took it first.
     shifts = [a for a in keep[KEEP:] if a.kind == "shift"]
     if not keep:
@@ -3070,8 +3107,37 @@ class DoctrinePolicy:
         best = max(usable,
                    key=lambda a: (self.score(world, encounter, actor, a),
                                   a.kind == "end", str(a)))
-        return best if mindless(world, actor) else (
-            self.boost_first(world, encounter, actor, usable, best))
+        if mindless(world, actor):
+            return best
+        return (self.step_first(world, encounter, actor, usable, best)
+                or self.boost_first(world, encounter, actor, usable, best))
+
+    def step_first(self, world: Any, encounter: Encounter, actor: int,
+                   usable: list[Action], blow: Action) -> Action | None:
+        """The step into a flank that makes the blow better, if it pays. #2502.
+
+        Like a boost, it is worth nothing after the blow, and the blow is still there once
+        it is taken. Only for one that does more from a flank than land more often.
+        """
+        if (blow.cost is not ActionType.STANDARD or not blow.targets
+                or not _is_attack(blow.ref) or world.need(actor, Budget).move <= 0
+                or encounter.one_action(actor) or not edge_in_melee(world, actor)):
+            return None
+        near, now = foes(world, actor), best_from(world, actor, _square_of(world, actor))
+        steps = []
+        for a in usable:
+            if (a.kind not in ("move", "shift") or a.dest is None
+                    or not any(_flanked_from(world, actor, a.dest, foe) for foe in near)
+                    or (more := best_from(world, actor, a.dest) - now) <= 0):
+                continue
+            # One who drops on the way strikes nobody.
+            lost = 1.0 - still_up(world, actor, provoked(world, actor, a))
+            steps.append((self.score(world, encounter, actor, a) - lost * (more + now),
+                          str(a), a))
+        if not steps:
+            return None
+        worth, _, step = max(steps, key=lambda one: one[:2])
+        return step if worth >= WORTH_A_BOOST else None
 
     def boost_first(self, world: Any, encounter: Encounter, actor: int,
                     usable: list[Action], blow: Action) -> Action:
