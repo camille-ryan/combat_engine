@@ -170872,6 +170872,67 @@ def the_ai_halves_what_the_target_halves(out: Result) -> None:
              f"{said}, {took}")
 
 
+def a_party_keeps_what_ends_a_foe_that_gets_up(out: Result) -> None:
+    """The fire was spent on a healthy foe, and then nothing could end it. #2292."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Powers, Undying
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def scene(*refs: str, who: str = "m2068", hp: int = 0, more: str = "") -> tuple[Any, ...]:
+        """A wizard with just these attacks, and a cleric with one more or none."""
+        D.forget()
+        world = World(Grid(20, 14), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("wizard", 10, [], race="r7"), (4, 6))
+        mate = chargen.spawn(world, chargen.Character("cleric", 10, [], race="r7"), (3, 3))
+        foe = loader.spawn(world, who, (10, 6), team=Team.ENEMY)
+        world.need(me, Powers).known[:] = refs
+        world.need(mate, Powers).known[:] = [more] if more else []
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        if hp:
+            world.need(foe, Health).hp = hp
+        return D.DoctrinePolicy(), world, enc, me, mate, foe
+
+    def held(*refs: str, **how: Any) -> float:
+        """What using the first of them on the foe is charged."""
+        pol, world, enc, me, _, foe = scene(*refs, **how)
+        use = next(a for a in legal(world, enc, me) if a.ref == refs[0] and foe in a.targets)
+        return pol.weighed(world, enc, me, use).get("reserve_cost", 0.0)
+
+    # `m2068` gets up unless acid or fire drops it. `p5806` is acid, once a fight.
+    acid, force, fire = "p5806", "p463", "p12547"
+    _, world, _, me, _, foe = scene(acid)
+    by = world.need(foe, Undying).by
+    out.that({DamageType.ACID, DamageType.FIRE} <= set(by), "THE CONTROL: acid and fire end it")
+    alone = held(acid)
+    lands = get(acid).hit_chance(world, me, foe) or 0.0
+    out.that(alone > 0 and abs(alone - T.output(world, foe) * lands) < 0.01,
+             "**the only attack that can end it is charged what it takes from that chance**",
+             f"{alone}")
+    two = held(acid, more=acid)
+    out.that(0 < two < alone, "**with a second one in the party it is charged less**", f"{two}")
+    out.that(held(acid, fire) == 0, "**and nothing where an at-will can end it too**")
+    out.that(held(acid, hp=1) == 0, "**nor for the blow that does end it**")
+    out.that(held("p10189") == 0, "THE CONTROL: an attack that can't end it is free")
+    out.that(held(acid, who="m212") == 0, "THE CONTROL: so is any on a foe that stays down")
+
+    def first(hp: int) -> str:
+        pol, world, enc, me, *_ = scene(acid, force, hp=hp)
+        return pol.act(world, enc, me, legal(world, enc, me)).ref
+
+    out.that(first(1) == acid, "**it is used when the foe is about to drop**", first(1))
+
+
 def a_foe_that_can_shoot_does_not_run_in(out: Result) -> None:
     """Two shooters 9 squares off ran 8 and clawed at -5. #327."""
     from combat_engine import chargen
@@ -211051,6 +211112,10 @@ DRIVERS = {
     "best_two": (
         an_attack_on_up_to_two_takes_the_best_two,
         "an attack on up to two goes for the two it is worth most on (#2226)",
+    ),
+    "keeps_what_can_finish_it": (
+        a_party_keeps_what_ends_a_foe_that_gets_up,
+        "the only attack that can end a foe that gets up isn't thrown away (#2292)",
     ),
     "a_shooter_shoots_from_where_it_stands": (
         a_foe_that_can_shoot_does_not_run_in,
