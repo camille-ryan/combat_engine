@@ -860,6 +860,12 @@ class Cast:
         if self._refusing_an_attack() and not self._declared_as_interrupt():
             return False
         stop()
+        from .events import Hit
+
+        if isinstance(self.trigger, Hit):
+            # Refusing the news of a hit leaves the hit, and it was told again and
+            # landed. "The attack misses instead" is the result.
+            self.hit_becomes(False)
         # **And it says so**, which it did not until `#1338`. A row whose
         # whole printed Effect is a refusal was silent by construction:
         # `Decision.cancel` sets a flag, and a flag is not on the bus. Seven
@@ -16837,12 +16843,14 @@ class Cast:
 
         return sorted(ends, key=lambda d: (-crossed(d), d))
 
-    def overrun(self, to: Square | None = None) -> list[int]:
+    def overrun(self, to: Square | None = None, *, kind: str = "walk",
+                each: Callable[[int], Any] | None = None) -> list[int]:
         """Trample: walk through whoever is in the way, and say who that was.
 
         The body attacks each one. `c.move` refuses an occupied square and
         reports nothing about what it passed, so a trample could not be
-        written at all.
+        written at all. `each` is the attack, for a row whose attack measures its
+        reach: it is made as that creature's space is entered.
         """
         from .movement import overrun as trample
         from .movement import reachable
@@ -16858,7 +16866,7 @@ class Cast:
             if not here:
                 return []
             to = self.world.decide(self.me, "overrun", self.most_trampled(here), "trample to")
-        return trample(self.world, self.me, to)
+        return trample(self.world, self.me, to, kind=kind, each=each)
 
     def charge_through(
         self, *, on: int | None = None, until: When = When.ENCOUNTER

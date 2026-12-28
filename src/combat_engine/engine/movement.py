@@ -487,13 +487,17 @@ def step(
     return pos.square != from_
 
 
-def overrun(world: World, eid: int, to: Square, *, kind: str = "walk") -> list[int]:
+def overrun(world: World, eid: int, to: Square, *, kind: str = "walk",
+            each: Callable[[int], Any] | None = None) -> list[int]:
     """Walk to a square, going straight through anybody in the way.
 
     Returns everyone whose space was entered, in the order they were
     trampled, so the body can attack each one. The mover must end somewhere
     free -- the trample ends where it can stand -- and the walk stops at the
     last square it could.
+
+    `each` is called for everyone as their space is entered, for an attack that needs
+    them in reach: by the end the first of them may be far behind. #2021.
     """
     entered: list[int] = []
     pos = world.get(eid, Position)
@@ -519,6 +523,8 @@ def overrun(world: World, eid: int, to: Square, *, kind: str = "walk") -> list[i
         for who in sorted(under):
             if who not in entered:
                 entered.append(who)
+                if each is not None:
+                    each(who)
     # It cannot finish standing on somebody, so shuffle into the nearest
     # free square. That is the printed rule rather than a convenience.
     if _occupied(world, eid, pos.squares):

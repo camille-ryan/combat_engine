@@ -10371,6 +10371,7 @@ def power_buys(powers: list[str], feats: Iterable[str], level: int, build: Build
     #1614.
     """
     from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Keyword
 
     out, feats = list(powers), list(feats)
     opened = {s.lower() for s in skills}
@@ -10393,6 +10394,7 @@ def power_buys(powers: list[str], feats: Iterable[str], level: int, build: Build
             if p.cls.lower() in words and 0 < p.level <= level
             and (p.attack is None) is (grant is None)
             and p.ref not in out and p.ref not in refused and re.fullmatch(r"p\d+", p.ref)
+            and (WILD_SHAPE in out or Keyword.BEAST_FORM not in (p.keywords or ()))
             and not (p.todo or p.obsolete or p.declined or p.defect))
         if not offer:
             continue

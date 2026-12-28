@@ -1023,7 +1023,8 @@ def interview(
     trained = sorted(asks.skills)
     records |= set(asks.choices_pinned)
     for ref, (took, meant) in ask_feats(
-            answer, [*taken, *kept],
+            # The ancestry's own power is dealt with the race and isn't in the hand. #2441.
+            answer, [*taken, *kept, *([leg] if leg in FEAT_ASKS else [])],
             dealt_forks | chargen.deal_fork(race, (), f"{seed}:{cls}", leg), asks, build).items():
         if ref == NEW_GIFT and meant:
             also = took

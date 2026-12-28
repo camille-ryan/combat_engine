@@ -94,7 +94,7 @@ _RUNS = frozenset({
     "adjacent", "adjacent_to", "distance", "within", "allies", "enemies", "can_see", "marked",
     "cursed", "is_", "is_kind", "bloodied", "wielding", "held", "beast", "in_squares", "points",
     "mod", "note", "watch", "latched", "able", "turn_of", "speed_of", "suffering", "height",
-    "must_close",
+    "must_close", "companions", "total",
 })
 #: Verbs that change something, but never this roll or the defence it was made against.
 _BESIDE = frozenset({
@@ -117,6 +117,13 @@ class _Foreseen(Cast):
 
     def spend_points(self, n: int, *, who: int | None = None) -> int:
         return n if self.points(of=who) >= n else 0
+
+    def points(self, *, of: int | None = None) -> int:
+        """Read, where `Cast.points` gives a pool to whoever has none."""
+        from .components import PowerPoints
+
+        pool = self.world.get(self.me if of is None else of, PowerPoints)
+        return pool.points + pool.temporary if pool is not None else 0
 
     def companion(self, *a: Any, **kw: Any) -> int | None:
         """With no fight on, the struck creature is taken for the companion."""
@@ -156,7 +163,7 @@ def turns(world: World, me: int, ref: str, ev: Event, *, branch: int = 0,
         row.body_of(branch)(cast)
     if blow.cancelled:
         return True
-    told = getattr(ev, "ctx", None) or {}
+    told = getattr(ev, "ctx", None) or {"attacker": ev.attacker, "target": ev.target}
     mine = [m for who, m in look.effects.mods
             if who == ev.target and m.what in {d.value for d in DEFENCES}]
     numbers = (got.total, got.target_defence, got.turned) != (
@@ -212,7 +219,8 @@ def _blow(kind: Any, foe: int, struck: int, vs: Defense, got: Any) -> Any:
     else:
         ev = kind(attacker=foe, target=struck, power="", vs=vs, natural=got.natural, bonus=20,
                   total=got.total, defence=got.target_defence, advantage=got.advantage)
-    ev.result, ev.among, ev.ctx, ev.branch = got, (struck,), {}, 0
+    ev.result, ev.among, ev.ctx, ev.branch = got, (struck,), {
+        "attacker": foe, "target": struck, "power": "", "vs": vs}, 0
     return ev
 
 

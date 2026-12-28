@@ -423,8 +423,7 @@ def m15a1(c: Cast) -> None:
     dest = _trample_to(c, 4)
     if dest is None:
         return
-    for who in c.overrun(to=dest):
-        c.basic(on=who)
+    c.overrun(to=dest, kind="shift", each=lambda who: c.basic(on=who))
 
 
 # --------------------------------------------------------------------------
