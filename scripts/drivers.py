@@ -111313,11 +111313,11 @@ def a_player_may_leave_a_fight_in_town_for_later(out: Result) -> None:
         wire.say(story, "", "", 0)
         asked = until(story, "near")
         refs = [o["ref"] for o in asked["options"]]
-        out.that(refs == ["in", "past", "back"]
+        out.that(refs == ["in", "up", "lure", "past", "back"]
                  and [o["says"] for o in asked["options"]] == [town_mod.SAYS[r] for r in refs],
                  "at a fight in town the player is asked, in words with no odds", str(asked))
         if refs:
-            wire.say(story, "", "", 2)
+            wire.say(story, "", "", refs.index("back"))
         again = until(story, "door")
         out.that("den" not in story.campaign.visited and len(again["options"]) == 2,
                  "turned back from, it is still there to go to",
