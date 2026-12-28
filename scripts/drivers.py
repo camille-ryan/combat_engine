@@ -89911,6 +89911,35 @@ def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
              "and exactly the worse cold burn is left",
              f"{cold}")
 
+    # ---- an equal burn leaves nothing to save against. #2275 ----------
+    from combat_engine.engine.events import SavingThrow, TurnEnd
+
+    def second(extra: bool) -> tuple[int, int]:
+        """`(saves rolled at the turn's end, the penalty that stands)`."""
+        world, me, _ = _board()
+        foe = sorted(enemies(world, me))[0]
+        hand = Cast(world=world, me=me, ref="probe-equal", target=foe, targets=[foe])
+        was = world.get(foe, Mods)
+        before = was.total("attack") if was else 0
+        hand.ongoing(5, DamageType.COLD)
+        late = hand.ongoing(5, DamageType.COLD)
+        if extra:
+            hand.penalty("attack", 2, on=foe, onto=late)
+        now = world.get(foe, Mods)
+        stands = (now.total("attack") if now else 0) - before
+        rolled: list[str] = []
+        world.bus.on(SavingThrow, lambda ev: rolled.append(ev.against))
+        world.bus.emit(TurnEnd(actor=foe, round=1))
+        return len(rolled), stands
+
+    out.that(second(extra=False) == (1, 0),
+             "**set on fire twice by the same burn, it rolls one save and not two**",
+             str(second(extra=False)))
+    out.that(second(extra=True) == (2, -2),
+             "THE CONTROL: a beaten burn that also laid a penalty keeps its hold,"
+             " and that one is saved against",
+             str(second(extra=True)))
+
 
 def a_green_row_ran_its_own_body(out: Result) -> None:
     """#1637. A non-silent verdict must rest on something the row did, and
@@ -171285,6 +171314,17 @@ def a_shape_lands_on_its_target(out: Result) -> None:
                  and saves == (1 if cls else 0),
                  f"**{ref} makes its target Tiny, on one hold and at most one save**",
                  f"{len(held)} shapes, {world.need(on, Position).size}, {saves} saves")
+        if cls:
+            # "The only actions it can take are to move its speed or shift". #2372.
+            while world.turn != on:
+                enc.end_turn()
+                enc.advance()
+            world.need(on, Budget).minor = 1
+            paid = {a.kind for a in legal(world, enc, on)
+                    if a.available and a.cost not in (ActionType.FREE, ActionType.NONE)}
+            out.that(paid == {"move", "shift"},
+                     f"**in the shape of {ref} it may move or shift, and nothing else**",
+                     str(sorted(paid)))
         barred = world.need(on, Powers).forbidden
         out.that(bool(cls) or "mba" in barred, f"and {ref} bars what it prints")
         Cast(world=world, me=me, ref=ref, target=on, targets=[on]).flat(1)
@@ -171315,17 +171355,6 @@ def a_shape_lands_on_its_target(out: Result) -> None:
                 if how == "lapsed":     # one is kept by itself while a minor action is left
                     mine = world.need(me, Budget)
                     mine.standard = mine.move = mine.minor = 0
-        if cls:
-            # "The only actions it can take are to move its speed or shift". #2372.
-            while world.turn != on:
-                enc.end_turn()
-                enc.advance()
-            world.need(on, Budget).minor = 1
-            paid = {a.kind for a in legal(world, enc, on)
-                    if a.available and a.cost not in (ActionType.FREE, ActionType.NONE)}
-            out.that(paid == {"move", "shift"},
-                     f"**in the shape of {ref} it may move or shift, and nothing else**",
-                     str(sorted(paid)))
         left = {e.label for e in world.effects.of(on) if e.source == me}
         out.that(bool(left) is (how == "sustained"),
                  f"**{how}, p12875 {'is still there' if how == 'sustained' else 'is all gone'}**",
@@ -218124,6 +218153,10 @@ DRIVERS = {
         "a printed (save ends both) is ONE hold and one saving throw; the"
         " exceptions are named with the printed reason (#1326)",
     ),
+    "rogue_missile_weapon": (
+        a_rogues_missile_power_asks_for_a_missile_weapon,
+        "p163 wants a crossbow, a light thrown weapon or a sling in hand (#2164)",
+    ),
     "burn_supersedes_burn": (
         a_worse_burn_supersedes_only_the_burn,
         "a worse burn of the same type supersedes the BURN and not the"
@@ -218165,10 +218198,6 @@ DRIVERS = {
         " put them, instead of on a Hit it can never emit (#1409)",
     ),
     "riders_in_their_host": (
-    "rogue_missile_weapon": (
-        a_rogues_missile_power_asks_for_a_missile_weapon,
-        "p163 wants a crossbow, a light thrown weapon or a sling in hand (#2164)",
-    ),
         five_more_riders_pay_out_through_their_host,
         "f203, f2011, f1665 and f3499 pay out through their host power,"
         " and f1856 waits on the ref its card names (#1409)",
