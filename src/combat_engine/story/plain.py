@@ -35,10 +35,13 @@ _ASIDE = re.compile(r"^\W*\([^()]+\)\W*$")
 #: "5 goblin cutters 3 grey oozes": who is there, as the page lists them.
 _UNITS = r"(?!(?:feet|foot|and|or|to|by|miles?|yards?|years?|days?|hours?|minutes?|gp|sp)\b)"
 _ROSTER = re.compile(
-    rf"^(?:[A-Z][\w'\u2019 -]*, [a-z][a-z' -]* )?"
+    rf"^(?:[A-Z][\w'\u2019 -]*, [a-z][a-z' -]* ?){{0,3}}"
     rf"(?:\d+ {_UNITS}[a-z](?:(?!you\b)[a-z' -])*(?:\([A-Z]\) ?)?)+(?=[A-Z]|you\b|$)")
 #: Said of the heroes, with nobody else named yet.
-_THEY = re.compile(r"^They (?=(?:see|notice|spot|hear|find|come|enter|arrive|reach)\b)")
+_FINDS = r"(?=(?:see|notice|spot|hear|find|come|enter|arrive|reach|meet|run into)\b)"
+_THEY = re.compile(r"^They " + _FINDS)
+#: "As you cross the yard, they find ...": both are the party.
+_YOU_THEY = re.compile(r"^((?:As|While|When|Once|After) you [^,.]*, )they " + _FINDS)
 #: Cut off in the middle.
 _CUT = re.compile(r"\b(?:should|and|or|the|an?|of|to|with|by|that|which|is|are)\W*$")
 _TO_FIGHT = re.compile(
@@ -65,6 +68,7 @@ def seen(text: str) -> str:
         for one in re.split(r"(?<=[.!?])\s+", block.strip()):
             one = sight.to_you(_ROSTER.sub("", one)) if one else ""
             bare = _LABEL.sub("", one if out or kept else _THEY.sub("You ", one))
+            bare = _YOU_THEY.sub(r"\1you ", bare)
             if bare and not (a_note(one) or _CUT.search(bare)):
                 kept.append(bare)
         if kept:

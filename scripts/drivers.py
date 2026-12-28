@@ -200017,6 +200017,10 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
              "a list, a label and the word for the party go, and the rest is read out",
              plain.seen(mixed))
 
+    two = plain.seen("Orla, bell ringer Tam, old thief 2 dogs While you look about, they find a "
+                     "bell. As you go, they shout.")
+    out.that(two == "While you look about, you find a bell. As you go, they shout.",
+             "a list of several names goes too, and whoever looks is whoever finds", two)
     out.that(plain.seen("This opening is for a new party. The bar is full.") == "The bar is full.",
              "nor what the book says of itself")
     late = plain.seen("Orla, bell ringer 2 old dogs you come in as you like. They see a bell.")
