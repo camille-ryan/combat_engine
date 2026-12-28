@@ -505,13 +505,8 @@ def m4911a2(c: Cast) -> None:
 
 
 #: The link m4940a4 forges. Two attack rows print "one creature affected by
-#: this m4940's m4940a4" as their target line, which no `Target` can say, so
-#: they read this instead.
+#: this m4940's m4940a4" as their target line, and read this.
 _M4940_LINK = "m4940a4 link"
-
-
-def _linked(c: Cast) -> list[int]:
-    return _bearing(c.world, c.me, _M4940_LINK)
 
 
 def _has_a_link(world: World, eid: int) -> bool:
