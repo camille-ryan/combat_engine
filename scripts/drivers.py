@@ -148253,6 +148253,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
                  "I want to search the desk before Tolly does", "Is Mira all right?",
                  "the wizard in the tower lied to us", "Mira knows the way",
                  "I ask Tolly to hold the rope while I climb", "I tell Mira to wait here",
+                 "Tolly, stay close to me", "Tolly, stay close",
                  "Tolly makes me laugh",
                  "let us all sneak past", "I pick the lock"):
         got = heard.asked_of(line, party)
@@ -148270,6 +148271,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
                               ("I ask one of my friends to stay close to the old man",
                                True, True),
                               ("I ask Tolly to stay close to the old man", True, False),
+                              ("Tolly, stay close to the old man", True, False),
                               ("I ask my friends to keep an eye on him", True, False)):
         got = heard.asked_of(line, party, crowd=crowd)
         out.that(got is not None and got.one == want,
@@ -148514,6 +148516,31 @@ def whoever_is_asked_rolls(out: Result) -> None:
              and any(i.wondered for i in hers.intents),
              "a question put to one of the party is theirs to answer, and one put to who is "
              "there is still hers", f"{ours.reaction[:90]} | {[i.wondered for i in hers.intents]}")
+    # A quiet word is not heard by whom it's about: "I appreciate the extra eye".
+    hushed = {}
+    for typed in ("Tolly, keep an eye on her", "I ask one of my friends to stay close to Orsa",
+                  "Tolly, see if she is lying", "Tolly, climb the wall and watch her",
+                  "Tolly, keep an eye on her. Good day, friend", "Tolly, watch the road",
+                  "Tolly, tell her we will help"):
+        sent.clear()
+        step, _, _ = play(talk, typed)
+        hushed[typed] = (not any("THE PARTY JUST SAID" in x for x in sent),
+                         "Tolly" in (r := step.played.beats[0].reaction)
+                         or "On my way." in r)
+    out.that([q for q, _ in hushed.values()] == [True, True, True, False, False, False, False],
+             "asked to watch who they talk to, a friend does, and nobody there answers it; "
+             "a roll, a greeting and any other request they do hear", f"{hushed}")
+    out.that(all(seen for _, seen in hushed.values()), "and the friend is seen every time",
+             f"{hushed}")
+    turned = []
+    for reply[0] in ("What are you hiding?", "Orsa, I have my eye on you.",
+                     "I have my eye on Orsa."):
+        sent.clear()
+        play(talk, "Tolly, keep an eye on her")
+        turned.append(any("THE PARTY JUST SAID" in x for x in sent))
+    reply[0] = "On my way."
+    out.that(turned == [True, True, False], "spoken to by that friend, they do answer",
+             f"{turned}")
     step, _, _ = play(talk, "Orsa, climb the wall", names=("Orsa", "Mira"))
     got = [r.slot for r in step.played.beats[0].rulings if r.affordance != "none"]
     out.that(got != [1], "a name somebody of the scene has is theirs", f"{got}")

@@ -4035,7 +4035,18 @@ def one_beat(
     # were in it: people went on answering, and it acted for the player's own
     # hero. What the companions tried and knew is said by code. #1917.
     # Resting is the exception: only the DM is told what came of asking.
-    if answers and not playing.resting:
+    # **A quiet word to a companion is not heard by whom it's about.** Shown the request,
+    # they said "I appreciate the extra eye". A friend who goes and speaks to them, "Asel,
+    # what are you hiding?", is answered. #2433.
+    first = "|".join(re.escape(w) for n in playing.cast() for w in n.name.split())
+    quiet = beside and not any(
+        i.played and ("?" in i.speech or re.match(rf"\W*(?:{first})\b", i.speech))
+        for i in beat.intents) and playing.cast() and playing.asked_to and not any(
+        r.affordance != "none" for r in beat.rulings) and all(
+        i.slot in playing.asked_to if i.played else heard.behind_their_back(
+            f"{i.speech} {i.doing}", [w for n in playing.cast() for w in (n.name, n.looks)])
+        for i in beat.intents)
+    if quiet or (answers and not playing.resting):
         beat.reaction = " ".join(_besides(playing, beat))
     else:
         beat.reaction = director.react(
