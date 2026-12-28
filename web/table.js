@@ -1708,15 +1708,16 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     if (figure && lit((figure.actor || figure.thing).squares) && !clickable.has(key)) return figure;
     const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
     if (actor) return { actor };
-    if (figure && !clickable.has(key)) return figure;
+    // The edge round a trap, whose tile is smaller than its square, still means the trap.
+    const thing = [...overlay.children, ...doorLeaves(), ...grown.map((l) => l.model)].map((o) => o.userData.thing)
+      .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
+    // What stands in front is meant only where the square itself has nothing.
+    if (figure && !thing && !clickable.has(key)) return figure;
     for (const hit of ray.intersectObjects([overlay], true)) {
       const { zone, thing } = hit.object.userData;
       if (zone) return { zone };
       if (thing) return { thing };
     }
-    // The edge round a trap, whose tile is smaller than its square, still means the trap.
-    const thing = [...overlay.children, ...doorLeaves(), ...grown.map((l) => l.model)].map((o) => o.userData.thing)
-      .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
     if (thing) return { thing };
     // A wall stands up in front of the floor behind it.
     const wall = ray.intersectObjects(ground.children, true).find((hit) => hit.object.userData.wall);

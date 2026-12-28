@@ -1,6 +1,6 @@
 {
  "ardent:1": {
-  "background": "x6_565",
+  "background": "x6_86",
   "chassis": "original",
   "gear": [
    "armour chain",
@@ -495,7 +495,7 @@
   "worships": "x1_36"
  },
  "artificer:7": {
-  "background": "x6_768",
+  "background": "x6_175",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -536,7 +536,7 @@
   "worships": "x1_36"
  },
  "artificer:9": {
-  "background": "x6_677",
+  "background": "x6_82",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -578,7 +578,7 @@
   "worships": "x1_61"
  },
  "assassin:1": {
-  "background": "x6_678",
+  "background": "x6_672",
   "chassis": "executioner",
   "gear": [
    "armour leather",
@@ -746,7 +746,7 @@
   "worships": "x1_34"
  },
  "assassin:5": {
-  "background": "x6_767",
+  "background": "x6_455",
   "chassis": "executioner",
   "gear": [
    "armour leather",
@@ -1076,7 +1076,7 @@
   "worships": "x1_11"
  },
  "avenger:5": {
-  "background": "x6_566",
+  "background": "x6_449",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -1152,7 +1152,7 @@
   "worships": "x1_129"
  },
  "avenger:7": {
-  "background": "x6_531",
+  "background": "x6_426",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -1229,7 +1229,7 @@
   "worships": "x1_47"
  },
  "barbarian:1": {
-  "background": "x6_773",
+  "background": "x6_436",
   "chassis": "berserker",
   "gear": [
    "armour hide",
@@ -1300,7 +1300,7 @@
   "worships": "x1_71"
  },
  "barbarian:2": {
-  "background": "x6_767",
+  "background": "x6_86",
   "chassis": "original",
   "gear": [
    "armour hide",
@@ -1433,7 +1433,7 @@
   "worships": "x1_146"
  },
  "barbarian:7": {
-  "background": "x6_531",
+  "background": "x6_449",
   "chassis": "original",
   "gear": [
    "armour hide",
@@ -1506,7 +1506,7 @@
   "worships": "x1_82"
  },
  "bard:1": {
-  "background": "x6_489",
+  "background": "x6_467",
   "chassis": "original",
   "gear": [
    "armour chain",
@@ -1542,7 +1542,7 @@
   "worships": "x1_56"
  },
  "bard:10": {
-  "background": "x6_488",
+  "background": "x6_458",
   "chassis": "original",
   "gear": [
    "armour chain",
@@ -1664,7 +1664,7 @@
   "worships": "x1_32"
  },
  "bard:5": {
-  "background": "x6_806",
+  "background": "x6_603",
   "chassis": "skald",
   "gear": [
    "armour chain",
@@ -1932,7 +1932,7 @@
   "worships": "x1_23"
  },
  "battlemind:3": {
-  "background": "x6_817",
+  "background": "x6_176",
   "chassis": "original",
   "gear": [
    "armour scale",
@@ -2323,7 +2323,7 @@
   "worships": "x1_7"
  },
  "cleric:7": {
-  "background": "x6_679",
+  "background": "x6_671",
   "chassis": "templar",
   "gear": [
    "armour chain",
@@ -2404,7 +2404,7 @@
   "worships": "x1_84"
  },
  "druid:1": {
-  "background": "x6_494",
+  "background": "x6_730",
   "chassis": "protector",
   "gear": [
    "armour hide",
@@ -2555,11 +2555,12 @@
    "cf:druid-f3",
    "p14497",
    "p14498",
-   "p14506",
-   "p16118",
+   "p2790",
    "p5032",
-   "p5041",
-   "p9646"
+   "p5036",
+   "p5045",
+   "p5369",
+   "p9653"
   ],
   "leg": "f1s1",
   "race": "r69",
@@ -2589,15 +2590,15 @@
    "cf:druid-f1s3",
    "cf:druid-f2",
    "cf:druid-f3",
-   "p10840",
-   "p10840b",
    "p13507",
+   "p13512",
+   "p2790",
    "p5032",
    "p5033",
-   "p5042",
-   "p5047",
-   "p5050",
-   "p9298"
+   "p5036",
+   "p5049",
+   "p9646",
+   "p9649"
   ],
   "leg": "f1s3",
   "race": "r2",
@@ -2935,7 +2936,7 @@
   "worships": "x1_136"
  },
  "fighter:5": {
-  "background": "x6_674",
+  "background": "x6_436",
   "chassis": "slayer",
   "gear": [
    "armour scale",
@@ -3076,7 +3077,7 @@
   "worships": "x1_36"
  },
  "fighter:9": {
-  "background": "x6_566",
+  "background": "x6_449",
   "chassis": "weaponmaster",
   "gear": [
    "armour scale",
@@ -3148,7 +3149,7 @@
   "worships": "x1_128"
  },
  "invoker:10": {
-  "background": "x6_674",
+  "background": "x6_465",
   "chassis": "original",
   "gear": [
    "armour chain",
@@ -3332,7 +3333,7 @@
   "worships": "x1_14"
  },
  "invoker:7": {
-  "background": "x6_805",
+  "background": "x6_467",
   "chassis": "original",
   "gear": [
    "armour chain",
@@ -3411,7 +3412,7 @@
   "worships": "x1_7"
  },
  "monk:1": {
-  "background": "x6_492",
+  "background": "x6_423",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -3636,7 +3637,7 @@
   "worships": "x1_59"
  },
  "monk:7": {
-  "background": "x6_705",
+  "background": "x6_671",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -4180,7 +4181,7 @@
   "worships": "x1_144"
  },
  "psion:3": {
-  "background": "x6_724",
+  "background": "x6_154",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -4214,7 +4215,7 @@
   "worships": "x1_57"
  },
  "psion:5": {
-  "background": "x6_578",
+  "background": "x6_463",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -4285,7 +4286,7 @@
   "worships": "x1_59"
  },
  "psion:7": {
-  "background": "x6_761",
+  "background": "x6_679",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -4467,7 +4468,7 @@
   "worships": "x1_111"
  },
  "ranger:3": {
-  "background": "x6_493",
+  "background": "x6_437",
   "chassis": "hunter",
   "gear": [
    "armour hide",
@@ -4505,7 +4506,7 @@
   "worships": "x1_77"
  },
  "ranger:4": {
-  "background": "x6_351",
+  "background": "x6_173",
   "chassis": "original",
   "gear": [
    "armour hide",
@@ -5120,7 +5121,7 @@
   "worships": "x1_56"
  },
  "runepriest:3": {
-  "background": "x6_488",
+  "background": "x6_823",
   "chassis": "original",
   "gear": [
    "armour scale",
@@ -5288,7 +5289,7 @@
   "worships": "x1_39"
  },
  "seeker:1": {
-  "background": "x6_722",
+  "background": "x6_734",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -5490,7 +5491,7 @@
   "worships": "x1_70"
  },
  "seeker:7": {
-  "background": "x6_296",
+  "background": "x6_743",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -5525,7 +5526,7 @@
   "worships": "x1_107"
  },
  "seeker:9": {
-  "background": "x6_292",
+  "background": "x6_313",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -5563,7 +5564,7 @@
   "worships": "x1_36"
  },
  "shaman:1": {
-  "background": "x6_676",
+  "background": "x6_437",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -5576,14 +5577,14 @@
    "cf:shaman-f0s3",
    "cf:shaman-f1",
    "cf:shaman-f2",
-   "p12866",
-   "p12868",
    "p3773",
    "p3775",
-   "p5440",
-   "p5510",
+   "p3778",
+   "p5393",
+   "p5432",
    "p6515",
-   "p9732"
+   "p9732",
+   "p9734"
   ],
   "leg": "watcher",
   "race": "r62",
@@ -5612,21 +5613,22 @@
    "cf:shaman-f0s0",
    "cf:shaman-f1",
    "cf:shaman-f2",
-   "p11358",
-   "p12528",
+   "p11546",
    "p12865",
-   "p13693",
+   "p12866",
+   "p12871",
+   "p12871b",
    "p3773",
    "p3775",
-   "p3778",
    "p3780",
-   "p3876",
-   "p5392",
-   "p5399",
+   "p3783",
+   "p3832",
+   "p3878",
+   "p3885",
    "p6515",
-   "p9334",
-   "p9752",
-   "p9763"
+   "p9750",
+   "p9756",
+   "p9761"
   ],
   "leg": "elemental",
   "race": "r18",
@@ -5639,7 +5641,7 @@
   "worships": "x1_62"
  },
  "shaman:2": {
-  "background": "x6_347",
+  "background": "x6_305",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -5652,15 +5654,15 @@
    "cf:shaman-f0s3",
    "cf:shaman-f1",
    "cf:shaman-f2",
-   "p11363",
+   "p12527",
    "p3773",
    "p3775",
-   "p5391",
+   "p4783",
+   "p5538",
    "p6515",
-   "p9323",
    "p9732",
    "p9734",
-   "p9739"
+   "p9740"
   ],
   "leg": "watcher",
   "race": "r60",
@@ -5673,7 +5675,7 @@
   "worships": "x1_47"
  },
  "shaman:3": {
-  "background": "x6_683",
+  "background": "x6_441",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -5686,16 +5688,16 @@
    "cf:shaman-f0s2",
    "cf:shaman-f1",
    "cf:shaman-f2",
-   "p12866",
-   "p12870",
+   "p12867",
+   "p12868",
    "p3773",
    "p3775",
    "p5388",
-   "p5440",
-   "p5554",
+   "p5391",
+   "p5396",
+   "p5510",
    "p6515",
-   "p6521",
-   "p9318"
+   "p9744"
   ],
   "leg": "stalker",
   "race": "r53",
@@ -5721,17 +5723,17 @@
    "cf:shaman-f0s3",
    "cf:shaman-f1",
    "cf:shaman-f2",
-   "p12828",
+   "p11363",
    "p3773",
    "p3775",
-   "p3778",
    "p3780",
-   "p3881",
-   "p5436",
    "p6515",
+   "p9301",
    "p9732",
+   "p9734",
    "p9739",
-   "p9741"
+   "p9751",
+   "p9752"
   ],
   "leg": "watcher",
   "race": "r62",
@@ -5760,16 +5762,16 @@
    "cf:shaman-f2",
    "p3773",
    "p3775",
-   "p4783",
+   "p3786",
+   "p3882",
+   "p3886",
    "p5389",
-   "p5393",
    "p5394",
-   "p5395",
-   "p5432",
-   "p5555",
    "p6515",
-   "p9329",
-   "p9736"
+   "p6521",
+   "p9735",
+   "p9751",
+   "p9758"
   ],
   "leg": "protector",
   "race": "r60",
@@ -5782,7 +5784,7 @@
   "worships": "x1_21"
  },
  "shaman:7": {
-  "background": "x6_724",
+  "background": "x6_455",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -5796,19 +5798,19 @@
    "cf:shaman-f0s1",
    "cf:shaman-f1",
    "cf:shaman-f2",
-   "p11357",
-   "p11547",
-   "p12867",
-   "p12874",
+   "p11364",
+   "p12529",
+   "p12868",
    "p3773",
    "p3775",
-   "p3778",
+   "p3783",
    "p5389",
-   "p5436",
-   "p5555",
+   "p5438",
    "p6515",
+   "p6521",
    "p9315",
-   "p9736"
+   "p9735",
+   "p9745"
   ],
   "leg": "protector",
   "race": "r35",
@@ -5821,7 +5823,7 @@
   "worships": "x1_35"
  },
  "shaman:9": {
-  "background": "x6_680",
+  "background": "x6_802",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -5834,20 +5836,20 @@
    "cf:shaman-f0s0",
    "cf:shaman-f1",
    "cf:shaman-f2",
-   "p11591",
+   "p12528",
    "p12865",
-   "p13771",
+   "p12866",
    "p3773",
    "p3775",
-   "p3778",
    "p3783",
-   "p5400",
-   "p5537",
+   "p3832",
+   "p5391",
+   "p5393",
+   "p5445",
    "p6515",
-   "p6521",
-   "p9302",
-   "p9743",
-   "p9752"
+   "p9301",
+   "p9754",
+   "p9765"
   ],
   "leg": "elemental",
   "race": "r44",
@@ -5888,7 +5890,7 @@
   "worships": "x1_74"
  },
  "sorcerer:10": {
-  "background": "x6_490",
+  "background": "x6_435",
   "chassis": "elementalist",
   "gear": [
    "armour cloth",
@@ -6313,7 +6315,7 @@
   "worships": "x1_40"
  },
  "swordmage:7": {
-  "background": "x6_493",
+  "background": "x6_579",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -6349,7 +6351,7 @@
   "worships": "x1_17"
  },
  "swordmage:9": {
-  "background": "x6_714",
+  "background": "x6_423",
   "chassis": "original",
   "gear": [
    "armour leather",
@@ -6457,7 +6459,7 @@
   "worships": "x1_116"
  },
  "vampire:2": {
-  "background": "x6_709",
+  "background": "x6_97",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -6594,7 +6596,7 @@
   "worships": "x1_108"
  },
  "vampire:6": {
-  "background": "x6_682",
+  "background": "x6_95",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -6631,7 +6633,7 @@
   "worships": "x1_115"
  },
  "vampire:9": {
-  "background": "x6_678",
+  "background": "x6_338",
   "chassis": "original",
   "gear": [
    "armour cloth",
@@ -6670,7 +6672,7 @@
   "worships": "x1_11"
  },
  "warden:1": {
-  "background": "x6_565",
+  "background": "x6_571",
   "chassis": "original",
   "gear": [
    "armour hide",
@@ -6775,7 +6777,7 @@
   "worships": "x1_7"
  },
  "warden:3": {
-  "background": "x6_678",
+  "background": "x6_80",
   "chassis": "original",
   "gear": [
    "armour hide",
@@ -7044,10 +7046,11 @@
    "cf:warlock-f2",
    "cf:warlock-f3",
    "cf:warlock-f4",
-   "p1376",
-   "p1458",
-   "p2095",
-   "p4062",
+   "p10378",
+   "p1333",
+   "p3403",
+   "p4311",
+   "p5903",
    "p750"
   ],
   "leg": "dark",
@@ -7075,12 +7078,13 @@
    "cf:warlock-f2",
    "cf:warlock-f3",
    "cf:warlock-f4",
+   "p10379",
+   "p1333",
    "p1376",
-   "p1458",
-   "p2094",
-   "p4063",
-   "p5912",
-   "p6856"
+   "p15903",
+   "p3403",
+   "p4311",
+   "p9349"
   ],
   "leg": "dark",
   "race": "r22",
@@ -7356,7 +7360,7 @@
   "worships": "x1_125"
  },
  "warlord:2": {
-  "background": "x6_678",
+  "background": "x6_333",
   "chassis": "marshal",
   "gear": [
    "armour hide",
@@ -7463,7 +7467,7 @@
   "worships": "x1_34"
  },
  "warlord:6": {
-  "background": "x6_349",
+  "background": "x6_448",
   "chassis": "marshal",
   "gear": [
    "armour hide",
@@ -7502,7 +7506,7 @@
   "worships": "x1_109"
  },
  "warlord:7": {
-  "background": "x6_539",
+  "background": "x6_152",
   "chassis": "marshal",
   "gear": [
    "armour hide",
@@ -7581,7 +7585,7 @@
   "worships": "x1_34"
  },
  "wizard:1": {
-  "background": "x6_729",
+  "background": "x6_308",
   "chassis": "mage",
   "gear": [
    "armour cloth",
@@ -7780,7 +7784,7 @@
   "worships": "x1_88"
  },
  "wizard:5": {
-  "background": "x6_531",
+  "background": "x6_345",
   "chassis": "sha-ir",
   "gear": [
    "armour cloth",
