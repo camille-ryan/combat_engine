@@ -119820,6 +119820,16 @@ def a_question_gets_the_note_that_answers_it(out: Result) -> None:
             out.that(reply.strip('"') not in made.reaction and (
                 "That is me" in made.reaction or "he" not in reply.split()[1]),
                      "and nobody answers about themselves as about somebody else", made.reaction)
+        for reply, fine in (("No, Brisa is not with me.", False),
+                            ("She is not with us today.", False),
+                            ("Brisa? She came in with me.", True)):
+            two.playing.beats.clear()
+            made = two.ask("And Brisa, is she with you?", pick=lodges, reply=f'"{reply}"',
+                           own=True)
+            out.that((reply in made.reaction) == fine
+                     and ("Brisa is right here." in made.reaction) != fine,
+                     f"\"{reply}\" of somebody in the room is " + (
+                         "fine to say" if fine else "never said"), made.reaction)
         old = gr.Fact("It was Tuesday.", "page", where="before:p60")
         out.that(known.playing.may_say is not None
                  and known.playing.may_say(old),
@@ -144939,6 +144949,30 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              "news that comes back as something else is given as the page has it")
 
     # -- the companions
+    for own, heard in (("I am Hill Elf, a wizard of old.", "I am Mira, a wizard of old."),
+                       ("I'm Wizard.", "I'm Mira."),
+                       ("I am an elf, and proud of it.", "I am an elf, and proud of it."),
+                       ("I am Mira.", "I am Mira.")):
+        got = Talk([good], declares=(own, "")).says("Hello.")
+        out.that(f'Mira says, "{heard}"' in got,
+                 f"a companion who says \"{own}\" is heard to say \"{heard}\"", got)
+    for line, bad in (("Good day.", "Orsa is not here, I am sorry."),
+                      ("Good day.", "Orsa isn't with me."),
+                      ("We heard about Orsa.", "No, she is not here.")):
+        talk = Talk([good, ("Halvard", "", bad), good])
+        talk.says("Hello there.")
+        got = talk.says(line)
+        out.that(bad not in got and len(talk.asked) == 3,
+                 f"with Orsa in the room nobody says \"{bad}\"", f"{got} {len(talk.asked)}")
+    talk = Talk([good, ("Halvard", "", "No, she is not here.")])
+    talk.says("Hello there.")
+    got = talk.says("We came to see the smith.")
+    out.that("No, she is not here." in got, "CONTROL: but of somebody else they may", got)
+    talk = Talk([good], declares=("I am glad to be out of the rain.", ""))
+    talk.director.sorts = ()
+    got = talk.says("Hello.")
+    out.that('Mira says, "I am glad to be out of the rain."' in got,
+             "with no trades to look for, a line is as it was", got)
     pal = Talk([good], declares=("I nod slowly. We should look at the wheel.", ""))
     got = pal.says("Hello.")
     out.that(got.startswith('Mira says, "We should look at the wheel."'),

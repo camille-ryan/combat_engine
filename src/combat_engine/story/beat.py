@@ -2610,6 +2610,10 @@ class Director:
         if whosays.as_another(npc.name, says, intent.speech):
             # asked: where is he, then? Of the one who was asked. #2433.
             says = "That is me you are asking about."
+        elif gone := whosays.not_here(says, [
+                n.name for n in playing.cast()], intent.speech):
+            # asked: and the other one, is he with you? The other one was at the fire. #2433.
+            says = f"{gone} is right here."
         if intent.note and not _NOT_SURE.search(bare) and all(
                 _NOT_SURE.search(x) or "could not tell you" in x
                 for x in re.findall(r"[^.!?]+[.!?]*", says) or [""]):
@@ -3953,7 +3957,8 @@ def one_beat(
     # -- react
     # A companion's own words, by the code: handed to the DM they came out of
     # somebody else's mouth. #2354.
-    beside = [whosays.shown(i.name, "", said) for i in beat.intents if i.played
+    beside = [whosays.shown(i.name, "", whosays.by_name(i.name, said, director.sorts))
+              for i in beat.intents if i.played
               and (said := whosays.clean(i.name, "", whosays.aloud(i.speech))[1])] if (
         scene.vignette is None and not director.scripted) else []
     answers = [SILENT.format(who=i.answered_by) if i.says == SILENT
