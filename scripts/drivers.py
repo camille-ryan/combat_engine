@@ -108158,15 +108158,15 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
              == [f"{she} takes 7 (4 off temporary hit points)"],
              "a blow that did nothing says what stopped it", str(took_none))
     # Rows with no name of their own go by the card they are part of.
-    refs = ("cf:avenger-oath", "cf:barbarian-aura", "p10278c0", "f2793b", "p1395 cloud")
+    refs = ("p10278c0", "f2793b", "p1395 cloud")
     said = [wire.power(ref) for ref in refs]
-    aura = told(past(999, "zone cf:barbarian-aura"), past(foe, "p1395:"))
+    aura = told(past(999, "zone p10278c0"), past(foe, "p1395:"))
     named = Wire(show_names=False)
     out.that((not wire.show_names or (
-                 said == [wire.power(w) for w in ("p3069", "p12660", "p10278", "f2793", "p1395")]
+                 said == [wire.power(w) for w in ("p10278", "f2793", "p1395")]
                  and not any(ref in said for ref in refs)
-                 and aura == [f"{wire.power('p12660')} ends, {he}: {wire.power('p1395')} ends"]))
-             and [named.power(ref) for ref in refs[:4]] == list(refs[:4]),
+                 and aura == [f"{wire.power('p10278')} ends, {he}: {wire.power('p1395')} ends"]))
+             and [named.power(ref) for ref in refs[:2]] == list(refs[:2]),
              "a row with no name goes by its card's, and never by its code", f"{said} {aura}")
     # A breath whose poison ends on a save and leaves a slow behind, as the engine says it.
     held = "e9[the breath, save ends, ongoing 5 poison]"

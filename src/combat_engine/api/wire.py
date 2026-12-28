@@ -65,8 +65,6 @@ _RACE_ROW = re.compile(r"^rt:(r\d+)-origin$")
 _CHOICE = re.compile(r"^((?:p|f)\d+)(?:c\d+|[a-z])$")
 #: An action a power gives while it lasts, a row of its own: `p1:push`. #2387.
 _PART = re.compile(r"^([pim]\d+(?:[apx]\d+)?):([a-z]+)$")
-#: Rows made by hand for a rule that has a name on another row.
-_SAME_RULE = {"cf:avenger-oath": "cf:avenger-f3c0", "cf:barbarian-aura": "p12660"}
 
 #: A ref sitting inside a line of printed text. Anchored on word
 #: boundaries so a ref is not found inside an ordinary word, and it takes
@@ -712,8 +710,8 @@ def part_of(ref: str) -> str:
 
 def _kin(ref: str) -> str:
     """The name of the card a nameless row belongs to, or nothing."""
-    whole = _SAME_RULE.get(ref) or ((choice := _CHOICE.match(ref)) and choice[1]) or ""
-    return (localisation().get(whole) or {}).get("name") or ""
+    choice = _CHOICE.match(ref)
+    return (localisation().get(choice[1]) or {}).get("name") or "" if choice else ""
 
 
 def _plain(ref: str) -> str:
