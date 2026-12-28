@@ -517,7 +517,7 @@ def p5234(c: Cast) -> None:
             return
         owed.discard(ev.target)
         if isinstance(ev, Hit):
-            c.damage(c.w(1), on=ev.target)
+            c.damage(c.w(1), on=ev.target, hit=ev)
 
     held_by(
         c, enter(c),

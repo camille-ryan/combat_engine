@@ -384,7 +384,7 @@ def m2833a3(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me:
-            c.damage("1d8", on=ev.target, detail=ref)
+            c.damage("1d8", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.EONT, on=me, label=ref)
 

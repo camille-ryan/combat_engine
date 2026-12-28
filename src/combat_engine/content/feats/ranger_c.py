@@ -921,7 +921,7 @@ def f2967(c: Cast) -> None:
         plus = c.enhancement
         if pet is None or ev.attacker != pet or not ev.critical or plus < 1:
             return
-        c.flat(c.roll(f"{plus}d6"), on=ev.target)
+        c.flat(c.roll(f"{plus}d6"), on=ev.target, hit=ev)
 
     c.watch(Hit, crit, on=c.me, until=When.ENCOUNTER)
 

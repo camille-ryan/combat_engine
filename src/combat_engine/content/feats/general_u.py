@@ -1375,7 +1375,7 @@ def f3467(c: Cast) -> None:
         if ev.attacker != c.me or not ev.critical:
             return
         if c.size_of(on=ev.target) in BIG:
-            c.flat(c.roll("1d6"), on=ev.target)
+            c.flat(c.roll("1d6"), on=ev.target, hit=ev)
 
     c.watch(Hit, on_crit, until=When.ENCOUNTER, on=c.me,
             label=f"{c.ref} critical against a big one")

@@ -2853,7 +2853,7 @@ def m5917a1(c: Cast) -> None:
             for m in c.allies()
         ):
             dice = "3d6"
-        c.flat(c.roll(dice), on=ev.target)
+        c.damage(dice, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref)
 

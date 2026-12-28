@@ -2416,6 +2416,6 @@ def m898a6(c: Cast) -> None:
             return
         row = get(ev.power or "")
         if row is not None and Keyword.ARCANE in row.keywords:
-            c.flat(c.roll("1d6"), on=ev.target)
+            c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse rider")

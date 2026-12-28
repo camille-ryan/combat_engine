@@ -2393,7 +2393,7 @@ def m5638a0(c: Cast) -> None:
             return
         n = _M5638_RUNES(c.world).get(me, 1) - 1
         if n > 0:
-            c.flat(c.roll(f"{n}d12"), on=ev.target)
+            c.damage(f"{n}d12", on=ev.target, hit=ev)
 
     c.watch(Hit, extra, until=When.ENCOUNTER, on=me, label=f"{c.ref} runes")
 

@@ -283,7 +283,7 @@ def m149a3(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and _had_advantage(ev):
-            c.damage("2d6", on=ev.target, detail="m149a3")
+            c.damage("2d6", on=ev.target, detail="m149a3", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m149a3")
 
@@ -584,7 +584,7 @@ def m4942a0(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and c.is_(Condition.SURPRISED, on=ev.target):
-            c.damage("2d6", on=ev.target, detail="m4942a0")
+            c.damage("2d6", on=ev.target, detail="m4942a0", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m4942a0")
 

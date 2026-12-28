@@ -524,7 +524,7 @@ def m2616a3(c: Cast) -> None:
         if ev.attacker != me or ev.target is None:
             return
         if unseen_by(c.world, ev.target, me):
-            c.flat(c.roll("1d10"), on=ev.target)
+            c.damage("1d10", on=ev.target, hit=ev)
             c.dazed(on=ev.target, until=When.SAVE_ENDS)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -773,7 +773,7 @@ def m3239a5(c: Cast) -> None:
         if last_round["r"] == c.world.round:
             return
         last_round["r"] = c.world.round
-        c.flat(c.roll("1d6"), on=ev.target)
+        c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1189,7 +1189,7 @@ def m5363a1(c: Cast) -> None:
         if ev.attacker != me or ev.target is None:
             return
         if unseen_by(c.world, ev.target, me):
-            c.flat(c.roll("2d6"), on=ev.target)
+            c.damage("2d6", on=ev.target, hit=ev)
             c.slowed(on=ev.target, until=When.EONT)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)

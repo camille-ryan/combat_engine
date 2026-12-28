@@ -858,9 +858,9 @@ def m1183a3(c: Cast) -> None:
         if p is None:
             return
         if Keyword.LIGHTNING in p.keywords:
-            c.flat(c.roll("1d8"), dtype=DamageType.LIGHTNING, on=ev.target)
+            c.damage("1d8", dtype=DamageType.LIGHTNING, on=ev.target, hit=ev)
         elif Keyword.THUNDER in p.keywords:
-            c.flat(c.roll("1d8"), dtype=DamageType.THUNDER, on=ev.target)
+            c.damage("1d8", dtype=DamageType.THUNDER, on=ev.target, hit=ev)
 
     hold.subs.append(c.world.bus.on(Hit, rider, owner=me))
 

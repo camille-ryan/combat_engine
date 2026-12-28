@@ -764,7 +764,7 @@ def m4803a0(c: Cast) -> None:
         )
         if not had:
             return
-        c.flat(5, dtype=DamageType.NECROTIC, on=ev.target)
+        c.flat(5, dtype=DamageType.NECROTIC, on=ev.target, hit=ev)
         for near in allies(c.world, ev.target):
             if near != ev.target and adjacent(c.world, near, ev.target):
                 c.flat(5, dtype=DamageType.NECROTIC, on=near)

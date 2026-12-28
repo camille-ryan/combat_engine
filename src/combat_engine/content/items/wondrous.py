@@ -3040,7 +3040,7 @@ def i3115p1(c: Cast) -> None:
 
         def struck(ev: Hit) -> None:
             if ev.target == foe:
-                c.flat(c.roll("2d6"), on=foe)
+                c.damage("2d6", on=foe, hit=ev)
 
         c.watch(Hit, struck, until=When.EONT, once=True)
     else:

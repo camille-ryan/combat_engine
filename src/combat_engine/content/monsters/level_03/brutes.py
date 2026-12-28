@@ -1230,7 +1230,7 @@ def m416a0(c: Cast) -> None:
 
     def press(ev: Hit) -> None:
         if ev.attacker == me and getattr(ev, "opportunity", False):
-            c.damage("1d6", on=ev.target, detail="m416a0")
+            c.damage("1d6", on=ev.target, detail="m416a0", hit=ev)
 
     c.watch(Hit, press, until=When.ENCOUNTER, on=me, label="m416a0")
 
@@ -1511,7 +1511,7 @@ def m4925a0(c: Cast) -> None:
         if ev.attacker != me:
             return
         if any(c.is_(cond, on=ev.target) for cond in _M4925_OPENINGS):
-            c.damage("1d6", on=ev.target)
+            c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, press, until=When.ENCOUNTER, on=me, label="m4925a0")
 

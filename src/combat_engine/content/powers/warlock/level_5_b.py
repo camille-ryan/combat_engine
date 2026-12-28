@@ -118,7 +118,7 @@ def p10382(c: Cast) -> None:
 
     def scorch(ev: Hit) -> None:
         if _melee_hit_by(c, friend, ev):
-            c.flat(c.roll("2d8"), dtype=DamageType.FIRE, on=ev.target)
+            c.damage("2d8", dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     shape.subs.append(c.world.bus.on(Hit, scorch))
     if c.build("infernal"):

@@ -220,7 +220,7 @@ def m1076a4(c: Cast) -> None:
         if ev.attacker != me or ev.target is None:
             return
         if c.is_(Condition.UNCONSCIOUS, on=ev.target) or c.is_(Condition.HELPLESS, on=ev.target):
-            c.flat(c.roll("2d6"), on=ev.target)
+            c.damage("2d6", on=ev.target, hit=ev)
             c.ongoing(5, on=ev.target)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -272,7 +272,7 @@ def m115772a1(c: Cast) -> None:
             return
         count = len([f for f in c.enemies() if f != ev.target and c.adjacent_to(f, ev.target)])
         if count >= 2:
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 

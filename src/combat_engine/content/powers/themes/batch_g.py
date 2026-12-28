@@ -1223,11 +1223,7 @@ def p15944(c: Cast) -> None:
         if ev.attacker != c.me or landed:
             return
         landed.append(True)
-        c.flat(
-            5,
-            dtypes=(DamageType.FIRE, DamageType.NECROTIC),
-            on=ev.target,
-        )
+        c.flat(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=ev.target, hit=ev)
         c.slide(5, on=ev.target)
 
     def recoil(ev: TurnEnd) -> None:

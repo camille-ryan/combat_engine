@@ -203,7 +203,7 @@ def p13173(c: Cast) -> None:
 
     def scorch(ev: Hit) -> None:
         if ev.attacker == c.me and by_melee(c.world, c.me, ev):
-            c.flat(5, dtype=DamageType.FIRE, on=ev.target)
+            c.flat(5, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     watcher = c.watch(Hit, scorch, until=When.ENCOUNTER)
     posture.on_end.append(lambda: c.world.effects.end(watcher, "stance ended"))

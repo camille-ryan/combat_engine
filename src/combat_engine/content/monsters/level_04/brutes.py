@@ -356,7 +356,7 @@ def m284a1(c: Cast) -> None:
 
     def press(ev: Hit) -> None:
         if ev.attacker == me and ev.target == victim:
-            c.damage("1d6", on=victim)
+            c.damage("1d6", on=victim, hit=ev)
 
     extra = c.watch(Hit, press, until=When.EOT, on=me, once=True, label="m284a1")
     c.basic(on=victim)
@@ -1826,7 +1826,7 @@ def m879a1(c: Cast) -> None:
             return
         p = get(ev.power)
         if p is not None and p.reach_of(getattr(ev, "branch", 0)).kind in MELEE_KINDS:
-            c.flat(4, dtype=DamageType.FIRE, on=ev.target)
+            c.flat(4, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, scald, until=When.SONT, on=me, label="m879a1 heat")
 

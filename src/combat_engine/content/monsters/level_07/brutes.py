@@ -312,7 +312,7 @@ def m105a3(c: Cast) -> None:
         if ev.attacker != me or ev.target not in c.enemies():
             return
         if _crowded(c, ev.target, 2):
-            c.damage("1d6", on=ev.target)
+            c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, press, until=When.ENCOUNTER, on=me, label="m105a3")
 
@@ -782,7 +782,7 @@ def m2997a3(c: Cast) -> None:
     def drink(ev: Hit) -> None:
         if ev.attacker != me or not c.bloodied(ev.target):
             return
-        c.damage("1d6", on=ev.target)
+        c.damage("1d6", on=ev.target, hit=ev)
         c.heal(5, on=me)
 
     c.watch(Hit, drink, until=When.ENCOUNTER, on=me, label="m2997a3")

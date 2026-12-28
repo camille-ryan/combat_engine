@@ -778,7 +778,7 @@ def i1930x1(c: Cast) -> None:
     def burn(ev: Hit) -> None:
         if ev.attacker != c.me:
             return
-        c.flat(c.wis_mod, dtype=DamageType.FIRE, on=ev.target)
+        c.flat(c.wis_mod, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, burn, until=When.ENCOUNTER, once=True)
 

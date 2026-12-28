@@ -98,7 +98,7 @@ def p12421(c: Cast) -> None:
             return
         if spent_on(c.world, c.me, ev.power):
             return
-        c.flat(c.roll("1d6"), dtype=DamageType.FORCE, on=ev.target)
+        c.damage("1d6", dtype=DamageType.FORCE, on=ev.target, hit=ev)
 
     c.watch(Hit, extra, until=When.EONT, on=c.me)
 

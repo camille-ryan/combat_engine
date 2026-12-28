@@ -72,7 +72,7 @@ def p11476(c: Cast) -> None:
         theirs = squares(c.world, ev.target)
         for mine_sq in squares(c.world, ev.attacker):
             if c.world.grid.flanks(mine_sq, den, theirs):
-                c.flat(c.roll("2d6"), on=ev.target)
+                c.damage("2d6", on=ev.target, hit=ev)
                 return
 
     c.watch(Hit, flanked, until=When.EONT)

@@ -144,7 +144,7 @@ def m4985a0(c: Cast) -> None:
 
     def harder(ev: Hit) -> None:
         if ev.attacker == me and blind.get(ev.target):
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     def further(ev: ForcedMove) -> None:
         if ev.source == me and blind.get(ev.target):

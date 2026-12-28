@@ -139,7 +139,7 @@ def m237a1(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and has_combat_advantage(c.world, me, ev.target):
-            c.damage("1d6", on=ev.target, detail="m237a1")
+            c.damage("1d6", on=ev.target, detail="m237a1", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m237a1")
 
@@ -276,7 +276,7 @@ def m301a1(c: Cast) -> None:
         if ev.attacker != me or p is None or p.reach.kind not in ("melee", "ranged"):
             return
         if has_combat_advantage(c.world, me, ev.target):
-            c.damage("1d6", on=ev.target, detail="m301a1")
+            c.damage("1d6", on=ev.target, detail="m301a1", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m301a1")
 

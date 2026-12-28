@@ -530,7 +530,7 @@ def f3304(c: Cast) -> None:
         if ev.attacker != me or getattr(ev, "power", "") != _ASPECTS["p7442"]:
             return
         if c.knows("p7442") == c.me and c.wis_mod > 0:
-            c.flat(c.wis_mod, on=ev.target)
+            c.flat(c.wis_mod, on=ev.target, hit=ev)
 
     c.watch(PowerResolved, sharpened, until=When.ENCOUNTER, on=me,
             label=f"{c.ref} aspect")

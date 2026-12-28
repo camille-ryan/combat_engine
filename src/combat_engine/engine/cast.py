@@ -7654,7 +7654,8 @@ class Cast:
              dtypes: Sequence[DamageType] = (),
              unpreventable: bool = False,
              from_attack: bool | None = None,
-             on: int | None = None) -> int:
+             on: int | None = None,
+             hit: Hit | None = None) -> int:
         """Damage that is not rolled. `dtypes` is one blow of several types.
 
         "The attacker takes 10 lightning and thunder damage" is ten points
@@ -7681,6 +7682,8 @@ class Cast:
         touch temporary hit points, which are spent after all of that and
         are how hit points work rather than a reduction of the blow. See
         `resolve.deal_damage` for why vulnerability goes with the rest.
+
+        `hit` is extra damage added to that hit, as in `c.damage`. #2516.
 
         **`from_attack` left out is settled by who takes it**: a price the
         user pays is not an attack, see `_own_price`. Everybody else's is.
@@ -7745,7 +7748,10 @@ class Cast:
             # So `from_attack=False` is right for any quantity the card
             # prints as a flat number, and `True` only for a packet that
             # really is this attack's output.
-            from_attack=from_attack,
+            from_attack=from_attack or hit is not None,
+            by_attack=hit is not None, rider=hit is not None,
+            result=getattr(hit, "result", None),
+            crit=bool(hit and hit.critical),
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
         )

@@ -1764,7 +1764,7 @@ def p15935(c: Cast) -> None:
         if settled or ev.attacker != c.me:
             return
         settled.append(1)
-        c.flat(c.roll("1d8"), on=ev.target)
+        c.damage("1d8", on=ev.target, hit=ev)
         c.temp_hp(5, on=c.me)
 
     def lose(ev: object = None) -> None:

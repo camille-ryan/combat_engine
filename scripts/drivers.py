@@ -214790,6 +214790,72 @@ def extra_dice_are_on_the_blow(out: Result) -> None:
         out.that(big - plain >= 6, f"{ref}: a critical hit maxes the extra die", f"{big} {plain}")
 
 
+def extra_damage_is_on_the_blow(out: Result) -> None:
+    """*"Its attacks deal 1d6 extra damage."* About 160 rows dealt that as a blow of its own:
+    each damage bonus counted twice, resistance took off twice, and a critical hit
+    rolled the extra dice. One of each shape. #2516."""
+    from combat_engine.content import dummy
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Health, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageApplied
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+
+    def swing(ref: str, *, plus: int = 0, resist: int = 0, weak: int = 0,
+              die: int = 19) -> dict[str, int]:
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        side, other = ((Team.ENEMY, Team.PC) if ref.startswith("m") else (Team.PC, Team.ENEMY))
+        me = dummy.spawn(w, 1, (5, 5), team=side)
+        foe = dummy.spawn(w, 1, (6, 5), team=other)
+        w.need(foe, Health).max_hp, w.need(foe, Health).hp = 500, 200   # bloodied
+        w.need(me, Powers).known.append("mba")
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = me
+        REGISTRY[ref].body(Cast(world=w, me=me, ref=ref, target=me, targets=[me]))
+        c = Cast(world=w, me=me, ref="drivers", target=foe)
+        c.gains_advantage(lambda ctx: True, on=me, until=When.ENCOUNTER)
+        if plus:
+            c.bonus("damage", plus, on=me, until=When.ENCOUNTER)
+        if resist:
+            Cast(world=w, me=foe, ref="drivers").resist(resist, on=foe)
+        if weak:
+            w.need(foe, Defences).vulnerable[DamageType.UNTYPED] = weak
+        got: dict[str, int] = {}
+        w.bus.on(DamageApplied, lambda ev: got.__setitem__(
+            ev.detail, got.get(ev.detail, 0) + ev.amount))
+        w.rng.loaded = die
+        use(w, me, "mba", targets=[foe], spend=False)
+        w.rng.loaded = None
+        return got
+
+    # The most its extra damage can be: dice maxed by a critical, or the number printed.
+    for ref, most in (("m2859a1", 8), ("m5018a0", 5), ("m1093a3", 4), ("p1406", 6), ("p3727", 6)):
+        if ref not in REGISTRY:
+            out.skip(f"{ref} is not declared")
+            continue
+        plain = swing(ref)
+        total = sum(plain.values())
+        out.that(set(plain) == {ref, "mba"} and 0 < plain[ref] <= most,
+                 f"{ref}: the extra damage is paid, and told apart", str(plain))
+        for how, by, says in (("plus", 3, "+3 to damage is added once"),
+                              ("resist", 2, "resist 2 takes off 2, once")):
+            got = swing(ref, **{how: by})
+            out.that(sum(got.values()) == total + (by if how == "plus" else -by),
+                     f"**{ref}: {says}**", f"{plain} {got}")
+        got = swing(ref, die=20)
+        out.that(got.get(ref) == most, f"{ref}: a critical hit pays {most}, no die rolled",
+                 str(got))
+    got, plain = swing("m5018a0", weak=5), swing("m5018a0")
+    out.that(sum(got.values()) == sum(plain.values()) + 5, "vulnerable 5 adds 5, once",
+             f"{plain} {got}")
+
+
 def a_strikers_extra_is_on_the_blow(out: Result) -> None:
     """A striker's extra damage is part of the hit it is added to. It was a blow of its
     own: a damage bonus twice, resistance twice, its dice not maxed on a critical. #2515."""
@@ -223807,6 +223873,10 @@ DRIVERS = {
     "one_guard_one_blow": (
         a_guard_is_against_one_attack,
         "a bonus against the attack is met by that attack and no other (#2514)",
+    ),
+    "extra_on_the_blow": (
+        extra_damage_is_on_the_blow,
+        "extra damage is part of the hit: bonuses, resistance and criticals once (#2516)",
     ),
     "strikers_extra": (
         a_strikers_extra_is_on_the_blow,

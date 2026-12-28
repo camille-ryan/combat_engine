@@ -302,7 +302,7 @@ def m4451a4(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and c.cursed(on=ev.target):
-            c.damage("1d6", on=ev.target, detail=c.ref)
+            c.damage("1d6", on=ev.target, detail=c.ref, hit=ev)
             c.slowed(on=ev.target, until=When.EONT)
 
     if not any(e.label == c.ref for e in c.world.effects.of(me)):
