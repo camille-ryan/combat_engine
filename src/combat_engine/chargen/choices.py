@@ -996,6 +996,9 @@ def legal_feats(
     #: Sorted, so two callers naming the same options in a different order
     #: share a key rather than splitting it. Empty is the old answer
     #: exactly: an unnarrowed line.
+    from . import beast_said
+
+    options = (*options, *(c for c in beast_said(like) if c not in options))
     return list(_legal_feats(cls, level, (build or _build_of(cls)).name,
                              race, tuple(taken), tuple(sorted(skills)),
                              worships, tuple(sorted(options)),

@@ -817,6 +817,7 @@ class Party:
             Character,
             _build_options,
             _trained_skills,
+            beast_fork,
             build_of,
             chassis_of,
             class_training,
@@ -920,10 +921,12 @@ class Party:
                                 build, learnt, level) if themed else "")
             hand = dealt_hand(seed, key, level, build,
                               who_chassis=chassis, race=race, theme=theme)
+            beast = beast_fork(build, seed, key)
+            goes = tuple(f"option:{beast.ref}:{ref}" for ref in beast.dealt) if beast else ()
             taken = list((feats or {}).get(key, [])) or feats_for(
                 key, level, build,
                 Random(f"{seed}:{key}:{build.name}:feats"), list(hand), race,
-                skills=learnt, like=Character(key, level, chassis=chassis),
+                skills=learnt, like=Character(key, level, chassis=chassis, choices_pinned=goes),
             )
             # The same swap `spawn` makes, and it has to happen here too: a feat
             # that hands over a card takes one back, so a hand pinned before the

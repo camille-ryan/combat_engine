@@ -62066,7 +62066,7 @@ def a_prerequisite_term_resolves(out: Result) -> None:
             # lands.** `Build("companion", ...)` hard-codes `comp:1`, so
             # posing through the leg alone could satisfy exactly one of
             # the eleven animals and the other ten would read as
-            # impossible. `chargen._companion_of` prefers the drawn option
+            # impossible. `chargen.beast_of` prefers the drawn option
             # and the leg is its fallback, so this poses the way a dealt
             # ranger is.
             #
@@ -79252,16 +79252,16 @@ def a_ranger_is_dealt_one_of_eleven_beast_categories(out: Result) -> None:
 
     # -- and a ranger on another leg has no companion at all -------------
     archer = chargen.Character("ranger", 5, build="archer")
-    out.that(not chargen._companion_of(archer),
+    out.that(not chargen.beast_of(archer),
              "**a ranger on a leg that carries no companion has none** --"
              " the control, since a reader that defaulted to `comp:1`"
              " would deal eight feats to every ranger in the game",
-             f"{chargen._companion_of(archer)!r}")
-    out.that(chargen._companion_of(
+             f"{chargen.beast_of(archer)!r}")
+    out.that(chargen.beast_of(
                  chargen.Character("ranger", 5, build="companion")) == "comp:1",
              "and a hand-built character naming no options falls back to"
              " the LEG, which is the old behaviour exactly",
-             f"{chargen._companion_of(chargen.Character('ranger', 5, build='companion'))!r}")
+             f"{chargen.beast_of(chargen.Character('ranger', 5, build='companion'))!r}")
 
 
 def a_grant_records_which_row_handed_the_card_over(out: Result) -> None:
@@ -107360,6 +107360,106 @@ def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
     again, has, undone = tricks({**first, f"known:{fork}:1": shown[0]})
     out.that(shown[0] in again and len(set(again)) == 2 and set(again) == has and not undone,
              "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
+
+
+def a_beast_is_asked_for_and_kept(out: Result) -> None:
+    """Which beast goes with a ranger is a pick, and one hero has one beast. #2440.
+
+    *"You can have only one beast companion at a time."* It hangs on the build and on no
+    row, so nobody asked for it, no sheet kept it, and each fight drew another.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Build as Made
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.story import Party, maker
+
+    key = chargen.BEAST_CHOICE
+    pool = chargen.options_for(key)
+
+    def made(beast: str = "", build: str = "companion", level: int = 1,
+             ) -> tuple[Any, list[maker.Question]]:
+        asked: list[maker.Question] = []
+
+        def answer(q: maker.Question) -> int:
+            asked.append(q)
+            refs = [o.ref for o in q.options]
+            want = {"chassis": "original", "build": build, "beast": beast}.get(q.key, "")
+            if want not in refs:
+                return q.default
+            q.meant = True
+            return refs.index(want)
+
+        return maker.interview(answer, cls="ranger", level=level, seed=3, show=None), asked
+
+    def fought(who: chargen.Character) -> set[str]:
+        """The beast each of eight fights gives it, each on a seed of its own."""
+        got = set()
+        for seed in range(8):
+            world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
+            eid = chargen.spawn(world, who, (5, 5))
+            got |= {c for c in world.need(eid, Made).choices if c.startswith("beast:")}
+        return got
+
+    _, asked = made()
+    keys = [q.key for q in asked]
+    beast = next(q for q in asked if q.key == "beast") if "beast" in keys else maker.Question(
+        key="", prompt="")
+    out.that(keys.count("beast") == 1 and {o.ref for o in beast.options} == set(pool),
+             "**a ranger with a beast is asked once which, out of all of them**",
+             f"{keys.count('beast')} {len(beast.options)}")
+    out.that("beast" in keys and keys.index("beast") == keys.index("build") + 1,
+             "right after the build", f"{keys[:6]}")
+    others = [b.name for b in chargen.legs_for("ranger", "original") if not b.companion]
+    out.that(bool(others) and all("beast" not in [q.key for q in made(build=b)[1]]
+                                  for b in others),
+             "THE CONTROL: and no other ranger is", f"{others}")
+
+    wrong = []
+    for ref in pool:
+        sheet, _ = made(ref)
+        kept = [c for c in sheet.choices if c.startswith(f"option:{key}:")]
+        if kept != [f"option:{key}:{ref}"] or fought(sheet.character) != {f"beast:{ref}"} \
+                or chargen.beast_of(sheet.character) != ref:
+            wrong.append((ref, kept, fought(sheet.character)))
+    out.that(not wrong, "**the one picked is on the sheet and in every fight**", f"{wrong[:2]}")
+
+    # -- the feats that want one kind of beast --------------------------------
+    theirs = {"f2402": "comp:6", "f2422": "comp:2", "f2425": "comp:5", "f2447": "comp:1",
+              "f2453": "comp:3", "f2461": "comp:8", "f2465": "comp:4", "f2474": "comp:7"}
+    for ref in ("comp:6", "comp:1"):
+        sheet, asked = made(ref, level=4)
+        shown = {o.ref for q in asked if q.key == "feat" for o in q.options}
+        want = {f for f, beast_ in theirs.items() if beast_ == ref}
+        out.that(shown & set(theirs) == want, f"**the feats go by the beast picked** ({ref})",
+                 f"{sorted(shown & set(theirs))}")
+        who = sheet.character
+        legal = choices.legal_feats(who.cls, 5, who.chosen, who.race, taken=[*who.powers],
+                                    skills=who.skills, like=who)
+        offers: list[str] = []
+        chargen.advance(who, seed=3, feat=lambda all_, usual: offers.extend(all_) or usual)  # noqa: B023
+        swaps = chargen.swaps_for(who, who.feats[0])
+        out.that(set(legal) & set(theirs) == want
+                 and (set(offers) | set(swaps) | set(who.feats)) & set(theirs) == want,
+                 "and so do the ones a new level or a change offers",
+                 f"{sorted(set(legal) & set(theirs))} {sorted(set(swaps) & set(theirs))}")
+
+    # -- a dealt one, and one saved before this -------------------------------
+    dealt = next(s for n in range(40) for s in Party.of(["ranger"], 2, seed=n).sheets
+                 if s.build == "companion")
+    out.that(len(fought(dealt.character)) == 1 and bool(chargen.beast_said(dealt.character)),
+             "**a dealt one keeps its beast from fight to fight too**",
+             f"{fought(dealt.character)}")
+    band = [s for n in range(90) for s in Party.of(["ranger"], 10, seed=n).sheets
+            if s.build == "companion"]
+    held = [(f, chargen.beast_of(s.character)) for s in band for f in s.feats if f in theirs]
+    out.that(bool(held) and all(theirs[f] == beast_ for f, beast_ in held),
+             "**and is dealt no feat for another kind of beast**", f"{len(band)} {held}")
+    old = replace(dealt, choices=[c for c in dealt.choices if key not in c]).character
+    out.that(fought(old) == {f"beast:{chargen.beast_of(old)}"},
+             "**and so does one saved before the beast was kept**", f"{fought(old)}")
 
 
 def a_choice_printed_on_a_feat_is_the_players(out: Result) -> None:
@@ -207630,6 +207730,10 @@ DRIVERS = {
     "feat_skills": (
         a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
         "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
+    ),
+    "which_beast": (
+        a_beast_is_asked_for_and_kept,
+        "a ranger's beast is picked, kept, and the same in every fight (#2440)",
     ),
     "inside_choices": (
         a_class_asks_for_the_choices_inside_it,
