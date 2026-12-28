@@ -59,7 +59,6 @@ from combat_engine.engine import (
     UpTo,
     Usage,
     When,
-    Window,
     World,
     about_me,
     by_melee,
@@ -69,7 +68,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.components import Powers
 from combat_engine.engine.dsl import get, use
-from combat_engine.engine.events import Bloodied, Hit, Miss, MoveEnd, OpportunityWindow, TurnStart
+from combat_engine.engine.events import Bloodied, Hit, Miss, MoveEnd, TurnStart
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import distance_between, team
 from combat_engine.engine.query import squares as squares_of
@@ -252,13 +251,11 @@ def p10131(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*MARTIAL_WEAPON, Keyword.HEALING],
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p10945(c: Cast) -> None:
     """The Effect is printed before the attack and is armed first, so this
     very use pays out when the Special line is taken up and it is a charge.
-
-    Not `charges=True`: the printed Effect is not itself a charge, and the
-    Special line is a note about how the row may be used.
     """
 
     def rally(ev: Hit) -> None:
@@ -353,7 +350,7 @@ def p10948(c: Cast) -> None:
     else:
         c.push(2)
     for friend in beside:
-        if c.may("charge it", who=friend):
+        if c.can_charge(foe, friend) and c.may("charge it", who=friend):
             c.charge_at(foe, who=friend)
 
 
@@ -385,18 +382,9 @@ def p10949(c: Cast) -> None:
 
 
 def _no_openings(c: Cast, foe: int, until: When) -> Effect | None:
-    """"Cannot make opportunity attacks": the window is refused rather than
-    the attack, so the creature's own turn is left alone. The hold sits on
-    the creature, which is what makes the save-ends half save."""
+    """"Cannot make opportunity attacks". On the creature, so it is the one to save."""
 
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.actor == foe:
-            ev.cancel(c.ref)
-
-    return c.watch(
-        OpportunityWindow, veto, until=until, window=Window.BEFORE, on=foe,
-        label=f"{c.ref} no openings",
-    )
+    return c.no_openings(on=foe, until=until)
 
 
 def _back_off(c: Cast, friend: int, foe: int) -> None:

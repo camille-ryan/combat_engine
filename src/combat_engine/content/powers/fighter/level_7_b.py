@@ -49,6 +49,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import DamageRolled, Hit, MoveStart
 from combat_engine.engine.query import adjacent, allies, team
+from combat_engine.engine.types import ActionType
 
 from .grips import hand_free, has_shield, heavy_rider, two_handed, two_melee
 
@@ -212,7 +213,10 @@ def p10504(c: Cast) -> None:
         if c.may("open with a swing", who=me):
             c.basic(on=victim)
 
-    c.watch(TurnStart, follow_up, until=When.EONT, on=me, once=True, label=c.ref)
+    c.watch(
+        TurnStart, follow_up, until=When.EONT, on=me, once=True, label=c.ref,
+        action=ActionType.FREE,
+    )
 
 
 @power(
@@ -225,10 +229,10 @@ def p10504(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p10505(c: Cast) -> None:
-    """The Special line -- swinging this instead of a basic attack when
-    charging -- has no header field; see the report."""
+    """On a charge it is still a burst, round the square the run ends in."""
     if not c.can_see():
         return
     if c.strike():
@@ -248,11 +252,11 @@ def p10505(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=two_melee,
     requires_text="needs two melee weapons",
+    instead_of_basic="*",
 )
 def p10506(c: Cast) -> None:
     """The second swing is an Effect line, so it comes whether the first
-    landed or not. The Special line -- using this in place of a basic attack
-    -- has no header field; see the report."""
+    landed or not."""
     if c.strike():
         c.damage(c.w(1), c.str_mod)
     if c.attack(c.str_, AC):
@@ -315,7 +319,7 @@ def p12851(c: Cast) -> None:
         if adjacent(c.world, who, victim) and c.may("shove it along", who=me):
             c.slide(1, on=who)
 
-    c.watch(MoveEnd, shove, until=When.EONT, on=me, label=c.ref)
+    c.watch(MoveEnd, shove, until=When.EONT, on=me, label=c.ref, action=ActionType.OPPORTUNITY)
 
 
 @power(

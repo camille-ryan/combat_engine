@@ -59,6 +59,7 @@ from combat_engine.engine.events import DamageRolled
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.query import allies, distance_between, line_of_effect, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 DIVINE = [Keyword.DIVINE]
 
@@ -320,7 +321,8 @@ def p13827(c: Cast) -> None:
     if not saves or not c.may("bleed for a saving throw", who=who):
         return
     stats = c.world.get(who, Stats)
-    c.flat(max(1, (stats.level if stats is not None else 1) // 2), on=who)
+    c.flat(max(1, (stats.level if stats is not None else 1) // 2), on=who,
+           unpreventable=True)
     c.save(on=who, bonus=4)
 
 
@@ -549,6 +551,7 @@ def p7500(c: Cast) -> None:
             c.flat(3 + c.cha_mod, dtype=DamageType.RADIANT, on=foe, from_attack=False)
 
     held = c.watch(
-        AttackDeclared, answer, until=When.ENCOUNTER, on=me, label=f"{c.ref} vigil"
+        AttackDeclared, answer, until=When.ENCOUNTER, on=me, label=f"{c.ref} vigil",
+        action=ActionType.FREE,
     )
     st.on_end.append(lambda: c.world.effects.end(held, "the stance ended"))

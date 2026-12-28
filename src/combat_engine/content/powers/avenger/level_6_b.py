@@ -54,6 +54,7 @@ from combat_engine.engine.grid import distance as grid_distance
 from combat_engine.engine.grid import spread
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.query import team
+from combat_engine.engine.types import ActionType
 
 from .oath import oath_target, swear, sworn
 
@@ -80,9 +81,7 @@ def p12457(c: Cast) -> None:
     same sentence said the other way round; `PowerUsed` clears the tally so
     a second use of the same row starts fresh.
 
-    "Cannot be reduced or negated by any means" has no spelling -- the ten
-    goes through `deal_damage` like anything else, so resistance still
-    reads it -- and is left unwritten rather than faked.
+    "Cannot be reduced or negated by any means" is `unpreventable=True`.
     """
     me = c.me
     stance = c.stance(on=me, label=c.ref)
@@ -106,7 +105,7 @@ def p12457(c: Cast) -> None:
         missed.pop(ev.power, None)
         if not c.may("take ten to get it back", who=me):
             return
-        c.flat(10, on=me)
+        c.flat(10, on=me, unpreventable=True)
         known = c.world.get(me, Powers)
         if known is not None:
             known.unuse(ev.power)
@@ -386,7 +385,8 @@ def p7008(c: Cast) -> None:
             c.shift(1, who=me, to=c.choose(options, "where the step goes"))
 
     watcher = c.watch(
-        TurnStart, step, until=When.ENCOUNTER, on=me, label=f"{c.ref} first step"
+        TurnStart, step, until=When.ENCOUNTER, on=me, label=f"{c.ref} first step",
+        action=ActionType.FREE,
     )
     stance.on_end.append(lambda: c.world.effects.end(watcher, "the stance ended"))
 

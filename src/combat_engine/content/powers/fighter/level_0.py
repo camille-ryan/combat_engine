@@ -317,14 +317,13 @@ def p12662(c: Cast) -> None:
     keywords=MARTIAL_STANCE,
 )
 def p12663(c: Cast) -> None:
-    """"One enemy adjacent to you other than the target" is a choice the row
-    leaves open; the nearest is taken."""
     stance = c.stance(label=c.ref)
 
     def splash(ev: Hit) -> None:
         others = [f for f in c.enemies() if f != ev.target and c.adjacent(f)]
-        if others:
-            c.flat(c.con_mod, on=others[0], from_attack=False)
+        foe = c.whom(others, "who else is hurt", to="harm", hp=c.con_mod)
+        if foe is not None:
+            c.flat(c.con_mod, on=foe, from_attack=False)
 
     _on_basic_hit(c, stance, splash)
 

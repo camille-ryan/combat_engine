@@ -53,7 +53,6 @@ from combat_engine.engine.events import (
     DamageRolled,
     Miss,
     MoveEnd,
-    OpportunityWindow,
     SkillCheck,
     TempHP,
 )
@@ -674,26 +673,15 @@ def f2837(c: Cast) -> None:
     """No opportunity attacks from a shrouded creature, and only against
     one shape of attack.
 
-    `c.no_provoke` takes the creature but no `when=`, so the veto is
-    written out: `OpportunityWindow.why` records *what* opened the
-    window, and `dsl` spells a ranged power's as "<ref> is a ranged
-    power". Reading the ref back off it is how "your ranged sorcerer
-    attacks" is narrowed to the class -- walking away from the creature
+    `ctx["by"]` is the row that opened the window, which is how "your ranged
+    sorcerer attacks" is narrowed to the class -- walking away from the creature
     still provokes, which is the half a bare waiver would have thrown in.
     """
-    me = c.me
+    def from_the_shroud(ctx: dict[str, Any]) -> bool:
+        row = get(ctx["by"]) if ctx["by"] else None
+        return row is not None and row.cls == "sorcerer" and c.shrouds(ctx["actor"])
 
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.provoker != me or not c.shrouds(ev.actor):
-            return
-        if not ev.why.endswith(" is a ranged power"):
-            return
-        row = get(ev.why.split(" ", 1)[0])
-        if row is not None and row.cls == "sorcerer":
-            ev.cancel(c.ref)
-
-    c.watch(OpportunityWindow, veto, until=When.ENCOUNTER, on=me,
-            window=Window.BEFORE, label=c.ref)
+    c.no_provoke(until=When.ENCOUNTER, on=c.me, when=from_the_shroud)
 
 
 @power("f2920", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

@@ -85,6 +85,7 @@ from combat_engine.engine import (
     Damage,
     DamageApplied,
     DamageType,
+    Died,
     Dropped,
     Effect,
     Health,
@@ -680,7 +681,7 @@ def m5057a2(c: Cast) -> None:
 
     grave: list[Square] = []
 
-    def fell(ev: Dropped) -> None:
+    def fell(ev: Died) -> None:
         if ev.actor != victim or not _is_humanoid(c, victim):
             return
         here = c.world.get(victim, Position)
@@ -692,7 +693,7 @@ def m5057a2(c: Cast) -> None:
             return
         c.summon("m5058", at=grave.pop(0))
 
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=f"{c.ref} corpse")
+    c.watch(Died, fell, until=When.ENCOUNTER, on=me, label=f"{c.ref} corpse")
     c.watch(TurnStart, rises, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 

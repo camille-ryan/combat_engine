@@ -118,6 +118,7 @@ from combat_engine.engine.events import (
     ConditionApplied,
     ConditionEnded,
     DamageApplied,
+    Died,
     Dropped,
     EffectApplied,
     ForcedMove,
@@ -139,7 +140,14 @@ from combat_engine.engine.query import (
     squares,
     team,
 )
-from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me
+from combat_engine.engine.triggers import (
+    Trigger,
+    about_me,
+    both,
+    by_melee,
+    can_be_charged,
+    targets_me,
+)
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -353,7 +361,7 @@ def _kin_charged(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M1012_KIN_CHARGE,
-    on=Trigger(Hit, _kin_charged, _M1012_KIN_CHARGE),
+    on=Trigger(Hit, both(_kin_charged, can_be_charged("target")), _M1012_KIN_CHARGE),
 )
 def m1012a3(c: Cast) -> None:
     """"One other m1012" is answered by `me` here: each copy's own row
@@ -889,7 +897,7 @@ def m1958a2(c: Cast) -> None:
     does not need a counter of its own."""
     me = c.me
 
-    def rise(ev: Dropped) -> None:
+    def rise(ev: Died) -> None:
         if not _felled_by_me(c.world, me, ev):
             return
         if not _living(c, ev.actor) or not c.is_kind("humanoid", on=ev.actor):
@@ -908,7 +916,7 @@ def m1958a2(c: Cast) -> None:
             )
         ]
 
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label="m1958a2")
+    c.watch(Died, rise, until=When.ENCOUNTER, on=me, label="m1958a2")
 
 
 # ==========================================================================
@@ -1300,8 +1308,9 @@ def m3281a3(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    c.bonus("damage", 2, on=mate, until=When.EOT, once=True)
-    c.command(mate, charge=True)
+    c.bonus("damage", 2, on=mate, until=When.EOT, once=True,
+            when=lambda ctx: bool(ctx.get("charge")))
+    c.charge_one(mate)
 
 
 # ==========================================================================
@@ -2000,10 +2009,7 @@ def m4741a3(c: Cast) -> None:
     if spawn is not None and spawn >= 0:
         # "a melee or ranged basic attack" -- melee if the square it
         # appeared in put somebody in reach, otherwise it shoots.
-        beside = next((f for f in c.enemies() if c.adjacent_to(spawn, f)), None)
-        prey = beside if beside is not None else next(iter(c.enemies()), None)
-        if prey is not None:
-            c.basic(who=spawn, on=prey, ranged=beside is None)
+        c.grant_basic(spawn)
     c.flat(10, on=c.me)
 
 
@@ -3504,8 +3510,8 @@ def m6343a3(c: Cast) -> None:
         )
     if mate is None:
         return
-    choice = c.choose(["basic attack", "charge"], "m6343a3") or "basic attack"
-    c.command(mate, charge=choice == "charge")
+    if c.grant_basic(mate) is None:
+        c.charge_one(mate)
 
 
 _M6343_INTERRUPTED = "an adjacent enemy hits it with an attack"

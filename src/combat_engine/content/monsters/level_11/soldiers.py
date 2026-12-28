@@ -157,17 +157,10 @@ def _charge(c: Cast, victim: int, blow: Any) -> None:
 
     `c.charge_at` reaches the swing through `use`, and the row it would
     reach for is the one already in flight -- which a row that *is* the
-    charge always is. So the flag goes up by hand, `c.run_at` walks, and the
-    header rolls. The flag is what puts `charge` on the attack events and in
-    both modifier contexts, which is what every charge rider reads, and it
-    comes back down afterwards.
+    charge always is.
     """
-    c.charge = True
-    try:
-        c.run_at(victim)
+    if c.run_in(victim):
         blow()
-    finally:
-        c.charge = False
 
 
 def _shifted_away_from_me(world: World, me: int, ev: MoveEnd) -> bool:
@@ -462,6 +455,7 @@ def m244a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=FORT, printed=15),
     damage=Damage("2d10", 6, kind=LIMITED),
+    is_charge=True,
 )
 def m244a1(c: Cast) -> None:
     """The size is asked of the victim rather than assumed: the shove and the

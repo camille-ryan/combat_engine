@@ -57,6 +57,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import AdjacencyGained, DamageApplied
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 from .oath import is_oath, oath_target, swear, sworn
 
@@ -76,10 +77,6 @@ def _beside(c: Cast, who: int) -> list[tuple[int, int]]:
         and c.world.grid.passable(sq)
         and c.world.grid.occupant(sq) is None
     )
-
-
-def _nearest(c: Cast, spots: list[tuple[int, int]]) -> tuple[int, int]:
-    return min(spots, key=lambda sq: (distance(c.here, sq), sq))
 
 
 def _gap(c: Cast, who: int, sq: tuple[int, int]) -> int:
@@ -205,7 +202,10 @@ def p3517(c: Cast) -> None:
         if ev.actor == victim and c.may("slide it 2 squares", who=c.me):
             c.slide(2, on=victim)
 
-    c.watch(MoveEnd, drift, until=When.EONT, on=c.me, label=f"{c.ref} drift")
+    c.watch(
+        MoveEnd, drift, until=When.EONT, on=c.me, label=f"{c.ref} drift",
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power(
@@ -370,9 +370,10 @@ def p7011(c: Cast) -> None:
         c.push(3)
         return
     c.damage("2d10", c.wis_mod, dtype=DamageType.RADIANT)
-    spots = _beside(c, c.me)
-    if spots:
-        c.pull(max(1, c.distance(victim)), on=victim, to=_nearest(c, spots))
+    spots = sorted(_beside(c, c.me), key=lambda sq: _gap(c, victim, sq))
+    to = c.choose(spots, f"{c.ref}: where to pull it")
+    if to is not None:
+        c.pull(max(1, c.distance(victim)), on=victim, to=to)
 
 
 @power(
@@ -396,8 +397,8 @@ def p7012(c: Cast) -> None:
     if c.strike():
         c.damage("2d8", c.wis_mod, dtype=DamageType.RADIANT)
         spots = _beside(c, c.me)
-        if spots:
-            dest = _nearest(c, spots)
+        dest = c.choose(spots, f"{c.ref}: where it lands")
+        if dest is not None:
             c.teleport(distance(c.here, dest), who=victim, to=dest)
 
     paid: dict[int, tuple[int, int | None]] = {}

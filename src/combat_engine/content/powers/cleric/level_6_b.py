@@ -359,13 +359,18 @@ def p7092(c: Cast) -> None:
     Declining the saving throw is the default answer, because that is what
     the row is for: a cleric who saves has stopped paying out.
 
-    "This damage can't be reduced in any way" has no spelling -- resistance
-    is subtracted inside `deal_damage`, below anything a row can reach -- so
-    a cleric with resistance would bleed for less than the printed 5.
+    "This damage can't be reduced in any way" is laid on the cleric as the
+    source, and asks for this burn by its label so nothing else is stripped.
     """
     me = c.me
     burn = c.world.effects.apply(
         me, me, When.SAVE_ENDS, label=c.ref, ongoing=(5, DamageType.UNTYPED)
+    )
+
+    c.ignore_resistance(
+        on=me, until=When.ENCOUNTER,
+        when=lambda ctx: c.ref in (ctx.get("power") or ""),
+        immunity=True, insubstantial=True,
     )
 
     def refuse(ev: SavingThrow) -> None:

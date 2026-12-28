@@ -885,14 +885,9 @@ def m1125a0(c: Cast) -> None:
     keywords=[Keyword.FORCE],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("2d4", 4, dtype=DamageType.FORCE),
+    basic="ranged",
 )
 def m1125a1(c: Cast) -> None:
-    """"This power counts as a ranged basic attack" is `c.as_basic`, filed on
-    first use because this creature has no trait row to arm it from -- so the
-    substitution is available from the second use onward rather than the
-    first, the one way this row differs from its card."""
-    if c.first:
-        c.as_basic(c.ref, until=When.ENCOUNTER)
     if c.strike():
         c.hit()
 

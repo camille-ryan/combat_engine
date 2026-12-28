@@ -14,12 +14,10 @@ two-handed reach weapon and `p5218` wants two melee weapons; the barbarian
 carries one longsword, so both report UNUSED and both were driven by hand.
 The gates are `fighter/grips.py`, not new ones.
 
-**Two Special lines with nowhere to go.** "You can use this power in place
-of a melee basic attack when charging" (`p16514`) has no header field --
-`Powers.basic` is what a charge swings -- and "you can also use this power
-as an immediate reaction when an adjacent enemy hits you" (`p9573`) would
-need a second `action` on one row. Both are written as the standard action
-they also are, with the clause in a note; see the report.
+**A Special line with nowhere to go.** "You can also use this power as an
+immediate reaction when an adjacent enemy hits you" (`p9573`) would need a
+second `action` on one row. It is written as the standard action it also is,
+with the clause in a note; see the report.
 
 `p14425`'s force damage is dealt ordinarily: insubstantiality is read inside
 `deal_damage` and cannot be waived, the same hold `cleric/level_2_b.py`
@@ -62,6 +60,7 @@ from combat_engine.engine import (
 from combat_engine.engine.grid import blast_placements, spread
 from combat_engine.engine.query import adjacent, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 PRIMAL_WEAPON = [Keyword.PRIMAL, Keyword.WEAPON]
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -183,6 +182,7 @@ def p14425(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p16514(c: Cast) -> None:
     """The wall is asked after the shove, which is what "ends this push"
@@ -194,7 +194,6 @@ def p16514(c: Cast) -> None:
     c.push(2)
     if _beside_blocking(c, victim):
         c.flat(c.str_mod, on=victim)
-    c.note(f"{c.ref}: when charging, this can be swung in place of a melee basic attack")
 
 
 @power(
@@ -350,7 +349,9 @@ def p5218(c: Cast) -> None:
             on=ev.actor,
         )
 
-    c.watch(TurnStart, cut, until=When.SONT, on=me, label=f"{c.ref} off hand")
+    c.watch(
+        TurnStart, cut, until=When.SONT, on=me, label=f"{c.ref} off hand", action=ActionType.FREE,
+    )
 
 
 @power(

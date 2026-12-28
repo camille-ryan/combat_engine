@@ -53,7 +53,6 @@ from ._spirit import (
     catches_spirit,
     friends,
     granted_hit,
-    pick_foe,
     send_spirit,
     spirit_present,
 )
@@ -320,9 +319,8 @@ def p11363(c: Cast) -> None:
 def p12866(c: Cast) -> None:
     mate = c.target
     c.dismiss_companion()
-    foe = pick_foe(c, mate)
-    if mate is not None and foe is not None:
-        c.grant_attack(mate, on=foe, attack_bonus=2, damage_bonus=c.int_mod)
+    if mate is not None:
+        c.grant_basic(mate, attack_bonus=2, damage_bonus=c.int_mod)
 
 
 @power(
@@ -904,9 +902,8 @@ def p9740(c: Cast) -> None:
     """`c.no_advantage` takes no gate, so the standing half goes to the
     allies beside the spirit as the row goes off."""
     mate = c.target
-    foe = pick_foe(c, mate)
-    if mate is not None and foe is not None:
-        c.grant_attack(mate, on=foe)
+    if mate is not None:
+        c.grant_basic(mate)
     if not c.first:
         return
     for friend in beside(c):

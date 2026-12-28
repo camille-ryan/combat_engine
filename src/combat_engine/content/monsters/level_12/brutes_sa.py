@@ -159,6 +159,7 @@ from combat_engine.engine.events import (
     ConditionApplied,
     DamageApplied,
     DamageRolled,
+    Died,
     Dropped,
     ForcedMove,
     Hit,
@@ -170,7 +171,15 @@ from combat_engine.engine.events import (
 from combat_engine.engine.grid import distance
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import alive, distance_between, is_, squares, team
-from combat_engine.engine.triggers import Trigger, about_me, both, by_keyword, hits_me, targets_me
+from combat_engine.engine.triggers import (
+    Trigger,
+    about_me,
+    both,
+    by_keyword,
+    can_be_charged,
+    hits_me,
+    targets_me,
+)
 
 #: The three types m3844 deals as one blow.
 _ELEMENTS = (DamageType.COLD, DamageType.FIRE, DamageType.LIGHTNING)
@@ -450,7 +459,7 @@ def m1098a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
     attack=Attack(vs=FORT, printed=13),
     damage=Damage("2d10", 6),
 )
@@ -1135,7 +1144,7 @@ def m1938a3(c: Cast) -> None:
     """
     me = c.me
 
-    def slain(ev: Dropped) -> None:
+    def slain(ev: Died) -> None:
         who = ev.actor
         if getattr(ev, "source", None) != me or who == me:
             return
@@ -1153,7 +1162,7 @@ def m1938a3(c: Cast) -> None:
 
         c.watch(TurnStart, wake, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Died, slain, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 # ==========================================================================
@@ -2943,7 +2952,11 @@ def m6525a0(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6525_BLED,
-    on=Trigger(Bloodied, when=_ally_bloodied_within_6, text=_M6525_BLED),
+    on=Trigger(
+        Bloodied,
+        both(_ally_bloodied_within_6, can_be_charged("source")),
+        _M6525_BLED,
+    ),
 )
 def m6525a1(c: Cast) -> None:
     """The triggering enemy is `Bloodied.source` and not the event's actor,

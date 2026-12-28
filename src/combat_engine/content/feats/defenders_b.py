@@ -96,8 +96,9 @@ def f1129(c: Cast) -> None:
     that does the moving. Whoever is adjacent once the power has resolved
     is standing beside the destination the card asks about."""
     beside = [foe for foe in c.enemies() if c.adjacent(to=foe)]
-    if beside:
-        c.basic(on=beside[0])
+    foe = c.whom(beside, "who to swing at", to="swing", optional=True)
+    if foe is not None:
+        c.basic(on=foe)
 
 
 @power("f1130", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -753,8 +754,9 @@ def f3326(c: Cast) -> None:
     if other is None:
         return
     flurry = ev if ev.power in FLURRY else other
-    if flurry.targets:
-        c.flat(c.str_mod, on=flurry.targets[0])
+    foe = c.whom(flurry.targets, "who is hurt more", to="harm", hp=c.str_mod)
+    if foe is not None:
+        c.flat(c.str_mod, on=foe)
 
 
 def _crit_unarmed(world: Any, me: int, ev: Any) -> bool:

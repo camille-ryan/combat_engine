@@ -120,6 +120,7 @@ from combat_engine.engine.events import (
     Bloodied,
     ConditionApplied,
     DamageApplied,
+    Died,
     Dropped,
     EffectApplied,
     Hit,
@@ -1190,7 +1191,7 @@ def m2077a3(c: Cast) -> None:
     if victim is None:
         return
     use(c.world, c.me, "m2077a1", targets=[victim], spend=False)
-    c.charge_at(victim)
+    c.charge_one()
 
 
 _M2077_HITS = "it hits an enemy with an attack"
@@ -1445,17 +1446,15 @@ def m3289a1(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=5,
     action=STANDARD,
-    reach=PERSONAL,
-    target=NO_TARGET,
+    reach=Melee(1),
+    target=ONE_CREATURE,
+    is_charge=True,
     keywords=[Keyword.WEAPON],
     no_provoke=True,
 )
 def m3289a2(c: Cast) -> None:
-    near = sorted(c.enemies(), key=lambda f: (c.distance(f), f))
-    victim = c.choose(near, f"{c.ref}: which enemy") if near else None
-    if victim is None:
-        return
-    if c.charge_at(victim) and c.landed:
+    victim = c.target
+    if victim is not None and c.charge_at(victim) and c.landed:
         c.flat(c.roll("1d8"), on=victim)
 
 
@@ -1721,7 +1720,8 @@ def m3471a2(c: Cast) -> None:
 
 @power("m3471a3", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m3471a3(c: Cast) -> None:
-    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda ctx: bool(ctx.get("charge")))
+    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda ctx: (
+        ctx["first"] and ctx["move_kind"] == "charge"))
 
 
 @power(
@@ -1940,12 +1940,12 @@ def m3650a4(c: Cast) -> None:
     fight reads it."""
     me = c.me
 
-    def killed(ev: Dropped) -> None:
-        if ev.source != me or not ev.dead or "humanoid" not in c.kinds_of(on=ev.actor):
+    def killed(ev: Died) -> None:
+        if ev.source != me or "humanoid" not in c.kinds_of(on=ev.actor):
             return
         c.note(f"{c.ref}: takes on the slain creature's form")
 
-    c.watch(Dropped, killed, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Died, killed, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 # --------------------------------------------------------------------------

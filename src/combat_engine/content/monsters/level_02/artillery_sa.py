@@ -89,7 +89,7 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import alive, distance_between, team
+from combat_engine.engine.query import distance_between, team
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
@@ -782,15 +782,9 @@ def m4502a2(c: Cast) -> None:
     friend = c.target
     if friend is None:
         return
-    victim = min(
-        (foe for foe in c.enemies() if alive(c.world, foe)),
-        key=lambda foe: distance_between(c.world, friend, foe),
-        default=None,
-    )
-    if victim is None:
-        return
-    c.bonus("damage", 3, on=friend, until=When.EOT)
-    c.charge_at(victim, who=friend)
+    c.bonus("damage", 3, on=friend, until=When.EOT,
+            when=lambda ctx: bool(ctx.get("charge")))
+    c.charge_one(friend)
 
 
 @power(
@@ -1055,7 +1049,10 @@ def m5441a0(c: Cast) -> None:
         if c.in_my_aura(ev.actor):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnEnd, finished, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
+    c.watch(
+        TurnEnd, finished, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura",
+        action=ActionType.FREE,
+    )
 
 
 @power(

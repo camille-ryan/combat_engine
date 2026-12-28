@@ -126,6 +126,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Is this creature moving that way right now?
 - `query.on_the_ground(world: 'World', eid: 'int') -> 'bool'`
   - Is this creature in contact with the floor?
+- `query.openings_drawn(world: 'World', eid: 'int') -> 'int'`
+  - How many opportunity attacks were made at this creature on the charge it is making.
 - `query.own_squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
   - The footprint this creature's own size earns, ignoring any mount.
 - `query.power_conditions(ref: 'str') -> 'frozenset[Condition]'`
@@ -228,6 +230,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
 
 - `query.attack_penalty(world: 'World', eid: 'int') -> 'int'`
   - What the attacker's own conditions cost it, before modifiers.
+- `query.attack_rolls_twice(world: 'World', eid: 'int', ctx: 'dict[str, Any]') -> 'bool'`
+  - Does something standing let this attack be rolled twice, the better one kept? #2401.
 - `query.block_categories() -> 'dict[str, str]'`
   - Every item block's printed category, by **block** ref.
 - `query.can_flank(world: 'World', eid: 'int') -> 'bool'`
@@ -263,6 +267,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Which conditions are imposing `cannot_act` on this creature now.
 - `query.can_act(world: 'World', eid: 'int', *, ignoring: 'Condition | None' = None) -> 'bool'`
   - Can this creature take an action at all.
+- `query.can_answer(world: 'World', eid: 'int') -> 'bool'`
+  - Has this creature an opportunity action to take, whoever gives it the opening?
 - `query.can_charge(world: 'World', eid: 'int') -> 'bool'`
   - "The target cannot charge." It may still walk, run and shift.
 - `query.can_move(world: 'World', eid: 'int') -> 'bool'`
@@ -277,6 +283,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - "It cannot use move actions to walk or run", but it may still shift.
 - `query.can_wield(world: 'World', eid: 'int', weapon: 'Weapon') -> 'str'`
   - Why this creature cannot use that weapon, or `""` if it can.
+- `query.free_swings(world: 'World', mover: 'int', foes: 'list[int]', kind: 'str' = 'walk', mode: 'str' = 'walk', step: 'tuple | None' = None, able: 'bool' = False) -> 'list[int]'`
+  - Those of `foes` who may swing at `mover` as it walks out of their reach. #2366.
 - `query.granted_actions(world: 'World', eid: 'int') -> 'dict[tuple[str, str], int]'`
   - Things this creature may do for a different action than usual.
 - `query.held_by(world: 'World', eid: 'int') -> 'list[int]'`
@@ -289,6 +297,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Can this condition not be laid on this creature at all?
 - `query.immune_to_power(world: 'World', eid: 'int', power: 'str', *, caster: 'int | None' = None) -> 'Keyword | None'`
   - A keyword of `power` this creature's printed immunity covers, or None.
+- `query.may_attack(world: 'World', eid: 'int', target: 'int') -> 'bool'`
+  - Has nothing told this creature it cannot attack that one? `c.cannot_attack`. #2370.
 - `query.may_ride(world: 'World', rider: 'int', mount: 'int') -> 'bool'`
   - Is this pairing a legal mount: willing, and by size or by exception?
 - `query.needs_loading(weapon: 'Any') -> 'bool'`
@@ -297,6 +307,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Is this weapon loaded, for a creature that has to load it?
 - `query.ready_to_throw(world: 'World', eid: 'int') -> 'bool'`
   - Has this creature a copy of its throwable left to throw?
+- `query.refusals(world: 'World') -> 'list[Callable[[Any], bool]]'`
+  - Every standing refusal of a free attack: `c.no_provoke`'s and `c.no_openings`'s.
 - `query.rideable_by(world: 'World', mount: 'int') -> 'frozenset[str]'`
   - Which rider sizes this creature may carry **despite the size rule**.
 - `query.swung(world: 'World', eid: 'int', ctx: 'dict[str, Any]') -> 'Weapon | None'`
@@ -330,6 +342,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Who has landed a blow on this creature since its turn began.
 - `query.in_form(world: 'World', eid: 'int', *names: 'str') -> 'bool'`
   - Is this creature in one of the named forms?
+- `query.in_the_shape_of(ref: 'str') -> 'Callable[[World, int], bool]'`
+  - A `requires=`: the creature stands in the shape that row gives. #2428.
 - `query.lingers(world: 'World', ref: 'str', *, by: 'int | None' = None) -> 'bool'`
   - Is anything this power laid still in play?
 - `query.mimicking(world: 'World', eid: 'int', who: 'int') -> 'bool'`

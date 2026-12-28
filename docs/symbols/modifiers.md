@@ -212,6 +212,8 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - "The target cannot become hidden."
 - `c.no_immediate(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, attacks: 'bool' = False) -> 'Effect | None'`
   - "The target cannot take immediate actions."
+- `c.no_openings(self, *, on: 'int | None' = None, anybody: 'bool' = False, actions: 'bool' = False, until: 'When' = <When.EONT: "end of source's next turn">, when: 'Callable[[dict[str, Any]], bool] | None' = None, held: 'Effect | None' = None) -> 'Effect | None'`
+  - "The target cannot make opportunity attacks."
 - `c.no_provoke(self, *, from_: 'int | None' = None, on: 'int | None' = None, until: 'When' = <When.EOTNT: "end of target's next turn">, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - Walking away from that creature does not give it an opening.
 - `c.no_recharge(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`

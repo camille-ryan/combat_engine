@@ -58,6 +58,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import AttackDeclared, DamageRolled, Hit, Miss
 from combat_engine.engine.query import adjacent, allies, defence, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 from .footwork import aura_ring, close_by_shift, stand
 from .grips import hand_free, has_shield
@@ -166,9 +167,8 @@ def p10335(c: Cast) -> None:
     """The errata'd text: five off an adjacent ally's damage, and five onto
     the fighter, every time and not at choice.
 
-    "This damage cannot be reduced or redirected in any way" has no spelling
-    -- the five goes through `deal_damage` like anything else -- and is left
-    as it is rather than approximated; see the report.
+    "Cannot be reduced" is `unpreventable=True`. "Or redirected" has no
+    spelling: another row may still move the five to somebody else.
     """
     me = c.me
     stance = c.stance(label=c.ref)
@@ -180,11 +180,12 @@ def p10335(c: Cast) -> None:
             return
         spared = min(5, ev.amount)
         ev.amount -= spared
-        c.flat(5, on=me)
+        c.flat(5, on=me, unpreventable=True)
 
     held = c.watch(
         DamageRolled, shoulder, until=When.ENCOUNTER, window=Window.BEFORE, on=me,
         label=c.ref,
+        action=ActionType.FREE,
     )
     stance.on_end.append(lambda: c.world.effects.end(held, "stance ended"))
 
@@ -212,6 +213,7 @@ def p10499(c: Cast) -> None:
     held = c.watch(
         AttackDeclared, call_out, until=When.ENCOUNTER, window=Window.BEFORE, on=me,
         label=c.ref,
+        action=ActionType.FREE,
     )
     stance.on_end.append(lambda: c.world.effects.end(held, "stance ended"))
 

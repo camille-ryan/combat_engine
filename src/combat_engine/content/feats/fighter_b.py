@@ -365,8 +365,9 @@ def f1742(c: Cast) -> None:
         sq for sq in neighbours(mine.square)
         if distance(sq, theirs.square) <= 1 and sq != theirs.square
     ]
-    if beside:
-        c.slide(1, on=foe, to=beside[0])
+    to = c.choose(beside, f"{c.ref}: where to slide it", optional=True)
+    if to is not None:
+        c.slide(1, on=foe, to=to)
 
 
 @power("f1971", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

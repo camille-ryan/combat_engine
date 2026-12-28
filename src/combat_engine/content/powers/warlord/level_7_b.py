@@ -60,6 +60,7 @@ from combat_engine.engine.dsl import get
 from combat_engine.engine.events import AttackDeclared, Hit, Miss, SurgeSpent, TurnStart
 from combat_engine.engine.query import distance_between, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 
@@ -297,7 +298,7 @@ def p10936(c: Cast) -> None:
             return
         health.surges += 1
 
-    c.watch(SurgeSpent, cover, until=When.EONT, label=f"{c.ref} pays")
+    c.watch(SurgeSpent, cover, until=When.EONT, label=f"{c.ref} pays", action=ActionType.FREE)
 
 
 @power(

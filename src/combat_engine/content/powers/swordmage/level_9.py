@@ -169,6 +169,7 @@ def p3366(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*ARCANE_WEAPON, Keyword.HEALING],
     attack=Attack(INT, vs=AC),
+    instead_of_basic="charge",
 )
 def p3952(c: Cast) -> None:
     """Regeneration while bloodied is a heal at the top of each of my turns,
@@ -176,7 +177,7 @@ def p3952(c: Cast) -> None:
     in when the turn comes round, not the state I am in as this lands."""
     me = c.me
     tick = 2 + c.con_mod
-    if c.strike():
+    if c.strike(plus=1 if c.charge and c.build("ensnarement") else 0):
         c.damage(c.w(2), c.int_mod)
 
         def mend(ev: TurnStart) -> None:

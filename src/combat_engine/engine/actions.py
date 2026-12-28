@@ -23,7 +23,6 @@ from .components import (
     Health,
     Mod,
     Mods,
-    Movement,
     Position,
     Powers,
     Side,
@@ -315,7 +314,8 @@ def _powers(world: World, encounter: Encounter, actor: int, include_blocked: boo
         if not any(
             encounter.can_spend(actor, p.action_of(b)) for b in p.branches
         ):
-            ok, why = False, "no action left"
+            ok, why = False, ("You get one action in a surprise round"
+                              if encounter.surprise_round else "no action left")
         if not ok:
             if include_blocked:
                 out.append(Action(kind="power", cost=p.action, ref=ref, blocked=why))
@@ -1330,7 +1330,7 @@ def _action_points(world: World, encounter: Encounter, actor: int) -> list[Actio
     from .components import ActionPoints
 
     pool = world.get(actor, ActionPoints)
-    if pool is None or pool.available <= 0:
+    if pool is None or pool.available <= 0 or encounter.surprise_round:
         return []
     # **One a round, whoever you are**, a creature with two points included.
     if pool.spent_round == world.round:
@@ -3202,148 +3202,18 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
     target are the same decision, and the shortest legal one is what anybody
     would take.
     """
-    from .query import can_charge, enemies, speed, squares
-
-    if is_(world, actor, Condition.PRONE):
-        return []
-    # **"The target cannot charge" and nothing else.** `c.no_walk` already
-    # bars this, by way of `#301` widening its test to `kind="charge"` --
-    # but it roots the creature as well, and the cards printing only this
-    # half leave it walking. `query.can_charge` is the narrow read. #1345.
-    if not can_charge(world, actor):
-        return []
-    if not encounter.can_spend(actor, ActionType.STANDARD):
-        return []
-    if not encounter.can_spend(actor, ActionType.MOVE):
-        return []
+    from .charge import runs
 
     known = world.get(actor, Powers)
     if known is None or not known.basic:
         return []
-
-    # "You can use a power associated with this feat in place of a melee
-    # basic attack when charging" -- one option per row rather than one
-    # per enemy, so the policy scores the swap against the plain swing
-    # instead of the charge menu deciding for it.
-    from .dsl import basic_options
-
-    swings = basic_options(world, actor, "charge")
-
-    # The charge context, so "+4 power bonus to speed when charging" is read
-    # by the one measurement it is about.
-    # Priced as a charge, to match the `kind="charge"` that `execute` walks
-    # it with -- "ignore all difficult terrain when you move as part of a
-    # charge" is a printed line and this is where it is spent.
-    reachable = world.reachable_paths(
-        actor, speed(world, actor, {"charge": True}), kind="charge"
-    )
-    # Armed by `c.charge_through()`; "" for everything that is not one of
-    # the three printed mount traits, which is the whole corpus bar three.
-    # Read once rather than per swing, since it is a property of the
-    # creature and the loops below are per foe and per swing. #1057.
-    from .components import Movement
-
-    _move = world.get(actor, Movement)
-    trample = _move.tramples if _move is not None else ""
-    mine = world.get(actor, Position)
-    here = mine.square if mine is not None else None
-    if here is None:
+    if not (encounter.can_spend(actor, ActionType.STANDARD)
+            and encounter.can_spend(actor, ActionType.MOVE)):
         return []
-    out: list[Action] = []
-    # **The base run, re-measured per foe only when it differs.**
-    # `i1333x1` prints "+2 to speed when charging an enemy marked by you",
-    # so the reachability above -- computed once, with no victim -- was
-    # the wrong number against exactly the creature the card is about.
-    # Asking `speed` per enemy is cheap; rebuilding `reachable_paths` is
-    # not, so it is rebuilt only when the answer actually moved, which is
-    # never on a board carrying no such row. #1515.
-    base_run = speed(world, actor, {"charge": True})
-    # Held separately, because `reachable` is reassigned below: written as
-    # `else reachable` first, which carried ONE foe's longer map forward
-    # to every later foe whose run was the ordinary length.
-    base_reachable = reachable
-    for foe in sorted(enemies(world, actor)):
-        if not alive(world, foe):
-            continue
-        space = squares(world, foe)
-        run = speed(world, actor, {"charge": True, "target": foe})
-        reachable = (
-            world.reachable_paths(actor, run, kind="charge")
-            if run != base_run else base_reachable
-        )
-
-        def closes(path: list[Square], at: tuple[int, int] = here,
-                   toward: frozenset = space) -> bool:
-            """Does every square of this path bring the walker closer?"""
-            was = min(distance(at, s) for s in toward)
-            for step in path:
-                now = min(distance(step, s) for s in toward)
-                if now >= was:
-                    return False
-                was = now
-            return True
-
-        for ref in swings:
-            # **A charge with reach may end at reach, not only adjacent.** Camille's
-            # clarification, and it is per *swing* rather than per enemy, because
-            # two rows a creature could charge with need not reach equally far. This
-            # asked for an adjacent square whatever was being swung, so a reach
-            # weapon's one advantage -- hitting from a square that cannot hit back --
-            # was unavailable on a charge.
-            swing = get(ref)
-            far = swing.reach_of(0).size if swing is not None and swing.reach else 1
-            lands = spread(space, max(1, far))
-            best = min(
-                (
-                    (len(path), dest, path)
-                    for dest, path in reachable.items()
-                    # The two printed constraints, in order of what they rule out:
-                    # ending too close to where you began, and a square that does
-                    # not close. See the docstring for what each was costing.
-                    if dest in lands and path
-                    and distance(here, dest) >= 2
-                    and closes(path)
-                ),
-                default=None,
-            )
-            # **A trample charge is offered as well, not instead.** #1057.
-            #
-            # `reachable_paths` refuses an occupied square, so a creature
-            # standing between the charger and its target made the charge
-            # go **round** -- and three printed mount traits are entirely
-            # about going through. Those destinations are not in
-            # `reachable` at all, so no amount of re-ranking it would find
-            # them; they are computed from the straight line, which is
-            # what `movement.overrun` actually walks.
-            if trample:
-                through = _trample_charge(world, actor, here, lands, swing,
-                                          foe)
-                if through is not None:
-                    dest, line, _victim = through
-                    out.append(
-                        Action(
-                            kind="charge",
-                            cost=ActionType.STANDARD,
-                            ref=ref,
-                            targets=(foe,),
-                            dest=dest,
-                            path=tuple(line),
-                        )
-                    )
-            if best is None:
-                continue
-            _n, dest, path = best
-            out.append(
-                Action(
-                    kind="charge",
-                    cost=ActionType.STANDARD,
-                    ref=ref,
-                    targets=(foe,),
-                    dest=dest,
-                    path=tuple(path),
-                )
-            )
-    return out
+    # One option per blow and foe, so the policy scores a swap against the plain swing.
+    return [Action(kind="charge", cost=ActionType.STANDARD, ref=r.ref, targets=(r.foe,),
+                   dest=r.dest, path=r.path)
+            for r in runs(world, actor)]
 
 
 def _releasing(world: World, encounter: Encounter, actor: int) -> list[Action]:
@@ -4359,7 +4229,8 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
 
 
 def _charge_arrived(
-    world: World, actor: int, action: Action, ran_from: Square | None,
+    world: World, actor: int, ref: str, foes: Iterable[int],
+    ran_from: Square | None,
 ) -> bool:
     """Did the run in get there? It *"must end the move at least 2 squares away
     from its starting position"*, and within reach of what it charged."""
@@ -4368,12 +4239,12 @@ def _charge_arrived(
     pos = world.get(actor, Position)
     if pos is None or (ran_from is not None and distance(ran_from, pos.square) < 2):
         return False
-    p = get(action.ref)
+    p = get(ref)
     far = p.reach_of(0).size if p is not None and p.reach else 1
     mine = squares(world, actor)
     return all(
         any(distance(a, b) <= max(1, far) for a in mine for b in squares(world, foe))
-        for foe in action.targets
+        for foe in foes
     )
 
 
@@ -4440,9 +4311,8 @@ def still_hidden(world: World, walked: int | None = None) -> None:
 
 
 def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
-    from .events import Note, Trampled
-    from .movement import overrun, walk
-    from .types import Size
+    from .events import Note
+    from .movement import walk
 
     if action.kind == "end":
         return True
@@ -4827,85 +4697,15 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         return True
 
     if action.kind == "charge":
-        from .dsl import use
+        from .charge import blow, charging, go
 
-        # **`kind="charge"`, so the move says what it is.** It walked as an ordinary
-        # one, so `OpportunityWindow.kind` read `"walk"` and "your movement during
-        # the charge does not provoke" had nothing to test -- two rows named that as
-        # their gap and one named it twice. `walk` already threads `kind` through to
-        # `step`, which is where the window is opened. #301.
-        # **The creature is charging for the whole of this**, which is what
-        # "while charging" spans: the run in, the opportunity attacks it
-        # provokes on the way, and the swing at the end. Cleared in a
-        # `finally` so a raise cannot leave a creature charging for the rest
-        # of the fight. `query.charging` is the reader. #732.
-        mover = world.get(actor, Movement)
-        was_charging = mover.charging if mover is not None else False
-        if mover is not None:
-            mover.charging = True
-        stood = world.get(actor, Position)
-        ran_from = stood.square if stood is not None else None
-        try:
-            # **Through a body rather than round it, when the card allows
-            # it and somebody is actually in the way.** #1057.
-            #
-            # Both halves of that condition matter. `tramples` alone is not
-            # enough -- the overwhelming majority of a trampler's charges
-            # cross nobody, and `overrun` walks a straight line where
-            # `walk` follows the searched path, so using it unconditionally
-            # would make every ordinary charge take a worse route. And a
-            # body in the way without the permission is the normal case,
-            # which still goes round.
-            #
-            # `movement.overrun` already does the rest of the printed
-            # clause: it steps `through=True`, returns everyone entered in
-            # order, and shuffles the mover into a free square if it ends
-            # on somebody -- *"must end its move in an unoccupied space"*.
-            crossed: list[int] = []
-            if mover is not None and mover.tramples and action.dest:
-                blocked = _bodies_on(world, actor, list(action.path))
-                if blocked:
-                    crossed = overrun(world, actor, action.dest, kind="charge")
-                else:
-                    walk(world, actor, list(action.path), kind="charge")
-            else:
-                walk(world, actor, list(action.path), kind="charge")
-            # **One, and the first.** The card says "one Medium or smaller
-            # creature", and `_trample_charge` only ever offers a line
-            # crossing exactly one -- but `overrun` reports whatever it
-            # really walked over, which is the honest number and can differ
-            # if the board moved between the menu and the action. So the
-            # limit is applied here, against what happened, rather than
-            # trusted from what was offered.
-            if crossed and mover is not None:
-                for victim in crossed:
-                    theirs = world.get(victim, Position)
-                    if theirs is None or theirs.size.order > Size.MEDIUM.order:
-                        continue
-                    world.bus.emit(
-                        Trampled(actor=actor, victim=victim,
-                                 by=mover.tramples))
-                    break
-        # The move goes with it, and so does everything else: a charge ends your
-        # turn whatever you have left. Spent after the walk so that an opportunity
-        # attack on the way in still resolves normally.
-        #
-        # **An action point is the printed exception and it works.** "After you
-        # charge, you can't take any further actions this turn, unless you spend an
-        # action point" -- and because `_action_points` is offered off the pool
-        # rather than off the budget, and `Cast.action_point` restores a slot, the
-        # sequence falls out without a special case. Checked rather than assumed,
-        # and exercised in play: over 24 fights, 76 turns contained a charge, 14 of
-        # those spent a point afterwards, and all 14 then attacked again.
+        with charging(world, actor, action.ref):
+            arrived = go(world, actor, action)
+            # The move goes with it, and so does everything else: a charge ends your
+            # turn whatever you have left, unless you spend an action point. Spent after
+            # the walk, so an opportunity attack on the way in resolves normally.
             encounter.spend(actor, ActionType.MOVE)
-            # Stopped on the way in, it has nobody to swing at. #1891.
-            hit = _charge_arrived(world, actor, action, ran_from) and use(
-                world, actor, action.ref,
-                targets=list(action.targets) or None, spend=True, charge=True,
-            )
-        finally:
-            if mover is not None:
-                mover.charging = was_charging
+            hit = arrived and blow(world, actor, action.ref, list(action.targets), spend=True)
         budget = world.get(actor, Budget)
         if budget is not None:
             budget.standard = budget.move = budget.minor = 0

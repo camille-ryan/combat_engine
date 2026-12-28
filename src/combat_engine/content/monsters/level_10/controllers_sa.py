@@ -130,6 +130,7 @@ from combat_engine.engine.events import (
     AttackDeclared,
     DamageApplied,
     DamageRolled,
+    Died,
     Dropped,
     EffectApplied,
     Hit,
@@ -2293,12 +2294,12 @@ def m3788a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
+    instead_of_basic="charge",
 )
 def m3788a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.as_basic("m3788a1", until=When.ENCOUNTER, on=c.me)
     hits = 0
     for _ in range(2):
         c.use_power("m3788a0", on=victim)
@@ -2761,7 +2762,7 @@ def m5192a1(c: Cast) -> None:
     me = c.me
     queue: list[Any] = []
 
-    def slain(ev: Dropped) -> None:
+    def slain(ev: Died) -> None:
         if ev.source != me or ev.actor is None:
             return
         if "humanoid" not in c.kinds_of(on=ev.actor):
@@ -2777,7 +2778,7 @@ def m5192a1(c: Cast) -> None:
             c.summon("m5192", at=spot, team=Team.NEUTRAL)
         queue.clear()
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} spawn")
+    c.watch(Died, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} spawn")
     c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rise")
 
 
@@ -3004,7 +3005,9 @@ def m5476a5(c: Cast) -> None:
         if ev.actor in c.in_squares(area, side="enemy"):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone")
+    c.watch(
+        TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
+    )
     _ = zone
 
 
@@ -3638,7 +3641,9 @@ def m5787a7(c: Cast) -> None:
         if ev.actor in c.in_squares(area, side="enemy"):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone")
+    c.watch(
+        TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
+    )
     _ = zone
 
 
@@ -4896,11 +4901,7 @@ def m6366a1(c: Cast) -> None:
     on=Trigger(Bloodied, about_me, "it is first bloodied"),
 )
 def m6366a2(c: Cast) -> None:
-    c.bonus("attack", 2, on=c.me, until=When.EOT, once=True)
-    c.bonus("damage", 2, on=c.me, until=When.EOT, once=True)
-    foe = min(c.enemies(), key=lambda f: c.distance(to=f), default=None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True, attack_bonus=2, damage_bonus=2)
 
 
 @power(

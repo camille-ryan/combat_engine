@@ -22,10 +22,8 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    OpportunityWindow,
     Trigger,
     When,
-    Window,
     by_me,
     power,
 )
@@ -331,13 +329,7 @@ def p13123(c: Cast) -> None:
     if held is None:
         return
 
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel("cannot make opportunity attacks")
-
-    held.subs.append(
-        c.world.bus.on(OpportunityWindow, refuse, window=Window.BEFORE, owner=c.me)
-    )
+    c.no_openings(on=victim, held=held)
 
 
 @power(

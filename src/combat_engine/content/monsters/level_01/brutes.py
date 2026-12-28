@@ -220,14 +220,14 @@ def m2821a4(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    requires_text="replaces a melee basic attack on a charge",
     attack=Attack(vs=FORT, printed=4),
     damage=Damage("3d6", 6, kind=LIMITED),
+    is_charge=True,
 )
 def m2821a5(c: Cast) -> None:
-    """The printed Requirement is a charge, which nothing here can test, so it
-    is carried as text and the row is left usable. Prone is read before it is
-    applied, or the extra die would always land."""
+    """Prone is read before it is applied, or the extra die would always land."""
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         was_prone = c.is_(Condition.PRONE)
         c.hit()

@@ -68,7 +68,7 @@ from .query import (
 from .query import squares as _squares
 from .query import team as _side_of
 from .rng import Roll
-from .types import Condition, DamageType, Defense, Keyword, Relation
+from .types import Condition, Cover, DamageType, Defense, Keyword, Relation
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -331,6 +331,10 @@ def situational_attack(
         # left is capped rather than removed. Zero for every creature
         # nothing has given a cap, so this costs one read.
         cap = cover_capped(world, attacker, target, ctx)
+        # The same two sentences printed on the attack itself. #2336.
+        if (past := _shot_past(power, ctx)):
+            worst = 0 if worst <= Cover.PARTIAL else worst
+            cap = min(cap, past) if cap else past
         if cap and worst > cap:
             worst = cap
         situational -= worst
@@ -339,6 +343,18 @@ def situational_attack(
     situational += _underwater(world, attacker, target, power, ctx)
     situational -= _aimed_through(world, attacker, target)
     return situational
+
+
+def _shot_past(power: str, ctx: dict[str, Any]) -> int:
+    """`Attack.past` of the row being rolled, or of the row that is swinging it."""
+    from .dsl import get
+
+    for ref in (power, ctx.get("granted_via", "")):
+        row = get(ref) if ref else None
+        if row is not None and row.attack is not None and row.attack.past and (
+                ref == power or row.swings):
+            return row.attack.past
+    return 0
 
 
 def _aimed_through(world: World, attacker: int, target: int) -> int:
@@ -2579,6 +2595,7 @@ def deal_damage(
     landed = amount - absorbed
 
     was_bloodied = health.bloodied
+    was_up = health.hp > 0
     health.hp -= landed
     landed_ev = DamageApplied(
         source=source,
@@ -2615,7 +2632,7 @@ def deal_damage(
         crossed = Bloodied(actor=target, source=source, power=detail)
         crossed.weapon = weapon  # ty: ignore[missing-attribute]
         world.bus.emit(crossed)
-    _check_down(world, target, health, source, crit, detail, weapon)
+    _check_down(world, target, health, source, crit, detail, weapon, was_up=was_up)
     return landed
 
 
@@ -2778,7 +2795,7 @@ def temp_hp(
 def _check_down(world: World, eid: int, health: Health,
                 source: int | None = None, crit: bool = False,
                 power: str = "", weapon: str = "",
-                silent: bool = False) -> None:
+                silent: bool = False, was_up: bool = True) -> None:
     from .query import is_
 
     if health.hp > 0:
@@ -2812,7 +2829,9 @@ def _check_down(world: World, eid: int, health: Health,
     # the `Effect.by` precedent, which is also why `Bloodied` does it this
     # way. #698.
     went_down.weapon = weapon  # ty: ignore[missing-attribute]
-    world.bus.emit(went_down)
+    # Somebody already at 0 or fewer does not drop again. #2414.
+    if was_up:
+        world.bus.emit(went_down)
     # Read hit points again. A row that answers its own `Dropped` by healing
     # itself -- the shape the `dying` flag exists for -- was healed inside
     # the emit and then knocked unconscious, prone and dying regardless,
@@ -2822,7 +2841,8 @@ def _check_down(world: World, eid: int, health: Health,
     if health.hp > 0:
         return
     if health.hp <= health.dying_at:
-        _die(world, eid)
+        _die(world, eid, Died(actor=eid, source=source, power=power, weapon=weapon,
+                              critical=crit, silent=silent))
         return
     # **Damage restarts the clock on a stabilised character.** Stabilising
     # stops the death saves; it does not make somebody proof against being
@@ -2917,7 +2937,7 @@ def _revive(world: World, eid: int) -> None:
         health.failures = 0
 
 
-def _die(world: World, eid: int) -> None:
+def _die(world: World, eid: int, news: Died | None = None) -> None:
     """Kill a creature. The body stays an entity; the initiative slot stays too.
 
     Anything this creature was imposing on somebody else that is measured in
@@ -2933,7 +2953,7 @@ def _die(world: World, eid: int) -> None:
     if health is not None:
         health.hp = min(health.hp, health.dying_at)
     riders = list(world.relations.targets(Relation.RIDDEN_BY, eid))
-    world.bus.emit(Died(actor=eid))
+    world.bus.emit(news or Died(actor=eid))
     world.effects.bereave(eid, "died")
     # **Applied through the ordinary door, after `bereave`.** Through
     # `effects.apply` so a `ConditionApplied` is emitted and anything watching

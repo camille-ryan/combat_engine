@@ -45,6 +45,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import keywords_of
 from combat_engine.engine.query import holding
+from combat_engine.engine.types import ActionType
 
 #: The implement a holy symbol is, by ref. `chargen` deals one to the two
 #: classes whose pages print it, and `query.holding` matches a ref as well
@@ -128,7 +129,7 @@ def p11591(c: Cast) -> None:
         if c.in_my_aura(ev.actor, label=c.ref):
             c.push(1, on=ev.actor)
 
-    c.watch(TurnEnd, shoved_at_the_end, until=When.EONT, label=c.ref)
+    c.watch(TurnEnd, shoved_at_the_end, until=When.EONT, label=c.ref, action=ActionType.FREE)
 
 
 @power(

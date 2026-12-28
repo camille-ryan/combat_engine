@@ -43,6 +43,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.types import ActionType
 
 PSIONIC_WEAPON = [Keyword.PSIONIC, Keyword.WEAPON]
 
@@ -149,7 +150,8 @@ def p10282(c: Cast) -> None:
             c.penalty("attack", c.wis_mod, on=victim, until=When.EOT, once=True)
 
     c.watch(
-        AttackDeclared, riposte, window=Window.BEFORE, until=When.EOTNT, once=True
+        AttackDeclared, riposte, window=Window.BEFORE, until=When.EOTNT, once=True,
+        action=ActionType.IMMEDIATE_INTERRUPT,
     )
 
 
@@ -367,4 +369,7 @@ def p12947(c: Cast) -> None:
         if ev.attacker == victim and not_basic({"power": ev.power}):
             c.slide(c.con_mod, on=victim)
 
-    c.watch(AttackDeclared, shove, window=Window.BEFORE, until=When.SONT, once=True)
+    c.watch(
+        AttackDeclared, shove, window=Window.BEFORE, until=When.SONT, once=True,
+        action=ActionType.IMMEDIATE_REACTION,
+    )

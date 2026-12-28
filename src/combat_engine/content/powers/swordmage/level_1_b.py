@@ -45,6 +45,7 @@ from combat_engine.engine import (
     power,
     targets_me,
 )
+from combat_engine.engine.types import ActionType
 
 from . import beside
 
@@ -153,7 +154,9 @@ def p3130(c: Cast) -> None:
         if spot is not None:
             c.teleport(c.distance(victim) + 1, who=me, to=spot)
 
-    c.watch(TurnEnd, close, until=When.EOTNT, on=victim, once=True, label=c.ref)
+    c.watch(
+        TurnEnd, close, until=When.EOTNT, on=victim, once=True, label=c.ref, action=ActionType.FREE,
+    )
 
 
 @power(

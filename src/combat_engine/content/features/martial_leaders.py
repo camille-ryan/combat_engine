@@ -1074,9 +1074,8 @@ def warlord_presence_gamble(c: Cast) -> None:
     `c.grants_advantage(to=)` names a single beneficiary, and `"team"`
     would be the warlord's own side, which is the wrong one.
 
-    The free basic attack needs somebody to swing at and the card does not
-    name one, so it goes to an enemy already next to the ally; with none
-    adjacent, the move action is what is left and is taken instead.
+    With nobody in reach to attack, or that turned down, the move action is what
+    is left.
 
     `f788` and `f759` are written into this body under #550's convention --
     `_gamble_sharpened` below the opt-in -- because the moment they print is
@@ -1096,12 +1095,8 @@ def warlord_presence_gamble(c: Cast) -> None:
             if done["yet"] or hit.attacker != ally or not _bought_with_a_point(hit):
                 return
             done["yet"] = True
-            if c.may("make a basic attack", who=ally):
-                victim = next(iter(c.within(1, of=ally, side="enemy")), None)
-                if victim is not None:
-                    c.grant_attack(ally, on=victim)
-                    return
-            c.extra_action(ActionType.MOVE, on=ally)
+            if c.grant_basic(ally) is None:
+                c.extra_action(ActionType.MOVE, on=ally)
 
         def whiffed(miss: Miss) -> None:
             if done["yet"] or miss.attacker != ally or not _bought_with_a_point(miss):

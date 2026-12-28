@@ -100,6 +100,7 @@ from combat_engine.engine.events import (
     TurnEnd,
 )
 from combat_engine.engine.grid import spread
+from combat_engine.engine.query import in_the_shape_of
 
 X7_654 = "x7_654"
 X7_676 = "x7_676"
@@ -402,22 +403,13 @@ def p11811(c: Cast) -> None:
     hold = c.effect(c.ref, until=When.ENCOUNTER, on=c.me)
 
     def dismiss() -> None:
-        for elemental in list(made):
-            near = c.within(1, of=elemental, side="ally")
-            if not near:
-                continue
-            made.remove(elemental)
-            c.dispel(elemental)
-            friend = near[0]
-            # Whom the ally swings at. `c.grant_attack`'s `on=` resolves
-            # through `_who`, so bare it meant this row's target -- and a
-            # conjuring row declares none, so the grant bailed on its own
-            # guard and the ally never attacked. #631.
-            marks = sorted(c.within(1, of=friend, side="enemy"))
-            if not marks:
-                return
-            c.grant_attack(friend, on=marks[0])
-            return
+        beside = {friend: elemental for elemental in made
+                  for friend in c.within(1, of=elemental, side="ally")}
+        friend = c.whom(beside, "who attacks", to="aid")
+        if friend is not None:
+            made.remove(beside[friend])
+            c.dispel(beside[friend])
+            c.grant_basic(friend)
 
     c.endable(hold, MINOR, then=dismiss)
 
@@ -447,8 +439,9 @@ def p11814(c: Cast) -> None:
 
     def dismiss() -> None:
         near = c.within(1, of=elemental, side="ally")
-        if near:
-            c.shift(5, who=near[0])
+        friend = c.whom(near, "who may shift", to="guard")
+        if friend is not None:
+            c.shift(5, who=friend)
         c.dispel(elemental)
 
     c.endable(hold, MINOR, then=dismiss)
@@ -485,7 +478,7 @@ def p11815(c: Cast) -> None:
 
     def strike() -> None:
         near = sorted(c.within(1, of=elemental, side="enemy"))
-        foe = c.choose(near, "who to strike from it") if near else None
+        foe = c.whom(near, "who to strike from it", to="harm")
         if foe is not None and c.attack(_primary(c), WILL, on=foe, from_=elemental):
             watching = sum(
                 1
@@ -499,8 +492,9 @@ def p11815(c: Cast) -> None:
                 for sq in spread(query.squares(c.world, elemental), 1)
                 if sq not in query.squares(c.world, elemental)
             )
-            if beside:
-                c.slide(3, on=foe, to=beside[0])
+            to = c.choose(beside, f"{c.ref}: where to slide it")
+            if to is not None:
+                c.slide(3, on=foe, to=to)
         c.dispel(elemental)
 
     c.endable(hold, STANDARD, then=strike)
@@ -2105,11 +2099,14 @@ def p16535(c: Cast) -> None:
     keywords=[Keyword.BEAST_FORM],
     level=0,
     cls=X7_994,
-    usage=ENCOUNTER,
+    usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
     attack=Attack(Pick.HIGHEST, plus=3, vs=AC),
+    instead_of_basic="*",
+    requires=in_the_shape_of("p16535"),
+    requires_text="needs the shape p16535 gives",
 )
 def p16535b(c: Cast) -> None:
     """The attack the form unlocks -- the second card inside p16535's entry.

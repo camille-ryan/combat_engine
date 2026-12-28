@@ -39,6 +39,7 @@ from combat_engine.engine import (
     by_melee,
     power,
 )
+from combat_engine.engine.types import ActionType
 
 from . import ally_target_within, beside, by_my_mark, teleported_beside_me
 
@@ -118,6 +119,7 @@ def p13445(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.THUNDER],
     attack=Attack(INT, vs=REF),
+    instead_of_basic="charge",
 )
 def p16009(c: Cast) -> None:
     """The mounted clause reads the charge flag and the mount relation, both
@@ -179,7 +181,7 @@ def p16011(c: Cast) -> None:
         if spot is not None and c.teleport(10, who=me, to=spot):
             c.basic(on=victim, who=me)
 
-    c.watch(SavingThrow, follow, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(SavingThrow, follow, until=When.ENCOUNTER, on=me, label=c.ref, action=ActionType.FREE)
 
 
 @power(
@@ -229,10 +231,9 @@ def p1711(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=ARCANE_WEAPON,
     attack=Attack(INT, vs=AC),
+    instead_of_basic="charge",
 )
 def p1721(c: Cast) -> None:
-    """The Special is permission to swap this in for a basic attack on a
-    charge, which is a property of the row rather than an effect of it."""
     if c.strike():
         c.damage(c.w(), c.int_mod)
         c.immobilized()

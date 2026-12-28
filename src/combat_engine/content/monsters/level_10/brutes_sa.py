@@ -782,7 +782,7 @@ def m2071a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    instead_of_basic="charge",
     attack=Attack(vs=AC, printed=13),
     damage=Damage("3d6", 5),
 )
@@ -2259,13 +2259,13 @@ def m5529a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
-    attack=Attack(vs=AC, printed=14),
+    is_charge=True,
+    attack=Attack(vs=AC, printed=14, charge_in=True),
     damage=Damage("2d8", 7),
 )
 def m5529a2(c: Cast) -> None:
     victim = c.target
-    if victim is None or not c.strike():
+    if victim is None or not c.run_in(victim) or not c.strike():
         return
     c.hit()
     c.grab()
@@ -2414,9 +2414,9 @@ def m5578a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
     attack=Attack(vs=FORT, printed=11),
     damage=Damage("3d8", 5),
+    instead_of_basic="charge",
 )
 def m5578a3(c: Cast) -> None:
     if c.strike():
@@ -2572,9 +2572,8 @@ def m5596a5(c: Cast) -> None:
     """Requirement: hybrid form, asked in the body."""
     if _m5596_form(c) != "hybrid":
         return
-    foe = next(iter(c.enemies()), None)
-    c.basic(on=foe)
-    c.basic(on=foe)
+    for _ in range(2):
+        c.grant_basic(c.me, melee=True)
     c.flat(5, on=c.me)
 
 
@@ -2592,9 +2591,7 @@ def m5596a6(c: Cast) -> None:
     if _m5596_form(c) != "wolf":
         return
     c.shift(6)
-    foe = next(iter(c.enemies()), None)
-    if foe is not None:
-        c.use_power("m5596a2", on=foe)
+    c.use_on_a_foe("m5596a2")
 
 
 @power(
@@ -2642,9 +2639,7 @@ def m5596a8(c: Cast) -> None:
     c.temp_hp(10, on=mate)
     known = c.world.get(mate, Powers)
     if known is not None and "m5596a2" in known.all:
-        foe = next(iter(c.enemies()), None)
-        if foe is not None:
-            c.use_power("m5596a2", on=foe, who=mate, spend=False)
+        c.use_on_a_foe("m5596a2", who=mate, spend=False, optional=True)
 
 
 _M5596_HIT = "an adjacent enemy hits it with a melee weapon attack"
@@ -3379,9 +3374,7 @@ def m6284a0(c: Cast) -> None:
             return
         if not c.in_my_aura(ev.actor, label=f"{c.ref} aura"):
             return
-        foe = next(iter(c.enemies()), None)
-        if foe is not None:
-            c.basic(who=ev.actor, on=foe)
+        c.grant_basic(ev.actor)
 
     c.watch(Dropped, granted, until=When.ENCOUNTER, on=me, label=f"{c.ref} rally")
 

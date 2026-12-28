@@ -1173,7 +1173,7 @@ def m115844a0(c: Cast) -> None:
         if ev.actor in c.world.zones.occupants(ring):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnStart, nudge, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(TurnStart, nudge, until=When.ENCOUNTER, on=me, label=c.ref, action=ActionType.FREE)
 
 
 @power(

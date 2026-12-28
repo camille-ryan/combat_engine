@@ -6,13 +6,6 @@ the fighter, in `fighter/grips.py`. They are imported rather than rewritten;
 the rows report UNUSED on a barbarian carrying one longsword, which is the
 requirement doing its job.
 
-Two print "When charging, you can use this power in place of a melee basic
-attack". That is a property of what a charge *swings*, `Powers.basic`, and
-there is no header field for it: `charges=True` says the opposite thing --
-that the row **is** a charge. Both are written as the standard action they
-also are, and the charge riders hanging off that Special line go with it.
-See the report.
-
 A build rider is gated on `c.build(...)` and the ungated half is what a
 barbarian without that build gets, which is the warlord precedent in
 `warlord/level_7_b.py`.
@@ -44,9 +37,12 @@ from combat_engine.engine import (
     World,
     power,
 )
+from combat_engine.engine.components import Stats
 from combat_engine.engine.events import AttackDeclared
 from combat_engine.engine.grid import blast, distance
+from combat_engine.engine.query import moved_this_action, on_build, openings_drawn
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import Ability, ActionType
 
 PRIMAL_WEAPON = [Keyword.PRIMAL, Keyword.WEAPON]
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -74,12 +70,13 @@ def _square_of(c: Cast, who: int):  # noqa: ANN202
     attack=Attack(STR, vs=AC),
     requires=_two_handed_reach,
     requires_text="needs a two-handed reach weapon",
+    instead_of_basic="charge",
 )
 def p11562(c: Cast) -> None:
     """Reach 2: every weapon that satisfies the Requirement has the reach
     property, which is what "Melee weapon" comes to for this row."""
     if c.strike():
-        c.damage(c.w(2), c.str_mod)
+        c.damage(c.w(2), c.str_mod + (moved_this_action(c.world, c.me) if c.charge else 0))
 
 
 @power(
@@ -143,7 +140,10 @@ def p14418(c: Cast) -> None:
         if where is not None:
             c.shift(far, to=where)
 
-    c.watch(MoveEnd, follow, until=When.EONT, on=c.me, once=True, label=f"{c.ref} chase")
+    c.watch(
+        MoveEnd, follow, until=When.EONT, on=c.me, once=True, label=f"{c.ref} chase",
+        action=ActionType.FREE,
+    )
 
 
 @power(
@@ -252,6 +252,11 @@ def p4939(c: Cast) -> None:
         c.damage(c.w(3 if hurt else 2), c.str_mod)
 
 
+def _nimble_in_the_run(world: World, me: int) -> int:
+    """AC equal to the Charisma modifier against what the run provokes, for one build."""
+    return world.need(me, Stats).mod(Ability.CHA) if on_build(world, me, "thaneborn") else 0
+
+
 @power(
     "p4940",
     level=3,
@@ -262,13 +267,13 @@ def p4939(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
+    charge_ac=_nimble_in_the_run,
 )
 def p4940(c: Cast) -> None:
-    """The Special line -- swinging this instead of a basic attack when
-    charging, and the bonus it pays for each opportunity attack taken on the
-    way in -- has no header field; see the report."""
-    if c.strike():
-        c.damage(c.w(2), c.str_mod)
+    paid = 2 * openings_drawn(c.world, c.me) if c.charge else 0
+    if c.strike(plus=paid):
+        c.damage(c.w(2), c.str_mod + paid)
 
 
 @power(

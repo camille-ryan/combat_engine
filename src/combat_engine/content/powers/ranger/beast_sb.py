@@ -71,6 +71,7 @@ from combat_engine.engine.query import (
     squares,
 )
 from combat_engine.engine.triggers import Trigger, by_melee
+from combat_engine.engine.types import ActionType
 
 MARTIAL = [Keyword.MARTIAL]
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -343,7 +344,9 @@ def p12500(c: Cast) -> None:
         if pet is not None:
             c.shift(3, who=pet)
 
-    c.watch(Moved, bolt, until=When.EONT, once=True, label=c.ref)
+    c.watch(
+        Moved, bolt, until=When.EONT, once=True, label=c.ref, action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power(
@@ -536,7 +539,4 @@ def p10630(c: Cast) -> None:
     pet = c.companion()
     if pet is None:
         return
-    others = [foe for foe in c.enemies() if foe != victim]
-    quarry = c.choose(others, f"{c.ref}: what the beast charges")
-    if quarry is not None:
-        c.charge_at(quarry, who=pet)
+    c.charge_one(pet, among=[foe for foe in c.enemies() if foe != victim])

@@ -102,9 +102,10 @@ from combat_engine.engine import (
     rerolled_by,
     targets_me,
 )
-from combat_engine.engine.components import Position
+from combat_engine.engine.components import Position, Powers
 from combat_engine.engine.query import allies, bloodied, distance_between, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.triggers import beside_or_charged
 from combat_engine.engine.zones import Zone
 
 #: A creature the power summons whose numbers are printed nowhere the spec
@@ -197,6 +198,12 @@ def _subject_within(squares: int):  # noqa: ANN202
         return who is not None and distance_between(world, me, who) <= squares
 
     return check
+
+
+def _in_reach_one_way_or_another(world: Any, me: int, ev: Any) -> bool:
+    """Or somebody `f2994` can shoot."""
+    return (beside_or_charged()(world, me, ev)
+            or "f2994" in world.need(me, Powers).all)
 
 
 def _bloodied_foe_attacks_us(world: Any, me: int, ev: Any) -> bool:
@@ -725,7 +732,7 @@ def p377(c: Cast) -> None:
     trigger="a bloodied enemy attacks you or your adjacent ally",
     on=Trigger(
         AttackDeclared,
-        _bloodied_foe_attacks_us,
+        both(_bloodied_foe_attacks_us, _in_reach_one_way_or_another),
         "a bloodied enemy attacks you or an adjacent ally",
     ),
 )

@@ -17,10 +17,9 @@ oath's reroll.
 Three printed sentences have no header field, and are said once here rather
 than in each row that carries them:
 
-* **"You can use this power as a ranged basic attack"** and **"you can use
-  this power in place of a melee basic attack when charging"** are both
-  properties of the creature -- `Powers.basic` -- rather than of the row.
-  Those rows are written as the standard actions they also are.
+* **"You can use this power as a ranged basic attack"** is a property of the
+  creature -- `Powers.basic` -- rather than of the row. Those rows are written
+  as the standard actions they also are.
 * **A build rider is gated on `c.build(...)`** and the ungated half is what
   an avenger without the build gets, which is the warlord precedent.
 * **Two printed damage types are one packet** and `DamageType` holds one, so
@@ -63,6 +62,7 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.query import adjacent, distance_between, squares, team
+from combat_engine.engine.types import ActionType
 
 from .oath import better_of_two, is_oath
 
@@ -173,10 +173,10 @@ def _hostile(c: Cast, who: int) -> bool:
     target=ONE_CREATURE,
     keywords=[*DIVINE_IMPLEMENT, Keyword.RADIANT],
     attack=Attack(WIS, vs=WILL),
+    basic="ranged",
 )
 def p10401(c: Cast) -> None:
-    """The errata'd text, which adds the Level 21 line and the ranged basic
-    attack; the second of those has no header field."""
+    """The errata'd text, which adds the Level 21 line and the ranged basic attack."""
     if c.strike():
         c.damage(
             "2d8" if c.level >= 21 else "1d8", c.wis_mod, dtype=DamageType.RADIANT
@@ -254,7 +254,10 @@ def p5332(c: Cast) -> None:
         if not adjacent(c.world, me, victim) and c.may("give chase", who=me):
             _step_toward(c, victim, steps)
 
-    c.watch(TurnEnd, chase, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} chase")
+    c.watch(
+        TurnEnd, chase, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} chase",
+        action=ActionType.FREE,
+    )
 
 
 @power(
@@ -435,6 +438,7 @@ def p10400(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.LIGHTNING, Keyword.THUNDER],
     attack=Attack(WIS, vs=AC),
+    instead_of_basic="charge",
 )
 def p11038(c: Cast) -> None:
     """The echo is armed after this row's own lightning has landed, so the
@@ -471,12 +475,10 @@ def p11038(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(WIS, vs=AC),
+    instead_of_basic="charge",
+    charge_ac=lambda world, me: 4,
 )
 def p2893(c: Cast) -> None:
-    """Both halves of the Special are about charging and neither has
-    anywhere to go: what a charge swings is `Powers.basic`, and the +4
-    against the openings the run provokes would have to be granted before a
-    body that only runs after the move is over."""
     if c.strike():
         c.damage(c.w(2), c.wis_mod)
 

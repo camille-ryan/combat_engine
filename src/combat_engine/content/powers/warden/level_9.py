@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from combat_engine.engine import *
 from combat_engine.engine.events import ForcedMove
+from combat_engine.engine.types import ActionType
 
 from . import assume, while_in
 
@@ -45,7 +46,7 @@ def p11078(c: Cast) -> None:
         c,
         form,
         c.mode("fly", 4, on=c.me, until=When.ENCOUNTER),
-        c.watch(TurnStart, buffet, until=When.ENCOUNTER),
+        c.watch(TurnStart, buffet, until=When.ENCOUNTER, action=ActionType.FREE),
     )
 
 

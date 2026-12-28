@@ -145,6 +145,7 @@ from combat_engine.engine import (
     Damage,
     DamageApplied,
     DamageType,
+    Died,
     Dropped,
     Effect,
     Event,
@@ -2278,14 +2279,16 @@ def m1970a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
-    attack=Attack(vs=AC, printed=16),
+    is_charge=True,
+    attack=Attack(vs=AC, printed=16, charge_in=True),
     damage=Damage("2d6", 6),
 )
 def m1970a1(c: Cast) -> None:
     """`charges=True` or the engine measures the weapon's reach before the
     run and refuses the row whenever the target is further off than a sword,
     which is every situation a charge is for."""
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.prone()
@@ -4161,7 +4164,7 @@ def m5221a0(c: Cast) -> None:
     """Whatever it kills gets up on its side at the top of its next turn.
 
     The creature put on the board is **this** one, read off `Ident.ref`, so
-    the sentence needs no printed word at all. `Dropped` says who fell and
+    the sentence needs no printed word at all. `Died` says who fell and
     not who felled it, which is what `_killer_of` reads off the blow before
     it; the square is where the body lies, or the nearest free one, which is
     the printed fallback. The rising is deferred to its creator's next turn,
@@ -4171,7 +4174,7 @@ def m5221a0(c: Cast) -> None:
     me = c.me
     waiting: list[Any] = []
 
-    def fell(ev: Dropped) -> None:
+    def fell(ev: Died) -> None:
         if ev.actor == me or _killer_of(c, ev.actor) != me:
             return
         words = c.kinds_of(ev.actor)
@@ -4191,7 +4194,7 @@ def m5221a0(c: Cast) -> None:
             if ref and landing is not None:
                 c.summon(ref, at=landing)
 
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=_M5221_SPAWNED)
+    c.watch(Died, fell, until=When.ENCOUNTER, on=me, label=_M5221_SPAWNED)
     c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rising")
 
 
@@ -4965,17 +4968,15 @@ def m6088a1(c: Cast) -> None:
         return
     c.hit()
     span = _reach_of(c, victim)
-    prey = sorted(
-        who
-        for who in (c.me, *c.allies())
-        if who != victim and distance_between(c.world, victim, who) <= max(span, 1)
-    )
+    team_of = [who for who in (c.me, *c.allies()) if who != victim]
+    near = [w for w in team_of if distance_between(c.world, victim, w) <= max(span, 1)]
+    prey = sorted({*near, *(w for w in team_of if c.can_charge(w, victim))})
     if not prey:
         return
     aimed = c.choose(prey, f"{c.ref}: who it is sent at")
     if aimed is None:
         return
-    if c.may("charge rather than swing where it stands", who=victim):
+    if c.can_charge(aimed, victim):
         c.charge_at(aimed, who=victim)
     else:
         c.grant_attack(victim, on=aimed)

@@ -251,11 +251,11 @@ def p10637(c: Cast) -> None:
     on=Trigger(DamageApplied, when=_i_dropped_an_enemy, text=_I_DROP_AN_ENEMY),
 )
 def p10638(c: Cast) -> None:
-    """The openings are closed one enemy at a time: `c.no_provoke` with no
-    `from_` names the target of the power, and this row has none."""
-    for foe in c.enemies():
-        c.no_provoke(from_=foe, until=When.EOT)
+    """The printed exemption is the first square only."""
+    safe = c.no_provoke(until=When.EOT, when=lambda ctx: ctx["first"])
     c.move(c.speed_of(c.me))
+    if safe is not None:
+        c.world.effects.end(safe, "the move ended")
     for defence in (AC, FORT, REF, WILL):
         c.bonus(defence, 2, on=c.me, until=When.EONT)
 

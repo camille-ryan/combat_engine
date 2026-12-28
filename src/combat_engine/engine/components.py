@@ -415,6 +415,8 @@ class Movement:
     #: cleared in a `finally` so a raise cannot leave a creature permanently
     #: charging. Read by `query.charging`. #732.
     charging: bool = False
+    #: A condition that does not stop this one move: "can charge, even if stunned".
+    despite: Condition | None = None
     #: Extra modes and their speeds, e.g. {"fly": 8, "climb": 3}.
     modes: dict[str, int] = field(default_factory=dict)
     #: The round this creature last made an Athletics check to swim, and what
@@ -740,14 +742,8 @@ class Movement:
     #: `movement.walk`, which charges a flat 1 instead of the rough-ground
     #: price, and `Zones.create`'s hindering watch, which deals no damage.
     #:
-    #: **Not three readers, and not the opportunity window.** The hop's
-    #: provocation half cannot be carried by a flag of this shape: this
-    #: engine provokes on *escaping a watcher's reach* rather than per
-    #: square left, so the step a flag like this would allow is never the
-    #: step the window opens on, and using it there waived every flier's
-    #: window instead of all but one. `movement._hop_provokes` holds that
-    #: reasoning and the measurement; it tests `went_from` and needs no
-    #: state of its own.
+    #: **Not the opportunity window**, which asks where the move began:
+    #: `movement._takes_off`.
     #:
     #: Set and cleared by `walk` around each step, so it is false whenever
     #: nobody is moving -- a flag that outlived its move would make a

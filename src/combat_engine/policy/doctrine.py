@@ -229,11 +229,20 @@ from typing import Any
 
 from combat_engine.engine.actions import Action
 from combat_engine.engine.components import Barrier, Budget, Health, Movement, Position, Side
-from combat_engine.engine.dsl import candidates, get, keywords_of, pick_targets
+from combat_engine.engine.dsl import (
+    candidates,
+    get,
+    keywords_of,
+    not_refused,
+    pick_targets,
+    provokes_for,
+)
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
+from combat_engine.engine.movement import _SAFE
 from combat_engine.engine.query import (
     alive,
+    can_answer,
     creatures,
     distance_between,
     enemies,
@@ -243,7 +252,6 @@ from combat_engine.engine.query import (
     notices,
     speed,
     squares,
-    surge_value,
 )
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType, Condition, Keyword, Team, Usage
@@ -259,7 +267,7 @@ from . import (
     features,
 )
 from . import threat as T
-from .around import detours, extra, walled_off
+from .around import detours, extra, gates_against, saved_by, walled_off
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
 #: one dict the policy carries; kept separate here so `scripts/doctrine.py` can report
@@ -728,7 +736,16 @@ BEST = "best"
 #: Cover from the nearest enemy, per (round, creature, square). 29,798 calls
 #: for 3.6 seconds, and `Grid.cover` traces corner to corner each time.
 COVER = "cover"
-T.PLACED |= {FOES, BEST, COVER}
+#: The actions with a square that give no opening. **It lists the safe ones**, so a new way
+#: of going is dangerous until somebody adds it here. First `movement`'s own, then those
+#: where somebody or something else goes, and last those where nobody does. #2390.
+NO_OPENING = _SAFE | {
+    "move_companion", "move_conjuration", "send", "pull_grabbed", "slide_grabbed",
+    "slide_subject", "door", "force_door", "open_lock",
+}
+#: Who may swing at a creature as it moves, and from where, per (round, creature).
+OPENERS = "openers"
+T.PLACED |= {FOES, BEST, COVER, OPENERS}
 
 def _round(world: Any) -> int:
     return getattr(world, "round", 0)
@@ -776,6 +793,41 @@ def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
     return up or options
 
 
+def _picked(world: Any, actor: int, options: list[Any], what: Any) -> Any:
+    """The creature it does most good to pick, for `Cast.whom`. #2340.
+
+    `max` keeps the first of two as good, and a decline goes last.
+    """
+    def missing(eid: int) -> int:
+        health = world.get(eid, Health)
+        return health.max_hp - health.hp if health is not None else 0
+
+    def worth(eid: int) -> Any:
+        if what.to == "harm":
+            return T.risked(world, eid, what.hp or 1)
+        if what.to == "swing":
+            return max((T.risked(world, eid, T.takes_off(world, what.by, ref, eid))
+                        for ref in what.ways.get(eid, ())), default=0.0)
+        if what.to == "aid":
+            return T.output(world, eid)
+        if what.to == "guard":
+            return T.risked(world, eid, 1)
+        if what.to == "heal":
+            return (_is_down(world, eid), missing(eid))
+        return max((T.takes_off(world, actor, ref, eid)
+                    for ref in T.swings(world, actor)), default=0.0)
+
+    who = [o for o in options if isinstance(o, int)]
+    if what.to in ("aid", "guard"):
+        who = [e for e in who if not _is_down(world, e)] or who
+    elif what.to != "heal":
+        # "One creature" may be a friend, and is not while a foe will do.
+        who = [e for e in who if e in enemies(world, actor)] or who
+    elif len(who) < len(options) and not any(map(missing, who)):
+        return options[-1]
+    return max(who, key=worth) if who else options[0]
+
+
 def aimed_at_the_best(policy: Any, world: Any, encounter: Any, actor: int,
                       action: Action) -> Action:
     """The same attack on "up to N" creatures, aimed at those it is worth most on.
@@ -808,6 +860,7 @@ def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
 
     That is any attack on one that stands on the actor's own side, and a daily attack on
     any: a gate gives way to at-will blows as well, and the daily is gone until tomorrow.
+    And any attack on one that it is no slower to walk round. #2349.
     """
     if action.kind not in ("power", "charge") or not action.targets:
         return False
@@ -819,7 +872,20 @@ def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
     if set(enemies(world, actor)).isdisjoint(action.targets):
         return True
     p = get(action.ref) if action.ref else None
-    return p is not None and p.usage is Usage.DAILY
+    if p is not None and p.usage is Usage.DAILY:
+        return True
+    return all(quicker_round(world, actor, t, action.ref) for t in action.targets)
+
+
+def quicker_round(world: Any, actor: int, gate: int, ref: str = "") -> bool:
+    """Would walking round take no longer than breaking the gate down? #2349."""
+    foes = [f for f in enemies(world, actor)
+            if world.get(f, Barrier) is None and world.get(f, Position) is not None]
+    more = saved_by(world, actor, gate, foes)
+    if more is None:
+        return False
+    blow = (T.row_damage(world, actor, ref) if ref else 0) or 1
+    return more <= speed(world, actor) * max(1.0, world.need(gate, Health).hp / blow)
 
 
 def inert(world: Any, actor: int, ref: str) -> bool:
@@ -1019,49 +1085,48 @@ def _square_of(world: Any, eid: int) -> Any:
 #: -0.25 where the flat penalty alone is -9.
 
 
-def provokers(world: Any, actor: int, dest: Any, path: Any = ()) -> list[int]:
-    """Which enemies would get a free swing if `actor` walked to `dest`.
+def provoked(world: Any, actor: int, action: Action) -> list[int]:
+    """Everybody who gets an opening from this move, by `movement.step`'s own test.
 
-    `policy._would_provoke` answers the same question as a boolean; this needs the
-    creatures themselves, because the *cost* of provoking is what each of them
+    Nobody, for a shift or a teleport. It priced those as a walk, so stepping back with
+    care cost as much as turning one's back. #2390.
+    """
+    if action.kind in NO_OPENING:
+        return []
+    from combat_engine.engine.movement import provoked_along, threats_to
+    from combat_engine.engine.query import can_answer
+
+    store = T.memo(world, OPENERS)
+    key = (_round(world), actor)
+    threats = store.get(key)
+    if threats is None:
+        threats = store[key] = threats_to(world, actor)
+    # Who has an opportunity action left is asked once for a whole menu.
+    now = (len(world.bus.log), world.turn)
+    asked, able = store.get(("able", actor), (None, threats))
+    if asked != now:
+        able = {foe: where for foe, where in threats.items() if can_answer(world, foe)}
+        store["able", actor] = now, able
+    path = action.path or ([action.dest] if action.dest is not None else [])
+    return provoked_along(world, actor, path, able, _GOES.get(action.kind, action.kind),
+                          able=True)
+
+
+#: What `movement.step` calls each way of going, where the menu has another word.
+_GOES = {"move": "walk", "crawl": "walk", "move_in_zone": "walk"}
+
+
+def provokers(world: Any, actor: int, action: Action) -> list[int]:
+    """Which enemies would get a free swing if `actor` made this move.
+
+    The creatures and not a yes or no, because the *cost* of provoking is what each of them
     would do with the swing and they do not all hit equally hard.
 
-    **Walks the path, because `movement.step` does.** #330. This compared only the
-    square being left and the square being arrived at, so a route that stepped into
-    an enemy's reach and straight back out provoked in play and was invisible here --
-    and `_would_provoke` had the identical test, so the flat `-5.0` it used to price
-    was charged on the same partial reading. Measured before the fix:
-    `threat_conceded` was non-zero on 57 chosen actions while the party conceded
-    about 93 opportunity attacks.
-
-    The kernel's rule is per step: whoever is in reach before a step provokes if they
-    are out of reach after it (`movement.py:144-158`). So the test is the same, once
-    per pair of squares along the route, and a foe is collected once however many
-    times the route crosses it.
-
-    `path` is `Action.path`, which `legal` fills for `move`, `run` and `charge`.
-    Without it the route is just the two ends, which is the old behaviour and is
-    right for a `shift` -- whose path *is* its destination, and which provokes
-    nothing anyway.
+    A foe is there once however many of its squares the route leaves, because it has
+    one opportunity action a turn. #330, #2390.
     """
-    from combat_engine.engine.grid import distance
-
-    from . import _reach_of
-
-    here = _square_of(world, actor)
-    if here is None or dest is None:
-        return []
-    route = [here, *path] if path else [here, dest]
-    out = []
-    for foe in foes(world, actor):
-        reach = _reach_of(world, foe)
-        there = _square_of(world, foe)
-        if there is None:
-            continue
-        near = [distance(sq, there) <= reach for sq in route]
-        if any(was and not now for was, now in pairwise(near)):
-            out.append(foe)
-    return out
+    who = foes(world, actor)
+    return [foe for foe in provoked(world, actor, action) if foe in who]
 
 
 def _basic_of(world: Any, eid: int) -> str:
@@ -1095,7 +1160,8 @@ def watchers(world: Any, actor: int) -> list[int]:
     out = []
     for foe in foes(world, actor):
         there = _square_of(world, foe)
-        if there is not None and distance(here, there) <= _reach_of(world, foe):
+        if (there is not None and distance(here, there) <= _reach_of(world, foe)
+                and can_answer(world, foe)):
             out.append(foe)
     return out
 
@@ -1989,6 +2055,9 @@ def doctrine_features(
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
             removed += -got if ours else got
+        # What it pays out of its own hit points, as if a foe had taken them. #2406.
+        if not blind and (own := T.own_price(world, actor, action.ref, arm)):
+            removed -= T.risked(world, actor, own)
     if removed:
         f["hp_swing"] = removed
     if worse_off:
@@ -2084,7 +2153,7 @@ def doctrine_features(
             # **What the move costs and what it buys, in one currency.** Both are
             # shares of a side's health, so they are directly comparable and the
             # trade is arithmetic rather than a pair of hand-set constants.
-            giving = provokers(world, actor, dest, action.path)
+            giving = provokers(world, actor, action)
             if giving:
                 f["threat_conceded"] = conceded(world, actor, giving)
             # Only while the attack is still to come. A charge is the attack, and a
@@ -2141,8 +2210,9 @@ def doctrine_features(
     # three times firing next to one.
     if action.ref and not f.get("threat_conceded"):
         p = get(action.ref)
-        if p is not None and p.provokes_on(action.branch):
-            standing = watchers(world, actor)
+        if p is not None and provokes_for(
+                world, actor, p, action.branch, action.augment):
+            standing = not_refused(world, actor, p.ref, watchers(world, actor))
             if standing:
                 f["threat_conceded"] = conceded(world, actor, standing)
 
@@ -2176,10 +2246,9 @@ def doctrine_features(
         # wanted, and for the right reason: it is the output behind the hit points
         # that differs, not the pool they belong to.
         #
-        # `h` is a surge's worth, which is what nearly every such row grants and the
-        # only figure available without running the row -- `heals()` is a body grep,
-        # not a damage line. Capped by the room available, so a top-up on a healthy
-        # creature is worth what it actually restores and not what the row could do.
+        # `h` is what the row gives when it is tried. Capped by the room available, so a
+        # top-up on a healthy creature is worth what it actually restores and not what
+        # the row could do.
         for t in action.targets:
             health = world.get(t, Health)
             if health is None:
@@ -2188,10 +2257,13 @@ def doctrine_features(
             if mine is not None and theirs is not None and theirs.team is not mine.team:
                 continue
             missing = max(0, health.max_hp - health.hp)
-            if missing == 0:
+            mends, soaks = T.gives_back(world, actor, action.ref, t, arm)
+            # Temporary ones need nobody hurt, and don't add up. #2424.
+            more = min(missing, mends) + max(0.0, soaks - health.temp)
+            if more <= 0:
                 wasted += 1.0
                 continue
-            given += T.risked(world, t, float(min(missing, surge_value(world, t))))
+            given += T.risked(world, t, more)
             if health.hp <= 0 or health.bloodied:
                 dying += 1.0
         if given:
@@ -2316,6 +2388,8 @@ HALVES = frozenset({"sheathe", "let_go", "shield_off", "shield_on"})
 #: How many destinations survive pruning. 16 against the ~210 `legal` offers, which
 #: is where the cost of a turn actually is.
 KEEP = 16
+#: And how many that give nobody a swing are weighed beside them. #2390.
+SAFE = 3
 
 #: More squares than any reach, for an enemy behind a wall.
 FAR = 1000
@@ -2501,7 +2575,8 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     if not near or len(moves) <= KEEP:
         return moves
 
-    far = {f: detours(world, actor, f) for f in near}
+    gates = gates_against(world, actor)
+    far = {f: detours(world, actor, f, gates) for f in near}
     shut = any(d.shut for d in world.grid.doors)
 
     def steps(sq: Any, foe: int) -> int:
@@ -2592,18 +2667,35 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     # one `legal` offers. Otherwise the same squares in reverse chose differently. #2127.
     # Which squares are best to keep is #2060.
     keep = sorted(first or second, key=lambda a: (_STEPS.index(a.kind), a.dest, str(a))) or third
+    # A shift gives nobody a swing, and it came last here, so the cut took it first.
+    shifts = [a for a in keep[KEEP:] if a.kind == "shift"]
     if not keep:
         # No tier matched, so close the distance instead. For a ranged creature with
         # nothing in range this is the same thing: get in range.
         ranked.sort(key=lambda t: (t[0], t[1]))
         keep = [a for _, _, a in ranked[:KEEP]]
+    # Where getting there gives somebody a swing, the nearest squares that cost nothing
+    # are weighed too: with the attack spent, standing beside a foe may not be worth one.
+    kept = set(map(id, keep[:KEEP]))
+    safe = []
+    if any(provoked(world, actor, a) for a in keep[:KEEP]):
+        ranked.sort(key=lambda t: (t[0], t[1]))
+        free = (a for _, _, a in ranked
+                if id(a) not in kept and not provoked(world, actor, a))
+        safe = [a for a, _ in zip(free, range(SAFE), strict=False)]
     health = world.get(actor, Health)
     if health is not None and health.hp < health.max_hp * 0.35:
         ranked.sort(key=lambda t: (-t[0], t[1]))
         for _, _, a in ranked[:3]:
             if a not in keep:
                 keep.append(a)
-    return keep[:KEEP + 3]
+    chosen = keep[:KEEP + 3]
+    had = set(map(id, chosen))
+    for a in (*shifts, *safe):
+        if id(a) not in had:
+            had.add(id(a))
+            chosen.append(a)
+    return chosen
 
 
 @dataclass
@@ -2812,6 +2904,15 @@ class DoctrinePolicy:
             # this one predicate rather than a second copy of the approach rules.
             f["is_total_defence"] = 0.0
         f.update(doctrine_features(world, encounter, actor, action))
+        if (action.ref and len(action.targets) == 1 and not f.get("hp_swing")
+                and T.is_mark(action.ref) and not mindless(world, actor)
+                and T.for_blows(world, actor, action.ref)):
+            # A quarry, a curse, an oath: worth what it adds to the blows that follow, and
+            # not a flat for being a power. One that adds nothing wastes the action. #2401.
+            worth = T.mark_worth(world, actor, action.ref, action.targets[0],
+                                 world.need(actor, Budget).standard > 0)
+            f["is_power"], f["stance_gain"] = 0.0, worth
+            f["inert_wastes_action"] = float(worth < WORTH_A_BOOST)
         if mindless(world, actor):
             # Last, so that nothing added above can slip past it. Flanking counts
             # for a blow struck now and never for a step.
@@ -2903,11 +3004,14 @@ class DoctrinePolicy:
             if (p is None or a.kind != "power" or p.usage is Usage.DAILY or p.attack is not None
                     or a.cost not in (ActionType.MINOR, ActionType.FREE)
                     or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
-                    or tuple(a.targets) not in ((), (actor,))
+                    or not ((T.is_mark(a.ref) and tuple(a.targets) == tuple(blow.targets))
+                            or tuple(a.targets) in ((), (actor,)))
                     or is_stance(world, actor, a.ref)
                     or not self.leaves_the_blow(world, encounter, actor, a)):
                 continue
-            if is_shape(world, actor, a.ref):
+            if T.is_mark(a.ref):
+                gain = T.mark_gain(world, actor, a.ref, blow.ref, blow.targets[0])
+            elif is_shape(world, actor, a.ref):
                 gain = shape_gain(world, actor, a.ref, blow)
             elif running(world, actor, a.ref):
                 continue
@@ -2921,7 +3025,7 @@ class DoctrinePolicy:
         # There is one minor action, and somebody may need it more.
         if boost.cost is ActionType.MINOR and any(
                 self.score(world, encounter, actor, a) > gain for a in usable
-                if a.cost is ActionType.MINOR and a is not boost):
+                if a.cost is ActionType.MINOR and a.ref != boost.ref):
             return blow
         return boost
 
@@ -3109,6 +3213,8 @@ class DoctrinePolicy:
                 world, actor, prompt, (ref, half)))
         if kind == "choose":
             options = _the_standing(world, actor, options)
+            if world.picking is not None and not mindless(world, actor):
+                return _picked(world, actor, options, world.picking)
         return options[0]
 
     def react(

@@ -277,8 +277,8 @@ def f1232(c: Cast) -> None:
     """A new quarry the moment the old one falls, and the class's extra
     damage allowed again against it.
 
-    The nearest standing enemy, because a quarry you cannot reach is the
-    feat doing nothing.
+    The nearest enemy, as `cf:ranger-f1` names it, and asked of the player where two
+    are as near or a feat lets another count.
 
     **The second sentence was dropped on a premise that was wrong twice.**
     It read "nothing announces that the extra damage was paid, so 'even if
@@ -310,13 +310,16 @@ def f1232(c: Cast) -> None:
     `f807` had the identical one. The card prints no limit of its own: how
     often this can happen is bounded by quarries dying, not by a use.
     """
-    from combat_engine.engine.query import distance_between
+    from combat_engine.engine.query import nearest_enemy
 
     me = c.me
     standing = [f for f in enemies(c.world, me) if not _is_my_quarry(c, f)]
     if not standing:
         return
-    fresh = min(standing, key=lambda f: distance_between(c.world, me, f))
+    near = [f for f in nearest_enemy(c.world, me) if f in standing]
+    fresh = c.whom(near, "who is the new quarry", to="mark", optional=True)
+    if fresh is None:
+        return
     c.quarry(on=fresh)
 
     def struck_the_new_one(ev: Any) -> None:
@@ -784,7 +787,10 @@ def f2334(c: Cast) -> None:
 
     c.watch(PowerUsed, before_the_swing, on=me, until=When.ENCOUNTER,
             label=f"{c.ref} before")
-    c.watch(Moved, away, on=me, until=When.ENCOUNTER, label=f"{c.ref} away")
+    c.watch(
+        Moved, away, on=me, until=When.ENCOUNTER, label=f"{c.ref} away",
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power("f2325", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

@@ -74,6 +74,7 @@ from combat_engine.engine.query import (
     hidden_from,
     team,
 )
+from combat_engine.engine.types import ActionType
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
@@ -771,10 +772,9 @@ def p2253(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_light_blade,
     requires_text="needs a light blade",
+    instead_of_basic="charge",
 )
 def p2254(c: Cast) -> None:
-    """The Special line -- usable in place of a melee basic when charging --
-    has no header field; `Powers.basic` names one row and this is not it."""
     if c.strike():
         c.damage(c.w(3), c.dex_mod)
         c.shift(2)
@@ -931,6 +931,7 @@ def p4468(c: Cast) -> None:
     c.watch(
         AttackDeclared, riposte, until=When.SONT,
         window=Window.BEFORE, label=f"{c.ref} riposte",
+        action=ActionType.IMMEDIATE_INTERRUPT,
     )
 
 

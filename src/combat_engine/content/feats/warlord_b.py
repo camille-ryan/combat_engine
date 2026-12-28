@@ -259,9 +259,10 @@ def f2065(c: Cast) -> None:
         a for a in allies(c.world, me)
         if a != me and distance_between(c.world, me, a) <= 3
     ]
-    if not near:
+    mate = c.whom(near, "who attacks better", to="aid")
+    if mate is None:
         return
-    c.bonus("attack", c.int_mod // 2, on=near[0], until=When.EONT, once=True)
+    c.bonus("attack", c.int_mod // 2, on=mate, until=When.EONT, once=True)
 
 
 @power("f2302", level=1, cls="", usage=ENCOUNTER, action=FREE,
@@ -502,8 +503,9 @@ def f2333(c: Cast) -> None:
             a for a in allies(c.world, me)
             if a != me and distance_between(c.world, me, a) <= 5
         ]
-        if near:
-            c.shift(2, who=near[0])
+        mate = c.whom(near, "who may shift", to="guard", optional=True)
+        if mate is not None:
+            c.shift(2, who=mate)
 
     def stepped_away(ev: Any) -> None:
         foe = ev.actor
@@ -526,7 +528,9 @@ def f2333(c: Cast) -> None:
     c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER,
             label=f"{c.ref} associated hit")
     c.watch(Moved, stepped_away, on=me, until=When.ENCOUNTER,
-            label=f"{c.ref} shift away")
+            label=f"{c.ref} shift away",
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power("f2353", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -722,9 +726,7 @@ def f944(c: Cast) -> None:
     inside the callback that window precedes, so a penalty laid here is
     read by this roll and one laid on the `Hit` is a round late.
 
-    "Another ally adjacent to the target" leaves me out, and the nearest
-    such ally takes the bonus -- one handed to somebody who cannot reach
-    the target is the feat doing nothing.
+    "Another ally adjacent to the target" leaves me out.
     """
     me = c.me
 
@@ -744,8 +746,9 @@ def f944(c: Cast) -> None:
                 a for a in allies(c.world, me)
                 if a != me and c.adjacent_to(foe, a)
             ]
-            if near:
-                c.bonus("damage", 3, on=near[0], until=When.EONT,
+            mate = c.whom(near, "who hits it harder", to="aid")
+            if mate is not None:
+                c.bonus("damage", 3, on=mate, until=When.EONT,
                         when=lambda ctx: ctx.get("target") == foe)
 
         _next_swing(c, settle, foe=foe)
@@ -836,11 +839,12 @@ def f2060(c: Cast) -> None:
             and here is not None
             and c.world.grid.line_of_effect(there.square, here.square)
         ]
-        if not near or not c.may("give up the charge bonus so an ally hits"):
+        mate = c.whom(near, "who takes your charge bonus", to="aid", optional=True)
+        if mate is None:
             return
         foe = ev.target
         c.penalty("attack", 1, on=me, until=When.EOT, once=True)
-        c.bonus("attack", 2, on=near[0], until=When.EONT, once=True,
+        c.bonus("attack", 2, on=mate, until=When.EONT, once=True,
                 when=lambda ctx: ctx.get("target") == foe)
 
     c.watch(AttackDeclared, offer, on=me, until=When.ENCOUNTER,
@@ -950,8 +954,7 @@ def f2058(c: Cast) -> None:
     reads `amount` back afterwards. So the surge marks the heal that is
     coming and the `Healed` window divides it.
 
-    "In any proportion" is halved, since nothing carries a proportion,
-    and the neighbour is the first adjacent ally.
+    "In any proportion" is halved, since nothing carries a proportion.
     """
     me = c.me
     coming = [False]
@@ -966,10 +969,12 @@ def f2058(c: Cast) -> None:
         coming[0] = False
         near = [a for a in allies(c.world, me) if a != me and c.adjacent(to=a)]
         share = ev.amount // 2
-        if not near or share <= 0:
+        mate = c.whom(near if share > 0 else (), "who shares your healing", to="heal",
+                      optional=True)
+        if mate is None:
             return
         ev.amount -= share
-        c.heal(share, on=near[0])
+        c.heal(share, on=mate)
 
     c.watch(SurgeSpent, surged, on=me, until=When.ENCOUNTER,
             label=f"{c.ref} surge")
@@ -1043,7 +1048,9 @@ def f2053(c: Cast) -> None:
             c.shift(c.int_mod, who=near[0], away_from=ev.provoker)
 
     c.watch(OpportunityWindow, provoked, on=me, until=When.ENCOUNTER,
-            label=f"{c.ref} provoked")
+            label=f"{c.ref} provoked",
+        action=ActionType.OPPORTUNITY,
+    )
 
 
 @power("f827", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

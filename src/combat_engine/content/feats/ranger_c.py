@@ -35,11 +35,6 @@ handing the decider a free shift that may walk the other way.
 **High crit is a weapon property like any other.** Six heavy blades in
 the table carry it, so a row that asks for "a heavy blade with the high
 crit property" can ask for both.
-
-**The opportunity window is public and cancellable.** `_survive_provoking`
-opens one per adjacent enemy with `why` naming the ranged row, so a
-narrowed exemption `c.no_provoke` cannot express is a `Window.BEFORE`
-watch that cancels the ones the card names. `f2406` writes it.
 """
 
 from __future__ import annotations
@@ -65,19 +60,17 @@ from combat_engine.engine import (
     Keyword,
     Miss,
     Moved,
-    OpportunityWindow,
     PowerUsed,
     Relation,
     SurgeSpent,
     Trigger,
     TurnStart,
     When,
-    Window,
     World,
     power,
 )
 from combat_engine.engine.dsl import get
-from combat_engine.engine.grid import between
+from combat_engine.engine.grid import between, spread
 from combat_engine.engine.query import squares
 
 from .styles import martial_encounter_or_daily, used_one_of
@@ -305,25 +298,13 @@ def f2391(c: Cast) -> None:
 def f2406(c: Cast) -> None:
     """Thrown shots stop provoking once you have swung in melee.
 
-    `c.no_provoke` was the wrong tool and the narrowing it could not
-    make was dropped: it exempts the caster from one creature or from
-    everybody and carries no gate on what the shot was made with. The
-    window it cancels is public -- `_survive_provoking` opens one per
-    adjacent enemy with `why` naming the ranged row -- so the veto is
-    written out here with the gate the card prints.
+    `ctx["by"]` is the ranged row that opened the window.
 
     Declared on `AttackDeclared` rather than on a hit: the card says
     "whenever you make a melee attack", which a miss is.
     """
-    me = c.me
-
-    def veto(ev: OpportunityWindow) -> None:
-        ref = ev.why.removesuffix(" is a ranged power")
-        if ev.provoker == me and ref != ev.why and _thrown_shot(c, ref):
-            ev.cancel(c.ref)
-
-    c.watch(OpportunityWindow, veto, on=me, until=When.SONT,
-            window=Window.BEFORE, label=f"{c.ref} thrown")
+    c.no_provoke(on=c.me, until=When.SONT, when=lambda ctx: bool(
+        ctx["by"] and _thrown_shot(c, ctx["by"])))
 
 
 @power("f2439", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -563,38 +544,14 @@ def f2415(c: Cast) -> None:
 @power("f2417", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f2417(c: Cast) -> None:
-    """No opportunity attack for circling an enemy you are already
-    beside -- which every creature on the board already has, so the body
-    is deliberately empty.
+    """Asked as the window opens: a foe the mover will still be beside gives up its
+    swing, and any other that it steps away from keeps it. #2390."""
+    me = c.me
 
-    `movement.step` opens the window only when the mover leaves the
-    watcher's *reach*, never when it merely leaves a threatened square:
-    `left` is computed against the destination, so a step from one
-    square adjacent to an enemy to another provokes nothing from that
-    enemy for anybody. `risk_along` and `reachable` make the same
-    test, so the interface and the pathfinder agree with it.
+    def still_beside(ctx: dict[str, Any]) -> bool:
+        return bool(spread(squares(c.world, ctx["actor"]), 1) & ctx["to"])
 
-    **Unmarked, and that is the fix rather than a concession.** It was
-    `todo=("movement.step(per_square=True)",)`, which named the rule
-    whose *absence* makes the feat free -- and `todo=` means refused in
-    play, so a printed feat whose benefit every creature already enjoys
-    was the one thing a character could not have. Nothing was waiting
-    for a symbol: there is no clause to write, today or on any planned
-    change, because a per-square model is not something anybody is
-    building (see `_hop_provokes`, where this engine's escaping-reach
-    reasoning and the measurement behind it live).
-
-    Measured on an `f2417` board rather than read off the source, and
-    the measurement needed two corrections worth recording. `AttackRolled`
-    is the wrong listener -- a window can open and the watcher decline
-    it, so a silent arm says nothing -- and the assertion has to be made
-    **per watcher**: circling a foe to one of its other adjacent squares
-    can still leave a *different* creature's reach, which is exactly what
-    the first arm caught and misread as the engine provoking.
-
-    `drivers.circling_a_foe_provokes_nothing_from_it` is the guarantee,
-    and it is the reason an empty body is safe: the day `step` starts
-    counting squares, that rule reds and names this row. #1499."""
+    c.no_provoke(on=me, until=When.ENCOUNTER, when=still_beside)
 
 
 @power("f2419", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

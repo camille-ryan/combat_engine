@@ -134,11 +134,9 @@ def p10840b(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
     requires=in_form("p10842"),
     requires_text="the p10842 power must be active",
+    instead_of_basic="charge",
 )
 def p10842b(c: Cast) -> None:
-    """The Special line -- this may be swung in place of a melee basic attack
-    at the end of a charge -- has no header field to declare it, so what a
-    row *is used as* is the one clause of this card left unsaid."""
     if c.strike():
         c.damage("2d10", c.wis_mod)
         c.slide(1)

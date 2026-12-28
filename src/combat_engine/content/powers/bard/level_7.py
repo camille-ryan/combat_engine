@@ -233,13 +233,16 @@ def p14468(c: Cast) -> None:
     foes = c.enemies()
     if not foes:
         return
-    mark = c.choose(foes, "who the ally goes after")
-    if mark is None:
-        return
     extra = c.roll("1d10")
-    if c.may("charge rather than swing from where it stands", who=mate):
-        c.charge_at(mark, who=mate, ignoring=Condition.STUNNED)
+    if c.chargeable(mate, ignoring=Condition.STUNNED) and c.may(
+            "charge rather than swing from where it stands", who=mate):
+        c.bonus("damage", extra, on=mate, until=When.EOT, kind="untyped", once=True,
+                when=lambda ctx: bool(ctx.get("charge")))
+        c.charge_one(mate, ignoring=Condition.STUNNED)
     else:
+        mark = c.choose(foes, "who the ally goes after")
+        if mark is None:
+            return
         c.grant_attack(mate, on=mark, damage_bonus=extra,
                        ignoring=Condition.STUNNED)
 

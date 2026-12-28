@@ -53,6 +53,7 @@ from combat_engine.engine.events import DamageRolled, EffectExpired
 from combat_engine.engine.grid import spread
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 from .marks import burning_mark
 
@@ -212,6 +213,7 @@ def p13560(c: Cast) -> None:
     c.watch(
         DamageRolled, soak, until=When.ENCOUNTER, window=Window.BEFORE, on=me,
         label=f"{c.ref} shelter",
+        action=ActionType.FREE,
     )
 
 
@@ -311,10 +313,8 @@ def p356(c: Cast) -> None:
     effect the watcher lives on -- the same door `c.form` uses to let a
     shape be stepped out of.
 
-    "No power or effect can reduce the damage you take from this power" has
-    no spelling: the paladin's half goes through `deal_damage` like anything
-    else, so resistance still reads it. The line is left unwritten rather
-    than approximated with an immunity the row does not grant.
+    "No power or effect can reduce the damage you take from this power" is
+    `unpreventable=True`.
     """
     friend = c.target
     if friend is None:
@@ -327,7 +327,7 @@ def p356(c: Cast) -> None:
         half = ev.amount // 2
         ev.amount -= half
         if half:
-            c.flat(half, dtype=ev.dtype, on=me)
+            c.flat(half, dtype=ev.dtype, on=me, unpreventable=True)
 
     bond = c.watch(
         DamageRolled,

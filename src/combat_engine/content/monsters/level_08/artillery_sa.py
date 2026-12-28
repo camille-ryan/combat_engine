@@ -2045,8 +2045,8 @@ def _by_me_damage_roll(world: World, me: int, ev: DamageRolled) -> bool:
 def m6361a4(c: Cast) -> None:
     """"An attack roll **or** a damage roll", and both are declared.
 
-    "Cannot be reduced in any way" is why this reaches for `c.flat`, which
-    does not run the resistance pipeline `c.damage` does.
+    "Cannot be reduced in any way" is `unpreventable=True`; a plain `c.flat`
+    meets resistance like any other damage.
 
     **The marker said a row carries one declared `Trigger`. It does not.**
     `on=` takes one *or a sequence*, and `Power.triggers` normalises both so
@@ -2074,7 +2074,8 @@ def m6361a4(c: Cast) -> None:
         c.reroll_attack(keep="new", ev=ev)
     for mate in c.allies():
         if distance_between(c.world, c.me, mate) <= 10:
-            c.flat(15, dtype=DamageType.NECROTIC, on=mate)
+            c.flat(15, dtype=DamageType.NECROTIC, on=mate,
+                   unpreventable=True)
 
 
 # ==========================================================================
@@ -2254,11 +2255,11 @@ def m6547a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6547a3(c: Cast) -> None:
-    which = c.choose(["m6547a1", "m6547a2"], f"{c.ref}: battleaxe or shortbow") or "m6547a1"
-    foe = next(iter(c.enemies()), None)
-    if foe is not None:
-        c.use_power(which, on=foe)
-        c.use_power(which, on=foe)
+    ways = [ref for ref in ("m6547a1", "m6547a2") if c.in_reach_of(ref)]
+    which = c.choose(ways, f"{c.ref}: which weapon")
+    if which:
+        c.use_on_a_foe(which)
+        c.use_on_a_foe(which)
 
 
 @power(

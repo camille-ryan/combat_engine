@@ -96,6 +96,7 @@ from typing import Any
 
 from combat_engine.content.feats.exotic import _swap
 from combat_engine.content.feats.exploits import _riders
+from combat_engine.content.powers.cards import frees_the_first_square
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2216,20 +2217,8 @@ def f1303(c: Cast) -> None:
     def hit_and_run(ev: Any) -> None:
         if ev.actor != me or ev.power != "p1505":
             return
-        foes = tuple(ev.targets)
-        if not foes:
-            return
-        spent: list[int] = []
-
-        def leaving(ctx: dict[str, Any]) -> bool:
-            if spent or not ctx.get("move_kind"):
-                return False
-            if not any(c.adjacent_to(foe, me) for foe in foes):
-                return False
-            spent.append(1)
-            return True
-
-        c.no_provoke(on=me, until=When.EOT, when=leaving)
+        if ev.targets:
+            frees_the_first_square(c, tuple(ev.targets))
 
     c.watch(PowerUsed, hit_and_run, on=me, until=When.ENCOUNTER)
     c.watch(PowerResolved, moved_after, on=me, until=When.ENCOUNTER)

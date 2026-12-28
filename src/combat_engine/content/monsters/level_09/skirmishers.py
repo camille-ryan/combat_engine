@@ -698,6 +698,7 @@ EVERY_DEFENCE = (AC, FORT, REF, WILL)
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14),
     damage=Damage("2d12", 5, kind=LIMITED),
+    instead_of_basic="charge",
 )
 def m2976a1(c: Cast) -> None:
     """A swing that splashes, and a guard raised whether or not it lands.
@@ -728,7 +729,6 @@ def m2976a1(c: Cast) -> None:
                 c.damage("1d12", on=spread_to)
     for defence in EVERY_DEFENCE:
         c.bonus(defence, 3, until=When.SONT, on=me)
-    c.note("m2976a1: when charging, it may swing this in place of a melee basic attack")
 
 
 @power(
@@ -1283,26 +1283,16 @@ def m461a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=15),
+    attack=Attack(vs=AC, printed=15, charge_in=True),
     damage=Damage("4d6", 3),
+    is_charge=True,
 )
 def m461a1(c: Cast) -> None:
-    """It runs at somebody and swings with the line printed here.
-
-    `c.run_at` rather than `c.charge_at`: the printed +15 is the +14 of its
-    ordinary swing with the charge bonus already counted into it, and
-    `charge_at` marks the swing as a charge, which is what makes
-    `resolve.attack` add that point -- so it would be paid twice. The same
-    call m2815a2 settled on one level down.
-    """
     victim = c.target
-    if victim is None:
-        return
-    c.run_at(victim)
-    if c.strike():
-        c.hit()
-        c.push(1)
-        c.prone()
+    if victim is not None and c.run_in(victim) and c.strike(on=victim):
+        c.hit(on=victim)
+        c.push(1, on=victim)
+        c.prone(on=victim)
 
 
 @power(

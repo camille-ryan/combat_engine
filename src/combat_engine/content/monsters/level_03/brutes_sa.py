@@ -124,6 +124,7 @@ from combat_engine.engine.events import (
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import (
     alive,
+    bloodied,
     distance_between,
     flanked_by,
     team,
@@ -933,43 +934,13 @@ def m3547a0(c: Cast) -> None:
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d12", 3),
     instead_of_basic="charge",
-    dropped=("Power.standing",),
-
+    charge_safe=bloodied,
     requires=armed_with("w3648"),
     requires_text="needs the weapon its stat block carries",
 )
 def m3547a1(c: Cast) -> None:
-    """The swing is exact, and one of the two loose clauses is written.
-
-    **`c.as_basic(charge=)` was never the gap, and the parameter was not
-    either.** `c.as_basic(window="charge")` has always existed and
-    `Cast.charge_at` asks `dsl.basic_options(world, runner, "charge", ref)`,
-    so the filing works. What was wrong was the **door**: the verb files the
-    substitution from a *body*, which runs when the row is used -- after the
-    charge menu has been built -- and this clause is a standing property of
-    the row's own card. `instead_of_basic="charge"` is the header twin, the
-    same shape `basic=` is in, read by `basic_options` off the registry.
-    Three rows carried the marker; #677's split is what surfaced them.
-
-    **`c.as_basic(charge=)` was never a gap.** `c.as_basic(window=)` is the
-    parameter, `"charge"` is one of the four words its own docstring lists,
-    and `Cast.charge_at` asks `dsl.basic_options(world, runner, "charge",
-    ref)` -- so a stand-in filed under that window is offered on the charge
-    menu and nowhere else. Three rows carried the marker; found by #677's
-    split, which put all three in the "wants an ARGUMENT on a verb that
-    exists" bucket.
-
-    "While bloodied its movement during a charge does not provoke" is sayable
-    now -- `c.no_provoke(when=)` is handed `ctx["move_kind"]`, `"charge"`
-    for a charge step, so the gate is one lambda. What it has nowhere to be
-    *armed* from: the clause is standing, and `turns.arm_traits` arms only
-    `action=NONE` rows. This stat block has none, and laying it from this
-    body is too late by construction -- a charge's movement happens before
-    the attack it ends in, so the very charge the clause is about has already
-    provoked. Hence a header field rather than a verb.
-
-    The printed Requirement is a particular weapon. It is left unmarked: the
-    stat block always has it, so the gate is true in every fight.
+    """The charge and what it gives no openings for are both standing, so both are in the
+    header: a body runs after the run is made. The stat block always has the weapon.
     """
     if c.strike():
         c.hit()
@@ -1241,7 +1212,7 @@ def m4312a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    charges=True,
+    is_charge=True,
     requires=_can_charge_somebody,
     requires_text="it needs somebody to charge",
 )
@@ -1252,8 +1223,8 @@ def m4312a1(c: Cast) -> None:
     victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
     if victim is None:
         return
-    c.charge_at(victim, "m4312a0")
-    c.use_power("m4312a0", on=victim)
+    if c.charge_at(victim, "m4312a0"):
+        c.use_power("m4312a0", on=victim)
 
 
 @power(

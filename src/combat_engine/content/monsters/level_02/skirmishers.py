@@ -1243,6 +1243,7 @@ def m4995a1(c: Cast) -> None:
     damage=Damage("1d8", 5),
     requires=_unseen,
     requires_text="the target cannot see it",
+    instead_of_basic="charge",
 )
 def m4995a2(c: Cast) -> None:
     """Only into a creature that cannot see it coming.

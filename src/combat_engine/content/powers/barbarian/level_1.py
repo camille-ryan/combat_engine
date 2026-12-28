@@ -26,11 +26,9 @@ body, so those rows carry the printed martial keyword and the change is in
 the report.
 
 **"Special: When charging, you can use this power in place of a melee basic
-attack"** has no header field -- a charge swings `Powers.basic` -- and is a
-different sentence from a row whose printed Effect *is* a charge, which
-would carry `charges=True`. No row in this batch is the second kind. They
-are written as the standard actions they also are and the missing field is
-in the report.
+attack"** is `instead_of_basic="charge"`, and is a different sentence from a
+row whose printed Effect *is* a charge, which would carry `charges=True`. No
+row in this batch is the second kind.
 
 **"Any attacker gains a +N bonus to attack rolls against you"** is a penalty
 to all four of the caster's defences: an attack modifier is read off the
@@ -68,7 +66,7 @@ from combat_engine.engine.events import DamageApplied
 from combat_engine.engine.grid import blast_placements
 from combat_engine.engine.query import squares
 
-from .rage import in_rage
+from .rage import in_rage, raging
 
 PRIMAL_WEAPON = [Keyword.PRIMAL, Keyword.WEAPON]
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -260,6 +258,11 @@ def p14411(c: Cast) -> None:
         c.damage(_extra(c, 8))
 
 
+def _two_more_in_a_rage(world: World, me: int) -> int:
+    """The charge's run is 2 squares longer while raging."""
+    return 2 if raging(world, me) else 0
+
+
 @power(
     "p4818",
     level=1,
@@ -272,11 +275,11 @@ def p14411(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=two_handed,
     requires_text="needs a melee weapon in two hands",
+    instead_of_basic="charge",
+    charge_run=_two_more_in_a_rage,
 )
 def p4818(c: Cast) -> None:
-    """The errata'd Requirement. "You can move 2 extra squares as part of the
-    charge" is a rider on a charge's move rather than on this row, and has no
-    expression; see the report."""
+    """The errata'd Requirement."""
     if not c.strike():
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)

@@ -1168,9 +1168,7 @@ _M4398_BLOODIED = "it is first bloodied"
 )
 def m4398a4(c: Cast) -> None:
     c.restore_use("m4398a3", on=c.me)
-    victim = next(iter(c.enemies()), None)
-    if victim is not None:
-        c.use_power("m4398a3", on=victim)
+    c.use_on_a_foe("m4398a3")
 
 
 def _hit_by_nonadjacent(world: World, me: int, ev: Any) -> bool:
@@ -1998,9 +1996,7 @@ def m6286a3(c: Cast) -> None:
     if not any(c.adjacent(f) for f in c.enemies()):
         return
     c.shift(c.speed_of())
-    foe = next(iter(c.enemies()), None)
-    if foe is not None:
-        c.use_power("m6286a2", on=foe)
+    c.use_on_a_foe("m6286a2")
 
 
 _M6286_ROLLED = "it makes an attack roll"

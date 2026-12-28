@@ -425,28 +425,10 @@ KNOWN_SILENT = {
                "creature with or without this armour. "
                "drivers.tremorsense_does_not_see_through_a_hide is the "
                "proof, with truesight as the control. #1501",
-    # **Two rows whose printed benefit this engine already grants every
-    # creature, so their bodies are deliberately empty.** Both carried
-    # `todo=` for it, which refuses a row in play -- so a benefit nobody
-    # could lose was the one thing a character could not have. #1499.
-    #
-    # These are not "unfinished and excused". There is no clause to
-    # write: the restriction each card waives does not exist here, and
-    # the day one does, the card is the waiver and its body gets written
-    # then from print, with nothing lost by its being empty now.
-    #
-    # The condition `scripts/CLAUDE.md` sets for an entry here is that a
-    # driver proves the row. For an inert row the only thing there is to
-    # prove is the **property it relies on**, and each has a rule doing
-    # exactly that -- so the day either model changes, the rule reds and
-    # names the row rather than this entry quietly covering it.
-    "f2417": "no opportunity attack for circling an enemy you are "
-             "already beside, which `movement.step` gives everybody: "
-             "`left` is computed against the destination, so vacating a "
-             "threatened square is not escaping reach. "
-             "drivers.circling_a_foe_provokes_nothing_from_it is the "
-             "proof, planted per-square and red on the circling arm "
-             "with the control still green. #1499",
+    # **A row whose printed benefit this engine already grants every creature, so its
+    # body is deliberately empty.** There is no clause to write: the restriction the card
+    # waives does not exist here, and a driver proves that it doesn't, so the day it does
+    # the rule reds and names the row. #1499. `f2417` was the other until #2390.
     "i3469x1": "both printed clauses already hold -- nothing in "
                "`movement.py` consults `line_of_sight` for a "
                "destination, and an occupied square is refused twice "
@@ -1849,6 +1831,10 @@ KNOWN_SILENT = {
     # A target state `_provoke` does not produce. It makes an attack; it does not
     # daze, immobilise, knock prone or bring anybody to dying.
     "m5825a4": "finishes a dying humanoid; nobody here is dying",
+    # The board drops its own hero by killing them outright. It counted only
+    # while a second blow on somebody already down was a second drop. #2414.
+    "p5119": "heals its user out of dropping, and the board only kills outright;"
+             " the driver rule drops_once plays it",
     # A sibling's grab. The harness fires each row once on a fresh board, so the
     # row that does the grabbing never ran -- `m467a2`'s family again.
     "m4645a2": "grabbed target only; nothing here is grabbed",
@@ -8176,6 +8162,75 @@ def _pose(world, caster: int, declared, foe_team) -> None:  # noqa: ANN001
     # already moved. The light poses above are the clearest case -- a
     # parent that conjures something would relight a darkened square.
     _pose_the_parent_power(world, caster, declared)
+    _pose_room_to_charge(world, caster, declared, src)
+
+
+#: A body that makes somebody charge, and one that makes an ally do it.
+_CHARGES = re.compile(r"\b(?:charge_one|charge_at|chargeable|can_charge|run_in|can_be_charged)\(")
+
+
+def _charges_who_did_it(declared) -> bool:  # noqa: ANN001
+    """Is somebody it could charge part of this row's trigger?"""
+    def asks(check: object) -> bool:
+        return (getattr(check, "__qualname__", "").startswith(
+                    ("can_be_charged", "beside_or_charged"))
+                or any(asks(part) for part in getattr(check, "parts", ())))
+
+    on = getattr(declared, "on", None)
+    return any(asks(getattr(t, "when", None))
+               for t in (on if isinstance(on, tuple | list) else (on,)) if t)
+
+
+def _pose_room_to_charge(world, caster: int, declared, src: str) -> None:  # noqa: ANN001
+    """Stand the user, and its friends, where a charge can be made. #2389.
+
+    The board starts foes beside the user, and nobody charges from there: a row whose
+    card says "charge" is refused on it, rightly. Every foe that can be is put within a
+    charge, since any of them may be the one a trigger names.
+    """
+    if not (getattr(declared, "is_charge", False) or _charges_who_did_it(declared)
+            or _CHARGES.search(src)):
+        return
+    for who in (caster, *(a for a in _allies_of(world, caster) if a != caster)):
+        _stand_to_charge(world, who, near=0 if who == caster else caster)
+
+
+def _room_at(world, who: int, sq) -> bool:  # noqa: ANN001
+    """Does all of it fit there, with nobody in the way?"""
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.movement import _clear, standing_at
+
+    return _clear(world, who, standing_at(world.need(who, Position), sq))
+
+
+def _stand_to_charge(world, who: int, near: int = 0) -> None:  # noqa: ANN001
+    """The free square from which it can charge the most foes, a friend's being close by."""
+    from combat_engine.engine.charge import chargeable
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance, spread
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+
+    spot = world.get(who, Position)
+    foes = [f for f in enemies(world, who) if alive(world, f)]
+    if spot is None or not foes:
+        return
+    lord = world.get(near, Position) if near else None
+    if near and chargeable(world, who):
+        return
+    home = best = spot.square
+    most = len(chargeable(world, who))
+    for sq in sorted(spread(spot.squares, 4), key=lambda s: (distance(s, home), s)):
+        if most == len(foes):
+            break
+        if (lord is not None and distance(sq, lord.square) > 4) or not _room_at(world, who, sq):
+            continue
+        place(world, who, sq)
+        got = len(chargeable(world, who))
+        if got > most:
+            best, most = sq, got
+    place(world, who, best)
+    _reseat_rider(world, who)
 
 
 def _pose_beast_form(world, caster: int, declared) -> None:  # noqa: ANN001
@@ -9697,12 +9752,8 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
     # flag is what puts `charge` on the attack events and in both modifier
     # contexts, which is what every charge rider reads.
     #
-    # `Cast.charge_at` is the one door, and it is the same one
-    # `actions.perform` goes through. Note it does **not** enforce the
-    # action menu's "end two squares from where you started" rule -- that
-    # belongs to `actions._charges`, which builds the player's options --
-    # so a charge from an adjacent square resolves here, and the board's
-    # foes start adjacent. Verified on three rows before this was written.
+    # `Cast.charge_at` keeps the rules of a charge, and the board's foes start
+    # beside, so `_room_to_charge` steps the runner back first. #2389.
     #
     # **Gated on the trigger TEXT, not the event class**, and that is the
     # cost decision rather than a shortcut: these rows trigger on `Hit` and
@@ -9759,6 +9810,7 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
                 # which is the arrangement they had.
                 for _face in (None, 20, 3):
                     world.rng.loaded = _face
+                    _room_to_charge(world, _runner, _victim)
                     Cast(
                         world=world, me=_runner, ref="audit:charge"
                     ).charge_at(_victim)
@@ -9770,6 +9822,38 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
                     world.rng.loaded = None
             else:
                 world.rng.loaded = _was_face
+
+    # **"It charges whoever did that"**: the doer has to stand off, and every pass above
+    # has its foes beside the user. So room first, and then the deed, by hand. #2389.
+    if _charge_row is not None and _charges_who_did_it(_charge_row):
+        from combat_engine.engine import Health
+        from combat_engine.engine.types import DamageType as _Dtype
+        from combat_engine.engine.types import Defense as _Def
+
+        _friends = [a for a in _allies_of(world, caster) if a != caster]
+
+        def _hurt(by: int, whom: int) -> None:
+            """One hit, at range, that leaves its victim bloodied and standing."""
+            health = world.need(whom, Health)
+            health.hp = health.max_hp
+            doer = Cast(world=world, me=by, ref="rba")
+            doer.attack(60, _Def.AC, on=whom)
+            doer.flat(max(1, health.hp - health.max_hp // 2), on=whom)
+            doer.flat(1, dtype=_Dtype.PSYCHIC, on=whom)
+
+        for foe in foes:
+            _deeds = [lambda f=foe, w=w: _hurt(f, w) for w in (caster, *_friends)]
+            _deeds += [lambda f=foe, w=w: _hurt(w, f) for w in (caster, *_friends)]
+            _deeds += [lambda f=foe, w=w: (_room_to_charge(world, w, f),
+                                           Cast(world=world, me=w, ref="audit:room").charge_at(f))
+                       for w in _friends]
+            for deed in _deeds:
+                _revive_everyone(world, caster)
+                if not alive(world, foe) or not _room_to_charge(world, caster, foe):
+                    continue
+                deed()
+                if probe():
+                    return True
 
     # An opportunity attack, swung by hand in both directions. Walking out
     # of reach opens the window and nothing comes of it: the engine never
@@ -11472,6 +11556,36 @@ def _stand_off(world, caster: int, who: int, far: int) -> bool:  # noqa: ANN001
     spot.square = want
     world.grid.place(who, frozenset({want}))
     return True
+
+
+def _room_to_charge(world, runner: int, victim: int) -> bool:  # noqa: ANN001
+    """Put this creature where it could charge that one. False with no such square. #2389."""
+    from combat_engine.engine import Conditions
+    from combat_engine.engine.charge import chargeable
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance, spread
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Condition
+
+    # An earlier pass may have floored it, and nobody charges from the floor.
+    conds = world.get(runner, Conditions)
+    if conds is not None:
+        conds.counts.pop(Condition.PRONE, None)
+    if chargeable(world, runner, [victim]):
+        return True
+    spot, there = world.get(runner, Position), world.get(victim, Position)
+    if spot is None or there is None:
+        return False
+    home = spot.square
+    for sq in sorted(spread(there.squares, 5), key=lambda s: (distance(s, there.square), s)):
+        if distance(sq, there.square) > 2 and _room_at(world, runner, sq):
+            place(world, runner, sq)
+            _reseat_rider(world, runner)
+            if chargeable(world, runner, [victim]):
+                return True
+    place(world, runner, home)
+    _reseat_rider(world, runner)
+    return False
 
 
 def _back_to(world, who: int, home) -> None:  # noqa: ANN001
@@ -14652,13 +14766,17 @@ def _caster_prints() -> dict[str, dict]:
             leg = _cg.deal_build(Random(f"{seed}:build"), cls,
                                  chassis=chassis)
             hand = sorted(_cg.dealt_hand(seed, cls, lvl, leg, who_chassis=chassis))
+            race = _cg.deal_race(Random(f"{seed}:race"))
+            god = _cg.deal_deity(Random(f"{seed}:deity"), cls)
             out[f"{cls}:{lvl}"] = {
                 "chassis": chassis,
                 "leg": leg.name,
-                "race": _cg.deal_race(Random(f"{seed}:race")),
-                "worships": _cg.deal_deity(Random(f"{seed}:deity"), cls),
+                "race": race,
+                "worships": god,
                 "background": _cg.deal_background(
-                    Random(f"{seed}:background")),
+                    Random(f"{seed}:background"),
+                    _cg.Character(cls=cls, level=lvl, chassis=chassis, race=race,
+                                  worships=god)),
                 "skills": sorted(_cg.class_training(
                     cls, "", Random(f"{seed}:skills"), chassis=chassis)),
                 "hand": hand,

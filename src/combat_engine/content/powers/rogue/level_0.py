@@ -22,13 +22,16 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.engine import *
+from combat_engine.engine.grid import spread
 from combat_engine.engine.query import (
     concealment_of,
     cover_between,
     distance_between,
     flanked_by,
     has_combat_advantage,
+    squares,
 )
+from combat_engine.engine.types import ActionType
 
 MARTIAL = [Keyword.MARTIAL]
 BASICS = (MELEE, RANGED)
@@ -146,7 +149,7 @@ def p12713(c: Cast) -> None:
         if ev.actor == c.me:
             c.shift(2)
 
-    c.watch(TurnEnd, again, until=When.EONT, once=True)
+    c.watch(TurnEnd, again, until=When.EONT, once=True, action=ActionType.FREE)
 
 
 @power(
@@ -197,9 +200,9 @@ def p12715(c: Cast) -> None:
     keywords=MARTIAL,
 )
 def p12716(c: Cast) -> None:
-    """The printed exemption is per square left, and a hold cannot be that
-    fine-grained -- so it covers the whole move and comes down after it."""
-    safe = c.no_provoke(until=When.EOT)
+    """The printed exemption is per square left, and asked as each one is."""
+    safe = c.no_provoke(until=When.EOT, when=lambda ctx: bool(
+        any(spread(squares(c.world, a), 1) & ctx["left"] for a in c.allies())))
     c.move(c.speed_of(), who=c.me)
     if safe is not None:
         c.world.effects.end(safe, "the move ended")
@@ -303,4 +306,4 @@ def p12722(c: Cast) -> None:
         if ev.actor == foe and c.may("shift 3 squares"):
             c.shift(3)
 
-    c.watch(TurnEnd, later, until=When.EONT, once=True)
+    c.watch(TurnEnd, later, until=When.EONT, once=True, action=ActionType.FREE)

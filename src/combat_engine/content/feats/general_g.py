@@ -1382,8 +1382,9 @@ def f1136(c: Cast) -> None:
             foe for foe in enemies(c.world, me)
             if foe != ev.target and c.adjacent_to(foe, ev.target)
         ]
-        if near:
-            c.flat(2, on=near[0])
+        foe = c.whom(near, "who else is hurt", to="harm", hp=2)
+        if foe is not None:
+            c.flat(2, on=foe)
 
     c.watch(Hit, splash, on=me, until=When.ENCOUNTER)
 
@@ -2151,11 +2152,10 @@ def f1101(c: Cast) -> None:
             foe for foe in enemies(c.world, me)
             if foe != ev.target and c.adjacent(to=foe) and _undead(c, foe)
         ]
-        if near:
-            c.flat(
-                c.str_mod if c.wielding("two-handed") else c.str_mod // 2,
-                on=near[0],
-            )
+        hurt = c.str_mod if c.wielding("two-handed") else c.str_mod // 2
+        foe = c.whom(near, "who else is hurt", to="harm", hp=hurt)
+        if foe is not None:
+            c.flat(hurt, on=foe)
 
     def handed(ev: Any) -> None:
         if (

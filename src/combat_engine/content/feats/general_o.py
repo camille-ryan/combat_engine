@@ -35,6 +35,7 @@ the single commonest gap in the batch.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from combat_engine.armour import ARMOUR_SPEED
@@ -246,19 +247,13 @@ def _laid_by(c: Cast, who: int, *refs: str) -> Any:
     return None
 
 
-def _own_ranged_use(c: Cast, ev: Any, *groups: str) -> bool:
-    """A window this creature's own ranged or area attack opened.
+def _own_ranged_use(c: Cast, *groups: str) -> Callable[[dict[str, Any]], bool]:
+    """A `c.no_provoke` gate: a ranged or area attack opened the window.
 
-    `dsl._survive_provoking` stamps the row's ref into `why`; a window
-    opened by movement names no row, so a declared ref is the whole test
+    A window opened by movement names no row, so a declared ref is the whole test
     of "for doing so". Which weapon is in hand answers the rest.
     """
-    first = ev.why.split()[0] if ev.why else ""
-    return (
-        ev.provoker == c.me
-        and get(first) is not None
-        and _group(c, *groups)
-    )
+    return lambda ctx: bool(ctx["by"]) and _group(c, *groups)
 
 
 # -- the r7 batch: a granted card and a swapped at-will, four times ---------
@@ -536,7 +531,7 @@ def f2915(c: Cast) -> None:
         if c.size_of(ev.actor) in _MEDIUM_OR_SMALLER:
             c.slide(3, on=ev.actor)
 
-    c.watch(Escaped, broke, until=When.ENCOUNTER, on=me)
+    c.watch(Escaped, broke, until=When.ENCOUNTER, on=me, action=ActionType.OPPORTUNITY)
 
 
 @power("f2916", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -1614,9 +1609,11 @@ def f3109(c: Cast) -> None:
     declared -- declaring only the attack roll would look finished and
     be two thirds wrong."""
     c.save(on=c.me)
-    near = _near_allies(c, 5)
-    if near:
-        c.save(on=near[0])
+    held = [a for a in _near_allies(c, 5)
+            if any(e.when is When.SAVE_ENDS for e in c.world.effects.of(a))]
+    mate = c.whom(held, "who makes a saving throw", to="aid", optional=True)
+    if mate is not None:
+        c.save(on=mate)
 
 
 # -- the psionic racial batch -----------------------------------------------
@@ -1627,21 +1624,11 @@ def f3109(c: Cast) -> None:
 def f3111(c: Cast) -> None:
     """No opportunity attacks from enemies granting you combat advantage.
 
-    `c.no_provoke` names one creature or all of them and takes no gate,
-    and which enemies are granting advantage changes every time somebody
-    moves -- so the refusal is written out instead. That is not a
-    work-around: `OpportunityWindow` is a `Decision`, `c.no_provoke` is
-    itself nothing but a `Window.BEFORE` listener that cancels it, and
-    the only thing added here is the question asked at the moment the
-    window opens."""
+    Which enemies are granting advantage changes every time somebody moves, so it
+    is asked as the window opens."""
     me = c.me
-
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.provoker == me and has_combat_advantage(c.world, me, ev.actor):
-            ev.cancel(c.ref)
-
-    c.watch(OpportunityWindow, veto, on=me, until=When.ENCOUNTER,
-            window=Window.BEFORE, label=f"{c.ref} no provoke")
+    c.no_provoke(on=me, until=When.ENCOUNTER, when=lambda ctx: has_combat_advantage(
+        c.world, me, ctx["actor"]))
 
 
 @power("f3112", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -2195,20 +2182,13 @@ def f3149(c: Cast) -> None:
     """Sling is a printed group the weapon table carries and `chargen`
     now deals, so the attack bonus plays. Heroic tier, so +1.
 
-    The second clause too. `c.no_provoke` is all-or-nothing on the
-    creature, but the window itself says why it opened: `dsl` stamps the
-    ref of the ranged row into `why`, so the refusal can be narrowed to
-    "for doing so" and leaves a shove or a walk provoking as printed."""
+    The second clause too: `ctx["by"]` is the ranged row that opened the window,
+    so it is narrowed to "for doing so" and a walk still provokes as printed."""
     me = c.me
     c.bonus("attack", 1, on=me, until=When.ENCOUNTER, kind="feat",
             when=_weapon_attack(c, "sling"))
 
-    def veto(ev: OpportunityWindow) -> None:
-        if _own_ranged_use(c, ev, "sling"):
-            ev.cancel(c.ref)
-
-    c.watch(OpportunityWindow, veto, on=me, until=When.ENCOUNTER,
-            window=Window.BEFORE, label=f"{c.ref} no provoke")
+    c.no_provoke(on=me, until=When.ENCOUNTER, when=_own_ranged_use(c, "sling"))
 
 
 @power("f3150", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -2246,12 +2226,7 @@ def f3151(c: Cast) -> None:
             when=lambda ctx: _keyworded(ctx, Keyword.WEAPON)
             and _group(c, "staff"))
 
-    def veto(ev: OpportunityWindow) -> None:
-        if _own_ranged_use(c, ev, "staff"):
-            ev.cancel(c.ref)
-
-    c.watch(OpportunityWindow, veto, on=me, until=When.ENCOUNTER,
-            window=Window.BEFORE, label=f"{c.ref} no provoke")
+    c.no_provoke(on=me, until=When.ENCOUNTER, when=_own_ranged_use(c, "staff"))
 
 
 @power("f3152", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

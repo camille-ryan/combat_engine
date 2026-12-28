@@ -209,7 +209,9 @@ def m4258a1(c: Cast) -> None:
         if ev.target in (me, c.rider()) and rider_ok():
             c.shift(1, who=me)
 
-    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=f"{c.ref} evade")
+    c.watch(
+        Miss, missed, until=When.ENCOUNTER, on=me, label=f"{c.ref} evade", action=ActionType.FREE,
+    )
 
 
 @power(

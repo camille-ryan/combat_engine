@@ -55,7 +55,6 @@ from combat_engine.engine import (
     Melee,
     MeleeOrRanged,
     Miss,
-    OpportunityWindow,
     Ranged,
     Target,
     Trigger,
@@ -63,7 +62,6 @@ from combat_engine.engine import (
     TurnStart,
     UpTo,
     When,
-    Window,
     World,
     ZoneEntered,
     power,
@@ -321,16 +319,7 @@ def p13906(c: Cast) -> None:
         )
         if held is None:
             continue
-
-        def refuse(ev: OpportunityWindow, f: int = foe) -> None:
-            if ev.actor == f and c.adjacent_to(f, victim):
-                ev.cancel("cannot make opportunity attacks")
-
-        held.subs.append(
-            c.world.bus.on(
-                OpportunityWindow, refuse, window=Window.BEFORE, owner=c.me
-            )
-        )
+        c.no_openings(on=foe, held=held, when=lambda _, f=foe: c.adjacent_to(f, victim))
 
 
 @power(

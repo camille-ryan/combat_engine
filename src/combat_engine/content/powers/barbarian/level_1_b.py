@@ -107,11 +107,9 @@ def _felled(c: Cast, ev: Any) -> bool:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p14414(c: Cast) -> None:
-    """The Special line -- using this in place of a melee basic attack while
-    charging -- has no header field; see the report. It is not `charges=True`,
-    which is for a row whose own Effect is the run."""
     if c.strike():
         c.damage(c.w(4), c.str_mod)
     else:
@@ -463,10 +461,11 @@ def p4936(c: Cast) -> None:
         if (last and last[-1] == c.world.round) or not _felled(c, ev):
             return
         near = sorted(f for f in c.within(1, side="enemy") if f != ev.target)
-        if not near or not c.may("swing again", who=me):
+        foe = c.whom(near, "who to swing at next", to="swing", optional=True)
+        if foe is None:
             return
         last.append(c.world.round)
-        c.basic(on=near[0], who=me)
+        c.basic(on=foe, who=me)
 
     held_by(
         c, stance,

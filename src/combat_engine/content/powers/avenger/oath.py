@@ -89,14 +89,20 @@ def _pays(c: Cast, victim: int) -> None:
         if effect.source == me and effect.label in (SWORN_BY, f"{SWORN_BY} release"):
             c.world.effects.end(effect, "sworn anew")
 
+    def pays(target: int | None, row: str, branch: int) -> bool:
+        """In melee, against the sworn one, with no other enemy beside the avenger."""
+        return (target == victim and _in_melee(row, branch)
+                and not any(foe != victim and c.adjacent(foe) for foe in enemies(c.world, me)))
+
     def twice(ev: AttackRolled) -> None:
-        if ev.attacker != me or ev.target != victim or not _melee(ev):
-            return
-        if any(foe != victim and c.adjacent(foe) for foe in enemies(c.world, me)):
-            return
-        better_of_two(c, ev)
+        if ev.attacker == me and pays(ev.target, ev.power, getattr(ev, "branch", 0)):
+            better_of_two(c, ev)
 
     held = c.watch(AttackRolled, twice, until=When.ENCOUNTER, on=me, label=SWORN_BY)
+
+    # For whoever forecasts the attack. It rolls nothing, and ends with `held`. #2401.
+    c.bonus("attack_rolls_twice", 1, on=me, onto=held, when=lambda ctx: pays(
+        ctx.get("target"), ctx.get("power") or "", ctx.get("branch") or 0))
 
     def released(ev: Dropped) -> None:
         if ev.actor == victim:
@@ -149,11 +155,13 @@ def better_of_two(c: Cast, ev: Any) -> None:
         result.natural = fresh
 
 
+def _in_melee(ref: str, branch: int) -> bool:
+    declared = get(ref)
+    return declared is not None and declared.reach_of(branch).kind == "melee"
+
+
 def _melee(ev: Any) -> bool:
-    declared = get(getattr(ev, "power", ""))
-    if declared is None:
-        return False
-    return declared.reach_of(getattr(ev, "branch", 0)).kind == "melee"
+    return _in_melee(getattr(ev, "power", ""), getattr(ev, "branch", 0))
 
 
 @power(

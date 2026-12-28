@@ -358,8 +358,7 @@ def p10120(c: Cast) -> None:
     to damage would not add.
     """
     friend = c.target
-    foes = sorted(c.within(c.speed_of(friend) + 1, of=friend, side="enemy"))
-    victim = c.choose(foes, "who that ally charges")
+    victim = c.whom(c.chargeable(friend), "who to charge", to="swing", by=friend, who=friend)
     if victim is None:
         return
     extra = _one_w(c, friend)
@@ -445,7 +444,8 @@ def p10894(c: Cast) -> None:
         return
     c.damage(c.w(1), c.str_mod)
     foe = c.target
-    friend = c.choose(_visible_friends(c), "who swings at it")
+    friend = c.choose([a for a in _visible_friends(c)
+                       if c.adjacent_to(foe, a) or c.can_charge(foe, a)], "who swings at it")
     if friend is None:
         return
     if c.adjacent_to(foe, friend):
@@ -567,7 +567,8 @@ def p10121(c: Cast) -> None:
     c.pull(5, on=foe)
     pool = [a for a in _friends_within(c, 5) if c.can_see(a)]
     for _ in range(3):
-        friend = c.choose(pool, "who charges it", optional=True)
+        able = [a for a in pool if c.can_charge(foe, a)]
+        friend = c.choose(able, "who charges it", optional=True) if able else None
         if friend is None:
             return
         pool.remove(friend)

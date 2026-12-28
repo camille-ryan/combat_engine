@@ -33,9 +33,8 @@ from combat_engine.engine import (
 from combat_engine.engine.basic import MELEE
 from combat_engine.engine.components import Powers
 from combat_engine.engine.dsl import get
-from combat_engine.engine.events import OpportunityWindow, PowerResolved
+from combat_engine.engine.events import PowerResolved
 from combat_engine.engine.query import holding
-from combat_engine.engine.types import Window
 
 
 def _my_ranged_hit(world, me: int, ev: Any) -> bool:  # noqa: ANN001
@@ -102,31 +101,19 @@ def _my_melee_swordmage_hit(world, me: int, ev: Any) -> bool:  # noqa: ANN001
 def f1119(c: Cast) -> None:
     """Stops this swordmage's ranged and area powers provoking for a turn.
 
-    `c.no_provoke` still takes no gate, which is what this row was marked
-    for -- but the gate does not have to live there. The window is a
-    cancellable `OpportunityWindow` and it carries `why`, which `dsl` sets
-    to "<ref> is a ranged power" when a row at range opens one. So the ref
-    that provoked is readable, and refusing only the rows the card names
-    is the same three-line veto `c.no_provoke` installs with one more
-    question in it.
+    `ctx["by"]` is the row that opened the window, so only the rows the card
+    names are refused.
 
     A bare `c.no_provoke(on=c.me)` would have been much too generous:
     walking out of a threatened square opens the same window, and this
     card says nothing about moving.
     """
-    me = c.me
+    def its_own(ctx: dict[str, Any]) -> bool:
+        p = get(ctx["by"]) if ctx["by"] else None
+        return p is not None and p.cls == "swordmage" and p.reach.kind in (
+            "ranged", "area_burst", "wall")
 
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.provoker != me:
-            return
-        p = get(ev.why.split(" ", 1)[0])
-        if p is not None and p.cls == "swordmage" and p.reach.kind in (
-            "ranged", "area_burst", "wall"
-        ):
-            ev.cancel("the swordmage's powers do not provoke this turn")
-
-    c.watch(OpportunityWindow, veto, until=When.EONT, on=me,
-            window=Window.BEFORE, label=f"{c.ref} no provoke")
+    c.no_provoke(until=When.EONT, on=c.me, when=its_own)
 
 
 @power("f613", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

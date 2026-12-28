@@ -501,7 +501,7 @@ def p12236(c: Cast) -> None:
             c.flat(mod, on=ev.actor)
             c.cannot_shift(on=ev.actor)
 
-    c.watch(TurnStart, grind, until=When.STANCE, on=c.me)
+    c.watch(TurnStart, grind, until=When.STANCE, on=c.me, action=ActionType.FREE)
 
 
 @power(
@@ -679,7 +679,7 @@ def p13435(c: Cast) -> None:
         spent.append(turn)
         c.shift(1)
 
-    c.watch(AdjacencyGained, sidestep, until=When.STANCE, on=c.me)
+    c.watch(AdjacencyGained, sidestep, until=When.STANCE, on=c.me, action=ActionType.FREE)
 
 
 @power(
@@ -1746,7 +1746,7 @@ def p16375(c: Cast) -> None:
         hunted = next((foe for foe in c.enemies() if c.is_quarry(on=foe)), None)
         c.shift(1, toward=hunted)
 
-    c.watch(TurnEnd, edge, until=When.STANCE, on=c.me)
+    c.watch(TurnEnd, edge, until=When.STANCE, on=c.me, action=ActionType.FREE)
 
 
 @power(
@@ -2049,10 +2049,10 @@ def p16565(c: Cast) -> None:
     keywords=[Keyword.SHADOW],
     requires=_a_hand_free,
     requires_text="must have a hand free",
+    instead_of_basic="opportunity",
 )
 def p16626(c: Cast) -> None:
-    """The Special is `c.as_basic`, which is what "in place of a melee basic
-    attack" means everywhere else. The grab's payout is armed, but nothing
+    """The grab's payout is armed, but nothing
     gives a grab a sustain cost of its own.
 
     **The parameter landed and the diagnosis above was exact.** The sustain
@@ -2073,7 +2073,6 @@ def p16626(c: Cast) -> None:
         c.pull(1)
         held = c.grab(sustain=STANDARD, until=When.EONT)
         c.on_sustain(held, lambda: c.damage("2d8", _best_mod(c)))
-    c.as_basic(c.ref, window="opportunity", on=c.me)
 
 
 @power(

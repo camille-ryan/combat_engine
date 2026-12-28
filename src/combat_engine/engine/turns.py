@@ -37,7 +37,16 @@ from .events import (
     TurnEnd,
     TurnStart,
 )
-from .query import active, alive, can_act, can_react, combatants, surge_value, team
+from .query import (
+    active,
+    alive,
+    can_act,
+    can_react,
+    combatants,
+    is_summoned,
+    surge_value,
+    team,
+)
 from .types import DOWNGRADES, ActionType, Condition, Team, Usage
 
 if TYPE_CHECKING:
@@ -729,7 +738,28 @@ class Encounter:
         self.world.bus.emit(TurnEnd(actor=eid, round=self.world.round, ghost=True))
 
     @property
+    def beaten(self) -> bool:
+        """Are all the heroes down, with some of them still dying? #2394.
+
+        The fight is lost, and what becomes of the dying is the story's. It used to go on
+        until each was killed where they lay. An ally on their feet keeps it going, and so
+        does somebody down who regenerates: they will be up on their own turn. A twenty on
+        a death save is only a chance. Asleep or stunned isn't down: it ends by itself.
+        What a power summoned doesn't fight on alone. With no foe left, the party has won.
+        """
+        up = [e for e in combatants(self.world) if alive(self.world, e)]
+        ours = [e for e in up
+                if team(self.world, e) is Team.PC and not is_summoned(self.world, e)]
+        foes = any(team(self.world, e) is Team.ENEMY for e in up)
+        return foes and bool(ours) and not any(
+            self.world.need(e, Health).hp > 0
+            or any(held.label.endswith("regeneration") for held in self.world.effects.of(e))
+            for e in ours)
+
+    @property
     def over(self) -> bool:
+        if self.beaten:
+            return True
         sides = {team(self.world, e) for e in combatants(self.world) if alive(self.world, e)}
         sides.discard(Team.NEUTRAL)
         sides.discard(None)
@@ -740,6 +770,8 @@ class Encounter:
         sides = {team(self.world, e) for e in combatants(self.world) if alive(self.world, e)}
         sides.discard(Team.NEUTRAL)
         sides.discard(None)
+        if self.beaten:
+            sides.discard(Team.PC)
         return next(iter(sides)) if len(sides) == 1 else None
 
     def finish(self) -> None:
@@ -782,14 +814,19 @@ class Encounter:
                 and budget.immediate_round != self.world.round
             )
         if what is ActionType.OPPORTUNITY:
-            return can_react(self.world, eid) and budget.opportunity_turn != self._turn_stamp()
+            from .components import Mods
+
+            mods = self.world.get(eid, Mods)
+            return (can_react(self.world, eid)
+                    and budget.opportunity_turn != self._turn_stamp()
+                    and not (mods is not None and mods.total("no_opportunities", {}) > 0))
         if self.world.turn != eid or not can_act(self.world, eid):
             return False
         if what is ActionType.STANDARD and any(
             rules(c).no_standard for c in active(self.world, eid)
         ):
             return False
-        if self._one_action(eid):
+        if self.one_action(eid):
             return budget.standard + budget.move + budget.minor > 0
         if any(getattr(budget, slot.value) > 0 for slot in DOWNGRADES[what]):
             return True
@@ -826,7 +863,7 @@ class Encounter:
         if what is ActionType.OPPORTUNITY:
             budget.opportunity_turn = self._turn_stamp()
             return True
-        if self._one_action(eid):
+        if self.one_action(eid):
             # Dazed: one action of any kind, so spending it empties the turn.
             #
             # **An action point still buys another one, and that is a table ruling
@@ -858,9 +895,20 @@ class Encounter:
             return True
         return False
 
-    def _one_action(self, eid: int) -> bool:
+    def one_action(self, eid: int) -> bool:
+        """Has it one action in all this turn: dazed, or in a surprise round. #1954."""
+        return self._surprise or any(rules(c).one_action for c in active(self.world, eid))
 
-        return any(rules(c).one_action for c in active(self.world, eid))
+    _one_action = one_action   # `policy/` still asks by the old name
+
+    @property
+    def surprise_round(self) -> bool:
+        """Is this the surprise round?
+
+        Whoever isn't surprised gets one standard, move or minor action, free ones
+        besides, and may not spend an action point. Being quick to react is unhurt.
+        """
+        return self._surprise
 
     def _turn_stamp(self) -> int:
         """Identifies one creature's turn. Opportunity actions refresh on it."""
