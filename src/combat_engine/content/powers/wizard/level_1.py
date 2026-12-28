@@ -105,15 +105,12 @@ def p463(c: Cast) -> None:
     attack=Attack(INT, vs=REF),
 )
 def p1164(c: Cast) -> None:
-    """The zone is the one square the power covers, which is the square the
-    targets are standing in -- so it is built from there rather than from
-    `c.area()`. "Or until you end it as a minor action" has no expression;
-    the duration alone stands."""
-    square = c.there
+    """"Or until you end it as a minor action" isn't written; the duration alone
+    stands."""
     if c.strike():
         c.damage("1d6", c.int_mod, dtype=DamageType.FORCE)
     if c.first:
-        c.hazard({square}, max(1, c.wis_mod), DamageType.FORCE, until=When.EONT)
+        c.hazard(c.area(), max(1, c.wis_mod), DamageType.FORCE, until=When.EONT)
 
 
 @power(
