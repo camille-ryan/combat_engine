@@ -5522,7 +5522,11 @@ def _check_counters(page, check: Checks, served: list[dict]) -> None:  # noqa: A
 
 def _check_hands(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """A mini drops its weapon when that is told, not when the whole run of turns is over;
-    and in a real fight a hero who puts one away stands with an empty hand. #2330."""
+    and in a real fight a hero who puts one away stands with an empty hand. #2330.
+
+    Not at the instant speed, which plays no steps and shows only where things end."""
+    speed = page.eval_on_selector("#speed", "el => el.value")
+    _set_speed(page, "fast")
     _restart(page, START_SEED, served)
     seen = page.evaluate("""async (snapshot) => {
       const { createTable } = await import('./table.js');
@@ -5546,6 +5550,7 @@ def _check_hands(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
     }""", served[-1])
     check.that(seen == [True, False, True],
                "a mini's hand is empty as soon as the weapon has left it", str(seen))
+    _set_speed(page, speed)
 
     mine = next(a for a in served[-1]["actors"] if a["is_current"])
     held = lambda: next((w for w in _table(page).get("held", "").split()  # noqa: E731

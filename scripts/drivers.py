@@ -67407,26 +67407,26 @@ def mage_school_riders(out: Result) -> None:
         victim = foes[0]
         world.bus.emit(Hit(attacker=caster, target=victim, power=NETHERMANCY,
                            critical=False))
-        mods = world.need(victim, Mods)
 
         # Two squares is the card's line, so the assertion is about the
         # boundary rather than about "far" in the abstract. Distances are
         # read off the board rather than assumed, because the harness places
         # the creatures and this rule must not depend on where.
-        from combat_engine.engine.query import distance_between
-        near = [e for e in world.entities
-                if e != victim and distance_between(world, victim, e) <= 2]
-        far = [e for e in world.entities
-               if e != victim and distance_between(world, victim, e) > 2]
+        from combat_engine.engine.query import concealment_of, distance_between
+        from combat_engine.engine.types import Cover
+        near = [e for e in enemies(world, victim)
+                if distance_between(world, victim, e) <= 2]
+        far = [e for e in enemies(world, victim)
+               if distance_between(world, victim, e) > 2]
         if not near or not far:
             out.skip(f"{ref}: the board puts nothing both inside and outside"
                      f" 2 squares of the victim")
         else:
-            at_far = mods.total("attack", {"target": far[0]})
-            at_near = mods.total("attack", {"target": near[0]})
-            out.that(at_far - at_near == -2,
-                     "the struck creature is -2 against a target more than 2"
-                     " squares off and unchanged against a closer one",
+            at_far, at_near = (concealment_of(world, who[0], {
+                "attacker": victim, "target": who[0]}) for who in (far, near))
+            out.that((at_far, at_near) == (Cover.PARTIAL, Cover.NONE),
+                     "the struck creature sees an enemy more than 2 squares off"
+                     " badly, and a closer one plainly",
                      f"far {at_far}, near {at_near}")
 
     # ---- the pyromancy tier: a damage rider and no fire resistance ------
@@ -116064,14 +116064,15 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     lives: list[list[bool]] = []
     reaped = run_mod.harvest
 
-    # Left to the dice, the ones who ran always died first. So on every other seed
-    # the room's own start the first visit on their last hit point.
-    frail = [False]
+    # Left to the dice, one kind can always die first. So of every three seeds one is
+    # left to them, one has the room's own on their last hit point and the others hard
+    # to kill, and one has it the other way round.
+    frail = [0]
 
     def who(world: World, foes: list[int], *rest: object) -> list[str]:
         stood.append(list(foes))
-        for eid in foes[:2] if frail[0] else ():
-            world.need(eid, Health).hp = 1
+        for i, eid in enumerate(foes) if frail[0] else ():
+            world.need(eid, Health).hp = 1 if (i < 2) == (frail[0] == 1) else 999
         return real(world, foes, *rest)
 
     def count(world: World, party: object) -> None:
@@ -116089,9 +116090,9 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
         for seed in range(1, 25):
             mine = run_mod.begin(twice, seed=seed)
             mine.scene, mine.fled = "b", {"a": {"zz one": [999, 999]}}
-            frail[0] = seed % 2 == 0
+            frail[0] = seed % 3
             first = run_mod.step(mine, twice, record=False)
-            frail[0] = False
+            frail[0] = 0
             if first.quit or len(mine.party.sheets) < 3:
                 continue
             up = lives[-1]
@@ -153931,7 +153932,7 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     held_place = {"no_night": "They will find you.",
                   "night_after": ["f1", "f2"]}
 
-    def nights(first: str, second: str) -> list[int]:
+    def allowed(first: str, second: str) -> list[int]:
         """Is a night allowed after each of two fights that went like this?"""
         m, c = start([fight(1, "f2", **held_place),
                       fight(2, "f3", **held_place), fight(3, "")])
@@ -153947,11 +153948,11 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
             got.append(int(not run_mod.why_not_rest(c, m, night=True)))
         return got
     out.that(
-        (nights("won", "won"), nights("won", "lost"), nights("lost", "won"))
+        (allowed("won", "won"), allowed("won", "lost"), allowed("lost", "won"))
         == ([0, 1], [0, 0], [0, 0]),
         "a place whose fights are all won is safe to sleep in, saved game or "
         "not; one still to win and it is not",
-        f"{nights('won', 'won')}, {nights('won', 'lost')}")
+        f"{allowed('won', 'won')}, {allowed('won', 'lost')}")
     m, c = start([fight(1, "f2", no_night="They will find you.",
                         night_after=["f1"]), fight(2, "")])
     real_won = run_mod.step(c, m, record=False)
