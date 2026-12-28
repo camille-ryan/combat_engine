@@ -9370,17 +9370,17 @@ def one_action_left_is_no_time_to_walk(out: Result) -> None:
     from combat_engine.engine.types import Condition, Team
     from combat_engine.policy import doctrine as D
 
-    def step(dazed: bool) -> tuple[float, str]:
+    def step(turn: str) -> tuple[float, str]:
         """What the best step's later blow is worth, and what is done, with a foe
         four squares off."""
         w = World(Grid(20, 12), Rng(3), Bus())
         me = chargen.spawn(w, chargen.Character("barbarian", 5, [], race="r7"), (2, 5))
-        loader.spawn(w, "m75", (6, 5), team=Team.ENEMY)
+        foe = loader.spawn(w, "m75", (6, 5), team=Team.ENEMY)
         fight = Encounter(w)
-        fight.start()
+        fight.start(surprised=[foe] if turn == "surprise" else [])
         while w.turn != me:
             fight.advance()
-        if dazed:
+        if turn == "dazed":
             w.effects.apply(me, me, When.ENCOUNTER, conditions=[Condition.DAZED])
         D.forget()
         mind = D.DoctrinePolicy()
@@ -9389,13 +9389,17 @@ def one_action_left_is_no_time_to_walk(out: Result) -> None:
                     for a in menu if a.kind == "move")
         return later, mind.act(w, fight, me, menu).kind
 
-    free, walks = step(dazed=False)
-    held, chosen = step(dazed=True)
+    free, walks = step("whole")
+    held, chosen = step("dazed")
     out.that(free > 0 and walks == "move",
              "THE CONTROL: with a whole turn it steps up first, for the blow that follows",
              f"{free} {walks}")
     out.that(held == 0, "with one action it doesn't, as no blow can follow", f"{held}")
     out.that(chosen == "charge", "**so a dazed creature charges and doesn't walk up**", chosen)
+    held, chosen = step("surprise")
+    out.that(held == 0 and chosen == "charge",
+             "nor does anybody in a surprise round, where one action is all there is",
+             f"{held} {chosen}")
 
 
 def a_power_that_moves_its_user_is_a_step(out: Result) -> None:

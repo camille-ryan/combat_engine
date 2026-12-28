@@ -1568,7 +1568,7 @@ def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
     return False
 
 
-def _lets_it_act(world: Any, actor: int, action: Action) -> bool:
+def _lets_it_act(world: Any, encounter: Encounter, actor: int, action: Action) -> bool:
     """Does ending this hold give back an attack this turn?
 
     True only when the hold bars everything but itself and a few named things, and
@@ -1580,8 +1580,7 @@ def _lets_it_act(world: Any, actor: int, action: Action) -> bool:
     known = world.get(actor, Powers)
     budget = world.get(actor, Budget)
     if (action.kind != "drop" or known is None or budget is None
-            or action.ref not in known.only_actions
-            or is_(world, actor, Condition.DAZED)):
+            or action.ref not in known.only_actions or encounter.one_action(actor)):
         return False
     # A minor or a move pays for the ending. With neither, a standard has to.
     if budget.minor + budget.move > 0:
@@ -1592,7 +1591,7 @@ def _lets_it_act(world: Any, actor: int, action: Action) -> bool:
 def _uses_the_attack(world: Any, encounter: Encounter, actor: int, action: Action) -> bool:
     """Is the standard action gone once this is done? A move costs it too, when the
     move action is already spent, and so does anything for who has one action. #2432."""
-    if encounter._one_action(actor):
+    if encounter.one_action(actor):
         return action.cost is not ActionType.FREE
     if action.cost is not ActionType.MOVE:
         return action.cost is ActionType.STANDARD
@@ -2065,7 +2064,7 @@ def doctrine_features(
         f["hp_swing"] = removed
     if worse_off:
         f["shoved_from_prey"] = worse_off
-    if _lets_it_act(world, actor, action):
+    if _lets_it_act(world, encounter, actor, action):
         f["reach_gained"] = T.potential(world, actor)
     # **What spending a daily costs on top of what it does.** Scaled by the row's own
     # worth, so a daily that would swing 40 hit points is held back harder than one
@@ -3093,7 +3092,7 @@ class DoctrinePolicy:
         if boost.cost is ActionType.FREE:
             return True
         left = world.need(actor, Budget)
-        return left.minor + left.move > 0 and not encounter._one_action(actor)
+        return left.minor + left.move > 0 and not encounter.one_action(actor)
 
     def weigh(self, f: dict[str, float], action: Action,
               table: dict[str, float] | None = None) -> float:
