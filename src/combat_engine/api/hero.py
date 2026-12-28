@@ -463,7 +463,9 @@ def _race(ref: str) -> tuple[str, str]:
     facts.append(line.size.value.capitalize())
     table = localisation() if names_enabled() else {}
     said = []
-    for row in (f"rt:{ref}-t{at}" for at in range(20)):
+    # A variant's own, then what it keeps of its parent's. #1979.
+    kept = [r for r in line.traits if line.parent and r.startswith(f"rt:{line.parent}-")]
+    for row in [*(f"rt:{ref}-t{at}" for at in range(20)), *kept]:
         if text := _printed(row):
             said.append(f"{(table.get(row) or {}).get('name') or ''}: {text}")
     return ". ".join(f for f in facts if f) + ".", "\n\n".join(said)

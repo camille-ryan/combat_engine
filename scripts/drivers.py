@@ -174000,6 +174000,27 @@ def a_variant_has_its_own_traits_in_place_of_its_parents(out: Result) -> None:
              "its parent acts on the roll")
 
 
+def a_variants_page_lists_what_it_keeps(out: Result) -> None:
+    """In the hero maker a variant's card has the traits it keeps of its parent's, and not
+    those its own page takes away. #1979."""
+    from unittest.mock import patch
+
+    from combat_engine.api import hero
+    from combat_engine.chargen import RACES
+
+    wrong, seen = {}, 0
+    with patch.object(hero, "_printed", lambda row: f"[{row}]"):
+        for ref, race in RACES.items():
+            said = re.findall(r"\[(rt:[^]]+)\]", hero._race(ref)[1])
+            theirs = [r for r in said if not r.startswith(f"rt:{ref}-")]
+            has = [r for r in race.granted() if race.parent and r.startswith(f"rt:{race.parent}-")]
+            seen += len(has)
+            if theirs != has or (race.parent and said[-len(has):] != has and has):
+                wrong[ref] = (theirs, has)
+    out.that(seen > 10 and not wrong, "each variant's card has just what it keeps, after its own",
+             f"{seen} {wrong}")
+
+
 def a_magic_arm_goes_on_the_arm_its_page_names(out: Result) -> None:
     """A magic orb is an orb, "any weapon" is a weapon, and an instrument is an
     implement for the one class its page names. #2218.
@@ -225094,6 +225115,10 @@ DRIVERS = {
     "variant_swaps": (
         a_variant_has_its_own_traits_in_place_of_its_parents,
         "a variant race swaps the traits its page names, and keeps the rest (#1979)",
+    ),
+    "variant_card": (
+        a_variants_page_lists_what_it_keeps,
+        "a variant's card in the hero maker lists what it keeps of its parent's (#1979)",
     ),
     "magic_goes_on": (
         a_magic_arm_goes_on_the_arm_its_page_names,
