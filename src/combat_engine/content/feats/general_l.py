@@ -43,6 +43,7 @@ first blow of the fight.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -730,7 +731,8 @@ def f2694(c: Cast) -> None:
 
 
 @power("f2731", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f2731(c: Cast) -> None:
     """A chosen 1st-level at-will of another class, once per encounter.
 
@@ -756,7 +758,8 @@ def f2731(c: Cast) -> None:
 
 
 @power("f2859", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f2859(c: Cast) -> None:
     """A chosen arcane at-will used as an encounter power, rolled with the
     best ability the character has if a second feat is held.
@@ -774,6 +777,7 @@ def f2859(c: Cast) -> None:
     `borrow_row` returns the ref it settled on, which is what makes the swap
     nameable: the row is not known until the choice is made.
     """
+    from combat_engine.chargen import power_source
     from combat_engine.engine.dsl import REGISTRY
 
     arcane = [
@@ -783,8 +787,7 @@ def f2859(c: Cast) -> None:
         and row.usage is Usage.AT_WILL
         and row.attack is not None
         and not row.todo
-        and not ref.startswith("cf:")
-        and Keyword.ARCANE in row.keywords
+        and re.fullmatch(r"p\d+", ref) and power_source(row.cls) == "arcane"
     ]
     chosen = c.borrow_row(among=arcane, uses=1)
     if chosen and c.feat("f651"):
@@ -1064,7 +1067,8 @@ def f2693(c: Cast) -> None:
 
 
 @power("f2695", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f2695(c: Cast) -> None:
     """The daily has a ref and is handed over; the "choose one 1st-level
     at-will" half names a set rather than a ref and is `c.borrow_row`.
@@ -3791,7 +3795,8 @@ def _f2865_choice(c: Cast) -> Keyword | None:
 
 
 @power("f2865", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which kind of damage do you deal more of?",))
 def f2865(c: Cast) -> None:
     """A chosen damage type is worth +1, and alchemical items more while
     you are running on temporary hit points.
@@ -3833,7 +3838,7 @@ def f2865(c: Cast) -> None:
     """
     from combat_engine.engine.components import Health
 
-    pick = _f2865_choice(c)
+    pick = c.pick(_F2865_SEVEN, ask=False, usual=_f2865_choice(c))
     if pick is None:
         return
     me = c.me

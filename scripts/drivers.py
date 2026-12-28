@@ -107485,6 +107485,147 @@ def feats_ask(out: Result) -> None:
         out.that(first == again, f"{feat}: the same answers make the same hero")
 
 
+def every_feat_that_chooses_asks(out: Result) -> None:
+    """Every feat whose card lets its taker choose asks once, when it is taken. #2448.
+
+    Each row says its own list with `c.pick`, and its question with `asks=`. A feat that
+    asked in the fight asked again in every one, though the card says it once.
+    """
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.chargen import picks
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Build, Defences, Mods, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import ActionType
+    from combat_engine.story import maker
+
+    # Asked as each fight starts, and rightly so: the card says when.
+    EACH_FIGHT = {"f1664": "before you roll initiative", "f3310": "when you roll initiative",
+                  "f3404": "when you use the power", "f3530": "whenever you choose an aspect",
+                  "f2989": "after each extended rest"}
+    TAKER = {"f3582": "rogue", "f2865": "wizard", "f3398": "psion"}
+
+    def hero(feat: str, cls: str = "fighter", *records: str) -> Any:
+        return chargen.Character(cls=cls, level=4, race="r1", feats=[feat],
+                                 choices_pinned=tuple(records))
+
+    def fight(who: Any, feat: str) -> tuple[int, str]:
+        """How often its row asks as the fight starts, and what the hero then has."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, who, (6, 5))
+        asked: list[int] = []
+
+        def decide(actor: int, kind: str, options: list[Any], prompt: str = "") -> Any:
+            asked.append(actor)
+            return options[0]
+
+        Encounter(world).start()
+        world.decider = decide
+        before = len(asked)
+        REGISTRY[feat].body(Cast(world=world, me=me, ref=feat))
+        def about(fn: Any) -> list[str]:
+            """The plain words a clause was written with."""
+            cells = [c.cell_contents for c in getattr(fn, "__closure__", None) or ()]
+            return sorted(str(x) for x in cells if isinstance(x, str)) + [
+                w for x in cells if callable(x) and x is not fn for w in about(x)]
+
+        subs = [w for sub in world.bus._subs for w in about(sub.fn)]
+        return len(asked) - before, repr((
+            sorted(world.need(me, Powers).known),
+            sorted(c for c in world.need(me, Build).choices if not c.startswith("option:")),
+            [(m.what, m.value, about(m.when)) for m in world.need(me, Mods).items],
+            [e.label for e in world.effects.of(me)], world.get(me, Defences), subs))
+
+    asking = sorted(ref for ref, row in REGISTRY.items() if row.asks)
+    out.that(len(asking) >= 32, f"{len(asking)} feats state what they ask")
+    still: list[str] = []
+    boards = []
+    for cls in ("fighter", "wizard", "cleric"):
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(cls=cls, level=6, race="r1"), (6, 5))
+        Encounter(world).start()
+        boards.append((world, me))
+    for ref, row in sorted(REGISTRY.items()):
+        if (not re.fullmatch(r"f\d+", ref) or row.on is not None or row.todo or row.asks
+                or row.action is not ActionType.NONE or ref in EACH_FIGHT):
+            continue
+        for world, me in boards:
+            heard: list[str] = []
+            world.decider = lambda actor, kind, options, prompt="", heard=heard: (
+                heard.append(prompt), options[0])[1]
+            REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+            if heard:
+                still.append(ref)
+                break
+    out.that(not still, f"no other feat asks as a fight starts ({still})")
+
+    short, again, same, second = [], [], [], []
+    for ref in asking:
+        cls, first, last = TAKER.get(ref, "fighter"), [], []
+        for records, end in ((first, 0), (last, -1)):
+            while (got := picks.row_asks(hero(ref, cls, *records), ref,
+                                         [r.split(":")[1] for r in records])) is not None:
+                key, _, offer = got
+                records.append(f"option:{key}:{offer[end]}")
+                second += [o for o in offer if re.fullmatch(r"(p\d+[a-z]\w*|m\d+a\d+)", o)]
+        if len(first) != len(REGISTRY[ref].asks):
+            short.append(ref)
+        told, one = fight(hero(ref, cls, *first), ref)
+        told2, other = fight(hero(ref, cls, *last), ref)
+        if told or told2:
+            again.append(ref)
+        if one == other:
+            same.append(ref)
+    out.that(not short, f"each asks as many times as it says ({short})")
+    out.that(not again, f"and none asks in the fight once it is answered ({again})")
+    out.that(not same, f"and the answer changes what the hero has ({same})")
+    out.that(not second, f"no list has a power's second card or a monster's row ({second[:4]})")
+    out.that(fight(hero("f277"), "f277")[0] == 1,
+             "a hero nobody asked is asked in the fight, as before")
+    out.that(fight(hero("f2865", "wizard"), "f2865")[0] == 0,
+             "and one whose row never asked is still not")
+
+    def made(cls: str, feat: str, said: str = "", key: str = "opens") -> tuple[Any, list[Any]]:
+        asked: list[Any] = []
+
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            if q.key == "race":
+                q.meant = True
+                return refs.index("r1")
+            if q.key == "feat" and feat in refs:
+                q.meant = True
+                return refs.index(feat)
+            if q.key == key and q.kind == feat:
+                asked.append(q)
+                if said in refs:
+                    q.meant = True
+                    return refs.index(said)
+            return q.default
+
+        return maker.interview(answer, cls=cls, level=1, seed=3, show=None), asked
+
+    sheet, asked = made("psion", "f3312", "stealth")
+    out.that([q.key for q in asked] == ["opens"] and "option:f3312:stealth" in sheet.choices,
+             "the maker asks, and the sheet keeps the answer")
+    sheet, asked = made("fighter", "f3645", "nature", key="skill")
+    plain = made("fighter", "")[0]
+    offered = {o.ref for q in asked for o in q.options}
+    out.that(len(asked) == 1 and "nature" in sheet.skills
+             and "trained:f3645:nature" in sheet.choices,
+             f"a new hero is asked which skill a feat trains ({sheet.skills})")
+    out.that(offered and not offered & set(plain.skills),
+             "and is offered none they have")
+    sheet, asked = made("fighter", "f166", "arcana", key="skill")
+    out.that("arcana" in sheet.skills and len(asked[0].options) == 17 - len(plain.skills),
+             f"f166 trains any skill at all ({len(asked[0].options) if asked else 0} offered)")
+    wasted = [n for n in range(12) if len(chargen.skills_taught(
+        ["f334"], Random(n), has=("athletics", "endurance")) - {"athletics", "endurance"}) != 1]
+    out.that(not wasted, "a dealt hero's feat never trains what they have already")
+
+
 def a_page_fixes_an_at_will(out: Result) -> None:
     """Three classes whose page sets how many at-wills are picked. #2442.
 
@@ -208033,6 +208174,10 @@ DRIVERS = {
     "feats_ask": (
         feats_ask,
         "a feat that says choose asks its taker once, and pays on that alone (#2443)",
+    ),
+    "feats_ask_all": (
+        every_feat_that_chooses_asks,
+        "every feat that lets its taker choose asks once, when it is taken (#2448)",
     ),
     "page_at_wills": (
         a_page_fixes_an_at_will,

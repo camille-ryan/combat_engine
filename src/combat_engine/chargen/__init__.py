@@ -13,7 +13,7 @@ import json
 import re
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from random import Random
@@ -62,7 +62,7 @@ from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
 from .backgrounds import BENEFITS, Benefit
-from .picks import PICKS, kinds_of, recast, teachers
+from .picks import kinds_of, recast, taken_for, teachers
 from .themes import deal_theme, gives, later
 
 #: The printed armour table lives **below** chargen now, in
@@ -12528,45 +12528,28 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
     # pick in exchange, which is the printed rule and is why the union
     # happens here rather than the pool being sampled from
     # `pool - from_feats`.
-    return before | skills_taught(feats, rng, features)
+    return before | skills_taught(feats, rng, features, before)
 
 
 def skills_taught(feats: Iterable[str], rng: Random,
-                  features: Iterable[str] = ()) -> frozenset[str]:
+                  features: Iterable[str] = (),
+                  has: Collection[str] = ()) -> frozenset[str]:
     """What these feats and class features train.
 
     `rng` is the stream `class_training` drew from, carried on: a card may offer a
     choice.
     """
-    from combat_engine.db import game
-
-    db = game()
-    # **And the feats apply even to a class with no entry.** A multiclass
-    # feat's "you gain training in Nature" is training the character has
-    # however it was built, so this is not inside any class guard.
     from_feats: set[str] = set()
+    # **And the feats apply even to a class with no entry.** A multiclass feat's "you
+    # gain training in Nature" is training however the character was built. A list to
+    # choose from gives one, and never one the character has: that pick was lost. #2448.
     for ref in feats:
-        got = db.execute(
-            "SELECT trains, trains_choice, trains_from FROM feat WHERE ref = ?",
-            (ref,),
-        ).fetchone()
-        if got is None:
-            continue
-        # **Granted, chosen and chosen-from-a-list are three different
-        # sentences**, and reading them all as the first would train one
-        # character in every option a card offers a choice between --
-        # three skills off `f1222`. #574.
-        if got["trains"]:
-            from_feats |= {s for s in got["trains"].split(",") if s}
-        if got["trains_choice"]:
-            offered = [s for s in got["trains_choice"].split(",") if s]
-            if offered:
-                # Its own draw from the same stream as the class pool
-                # below, so a character's training stays settled by its
-                # seed rather than by how many dice the fight has rolled.
-                from_feats.add(rng.choice(sorted(offered)))
-        if got["trains_from"]:
-            from_feats |= _from_class_list(db, got["trains_from"], rng)
+        offered, choice = skills_offered(ref)
+        if choice and offered:
+            new = [s for s in offered if s not in from_feats and s not in has]
+            from_feats.add(rng.choice(sorted(new or offered)))
+        else:
+            from_feats |= set(offered)
     # **And what a class feature trains**, which no column carries -- see
     # `FEATURE_TRAINS`. Folded in here rather than beside the class pool
     # so it gets the same treatment a feat's does: one training and not
@@ -12585,6 +12568,10 @@ def skills_taught(feats: Iterable[str], rng: Random,
     return frozenset(from_feats)
 
 
+#: *"One skill, which doesn't need to be on your class skills list."* No column has it.
+TRAINS_ANY = ("f166",)
+
+
 def skills_offered(feat: str) -> tuple[tuple[str, ...], bool]:
     """The skills a feat trains, and whether it is a choice of one of them. #2130."""
     from combat_engine.db import game
@@ -12596,6 +12583,10 @@ def skills_offered(feat: str) -> tuple[tuple[str, ...], bool]:
         return (), False
     if got["trains"]:
         return tuple(sorted(s for s in got["trains"].split(",") if s)), False
+    if feat in TRAINS_ANY:
+        from combat_engine.engine.skills import SKILLS
+
+        return tuple(sorted(SKILLS)), True
     pool = {s for s in (got["trains_choice"] or "").split(",") if s}
     if got["trains_from"]:
         pool |= _class_skill_pool(db, got["trains_from"])
@@ -13481,7 +13472,9 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 *took_options,
                 # A power a racial trait borrows, picked by a player. #1950.
                 *(c for c in who.choices_pinned if c.startswith(
-                    ("option:rt:", *(f"option:{ref}:" for ref in (*OPEN_PICKS, *PICKS))))),
+                    ("option:rt:", *(f"option:{ref}:" for ref in OPEN_PICKS)))
+                  # What each feat was taken for. #2443, #2448.
+                  or taken_for(c, feats)),
                 # Which spell of two in the book a mage has ready. #2008.
                 *(c for c in who.choices_pinned if c.startswith("ready:")),
                 # The pool draw above, under the same `option:` key, so

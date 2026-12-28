@@ -765,7 +765,8 @@ def f665(c: Cast) -> None:
 
 
 @power("f666", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-    reach=PERSONAL, target=SELF)
+    reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f666(c: Cast) -> None:
     """Multiclass: that class's form power, which the spec names by ref
     and which prints no limit of its own, plus one of its 1st-level
@@ -783,7 +784,8 @@ def f666(c: Cast) -> None:
 
 
 @power("f667", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-    reach=PERSONAL, target=SELF)
+    reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f667(c: Cast) -> None:
     """Multiclass: one 1st-level at-will of that class, once per
     encounter. The card names a set rather than a ref and

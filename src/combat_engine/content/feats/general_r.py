@@ -44,6 +44,7 @@ each limit is then a flag of its own rather than one shared budget.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from combat_engine.content.features import CHANNEL_DIVINITY
@@ -1118,6 +1119,7 @@ def _loses_a_use_for_a_power(
         ref
         for ref, p in REGISTRY.items()
         if p.cls == want and p.attack is not None and not p.todo
+        and re.fullmatch(r"p\d+", ref)
         and p.level is not None and 1 <= p.level <= mine
         and (usage is None or p.usage is usage)
         and ref != price
@@ -1130,7 +1132,8 @@ def _loses_a_use_for_a_power(
 
 
 @power("f3582", level=1, cls="", usage=ENCOUNTER, action=NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which encounter power do you take in exchange?",))
 def f3582(c: Cast) -> None:
     """"You lose one use of p12668. In exchange, you gain an encounter
     attack power of your choice, from your class and your level or lower."
@@ -1155,7 +1158,8 @@ def f3582(c: Cast) -> None:
 
 
 @power("f3583", level=1, cls="", usage=ENCOUNTER, action=NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which weapon training do you take?",))
 def f3583(c: Cast) -> None:
     """One 7th-level class feature of either of two other builds, chosen
     from the six options the two of them print between them.
@@ -1254,7 +1258,8 @@ def f3584(c: Cast) -> None:
 
 
 @power("f3585", level=1, cls="", usage=ENCOUNTER, action=NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which school of magic do you take?",))
 def f3585(c: Cast) -> None:
     """Trades `cf:wizard-arcanist-f0` for one of the six benefits printed
     under `cf:wizard-mage-f0`.
@@ -1472,7 +1477,8 @@ def f3587(c: Cast) -> None:
 
 
 @power("f3588", level=1, cls="", usage=ENCOUNTER, action=NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which power do you take in exchange?",))
 def f3588(c: Cast) -> None:
     """`f3582` for the other class's row, and the same two ends.
 
@@ -1489,7 +1495,8 @@ def f3588(c: Cast) -> None:
 
 
 @power("f3589", level=1, cls="", usage=ENCOUNTER, action=NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which domain do you take?",))
 def f3589(c: Cast) -> None:
     """Trades `cf:cleric-templar-f1` -- a declared row -- for one of the
     nine domain features printed under `cf:cleric-warpriest-f1`.
@@ -2654,7 +2661,8 @@ _ARCHER_GRANTS = ("p13585", "p13586", "p13587")
 
 @power("f3630", level=1, cls="", usage=ENCOUNTER, action=NONE,
        reach=PERSONAL, target=SELF,
-       swap=Swap(1, Usage.AT_WILL))
+       swap=Swap(1, Usage.AT_WILL),
+       asks=("Which of these powers do you take in exchange?",))
 def f3630(c: Cast) -> None:
     """An at-will traded for one of the powers a class feature grants.
 
@@ -2666,7 +2674,7 @@ def f3630(c: Cast) -> None:
     brief, and that which rows a feature grants is recorded nowhere. The class
     page records it: see `_ARCHER_GRANTS`.
     """
-    taken = c.choose(list(_ARCHER_GRANTS), c.ref)
+    taken = c.pick(list(_ARCHER_GRANTS), c.ref)
     if taken:
         c.grant_row(taken, on=c.me, until=When.ENCOUNTER)
 

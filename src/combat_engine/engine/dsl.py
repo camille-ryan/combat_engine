@@ -2587,6 +2587,9 @@ class Power:
     #: What this feat does to the attack powers a character may choose.
     #: `chargen.loadout` is the one reader. See `PowerChoice`.
     power_choice: PowerChoice | None = None
+    #: What to ask whoever takes this feat: one prompt for each `c.pick` in the body, in
+    #: order. The maker asks once and the sheet keeps the answer. #2448.
+    asks: tuple[str, ...] = ()
     #: The printed "Augment N" clauses this row honours by rewriting its
     #: own header -- a wider burst, a second target, a longer reach. The
     #: spend is settled before targeting and each affordable one is a
@@ -3209,6 +3212,7 @@ def power(
     swap: Swap | None = None,
     skill_powers: SkillPowers | None = None,
     power_choice: PowerChoice | None = None,
+    asks: Iterable[str] = (),
     augments: Iterable[Augment] = (),
 ) -> Callable[[Body], Body]:
     """Declare one power or one monster ability.
@@ -3523,6 +3527,7 @@ def power(
             swap=swap,
             skill_powers=skill_powers,
             power_choice=power_choice,
+            asks=tuple(asks),
             augments=tuple(augments),
         )
         return body

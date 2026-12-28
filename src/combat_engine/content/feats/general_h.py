@@ -335,13 +335,15 @@ def f1223(c: Cast) -> None:
     )
 
 
-@_trait("f1224", proficiency=("w3594", "w:staff"))
+@_trait("f1224", proficiency=("w3594", "w:staff"),
+        asks=("Which kind of damage do you resist?",))
 def f1224(c: Cast) -> None:
     """"Choose a damage type" is a build choice. `c.element` is the one
     place a chassis records one, and where it has none the choice is put
     to the world's decider rather than defaulted -- a hard-coded fire
     would be inventing half the feat."""
-    kind = c.element(on=c.me) or c.choose(list(_ELEMENTS), "resist 5 to what")
+    mine = c.element(on=c.me)
+    kind = c.pick(_ELEMENTS, "resist 5 to what", ask=mine is None, usual=mine)
     if kind is not None:
         c.resist(5, kind, on=c.me, until=When.ENCOUNTER)
 

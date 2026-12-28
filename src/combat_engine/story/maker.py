@@ -52,7 +52,7 @@ player cares most about.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from random import Random
 
@@ -65,6 +65,7 @@ from combat_engine.chargen.picks import (
     PICKS,
     held_kind,
     picks_of,
+    row_asks,
     teachers,
 )
 from combat_engine.engine.query import conjurable_weapons
@@ -426,12 +427,23 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
     """
     dealt = set(dealt)
     out: dict[str, tuple[str, bool]] = {}
-    # A kind of implement first: what comes after may be about it.
-    for ref in (key for f in sorted(feats, key=lambda f: f != NEW_KIND)
-                for key in ([f] if f in FEAT_ASKS else picks_of(f))):
+
+    def questions() -> Iterator[tuple[str, tuple[str, str, list[str]] | None]]:
+        # A kind of implement first: what comes after may be about it.
+        for feat in sorted(feats, key=lambda f: f != NEW_KIND):
+            for key in [feat] if feat in FEAT_ASKS else picks_of(feat):
+                yield key, None
+            # Its second question may hang on the first one's answer.
+            while (said := row_asks(chargen.replace(
+                    who, choices_pinned=tuple(sorted(dealt))), feat, out)) is not None:
+                yield said[0], said
+
+    for ref, said in questions():
         pick = PICKS.get(ref)
         who = chargen.replace(who, choices_pinned=tuple(sorted(dealt)))
-        if pick is not None:
+        if said is not None:
+            offer = said[2]
+        elif pick is not None:
             offer = pick.offer(who, build)
         elif ref in ANY_WEAPON:
             offer = untrained(who.line, build, who.race)
@@ -452,8 +464,8 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
                       if o.startswith(f"option:{ref}:")), "")
         options = [Option(ref=w) for w in offer]
         question = Question(
-            key="opens", kind=pick.of or ref if pick else ref,
-            prompt=pick.ask if pick else FEAT_ASKS[ref],
+            key="opens", kind=pick.of or ref if pick else ref.partition(".")[0],
+            prompt=said[1] if said else pick.ask if pick else FEAT_ASKS[ref],
             options=options, default=_index_of(options, usual),
             refused=tuple(pick.refused(who, build)) if pick and pick.refused else (),
             refused_why=pick.why if pick else "")
@@ -855,7 +867,7 @@ def interview(
         want = offer[answer(question)].ref
         return next((r for r in pool if r["ref"] == want), dealt)
 
-    trained = sorted(before | chargen.skills_taught(taken, stream))
+    trained = sorted(ask_taught(answer, taken, stream, before, records))
     # **And the consumables, which is the fifth thing in this list and the
     # fifth time the rule above has caught the same shape.** `#1233` pinned
     # them in `Party.of` and left this dealer dealing none, so all four
@@ -938,6 +950,30 @@ def dealt(cls: str, *, level: int = 1, seed: int = 0, race: str = "",
                      themed=themed)
 
 
+def ask_taught(answer: Answerer, feats: Iterable[str], stream: Random,
+               before: Iterable[str], records: set[str]) -> set[str]:
+    """What a new hero is trained in once their feats have taught them. #2448.
+
+    A feat with a list asks, and `records` says what it gave, as `train` has it."""
+    has = set(before)
+    for ref in feats:
+        dealt = chargen.skills_taught([ref], stream, has=has)
+        offered, choice = chargen.skills_offered(ref)
+        new = [s for s in offered if s not in has]
+        if not choice or not new:
+            has |= dealt
+            continue
+        usual = next(iter(dealt))
+        question = Question(
+            key="skill", kind=ref, prompt="Which skill does your feat train?",
+            options=[Option(ref=s) for s in new], default=new.index(usual))
+        took = new[answer(question)]
+        if question.meant or took != usual:
+            records.add(f"trained:{ref}:{took}")
+        has.add(took)
+    return has
+
+
 def train(who: chargen.Character, answer: Answerer | None, *,
           seed: int = 0, due: Iterable[str] | None = None) -> chargen.Character:
     """The skills this hero's feats and theme train and they have not got. #2130, #2011.
@@ -1000,8 +1036,8 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
     build, records = who.chosen, set(who.choices_pinned)
 
     def forget(ref: str) -> None:
-        gone = [r for key in (ref, *picks_of(ref)) for r in records
-                if r.startswith((f"option:{key}:", f"swapped:{key}:"))]
+        gone = [r for r in records if r.startswith(
+            (f"option:{ref}:", f"option:{ref}.", f"swapped:{ref}:"))]
         records.difference_update(gone)
         # The kind of implement it put in hand goes with it.
         if ref in HELD:

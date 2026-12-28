@@ -11959,12 +11959,8 @@ class Cast:
         membership is written down. Where the card names the candidates
         outright, pass them as `among` instead.
 
-        **Which one is a build choice with nowhere to live**, so it goes
-        to `world.decide` like any other -- the same arrangement `f1224`
-        makes for "choose a damage type", and inside one encounter a
-        choice made at arming and a choice made at character creation are
-        the same choice. A campaign that carried between fights would
-        want `chargen` to record it.
+        **Which one is `c.pick`'s**: the sheet's answer where the feat was asked
+        about, and `world.decide` for a hero nobody asked. #2448.
 
         `uses` is passed straight to `c.grant_row`, so the printed "once
         per encounter" survives the row being an at-will. Returns the ref
@@ -12008,7 +12004,9 @@ class Cast:
             # class *has* at a level; they arrive with the feature. Left
             # in, "choose a 1st-level at-will of that class" offered a
             # curse card off a feature the character cannot own.
-            and (bool(among) or not ref.startswith("cf:"))
+            # Nor is the second card of a power, which its first one hands over.
+            and (bool(among) or re.fullmatch(r"p\d+", ref) is not None)
+            and not (p.obsolete or p.declined or p.defect)
             and (bool(among) or p.cls == cls)
             and (bool(among) or p.level == level)
             and (bool(among) or p.usage is want)
@@ -12020,9 +12018,9 @@ class Cast:
         # One the borrower's own gear can make, if there is one. #1943.
         from .dsl import unmet_requirement
 
-        pool = [ref for ref in pool if not unmet_requirement(
+        fits = [ref for ref in pool if not unmet_requirement(
             self.world, self.me, REGISTRY[ref])] or pool
-        taken = self.choose(sorted(pool), self.ref)
+        taken = self.pick(sorted(fits), self.ref, also=sorted(set(pool) - set(fits)))
         if not taken:
             return ""
         # **The suppression goes on BEFORE the grant.** `grant_row`'s own
@@ -23845,6 +23843,23 @@ class Cast:
             prompt or self.ref,
         )
         return None if isinstance(picked, _Decline) else picked
+
+    def pick[T](self, options: Sequence[T], prompt: str = "", *, nth: int = 1,
+                ask: bool = True, usual: T | None = None,
+                also: Sequence[T] = ()) -> T | None:
+        """A choice the card has its taker make once: *"Choose a damage type."*
+
+        What the sheet kept, and nothing is asked. With nothing kept, `c.choose`. The
+        row's `asks=` is the prompt for each of these, in order, and `nth` says which one
+        this is. `None` too when what was kept is not on the list any more. `ask=False`
+        is a row that never asked in a fight: `usual` stands in where nothing was kept.
+        `also` is what the card allows and nobody should be handed unasked. #2448.
+        """
+        kept = self.chosen_option(self.ref if nth == 1 else f"{self.ref}.{nth}")
+        if kept is None:
+            return self.choose(list(options), prompt) if ask else usual
+        return next((o for o in (*options, *also)
+                     if str(getattr(o, "value", o)) == kept), None)
 
     def whom(
         self, pool: Iterable[int], prompt: str = "", *, to: str, hp: int = 0,

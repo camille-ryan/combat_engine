@@ -181,6 +181,45 @@ def _groups(who: Character, build: Build) -> list[str]:
         if w.group and w.group != "implement"))
 
 
+def _asked(who: Character, feat: str) -> list[tuple[str, list[str]]]:
+    """What a feat's own row would ask this hero with no answer kept, by key. The row is
+    played on an empty board, so the list is always the one it takes from."""
+    from combat_engine.engine import Bus, Cast, Grid, Rng, World
+    from combat_engine.engine.dsl import REGISTRY
+
+    from . import spawn
+
+    found: list[tuple[str, list[str]]] = []
+
+    class Probe(Cast):
+        def pick(self, options, prompt="", *, nth=1, ask=True,  # noqa: ANN001, ANN202
+                 usual=None, also=()):  # noqa: ANN001
+            key = feat if nth == 1 else f"{feat}.{nth}"
+            if options and self.chosen_option(key) is None:
+                offer = [*sorted(options, key=lambda o: o != usual), *also]
+                found.append((key, [str(getattr(o, "value", o)) for o in offer]))
+                return offer[0]
+            return super().pick(options, prompt, nth=nth, ask=ask, usual=usual, also=also)
+
+    world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(0))
+    me = spawn(world, who, (4, 4))
+    REGISTRY[feat].body(Probe(world=world, me=me, ref=feat))
+    return found
+
+
+def row_asks(who: Character, feat: str, asked: Iterable[str]) -> tuple[str, str, list[str]] | None:
+    """The next question a feat's row has for its taker: key, prompt, list."""
+    from combat_engine.engine.dsl import REGISTRY
+
+    row = REGISTRY.get(feat)
+    if row is None or not row.asks:
+        return None
+    for key, offer in _asked(who, feat):
+        if key not in asked:
+            return key, row.asks[int(key.partition(".")[2] or 1) - 1], offer
+    return None
+
+
 PICKS: dict[str, Pick] = {
     "f734": Pick("Which kind of implement do you hit better with?", my_kinds),
     NEW_KIND: Pick("Which kind of implement do you learn to use?", _new_kinds,
@@ -193,6 +232,15 @@ PICKS: dict[str, Pick] = {
 
 #: The choices that are a kind of implement. A new hero holds the one they chose.
 HELD = (NEW_KIND, "f734", "f2785", "f3142")
+
+
+def taken_for(record: str, feats: Iterable[str]) -> bool:
+    """Is this record what one of these feats was taken for?"""
+    from combat_engine.engine.dsl import REGISTRY
+
+    feat = record.partition(":")[2].partition(":")[0].partition(".")[0]
+    return record.startswith("option:f") and feat in feats and (
+        feat in PICKS or bool((row := REGISTRY.get(feat)) and row.asks))
 
 
 def picks_of(feat: str) -> list[str]:

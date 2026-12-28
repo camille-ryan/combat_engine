@@ -631,7 +631,8 @@ def f274(c: Cast) -> None:
 
 
 @power("f277", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f277(c: Cast) -> None:
     """An at-will from another class, once per encounter.
 
@@ -1027,17 +1028,15 @@ def f336(c: Cast) -> None:
 
 
 @power("f337", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which pact lends you its at-will power?",))
 def f337(c: Cast) -> None:
     """A pact's at-will as an encounter power.
 
-    Which pact is a choice this character makes about a class it is not
-    -- `c.build` reads the caster's own leg and there is no leg for
-    another class's fork -- so the pact is not read and the at-will is
-    chosen from that class's 1st-level at-wills directly. In this game
-    those *are* the pact rows, one per pact, so the set is right even
-    though the pact behind it is not recorded."""
-    c.borrow_row("warlock", level=1, uses=1)
+    The list is each pact's own at-will, as that class's page has them, and not
+    all of that class's at-wills. #2448."""
+    c.borrow_row(among=("p1456", "p1458", "p1457", "p3403", "p12887", "p16256",
+                        "cf:warlock-f1c11"), uses=1)
 
 
 @power("f338", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
