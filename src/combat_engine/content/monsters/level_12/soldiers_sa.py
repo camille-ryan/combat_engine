@@ -277,7 +277,8 @@ def _free_beside(c: Cast, anchor: int) -> list[Any]:
     """Empty squares next to a creature, for a slide that must end adjacent."""
     mine = set(squares(c.world, anchor))
     near = {sq for sq in spread(mine, 1) if sq not in mine}
-    return sorted(sq for sq in near if not c.in_squares([sq]))
+    return sorted(sq for sq in near
+                  if c.world.grid.passable(sq) and not c.in_squares([sq]))
 
 
 def _slide_to_my_side(c: Cast, victim: int, squares_: int) -> None:

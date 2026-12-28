@@ -3119,9 +3119,11 @@ def _trample_charge(
     Closest first, because a trample is a charge and a charge takes the
     shortest line it can.
     """
+    from itertools import pairwise
+
     from .components import Position
-    from .grid import distance
-    from .movement import _line
+    from .grid import distance, footprint
+    from .movement import _line, cuts_corner
     from .query import speed
     from .types import Size
 
@@ -3156,6 +3158,9 @@ def _trample_charge(
         if not closing:
             continue
         crossed = {bodies[s] for s in steps if s in bodies}
+        if any(cuts_corner(world, actor, footprint(a, mine.size), footprint(b, mine.size))
+               for a, b in pairwise(line)):
+            continue
         # The destination must be free. It is in `bodies` when somebody is
         # standing there, and `crossed` would then hold them -- but the
         # test is stated separately because "ends unoccupied" is its own
